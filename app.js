@@ -22,6 +22,7 @@ function renderTable(){
  }
 }
 function draw(){
+ $('csv').disabled=selected.length===0;$('png').disabled=selected.length===0;
  const dates=visibleDates(),rate=$('rate').value;
  const datasets=selected.map((id,j)=>{const s=data.series.find(x=>x.id===id);return{label:s.name,data:dates.map(x=>s.rates[rate][x.i]),borderColor:colors[j],backgroundColor:colors[j],borderWidth:2,pointRadius:0,pointHitRadius:12,tension:0,spanGaps:false}});
  $('legend').replaceChildren();datasets.forEach(d=>{const span=document.createElement('span'),swatch=document.createElement('i');swatch.className='swatch';swatch.style.background=d.borderColor;span.append(swatch,document.createTextNode(d.label));$('legend').append(span)});
