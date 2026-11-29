@@ -1,0 +1,90 @@
+name: Update official inflation data
+on:
+  schedule:
+    - cron: '31,41,51 8 * * *'
+      timezone: America/New_York
+    - cron: '1,11,21 9 * * *'
+      timezone: America/New_York
+    - cron: '31 0-7,9-23 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Refresh sources even if the current month is already published
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: inflation-data-update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: automation/requirements.txt
+      - run: pip install -r automation/requirements.txt
+      - run: python -m unittest discover -s automation/tests
+      - name: Fetch official release when due, including Dallas retries
+        id: fetch
+        continue-on-error: true
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ "$FORCE" = "true" ]; then
+            python automation/update.py --force
+          else
+            python automation/update.py
+          fi
+      - name: Save validated data, including BEA if Dallas is pending
+        id: commit
+        run: |
+          git add data.json manifest.json inflation.csv inflation.xlsx
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Update official PCE inflation data'
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report unavailable data for the next retry
+        if: steps.fetch.outcome == 'failure'
+        run: |
+          echo '::error::A source is not ready. Existing validated data are preserved; the next scheduled check will retry.'
+          exit 1
+  deploy:
+    needs: update
+    if: always() && needs.update.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - run: |
+          mkdir _site
+          cp index.html style.css app.js data.json manifest.json inflation.csv inflation.xlsx _site/
+          cp -r assets _site/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v5
+        id: deployment
