@@ -129,7 +129,7 @@ All seven additions participate in the existing six-hour independent source and 
 
 ## Real activity tab
 
-`spending.html` reuses the Inflation Dashboard chart, controls, comparison, high-resolution PNG/image-only sharing, source dates and 2016–2019 heat map. The product remains named Inflation Dashboard. Top navigation links between Inflation and Real activity; default Inflation selections remain headline/core PCE. Real activity defaults to real consumer spending (PCE) and real final sales to private domestic purchasers.
+`spending.html` reuses the Inflation Dashboard chart, controls, comparison, high-resolution PNG/image-only sharing, source dates and 2016–2019 heat map. The product remains named Inflation Dashboard. Top navigation links between Inflation and Real activity; default Inflation selections remain headline/core PCE. Real activity defaults to real GDP and real consumer spending (PCE).
 
 The 48 series are grouped as overview; households (real PCE, its major goods/services components, real retail, residential investment); businesses (nonresidential fixed investment, equipment, structures, intellectual property, industrial and manufacturing production); government (total, federal, defense, nondefense, state/local); foreign trade (exports/imports, goods/services); and sentiment (three Michigan indexes, three Philadelphia Fed regional manufacturing outlook indexes, and SF Fed news sentiment). Income measures are deliberately excluded at Adam's request. Production and sentiment are explicitly identified as distinct from spending; imports are domestic purchases from abroad, not foreign demand for U.S. output. Chained-dollar components are never added or subtracted to create aggregates.
 

@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
 const spendingView = document.body?.dataset.dashboard === "spending";
-const defaultSeries = spendingView ? ["real_pce", "real_private_final"] : ["headline", "core"];
+const defaultSeries = spendingView ? ["real_gdp", "real_pce"] : ["headline", "core"];
 const dataPrefix = spendingView ? "spending-" : "";
 const downloadPrefix = spendingView ? "real-activity" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
