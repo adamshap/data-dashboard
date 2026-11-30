@@ -43,6 +43,8 @@ jobs:
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: python -m unittest discover -s automation/tests
         if: steps.calendar.outputs.fetch_sources == 'true'
+      - run: node automation/tests/test_chart_axes.js
+        if: steps.calendar.outputs.fetch_sources == 'true'
       - name: Fetch official release when due, including Dallas retries
         id: fetch
         if: steps.calendar.outputs.fetch_sources == 'true'

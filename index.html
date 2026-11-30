@@ -14,10 +14,6 @@
     <script src="app.js" defer></script>
   </head>
   <body>
-    <header>
-      <a href="https://adam-hale-shapiro.com/">Adam Hale Shapiro</a
-      ><span>Data dashboards</span>
-    </header>
     <main>
       <div class="heading">
         <div>
@@ -100,6 +96,7 @@
               <option value="annualized">1-month annualized</option>
               <option value="monthly">Monthly change</option>
               <option value="reported" hidden>Annual rates</option>
+              <option value="index" hidden>ISMI share</option>
             </select></label
           >
           <div class="range-group">
@@ -137,18 +134,17 @@
       <section id="selected-table-section" aria-labelledby="table-heading">
         <div class="table-heading">
           <h2 id="table-heading">Selected indicators</h2>
-          <span>Latest available rates</span>
+          <span>Latest available values</span>
         </div>
         <div
           class="table-scroll"
           tabindex="0"
           role="region"
-          aria-label="Inflation rates table; scroll horizontally for all rates"
+          aria-label="Selected indicators table; scroll horizontally for all values"
         >
           <table>
             <caption class="sr-only">
-              Latest selected series, in percent or percentage points as
-              labeled.
+              Latest selected series, with units and dates as labeled.
             </caption>
             <thead id="indicator-head">
               <tr>
@@ -173,6 +169,18 @@
       </section>
       <details class="sources">
         <summary>Sources and definitions</summary>
+        <p>
+          <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html"
+            >Inflation Shock Momentum Index (ISMI)</a
+          >
+          uses the headline PCE baseline (AR(1), k=3) from Lansing and Shapiro
+          (2026). It is a momentum index expressed as a share, not an inflation
+          rate. It always uses a separate right-hand axis, including in
+          shared/downloaded PNGs. Rate transformations apply only to inflation
+          series; the ISMI values remain unchanged. The source dashboard updates
+          from BEA, and this dashboard retries independently until ISMI reaches
+          the latest PCE reference month.
+        </p>
         <p>
           Professional forecasts:
           <a

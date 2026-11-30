@@ -10,9 +10,9 @@ import urllib.request
 import numpy as np
 import pandas as pd
 import update
-from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_due
+from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_due,cpi_needs_refresh,ismi_needs_refresh
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,parse_ny,parse_michigan,parse_market
-from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,parse_spf,parse_bie,parse_mct
+from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
 
 ROOT=Path(__file__).resolve().parents[1]
 CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
@@ -32,7 +32,7 @@ BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_COD
 BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
-PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct'}|set(SD_IDS)
+PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi'}|set(SD_IDS)
 EXTRA_IDS=PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)
 
 def fetch(url):
@@ -167,14 +167,14 @@ def publish(content,indexes):
     columns={'date':content['dates']}
     for s in content['series']:
         for h,v in s['rates'].items():
-            if s.get('measure_type') not in ('expectation','trend') or h=='reported':columns[s['id']+'_'+h]=v
+            if s.get('measure_type') not in ('expectation','trend','momentum') or h=='reported':columns[s['id']+'_'+h]=v
     export=pd.DataFrame(columns)
     # Build every candidate before replacing any public files.
     workbook=BytesIO()
     with pd.ExcelWriter(workbook,engine='openpyxl') as writer:
         export.to_excel(writer,sheet_name='Inflation rates',index=False)
         for name,frame in indexes.items(): frame.to_excel(writer,sheet_name=name,index=False)
-        pd.DataFrame([{k:s.get(k,'') for k in ('name','code','source','through','source_as_of','source_period','frequency','measure_type','horizon','definition')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
+        pd.DataFrame([{k:s.get(k,'') for k in ('name','code','source','through','source_as_of','source_period','frequency','measure_type','unit','y_axis','horizon','definition')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
         pd.DataFrame([{'source':'Philadelphia Fed SPF','url':SPF_URL,'additional_url':SPF_PCE_URL,'notes':'Quarterly median CPI one-year-ahead and ten-year CPI/PCE forecasts. Survey month only; no monthly fill.'},{'source':'Atlanta Fed Business Inflation Expectations','url':BIE_URL,'notes':'Mean expected own-firm unit-cost growth over next 12 months. Decimal fractions converted to percent.'},{'source':'Federal Reserve Bank of New York, Multivariate Core Trend Inflation','url':MCT_URL,'notes':'Published central annual-rate trend estimate. Historical values incorporate revisions; not official estimates of the New York Fed, its President, the Federal Reserve System, or the FOMC.'}]).to_excel(writer,sheet_name='Additional sources',index=False)
         pd.DataFrame([{'source':'Survey of Consumer Expectations, New York Fed','notice':'Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve Bank of New York (FRBNY). The SCE data are available without charge at https://www.newyorkfed.org/microeconomics/sce and may be used subject to license terms posted there. FRBNY disclaims any responsibility for this analysis and interpretation of Survey of Consumer Expectations data.'},{'source':'Surveys of Consumers, University of Michigan','notice':'Source: Surveys of Consumers, University of Michigan. Median expected price changes, next year and next 5–10 years.'},{'source':'Federal Reserve Bank of St. Louis / FRED','notice':'Treasury inflation compensation. Monthly averages of daily annual-rate quotes; includes risk and liquidity premiums.'}]).to_excel(writer,sheet_name='Expectations sources',index=False)
         for sheet in writer.sheets.values():
@@ -203,8 +203,7 @@ def run(force=False):
     with pd.ExcelFile(ROOT/'inflation.xlsx') as x: saved_indexes['BEA price indexes']=x.parse('BEA price indexes')
     gathered={s['id']:s for s in old_extra}
     period=pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M')-1
-    cpi_ids=EXTRA_IDS-PCE_EXTRA_IDS-set(EXPECTATION_IDS)
-    cpi_pending=force or any(k not in gathered or gathered[k]['through']<str(period) for k in cpi_ids)
+    cpi_pending=force or cpi_needs_refresh(gathered,str(period))
     tasks=[]
     median=gathered.get('median_pce')
     if force or not median or median['through']<current['bea_through']:
@@ -217,6 +216,8 @@ def run(force=False):
         tasks.append(('SF Fed',lambda:parse_sf(fetch(SF_DATA))))
     if force or sd_needs_refresh(gathered,current['bea_through']):
         tasks.append(('Supply/demand',lambda:parse_supply_demand(fetch(SD_DATA+'?refresh='+datetime.now(timezone.utc).strftime('%Y%m%d%H')))))
+    if force or ismi_needs_refresh(gathered,current['bea_through']):
+        tasks.append(('ISMI',lambda:parse_ismi(fetch(ISMI_URL+'?refresh='+datetime.now(timezone.utc).strftime('%Y%m%d%H')))))
     if cpi_pending:
         def bls():
             # FRED graph exports silently truncate large series requests.
@@ -244,7 +245,7 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi',*EXPECTATION_IDS,'mct']:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi',*EXPECTATION_IDS,'mct','ismi']:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
@@ -256,7 +257,7 @@ def run(force=False):
         else:items.append(new)
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
-        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL})
+        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL,'ISMI dashboard':ISMI_URL})
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
     if substantive!=old:

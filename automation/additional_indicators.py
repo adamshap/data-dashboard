@@ -7,6 +7,20 @@ SPF_URL='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/su
 SPF_PCE_URL='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/data-files/files/Median_PCE10_Level.xlsx'
 BIE_URL='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/business-inflation-expectations/bie-data.xlsx'
 MCT_URL='https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/mct/mct-chart-data.csv'
+ISMI_URL='https://adamshap.github.io/ismi-webapp/ism_data.csv'
+
+def parse_ismi(raw):
+    f=pd.read_csv(BytesIO(raw))
+    column='ismi_headline_ar1_k3'
+    if not {'date',column}<=set(f.columns):raise ValueError('ISMI baseline column is missing')
+    dates=pd.PeriodIndex(f['date'],freq='M')
+    if not dates.equals(pd.period_range(dates[0],dates[-1],freq='M')):raise ValueError('ISMI dates have gaps or duplicates')
+    values=pd.Series(pd.to_numeric(f[column],errors='raise').values,index=dates)
+    if values.isna().any() or not values.between(-1,1).all():raise ValueError('Invalid ISMI shares')
+    s=expectation('ismi','ISMI · Headline PCE','Lansing and Shapiro / SF Fed','Momentum index · right axis',values,
+        'Inflation Shock Momentum Index (ISMI), headline PCE baseline AR(1), k=3, from Lansing and Shapiro (2026) and the ISMI dashboard. Balance of persistent positive and negative inflation shocks, expressed as a share. It is not an inflation rate or a forecast. Always plotted on a separate right-hand axis; the published index is never annualized or converted into a price change.')
+    s.update(measure_type='momentum',family='PCE',unit='share',y_axis='right',code=column)
+    return [s]
 
 def quarterly(frame,column,key,name,horizon,definition):
     if not {'YEAR','QUARTER',column} <= set(frame.columns):raise ValueError('SPF schema changed')

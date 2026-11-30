@@ -4,7 +4,7 @@ from pathlib import Path
 import json
 import os
 from release_calendar import download_calendar, parse_calendar, decide
-from source_status import sf_needs_refresh,sd_needs_refresh,expectations_due
+from source_status import sf_needs_refresh,sd_needs_refresh,expectations_due,cpi_needs_refresh,ismi_needs_refresh
 
 root=Path(__file__).resolve().parents[1]
 state=json.loads((root/'data.json').read_text(encoding='utf-8'))
@@ -16,19 +16,19 @@ except Exception:
 now=datetime.now(timezone.utc)
 previous_month=f'{now.year-1}-12' if now.month==1 else f'{now.year}-{now.month-1:02}'
 extra={s['id']:s for s in state['series']}
-cpi_ids={'cpi','core_cpi','cpi_core_goods','cpi_services_ex_energy','cpi_shelter','cpi_rent','cpi_oer','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
 # Independent CPI polling: never wait for the later BEA release. Before a source
 # publishes, leave its existing vintage unchanged; hourly checks keep retrying.
-cpi_pending=any(k not in extra or extra[k]['through']<previous_month for k in cpi_ids)
+cpi_pending=cpi_needs_refresh(extra,previous_month)
 median_pending='median_pce' not in extra or extra['median_pce']['through']<gate.get('expected_month','')
 sf_expected=max(state['bea_through'],gate.get('expected_month',''))
 sf_pending=sf_needs_refresh(extra,sf_expected)
 sd_pending=sd_needs_refresh(extra,sf_expected)
+ismi_pending=ismi_needs_refresh(extra,sf_expected)
 nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousing_services']['through']<sf_expected
 expectation_path=root/'automation/expectations-state.json'
 expectation_state=json.loads(expectation_path.read_text()) if expectation_path.exists() else {}
 expectation_pending=expectations_due(expectation_state,now)
-pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or sf_pending or sd_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
+pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or sf_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'fetch_sources':pending}))
 if os.environ.get('GITHUB_OUTPUT'):
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:

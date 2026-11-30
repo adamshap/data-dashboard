@@ -20,7 +20,7 @@ Run `pip install -r automation/requirements.txt`, `python automation/update_all.
 
 ## CPI and median inflation
 
-The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 39 inflation indicators (including the NY Fed model trend) plus 12 expectations measures, 51 series in total.
+The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 39 inflation indicators (including the NY Fed model trend), 12 expectations measures and ISMI, 52 series in total.
 
 Median PCE comes directly from Cleveland Fed full-history CSV (monthly percent changes and published year-over-year rates). Median/trimmed CPI CSV monthly changes are fractions, converted to percentages. Atlanta workbook monthly changes are also fractions; its published 1-, 3- and 12-month horizons are retained, and six-month rates compound its unrounded monthly observations. Derived rates require every month in the window; no missing-month interpolation is added.
 
@@ -48,9 +48,9 @@ PCE services excluding energy and housing is BEA's official IA001260 chain-type 
 
 CPI shelter, rent of primary residence, owners' equivalent rent of residences, core goods (commodities less food and energy), and services less energy use paired BLS seasonally adjusted and unadjusted indexes distributed by FRED. Monthly/annualized rates use SA indexes; year-over-year uses NSA indexes. FRED exports are fetched in batches of at most ten series and validated as a complete 14-index panel, preventing silent export truncation. Full histories incorporate revisions. Missing source observations remain blank.
 
-The grouped picker contains 51 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.
+The grouped picker contains 52 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.
 
-Compact All, PCE, CPI and Expectations category buttons keep each family one tap away without scrolling through other groups. Search operates within the chosen category; Reset restores All and the default series. Mobile shows Share this chart beside the CSV download. It shares the same 2400 × 1400 PNG through the native file-sharing API when supported, downloads the PNG as a fallback, and treats cancellation as cancellation. Desktop retains Save chart PNG.
+Compact All, PCE, CPI and Expectations category buttons keep each family one tap away without scrolling through other groups. Search operates within the chosen category; Reset restores All and the default series. Share this chart is available at every viewport width, including iPad portrait and landscape. Mobile shows it beside the CSV download. It shares the same 2400 × 1400 PNG through the native file-sharing API when supported, downloads the PNG as a fallback, and treats cancellation as cancellation. Desktop retains Save chart PNG.
 
 ## Inflation expectations
 
@@ -68,3 +68,10 @@ The Expectations category separates consumer surveys, professional forecasts, bu
 Atlanta Fed BIE uses the reported mean of expected own-firm unit-cost growth over the next 12 months (decimal fraction multiplied by 100). It is not aggregate consumer inflation or the survey median. NY Fed MCT belongs to PCE underlying measures. Its official chart's central estimate (column 3, between lower/upper bands in columns 2/4) is retained as a reported annual model trend, never converted into monthly or annualized index changes. Selecting MCT uses Annual rates, as forecasts do. Original sources, frequencies, horizons and MCT disclaimer are included in the UI and Excel. These sources share the independent six-hour refresh gate and failed-download retries; full histories retain revisions.
 
 The page heading is Inflation dashboard. Exported/shared PNG titles name the selected series, with the rate and date range beneath them. Header and footer text wrap without truncation while retaining the 2400 × 1400 export size.
+
+
+## ISMI and update coverage
+
+Headline PCE ISMI uses the existing dashboard's published ism_data.csv baseline column ismi_headline_ar1_k3. It remains a share, never percent inflation or an annualized change. It always uses the separate right-hand ISMI (share) axis in both the page and PNG export, even when displayed alone. The left inflation axis is hidden for an ISMI-only chart. The CSV and Excel preserve the raw index and identify its units; the selected-value table reports shares alongside the selected inflation rate. It is organized under PCE / Inflation momentum.
+
+ISMI is polled independently until it matches the latest due BEA month, with cache-busting downloads and hourly retries after the upstream dashboard's automatic BEA update. Every displayed series is covered by an updater; regression tests check complete 52-series coverage and that every CPI series can trigger a retry independently. The calendar gate and data runner share the same CPI freshness function. Failed sources preserve prior validated histories, and successful independent sources can still publish. Shared ISMI axis/rate tests run in the automatic workflow. The top name banner has been removed; the footer retains the homepage link.

@@ -59,13 +59,13 @@ class DataTests(unittest.TestCase):
 
     def test_snapshot(self):
         data=json.loads((ROOT/'data.json').read_text())
-        self.assertEqual(len(data['series']),51)
+        self.assertEqual(len(data['series']),52)
         self.assertEqual(data['dates'][-1], data['latest_month'])
         for s in data['series']:
             for values in s['rates'].values():
                 self.assertEqual(len(values),len(data['dates']))
             i=data['dates'].index(s['through'])
-            self.assertIsNotNone(s['rates']['reported' if s.get('measure_type') in ('expectation','trend') else 'monthly'][i])
+            self.assertIsNotNone(s['rates']['reported' if s.get('measure_type') in ('expectation','trend','momentum') else 'monthly'][i])
         trimmed=next(s for s in data['series'] if s['id']=='trimmed')
         self.assertTrue(all(v is None for v in trimmed['rates']['three']))
 

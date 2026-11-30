@@ -54,7 +54,7 @@ class ExtraTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,'temporary source outage'):
                     update_all.run(True)
             result=json.loads((root/'data.json').read_text(encoding='utf-8'))
-            self.assertEqual(len(result['series']),51)
+            self.assertEqual(len(result['series']),52)
             self.assertEqual((root/'data.json').read_bytes(),saved)
             self.assertEqual(next(s for s in result['series'] if s['id']=='sticky_cpi')['rates'],next(s for s in original['series'] if s['id']=='sticky_cpi')['rates'])
             self.assertEqual(next(s for s in result['series'] if s['id']=='cyclical_pce')['rates'],next(s for s in original['series'] if s['id']=='cyclical_pce')['rates'])

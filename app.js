@@ -17,23 +17,68 @@ function hasReportedMeasures() {
   );
 }
 function valuesFor(s, rate) {
+  if (s.measure_type === "momentum") return s.rates.reported;
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
+}
+function seriesAxis(s) {
+  return s.measure_type === "momentum" ? "ismi" : "y";
+}
+function seriesLabel(s) {
+  return s.name + (seriesAxis(s) === "ismi" ? " (right axis)" : "");
+}
+function displayValue(s, value) {
+  if (value === null || value === undefined) return "—";
+  return s.unit === "share"
+    ? value.toFixed(3) + " share"
+    : format(value) + (s.unit === "pp" ? " pp" : "%");
+}
+function valueScales(size) {
+  const font = { family: "Source Sans", size };
+  return {
+    y: {
+      display: selected.some((id) => id !== "ismi"),
+      position: "left",
+      title: { display: true, text: axisLabel(), font },
+      grid: { color: (c) => (c.tick.value === 0 ? "#b1bdc4" : "#edf0f2") },
+      ticks: { font },
+    },
+    ismi: {
+      axis: "y",
+      display: selected.includes("ismi"),
+      position: "right",
+      title: { display: true, text: "ISMI (share)", font },
+      grid: { drawOnChartArea: false },
+      ticks: { font },
+    },
+  };
 }
 function syncRateMode() {
   const active = hasReportedMeasures(),
     select = $("rate");
-  if (active && select.value !== "reported") {
-    previousRate = select.value;
-    select.value = "reported";
+  const forced = active
+    ? "reported"
+    : selected.length === 1 && selected[0] === "ismi"
+      ? "index"
+      : null;
+  if (forced && select.value !== forced) {
+    if (!["reported", "index"].includes(select.value))
+      previousRate = select.value;
+    select.value = forced;
   }
-  if (!active && select.value === "reported") select.value = previousRate;
+  if (!forced && ["reported", "index"].includes(select.value))
+    select.value = previousRate;
   for (const option of select.options) {
-    option.disabled = active && option.value !== "reported";
-    option.hidden = option.value === "reported" ? !active : active;
+    option.disabled = Boolean(forced) && option.value !== forced;
+    option.hidden = forced
+      ? option.value !== forced
+      : ["reported", "index"].includes(option.value);
   }
-  select.title = active
-    ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
-    : "";
+  select.title =
+    forced === "index"
+      ? "ISMI is shown as its published share on the right axis. It is never annualized."
+      : active
+        ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
+        : "";
 }
 function latest() {
   return (
@@ -48,6 +93,7 @@ function latest() {
 }
 const seriesGroups = [
   ["PCE · Main", ["headline", "core"]],
+  ["PCE · Inflation momentum", ["ismi"]],
   [
     "PCE · Underlying measures",
     [
@@ -123,7 +169,7 @@ const month = (s) =>
   });
 function axisLabel() {
   const units = data.series
-    .filter((s) => selected.includes(s.id))
+    .filter((s) => selected.includes(s.id) && s.measure_type !== "momentum")
     .map((s) => s.unit === "pp");
   return units.length && units.every(Boolean)
     ? "Percentage points"
@@ -211,8 +257,8 @@ function renderPicker() {
         (id === "cpi_oer" ? " OER" : "");
       input.type = "checkbox";
       input.value = id;
-      input.setAttribute("aria-label", "Compare " + s.name);
-      label.append(input, document.createTextNode(s.name));
+      input.setAttribute("aria-label", "Compare " + seriesLabel(s));
+      label.append(input, document.createTextNode(seriesLabel(s)));
       fieldset.append(label);
       input.addEventListener("change", () => {
         if (input.checked && selected.length === 5) {
@@ -230,15 +276,15 @@ function renderPicker() {
   filterPicker();
 }
 function renderTable() {
-  const expectations = hasReportedMeasures();
+  const expectations = hasReportedMeasures() || selected.includes("ismi");
   $("indicators")
     .closest("table")
     .classList.toggle("expectations-table", Boolean(expectations));
   $("indicator-head").innerHTML = expectations
-    ? '<tr><th scope="col">Indicator</th><th scope="col">Annual rate</th><th scope="col">Horizon</th><th scope="col">As of</th></tr>'
+    ? '<tr><th scope="col">Indicator</th><th scope="col">Value</th><th scope="col">Measure / horizon</th><th scope="col">As of</th></tr>'
     : '<tr><th scope="col">Indicator</th><th scope="col">Monthly</th><th scope="col">1m ann.</th><th scope="col">3m ann.</th><th scope="col">6m ann.</th><th scope="col">12m</th></tr>';
   $("table-note").textContent = expectations
-    ? "Forecasts and model trends retain their reported annual rates. Observed inflation shows 12-month changes; contributions remain in percentage points. Select ⓘ for definitions and frequency."
+    ? "Forecasts and model trends retain their annual rates; ISMI retains its share and uses the right axis. Other values follow the selected rate. Select ⓘ for definitions and frequency."
     : inflationTableNote;
   $("selected-table-section").hidden = selected.length === 0;
   $("indicators").replaceChildren();
@@ -254,7 +300,7 @@ function renderTable() {
     label.append(
       swatch,
       document.createTextNode(
-        s.name +
+        seriesLabel(s) +
           (s.family === "PCE" && !s.name.includes("PCE") ? " · PCE" : "") +
           (s.unit === "pp" ? " (pp)" : ""),
       ),
@@ -297,8 +343,11 @@ function renderTable() {
     const i = data.dates.indexOf(s.through);
     if (expectations) {
       for (const text of [
-        format(valuesFor(s, "reported")[i]) + (s.unit === "pp" ? " pp" : "%"),
-        s.horizon || "Observed 12-month change",
+        displayValue(s, valuesFor(s, $("rate").value)[i]),
+        s.horizon ||
+          ($("rate").value === "reported" || $("rate").value === "year"
+            ? "Observed 12-month change"
+            : $("rate").selectedOptions[0].text),
         s.source_period ||
           (s.source_as_of?.length === 10
             ? new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString(
@@ -334,7 +383,8 @@ function draw() {
   const datasets = selected.map((id, j) => {
     const s = data.series.find((x) => x.id === id);
     return {
-      label: s.name,
+      label: seriesLabel(s),
+      yAxisID: seriesAxis(s),
       isBls: s.source === "BLS via FRED",
       unit: s.unit || "percent",
       data: dates.map((x) => valuesFor(s, rate)[x.i]),
@@ -416,8 +466,13 @@ function draw() {
       " Business survey: expected own-firm unit-cost growth.";
   if (selected.includes("mct"))
     $("chart-note").textContent += " NY Fed core trend: model estimate.";
+  if (selected.includes("ismi"))
+    $("chart-note").textContent +=
+      " ISMI uses the right axis (share); it is not an inflation rate.";
   if (chart) {
-    chart.options.scales.y.title.text = axisLabel();
+    const scales = valueScales(12);
+    chart.options.scales.y = scales.y;
+    chart.options.scales.ismi = scales.ismi;
     chart.data = cfg;
     chart.update("none");
     return;
@@ -438,8 +493,11 @@ function draw() {
             label: (c) =>
               c.dataset.label +
               ": " +
-              format(c.raw) +
-              (c.dataset.unit === "pp" ? " pp" : "%"),
+              (c.dataset.unit === "share"
+                ? c.raw == null
+                  ? "—"
+                  : c.raw.toFixed(3) + " share"
+                : format(c.raw) + (c.dataset.unit === "pp" ? " pp" : "%")),
           },
         },
       },
@@ -456,15 +514,7 @@ function draw() {
             },
           },
         },
-        y: {
-          title: {
-            display: true,
-            text: axisLabel(),
-            font: { family: "Source Sans", size: 12 },
-          },
-          grid: { color: (c) => (c.tick.value === 0 ? "#b1bdc4" : "#edf0f2") },
-          ticks: { font: { family: "Source Sans", size: 12 } },
-        },
+        ...valueScales(12),
       },
     },
   });
@@ -541,6 +591,7 @@ for (const id of ["start", "end", "rate"])
     document
       .querySelectorAll("[data-years]")
       .forEach((b) => b.setAttribute("aria-pressed", "false"));
+    if (id === "rate") renderTable();
     draw();
   });
 document
@@ -623,7 +674,9 @@ $("csv").onclick = () => {
         (s) =>
           s.name +
           " (" +
-          $("rate").selectedOptions[0].text +
+          (s.unit === "share"
+            ? "share; right axis"
+            : $("rate").selectedOptions[0].text) +
           (s.unit === "pp" ? "; pp" : "") +
           ")",
       ),
@@ -649,7 +702,7 @@ $("csv").onclick = () => {
 };
 function chartTitle() {
   return selected
-    .map((id) => data.series.find((s) => s.id === id).name)
+    .map((id) => seriesLabel(data.series.find((s) => s.id === id)))
     .join(" · ");
 }
 function canvasLines(ctx, text, width) {
@@ -738,10 +791,7 @@ async function createChartPNG() {
             },
           },
         },
-        y: {
-          ticks: { font: { size: 24 } },
-          title: { display: true, text: axisLabel(), font: { size: 24 } },
-        },
+        ...valueScales(24),
       },
     },
   });

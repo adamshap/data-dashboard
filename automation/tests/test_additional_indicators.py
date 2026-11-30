@@ -4,12 +4,25 @@ import sys
 import unittest
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from additional_indicators import parse_spf,parse_bie,parse_mct
+from additional_indicators import parse_spf,parse_bie,parse_mct,parse_ismi
+from source_status import ismi_needs_refresh
 
 def workbook(frame,sheet,header=True):
     out=BytesIO();frame.to_excel(out,sheet_name=sheet,index=False,header=header);return out.getvalue()
 
 class AdditionalIndicatorTests(unittest.TestCase):
+    def test_ismi_is_an_unscaled_baseline_share_with_independent_retry(self):
+        raw=b'date,ismi_headline_ar1_k3,ismi_headline_ar12_k3\n2026-09,-0.102,0.3\n2026-10,-0.085,0.4\n'
+        s=parse_ismi(raw)[0]
+        self.assertEqual(s['_rates']['reported'].tolist(),[-0.102,-0.085])
+        self.assertEqual(s['unit'],'share')
+        self.assertEqual(s['y_axis'],'right')
+        self.assertTrue(s['_rates']['annualized'].isna().all())
+        self.assertFalse(ismi_needs_refresh({'ismi':s},'2026-10'))
+        self.assertTrue(ismi_needs_refresh({'ismi':s},'2026-11'))
+        self.assertTrue(ismi_needs_refresh({},'2026-10'))
+        with self.assertRaises(ValueError):parse_ismi(raw.replace(b'2026-10',b'2026-11'))
+
     def test_spf_retains_quarterly_observations_without_monthly_fill(self):
         f=pd.DataFrame({'YEAR':[2026,2026],'QUARTER':[3,4],'INFCPI1YR':[2.4,2.5],'INFCPI10YR':[2.3,2.49]})
         p=pd.DataFrame({'YEAR':[2026,2026],'QUARTER':[3,4],'PCE10':[2.2,2.23]})

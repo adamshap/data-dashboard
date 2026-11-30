@@ -187,15 +187,12 @@ i.swatch {
   padding: 9px 0 18px;
 }
 #share {
-  display: none;
+  display: inline-block;
 }
 #share-status[hidden] {
   display: none;
 }
 @media (max-width: 640px) {
-  #share {
-    display: inline-block;
-  }
   #png {
     display: none;
   }

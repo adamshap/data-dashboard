@@ -2,12 +2,19 @@
 from datetime import datetime, timedelta, timezone
 SF_IDS=('cyclical_pce','acyclical_pce')
 SD_IDS=tuple(f'{kind}_{scope}_pce' for scope in ('headline','core') for kind in ('supply','demand','ambiguous'))
+CPI_IDS=frozenset(('cpi','core_cpi','cpi_core_goods','cpi_services_ex_energy','cpi_shelter','cpi_rent','cpi_oer','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'))
+
+def cpi_needs_refresh(series,expected_month):
+    return any(key not in series or series[key]['through']<expected_month for key in CPI_IDS)
 
 def sf_needs_refresh(series,expected_month):
     return any(key not in series or series[key]['through']<expected_month for key in SF_IDS)
 
 def sd_needs_refresh(series,expected_month):
     return any(key not in series or series[key]['through']<expected_month for key in SD_IDS)
+
+def ismi_needs_refresh(series,expected_month):
+    return 'ismi' not in series or series['ismi']['through']<expected_month
 
 def expectations_due(state,now):
     try:
