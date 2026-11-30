@@ -464,6 +464,17 @@ function positionPicker() {
   const above = box.top - top - 16;
   const upward = below < 240 && above > below;
   const panel = $("series-picker").querySelector(".series-panel");
+  if (height < 500) {
+    panel.style.position = "fixed";
+    panel.style.top = top + 12 + "px";
+    panel.style.bottom = "auto";
+    panel.style.left =
+      Math.max(12, Math.min(box.left, window.innerWidth - 364)) + "px";
+    panel.style.maxHeight = height - 24 + "px";
+    return;
+  }
+  panel.style.position = "absolute";
+  panel.style.left = "0";
   panel.style.top = upward ? "auto" : "calc(100% + 6px)";
   panel.style.bottom = upward ? "calc(100% + 6px)" : "auto";
   panel.style.maxHeight =

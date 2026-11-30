@@ -612,6 +612,9 @@ button:disabled {
   margin-left: auto;
   color: #476474;
 }
+#series-picker {
+  position: relative;
+}
 #series-picker > summary::after {
   margin-left: 10px;
 }
