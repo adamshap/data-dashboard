@@ -608,7 +608,9 @@ button:disabled {
 #series-picker > summary {
   height: 37px;
   padding: 6px 11px;
-  border: 1px solid #ced7db;
+  border: 1px solid #aebfc9;
+  background: #edf3f6;
+  color: #254f6a;
   border-radius: 5px;
   cursor: pointer;
   list-style: none;
@@ -885,9 +887,11 @@ button:disabled {
   height: 32px;
 }
 .presets button[aria-pressed="true"] {
-  background: #fff;
-  border-color: #d9e3e9;
-  box-shadow: 0 1px 2px #24364008;
+  background: #dce5eb;
+  border-color: #aebfc9;
+  color: #254f6a;
+  font-weight: 600;
+  box-shadow: none;
 }
 .table-heading > span {
   font-size: 13px;
@@ -974,4 +978,46 @@ td .info {
 .expectations-table td:nth-child(4) {
   white-space: nowrap;
   font-size: 13px;
+}
+#selected-table-section .active-rate {
+  background: #edf3f6;
+  color: #254f6a;
+}
+.indicator-context {
+  display: block;
+  margin: 3px 0 0 20px;
+  color: #60727d;
+  font-size: 12px;
+  line-height: 1.35;
+}
+@media (max-width: 640px) {
+  #selected-table-section .table-scroll {
+    overflow-x: visible;
+  }
+  .compact-indicators {
+    table-layout: fixed;
+    white-space: normal;
+  }
+  .compact-indicators th,
+  .compact-indicators td {
+    min-width: 0;
+    padding: 9px 10px;
+  }
+  .compact-indicators th:first-child,
+  .compact-indicators td:first-child {
+    width: 65%;
+    max-width: none;
+    position: static;
+    box-shadow: none;
+  }
+  .compact-indicators td:last-child {
+    white-space: nowrap;
+  }
+  .compact-indicators .indicator-name {
+    font-size: 14px;
+  }
+  .compact-indicators .info {
+    flex: none;
+    margin-left: 0;
+  }
 }

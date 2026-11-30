@@ -428,13 +428,25 @@ function renderPicker() {
   filterPicker();
 }
 function renderTable() {
-  const expectations = hasReportedMeasures() || selected.includes("ismi");
+  const expectations = hasReportedMeasures() || selected.includes("ismi"),
+    compact = window.matchMedia("(max-width: 640px)").matches,
+    rate = $("rate").value;
   $("indicators")
     .closest("table")
     .classList.toggle("expectations-table", Boolean(expectations));
-  $("indicator-head").innerHTML = expectations
+  $("indicators").closest("table").classList.toggle("compact-indicators", compact);
+  $("indicator-head").innerHTML = compact
+    ? '<tr><th scope="col">Indicator</th><th scope="col" class="active-rate"></th></tr>'
+    : expectations
     ? '<tr><th scope="col">Indicator</th><th scope="col">Value</th><th scope="col">Measure / horizon</th><th scope="col">As of</th></tr>'
     : '<tr><th scope="col">Indicator</th><th scope="col">Monthly</th><th scope="col">1m ann.</th><th scope="col">3m ann.</th><th scope="col">6m ann.</th><th scope="col">12m</th></tr>';
+  const activeColumn = compact || expectations ? 1 : horizons.indexOf(rate) + 1;
+  const activeHeader = $("indicator-head").querySelectorAll("th")[activeColumn];
+  if (compact) activeHeader.textContent = expectations ? "Value" : $("rate").selectedOptions[0].text;
+  if (activeHeader && activeColumn > 0) {
+    activeHeader.classList.add("active-rate");
+    activeHeader.setAttribute("aria-label", activeHeader.textContent + ", selected chart rate");
+  }
   $("table-note").textContent = expectations
     ? "Forecasts and model trends retain their annual rates; ISMI retains its share and uses the right axis. Other values follow the selected rate. Select ⓘ for definitions and frequency."
     : inflationTableNote;
@@ -483,7 +495,7 @@ function renderTable() {
       const detail = document.createElement("tr");
       detail.className = "definition-row";
       const cell = document.createElement("td");
-      cell.colSpan = expectations ? 4 : 6;
+      cell.colSpan = compact ? 2 : expectations ? 4 : 6;
       cell.style.cssText =
         "white-space:normal;font-size:13px;text-align:left;color:#60727d;padding:10px";
       cell.textContent = s.definition;
@@ -493,9 +505,23 @@ function renderTable() {
     };
     label.append(info);
     td.append(label);
+    if (compact && expectations) {
+      const context = document.createElement("span");
+      context.className = "indicator-context";
+      context.textContent = [
+        s.horizon || (rate === "reported" || rate === "year" ? "Observed 12-month change" : $("rate").selectedOptions[0].text),
+        observationLabel(s),
+      ].join(" · ");
+      td.append(context);
+    }
     row.append(td);
     const i = data.dates.indexOf(s.through);
-    if (expectations) {
+    if (compact) {
+      const cell = document.createElement("td");
+      cell.className = "active-rate";
+      cell.textContent = displayValue(s, valuesFor(s, rate)[i]);
+      row.append(cell);
+    } else if (expectations) {
       for (const text of [
         displayValue(s, valuesFor(s, $("rate").value)[i]),
         s.horizon ||
@@ -514,9 +540,13 @@ function renderTable() {
         cell.textContent = format(s.rates[h][i]);
         row.append(cell);
       }
+    if (!compact && activeColumn > 0) row.children[activeColumn].classList.add("active-rate");
     $("indicators").append(row);
   }
 }
+window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
+  if (data) renderTable();
+});
 function draw() {
   $("csv").disabled = selected.length === 0;
   $("png").disabled = selected.length === 0;
@@ -740,9 +770,10 @@ function save(blob, name) {
 for (const id of ["start", "end", "rate"])
   $(id).addEventListener("change", () => {
     if ($("start").value > $("end").value) $("start").value = $("end").value;
-    document
-      .querySelectorAll("[data-years]")
-      .forEach((b) => b.setAttribute("aria-pressed", "false"));
+    if (id !== "rate")
+      document
+        .querySelectorAll("[data-years]")
+        .forEach((b) => b.setAttribute("aria-pressed", "false"));
     if (id === "rate") renderTable();
     draw();
   });

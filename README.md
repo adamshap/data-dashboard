@@ -104,3 +104,7 @@ The public `preview.png` is a stable direct image link. Metadata points to an im
 ## Context-specific rate menu and concise notes
 
 The Rate select contains only the five inflation transformations for ordinary/mixed-ISMI selections, As reported for expectations/model trends, or ISMI share for ISMI alone. Options are rebuilt rather than hidden, avoiding native Safari pickers displaying irrelevant hidden options. Removing special series restores the prior inflation rate. Sources and definitions now uses brief grouped notes, a one-sentence ISMI description and collapsed Data credits; detailed series definitions and workbook documentation remain available.
+
+## Responsive selected-values table
+
+At phone widths (640px and below), the selected-series table shows only Indicator and the value at the active rate. Forecast/trend/ISMI rows retain horizon and observation date below the name, and values retain percent, percentage-point or share units. Wider layouts retain all rate columns and subtly highlight the active one. Crossing the breakpoint rebuilds the table; definition disclosures span the correct columns. The series selector and active date preset use stronger contrast from the existing palette. Rate changes preserve the active date preset. Chart rendering, dimensions, colors, PNG generation and image-only sharing remain unchanged.
