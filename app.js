@@ -487,7 +487,22 @@ function renderPicker() {
   syncPicker();
   filterPicker();
 }
+function selectedSourceVisible(ids, selection) {
+  return ids.split(/\s+/).some(id => selection.includes(id));
+}
+function renderSources() {
+  document.querySelectorAll("[data-source-series]").forEach(entry => {
+    entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, selected);
+  });
+  const credits = document.querySelector(".source-credits");
+  credits.hidden = !Array.from(credits.querySelectorAll("[data-source-series]")).some(entry => !entry.hidden);
+  $("recession-source").hidden = !$("recessions").checked;
+  $("source-help").textContent = selected.length
+    ? "Select ⓘ beside an indicator for its full definition."
+    : "Choose a series to see its source and definition.";
+}
 function renderTable() {
+  renderSources();
   const expectations = hasReportedMeasures() || selected.includes("ismi"),
     compact = window.matchMedia("(max-width: 640px)").matches,
     rate = $("rate").value;
@@ -968,7 +983,10 @@ $("source-dates").addEventListener("keydown", (event) => {
 document.addEventListener("pointerdown", (event) => {
   if (!$("source-dates").contains(event.target)) $("source-dates").open = false;
 });
-$("recessions").addEventListener("change", draw);
+$("recessions").addEventListener("change", () => {
+  renderSources();
+  draw();
+});
 function selectFamily(family) {
   seriesFamily = family;
   document.querySelectorAll("[data-family]").forEach((button) => {

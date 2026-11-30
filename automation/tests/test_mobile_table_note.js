@@ -40,4 +40,14 @@ assert.equal(desktop([pce,ismi],"year",true),"12-month percentage changes. ISMI 
 assert.equal(desktop([missing]),"— = unavailable.");
 assert.equal(desktop([{...pce,rates:{year:[3.2]}}]),"Percentage changes. — = unavailable.");
 assert.equal(desktop([]),"");
+vm.runInContext(source.slice(source.indexOf("function selectedSourceVisible("),source.indexOf("function renderSources(")),context);
+assert.equal(context.selectedSourceVisible("headline core",["headline"]),true);
+assert.equal(context.selectedSourceVisible("headline core",["cpi"]),false);
+assert.equal(context.selectedSourceVisible("exp_ny_1 exp_ny_3",["exp_ny_5"]),false);
+assert.equal(context.selectedSourceVisible("headline core",[]),false);
+const html=fs.readFileSync(path.join(__dirname,"../../index.html"),"utf8"),
+  mainSources=html.slice(html.indexOf('<details class="sources">'),html.indexOf('<details class="source-credits"')),
+  sourceGroups=[...mainSources.matchAll(/data-source-series="([^"]+)"/g)].map(m=>m[1]),
+  series=JSON.parse(fs.readFileSync(path.join(__dirname,"../../data.json"),"utf8")).series;
+for(const s of series) assert.equal(sourceGroups.filter(ids=>context.selectedSourceVisible(ids,[s.id])).length,1,s.id+" has exactly one source entry");
 console.log("Desktop and mobile table notes describe only selected, displayed values and rates.");

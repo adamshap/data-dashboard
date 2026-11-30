@@ -242,59 +242,86 @@
       </section>
       <details class="sources">
         <summary>Sources and definitions</summary>
-        <p>
-          <strong>Prices:</strong>
-          <a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx">BEA PCE</a>,
-          <a href="https://www.bls.gov/cpi/">BLS CPI</a>, and
-          <a href="https://www.bls.gov/ppi/">BLS PPI</a>.
-          <a href="https://www.bls.gov/mxp/">Import prices</a> are unadjusted (NSA)
-          and exclude import duties. BLS indexes are obtained through FRED.
+        <p data-source-series="headline core goods core_goods services core_services durables nondurables food energy housing health market market_core pce_nonhousing_services" hidden>
+          <a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx">BEA PCE</a>: Consumer spending price indexes.
         </p>
-        <p>
-          <strong>Underlying inflation:</strong>
-          <a href="https://www.dallasfed.org/research/pce">Dallas Fed trimmed mean</a>,
-          <a href="https://www.clevelandfed.org/indicators-and-data/median-pce-inflation">Cleveland Fed median PCE</a>,
-          <a href="https://www.clevelandfed.org/indicators-and-data/median-cpi">median/trimmed CPI</a>,
-          <a href="https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi">Atlanta Fed sticky/flexible CPI</a>, and
-          <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed cyclical/acyclical PCE</a>.
-          Available horizons vary by measure.
+        <p data-source-series="cpi core_cpi cpi_ex_shelter cpi_food cpi_energy cpi_core_goods cpi_services_ex_energy cpi_shelter cpi_rent cpi_oer" hidden>
+          <a href="https://www.bls.gov/cpi/">BLS CPI</a>: Consumer price indexes, obtained through FRED.
         </p>
-        <p>
-          <strong><a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI:</a></strong>
-          Inflation-shock momentum, expressed as a share on the right axis—not an inflation rate.
+        <p data-source-series="ppi ppi_core" hidden>
+          <a href="https://www.bls.gov/ppi/">BLS PPI</a>: Domestic producer prices, obtained through FRED.
         </p>
-        <p>
-          <strong><a href="https://adamshap.github.io/supply-demand-webapp/">Supply and demand:</a></strong>
-          Contributions to PCE inflation in percentage points, including the ambiguous component.
+        <p data-source-series="import_prices import_nonfuel" hidden>
+          <a href="https://www.bls.gov/mxp/">BLS import prices</a>: Unadjusted indexes; exclude import duties. Obtained through FRED.
         </p>
-        <p>
-          <strong>Expectations and trends:</strong>
-          <a href="https://www.newyorkfed.org/microeconomics/sce">NY Fed consumer survey</a>,
-          <a href="https://www.sca.isr.umich.edu/tables.html">Michigan consumer survey</a>,
-          <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts">Philadelphia Fed SPF</a>,
-          <a href="https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations">Atlanta Fed business survey</a>, and
-          <a href="https://www.newyorkfed.org/research/policy/mct">NY Fed core trend</a>.
-          “As reported” preserves published annual rates and horizons.
-          <a href="https://fred.stlouisfed.org/series/T5YIE">Treasury breakevens</a> and
-          <a href="https://fred.stlouisfed.org/series/T5YIFR">5y5y forward</a>
-          are monthly averages and include risk/liquidity premiums.
+        <p data-source-series="trimmed" hidden>
+          <a href="https://www.dallasfed.org/research/pce">Dallas Fed trimmed mean PCE</a>: Excludes the largest and smallest price changes.
         </p>
-        <p>
-          <strong><a href="https://fred.stlouisfed.org/series/USREC">Recessions:</a></strong>
-          Gray bands show NBER recession months.
-          Data update automatically; missing observations remain blank.
-          See Source dates for releases, or ⓘ and the Excel download for detailed definitions.
+        <p data-source-series="median_pce" hidden>
+          <a href="https://www.clevelandfed.org/indicators-and-data/median-pce-inflation">Cleveland Fed median PCE</a>: The expenditure-weighted middle price change.
         </p>
-        <details class="source-credits">
+        <p data-source-series="median_cpi" hidden>
+          <a href="https://www.clevelandfed.org/indicators-and-data/median-cpi">Cleveland Fed median CPI</a>: The expenditure-weighted middle price change.
+        </p>
+        <p data-source-series="trimmed_cpi" hidden>
+          <a href="https://www.clevelandfed.org/indicators-and-data/median-cpi">Cleveland Fed trimmed-mean CPI</a>: Excludes the highest and lowest 8% of weighted price changes.
+        </p>
+        <p data-source-series="sticky_cpi core_sticky_cpi" hidden>
+          <a href="https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi">Atlanta Fed sticky-price CPI</a>: Prices that change relatively infrequently.
+        </p>
+        <p data-source-series="flexible_cpi core_flexible_cpi" hidden>
+          <a href="https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi">Atlanta Fed flexible-price CPI</a>: Prices that change relatively frequently.
+        </p>
+        <p data-source-series="cyclical_pce" hidden>
+          <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed cyclical core PCE</a>: Inflation in categories sensitive to economic conditions.
+        </p>
+        <p data-source-series="acyclical_pce" hidden>
+          <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed acyclical core PCE</a>: Inflation in categories less sensitive to economic conditions.
+        </p>
+        <p data-source-series="ismi" hidden>
+          <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI</a>: Inflation-shock momentum, expressed as a share on the right axis—not an inflation rate.
+        </p>
+        <p data-source-series="supply_headline_pce demand_headline_pce ambiguous_headline_pce supply_core_pce demand_core_pce ambiguous_core_pce" hidden>
+          <a href="https://adamshap.github.io/supply-demand-webapp/">Supply and demand decomposition</a>: Selected contributions to PCE inflation, in percentage points.
+        </p>
+        <p data-source-series="exp_ny_1 exp_ny_3 exp_ny_5" hidden>
+          <a href="https://www.newyorkfed.org/microeconomics/sce">NY Fed consumer survey</a>: Median inflation expectations at the selected horizons.
+        </p>
+        <p data-source-series="exp_mich_1 exp_mich_5_10" hidden>
+          <a href="https://www.sca.isr.umich.edu/tables.html">Michigan consumer survey</a>: Median inflation expectations at the selected horizons.
+        </p>
+        <p data-source-series="exp_spf_cpi_1 exp_spf_cpi_10 exp_spf_pce_10" hidden>
+          <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts">Philadelphia Fed SPF</a>: Median professional forecasts; quarterly observations.
+        </p>
+        <p data-source-series="exp_bie" hidden>
+          <a href="https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations">Atlanta Fed business survey</a>: Expected own-firm unit cost growth over the next year.
+        </p>
+        <p data-source-series="mct" hidden>
+          <a href="https://www.newyorkfed.org/research/policy/mct">NY Fed core trend</a>: Model estimate of persistent core PCE inflation; published annual rate.
+        </p>
+        <p data-source-series="exp_market_5" hidden>
+          <a href="https://fred.stlouisfed.org/series/T5YIE">5-year Treasury breakeven</a>: Monthly averages; include risk and liquidity premiums.
+        </p>
+        <p data-source-series="exp_market_10" hidden>
+          <a href="https://fred.stlouisfed.org/series/T10YIE">10-year Treasury breakeven</a>: Monthly averages; include risk and liquidity premiums.
+        </p>
+        <p data-source-series="exp_market_5_5" hidden>
+          <a href="https://fred.stlouisfed.org/series/T5YIFR">5y5y Treasury forward</a>: Monthly averages; include risk and liquidity premiums.
+        </p>
+        <p id="recession-source" hidden>
+          <a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.
+        </p>
+        <p id="source-help">Select ⓘ beside an indicator for its full definition.</p>
+        <details class="source-credits" hidden>
           <summary>Data credits</summary>
-          <p>
-            ISMI: Lansing and Shapiro (2026), headline PCE baseline (AR(1), k=3).
-            SF Fed cyclical/acyclical measures: Mahedy and Shapiro (2017).
+          <p data-source-series="ismi" hidden>ISMI: Lansing and Shapiro (2026), headline PCE baseline (AR(1), k=3).</p>
+          <p data-source-series="cyclical_pce acyclical_pce" hidden>SF Fed cyclical/acyclical measures: Mahedy and Shapiro (2017).</p>
+          <p data-source-series="median_pce median_cpi trimmed_cpi" hidden>
             Cleveland Fed data and derived rates:
             <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-            Michigan data: Surveys of Consumers, University of Michigan.
           </p>
-          <p>
+          <p data-source-series="exp_mich_1 exp_mich_5_10" hidden>Michigan data: Surveys of Consumers, University of Michigan.</p>
+          <p data-source-series="exp_ny_1 exp_ny_3 exp_ny_5" hidden>
             Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve
             Bank of New York (FRBNY). The SCE data are available without charge at
             <a href="https://www.newyorkfed.org/microeconomics/sce">www.newyorkfed.org</a>
@@ -302,7 +329,7 @@
             any responsibility for this analysis and interpretation of Survey of
             Consumer Expectations data.
           </p>
-          <p>
+          <p data-source-series="mct" hidden>
             Multivariate Core Trend estimates are not official estimates of the
             New York Fed, its President, the Federal Reserve System or the FOMC.
           </p>
