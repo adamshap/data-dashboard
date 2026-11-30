@@ -107,16 +107,23 @@ class SpendingTests(unittest.TestCase):
         by={s['id']:deepcopy(s) for s in old['series']}
         pce=[by[s[0]] for s in sp.PCE_SPECS]
         i=old['dates'].index(pce[0]['through']);pce[0]['rates']['year'][i]+=.1
+        # Another source can advance the calendar while production is unavailable.
+        news=deepcopy(by['news_sentiment'])
+        next_month=pd.Period(old['dates'][-1],freq='M')+1
+        news['through']=str(next_month)
+        news['_rates']={h:pd.Series(v+[.2 if h=='reported' else np.nan],index=pd.period_range(old['dates'][0],next_month,freq='M')) for h,v in news['rates'].items()}
         def fetch(url):
             if url==sp.FRED:raise OSError('temporary outage')
             return b'fixture'
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);(root/'spending-data.json').write_text(json.dumps(old))
             (root/'data.json').write_bytes((sp.ROOT/'data.json').read_bytes())
-            with patch.object(sp,'ROOT',root),patch.object(sp,'fetch',fetch),patch.object(sp,'parse_pce',return_value=pce),patch.object(sp,'parse_gdp',return_value=[by[s[0]] for s in sp.GDP_SPECS+sp.OVERVIEW_SPECS]),patch.object(sp,'parse_manufacturing',return_value=[by[prefix+v[0]] for v in sp.M3_SPECS for prefix in ('real_','nominal_')]),patch.object(sp,'parse_michigan',return_value=[by[k] for k in ('consumer_sentiment','consumer_conditions','consumer_expectations')]),patch.object(sp,'parse_philly',return_value=[by[k] for k in ('business_conditions','business_outlook','business_capex_outlook')]),patch.object(sp,'parse_news',return_value=[by['news_sentiment']]),patch.object(sp,'release_dates',return_value=(deepcopy(old['source_releases']),[])):
+            with patch.object(sp,'ROOT',root),patch.object(sp,'fetch',fetch),patch.object(sp,'parse_pce',return_value=pce),patch.object(sp,'parse_gdp',return_value=[by[s[0]] for s in sp.GDP_SPECS+sp.OVERVIEW_SPECS]),patch.object(sp,'parse_manufacturing',return_value=[by[prefix+v[0]] for v in sp.M3_SPECS for prefix in ('real_','nominal_')]),patch.object(sp,'parse_michigan',return_value=[by[k] for k in ('consumer_sentiment','consumer_conditions','consumer_expectations')]),patch.object(sp,'parse_philly',return_value=[by[k] for k in ('business_conditions','business_outlook','business_capex_outlook')]),patch.object(sp,'parse_news',return_value=[news]),patch.object(sp,'release_dates',return_value=(deepcopy(old['source_releases']),[])):
                 with self.assertRaisesRegex(RuntimeError,'temporary outage'):sp.run()
             new=json.loads((root/'spending-data.json').read_text());current={s['id']:s for s in new['series']}
-            self.assertEqual(current['industrial_production'],by['industrial_production'])
+            self.assertEqual(current['industrial_production']['levels'][:-1],by['industrial_production']['levels'])
+            self.assertIsNone(current['industrial_production']['levels'][-1])
+            self.assertEqual(new['dates'][-1],str(next_month))
             self.assertAlmostEqual(current['real_pce']['rates']['year'][i],pce[0]['rates']['year'][i],places=6)
             self.assertEqual(len(new['series']),48)
 

@@ -371,6 +371,7 @@ def run(cache=None):
             item={k:v for k,v in s.items() if k not in ('_rates','_levels','_deflator_levels','rates')}
             item['rates']={h:clean(v.reindex(dates)) for h,v in rr.items()}
             if '_levels' in s:item['levels']=clean(s['_levels'].reindex(dates))
+            elif 'levels' in s:item['levels']=clean(pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates))
             if '_deflator_levels' in s:deflators[s['deflator_code']]=clean(s['_deflator_levels'].reindex(dates))
             items.append(item)
     releases,release_errors=release_dates(items,previous.get('source_releases',{}))
