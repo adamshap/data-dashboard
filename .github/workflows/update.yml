@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -94,3 +94,10 @@ jobs:
           path: _site
       - uses: actions/deploy-pages@v5
         id: deployment
+        continue-on-error: true
+      - name: Allow GitHub artifact indexing before retry
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 15
+      - uses: actions/deploy-pages@v5
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
