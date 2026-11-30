@@ -1055,8 +1055,8 @@ function renderHeatmap() {
         const average = column === 1, current = column === 0,
           value = average ? stats.mean : stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
-          reference = stats.mean === null ? "2016–2019 pre-pandemic reference unavailable" : `2016–2019 pre-pandemic average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
-          direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above reference average" : value < stats.mean ? "; below reference average" : "; at reference average",
+          reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
+          direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
             : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}.`;
@@ -1107,8 +1107,8 @@ function syncHeatmapView() {
   document.querySelectorAll(".heatmap-group th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
   document.querySelector(".heatmap-hint").textContent = currentOnly
     ? "Scroll for all measures. Tap a value for details."
-    : fullDesktop ? "All measures and months shown. Select a cell for its reference average."
-    : "Scroll for all measures and months. Select a cell for its reference average.";
+    : fullDesktop ? "All measures and months shown. Select a cell for its pre-pandemic average."
+    : "Scroll for all measures and months. Select a cell for its pre-pandemic average.";
   const active = $("heatmap-body").querySelector('.heatmap-cell[tabindex="0"]');
   if (currentOnly && active?.closest(".heatmap-history-column")) {
     active.tabIndex = -1;
