@@ -1014,7 +1014,7 @@ function heatmapTextColor(background) {
 }
 function renderHeatmap() {
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
-  for (const label of ["Measure", "2015–19 avg.", ...months.map(month), "Current"]) {
+  for (const label of ["Measure", "Current", ...months.map(month), "2015–19 avg."]) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
@@ -1044,9 +1044,9 @@ function renderHeatmap() {
       label.textContent = s.name + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : " (%)");
       label.title = s.definition;
       row.append(label);
-      const indices = [-2, ...months.map(date => data.dates.indexOf(date)), stats.latestIndex];
+      const indices = [stats.latestIndex, ...months.map(date => data.dates.indexOf(date)), -2];
       indices.forEach((index, column) => {
-        const average = column === 0, current = column === indices.length - 1,
+        const average = column === indices.length - 1, current = column === 0,
           value = average ? stats.mean : stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
           reference = stats.mean === null ? "2015–19 reference unavailable" : `2015–19 average ${displayValue(s, stats.mean)} (${stats.n} observations)`,

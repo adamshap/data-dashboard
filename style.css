@@ -1252,8 +1252,15 @@ td .info {
   font-weight: 400;
 }
 #heatmap-table thead th:first-child { z-index: 4; }
-#heatmap-table thead th:nth-child(2) { width: 76px; }
-#heatmap-table thead th:last-child { width: 82px; }
+#heatmap-table thead th:last-child { width: 76px; }
+#heatmap-table thead th:nth-child(2) { width: 88px; }
+#heatmap-table thead th:nth-child(2),
+#heatmap-table .heatmap-row td:nth-child(2) {
+  border-right: 2px solid #b8c5cd;
+  padding-right: 7px;
+}
+#heatmap-table thead th:nth-child(3),
+#heatmap-table .heatmap-row td:nth-child(3) { padding-left: 7px; }
 #heatmap-table .heatmap-group th {
   position: static;
   padding: 12px 0 5px;
