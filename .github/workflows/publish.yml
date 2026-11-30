@@ -18,6 +18,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -r automation/preview-requirements.txt
       - name: Stage public files only
         run: python automation/package_site.py --output _site
       - uses: actions/configure-pages@v6

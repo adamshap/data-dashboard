@@ -1,0 +1,56 @@
+from copy import deepcopy
+from io import BytesIO
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from PIL import Image
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from sharing_preview import preview_png
+from package_site import package,ROOT
+
+
+class SharingPreviewTests(unittest.TestCase):
+    def setUp(self):
+        self.content=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))
+        self.font=ROOT/'assets/source-sans-3-preview.ttf'
+
+    def test_card_is_png_at_social_sharing_dimensions(self):
+        raw,through=preview_png(self.content,self.font)
+        with Image.open(BytesIO(raw)) as image:
+            self.assertEqual(image.format,'PNG')
+            self.assertEqual(image.size,(1200,630))
+            # A rendered blue curve must be present, not a blank chart.
+            self.assertGreater(sum(1 for r,g,b in image.get_flattened_data() if b>r*1.5 and b>g and r<80),1000)
+        self.assertEqual(through,self.content['bea_through'])
+
+    def test_new_month_and_revisions_change_the_image(self):
+        raw,_=preview_png(self.content,self.font)
+        revised=deepcopy(self.content)
+        s=next(s for s in revised['series'] if s['id']=='headline')
+        i=revised['dates'].index(s['through'])
+        s['rates']['year'][i]+=0.3
+        self.assertNotEqual(raw,preview_png(revised,self.font)[0])
+        # Advance the staged PCE vintage, without relying on a wall-clock date.
+        year,month=map(int,s['through'].split('-'))
+        new=f'{year+(month==12):04}-{month%12+1:02}'
+        revised['dates']=revised['dates'][:i+1]+[new]
+        s['rates']['year']=s['rates']['year'][:i+1]+[3.0]
+        s['through']=new
+        image,through=preview_png(revised,self.font)
+        self.assertEqual(through,new)
+        self.assertNotEqual(raw,image)
+
+    def test_packaged_metadata_points_to_rendered_image_without_changing_body(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)
+            package(out)
+            html=(out/'index.html').read_text(encoding='utf-8')
+            original=(ROOT/'index.html').read_text(encoding='utf-8')
+            self.assertEqual(html.split('<body>')[1],original.split('<body>')[1])
+            report=json.loads((out/'preview-release.json').read_text())
+            self.assertIn(report['image'],html)
+            self.assertEqual((out/report['image']).read_bytes(),(out/'preview.png').read_bytes())
+            self.assertEqual(report['data_through'],self.content['bea_through'])
+            self.assertEqual(report['data_version'],json.loads((out/'manifest.json').read_text())['version'])
