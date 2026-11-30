@@ -5,7 +5,7 @@ const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
 let data,
   chart,
   version,
-  selected = ["headline", "core", "trimmed"];
+  selected = ["headline", "core"];
 function latest() {
   return (
     data.series
@@ -449,7 +449,7 @@ $("series-search").addEventListener("input", filterPicker);
 $("series-reset").onclick = () => {
   $("series-search").value = "";
   filterPicker();
-  changeSelection(["headline", "core", "trimmed"]);
+  changeSelection(["headline", "core"]);
 };
 $("series-done").onclick = () => {
   $("series-picker").removeAttribute("open");
