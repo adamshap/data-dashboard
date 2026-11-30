@@ -991,7 +991,7 @@ async function exportChart(mode) {
       const file = new File([blob], filename, { type: "image/png" });
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         try {
-          await navigator.share({ files: [file], title: chartTitle() });
+          await navigator.share({ files: [file] });
           return;
         } catch (error) {
           if (error.name === "AbortError") return;
