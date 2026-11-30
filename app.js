@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id),
 const spendingView = document.body?.dataset.dashboard === "spending";
 const defaultSeries = spendingView ? ["real_pce", "real_private_final"] : ["headline", "core"];
 const dataPrefix = spendingView ? "spending-" : "";
-const downloadPrefix = spendingView ? "real-spending" : "inflation";
+const downloadPrefix = spendingView ? "real-activity" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
 let data,
   chart,
@@ -1250,7 +1250,7 @@ async function load(initial = false) {
   if (spendingView) seriesGroups = data.groups;
   version = m.version;
   $("status").textContent =
-    (spendingView ? "Household spending through " : "PCE through ") +
+    "PCE through " +
     month(data.bea_through) +
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
   renderSourceDates();

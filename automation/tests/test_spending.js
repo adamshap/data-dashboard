@@ -24,6 +24,6 @@ ctx.selected=["real_pce"];ctx.syncRateMode();assert.equal(rate.value,"year");ass
 const html=fs.readFileSync(path.join(root,"spending.html"),"utf8");
 const shown=[...html.matchAll(/data-source-series="([^"]+)"/g)].flatMap(m=>m[1].split(/\s+/));
 for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source explanation");
-assert.ok(html.includes('aria-current="page">Real spending'));
+assert.ok(html.includes('aria-current="page">Real activity'));
 assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1>Inflation dashboard</h1>'));
 console.log("Spending: all 48 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");

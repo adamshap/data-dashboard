@@ -26,27 +26,27 @@ MICH_COMPONENTS='https://www.sca.isr.umich.edu/files/tbmiccice.csv'
 PHILLY='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/MBOS/Historical-Data/Diffusion-Indexes/bos_dif.csv'
 NEWS='https://www.frbsf.org/wp-content/uploads/news-sentiment-chart-1.csv'
 NEWS_PAGE='https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/'
-PCE_SPECS=[('real_pce','Real household spending','DPCERX'),('real_goods','Real goods spending','DGDSRX'),('real_durables','Real durable goods spending','DDURRX'),('real_nondurables','Real nondurable goods spending','DNDGRX'),('real_services','Real services spending','DSERRX')]
+PCE_SPECS=[('real_pce','Real consumer spending (PCE)','DPCERX'),('real_goods','Real Personal Consumption Expenditures: Goods','DGDSRX'),('real_durables','Real Personal Consumption Expenditures: Durable Goods','DDURRX'),('real_nondurables','Real Personal Consumption Expenditures: Nondurable Goods','DNDGRX'),('real_services','Real Personal Consumption Expenditures: Services','DSERRX')]
 GDP_SPECS=[
- ('real_gdp','Real GDP','A191RX','Overview'),
- ('real_business','Real business fixed investment','A008RX','Businesses'),
- ('real_structures','Real business structures','B009RX','Businesses'),
- ('real_equipment','Real equipment investment','Y033RX','Businesses'),
- ('real_intellectual','Real intellectual property investment','Y001RX','Businesses'),
- ('real_residential','Real residential investment','A011RX','Households'),
- ('real_exports','Real exports','A020RX','Foreign'),('real_exports_goods','Real goods exports','A253RX','Foreign'),('real_exports_services','Real services exports','A646RX','Foreign'),
- ('real_imports','Real imports','A021RX','Foreign'),('real_imports_goods','Real goods imports','A255RX','Foreign'),('real_imports_services','Real services imports','B656RX','Foreign'),
- ('real_government','Real government purchases','A822RX','Government'),('real_federal','Real federal purchases','A823RX','Government'),('real_defense','Real defense purchases','A824RX','Government'),('real_nondefense','Real federal nondefense purchases','A825RX','Government'),('real_state_local','Real state & local purchases','A829RX','Government')]
-OVERVIEW_SPECS=[('real_domestic_final','Real final domestic demand','A713RX','Overview'),('real_private_final','Real private domestic demand','LB000003','Overview')]
+ ('real_gdp','Real Gross Domestic Product','A191RX','Overview'),
+ ('real_business','Real Private Nonresidential Fixed Investment','A008RX','Businesses'),
+ ('real_structures','Real gross private domestic investment: Fixed investment: Nonresidential: Structures','B009RX','Businesses'),
+ ('real_equipment','Real Gross Private Domestic Investment: Fixed Investment: Nonresidential: Equipment','Y033RX','Businesses'),
+ ('real_intellectual','Real Gross Private Domestic Investment: Fixed Investment: Nonresidential: Intellectual Property Products','Y001RX','Businesses'),
+ ('real_residential','Real Private Residential Fixed Investment','A011RX','Households'),
+ ('real_exports','Real Exports of Goods and Services','A020RX','Foreign'),('real_exports_goods','Real exports of goods','A253RX','Foreign'),('real_exports_services','Real exports of services','A646RX','Foreign'),
+ ('real_imports','Real imports of goods and services','A021RX','Foreign'),('real_imports_goods','Real imports of goods','A255RX','Foreign'),('real_imports_services','Real imports of services','B656RX','Foreign'),
+ ('real_government','Real Government Consumption Expenditures and Gross Investment','A822RX','Government'),('real_federal','Real Federal Consumption Expenditures and Gross Investment','A823RX','Government'),('real_defense','Real government consumption expenditures and gross investment: Federal: National defense','A824RX','Government'),('real_nondefense','Real government consumption expenditures and gross investment: Federal: Nondefense','A825RX','Government'),('real_state_local','Real State and Local Consumption Expenditures & Gross Investment, 1 Decimal','A829RX','Government')]
+OVERVIEW_SPECS=[('real_domestic_final','Real final sales to domestic purchasers','A713RX','Overview'),('real_private_final','Real Final Sales to Private Domestic Purchasers','LB000003','Overview')]
 
 M3_SPECS=[
- ('manufacturing_shipments','Manufacturers’ shipments','AMTMVS','WPSFD49207','Census · Manufacturing'),
- ('manufacturing_orders','Manufacturers’ new orders','AMTMNO','WPSFD49207','Census · Manufacturing'),
- ('durable_shipments','Durable goods shipments','AMDMVS','WPSFD4131','Census · Durable goods'),
- ('durable_orders','Durable goods new orders','DGORDER','WPSFD4131','Census · Durable goods'),
- ('ex_transport_orders','Durable orders ex transportation','ADXTNO','WPSFD4131','Census · Durable goods'),
- ('core_capital_shipments','Core capital goods shipments','ANXAVS','WPSFD41312','Census · Durable goods'),
- ('core_capital_orders','Core capital goods new orders','ANDENO','WPSFD41312','Census · Durable goods')]
+ ('manufacturing_shipments','Manufacturers’ Value of Shipments: Total Manufacturing','AMTMVS','WPSFD49207','Census · Manufacturing'),
+ ('manufacturing_orders','Manufacturers’ New Orders: Total Manufacturing','AMTMNO','WPSFD49207','Census · Manufacturing'),
+ ('durable_shipments','Manufacturers’ Value of Shipments: Durable Goods','AMDMVS','WPSFD4131','Census · Durable goods'),
+ ('durable_orders','Manufacturers’ New Orders: Durable Goods','DGORDER','WPSFD4131','Census · Durable goods'),
+ ('ex_transport_orders','Manufacturers’ New Orders: Durable Goods Excluding Transportation','ADXTNO','WPSFD4131','Census · Durable goods'),
+ ('core_capital_shipments','Manufacturers’ Value of Shipments: Nondefense Capital Goods Excluding Aircraft','ANXAVS','WPSFD41312','Census · Durable goods'),
+ ('core_capital_orders','Manufacturers’ New Orders: Nondefense Capital Goods','ANDENO','WPSFD41312','Census · Durable goods')]
 M3_CODES=[s[2] for s in M3_SPECS]+['WPSFD49207','WPSFD4131','WPSFD41312']
 M3_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(M3_CODES)
 DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods excluding food and energy','WPSFD41312':'PPI private capital equipment'}
@@ -62,7 +62,7 @@ GROUPS=[
  ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
  ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
  ['Sentiment · Households',['consumer_sentiment','consumer_conditions','consumer_expectations'],'Sentiment'],
- ['Sentiment · Businesses',['business_conditions','business_outlook','business_capex_outlook'],'Sentiment'],
+ ['Sentiment · Businesses (Philadelphia Fed)',['business_conditions','business_outlook','business_capex_outlook'],'Sentiment'],
  ['Sentiment · News',['news_sentiment'],'Sentiment']]
 ALL_IDS={key for _,keys,_ in GROUPS for key in keys}
 
@@ -91,9 +91,9 @@ def activity(key,name,source,values,family,definition,code='',quarterly=False,pu
     else:
         values=values.reindex(pd.period_range(values.index[0],values.index[-1],freq='M'))
         rr=rates(values)
-    item=dict(id=key,name=name,source=source,family=family,measure_type='real_activity',code=code,through=str(latest),
+    item=dict(id=key,name=name,provider_name='Real Personal Consumption Expenditures' if key=='real_pce' else name,source=source,family=family,measure_type='real_activity',code=code,through=str(latest),
         frequency='Quarterly' if quarterly else 'Monthly',definition=definition,
-        level_unit='Millions of chained (2017) dollars, SAAR' if source.startswith('BEA') else 'Millions of 1982–84 CPI-adjusted dollars, SA' if key=='real_retail' else 'Index, 2017=100, SA',_rates=rr,_levels=values)
+        level_unit='Millions of chained (2017) dollars, SAAR' if source.startswith('BEA') else 'Millions of 1982–84 CPI-adjusted dollars, SA' if key=='real_retail' else 'Index, 2022=100, SA',_rates=rr,_levels=values)
     if quarterly:item.update(source_period=f'{latest.year} Q{(latest.month-1)//3+1}',unavailable_horizons=['monthly','annualized'])
     if published:item['source_release_date']=published
     return item
@@ -167,9 +167,9 @@ def parse_production(raw):
     frame.index=frame.index.to_period('M')
     result=[]
     for key,name,code,family,source,definition in [
-        ('industrial_production','Industrial production','INDPRO','Businesses','Federal Reserve · Production','Federal Reserve G.17 total industrial production volume index (manufacturing, mining and utilities). Seasonally adjusted. Measures production, not business spending.'),
-        ('manufacturing_production','Manufacturing production','IPMAN','Businesses','Federal Reserve · Production','Federal Reserve G.17 manufacturing output volume index (NAICS). Seasonally adjusted. Measures production, not spending.'),
-        ('real_retail','Real retail & food services sales','RRSFS','Households','St. Louis Fed · Real retail','FRED real retail and food services sales: Census seasonally adjusted nominal sales deflated by CPI-U. A retail-focused proxy; not BEA real PCE or a retail-specific price deflator. Growth reflects the published FRED real series. Missing October 2025 CPI leaves October 2025 real retail and its October 2026 year-over-year comparison unavailable; no interpolation.')]:
+        ('industrial_production','Industrial Production: Total Index','INDPRO','Businesses','Federal Reserve · Production','Federal Reserve G.17 total industrial production volume index (manufacturing, mining and utilities). Seasonally adjusted. Measures production, not business spending.'),
+        ('manufacturing_production','Industrial Production: Manufacturing (NAICS)','IPMAN','Businesses','Federal Reserve · Production','Federal Reserve G.17 manufacturing output volume index (NAICS). Seasonally adjusted. Measures production, not spending.'),
+        ('real_retail','Advance Real Retail and Food Services Sales','RRSFS','Households','St. Louis Fed · Real retail','FRED real retail and food services sales: Census seasonally adjusted nominal sales deflated by CPI-U. A retail-focused proxy; not BEA real PCE or a retail-specific price deflator. Growth reflects the published FRED real series. Missing October 2025 CPI leaves October 2025 real retail and its October 2026 year-over-year comparison unavailable; no interpolation.')]:
         s=activity(key,name,source,frame[code].dropna(),family,definition,code)
         result.append(s)
     return result
@@ -186,10 +186,10 @@ def parse_manufacturing(raw):
         nominal=f[code].dropna()
         price=f[deflator].dropna()
         if nominal.empty or price.empty or (nominal<=0).any() or (price<=0).any():raise ValueError('Invalid manufacturing inputs')
-        extra=' Core capital goods means nondefense capital goods excluding aircraft.' if key.startswith('core_capital') else ''
+        extra=' Nondefense capital goods shipments exclude aircraft; the new-orders series includes aircraft.' if key.startswith('core_capital') else ''
         n=activity('nominal_'+key,name+' · nominal',source,nominal,'Businesses',
             'U.S. Census Bureau M3 survey, published current-dollar values, seasonally adjusted. Growth is nominal and includes price changes; not inflation adjusted. New orders are net of cancellations.'+extra,code)
-        n.update(measure_type='nominal_activity',level_unit='Millions of current dollars, SA',price_basis='Nominal')
+        n.update(provider_name=name,measure_type='nominal_activity',level_unit='Millions of current dollars, SA',price_basis='Nominal')
         result.append(n)
         # Align calendar months explicitly; never forward-fill a delayed price release.
         first=max(nominal.index[0],price.index[0]);last=min(nominal.index[-1],price.index[-1])
@@ -199,7 +199,7 @@ def parse_manufacturing(raw):
         r=activity('real_'+key,name+' · PPI-adjusted','Census / BLS · '+('Manufacturing estimates' if source.endswith('Manufacturing') else 'Durable-goods estimates'),adjusted,'Businesses',
             'Dashboard inflation-adjusted estimate: Census '+code+' divided by ('+DEFLATORS[deflator]+' ['+deflator+']/100), using seasonally adjusted monthly inputs distributed by FRED. This is an approximate volume proxy, not an official Census real series; the broad PPI basket does not exactly match the survey product mix. Missing input months stay blank. Orders adjusted at current producer prices are not forecasts of future deliveries.'+extra,code+' / '+deflator)
         r['_deflator_levels']=price
-        r.update(level_unit='Millions of PPI-base-period dollars (estimated), SA',price_basis='PPI-adjusted estimate',
+        r.update(provider_name=name,level_unit='Millions of PPI-base-period dollars (estimated), SA',price_basis='PPI-adjusted estimate',
             nominal_code=code,deflator_code=deflator,nominal_through=str(nominal.index[-1]),deflator_through=str(price.index[-1]))
         result.append(r)
     return result
@@ -215,10 +215,10 @@ def mich_frame(raw,columns):
 def parse_michigan(raw,components):
     f,dates=mich_frame(raw,['ICS_ALL']);c,cdates=mich_frame(components,['ICC','ICE'])
     result=[]
-    for frame,index,column,key,name in [(f,dates,'ICS_ALL','consumer_sentiment','Michigan consumer sentiment'),(c,cdates,'ICC','consumer_conditions','Michigan current conditions'),(c,cdates,'ICE','consumer_expectations','Michigan consumer expectations')]:
+    for frame,index,column,key,name in [(f,dates,'ICS_ALL','consumer_sentiment','Index of Consumer Sentiment'),(c,cdates,'ICC','consumer_conditions','Current Economic Conditions Index'),(c,cdates,'ICE','consumer_expectations','Index of Consumer Expectations')]:
         values=pd.Series(pd.to_numeric(frame[column],errors='coerce').to_numpy(),index=index)
         result.append(sentiment(key,name,'Michigan Surveys of Consumers',values,
-            'University of Michigan Surveys of Consumers, '+name.replace('Michigan ','')+' index. Published monthly index level, not a spending growth rate. Historical survey gaps are left blank. Source: Surveys of Consumers, University of Michigan.'))
+            'University of Michigan Surveys of Consumers, '+name+'. Published monthly index level, not a spending growth rate. Historical survey gaps are left blank. Source: Surveys of Consumers, University of Michigan.'))
     if len({s['through'] for s in result})!=1:raise ValueError('Michigan sentiment vintages disagree')
     return result
 
@@ -230,7 +230,7 @@ def parse_philly(raw):
     dates=pd.period_range('1968-05',periods=len(f),freq='M')
     if dates.strftime('%b-%y').tolist()!=f.DATE.astype(str).str.strip().tolist():raise ValueError('Business survey dates have gaps or changed')
     result=[]
-    for column,key,name,horizon in [('GAC','business_conditions','Philly Fed business conditions','Current conditions · net percent'),('GAF','business_outlook','Philly Fed business outlook','Six-month outlook · net percent'),('CEF','business_capex_outlook','Philly Fed capital spending outlook','Six-month outlook · net percent')]:
+    for column,key,name,horizon in [('GAC','business_conditions','Current General Activity','Current conditions · net percent'),('GAF','business_outlook','Future General Activity','Six-month outlook · net percent'),('CEF','business_capex_outlook','Future Capital Expenditures','Six-month outlook · net percent')]:
         if column not in f:raise ValueError('Philly survey column missing')
         values=pd.Series(pd.to_numeric(f[column],errors='raise').to_numpy(),index=dates)
         if not values.dropna().between(-100,100).all():raise ValueError('Invalid business diffusion index')
@@ -247,7 +247,7 @@ def parse_news(raw):
     values=pd.Series(pd.to_numeric(f.iloc[:,1],errors='raise').to_numpy(),index=dates)
     if values.isna().any() or not np.isfinite(values).all():raise ValueError('Invalid news sentiment values')
     monthly=values.groupby(values.index.to_period('M')).mean()
-    s=sentiment('news_sentiment','SF Fed News Sentiment Index','SF Fed · News sentiment',monthly,
+    s=sentiment('news_sentiment','Daily News Sentiment Index','SF Fed · News sentiment',monthly,
         'San Francisco Fed Daily News Sentiment Index: Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020). Monthly mean of available published daily index observations; the latest month may be partial. The daily source is already a trailing weighted sentiment measure; no extra smoothing or missing-day interpolation is added. Higher values mean more positive economic news.','Monthly average · news sentiment')
     s.update(source_as_of=dates[-1].date().isoformat(),aggregation='Monthly mean of available daily observations',partial_month=dates[-1].day<dates[-1].days_in_month)
     return [s]
@@ -327,7 +327,7 @@ def publish(content):
         definitions.append({k:v for k,v in s.items() if k not in ('rates','levels')})
     frame=pd.DataFrame(columns);workbook=BytesIO()
     with pd.ExcelWriter(workbook,engine='openpyxl') as writer:
-        frame.to_excel(writer,sheet_name='Real spending and sentiment',index=False)
+        frame.to_excel(writer,sheet_name='Real activity and sentiment',index=False)
         pd.DataFrame(levels).to_excel(writer,sheet_name='Series levels',index=False)
         pd.DataFrame({'date':content['dates'],**content.get('deflators',{})}).to_excel(writer,sheet_name='Manufacturing deflators',index=False)
         pd.DataFrame(definitions).to_excel(writer,sheet_name='Definitions',index=False)
@@ -381,7 +381,7 @@ def run(cache=None):
         bea_through=gathered['real_pce']['through'],cpi_through='',source_releases=releases,recessions=inflation.get('recessions'),
         deflators=deflators,updated_at=datetime.now(timezone.utc).isoformat())
     if {k:v for k,v in content.items() if k!='updated_at'}!={k:v for k,v in previous.items() if k!='updated_at'}:publish(content)
-    print(f'Real spending: {len(items)} series; households through {content["bea_through"]}')
+    print(f'Real activity: {len(items)} series; households through {content["bea_through"]}')
     for error in release_errors:print('Release-date retry: '+error)
     if errors:raise RuntimeError('; '.join(errors))
     return content

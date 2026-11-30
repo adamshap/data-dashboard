@@ -5,23 +5,23 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       name="description"
-      content="Real household spending, business investment, government purchases, foreign trade and sentiment."
+      content="Real consumer spending (PCE), business investment, government purchases, foreign trade and sentiment."
     />
     <meta name="theme-color" content="#ffffff" />
-    <title>Real spending · Inflation dashboard</title>
+    <title>Real activity dashboard · Inflation dashboard</title>
     <link rel="canonical" href="https://adamshap.github.io/pce-inflation-dashboard/spending.html" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Adam Hale Shapiro" />
-    <meta property="og:title" content="Real spending" />
-    <meta property="og:description" content="Real household spending, business investment, government purchases, foreign trade and sentiment." />
+    <meta property="og:title" content="Real activity dashboard" />
+    <meta property="og:description" content="Real consumer spending (PCE), business investment, government purchases, foreign trade and sentiment." />
     <meta property="og:url" content="https://adamshap.github.io/pce-inflation-dashboard/spending.html" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Real spending" />
-    <meta name="twitter:description" content="Real household spending, business investment, government purchases, foreign trade and sentiment." />
+    <meta name="twitter:title" content="Real activity dashboard" />
+    <meta name="twitter:description" content="Real consumer spending (PCE), business investment, government purchases, foreign trade and sentiment." />
     <meta property="og:image" content="https://adamshap.github.io/pce-inflation-dashboard/spending-preview.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Real household spending growth, by Adam Hale Shapiro." />
+    <meta property="og:image:alt" content="Real consumer spending (PCE) growth, by Adam Hale Shapiro." />
     <meta name="twitter:image" content="https://adamshap.github.io/pce-inflation-dashboard/spending-preview.png" />
     <link rel="stylesheet" href="style.css" />
     <script src="assets/chart.umd.min.js" defer></script>
@@ -32,11 +32,11 @@
     <main>
       <nav class="dashboard-tabs" aria-label="Dashboard sections">
         <a href="./">Inflation</a>
-        <a href="spending.html" aria-current="page">Real spending</a>
+        <a href="spending.html" aria-current="page">Real activity</a>
       </nav>
       <div class="heading">
         <div>
-          <h1>Real spending</h1>
+          <h1>Real activity dashboard</h1>
           <div class="status-row">
             <p id="status" role="status">Loading official data…</p>
             <details id="source-dates" class="source-dates">
@@ -61,7 +61,7 @@
         </div>
         <a id="excel" href="spending.xlsx">All data <span>Excel ↗</span></a>
       </div>
-      <section aria-label="Real spending chart" class="chart-section">
+      <section aria-label="Real activity chart" class="chart-section">
         <div class="toolbar">
           <div class="series-control">
             <span class="control-label">Series</span>
@@ -240,7 +240,7 @@
         <p data-source-series="real_retail" hidden><a href="https://fred.stlouisfed.org/series/RRSFS">Real retail sales</a>: Census sales deflated by CPI-U, published by FRED.</p>
         <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden><a href="https://www.sca.isr.umich.edu/tables.html">Michigan household sentiment</a>: Published consumer sentiment, current conditions and expectations indexes.</p>
         <p data-source-series="business_conditions business_outlook business_capex_outlook" hidden><a href="https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/manufacturing-business-outlook-survey">Philly Fed business sentiment</a>: Current conditions and six-month outlook indexes. Regional manufacturing survey; net percent reporting increases.</p>
-        <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">SF Fed News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed.</p>
+        <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">Daily News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed.</p>
         <p data-source-series="nominal_manufacturing_shipments nominal_manufacturing_orders nominal_durable_shipments nominal_durable_orders nominal_ex_transport_orders nominal_core_capital_shipments nominal_core_capital_orders" hidden><a href="https://www.census.gov/manufacturing/m3/">Census shipments and orders</a>: Published nominal dollar values, seasonally adjusted. Core capital goods exclude defense and aircraft.</p>
         <p data-source-series="real_manufacturing_shipments real_manufacturing_orders real_durable_shipments real_durable_orders real_ex_transport_orders real_core_capital_shipments real_core_capital_orders" hidden><a href="https://www.bls.gov/ppi/">PPI-adjusted manufacturing estimates</a>: Census dollar values divided by BLS producer-price indexes. Approximate volume proxies; select ⓘ for the deflator and method.</p>
         <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.</p>
@@ -251,7 +251,7 @@
         </details>
       </details>
       <section class="heatmap-section" aria-labelledby="heatmap-heading">
-        <div class="table-heading"><h2 id="heatmap-heading">Real spending heat map</h2><span id="heatmap-period"></span></div>
+        <div class="table-heading"><h2 id="heatmap-heading">Real activity heat map</h2><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
           <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">
             <option value="monthly">1-month change</option>

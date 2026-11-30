@@ -1,4 +1,4 @@
-name: Update real spending and sentiment
+name: Update real activity and sentiment
 on:
   schedule:
     - cron: '36 * * * *'
@@ -46,7 +46,7 @@ jobs:
           else
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Update real spending and sentiment data'
+            git commit -m 'Update real activity and sentiment data'
             git push
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
