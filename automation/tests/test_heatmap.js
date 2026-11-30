@@ -87,7 +87,6 @@ for(const id of ["gdp_prices","domestic_purchases_prices","exp_spf_pce_next","ex
     assert.equal(ctx.heatmapSeries(item,data.dates,rate).mean,stats.mean,id+" keeps its forecast horizon");
 }
 
-for(const h of ["monthly","three","year"]){const redfin=data.series.find(s=>s.id==="redfin_rent");const r=ctx.heatmapSeries(redfin,data.dates,h);assert.equal(r.mean,null);assert.ok(r.latestIndex>=0);assert.equal(ctx.heatmapColor(ctx.heatmapScore(r.values[r.latestIndex],r.mean,r.sd)),"transparent");}
 
 const hierarchy=ctx.heatmapHierarchy(["real_pce","real_services","real_durables","real_goods","real_nondurables","real_retail"].map(id=>({id})));
 assert.equal(JSON.stringify(hierarchy.map(r=>[r.series.id,r.depth])),JSON.stringify([["real_pce",0],["real_services",1],["real_goods",1],["real_durables",2],["real_nondurables",2],["real_retail",0]]));

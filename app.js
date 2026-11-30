@@ -454,7 +454,7 @@ let seriesGroups = [
     ],
   ],
   ["PCE · Inflation momentum", ["ismi"]],
-  ["Housing · Market rents", ["zillow_zori", "redfin_rent"], "CPI"],
+  ["Housing · Market rents", ["zillow_zori"], "CPI"],
   ["CPI · Main", ["cpi", "core_cpi", "cpi_ex_shelter"]],
   ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy", "cpi_food", "cpi_energy"]],
   ["CPI · Housing", ["cpi_shelter", "cpi_rent", "cpi_oer"]],
@@ -913,7 +913,6 @@ function draw() {
   if (data.series.some(s => selected.includes(s.id) && s.price_basis === "PPI-adjusted estimate"))
     $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
   if (selected.includes("output_gap")) $("chart-note").textContent += " Output gap: % of CBO potential GDP; not a growth rate.";
-  if (selected.includes("redfin_rent")) $("chart-note").textContent += " Redfin: unadjusted, 3-month median; latest public history ends " + month(data.series.find(s => s.id === "redfin_rent").through) + ".";
   if (selected.some(id => ["tfp", "tfp_util"].includes(id))) $("chart-note").textContent += " SF Fed TFP uses log growth rates.";
   if (selected.some(id => id === "epu" || id.startsWith("epu_"))) $("chart-note").textContent += " EPU: latest month may be preliminary; categories are not additive.";
   if (selected.includes("news_sentiment"))
@@ -1417,6 +1416,10 @@ async function load(initial = false) {
     throw Error("Incomplete data snapshot");
   const followLatest = !data || $("end").value === latest();
   data = next;
+  const hadSelection = selected.length > 0;
+  selected = selected.filter(id => data.series.some(s => s.id === id));
+  if (hadSelection && !selected.length)
+    selected = defaultSeries.filter(id => data.series.some(s => s.id === id));
   if (spendingView) seriesGroups = data.groups;
   version = m.version;
   $("status").textContent =

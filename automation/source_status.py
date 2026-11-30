@@ -5,7 +5,7 @@ SD_IDS=tuple(f'{kind}_{scope}_pce' for scope in ('headline','core') for kind in 
 CPI_IDS=frozenset(('cpi','core_cpi','cpi_ex_shelter','cpi_food','cpi_energy','cpi_core_goods','cpi_services_ex_energy','cpi_shelter','cpi_rent','cpi_oer','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'))
 PPI_IDS=frozenset(('ppi','ppi_core'))
 IMPORT_IDS=frozenset(('import_prices','import_nonfuel'))
-RENT_IDS=frozenset(('zillow_zori','redfin_rent'))
+RENT_IDS=frozenset(('zillow_zori',))
 
 def rents_need_refresh(series,expected_month):
     return any(key not in series or series[key]['through']<expected_month for key in RENT_IDS)

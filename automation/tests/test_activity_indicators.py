@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from activity_indicators import parse_gap,parse_productivity,parse_tfp
-from market_rents import parse_zillow,parse_redfin
+from market_rents import parse_zillow
 
 class NewIndicatorTests(unittest.TestCase):
     def test_gap_is_percent_of_potential_and_excludes_future_projection(self):
@@ -42,11 +42,3 @@ class NewIndicatorTests(unittest.TestCase):
         self.assertEqual(s['seasonal_adjustment'],'SA')
         self.assertEqual(levels.iloc[-1],101)
         with self.assertRaises(ValueError):parse_zillow(raw+b'United States,country,100,101\n')
-
-    def test_redfin_selects_all_bedrooms_and_preserves_reported_yoy(self):
-        raw=b'Bedrooms,End,Start,Measure Names,Measure Values,Region,Property Type\nAll,May 2025,March 2025,Median Asking Rent,100, National,Multi-Family (25+ Units)\nAll,May 2025,March 2025,Median Asking Rent YoY,.123456, National,Multi-Family (25+ Units)\nAll,June 2025,April 2025,Median Asking Rent,101, National,Multi-Family (25+ Units)\nAll,June 2025,April 2025,Median Asking Rent YoY,.15, National,Multi-Family (25+ Units)\n1,June 2025,April 2025,Median Asking Rent,999, National,Multi-Family (25+ Units)\n'
-        s,levels=parse_redfin(raw)
-        self.assertEqual(levels.iloc[-1],101)
-        self.assertEqual(s['_rates']['year'].iloc[-1],15)
-        self.assertEqual(s['seasonal_adjustment'],'NSA')
-        self.assertTrue(s['benchmark_unavailable'])
