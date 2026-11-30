@@ -50,6 +50,8 @@ CPI shelter, rent of primary residence, owners' equivalent rent of residences, c
 
 The grouped picker contains 46 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.
 
+Compact All, PCE, CPI and Expectations category buttons keep each family one tap away without scrolling through other groups. Search operates within the chosen category; Reset restores All and the default series. Mobile shows Share this chart beside the CSV download. It shares the same 2400 × 1400 PNG through the native file-sharing API when supported, downloads the PNG as a fallback, and treats cancellation as cancellation. Desktop retains Save chart PNG.
+
 ## Inflation expectations
 
 Separate consumer-survey and market groups contain New York Fed SCE median one-, three- and five-year-ahead expectations; University of Michigan median one-year and five-to-ten-year expectations; and FRED Treasury five-year and ten-year breakevens and the five-year/five-year forward rate. NY Fed three- and five-year measures describe one-year inflation starting two and four years ahead, rather than averages over three or five years. Original public source histories and attribution appear in Sources and definitions and the Excel workbook.

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       name="description"
-      content="Compare PCE and CPI inflation, median inflation, and sticky- and flexible-price CPI using official data."
+      content="Explore and compare inflation measures, components, and expectations using regularly updated public data."
     />
     <meta name="theme-color" content="#ffffff" />
     <title>Inflation · Adam Hale Shapiro</title>
@@ -48,11 +48,41 @@
                   <p id="selection-status" role="status">
                     Compare up to five series
                   </p>
+                  <div
+                    class="series-categories"
+                    role="group"
+                    aria-label="Series categories"
+                  >
+                    <button type="button" data-family="All" aria-pressed="true">
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      data-family="PCE"
+                      aria-pressed="false"
+                    >
+                      PCE
+                    </button>
+                    <button
+                      type="button"
+                      data-family="CPI"
+                      aria-pressed="false"
+                    >
+                      CPI
+                    </button>
+                    <button
+                      type="button"
+                      data-family="Expectations"
+                      aria-pressed="false"
+                    >
+                      Expectations
+                    </button>
+                  </div>
                 </div>
                 <div class="picker-options">
                   <div id="series-menu"></div>
                   <p id="series-empty" hidden>
-                    No matching series. Try “housing,” “core,” or “PCE.”
+                    No matching series. Try another category or search term.
                   </p>
                 </div>
                 <div class="picker-footer">
@@ -100,7 +130,9 @@
         <div class="chart-actions">
           <button id="csv">Chart data <span>CSV ↓</span></button
           ><button id="png">Save chart <span>PNG ↓</span></button>
+          <button id="share" type="button">Share this chart</button>
         </div>
+        <p id="share-status" class="note" role="status" hidden></p>
       </section>
       <section id="selected-table-section" aria-labelledby="table-heading">
         <div class="table-heading">

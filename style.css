@@ -186,6 +186,20 @@ i.swatch {
   border-bottom: 1px solid #dce4e8;
   padding: 9px 0 18px;
 }
+#share {
+  display: none;
+}
+#share-status[hidden] {
+  display: none;
+}
+@media (max-width: 640px) {
+  #share {
+    display: inline-block;
+  }
+  #png {
+    display: none;
+  }
+}
 .chart-actions button {
   border: 0;
   padding: 5px 0;
@@ -651,6 +665,25 @@ button:disabled {
   line-height: 1.4;
   color: #657984;
   margin: 7px 0 0;
+}
+.series-categories {
+  display: flex;
+  gap: 4px;
+  margin-top: 9px;
+}
+.series-categories button {
+  flex: 1;
+  min-height: 34px;
+  padding: 5px 7px;
+  border-color: transparent;
+  font-size: 14px;
+  white-space: nowrap;
+  color: #60727d;
+}
+.series-categories button[aria-pressed="true"] {
+  background: #edf3f6;
+  border-color: #dce5eb;
+  color: #254f6a;
 }
 .picker-options {
   overflow-y: auto;

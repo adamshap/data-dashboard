@@ -7,6 +7,7 @@ let data,
   version,
   selected = ["headline", "core"];
 let previousRate = "year";
+let seriesFamily = "All";
 const inflationTableNote = $("table-note").textContent;
 function hasExpectations() {
   return data?.series.some(
@@ -163,7 +164,9 @@ function filterPicker() {
         " " +
         label.dataset.definition
       ).toLowerCase();
-      const show = terms.every((term) => text.includes(term));
+      const show =
+        (seriesFamily === "All" || group.dataset.family === seriesFamily) &&
+        terms.every((term) => text.includes(term));
       label.hidden = !show;
       if (show) found++;
     });
@@ -187,6 +190,7 @@ function renderPicker() {
     const fieldset = document.createElement("fieldset"),
       legend = document.createElement("legend");
     legend.textContent = name;
+    fieldset.dataset.family = name.split(" · ")[0];
     fieldset.append(legend);
     for (const id of ids) {
       const s = data.series.find((x) => x.id === id);
@@ -519,9 +523,24 @@ document
   .querySelectorAll("[data-years]")
   .forEach((b) => (b.onclick = () => setRange(b.dataset.years)));
 $("series-search").addEventListener("input", filterPicker);
+function selectFamily(family) {
+  seriesFamily = family;
+  document.querySelectorAll("[data-family]").forEach((button) => {
+    if (button.tagName === "BUTTON")
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.family === family),
+      );
+  });
+  filterPicker();
+  document.querySelector(".picker-options").scrollTop = 0;
+}
+document.querySelectorAll("button[data-family]").forEach((button) => {
+  button.addEventListener("click", () => selectFamily(button.dataset.family));
+});
 $("series-reset").onclick = () => {
   $("series-search").value = "";
-  filterPicker();
+  selectFamily("All");
   changeSelection(["headline", "core"]);
 };
 $("series-done").onclick = () => {
@@ -604,7 +623,7 @@ $("csv").onclick = () => {
     "inflation-" + $("rate").value + ".csv",
   );
 };
-$("png").onclick = async () => {
+async function createChartPNG() {
   await document.fonts.ready;
   const canvas = document.createElement("canvas");
   canvas.width = 2400;
@@ -694,11 +713,48 @@ $("png").onclick = async () => {
     90,
     1350,
   );
-  canvas.toBlob(
-    (b) => save(b, "inflation-" + $("end").value + ".png"),
-    "image/png",
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("PNG export failed"));
+    }, "image/png"),
   );
-};
+}
+async function exportChart(mode) {
+  const button = $(mode === "share" ? "share" : "png"),
+    status = $("share-status");
+  if (button.disabled) return;
+  button.disabled = true;
+  status.hidden = true;
+  const filename = "inflation-" + $("end").value + ".png";
+  try {
+    const blob = await createChartPNG();
+    if (mode === "share") {
+      const file = new File([blob], filename, { type: "image/png" });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] });
+          return;
+        } catch (error) {
+          if (error.name === "AbortError") return;
+        }
+      }
+    }
+    save(blob, filename);
+    if (mode === "share") {
+      status.textContent =
+        "Chart downloaded as a PNG. You can share it from your downloads.";
+      status.hidden = false;
+    }
+  } catch {
+    status.textContent = "Unable to prepare the chart. Please try again.";
+    status.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+$("png").onclick = () => exportChart("download");
+$("share").onclick = () => exportChart("share");
 load(true).catch(() => {
   $("status").textContent =
     "Unable to load the data. Please refresh to try again.";
