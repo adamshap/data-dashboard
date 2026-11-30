@@ -19,7 +19,28 @@
       <div class="heading">
         <div>
           <h1>Inflation dashboard</h1>
-          <p id="status" role="status">Loading official data…</p>
+          <div class="status-row">
+            <p id="status" role="status">Loading official data…</p>
+            <details id="source-dates" class="source-dates">
+              <summary>Source dates</summary>
+              <div class="source-date-panel">
+                <p>
+                  Latest observation or survey period for each source. These are
+                  not publication dates; sources release independently.
+                </p>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Source</th>
+                      <th scope="col">Latest data</th>
+                    </tr>
+                  </thead>
+                  <tbody id="source-date-rows"></tbody>
+                </table>
+                <p id="recorded-release"></p>
+              </div>
+            </details>
+          </div>
         </div>
         <a id="excel" href="inflation.xlsx">All data <span>Excel ↗</span></a>
       </div>

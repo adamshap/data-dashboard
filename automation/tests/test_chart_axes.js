@@ -11,6 +11,9 @@ const forecast = {id:"forecast",measure_type:"expectation",rates:{reported:[2.5]
 const rate = {value:"monthly",options:["monthly","year","reported","index"].map(value=>({value}))};
 const ctx = vm.createContext({data:{series:[ismi,pce,forecast]},selected:["headline","ismi"],previousRate:"year",$:()=>rate,axisLabel:()=>"Percent",format:String});
 vm.runInContext(functions,ctx);
+assert.equal(ctx.observationLabel({source_period:"2026 Q4",through:"2026-11"}),"2026 Q4");
+assert.equal(ctx.observationLabel({source_as_of:"2026-11-27",through:"2026-11"}),"Nov 27, 2026");
+assert.equal(ctx.observationLabel({through:"2026-10"}),"Oct 2026");
 const periods=[{start:"2020-03",end:"2020-05"}];
 assert.equal(JSON.stringify(ctx.recessionBands(["2020-02","2020-03","2020-04","2020-05"],periods)),JSON.stringify([[.5,2.5]]));
 assert.equal(JSON.stringify(ctx.recessionBands(["2020-04","2020-05"],periods)),JSON.stringify([[-.5,.5]]));

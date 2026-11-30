@@ -97,6 +97,71 @@ h1 {
   font-size: 15px;
   color: #60727d;
 }
+.status-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.source-dates {
+  position: static;
+  font-size: 13px;
+  color: #60727d;
+}
+.source-dates summary {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.source-date-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 7px);
+  z-index: 6;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: min(410px, 65vh);
+  overflow: auto;
+  padding: 12px 14px;
+  background: white;
+  border: 1px solid #dce4e8;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px #24364014;
+}
+.source-date-panel p {
+  margin: 0 0 10px;
+  line-height: 1.4;
+  font-size: 13px;
+}
+.source-date-panel p:last-child {
+  margin: 10px 0 0;
+}
+.source-date-panel table {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  font-size: 13px;
+}
+.source-date-panel th,
+.source-date-panel td {
+  padding: 6px 4px;
+  text-align: left;
+  white-space: normal;
+  min-width: 0;
+}
+.source-date-panel th:first-child,
+.source-date-panel td:first-child {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  box-shadow: none;
+  width: 65%;
+}
+.source-date-panel th:last-child,
+.source-date-panel td:last-child {
+  white-space: nowrap;
+}
 .heading > a {
   white-space: nowrap;
   text-decoration: none;

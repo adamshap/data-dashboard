@@ -83,6 +83,48 @@ function syncRateMode() {
 function responsiveTickLimit(width) {
   return width < 380 ? 3 : width < 640 ? 4 : 7;
 }
+function observationLabel(s) {
+  if (s.source_period) return s.source_period;
+  if (s.source_as_of?.length === 10)
+    return new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  return new Date(s.through + "-15T12:00:00Z").toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+function renderSourceDates() {
+  const sources = new Map();
+  for (const s of data.series) {
+    if (!sources.has(s.source)) sources.set(s.source, new Set());
+    sources.get(s.source).add(observationLabel(s));
+  }
+  if (data.recessions)
+    sources.set(
+      "NBER recession dates / FRED",
+      new Set([observationLabel({ through: data.recessions.through })]),
+    );
+  $("source-date-rows").replaceChildren();
+  for (const [source, dates] of sources) {
+    const row = document.createElement("tr");
+    for (const text of [source, Array.from(dates).join(" · ")]) {
+      const cell = document.createElement("td");
+      cell.textContent = text;
+      row.append(cell);
+    }
+    $("source-date-rows").append(row);
+  }
+  $("recorded-release").textContent = data.bea_release_date
+    ? "Recorded publication date: BEA PCE — " +
+      observationLabel({ source_as_of: data.bea_release_date }) +
+      ". Publication dates for other sources are not currently collected."
+    : "Publication dates are not currently available.";
+}
 function recessionBands(labels, periods) {
   return periods
     .map((period) => {
@@ -402,18 +444,7 @@ function renderTable() {
           ($("rate").value === "reported" || $("rate").value === "year"
             ? "Observed 12-month change"
             : $("rate").selectedOptions[0].text),
-        s.source_period ||
-          (s.source_as_of?.length === 10
-            ? new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString(
-                "en-US",
-                {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                  timeZone: "UTC",
-                },
-              )
-            : month(s.through)),
+        observationLabel(s),
       ]) {
         const cell = document.createElement("td");
         cell.textContent = text;
@@ -619,14 +650,8 @@ async function load(initial = false) {
   $("status").textContent =
     "PCE through " +
     month(data.bea_through) +
-    (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "") +
-    " · BEA released " +
-    new Date(data.bea_release_date + "T12:00:00Z").toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    });
+    (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
+  renderSourceDates();
   $("excel").href = "inflation.xlsx?v=" + version;
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
@@ -663,6 +688,15 @@ document
   .querySelectorAll("[data-years]")
   .forEach((b) => (b.onclick = () => setRange(b.dataset.years)));
 $("series-search").addEventListener("input", filterPicker);
+$("source-dates").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    $("source-dates").open = false;
+    $("source-dates").querySelector("summary").focus();
+  }
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!$("source-dates").contains(event.target)) $("source-dates").open = false;
+});
 $("recessions").addEventListener("change", draw);
 function selectFamily(family) {
   seriesFamily = family;
