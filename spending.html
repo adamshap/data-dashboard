@@ -112,8 +112,8 @@
           <label
             >Rate<select id="rate">
               <option value="year">Year-over-year</option>
-              <option value="six">2-quarter / 6m annualized</option>
-              <option value="three">Quarter / 3m annualized</option>
+              <option value="six">2-quarter (ann.)</option>
+              <option value="three">Quarterly (ann.)</option>
             </select></label
           >
           <div class="range-group">
@@ -254,11 +254,11 @@
           <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">
             <option value="monthly">1-month change (monthly series)</option>
             <option value="annualized">1-month annualized (monthly series)</option>
-            <option value="three">Quarter / 3m annualized</option>
-            <option value="six">2-quarter / 6m annualized</option>
+            <option value="three">Quarterly (ann.)</option>
+            <option value="six">2-quarter (ann.)</option>
             <option value="year" selected>12-month change (year-over-year)</option>
           </select></label>
-          <p class="note">Growth rates · nominal series labeled; sentiment keeps index levels.</p>
+        <p class="note" id="heatmap-rate-note">Nominal series labeled; sentiment keeps index levels.</p>
         </div>
         <div class="heatmap-key" aria-label="Standard deviations from the 2016 to 2019 pre-pandemic average: blue below zero, red above zero">
           <span class="heatmap-key-label">Standard deviations</span>

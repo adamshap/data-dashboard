@@ -100,12 +100,11 @@ function rateChoices(forced, items = data.series.filter(s => selected.includes(s
   if (forced === "index") return [["index", "ISMI share"]];
   if (forced === "reported") return [["reported", "As reported"]];
   const activity = items.filter(s => s.measure_type !== "sentiment"),
-    quarterly = typeof spendingView !== "undefined" && spendingView && activity.some(s => s.frequency === "Quarterly"),
-    mixed = activity.some(s => s.frequency !== "Quarterly");
+    quarterly = typeof spendingView !== "undefined" && spendingView && activity.some(s => s.frequency === "Quarterly");
   if (quarterly) return [
     ["year", "Year-over-year"],
-    ["six", mixed ? "2-quarter / 6m annualized" : "2-quarter annualized"],
-    ["three", mixed ? "Quarter / 3m annualized" : "Quarterly annualized"],
+    ["six", "2-quarter (ann.)"],
+    ["three", "Quarterly (ann.)"],
   ];
   return [
     ["year", "Year-over-year"],
@@ -116,6 +115,8 @@ function rateChoices(forced, items = data.series.filter(s => selected.includes(s
   ];
 }
 function seriesRateLabel(s, rate) {
+  if (typeof spendingView !== "undefined" && spendingView && s.frequency === "Quarterly" && ["three", "six"].includes(rate))
+    return rate === "three" ? "Quarterly annualized" : "2-quarter annualized";
   return rateChoices(null, [s]).find(([value]) => value === rate)?.[1] || "Unavailable";
 }
 function compactTableNote(items, rate, dates) {
@@ -129,7 +130,7 @@ function compactTableNote(items, rate, dates) {
     labels = {year:"Year-over-year",monthly:"Monthly",annualized:"1-month annualized",three:allQuarterly ? "Quarterly annualized" : quarterly ? "Quarterly / 3-month annualized" : "3-month annualized",six:allQuarterly ? "2-quarter annualized" : quarterly ? "2-quarter / 6-month annualized" : "6-month annualized"},
     notes = [];
   if (percentages.length) {
-    notes.push((horizon === "year" && !quarterly ? "12-month" : labels[horizon]) + " percentage changes.");
+    notes.push((quarterly && !allQuarterly && ["three", "six"].includes(horizon) ? "Annualized" : horizon === "year" && !quarterly ? "12-month" : labels[horizon]) + " percentage changes.");
     if (horizon === "year") {
       const sources = [];
       if (percentages.some(s => s.source === "BLS via FRED")) sources.push("BLS CPI");
@@ -802,7 +803,10 @@ function draw() {
         ? " Their 3- and 6-month views are unavailable."
         : "");
   if (data.series.some(s => selected.includes(s.id) && s.measure_type === "real_activity" && s.frequency === "Quarterly"))
-    $("chart-note").textContent += " Quarterly series: dots mark quarter ends; lines connect observations without monthly estimates.";
+    $("chart-note").textContent += " Dots show quarterly data." +
+      (["three", "six"].includes(rate) ? " Rates are annualized." : " No monthly estimates.") +
+      (data.series.some(s => selected.includes(s.id) && s.frequency === "Monthly" && s.measure_type !== "sentiment") && ["three", "six"].includes(rate)
+        ? ` Monthly series use rolling ${rate === "three" ? "3" : "6"}-month growth.` : "");
   if (data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"))
     $("chart-note").textContent += " Sentiment uses the right axis (standard deviations from 2016–2019); the table shows index levels.";
   if (selected.includes("real_retail") && ["year", "reported"].includes(rate))
@@ -1089,6 +1093,9 @@ function heatmapLegendGradient() {
 function renderHeatmap() {
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
+  if (spendingView) $("heatmap-rate-note").textContent =
+    (["three", "six"].includes(rate) ? `Monthly series use rolling ${rate === "three" ? "3" : "6"}-month growth; quarterly series use ${rate === "three" ? "one quarter" : "two quarters"}. Annualized. ` : "") +
+    "Nominal series labeled; sentiment keeps index levels.";
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
