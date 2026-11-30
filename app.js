@@ -976,6 +976,115 @@ window.addEventListener("resize", () => {
   if (window.innerWidth <= 640) closeDateRange();
   else positionDateRange();
 });
+function heatmapSeries(s, dates) {
+  const values = s.rates.reported || s.rates.year || [],
+    reference = dates.flatMap((date, i) => date >= "2015-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
+    mean = reference.length >= 2 ? reference.reduce((sum, v) => sum + v, 0) / reference.length : null,
+    sd = mean === null ? null : Math.sqrt(reference.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (reference.length - 1));
+  let latestIndex = -1;
+  dates.forEach((date, i) => { if (Number.isFinite(values[i])) latestIndex = i; });
+  return {values, mean, sd, n: reference.length, latestIndex};
+}
+function heatmapScore(value, mean, sd) {
+  if (!Number.isFinite(value) || !Number.isFinite(mean) || !Number.isFinite(sd)) return null;
+  if (sd === 0) return value === mean ? 0 : value > mean ? 2 : -2;
+  return Math.max(-2, Math.min(2, (value - mean) / sd));
+}
+function heatmapColor(score) {
+  if (score === null) return "transparent";
+  const neutral = [247, 248, 247], end = score < 0 ? [173, 205, 228] : [231, 171, 159], amount = Math.min(1, Math.abs(score) / 2);
+  return `rgb(${neutral.map((v, i) => Math.round(v + (end[i] - v) * amount)).join(", ")})`;
+}
+function renderHeatmap() {
+  const months = data.dates.slice(-12), head = document.createElement("tr");
+  for (const label of ["Measure", "Current", ...months.map(month)]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    head.append(th);
+  }
+  $("heatmap-head").replaceChildren(head);
+  $("heatmap-body").replaceChildren();
+  $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
+  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2015–19 average, scaled by its historical variation.";
+  let rowIndex = 0;
+  for (const [group, ids] of seriesGroups) {
+    const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean);
+    if (!items.length) continue;
+    const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
+    groupRow.className = "heatmap-group";
+    groupLabel.colSpan = 14;
+    groupLabel.scope = "rowgroup";
+    const groupName = document.createElement("span");
+    groupName.textContent = group;
+    groupLabel.append(groupName);
+    groupRow.append(groupLabel);
+    $("heatmap-body").append(groupRow);
+    for (const s of items) {
+      const stats = heatmapSeries(s, data.dates), row = document.createElement("tr"), label = document.createElement("th");
+      row.className = "heatmap-row";
+      label.scope = "row";
+      label.textContent = s.name + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : " (%)");
+      label.title = s.definition;
+      row.append(label);
+      const indices = [stats.latestIndex, ...months.map(date => data.dates.indexOf(date))];
+      indices.forEach((index, column) => {
+        const value = stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
+          score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
+          reference = stats.mean === null ? "2015–19 reference unavailable" : `2015–19 average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
+          direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above reference average" : value < stats.mean ? "; below reference average" : "; at reference average",
+          description = `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${reference}${direction}.`;
+        button.type = "button";
+        button.className = "heatmap-cell";
+        button.style.backgroundColor = heatmapColor(score);
+        button.textContent = Number.isFinite(value) ? value.toFixed(s.unit === "share" ? 3 : 2) : "—";
+        button.dataset.row = rowIndex;
+        button.dataset.column = column;
+        button.dataset.description = description;
+        button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
+        button.title = description;
+        button.setAttribute("aria-label", description);
+        if (column === 0 && date) {
+          const asOf = document.createElement("span");
+          asOf.className = "heatmap-asof";
+          asOf.textContent = s.source_period || month(date);
+          button.append(asOf);
+        }
+        cell.append(button);
+        row.append(cell);
+      });
+      $("heatmap-body").append(row);
+      rowIndex++;
+    }
+  }
+}
+function focusHeatmapCell(button) {
+  $("heatmap-body").querySelectorAll('.heatmap-cell[tabindex="0"]').forEach(cell => cell.tabIndex = -1);
+  button.tabIndex = 0;
+  $("heatmap-detail").textContent = button.dataset.description;
+}
+$("heatmap-body").addEventListener("click", event => {
+  const button = event.target.closest(".heatmap-cell");
+  if (button) focusHeatmapCell(button);
+});
+$("heatmap-body").addEventListener("focusin", event => {
+  if (event.target.matches(".heatmap-cell")) focusHeatmapCell(event.target);
+});
+$("heatmap-body").addEventListener("keydown", event => {
+  const button = event.target.closest(".heatmap-cell");
+  if (!button) return;
+  let row = Number(button.dataset.row), column = Number(button.dataset.column);
+  if (event.key === "ArrowRight") column++;
+  else if (event.key === "ArrowLeft") column--;
+  else if (event.key === "ArrowDown") row++;
+  else if (event.key === "ArrowUp") row--;
+  else if (event.key === "Home") column = 0;
+  else if (event.key === "End") column = 12;
+  else return;
+  event.preventDefault();
+  const next = $("heatmap-body").querySelector(`[data-row="${row}"][data-column="${column}"]`);
+  if (next) next.focus();
+});
 async function load(initial = false) {
   const m = await fetch("manifest.json?t=" + Date.now(), {
     cache: "no-store",
@@ -1000,6 +1109,7 @@ async function load(initial = false) {
     month(data.bea_through) +
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
   renderSourceDates();
+  renderHeatmap();
   $("excel").href = "inflation.xlsx?v=" + version;
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {

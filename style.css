@@ -1182,6 +1182,108 @@ td .info {
   font-size: 12px;
   line-height: 1.35;
 }
+.heatmap-section {
+  margin-top: 26px;
+  border-top: 1px solid #e1e7ea;
+  padding-top: 4px;
+}
+.heatmap-section .table-heading { margin-top: 14px; }
+.heatmap-section > .note { margin: 6px 0; }
+.heatmap-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+  color: #60727d;
+}
+.heatmap-key i {
+  display: block;
+  width: 100px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #adcde4, #f7f8f7, #e7ab9f);
+}
+#heatmap-detail { min-height: 39px; max-width: 960px; }
+.heatmap-scroll {
+  max-height: 560px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#heatmap-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  width: 100%;
+  min-width: 1100px;
+}
+#heatmap-table th,
+#heatmap-table td {
+  padding: 1px;
+  border: 0;
+  min-width: 0;
+}
+#heatmap-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #fff;
+  font-size: 11px;
+  text-align: center;
+  padding: 8px 2px;
+}
+#heatmap-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: 240px;
+  max-width: none;
+  background: #fff;
+  box-shadow: none;
+  white-space: normal;
+  text-align: left;
+  padding: 4px 10px 4px 0;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 400;
+}
+#heatmap-table thead th:first-child { z-index: 4; }
+#heatmap-table thead th:nth-child(2) { width: 86px; }
+#heatmap-table .heatmap-group th {
+  position: static;
+  padding: 12px 0 5px;
+  font-size: 12px;
+  color: #254f6a;
+  font-weight: 550;
+}
+#heatmap-table .heatmap-group span { position: sticky; left: 0; }
+.heatmap-cell {
+  width: 100%;
+  height: 40px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 2px;
+  padding: 4px 2px;
+  font-size: 12px;
+  line-height: 1.15;
+  color: #243640;
+  font-variant-numeric: tabular-nums;
+}
+.heatmap-cell:focus-visible { outline-offset: -2px; }
+.heatmap-asof { display: block; font-size: 10px; margin-top: 3px; }
+.heatmap-method { color: #60727d; font-size: 13px; margin-top: 12px; }
+.heatmap-method summary { cursor: pointer; width: fit-content; }
+@media (max-width: 640px) {
+  .heatmap-section { margin-top: 22px; }
+  .heatmap-section .table-heading { align-items: start; }
+  #heatmap-table { width: 1070px; min-width: 1070px; }
+  #heatmap-table th:first-child { width: 158px; font-size: 11px; }
+  .heatmap-scroll { max-height: 480px; }
+  .heatmap-cell { height: 42px; min-height: 42px; }
+  #heatmap-detail { min-height: 60px; font-size: 12px; }
+  .heatmap-key { gap: 6px; font-size: 11px; }
+  .heatmap-key i { width: 70px; }
+}
 @media (max-width: 640px) {
   #selected-table-section .table-scroll {
     overflow-x: visible;
