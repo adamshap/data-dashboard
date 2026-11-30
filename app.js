@@ -8,7 +8,6 @@ let data,
   selected = ["headline", "core"];
 let previousRate = "year";
 let seriesFamily = "All";
-const inflationTableNote = $("table-note").textContent;
 function hasReportedMeasures() {
   return data?.series.some(
     (s) =>
@@ -126,6 +125,33 @@ function compactTableNote(items, rate, dates) {
   if (shown.some(s => s.measure_type === "trend")) notes.push("Trend estimates use published annual rates.");
   if (shown.some(s => s.measure_type === "momentum")) notes.push("ISMI uses shares on the right axis.");
   if (shown.length < items.length) notes.push("— = unavailable.");
+  return notes.join(" ");
+}
+function desktopTableNote(items, rate, dates, singleRate) {
+  if (singleRate) return compactTableNote(items, rate, dates);
+  const available = (s, h) => Number.isFinite(s.rates[h]?.[dates.indexOf(s.through)]),
+    prices = items.filter(s => horizons.some(h => available(s, h))),
+    percentages = prices.filter(s => s.unit !== "pp"),
+    contributions = prices.filter(s => s.unit === "pp"),
+    notes = [];
+  if (percentages.length) {
+    notes.push("Percentage changes.");
+    const imports = percentages.some(s => s.seasonal_adjustment === "NSA"),
+      adjusted = percentages.some(s => s.seasonal_adjustment !== "NSA" && horizons.slice(0, 4).some(h => available(s, h)));
+    if (adjusted) notes.push(imports
+      ? "Import prices are unadjusted; other monthly and annualized rates are seasonally adjusted."
+      : "Monthly and annualized rates are seasonally adjusted.");
+    else if (imports) notes.push("Not seasonally adjusted.");
+    const sources = [];
+    if (percentages.some(s => s.source === "BLS via FRED" && available(s, "year"))) sources.push("BLS CPI");
+    if (percentages.some(s => s.source === "BLS · Producer prices" && available(s, "year"))) sources.push("PPI");
+    if (sources.length) notes.push(sources.join(" and ") + " 12-month rates use unadjusted indexes.");
+  }
+  if (contributions.length) {
+    notes.push("Contributions are in percentage points.");
+    if (contributions.some(s => available(s, "annualized"))) notes.push("Annualized contributions use monthly values × 12.");
+  }
+  if (items.some(s => horizons.some(h => !available(s, h)))) notes.push("— = unavailable.");
   return notes.join(" ");
 }
 function responsiveTickLimit(width) {
@@ -481,15 +507,10 @@ function renderTable() {
     activeHeader.classList.add("active-rate");
     activeHeader.setAttribute("aria-label", activeHeader.textContent + ", selected chart rate");
   }
-  if (compact) {
-    $("table-note").textContent = compactTableNote(data.series.filter(s => selected.includes(s.id)), rate, data.dates);
-  } else {
-    $("table-note").textContent = expectations
-      ? "Forecasts and model trends retain their annual rates; ISMI retains its share and uses the right axis. Other values follow the selected rate. Select ⓘ for definitions and frequency."
-      : inflationTableNote;
-    if (data.series.some(s => selected.includes(s.id) && s.seasonal_adjustment === "NSA"))
-      $("table-note").textContent += " Import prices are not seasonally adjusted (NSA), including annualized rates.";
-  }
+  const tableSeries = data.series.filter(s => selected.includes(s.id));
+  $("table-note").textContent = compact
+    ? compactTableNote(tableSeries, rate, data.dates)
+    : desktopTableNote(tableSeries, rate, data.dates, expectations);
   $("selected-table-section").hidden = selected.length === 0;
   $("indicators").replaceChildren();
   for (const id of selected) {

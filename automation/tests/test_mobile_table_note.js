@@ -1,7 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8");
-const context=vm.createContext({});
+const context=vm.createContext({horizons:["monthly","annualized","three","six","year"]});
 vm.runInContext(source.slice(source.indexOf("function valuesFor("),source.indexOf("function seriesAxis("))+
   source.slice(source.indexOf("function compactTableNote("),source.indexOf("function responsiveTickLimit(")),context);
 const dates=["2026-10"], pce={through:dates[0],rates:{monthly:[.3],annualized:[3.6],three:[3.5],six:[3.4],year:[3.2]}};
@@ -29,4 +29,15 @@ const missing={...cpi,rates:{year:[null]}};
 assert.equal(note([missing],"year"),"— = unavailable.");
 assert.equal(note([pce,missing],"year"),"12-month percentage changes. — = unavailable.");
 assert.equal(note([],"year"),"");
-console.log("Mobile table notes describe only selected, displayed values and rates.");
+const desktop=(items,rate="year",single=false)=>context.desktopTableNote(items,rate,dates,single);
+assert.equal(desktop([pce]),"Percentage changes. Monthly and annualized rates are seasonally adjusted.");
+assert.equal(desktop([cpi,ppi]),"Percentage changes. Monthly and annualized rates are seasonally adjusted. BLS CPI and PPI 12-month rates use unadjusted indexes.");
+assert.equal(desktop([imports]),"Percentage changes. Not seasonally adjusted.");
+assert.equal(desktop([contribution]),"Contributions are in percentage points. Annualized contributions use monthly values × 12.");
+assert.equal(desktop([survey],"reported",true),"Expectations use the horizons shown.");
+assert.equal(desktop([ismi],"index",true),"ISMI uses shares on the right axis.");
+assert.equal(desktop([pce,ismi],"year",true),"12-month percentage changes. ISMI uses shares on the right axis.");
+assert.equal(desktop([missing]),"— = unavailable.");
+assert.equal(desktop([{...pce,rates:{year:[3.2]}}]),"Percentage changes. — = unavailable.");
+assert.equal(desktop([]),"");
+console.log("Desktop and mobile table notes describe only selected, displayed values and rates.");
