@@ -2,6 +2,16 @@
 const assert=require("node:assert/strict"), fs=require("node:fs"), vm=require("node:vm"), path=require("node:path");
 const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8"), ctx=vm.createContext({});
 vm.runInContext(source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap(")),ctx);
+assert.equal(ctx.heatmapAtVerticalEdge(0,1000,480,-10),true);
+assert.equal(ctx.heatmapAtVerticalEdge(0,1000,480,10),false);
+assert.equal(ctx.heatmapAtVerticalEdge(520,1000,480,10),true);
+assert.equal(ctx.heatmapAtVerticalEdge(520,1000,480,-10),false);
+assert.equal(ctx.heatmapAtVerticalEdge(240,1000,480,10),false);
+assert.equal(ctx.heatmapAtVerticalEdge(240,1000,480,-10),false);
+assert.equal(ctx.heatmapAtVerticalEdge(0,100,480,10),true);
+assert.equal(ctx.heatmapAtVerticalEdge(-4,1000,480,-10),true);
+assert.equal(ctx.heatmapAtVerticalEdge(525,1000,480,10),true);
+assert.equal(ctx.heatmapAtVerticalEdge(0,1000,480,0),false);
 const dates=["2015-12","2016-01","2017-01","2019-12","2020-01","2026-10","2026-11"],
   s={rates:{year:[99,1,2,3,99,4,null]}};
 let r=ctx.heatmapSeries(s,dates);

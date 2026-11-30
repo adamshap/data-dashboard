@@ -1210,7 +1210,10 @@ td .info {
 }
 #heatmap-detail { min-height: 39px; max-width: 960px; }
 .heatmap-scroll {
-  overflow-x: auto;
+  max-height: 560px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 #heatmap-table {
   border-collapse: separate;
@@ -1289,6 +1292,7 @@ td .info {
   .heatmap-section .table-heading { align-items: start; }
   #heatmap-table { width: 1150px; min-width: 1150px; }
   #heatmap-table th:first-child { width: 158px; font-size: 11px; }
+  .heatmap-scroll { max-height: 480px; }
   .heatmap-cell { height: 42px; min-height: 42px; }
   #heatmap-detail { min-height: 60px; font-size: 12px; }
   .heatmap-key { gap: 6px; font-size: 11px; }

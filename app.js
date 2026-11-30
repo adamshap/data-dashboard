@@ -990,6 +990,10 @@ function heatmapScore(value, mean, sd) {
   if (sd === 0) return value === mean ? 0 : value > mean ? Infinity : -Infinity;
   return (value - mean) / sd;
 }
+function heatmapAtVerticalEdge(top, height, viewport, delta) {
+  const end = Math.max(0, height - viewport);
+  return delta < 0 ? top <= 0 : delta > 0 ? top >= end - 1 : false;
+}
 function heatmapColor(score) {
   if (score === null) return "transparent";
   // Fixed midpoint and scale: pale shades for modest deviations, deeper shades
@@ -1144,6 +1148,33 @@ $("heatmap-body").addEventListener("keydown", event => {
 $("heatmap-rate").addEventListener("change", () => {
   if (data) renderHeatmap();
 });
+// Keep native momentum scrolling inside the table. The edge guard backs up
+// overscroll containment on browsers that otherwise hand the gesture to the page.
+const heatmapScroller = $("heatmap-table").closest(".heatmap-scroll");
+let heatmapTouch = null;
+heatmapScroller.addEventListener("touchstart", event => {
+  heatmapTouch = event.touches.length === 1
+    ? {x: event.touches[0].clientX, y: event.touches[0].clientY, lastY: event.touches[0].clientY, axis: null}
+    : null;
+}, {passive: true});
+heatmapScroller.addEventListener("touchmove", event => {
+  if (!heatmapTouch || event.touches.length !== 1) return;
+  const touch = event.touches[0], dx = touch.clientX - heatmapTouch.x, dy = touch.clientY - heatmapTouch.y,
+    delta = heatmapTouch.lastY - touch.clientY;
+  heatmapTouch.lastY = touch.clientY;
+  if (!heatmapTouch.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= 3)
+    heatmapTouch.axis = Math.abs(dy) >= Math.abs(dx) ? "vertical" : "horizontal";
+  if (heatmapTouch.axis === "vertical" && event.cancelable &&
+      heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, delta))
+    event.preventDefault();
+}, {passive: false});
+for (const event of ["touchend", "touchcancel"])
+  heatmapScroller.addEventListener(event, () => heatmapTouch = null, {passive: true});
+heatmapScroller.addEventListener("wheel", event => {
+  if (!event.ctrlKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX) && event.cancelable &&
+      heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, event.deltaY))
+    event.preventDefault();
+}, {passive: false});
 async function load(initial = false) {
   const m = await fetch("manifest.json?t=" + Date.now(), {
     cache: "no-store",
