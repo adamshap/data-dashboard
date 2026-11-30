@@ -1,6 +1,6 @@
-# PCE inflation dashboard
+# Inflation dashboard
 
-A compact, static dashboard of official PCE inflation indicators, hosted on GitHub Pages. No Haver connection, BEA API key, private data, or running personal computer is required.
+A compact, static dashboard of official PCE and CPI inflation indicators, hosted on GitHub Pages. No Haver connection, BEA API key, private data, or running personal computer is required.
 
 ## Data
 
@@ -16,4 +16,16 @@ Full-history downloads incorporate revisions, including annual benchmarks. This 
 
 Public files are packaged explicitly; automation and scratch files are excluded. A version manifest and no-store requests refresh new data even in an already-open tab when it becomes visible again. No visitor analytics are installed.
 
-Run `pip install -r automation/requirements.txt`, `python automation/update.py --force`, and `python -m unittest discover -s automation/tests`. Serve the root directory with a static HTTP server to preview.
+Run `pip install -r automation/requirements.txt`, `python automation/update_all.py --force`, and `python -m unittest discover -s automation/tests`. Serve the root directory with a static HTTP server to preview.
+
+## CPI and median inflation
+
+The PCE tab includes Cleveland Fed median PCE. The CPI tab includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. All permits cross-family comparisons. There are 24 indicators in total.
+
+Median PCE comes directly from Cleveland Fed full-history CSV (monthly percent changes and published year-over-year rates). Median/trimmed CPI CSV monthly changes are fractions, converted to percentages. Atlanta workbook monthly changes are also fractions; its published 1-, 3- and 12-month horizons are retained, and six-month rates compound its unrounded monthly observations. Derived rates require every month in the window; no missing-month interpolation is added.
+
+Headline/core CPI-U indexes are published by BLS and downloaded from FRED (CPIAUCSL, CPILFESL, CPIAUCNS, CPILFENS). Annualized rates use seasonally adjusted indexes; 12-month rates use unadjusted indexes to match the usual BLS convention. The October 2025 gap in the BLS source is preserved, including dependent rate gaps. Cleveland Fed measures include that source's own October 2025 interpolation. These methods are explained under Sources and definitions.
+
+The independent CPI check does not wait for BEA. On scheduled runs, sources are polled while any CPI measure is short of the preceding calendar month, including before release day; unavailable new months preserve the existing vintage without fabricating values. Once every source is current, CPI downloads stop until the next reference month or a forced run. Atlanta usually updates by 11 a.m. Eastern on CPI release days. BLS data on FRED may arrive later than the BLS release. Monthly and annual historical revisions are picked up by full-history downloads. BEA calendar outages do not prevent CPI updates. Each source failure retains its existing validated data while allowing other sources to publish.
+
+Use update_all.py as the entry point: it combines independent sources before committing a complete snapshot. Direct update.py is the internal PCE stage and should not be scheduled alone. Cleveland Fed data and derived rates are attributed and shared under CC BY-SA 4.0, linked in the dashboard.

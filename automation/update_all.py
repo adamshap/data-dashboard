@@ -1,0 +1,159 @@
+"""Refresh PCE and CPI sources independently and publish one complete snapshot."""
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import urllib.request
+import numpy as np
+import pandas as pd
+import update
+
+ROOT=Path(__file__).resolve().parents[1]
+CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
+ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/sticky-price/sticky-price-data.xlsx'
+BLS_FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL,CPILFESL,CPIAUCNS,CPILFENS'
+EXTRA_IDS={'median_pce','cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
+
+def fetch(url):
+    req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0'})
+    with urllib.request.urlopen(req,timeout=90) as r: return r.read()
+
+def monthly_rates(monthly):
+    if ((monthly.dropna() <= -100) | (monthly.dropna() > 100)).any():
+        raise ValueError('Invalid monthly percent changes')
+    log=np.log1p(monthly/100)
+    return {key: np.expm1(log.rolling(lag,min_periods=lag).sum()*exponent)*100
+            for key,(lag,exponent) in update.HORIZONS.items()}
+
+def indexed(frame):
+    dates=pd.to_datetime(frame.iloc[:,0],errors='raise')
+    frame=frame.iloc[:,1:].copy()
+    frame.index=pd.PeriodIndex(dates,freq='M')
+    if frame.index.has_duplicates or not frame.index.is_monotonic_increasing:
+        raise ValueError('Duplicate or unordered source dates')
+    return frame.apply(pd.to_numeric,errors='coerce').reindex(pd.period_range(frame.index[0],frame.index[-1],freq='M'))
+
+def csv(raw):
+    return indexed(pd.read_csv(BytesIO(raw.replace(b'\r\r\n',b'\n')),encoding='utf-8-sig'))
+
+def item(key,name,source,definition,values,code=''):
+    frame=pd.DataFrame(values).dropna(how='all')
+    if frame.empty or pd.isna(frame.iloc[-1]['monthly']): raise ValueError('Latest monthly rate is missing: '+name)
+    return dict(id=key,name=name,source=source,definition=definition,code=code,through=str(frame.index[-1]),
+                family='PCE' if key=='median_pce' else 'CPI',
+                _rates=values)
+
+def parse_median_pce(raw):
+    f=csv(raw)
+    if list(f.columns)!=['Median PCE Inflation, monthly percent change','Median PCE Inflation, year-over-year percent change']:
+        raise ValueError('Median PCE schema changed')
+    values=monthly_rates(f.iloc[:,0]); values['year']=f.iloc[:,1]
+    return item('median_pce','Median PCE','Cleveland Fed','Cleveland Fed median PCE. Monthly and 12-month rates are published; other horizons compound the unrounded monthly changes.',values)
+
+def parse_median_cpi(raw,trimmed=False):
+    f=csv(raw); prefix='trim' if trimmed else 'mcpi'
+    if prefix+'_monthly_chg' not in f: raise ValueError('Cleveland CPI schema changed')
+    values=monthly_rates(f[prefix+'_monthly_chg']*100)
+    return item('trimmed_cpi' if trimmed else 'median_cpi','16% trimmed-mean CPI' if trimmed else 'Median CPI','Cleveland Fed',
+        'Cleveland Fed '+('16% trimmed-mean' if trimmed else 'median')+' CPI. Horizons compound the source monthly changes, supplied as fractions. The source includes its own interpolation for October 2025.',values)
+
+def parse_atlanta(raw):
+    f=indexed(pd.read_excel(BytesIO(raw),sheet_name='Data'))
+    expected={1:'Flexible CPI (monthly)',5:'Core Flexible CPI (monthly)',9:'Sticky CPI (monthly)',13:'Core Sticky CPI (monthly)'}
+    header=pd.read_excel(BytesIO(raw),sheet_name='Data',nrows=0).columns
+    items=[]
+    for start,key,name in [(1,'flexible_cpi','Flexible-price CPI'),(5,'core_flexible_cpi','Core flexible-price CPI'),(9,'sticky_cpi','Sticky-price CPI'),(13,'core_sticky_cpi','Core sticky-price CPI')]:
+        if header[start]!=expected[start]: raise ValueError('Atlanta Fed workbook schema changed')
+        values=monthly_rates(f.iloc[:,start-1]*100)
+        for horizon,offset in [('annualized',0),('three',1),('year',2)]: values[horizon]=f.iloc[:,start+offset]
+        items.append(item(key,name,'Atlanta Fed','Atlanta Fed '+name.lower()+'. Sticky prices change relatively infrequently; flexible prices change more often. Core excludes food and energy. Source monthly fractions and published 1-, 3-, and 12-month rates; six-month rates compound monthly changes.',values))
+    return items
+
+def parse_bls(raw):
+    f=csv(raw)
+    if set(f.columns)!={'CPIAUCSL','CPILFESL','CPIAUCNS','CPILFENS'}: raise ValueError('BLS/FRED schema changed')
+    items=[]
+    for key,name,sa,nsa,code in [('cpi','Headline CPI','CPIAUCSL','CPIAUCNS','CUSR0000SA0 / CUUR0000SA0'),('core_cpi','Core CPI','CPILFESL','CPILFENS','CUSR0000SA0L1E / CUUR0000SA0L1E')]:
+        if (f[[sa,nsa]].stack()<=0).any(): raise ValueError('Invalid CPI indexes')
+        values=update.rates(f[sa]);values['year']=(f[nsa]/f[nsa].shift(12)-1)*100
+        items.append(item(key,name,'BLS via FRED','BLS CPI-U, U.S. city average'+('; excludes food and energy.' if key=='core_cpi' else '.')+' Monthly and annualized rates use seasonally adjusted indexes; 12-month rates use unadjusted indexes, matching BLS convention. Missing observations, including October 2025, are left blank.',values,code))
+    return items,f
+
+def publish(content,indexes):
+    content['updated_at']=datetime.now(timezone.utc).isoformat()
+    raw=(json.dumps(content,separators=(',',':'),allow_nan=False)+'\n').encode()
+    version=hashlib.sha256(raw).hexdigest()[:16]
+    columns={'date':content['dates']}
+    for s in content['series']:
+        for h,v in s['rates'].items(): columns[s['id']+'_'+h]=v
+    export=pd.DataFrame(columns)
+    # Build every candidate before replacing any public files.
+    workbook=BytesIO()
+    with pd.ExcelWriter(workbook,engine='openpyxl') as writer:
+        export.to_excel(writer,sheet_name='Inflation rates',index=False)
+        for name,frame in indexes.items(): frame.to_excel(writer,sheet_name=name,index=False)
+        pd.DataFrame([{k:s.get(k,'') for k in ('name','code','source','through','definition')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
+        for sheet in writer.sheets.values():
+            sheet.freeze_panes='B2';sheet.column_dimensions['A'].width=16
+    (ROOT/'data.json').write_bytes(raw)
+    export.to_csv(ROOT/'inflation.csv',index=False,float_format='%.6f')
+    (ROOT/'inflation.xlsx').write_bytes(workbook.getvalue())
+    (ROOT/'manifest.json').write_text(json.dumps({'version':version,'bea_through':content['bea_through'],'latest_month':content['latest_month'],'dallas_through':content['dallas_through']})+'\n',encoding='utf-8')
+
+def run(force=False):
+    previous=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))
+    old_extra=[s for s in previous['series'] if s['id'] in EXTRA_IDS]
+    saved_indexes={}
+    with pd.ExcelFile(ROOT/'inflation.xlsx') as x:
+        for name in ('BEA price indexes','BLS price indexes'):
+            if name in x.sheet_names: saved_indexes[name]=x.parse(name)
+    errors=[]
+    try: update.run(force)
+    except Exception as exc: errors.append('PCE: '+str(exc))
+    current=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))
+    with pd.ExcelFile(ROOT/'inflation.xlsx') as x: saved_indexes['BEA price indexes']=x.parse('BEA price indexes')
+    gathered={s['id']:s for s in old_extra}
+    period=pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M')-1
+    cpi_ids=EXTRA_IDS-{'median_pce'}
+    cpi_pending=force or any(k not in gathered or gathered[k]['through']<str(period) for k in cpi_ids)
+    tasks=[]
+    median=gathered.get('median_pce')
+    if force or not median or median['through']<current['bea_through']:
+        tasks.append(('Median PCE',lambda:[parse_median_pce(fetch(CLEVELAND+'medianpce/median-pce-full-history.csv'))]))
+    if cpi_pending:
+        def bls():
+            values,frame=parse_bls(fetch(BLS_FRED));saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
+        tasks.extend([('BLS',bls),('Median CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/mcpi_revised.csv'))]),('Trimmed CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/trim_revised.csv'),True)]),('Atlanta Fed',lambda:parse_atlanta(fetch(ATLANTA)))])
+    for source,task in tasks:
+        try:
+            for s in task():
+                if s['id'] in gathered and s['through']<gathered[s['id']]['through']: raise ValueError('Source history regressed')
+                gathered[s['id']]=s
+        except Exception as exc: errors.append(source+': '+str(exc))
+    dates=pd.period_range(min(current['dates'][0],previous['dates'][0]),max([current['bea_through']]+[s['through'] for s in gathered.values()]),freq='M')
+    items=[]
+    for s in current['series']:
+        if s['id'] in EXTRA_IDS:continue
+        items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
+    for key in ['median_pce','cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']:
+        if key not in gathered:continue
+        s=gathered[key]
+        values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
+        new={k:v for k,v in s.items() if k not in ('_rates','rates')}
+        new['rates']={h:update.clean(v.reindex(dates)) for h,v in values.items()}
+        if key=='median_pce':items.insert(3,new)
+        else:items.append(new)
+    current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
+        cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
+        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED})
+    substantive={k:v for k,v in current.items() if k!='updated_at'}
+    old={k:v for k,v in previous.items() if k!='updated_at'}
+    intermediate={k:v for k,v in json.loads((ROOT/'data.json').read_text(encoding='utf-8')).items() if k!='updated_at'}
+    if substantive!=old or intermediate!=substantive:publish(current,saved_indexes)
+    print('PCE through '+current['bea_through']+'; CPI through '+current['cpi_through']+'; '+str(len(items))+' indicators')
+    if errors:raise RuntimeError('; '.join(errors))
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('--force',action='store_true');run(p.parse_args().force)

@@ -51,9 +51,9 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           if [ "$FORCE" = "true" ]; then
-            python automation/update.py --force
+            python automation/update_all.py --force
           else
-            python automation/update.py
+            python automation/update_all.py
           fi
       - name: Save validated data, including BEA if Dallas is pending
         id: commit
