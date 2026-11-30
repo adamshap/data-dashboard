@@ -1,0 +1,142 @@
+from copy import deepcopy
+from datetime import datetime, timezone
+from io import BytesIO
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import numpy as np
+import pandas as pd
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import spending as sp
+
+
+class SpendingTests(unittest.TestCase):
+    def test_growth_uses_levels_not_saar_twice_and_keeps_gaps(self):
+        dates=pd.period_range('2016-01','2017-03',freq='M')
+        values=pd.Series([100*(1.01**i) for i in range(len(dates))],index=dates)
+        item=sp.activity('test','Test','BEA',values,'Households','Definition')
+        self.assertAlmostEqual(item['_rates']['monthly'].iloc[-1],1)
+        self.assertAlmostEqual(item['_rates']['annualized'].iloc[-1],(1.01**12-1)*100)
+        self.assertAlmostEqual(item['_rates']['three'].iloc[-1],(1.01**12-1)*100)
+        values=values.drop(pd.Period('2016-12',freq='M'))
+        item=sp.activity('test','Test','BEA',values,'Households','Definition')
+        self.assertTrue(pd.isna(item['_rates']['monthly'].loc['2017-01']))
+        self.assertTrue(pd.isna(item['_rates']['three'].loc['2017-03']))
+        with self.assertRaises(ValueError):sp.activity('test','Test','BEA',pd.Series([0,100],index=dates[:2]),'Households','Definition')
+
+    def test_quarterly_growth_is_not_monthly_interpolation(self):
+        dates=pd.period_range('2015Q1','2016Q1',freq='Q-DEC').asfreq('M','end')
+        values=pd.Series([100,101,102,103,104],index=dates)
+        s=sp.activity('test','Test','BEA',values,'Government','Definition',quarterly=True)
+        self.assertAlmostEqual(s['_rates']['year'].iloc[-1],4)
+        self.assertAlmostEqual(s['_rates']['three'].iloc[-1],((104/103)**4-1)*100)
+        self.assertTrue(s['_rates']['monthly'].isna().all())
+        self.assertEqual(s['source_period'],'2016 Q1')
+        monthly=s['_rates']['year'].reindex(pd.period_range('2015-03','2016-03',freq='M'))
+        self.assertTrue(pd.isna(monthly.loc['2016-02']))
+
+    def test_bea_duplicate_aggregates_must_match(self):
+        rows=[[None]*6 for _ in range(10)]
+        rows[4][0]='Data published November 25, 2026'
+        rows[7]=['Line',None,None,'2026M08','2026M09','2026M10']
+        rows[8]=[1,'Real PCE','DPCERX',100,101,102]
+        rows[9]=[2,'Real PCE','DPCERX',100,101,999]
+        out=BytesIO();pd.DataFrame(rows).to_excel(out,sheet_name='T000-M',header=False,index=False)
+        with self.assertRaises(ValueError):sp.bea_table(out.getvalue(),'T000-M',['DPCERX'])
+
+    def test_news_monthly_mean_preserves_daily_source_and_partial_month(self):
+        raw=b'date,Daily news sentiment\n01/01/2016,-.1\n01/03/2016,.3\n02/01/2016,-.2\n'
+        s=sp.parse_news(raw)[0]
+        self.assertAlmostEqual(s['_rates']['reported'].loc['2016-01'],.1)
+        self.assertAlmostEqual(s['_rates']['reported'].loc['2016-02'],-.2)
+        self.assertEqual(s['source_as_of'],'2016-02-01')
+        self.assertTrue(s['partial_month'])
+        self.assertTrue(s['_rates']['year'].isna().all())
+        self.assertIn('Shapiro',s['definition'])
+        with self.assertRaises(ValueError):sp.parse_news(raw+ b'02/01/2016,.5\n')
+
+    def test_business_dates_and_negative_diffusion_indexes(self):
+        raw=b'DATE,GAC,GAF,CEF\nMay-68,-10,20,0\nJun-68,0,-20,10\n'
+        items=sp.parse_philly(raw)
+        self.assertEqual(str(items[0]['_rates']['reported'].index[0]),'1968-05')
+        self.assertEqual(items[0]['_rates']['reported'].iloc[0],-10)
+        self.assertIn('regional',items[0]['definition'])
+        self.assertEqual(items[2]['_rates']['reported'].iloc[-1],10)
+
+    def test_date_outage_preserves_only_exact_matching_vintage(self):
+        member=dict(source='SF Fed · News sentiment',through='2026-11',source_as_of='2026-11-22')
+        old={'SF Fed · News sentiment':{'date':'2026-11-23','period':'2026-11-22','kind':'Updated','url':sp.NEWS_PAGE}}
+        def failed(_):raise OSError('unavailable')
+        found,errors=sp.release_dates([member],old,failed)
+        self.assertEqual(found,old);self.assertTrue(errors)
+        member['source_as_of']='2026-11-29'
+        found,errors=sp.release_dates([member],old,failed)
+        self.assertEqual(found,{})
+
+    def test_snapshot_complete_consistent_units_and_real_history(self):
+        d=json.loads((sp.ROOT/'spending-data.json').read_text())
+        self.assertEqual({s['id'] for s in d['series']},sp.ALL_IDS)
+        ids=[key for _,keys,_ in d['groups'] for key in keys]
+        self.assertEqual(len(ids),len(set(ids)))
+        self.assertEqual(len(d['series']),48)
+        self.assertIsInstance(d['source_releases'],dict)
+        for s in d['series']:
+            with self.subTest(series=s['id']):
+                for values in s['rates'].values():self.assertEqual(len(values),len(d['dates']))
+                values=s['rates'].get('reported',s['rates']['year'])
+                latest=s['rates']['reported'] if s['measure_type']=='sentiment' else s['levels']
+                self.assertIsNotNone(latest[d['dates'].index(s['through'])])
+                baseline=[v for date,v in zip(d['dates'],values) if '2016-01'<=date<='2019-12' and v is not None]
+                self.assertEqual(len(baseline),16 if s['frequency']=='Quarterly' else 48)
+                self.assertGreater(np.std(baseline,ddof=1),0)
+                if s['measure_type']=='sentiment':self.assertEqual(s['unit'],'index')
+                else:self.assertEqual(len(s['levels']),len(d['dates']))
+                if s['frequency']=='Quarterly':
+                    self.assertTrue(all(v is None for date,v in zip(d['dates'],values) if int(date[-2:])%3))
+                r=d['source_releases'].get(s['source'])
+                # A temporary date-page outage must not block the next refresh.
+                if r:
+                    self.assertEqual(r['period'],s.get('source_period') or s.get('source_as_of') or s['through'])
+                    self.assertLessEqual(r['date'],datetime.now(timezone.utc).date().isoformat())
+
+    def test_independent_source_failure_keeps_old_data_and_publishes_valid_revision(self):
+        old=json.loads((sp.ROOT/'spending-data.json').read_text())
+        by={s['id']:deepcopy(s) for s in old['series']}
+        pce=[by[s[0]] for s in sp.PCE_SPECS]
+        i=old['dates'].index(pce[0]['through']);pce[0]['rates']['year'][i]+=.1
+        def fetch(url):
+            if url==sp.FRED:raise OSError('temporary outage')
+            return b'fixture'
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);(root/'spending-data.json').write_text(json.dumps(old))
+            (root/'data.json').write_bytes((sp.ROOT/'data.json').read_bytes())
+            with patch.object(sp,'ROOT',root),patch.object(sp,'fetch',fetch),patch.object(sp,'parse_pce',return_value=pce),patch.object(sp,'parse_gdp',return_value=[by[s[0]] for s in sp.GDP_SPECS+sp.OVERVIEW_SPECS]),patch.object(sp,'parse_manufacturing',return_value=[by[prefix+v[0]] for v in sp.M3_SPECS for prefix in ('real_','nominal_')]),patch.object(sp,'parse_michigan',return_value=[by[k] for k in ('consumer_sentiment','consumer_conditions','consumer_expectations')]),patch.object(sp,'parse_philly',return_value=[by[k] for k in ('business_conditions','business_outlook','business_capex_outlook')]),patch.object(sp,'parse_news',return_value=[by['news_sentiment']]),patch.object(sp,'release_dates',return_value=(deepcopy(old['source_releases']),[])):
+                with self.assertRaisesRegex(RuntimeError,'temporary outage'):sp.run()
+            new=json.loads((root/'spending-data.json').read_text());current={s['id']:s for s in new['series']}
+            self.assertEqual(current['industrial_production'],by['industrial_production'])
+            self.assertAlmostEqual(current['real_pce']['rates']['year'][i],pce[0]['rates']['year'][i],places=6)
+            self.assertEqual(len(new['series']),48)
+
+    def test_manufacturing_nominal_growth_and_separate_price_adjustment(self):
+        f=pd.DataFrame({'observation_date':['2016-01-01','2016-02-01']})
+        for code in sp.M3_CODES:f[code]=[100,110]
+        items=sp.parse_manufacturing(f.to_csv(index=False).encode())
+        self.assertEqual(len(items),14)
+        for s in items:
+            if s['price_basis']=='Nominal':
+                self.assertAlmostEqual(s['_rates']['monthly'].iloc[-1],10)
+                self.assertEqual(s['measure_type'],'nominal_activity')
+            else:
+                self.assertAlmostEqual(s['_rates']['monthly'].iloc[-1],0)
+                self.assertEqual(s['deflator_through'],'2016-02')
+                self.assertIn('approximate volume proxy',s['definition'])
+        # A pending price month limits only the adjusted estimate, not nominal data.
+        f.loc[2]=['2016-03-01']+[121]*len(sp.M3_CODES)
+        for code in sp.DEFLATORS:f.loc[2,code]=np.nan
+        delayed=sp.parse_manufacturing(f.to_csv(index=False).encode())
+        for s in delayed:self.assertEqual(s['through'],'2016-02' if s['price_basis']!='Nominal' else '2016-03')
+        # The full monthly panel is mandatory, preventing silent multi-series truncation.
+        with self.assertRaises(ValueError):sp.parse_manufacturing(f.drop(columns=sp.M3_CODES[-1]).to_csv(index=False).encode())

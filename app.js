@@ -1,11 +1,15 @@
 "use strict";
 const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
+const spendingView = document.body?.dataset.dashboard === "spending";
+const defaultSeries = spendingView ? ["real_pce", "real_private_final"] : ["headline", "core"];
+const dataPrefix = spendingView ? "spending-" : "";
+const downloadPrefix = spendingView ? "real-spending" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
 let data,
   chart,
   version,
-  selected = ["headline", "core"];
+  selected = [...defaultSeries];
 let previousRate = "year";
 let seriesFamily = "All";
 function hasReportedMeasures() {
@@ -16,17 +20,18 @@ function hasReportedMeasures() {
   );
 }
 function valuesFor(s, rate) {
-  if (s.measure_type === "momentum") return s.rates.reported;
+  if (["momentum", "sentiment"].includes(s.measure_type)) return s.rates.reported;
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
 function seriesAxis(s) {
-  return s.measure_type === "momentum" ? "ismi" : "y";
+  return s.measure_type === "sentiment" ? "sentiment" : s.measure_type === "momentum" ? "ismi" : "y";
 }
 function seriesLabel(s) {
-  return s.name + (seriesAxis(s) === "ismi" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+  return s.name + (seriesAxis(s) !== "y" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
 }
 function displayValue(s, value) {
   if (value === null || value === undefined) return "—";
+  if (s.unit === "index") return format(value);
   return s.unit === "share"
     ? value.toFixed(3) + " share"
     : format(value) + (s.unit === "pp" ? " pp" : "%");
@@ -35,11 +40,16 @@ function valueScales(size) {
   const font = { family: "Source Sans", size };
   return {
     y: {
-      display: selected.some((id) => id !== "ismi"),
+      display: data.series.some(s => selected.includes(s.id) && !["momentum", "sentiment"].includes(s.measure_type)),
       position: "left",
       title: { display: true, text: axisLabel(), font },
       grid: { color: (c) => (c.tick.value === 0 ? "#b1bdc4" : "#edf0f2") },
       ticks: { font },
+    },
+    sentiment: {
+      axis: "y", display: data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"),
+      position: "right", title: {display: true, text: "Sentiment (std. dev.)", font},
+      grid: {drawOnChartArea: false}, ticks: {font},
     },
     ismi: {
       axis: "y",
@@ -54,18 +64,19 @@ function valueScales(size) {
 function syncRateMode() {
   const active = hasReportedMeasures(),
     select = $("rate");
-  const forced = active
+  const allSentiment = selected.length > 0 && data.series.filter(s => selected.includes(s.id)).every(s => s.measure_type === "sentiment");
+  const forced = allSentiment ? "sentiment" : active
     ? "reported"
     : selected.length === 1 && selected[0] === "ismi"
       ? "index"
       : null;
   let next = select.value;
   if (forced && next !== forced) {
-    if (!["reported", "index"].includes(select.value))
+    if (!["reported", "index", "sentiment"].includes(select.value))
       previousRate = select.value;
     next = forced;
   }
-  if (!forced && ["reported", "index"].includes(next)) next = previousRate;
+  if (!forced && ["reported", "index", "sentiment"].includes(next)) next = previousRate;
   // Remove irrelevant choices from the DOM. Native Safari pickers can display
   // <option hidden>, so hiding special modes is not sufficient.
   select.replaceChildren(...rateChoices(forced).map(([value, label]) => {
@@ -83,6 +94,7 @@ function syncRateMode() {
         : "";
 }
 function rateChoices(forced) {
+  if (forced === "sentiment") return [["sentiment", "Sentiment index"]];
   if (forced === "index") return [["index", "ISMI share"]];
   if (forced === "reported") return [["reported", "As reported"]];
   return [
@@ -95,7 +107,7 @@ function rateChoices(forced) {
 }
 function compactTableNote(items, rate, dates) {
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
-    prices = shown.filter(s => !["expectation", "trend", "momentum"].includes(s.measure_type)),
+    prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment"].includes(s.measure_type)),
     percentages = prices.filter(s => s.unit !== "pp"),
     contributions = prices.some(s => s.unit === "pp"),
     horizon = rate === "reported" ? "year" : rate,
@@ -124,6 +136,7 @@ function compactTableNote(items, rate, dates) {
   if (shown.some(s => s.measure_type === "expectation")) notes.push("Expectations use the horizons shown.");
   if (shown.some(s => s.measure_type === "trend")) notes.push("Trend estimates use published annual rates.");
   if (shown.some(s => s.measure_type === "momentum")) notes.push("ISMI uses shares on the right axis.");
+  if (shown.some(s => s.measure_type === "sentiment")) notes.push("Sentiment values are published indexes; the chart uses standard deviations on the right axis.");
   if (shown.length < items.length) notes.push("— = unavailable.");
   return notes.join(" ");
 }
@@ -207,6 +220,7 @@ function renderSourceDates() {
     $("source-date-rows").append(row);
   }
   $("recorded-release").textContent = "Dates link to the provider. “Updated” is the provider’s posting date; “FRED updated” is FRED’s posting date. Dates are verified for the data period shown.";
+  if (spendingView) $("recorded-release").textContent += " ‘Inputs updated’ is the latest verified posting date of a manufacturing estimate’s Census and PPI inputs.";
 }
 function sourceReleaseKey(s) {
   return s.source === "Cleveland Fed"
@@ -295,7 +309,7 @@ function latest() {
     data.bea_through
   );
 }
-const seriesGroups = [
+let seriesGroups = [
   ["PCE · Main", ["headline", "core"]],
   [
     "PCE · Underlying measures",
@@ -507,7 +521,7 @@ function renderSources() {
 }
 function renderTable() {
   renderSources();
-  const expectations = hasReportedMeasures() || selected.includes("ismi"),
+  const expectations = hasReportedMeasures() || selected.includes("ismi") || data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"),
     compact = window.matchMedia("(max-width: 640px)").matches,
     rate = $("rate").value;
   $("indicators")
@@ -634,7 +648,7 @@ function comparisonStatistics(a, b, rate, dates, start, end) {
   const n = pairs.length,
     kind = s => s.measure_type || "inflation",
     compatible = kind(a) !== "momentum" && kind(a) === kind(b) &&
-      (a.unit || "percent") === (b.unit || "percent") && (a.horizon || "") === (b.horizon || "");
+      (a.unit || "percent") === (b.unit || "percent") && a.unit !== "index" && b.unit !== "index" && (a.horizon || "") === (b.horizon || "");
   if (!n) return {n, compatible, gap: null, correlation: null};
   const meanA = pairs.reduce((sum, p) => sum + p.a, 0) / n,
     meanB = pairs.reduce((sum, p) => sum + p.b, 0) / n;
@@ -687,6 +701,13 @@ for (const id of ["comparison-a", "comparison-b"])
     if (other.value === $(id).value) other.value = selected.find(value => value !== $(id).value);
     renderComparison();
   });
+function chartValuesFor(s, rate) {
+  const values = valuesFor(s, rate);
+  if (s.measure_type !== "sentiment") return values;
+  const stats = heatmapSeries(s, data.dates);
+  if (!Number.isFinite(stats.sd) || stats.sd <= 0) return values.map(() => null);
+  return values.map(value => Number.isFinite(value) ? (value - stats.mean) / stats.sd : null);
+}
 function draw() {
   updateDateRangeLabel();
   renderComparison();
@@ -696,13 +717,15 @@ function draw() {
   const dates = visibleDates(),
     rate = $("rate").value;
   const datasets = selected.map((id, j) => {
-    const s = data.series.find((x) => x.id === id);
+    const s = data.series.find((x) => x.id === id),
+      plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
     return {
       label: seriesLabel(s),
       yAxisID: seriesAxis(s),
       isBls: s.source === "BLS via FRED",
-      unit: s.unit || "percent",
-      data: dates.map((x) => valuesFor(s, rate)[x.i]),
+      unit: s.measure_type === "sentiment" ? "zscore" : s.unit || "percent",
+      rawValues: dates.map(x => rawValues[x.i]),
+      data: dates.map((x) => plottedValues[x.i]),
       borderColor: colors[j],
       backgroundColor: colors[j],
       borderWidth: 2,
@@ -763,6 +786,18 @@ function draw() {
       (["three", "six"].includes(rate)
         ? " Their 3- and 6-month views are unavailable."
         : "");
+  if (data.series.some(s => selected.includes(s.id) && s.measure_type === "real_activity" && s.frequency === "Quarterly"))
+    $("chart-note").textContent += " Quarterly series: quarter-end observations; no monthly rates.";
+  if (data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"))
+    $("chart-note").textContent += " Sentiment uses the right axis (standard deviations from 2016–2019); the table shows index levels.";
+  if (selected.includes("real_retail") && ["year", "reported"].includes(rate))
+    $("chart-note").textContent += " Real retail gaps reflect missing October 2025 CPI used in the deflator.";
+  if (data.series.some(s => selected.includes(s.id) && s.price_basis === "Nominal"))
+    $("chart-note").textContent += " Nominal manufacturing series include price changes.";
+  if (data.series.some(s => selected.includes(s.id) && s.price_basis === "PPI-adjusted estimate"))
+    $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
+  if (selected.includes("news_sentiment"))
+    $("chart-note").textContent += " News sentiment: monthly averages; latest month may be partial.";
   const cfg = { labels: dates.map((x) => x.d), datasets };
   if (
     data.series.some(
@@ -798,6 +833,7 @@ function draw() {
     const scales = valueScales(12);
     chart.options.scales.y = scales.y;
     chart.options.scales.ismi = scales.ismi;
+    chart.options.scales.sentiment = scales.sentiment;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.data = cfg;
     chart.update("none");
@@ -826,7 +862,7 @@ function draw() {
             label: (c) =>
               c.dataset.label +
               ": " +
-              (c.dataset.unit === "share"
+              (c.dataset.unit === "zscore" ? format(c.raw) + " SD · index " + format(c.dataset.rawValues[c.dataIndex]) : c.dataset.unit === "share"
                 ? c.raw == null
                   ? "—"
                   : c.raw.toFixed(3) + " share"
@@ -1060,7 +1096,7 @@ function renderHeatmap() {
       const stats = heatmapSeries(s, data.dates, rate), row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
-      label.textContent = s.name + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : " (%)");
+      label.textContent = s.name + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? " (index)" : " (%)");
       label.title = s.definition;
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
@@ -1070,7 +1106,7 @@ function renderHeatmap() {
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
-          rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
+          rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : s.measure_type === "sentiment" ? "published index level" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
             : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}.`;
         button.type = "button";
@@ -1194,14 +1230,14 @@ heatmapScroller.addEventListener("wheel", event => {
     event.preventDefault();
 }, {passive: false});
 async function load(initial = false) {
-  const m = await fetch("manifest.json?t=" + Date.now(), {
+  const m = await fetch(dataPrefix + "manifest.json?t=" + Date.now(), {
     cache: "no-store",
   }).then((r) => {
     if (!r.ok) throw Error("Manifest unavailable");
     return r.json();
   });
   if (version === m.version) return;
-  const next = await fetch("data.json?v=" + m.version, {
+  const next = await fetch(dataPrefix + "data.json?v=" + m.version, {
     cache: "no-store",
   }).then((r) => {
     if (!r.ok) throw Error("Data unavailable");
@@ -1211,14 +1247,15 @@ async function load(initial = false) {
     throw Error("Incomplete data snapshot");
   const followLatest = !data || $("end").value === latest();
   data = next;
+  if (spendingView) seriesGroups = data.groups;
   version = m.version;
   $("status").textContent =
-    "PCE through " +
+    (spendingView ? "Household spending through " : "PCE through ") +
     month(data.bea_through) +
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
   renderSourceDates();
   renderHeatmap();
-  $("excel").href = "inflation.xlsx?v=" + version;
+  $("excel").href = (spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
     $(id).min = data.dates[12];
@@ -1286,7 +1323,7 @@ document.querySelectorAll("button[data-family]").forEach((button) => {
 $("series-reset").onclick = () => {
   $("series-search").value = "";
   selectFamily("All");
-  changeSelection(["headline", "core"]);
+  changeSelection([...defaultSeries]);
 };
 $("series-done").onclick = () => {
   $("series-picker").removeAttribute("open");
@@ -1344,7 +1381,7 @@ $("csv").onclick = () => {
         (s) =>
           s.name +
           " (" +
-          (s.unit === "share"
+          (s.unit === "index" ? "published index; chart uses standard deviations on right axis" : s.unit === "share"
             ? "share; right axis"
             : $("rate").selectedOptions[0].text) +
           (s.unit === "pp" ? "; pp" : "") +
@@ -1370,7 +1407,7 @@ $("csv").onclick = () => {
       ],
       { type: "text/csv;charset=utf-8" },
     ),
-    "inflation-" + $("rate").value + ".csv",
+    downloadPrefix + "-" + $("rate").value + ".csv",
   );
 };
 function chartTitle() {
@@ -1492,7 +1529,7 @@ async function exportChart(mode) {
   if (button.disabled) return;
   button.disabled = true;
   status.hidden = true;
-  const filename = "inflation-" + $("end").value + ".png";
+  const filename = downloadPrefix + "-" + $("end").value + ".png";
   try {
     const blob = await createChartPNG();
     if (mode === "share") {

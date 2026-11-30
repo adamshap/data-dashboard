@@ -1,0 +1,29 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8"),data=JSON.parse(fs.readFileSync(path.join(root,"spending-data.json"),"utf8"));
+const rate={value:"year",options:[],replaceChildren(...v){this.options=v}},ctx=vm.createContext({data,selected:["real_pce","news_sentiment"],previousRate:"year",$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"—":v.toFixed(2),axisLabel:()=>"Percent"});
+vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
+for(const s of data.series){
+ const stats=ctx.heatmapSeries(s,data.dates,"year");
+ assert.equal(stats.n,s.frequency==="Quarterly"?16:48,s.id);
+ assert.ok(stats.sd>0,s.id+" sample standard deviation");
+ if(s.measure_type==="sentiment"){
+  assert.equal(ctx.seriesAxis(s),"sentiment");
+  for(const horizon of ["monthly","annualized","three","six","year","sentiment"])
+   assert.deepEqual(ctx.valuesFor(s,horizon),s.rates.reported,s.id+" index must never be transformed");
+  const plotted=ctx.chartValuesFor(s,"year"),baseline=plotted.filter((v,i)=>data.dates[i]>="2016-01"&&data.dates[i]<="2019-12"&&v!==null),mean=baseline.reduce((a,b)=>a+b,0)/baseline.length;
+  assert.ok(Math.abs(mean)<1e-10);
+  assert.ok(Math.abs(baseline.reduce((a,b)=>a+(b-mean)**2,0)/(baseline.length-1)-1)<1e-10);
+  assert.ok(!ctx.displayValue(s,2).includes("%"));
+  assert.equal(ctx.heatmapSeries(s,data.dates,"monthly").mean,stats.mean);
+ } else assert.equal(ctx.seriesAxis(s),"y");
+}
+ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
+ctx.selected=["news_sentiment"];ctx.syncRateMode();assert.equal(rate.value,"sentiment");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.position,"right");
+ctx.selected=["real_pce"];ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,false);
+const html=fs.readFileSync(path.join(root,"spending.html"),"utf8");
+const shown=[...html.matchAll(/data-source-series="([^"]+)"/g)].flatMap(m=>m[1].split(/\s+/));
+for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source explanation");
+assert.ok(html.includes('aria-current="page">Real spending'));
+assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1>Inflation dashboard</h1>'));
+console.log("Spending: all 48 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");

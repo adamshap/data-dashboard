@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="Real household spending, business investment, government purchases, foreign trade and sentiment."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Real spending · Inflation dashboard</title>
+    <link rel="canonical" href="https://adamshap.github.io/pce-inflation-dashboard/spending.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Adam Hale Shapiro" />
+    <meta property="og:title" content="Real spending" />
+    <meta property="og:description" content="Real household spending, business investment, government purchases, foreign trade and sentiment." />
+    <meta property="og:url" content="https://adamshap.github.io/pce-inflation-dashboard/spending.html" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Real spending" />
+    <meta name="twitter:description" content="Real household spending, business investment, government purchases, foreign trade and sentiment." />
+    <meta property="og:image" content="https://adamshap.github.io/pce-inflation-dashboard/spending-preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Real household spending growth, by Adam Hale Shapiro." />
+    <meta name="twitter:image" content="https://adamshap.github.io/pce-inflation-dashboard/spending-preview.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="assets/chart.umd.min.js" defer></script>
+    <script src="app.js" defer></script>
+    <script src="assets/analytics.js" defer></script>
+  </head>
+  <body data-dashboard="spending">
+    <main>
+      <nav class="dashboard-tabs" aria-label="Dashboard sections">
+        <a href="./">Inflation</a>
+        <a href="spending.html" aria-current="page">Real spending</a>
+      </nav>
+      <div class="heading">
+        <div>
+          <h1>Real spending</h1>
+          <div class="status-row">
+            <p id="status" role="status">Loading official data…</p>
+            <details id="source-dates" class="source-dates">
+              <summary>Source dates</summary>
+              <div class="source-date-panel">
+                <p>
+                  Latest data period, with the provider’s release or update date below.
+                </p>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Source</th>
+                      <th scope="col">Data · Release</th>
+                    </tr>
+                  </thead>
+                  <tbody id="source-date-rows"></tbody>
+                </table>
+                <p id="recorded-release"></p>
+              </div>
+            </details>
+          </div>
+        </div>
+        <a id="excel" href="spending.xlsx">All data <span>Excel ↗</span></a>
+      </div>
+      <section aria-label="Real spending chart" class="chart-section">
+        <div class="toolbar">
+          <div class="series-control">
+            <span class="control-label">Series</span>
+            <details id="series-picker">
+              <summary aria-label="Choose series">
+                <span id="series-count">Choose series</span
+                ><span id="series-badge">2</span>
+              </summary>
+              <div class="series-panel">
+                <div class="picker-top">
+                  <label class="sr-only" for="series-search"
+                    >Find a series</label
+                  ><input
+                    id="series-search"
+                    type="search"
+                    placeholder="Find a series…"
+                    autocomplete="off"
+                  />
+                  <p id="selection-status" role="status">
+                    Compare up to five series
+                  </p>
+                  <div
+                    class="series-categories"
+                    role="group"
+                    aria-label="Series categories"
+                  >
+                    <button type="button" data-family="All" aria-pressed="true">All</button>
+                    <button type="button" data-family="Households" aria-pressed="false">Households</button>
+                    <button type="button" data-family="Businesses" aria-pressed="false">Businesses</button>
+                    <button type="button" data-family="Government" aria-pressed="false">Government</button>
+                    <button type="button" data-family="Foreign" aria-pressed="false">Foreign</button>
+                    <button type="button" data-family="Sentiment" aria-pressed="false">Sentiment</button>
+                  </div>
+                </div>
+                <div class="picker-options">
+                  <div id="series-menu"></div>
+                  <p id="series-empty" hidden>
+                    No matching series. Try another category or search term.
+                  </p>
+                </div>
+                <div class="picker-footer">
+                  <button id="series-reset" type="button">Reset</button
+                  ><button id="series-done" type="button">Done</button>
+                </div>
+              </div>
+            </details>
+          </div>
+          <label
+            >Rate<select id="rate">
+              <option value="year">Year-over-year</option>
+              <option value="six">6-month annualized</option>
+              <option value="three">3-month annualized</option>
+              <option value="annualized">1-month annualized</option>
+              <option value="monthly">Monthly change</option>
+            </select></label
+          >
+          <div class="range-group">
+            <label>From<input type="month" id="start" /></label
+            ><label>To<input type="month" id="end" /></label>
+          </div>
+          <div class="desktop-date-range">
+            <span class="control-label">Date range</span>
+            <details id="date-range-picker">
+              <summary aria-label="Choose chart date range">
+                <span id="date-range-label">Choose dates</span><span aria-hidden="true">⌄</span>
+              </summary>
+              <div class="date-range-panel" role="dialog" aria-label="Choose date range">
+                <div class="date-range-targets" role="group" aria-label="Choose start or end month">
+                  <button type="button" id="range-start-target" aria-pressed="true">Start month<span id="range-start-label"></span></button>
+                  <button type="button" id="range-end-target" aria-pressed="false">End month<span id="range-end-label"></span></button>
+                </div>
+                <p id="range-hint" role="status">Choose the start month.</p>
+                <div class="range-year-controls">
+                  <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
+                  <select id="range-year" aria-label="Year"></select>
+                  <button type="button" id="range-year-next" aria-label="Next year">›</button>
+                </div>
+                <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
+                <div class="date-range-actions">
+                  <button type="button" id="range-cancel">Cancel</button>
+                  <button type="button" id="range-apply">Apply</button>
+                </div>
+              </div>
+            </details>
+          </div>
+          <div class="range-options">
+            <div class="presets" aria-label="Chart date range">
+              <button data-years="1" aria-pressed="false">1Y</button
+              ><button data-years="2" aria-pressed="false">2Y</button
+              ><button data-years="5" aria-pressed="false">5Y</button
+              ><button data-years="10" aria-pressed="true">10Y</button
+              ><button data-years="20" aria-pressed="false">20Y</button
+              ><button data-years="all" aria-pressed="false">All</button>
+            </div>
+            <label class="recession-option"
+              ><input
+                type="checkbox"
+                id="recessions"
+                disabled
+              />Recessions</label
+            >
+          </div>
+        </div>
+        <div id="legend" aria-label="Selected indicators"></div>
+        <div class="canvas-wrap">
+          <p id="empty-chart" hidden>
+            Choose a series above to start comparing inflation.
+          </p>
+          <canvas
+            id="chart"
+            role="img"
+            aria-label="Real activity and sentiment over time. Exact values are available in the data table and CSV download."
+          ></canvas>
+        </div>
+        <p id="chart-note" class="note"></p>
+        <div class="chart-actions">
+          <button id="csv">Chart data <span>CSV ↓</span></button
+          ><button id="png">Save chart <span>PNG ↓</span></button>
+          <button id="share" type="button">Share this chart</button>
+        </div>
+        <p id="share-status" class="note" role="status" hidden></p>
+      </section>
+      <details class="series-comparison" id="series-comparison">
+        <summary>Compare series</summary>
+        <p class="note" id="comparison-empty">Choose at least two series above to compare.</p>
+        <div id="comparison-content" hidden>
+          <div class="comparison-selectors">
+            <label>Series A<select id="comparison-a"></select></label>
+            <label>Series B<select id="comparison-b"></select></label>
+          </div>
+          <p class="note" id="comparison-period"></p>
+          <dl class="comparison-results" aria-live="polite" aria-atomic="true">
+            <div><dt>Average gap <span>(A − B)</span></dt><dd id="comparison-gap">—</dd></div>
+            <div><dt>Correlation <span>(−1 to +1)</span></dt><dd id="comparison-correlation">—</dd></div>
+          </dl>
+          <p class="note" id="comparison-note"></p>
+        </div>
+      </details>
+      <section id="selected-table-section" aria-labelledby="table-heading">
+        <div class="table-heading">
+          <h2 id="table-heading">Selected indicators</h2>
+          <span>Latest available values</span>
+        </div>
+        <div
+          class="table-scroll"
+          tabindex="0"
+          role="region"
+          aria-label="Selected indicators table; scroll horizontally for all values"
+        >
+          <table>
+            <caption class="sr-only">
+              Latest selected series, with units and dates as labeled.
+            </caption>
+            <thead id="indicator-head">
+              <tr>
+                <th scope="col">Indicator</th>
+                <th scope="col">Monthly</th>
+                <th scope="col">1m ann.</th>
+                <th scope="col">3m ann.</th>
+                <th scope="col">6m ann.</th>
+                <th scope="col">12m</th>
+              </tr>
+            </thead>
+            <tbody id="indicators"></tbody>
+          </table>
+        </div>
+        <p class="note" id="table-note">
+          Select ⓘ for series definitions.
+        </p>
+      </section>
+      <details class="sources">
+        <summary>Sources and definitions</summary>
+        <p data-source-series="real_pce real_goods real_services real_durables real_nondurables" hidden><a href="https://www.bea.gov/data/consumer-spending/main">BEA household spending</a>: Official inflation-adjusted spending aggregates, seasonally adjusted.</p>
+        <p data-source-series="real_gdp real_private_final real_domestic_final real_business real_equipment real_structures real_intellectual real_residential real_government real_federal real_defense real_nondefense real_state_local real_exports real_exports_goods real_exports_services real_imports real_imports_goods real_imports_services" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA real GDP</a>: Quarterly real aggregates. Government excludes transfers. Exports are foreign purchases of U.S. output; imports are domestic purchases from abroad. Chained-dollar components are not additive.</p>
+        <p data-source-series="industrial_production manufacturing_production" hidden><a href="https://www.federalreserve.gov/releases/g17/current/">Federal Reserve production</a>: Industrial and manufacturing output volumes, obtained through FRED; production is distinct from spending.</p>
+        <p data-source-series="real_retail" hidden><a href="https://fred.stlouisfed.org/series/RRSFS">Real retail sales</a>: Census sales deflated by CPI-U, published by FRED.</p>
+        <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden><a href="https://www.sca.isr.umich.edu/tables.html">Michigan household sentiment</a>: Published consumer sentiment, current conditions and expectations indexes.</p>
+        <p data-source-series="business_conditions business_outlook business_capex_outlook" hidden><a href="https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/manufacturing-business-outlook-survey">Philly Fed business sentiment</a>: Current conditions and six-month outlook indexes. Regional manufacturing survey; net percent reporting increases.</p>
+        <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">SF Fed News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed.</p>
+        <p data-source-series="nominal_manufacturing_shipments nominal_manufacturing_orders nominal_durable_shipments nominal_durable_orders nominal_ex_transport_orders nominal_core_capital_shipments nominal_core_capital_orders" hidden><a href="https://www.census.gov/manufacturing/m3/">Census shipments and orders</a>: Published nominal dollar values, seasonally adjusted. Core capital goods exclude defense and aircraft.</p>
+        <p data-source-series="real_manufacturing_shipments real_manufacturing_orders real_durable_shipments real_durable_orders real_ex_transport_orders real_core_capital_shipments real_core_capital_orders" hidden><a href="https://www.bls.gov/ppi/">PPI-adjusted manufacturing estimates</a>: Census dollar values divided by BLS producer-price indexes. Approximate volume proxies; select ⓘ for the deflator and method.</p>
+        <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.</p>
+        <p id="source-help">Select ⓘ beside an indicator for its full definition.</p>
+        <details class="source-credits" hidden><summary>Data credits</summary>
+          <p data-source-series="news_sentiment" hidden>News Sentiment Index: Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020). Source: Federal Reserve Bank of San Francisco.</p>
+          <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden>Source: Surveys of Consumers, University of Michigan.</p>
+        </details>
+      </details>
+      <section class="heatmap-section" aria-labelledby="heatmap-heading">
+        <div class="table-heading"><h2 id="heatmap-heading">Real spending heat map</h2><span id="heatmap-period"></span></div>
+        <div class="heatmap-toolbar">
+          <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">
+            <option value="monthly">1-month change</option>
+            <option value="annualized">1-month annualized</option>
+            <option value="three">3-month annualized</option>
+            <option value="six">6-month annualized</option>
+            <option value="year" selected>12-month change (year-over-year)</option>
+          </select></label>
+          <p class="note">Growth rates · nominal series labeled; sentiment keeps index levels.</p>
+        </div>
+        <div class="heatmap-key" aria-label="Standard deviations from the 2016 to 2019 pre-pandemic average: blue below zero, red above zero">
+          <span class="heatmap-key-label">Standard deviations</span>
+          <div class="heatmap-scale">
+            <i id="heatmap-color-scale" aria-hidden="true"></i>
+            <div class="heatmap-ticks" aria-hidden="true">
+              <span style="left:0%">−9</span><span style="left:16.6667%">−6</span><span style="left:33.3333%">−3</span><span style="left:50%">0</span><span style="left:66.6667%">+3</span><span style="left:83.3333%">+6</span><span style="left:100%">+9</span>
+            </div>
+            <span class="sr-only">Legend ticks: minus 9, minus 6, minus 3, zero, plus 3, plus 6 and plus 9 standard deviations. Colors continue beyond this range.</span>
+          </div>
+        </div>
+        <div class="heatmap-view-switch" role="group" aria-label="Heat map view">
+          <button type="button" data-heatmap-view="current" aria-pressed="true">Current</button>
+          <button type="button" data-heatmap-view="history" aria-pressed="false">Monthly history</button>
+        </div>
+        <p class="note heatmap-hint">Scroll for all measures and months. Select a cell for its pre-pandemic average.</p>
+        <p id="heatmap-detail" class="note" role="status">Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.</p>
+        <div class="heatmap-scroll" role="region" aria-label="All measures heat map; scroll horizontally for monthly values" tabindex="0">
+          <table id="heatmap-table">
+            <caption class="sr-only">Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using the selected heat map rate. Use arrow keys to move between value cells.</caption>
+            <thead id="heatmap-head"></thead><tbody id="heatmap-body"></tbody>
+          </table>
+        </div>
+        <details class="heatmap-method"><summary>How to read this</summary>
+          <p class="note">Red is above the 2016–2019 pre-pandemic average; blue is below. Darker shades mean more standard deviations away. Numbers can be large because pre-pandemic variation was small.</p>
+          <p class="note">Changing the rate updates values and pre-pandemic averages. Sentiment keeps published index levels. Quarterly observations remain quarterly. Current shows its observation date. — means unavailable; no pre-pandemic average means no color.</p>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <a href="https://adam-hale-shapiro.com/">Adam Hale Shapiro</a>
+      <p>
+        This dashboard does not represent the views of the Federal Reserve Bank
+        of San Francisco or the Federal Reserve System.
+      </p>
+    </footer>
+  </body>
+</html>

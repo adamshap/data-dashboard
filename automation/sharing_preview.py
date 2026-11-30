@@ -12,8 +12,8 @@ TITLE = 'Inflation Dashboard'
 DESCRIPTION = 'Compare inflation measures and expectations across consumer, producer, and import prices.'
 
 
-def preview_png(content, font_path):
-    series = next(s for s in content['series'] if s['id'] == 'headline')
+def preview_png(content, font_path, *, series_id="headline", title=TITLE, description=DESCRIPTION):
+    series = next(s for s in content['series'] if s['id'] == series_id)
     through = series['through']
     end = content['dates'].index(through)
     start = max(0, end - 120)
@@ -35,9 +35,9 @@ def preview_png(content, font_path):
     def label(x, y, value, size, fill='#243640', anchor='la'):
         draw.text((x * scale, y * scale), value, font=font(size), fill=fill, anchor=anchor)
 
-    label(48, 27, TITLE, 44)
-    label(48, 86, DESCRIPTION, 21, '#60727d')
-    label(68, 145, 'Headline PCE · Year-over-year (%)', 20, '#60727d')
+    label(48, 27, title, 44)
+    label(48, 86, description, 21, '#60727d')
+    label(68, 145, series['name'] + ' · Year-over-year (%)', 20, '#60727d')
     label(1152, 145, 'Source: BEA', 18, '#60727d', 'ra')
     left, top, right, bottom = 68, 188, 1152, 512
     low = min(0, math.floor(min(valid) / 2) * 2)
@@ -90,3 +90,14 @@ def generate(site):
         'series': ['Headline PCE'], 'rate': 'Year-over-year',
     }) + '\n', encoding='utf-8')
     return BASE_URL + filename
+
+
+def generate_spending(site):
+    site=Path(site)
+    content=json.loads((site/'spending-data.json').read_text(encoding='utf8'))
+    png,through=preview_png(content,site/'assets/source-sans-3-preview.ttf',series_id='real_pce',title='Real spending',description='Households, business investment, government, foreign trade and sentiment.')
+    filename='spending-preview-'+sha256(png).hexdigest()[:20]+'.png'
+    (site/filename).write_bytes(png)
+    (site/'spending-preview.png').write_bytes(png)
+    (site/'spending-preview-release.json').write_text(json.dumps({'data_version':json.loads((site/'spending-manifest.json').read_text())['version'],'data_through':through,'image':filename,'width':1200,'height':630,'series':['Real household spending'],'rate':'Year-over-year'})+'\n',encoding='utf8')
+    return BASE_URL+filename

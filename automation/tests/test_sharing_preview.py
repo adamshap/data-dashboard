@@ -54,3 +54,15 @@ class SharingPreviewTests(unittest.TestCase):
             self.assertEqual((out/report['image']).read_bytes(),(out/'preview.png').read_bytes())
             self.assertEqual(report['data_through'],self.content['bea_through'])
             self.assertEqual(report['data_version'],json.loads((out/'manifest.json').read_text())['version'])
+
+
+    def test_spending_tab_has_its_own_snapshot_link_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp);package(out)
+            report=json.loads((out/'spending-preview-release.json').read_text())
+            html=(out/'spending.html').read_text(encoding='utf8')
+            self.assertIn(report['image'],html)
+            self.assertEqual(report['data_version'],json.loads((out/'spending-manifest.json').read_text())['version'])
+            with Image.open(out/report['image']) as image:self.assertEqual(image.size,(1200,630))
+            self.assertIn('<h1>Real spending</h1>',html)
+            self.assertEqual(json.loads((out/'spending-data.json').read_text()),json.loads((ROOT/'spending-data.json').read_text()))

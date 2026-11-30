@@ -1,0 +1,390 @@
+"""Validated real spending/activity and sentiment snapshots from public providers.
+
+Quarterly observations stay quarterly. Sentiment retains its index units; it is
+never treated as a spending growth rate. No missing-month interpolation.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import re
+import urllib.request
+import numpy as np
+import pandas as pd
+from update import rates, clean
+from source_releases import day, text, match, record, collect
+
+ROOT=Path(__file__).resolve().parents[1]
+BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
+BEA_GDP='https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'
+FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id=INDPRO,IPMAN,RRSFS'
+MICH='https://www.sca.isr.umich.edu/files/tbmics.csv'
+MICH_COMPONENTS='https://www.sca.isr.umich.edu/files/tbmiccice.csv'
+PHILLY='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/MBOS/Historical-Data/Diffusion-Indexes/bos_dif.csv'
+NEWS='https://www.frbsf.org/wp-content/uploads/news-sentiment-chart-1.csv'
+NEWS_PAGE='https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/'
+PCE_SPECS=[('real_pce','Real household spending','DPCERX'),('real_goods','Real goods spending','DGDSRX'),('real_durables','Real durable goods spending','DDURRX'),('real_nondurables','Real nondurable goods spending','DNDGRX'),('real_services','Real services spending','DSERRX')]
+GDP_SPECS=[
+ ('real_gdp','Real GDP','A191RX','Overview'),
+ ('real_business','Real business fixed investment','A008RX','Businesses'),
+ ('real_structures','Real business structures','B009RX','Businesses'),
+ ('real_equipment','Real equipment investment','Y033RX','Businesses'),
+ ('real_intellectual','Real intellectual property investment','Y001RX','Businesses'),
+ ('real_residential','Real residential investment','A011RX','Households'),
+ ('real_exports','Real exports','A020RX','Foreign'),('real_exports_goods','Real goods exports','A253RX','Foreign'),('real_exports_services','Real services exports','A646RX','Foreign'),
+ ('real_imports','Real imports','A021RX','Foreign'),('real_imports_goods','Real goods imports','A255RX','Foreign'),('real_imports_services','Real services imports','B656RX','Foreign'),
+ ('real_government','Real government purchases','A822RX','Government'),('real_federal','Real federal purchases','A823RX','Government'),('real_defense','Real defense purchases','A824RX','Government'),('real_nondefense','Real federal nondefense purchases','A825RX','Government'),('real_state_local','Real state & local purchases','A829RX','Government')]
+OVERVIEW_SPECS=[('real_domestic_final','Real final domestic demand','A713RX','Overview'),('real_private_final','Real private domestic demand','LB000003','Overview')]
+
+M3_SPECS=[
+ ('manufacturing_shipments','Manufacturers’ shipments','AMTMVS','WPSFD49207','Census · Manufacturing'),
+ ('manufacturing_orders','Manufacturers’ new orders','AMTMNO','WPSFD49207','Census · Manufacturing'),
+ ('durable_shipments','Durable goods shipments','AMDMVS','WPSFD4131','Census · Durable goods'),
+ ('durable_orders','Durable goods new orders','DGORDER','WPSFD4131','Census · Durable goods'),
+ ('ex_transport_orders','Durable orders ex transportation','ADXTNO','WPSFD4131','Census · Durable goods'),
+ ('core_capital_shipments','Core capital goods shipments','ANXAVS','WPSFD41312','Census · Durable goods'),
+ ('core_capital_orders','Core capital goods new orders','ANDENO','WPSFD41312','Census · Durable goods')]
+M3_CODES=[s[2] for s in M3_SPECS]+['WPSFD49207','WPSFD4131','WPSFD41312']
+M3_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(M3_CODES)
+DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods excluding food and energy','WPSFD41312':'PPI private capital equipment'}
+
+GROUPS=[
+ ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final'],'Overview'],
+ ['Households · Spending',['real_pce','real_goods','real_services','real_durables','real_nondurables','real_retail'],'Households'],
+ ['Households · Housing investment',['real_residential'],'Households'],
+ ['Businesses · Investment',['real_business','real_equipment','real_structures','real_intellectual'],'Businesses'],
+ ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
+ ['Businesses · Shipments & orders (nominal)', ['nominal_'+s[0] for s in M3_SPECS], 'Businesses'],
+ ['Businesses · Production',['industrial_production','manufacturing_production'],'Businesses'],
+ ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
+ ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
+ ['Sentiment · Households',['consumer_sentiment','consumer_conditions','consumer_expectations'],'Sentiment'],
+ ['Sentiment · Businesses',['business_conditions','business_outlook','business_capex_outlook'],'Sentiment'],
+ ['Sentiment · News',['news_sentiment'],'Sentiment']]
+ALL_IDS={key for _,keys,_ in GROUPS for key in keys}
+
+
+def fetch(url, timeout=45):
+    req=urllib.request.Request(url,headers={'User-Agent':'Real-spending-dashboard/1.0','Cache-Control':'no-cache'})
+    with urllib.request.urlopen(req,timeout=timeout) as response:return response.read()
+
+
+def ordered(values):
+    if values.index.has_duplicates or not values.index.is_monotonic_increasing:raise ValueError('Duplicate or unordered observation dates')
+    if values.dropna().empty:raise ValueError('Empty source series')
+    return values
+
+
+def activity(key,name,source,values,family,definition,code='',quarterly=False,published=None):
+    values=ordered(values)
+    if not np.isfinite(values.dropna()).all() or (values.dropna()<=0).any():raise ValueError('Activity levels must be positive and finite: '+key)
+    latest=values.last_valid_index()
+    if latest!=values.index[-1]:raise ValueError('Missing latest real activity observation: '+key)
+    if quarterly:
+        q=values.index.asfreq('Q-DEC')
+        if not q.equals(pd.period_range(q[0],q[-1],freq='Q-DEC')):raise ValueError('Quarterly dates have gaps')
+        missing=pd.Series(np.nan,index=values.index)
+        rr={'monthly':missing,'annualized':missing,'three':((values/values.shift(1))**4-1)*100,'six':((values/values.shift(2))**2-1)*100,'year':(values/values.shift(4)-1)*100}
+    else:
+        values=values.reindex(pd.period_range(values.index[0],values.index[-1],freq='M'))
+        rr=rates(values)
+    item=dict(id=key,name=name,source=source,family=family,measure_type='real_activity',code=code,through=str(latest),
+        frequency='Quarterly' if quarterly else 'Monthly',definition=definition,
+        level_unit='Millions of chained (2017) dollars, SAAR' if source.startswith('BEA') else 'Millions of 1982–84 CPI-adjusted dollars, SA' if key=='real_retail' else 'Index, 2017=100, SA',_rates=rr,_levels=values)
+    if quarterly:item.update(source_period=f'{latest.year} Q{(latest.month-1)//3+1}',unavailable_horizons=['monthly','annualized'])
+    if published:item['source_release_date']=published
+    return item
+
+
+def sentiment(key,name,source,values,definition,horizon='Sentiment index'):
+    values=ordered(values)
+    last=values.last_valid_index()
+    if last!=values.index[-1] or not np.isfinite(values.dropna()).all():raise ValueError('Invalid latest sentiment value')
+    values=values.reindex(pd.period_range(values.index[0],values.index[-1],freq='M'))
+    missing=pd.Series(np.nan,index=values.index)
+    return dict(id=key,name=name,source=source,family='Sentiment',measure_type='sentiment',unit='index',horizon=horizon,
+        through=str(last),definition=definition,frequency='Monthly',_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values})
+
+
+def bea_table(raw,sheet,codes):
+    frame=pd.read_excel(BytesIO(raw),sheet_name=sheet,header=None)
+    header=frame.iloc[7]
+    quarterly=sheet.endswith('-Q')
+    pattern=r'\d{4}Q[1-4]' if quarterly else r'\d{4}M\d{2}'
+    columns=[i for i,v in header.items() if re.fullmatch(pattern,str(v))]
+    if not columns:raise ValueError('BEA dates missing: '+sheet)
+    labels=[str(header[i]) for i in columns]
+    if quarterly:
+        periods=pd.PeriodIndex(labels,freq='Q-DEC');dates=periods.asfreq('M','end')
+        if not periods.equals(pd.period_range(periods[0],periods[-1],freq='Q-DEC')):raise ValueError('Quarterly BEA date gaps')
+    else:
+        dates=pd.PeriodIndex([s.replace('M','-') for s in labels],freq='M')
+        if not dates.equals(pd.period_range(dates[0],dates[-1],freq='M')):raise ValueError('Monthly BEA date gaps')
+    publication=match(r'Data published (.+)',str(frame.iloc[4,0]));published=day(publication)
+    if published<dates[-1].end_time.date().isoformat():raise ValueError('BEA publication predates the completed period')
+    panel={}
+    for code in codes:
+        rows=frame.loc[frame[2]==code]
+        if rows.empty:raise ValueError('Missing BEA real series: '+code)
+        parsed=[pd.Series(pd.to_numeric(row[columns],errors='coerce').to_numpy(),index=dates,dtype=float) for _,row in rows.iterrows()]
+        if any(not s.equals(parsed[0]) for s in parsed[1:]):raise ValueError('Conflicting BEA aggregate: '+code)
+        values=parsed[0].dropna()
+        if values.empty or values.index[-1]!=dates[-1] or parsed[0].iloc[-12:].isna().any():raise ValueError('Missing recent BEA real values: '+code)
+        # Trimming leading unavailable years does not fill interior gaps.
+        panel[code]=parsed[0].loc[values.index[0]:]
+    return panel,published
+
+
+def parse_pce(raw):
+    panel,published=bea_table(raw,'U20306-M',[s[2] for s in PCE_SPECS])
+    return [activity(key,name,'BEA · Household spending',panel[code],'Households',
+        'BEA official inflation-adjusted personal consumption expenditures, NIPA Table 2.3.6U. Monthly chained-dollar aggregate; seasonally adjusted at annual rates. Growth rates compare the official aggregate, never sums of chained-dollar components.',code,published=published) for key,name,code in PCE_SPECS]
+
+
+def parse_gdp(raw):
+    result=[]
+    for sheet,specs in [('T10106-Q',GDP_SPECS),('T10406-Q',OVERVIEW_SPECS)]:
+        panel,published=bea_table(raw,sheet,[s[2] for s in specs])
+        for key,name,code,family in specs:
+            extra=''
+            if key.startswith('real_import'):extra=' Imports measure domestic purchases from abroad, not foreign demand for U.S. output; imports are subtracted in GDP accounting.'
+            if key.startswith('real_export'):extra=' Exports measure foreign purchases of U.S.-produced goods and services.'
+            if key=='real_residential':extra=' Includes new housing construction and improvements, not house purchase prices.'
+            if key.startswith('real_gov') or family=='Government':extra=' Government consumption and gross investment; excludes transfers such as Social Security.'
+            if key=='real_private_final':extra=' Consumer spending plus private fixed investment; excludes government, inventories and net exports.'
+            if key=='real_domestic_final':extra=' Final purchases by U.S. households, businesses and government; excludes inventory changes.'
+            result.append(activity(key,name,'BEA · Real GDP',panel[code],family,
+                'BEA NIPA '+('Table 1.1.6' if sheet=='T10106-Q' else 'Table 1.4.6')+', official real chained-dollar aggregate, seasonally adjusted at annual rates. Quarter-end observations only; no monthly interpolation. Three-month = quarterly annualized, six-month = two-quarter annualized, 12-month = four-quarter growth. Monthly rates unavailable; chained-dollar components are not additive.'+extra,code,True,published))
+    return result
+
+
+def parse_production(raw):
+    frame=pd.read_csv(BytesIO(raw),parse_dates=[0]).set_index('observation_date').apply(pd.to_numeric,errors='raise')
+    if set(frame.columns)!={'INDPRO','IPMAN','RRSFS'}:raise ValueError('Production/retail CSV schema changed')
+    frame.index=frame.index.to_period('M')
+    result=[]
+    for key,name,code,family,source,definition in [
+        ('industrial_production','Industrial production','INDPRO','Businesses','Federal Reserve · Production','Federal Reserve G.17 total industrial production volume index (manufacturing, mining and utilities). Seasonally adjusted. Measures production, not business spending.'),
+        ('manufacturing_production','Manufacturing production','IPMAN','Businesses','Federal Reserve · Production','Federal Reserve G.17 manufacturing output volume index (NAICS). Seasonally adjusted. Measures production, not spending.'),
+        ('real_retail','Real retail & food services sales','RRSFS','Households','St. Louis Fed · Real retail','FRED real retail and food services sales: Census seasonally adjusted nominal sales deflated by CPI-U. A retail-focused proxy; not BEA real PCE or a retail-specific price deflator. Growth reflects the published FRED real series. Missing October 2025 CPI leaves October 2025 real retail and its October 2026 year-over-year comparison unavailable; no interpolation.')]:
+        s=activity(key,name,source,frame[code].dropna(),family,definition,code)
+        result.append(s)
+    return result
+
+
+def parse_manufacturing(raw):
+    f=pd.read_csv(BytesIO(raw),parse_dates=[0]).set_index('observation_date').apply(pd.to_numeric,errors='raise')
+    if set(f.columns)!=set(M3_CODES):raise ValueError('Manufacturing/deflator CSV schema changed')
+    f.index=f.index.to_period('M')
+    if f.index.has_duplicates or not f.index.is_monotonic_increasing:raise ValueError('Invalid manufacturing dates')
+    f=f.reindex(pd.period_range(f.index[0],f.index[-1],freq='M'))
+    result=[]
+    for key,name,code,deflator,source in M3_SPECS:
+        nominal=f[code].dropna()
+        price=f[deflator].dropna()
+        if nominal.empty or price.empty or (nominal<=0).any() or (price<=0).any():raise ValueError('Invalid manufacturing inputs')
+        extra=' Core capital goods means nondefense capital goods excluding aircraft.' if key.startswith('core_capital') else ''
+        n=activity('nominal_'+key,name+' · nominal',source,nominal,'Businesses',
+            'U.S. Census Bureau M3 survey, published current-dollar values, seasonally adjusted. Growth is nominal and includes price changes; not inflation adjusted. New orders are net of cancellations.'+extra,code)
+        n.update(measure_type='nominal_activity',level_unit='Millions of current dollars, SA',price_basis='Nominal')
+        result.append(n)
+        # Align calendar months explicitly; never forward-fill a delayed price release.
+        first=max(nominal.index[0],price.index[0]);last=min(nominal.index[-1],price.index[-1])
+        if first>=last:raise ValueError('No shared manufacturing/price history')
+        adjusted=(f[code]/(f[deflator]/100)).loc[first:last]
+        if pd.isna(adjusted.iloc[-1]):raise ValueError('Missing latest matching manufacturing/price observation')
+        r=activity('real_'+key,name+' · PPI-adjusted','Census / BLS · '+('Manufacturing estimates' if source.endswith('Manufacturing') else 'Durable-goods estimates'),adjusted,'Businesses',
+            'Dashboard inflation-adjusted estimate: Census '+code+' divided by ('+DEFLATORS[deflator]+' ['+deflator+']/100), using seasonally adjusted monthly inputs distributed by FRED. This is an approximate volume proxy, not an official Census real series; the broad PPI basket does not exactly match the survey product mix. Missing input months stay blank. Orders adjusted at current producer prices are not forecasts of future deliveries.'+extra,code+' / '+deflator)
+        r['_deflator_levels']=price
+        r.update(level_unit='Millions of PPI-base-period dollars (estimated), SA',price_basis='PPI-adjusted estimate',
+            nominal_code=code,deflator_code=deflator,nominal_through=str(nominal.index[-1]),deflator_through=str(price.index[-1]))
+        result.append(r)
+    return result
+
+
+def mich_frame(raw,columns):
+    f=pd.read_csv(BytesIO(raw.replace(b'\r\r\n',b'\n')))
+    if list(f.columns)!=['Month','YYYY',*columns]:raise ValueError('Michigan sentiment schema changed')
+    dates=pd.to_datetime(f.Month.astype(str)+' '+f.YYYY.astype(str),format='%B %Y').dt.to_period('M')
+    return f,pd.PeriodIndex(dates)
+
+
+def parse_michigan(raw,components):
+    f,dates=mich_frame(raw,['ICS_ALL']);c,cdates=mich_frame(components,['ICC','ICE'])
+    result=[]
+    for frame,index,column,key,name in [(f,dates,'ICS_ALL','consumer_sentiment','Michigan consumer sentiment'),(c,cdates,'ICC','consumer_conditions','Michigan current conditions'),(c,cdates,'ICE','consumer_expectations','Michigan consumer expectations')]:
+        values=pd.Series(pd.to_numeric(frame[column],errors='coerce').to_numpy(),index=index)
+        result.append(sentiment(key,name,'Michigan Surveys of Consumers',values,
+            'University of Michigan Surveys of Consumers, '+name.replace('Michigan ','')+' index. Published monthly index level, not a spending growth rate. Historical survey gaps are left blank. Source: Surveys of Consumers, University of Michigan.'))
+    if len({s['through'] for s in result})!=1:raise ValueError('Michigan sentiment vintages disagree')
+    return result
+
+
+def parse_philly(raw):
+    f=pd.read_csv(BytesIO(raw))
+    # The official full-history file starts in May 1968 and is continuous.
+    # Anchor that sequence explicitly instead of guessing two-digit centuries.
+    dates=pd.period_range('1968-05',periods=len(f),freq='M')
+    if dates.strftime('%b-%y').tolist()!=f.DATE.astype(str).str.strip().tolist():raise ValueError('Business survey dates have gaps or changed')
+    result=[]
+    for column,key,name,horizon in [('GAC','business_conditions','Philly Fed business conditions','Current conditions · net percent'),('GAF','business_outlook','Philly Fed business outlook','Six-month outlook · net percent'),('CEF','business_capex_outlook','Philly Fed capital spending outlook','Six-month outlook · net percent')]:
+        if column not in f:raise ValueError('Philly survey column missing')
+        values=pd.Series(pd.to_numeric(f[column],errors='raise').to_numpy(),index=dates)
+        if not values.dropna().between(-100,100).all():raise ValueError('Invalid business diffusion index')
+        result.append(sentiment(key,name,'Philadelphia Fed · Business outlook',values,
+            'Philadelphia Fed Manufacturing Business Outlook Survey: seasonally adjusted '+horizon.lower()+', share reporting increases minus share reporting decreases. Manufacturing firms in the Third Federal Reserve District; a regional survey, not a national spending total. '+('Capital expenditures over the next six months.' if column=='CEF' else ''),horizon))
+    return result
+
+
+def parse_news(raw):
+    f=pd.read_csv(BytesIO(raw));expected=['date','Daily news sentiment']
+    if list(f.columns)!=expected:raise ValueError('SF Fed news sentiment CSV schema changed')
+    dates=pd.DatetimeIndex(pd.to_datetime(f.date,format='%m/%d/%Y',errors='raise'))
+    if dates.has_duplicates or not dates.is_monotonic_increasing:raise ValueError('News sentiment daily dates invalid')
+    values=pd.Series(pd.to_numeric(f.iloc[:,1],errors='raise').to_numpy(),index=dates)
+    if values.isna().any() or not np.isfinite(values).all():raise ValueError('Invalid news sentiment values')
+    monthly=values.groupby(values.index.to_period('M')).mean()
+    s=sentiment('news_sentiment','SF Fed News Sentiment Index','SF Fed · News sentiment',monthly,
+        'San Francisco Fed Daily News Sentiment Index: Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020). Monthly mean of available published daily index observations; the latest month may be partial. The daily source is already a trailing weighted sentiment measure; no extra smoothing or missing-day interpolation is added. Higher values mean more positive economic news.','Monthly average · news sentiment')
+    s.update(source_as_of=dates[-1].date().isoformat(),aggregation='Monthly mean of available daily observations',partial_month=dates[-1].day<dates[-1].days_in_month)
+    return [s]
+
+
+def release_dates(items,previous,downloader=fetch):
+    now=datetime.now(timezone.utc);groups={};records={};errors=[];pages={}
+    def get(url):
+        if url not in pages:pages[url]=downloader(url)
+        return pages[url]
+    def fred_date(code,expected):
+        url='https://fred.stlouisfed.org/series/'+code;raw=get(url).decode('utf8',errors='replace')
+        if match(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)!=expected:raise ValueError('FRED input metadata month mismatch: '+code)
+        at=day(text(match(r'class="series-meta-updated-date">([^<]+)',raw)))
+        return at,url
+    for s in items:groups.setdefault(s['source'],[]).append(s)
+    for source,members in groups.items():
+        periods={s.get('source_period') or s.get('source_as_of') or s['through'] for s in members}
+        try:
+            if len(periods)!=1:raise ValueError('Source series vintages disagree')
+            period=next(iter(periods));s=members[0]
+            if source.startswith('BEA'):
+                dates={s['source_release_date'] for s in members}
+                if len(dates)!=1:raise ValueError('BEA workbook publication dates disagree')
+                url=BEA_GDP if source.endswith('GDP') else BEA_PCE
+                candidate=record(next(iter(dates)),period,'Released',url,now)
+            elif source.startswith('Census / BLS'):
+                inputs=[]
+                for member in members:
+                    for code,expected in [(member['nominal_code'],member['nominal_through']),(member['deflator_code'],member['deflator_through'])]:
+                        at,url=fred_date(code,expected);inputs.append({'code':code,'through':expected,'date':at,'url':url})
+                latest=max(inputs,key=lambda x:x['date'])
+                candidate=record(latest['date'],period,'Inputs updated',latest['url'],now)
+                candidate['inputs']=list({v['code']:v for v in inputs}.values())
+            elif source.startswith('Census ·'):
+                for member in members:fred_date(member['code'],member['through'])
+                at,url=fred_date(s['code'],s['through'])
+                candidate=record(at,period,'FRED updated',url,now)
+            elif source=='Michigan Surveys of Consumers':
+                found,failures=collect({'series':members},fetch=downloader,now=now)
+                if failures:raise ValueError('; '.join(failures))
+                candidate=found[source]
+            elif source=='Philadelphia Fed · Business outlook':
+                month=s['through'];url=f'https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/mbos-{month}'
+                raw=downloader(url).decode('utf8',errors='replace')
+                at=day(match(r'Released:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',text(raw)))
+                if at[:7]!=month:raise ValueError('Philly publication month mismatch')
+                candidate=record(at,period,'Released',url,now)
+            elif source=='SF Fed · News sentiment':
+                url=NEWS_PAGE;body=text(downloader(url).decode('utf8',errors='replace'))
+                at=day(match(r'Updated\s+(\d{1,2}/\d{1,2}/\d{4})',body))
+                if at<s['source_as_of']:raise ValueError('News source date predates the latest daily data')
+                candidate=record(at,period,'Updated',url,now)
+            else:
+                code='INDPRO' if source.startswith('Federal Reserve') else 'RRSFS'
+                url='https://fred.stlouisfed.org/series/'+code;raw=downloader(url).decode('utf8',errors='replace')
+                if match(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)!=s['through']:raise ValueError('FRED metadata month mismatch')
+                at=day(text(match(r'class="series-meta-updated-date">([^<]+)',raw)))
+                candidate=record(at,period,'FRED updated',url,now)
+            records[source]=candidate
+        except Exception as exc:
+            old=previous.get(source)
+            if old and periods=={old['period']}:records[source]=old
+            errors.append(source+': '+str(exc))
+    return records,errors
+
+
+def publish(content):
+    raw=(json.dumps(content,separators=(',',':'),allow_nan=False)+'\n').encode()
+    version=hashlib.sha256(raw).hexdigest()[:16]
+    columns={'date':content['dates']}
+    definitions=[];levels={'date':content['dates']}
+    for s in content['series']:
+        for h,values in s['rates'].items():
+            if s.get('measure_type')!='sentiment' or h=='reported':columns[s['id']+'_'+h]=values
+        if s.get('levels') is not None:levels[s['id']]=s['levels']
+        definitions.append({k:v for k,v in s.items() if k not in ('rates','levels')})
+    frame=pd.DataFrame(columns);workbook=BytesIO()
+    with pd.ExcelWriter(workbook,engine='openpyxl') as writer:
+        frame.to_excel(writer,sheet_name='Real spending and sentiment',index=False)
+        pd.DataFrame(levels).to_excel(writer,sheet_name='Series levels',index=False)
+        pd.DataFrame({'date':content['dates'],**content.get('deflators',{})}).to_excel(writer,sheet_name='Manufacturing deflators',index=False)
+        pd.DataFrame(definitions).to_excel(writer,sheet_name='Definitions',index=False)
+        pd.DataFrame([{'source':k,**v} for k,v in content['source_releases'].items()]).to_excel(writer,sheet_name='Source dates',index=False)
+        for ws in writer.sheets.values():ws.freeze_panes='B2';ws.column_dimensions['A'].width=22
+    # Build/validate every artifact before replacing the public snapshot.
+    (ROOT/'spending-data.json').write_bytes(raw)
+    frame.to_csv(ROOT/'spending.csv',index=False,float_format='%.6f')
+    (ROOT/'spending.xlsx').write_bytes(workbook.getvalue())
+    (ROOT/'spending-manifest.json').write_text(json.dumps({'version':version,'bea_through':content['bea_through'],'latest_month':content['latest_month']})+'\n',encoding='utf8')
+
+
+def run(cache=None):
+    previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
+    gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS};errors=[]
+    cache_names={BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv'}
+    def get(url):
+        path=Path(cache)/cache_names[url] if cache and url in cache_names else None
+        return path.read_bytes() if path and path.exists() else fetch(url)
+    tasks=[('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    def task(pair):
+        label,fn=pair
+        try:
+            candidates=fn()
+            for s in candidates:
+                if s['id'] in gathered and s['through']<gathered[s['id']]['through']:raise ValueError('Source vintage regressed')
+            return label,candidates,None
+        except Exception as exc:return label,[],str(exc)
+    for label,candidates,error in ThreadPoolExecutor(6).map(task,tasks):
+        if error:errors.append(label+': '+error)
+        for s in candidates:gathered[s['id']]=s
+    if set(gathered)!=ALL_IDS:raise RuntimeError('Incomplete spending dashboard: '+'; '.join(errors))
+    inflation=json.loads((ROOT/'data.json').read_text())
+    dates=pd.period_range('1959-01',max(s['through'] for s in gathered.values()),freq='M')
+    items=[];deflators=previous.get('deflators',{})
+    if previous and previous['dates']!=dates.astype(str).tolist():
+        deflators={k:clean(pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates)) for k,v in deflators.items()}
+    for _,ids,_ in GROUPS:
+        for key in ids:
+            s=gathered[key];rr=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
+            item={k:v for k,v in s.items() if k not in ('_rates','_levels','_deflator_levels','rates')}
+            item['rates']={h:clean(v.reindex(dates)) for h,v in rr.items()}
+            if '_levels' in s:item['levels']=clean(s['_levels'].reindex(dates))
+            if '_deflator_levels' in s:deflators[s['deflator_code']]=clean(s['_deflator_levels'].reindex(dates))
+            items.append(item)
+    releases,release_errors=release_dates(items,previous.get('source_releases',{}))
+    recession_release=inflation.get('source_releases',{}).get('NBER recession dates / FRED')
+    if recession_release and recession_release['period']==inflation.get('recessions',{}).get('through'):releases['NBER recession dates / FRED']=recession_release
+    content=dict(dates=dates.astype(str).tolist(),series=items,groups=GROUPS,latest_month=str(dates[-1]),
+        bea_through=gathered['real_pce']['through'],cpi_through='',source_releases=releases,recessions=inflation.get('recessions'),
+        deflators=deflators,updated_at=datetime.now(timezone.utc).isoformat())
+    if {k:v for k,v in content.items() if k!='updated_at'}!={k:v for k,v in previous.items() if k!='updated_at'}:publish(content)
+    print(f'Real spending: {len(items)} series; households through {content["bea_through"]}')
+    for error in release_errors:print('Release-date retry: '+error)
+    if errors:raise RuntimeError('; '.join(errors))
+    return content
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--cache',type=Path)
+    run(parser.parse_args().cache)
