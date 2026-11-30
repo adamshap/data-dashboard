@@ -20,7 +20,7 @@ Run `pip install -r automation/requirements.txt`, `python automation/update_all.
 
 ## CPI and median inflation
 
-The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 38 inflation indicators plus eight expectations measures, 46 series in total.
+The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 39 inflation indicators (including the NY Fed model trend) plus 12 expectations measures, 51 series in total.
 
 Median PCE comes directly from Cleveland Fed full-history CSV (monthly percent changes and published year-over-year rates). Median/trimmed CPI CSV monthly changes are fractions, converted to percentages. Atlanta workbook monthly changes are also fractions; its published 1-, 3- and 12-month horizons are retained, and six-month rates compound its unrounded monthly observations. Derived rates require every month in the window; no missing-month interpolation is added.
 
@@ -48,7 +48,7 @@ PCE services excluding energy and housing is BEA's official IA001260 chain-type 
 
 CPI shelter, rent of primary residence, owners' equivalent rent of residences, core goods (commodities less food and energy), and services less energy use paired BLS seasonally adjusted and unadjusted indexes distributed by FRED. Monthly/annualized rates use SA indexes; year-over-year uses NSA indexes. FRED exports are fetched in batches of at most ten series and validated as a complete 14-index panel, preventing silent export truncation. Full histories incorporate revisions. Missing source observations remain blank.
 
-The grouped picker contains 46 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.
+The grouped picker contains 51 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.
 
 Compact All, PCE, CPI and Expectations category buttons keep each family one tap away without scrolling through other groups. Search operates within the chosen category; Reset restores All and the default series. Mobile shows Share this chart beside the CSV download. It shares the same 2400 × 1400 PNG through the native file-sharing API when supported, downloads the PNG as a fallback, and treats cancellation as cancellation. Desktop retains Save chart PNG.
 
@@ -59,3 +59,12 @@ Separate consumer-survey and market groups contain New York Fed SCE median one-,
 Expectations are reported annual percentages. Selecting any expectation switches to Annual rates: expectations retain their quoted values, observed inflation uses its 12-month change, and contribution series retain percentage-point units. Monthly and annualized price-index transformations cannot be applied to forecasts. The selected table then shows annual rate, horizon and observation date. Removing the last expectation restores the previous inflation-rate view. Downloads follow the same rules.
 
 Daily market quotes are averaged by calendar month to share the survey/inflation timeline. The latest month is partial, and its last available trading date is shown separately. Market compensation includes inflation risk and liquidity premiums and is not a pure expectation. Independent scheduled refreshes run approximately every six hours; a failed source preserves its previous history and is retried at the next scheduled check. Successful check timestamps are committed separately without republishing an unchanged site.
+
+
+## Professional and business forecasts; model trend
+
+The Expectations category separates consumer surveys, professional forecasts, business expectations and markets. SPF includes the published median CPI forecast over the next four quarters and annual-average CPI/PCE forecasts over the current and next nine calendar years. Quarterly observations are dated to the February/May/August/November survey month and labeled by survey quarter in the table; intervening months remain null in CSV, Excel and chart data. The chart connects observed quarterly points, with dots, without fabricating monthly observations. Forecast workbooks must agree on the latest quarter.
+
+Atlanta Fed BIE uses the reported mean of expected own-firm unit-cost growth over the next 12 months (decimal fraction multiplied by 100). It is not aggregate consumer inflation or the survey median. NY Fed MCT belongs to PCE underlying measures. Its official chart's central estimate (column 3, between lower/upper bands in columns 2/4) is retained as a reported annual model trend, never converted into monthly or annualized index changes. Selecting MCT uses Annual rates, as forecasts do. Original sources, frequencies, horizons and MCT disclaimer are included in the UI and Excel. These sources share the independent six-hour refresh gate and failed-download retries; full histories retain revisions.
+
+The page heading is Inflation dashboard. Exported/shared PNG titles name the selected series, with the rate and date range beneath them. Header and footer text wrap without truncation while retaining the 2400 × 1400 export size.

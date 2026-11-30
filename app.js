@@ -9,16 +9,18 @@ let data,
 let previousRate = "year";
 let seriesFamily = "All";
 const inflationTableNote = $("table-note").textContent;
-function hasExpectations() {
+function hasReportedMeasures() {
   return data?.series.some(
-    (s) => selected.includes(s.id) && s.measure_type === "expectation",
+    (s) =>
+      selected.includes(s.id) &&
+      ["expectation", "trend"].includes(s.measure_type),
   );
 }
 function valuesFor(s, rate) {
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
 function syncRateMode() {
-  const active = hasExpectations(),
+  const active = hasReportedMeasures(),
     select = $("rate");
   if (active && select.value !== "reported") {
     previousRate = select.value;
@@ -30,7 +32,7 @@ function syncRateMode() {
     option.hidden = option.value === "reported" ? !active : active;
   }
   select.title = active
-    ? "Expectations are quoted annual rates; price-index transformations do not apply."
+    ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
     : "";
 }
 function latest() {
@@ -55,6 +57,7 @@ const seriesGroups = [
       "acyclical_pce",
       "market",
       "market_core",
+      "mct",
     ],
   ],
   [
@@ -102,6 +105,11 @@ const seriesGroups = [
     "Expectations · Consumer surveys",
     ["exp_ny_1", "exp_ny_3", "exp_ny_5", "exp_mich_1", "exp_mich_5_10"],
   ],
+  [
+    "Expectations · Professional forecasts",
+    ["exp_spf_cpi_1", "exp_spf_cpi_10", "exp_spf_pce_10"],
+  ],
+  ["Expectations · Business survey", ["exp_bie"]],
   [
     "Expectations · Markets",
     ["exp_market_5", "exp_market_10", "exp_market_5_5"],
@@ -222,7 +230,7 @@ function renderPicker() {
   filterPicker();
 }
 function renderTable() {
-  const expectations = hasExpectations();
+  const expectations = hasReportedMeasures();
   $("indicators")
     .closest("table")
     .classList.toggle("expectations-table", Boolean(expectations));
@@ -230,7 +238,7 @@ function renderTable() {
     ? '<tr><th scope="col">Indicator</th><th scope="col">Annual rate</th><th scope="col">Horizon</th><th scope="col">As of</th></tr>'
     : '<tr><th scope="col">Indicator</th><th scope="col">Monthly</th><th scope="col">1m ann.</th><th scope="col">3m ann.</th><th scope="col">6m ann.</th><th scope="col">12m</th></tr>';
   $("table-note").textContent = expectations
-    ? "Reported annual expectations at the stated horizons. Observed inflation lines show 12-month changes; supply/demand contributions remain in percentage points. Market series are monthly averages, including a partial latest month."
+    ? "Forecasts and model trends retain their reported annual rates. Observed inflation shows 12-month changes; contributions remain in percentage points. Select ⓘ for definitions and frequency."
     : inflationTableNote;
   $("selected-table-section").hidden = selected.length === 0;
   $("indicators").replaceChildren();
@@ -291,17 +299,18 @@ function renderTable() {
       for (const text of [
         format(valuesFor(s, "reported")[i]) + (s.unit === "pp" ? " pp" : "%"),
         s.horizon || "Observed 12-month change",
-        s.source_as_of?.length === 10
-          ? new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString(
-              "en-US",
-              {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-                timeZone: "UTC",
-              },
-            )
-          : month(s.through),
+        s.source_period ||
+          (s.source_as_of?.length === 10
+            ? new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString(
+                "en-US",
+                {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                  timeZone: "UTC",
+                },
+              )
+            : month(s.through)),
       ]) {
         const cell = document.createElement("td");
         cell.textContent = text;
@@ -319,6 +328,7 @@ function renderTable() {
 function draw() {
   $("csv").disabled = selected.length === 0;
   $("png").disabled = selected.length === 0;
+  $("share").disabled = selected.length === 0;
   const dates = visibleDates(),
     rate = $("rate").value;
   const datasets = selected.map((id, j) => {
@@ -331,10 +341,10 @@ function draw() {
       borderColor: colors[j],
       backgroundColor: colors[j],
       borderWidth: 2,
-      pointRadius: 0,
+      pointRadius: s.frequency === "Quarterly" ? 2 : 0,
       pointHitRadius: 12,
       tension: 0,
-      spanGaps: false,
+      spanGaps: s.frequency === "Quarterly",
     };
   });
   $("legend").replaceChildren();
@@ -389,9 +399,23 @@ function draw() {
         ? " Their 3- and 6-month views are unavailable."
         : "");
   const cfg = { labels: dates.map((x) => x.d), datasets };
-  if (hasExpectations())
+  if (
+    data.series.some(
+      (s) => selected.includes(s.id) && s.measure_type === "expectation",
+    )
+  )
     $("chart-note").textContent +=
-      " Expectations are reported annual rates at their labeled horizons; observed inflation uses 12-month changes. Market measures are monthly averages and include risk/liquidity premiums.";
+      " Forecasts retain their labeled horizons; observed inflation uses 12-month changes.";
+  if (selected.some((id) => id.startsWith("exp_market")))
+    $("chart-note").textContent +=
+      " Market measures are monthly averages and include risk/liquidity premiums.";
+  if (selected.some((id) => id.startsWith("exp_spf")))
+    $("chart-note").textContent += " SPF: quarterly observations.";
+  if (selected.includes("exp_bie"))
+    $("chart-note").textContent +=
+      " Business survey: expected own-firm unit-cost growth.";
+  if (selected.includes("mct"))
+    $("chart-note").textContent += " NY Fed core trend: model estimate.";
   if (chart) {
     chart.options.scales.y.title.text = axisLabel();
     chart.data = cfg;
@@ -623,6 +647,24 @@ $("csv").onclick = () => {
     "inflation-" + $("rate").value + ".csv",
   );
 };
+function chartTitle() {
+  return selected
+    .map((id) => data.series.find((s) => s.id === id).name)
+    .join(" · ");
+}
+function canvasLines(ctx, text, width) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? line + " " + word : word;
+    if (line && ctx.measureText(next).width > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
 async function createChartPNG() {
   await document.fonts.ready;
   const canvas = document.createElement("canvas");
@@ -632,18 +674,40 @@ async function createChartPNG() {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, 2400, 1400);
   ctx.fillStyle = "#243640";
-  ctx.font = '500 52px "Source Sans"';
-  ctx.fillText("Inflation", 90, 90);
+  ctx.font = '500 44px "Source Sans"';
+  const titleLines = canvasLines(ctx, chartTitle(), 2200);
+  titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52));
+  const subtitleY = 130 + (titleLines.length - 1) * 52;
   ctx.font = '30px "Source Sans"';
   ctx.fillStyle = "#60727d";
   ctx.fillText(
-    $("rate").selectedOptions[0].text + " · Through " + month($("end").value),
+    $("rate").selectedOptions[0].text +
+      " · " +
+      month($("start").value) +
+      "–" +
+      month($("end").value),
     90,
-    140,
+    subtitleY,
   );
+  ctx.font = '22px "Source Sans"';
+  const noteLines = canvasLines(ctx, $("chart-note").textContent.trim(), 2180);
+  const sourceText =
+    "Sources: " +
+    [
+      ...new Set(
+        data.series.filter((s) => selected.includes(s.id)).map((s) => s.source),
+      ),
+    ].join(", ") +
+    " · adam-hale-shapiro.com";
+  ctx.font = '24px "Source Sans"';
+  const sourceLines = canvasLines(ctx, sourceText, 2180);
+  const sourceY = 1345 - (sourceLines.length - 1) * 28;
+  const noteY = sourceY - 40 - Math.max(0, noteLines.length - 1) * 26;
+  const plotTop = subtitleY + 55;
+  const plotHeight = (noteLines.length ? noteY - 35 : sourceY - 45) - plotTop;
   const plot = document.createElement("canvas");
   plot.width = 2200;
-  plot.height = 1000;
+  plot.height = plotHeight;
   const c = new Chart(plot, {
     type: "line",
     data: {
@@ -681,38 +745,14 @@ async function createChartPNG() {
       },
     },
   });
-  ctx.drawImage(plot, 90, 200, 2200, 1000);
+  ctx.drawImage(plot, 90, plotTop, 2200, plotHeight);
   c.destroy();
   ctx.font = '24px "Source Sans"';
   ctx.fillStyle = "#687d87";
-  if ($("chart-note").textContent) {
-    ctx.font = '22px "Source Sans"';
-    let line = "",
-      y = 1225;
-    for (const word of $("chart-note").textContent.split(" ")) {
-      if (ctx.measureText(line + word).width > 2180) {
-        ctx.fillText(line, 90, y);
-        line = "";
-        y += 25;
-      }
-      line += word + " ";
-    }
-    ctx.fillText(line, 90, y);
-  }
+  ctx.font = '22px "Source Sans"';
+  noteLines.forEach((line, i) => ctx.fillText(line, 90, noteY + i * 26));
   ctx.font = '24px "Source Sans"';
-  ctx.fillText(
-    "Sources: " +
-      [
-        ...new Set(
-          data.series
-            .filter((s) => selected.includes(s.id))
-            .map((s) => s.source),
-        ),
-      ].join(", ") +
-      " · adam-hale-shapiro.com",
-    90,
-    1350,
-  );
+  sourceLines.forEach((line, i) => ctx.fillText(line, 90, sourceY + i * 28));
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
@@ -733,7 +773,7 @@ async function exportChart(mode) {
       const file = new File([blob], filename, { type: "image/png" });
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         try {
-          await navigator.share({ files: [file] });
+          await navigator.share({ files: [file], title: chartTitle() });
           return;
         } catch (error) {
           if (error.name === "AbortError") return;

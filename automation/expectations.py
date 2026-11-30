@@ -5,7 +5,7 @@ import pandas as pd
 NY_URL='https://www.newyorkfed.org/medialibrary/interactives/sce/sce/downloads/data/frbny-sce-data.xlsx'
 MICH_URL='https://www.sca.isr.umich.edu/files/tbmpx1px5.csv'
 MARKET_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=T5YIE,T10YIE,T5YIFR'
-EXPECTATION_IDS=('exp_ny_1','exp_ny_3','exp_ny_5','exp_mich_1','exp_mich_5_10','exp_market_5','exp_market_10','exp_market_5_5')
+EXPECTATION_IDS=('exp_ny_1','exp_ny_3','exp_ny_5','exp_mich_1','exp_mich_5_10','exp_market_5','exp_market_10','exp_market_5_5','exp_spf_cpi_1','exp_spf_cpi_10','exp_spf_pce_10','exp_bie')
 
 def expectation(key,name,source,horizon,values,definition,as_of=None):
     valid=values.dropna()

@@ -8,7 +8,7 @@
       content="Explore and compare inflation measures, components, and expectations using regularly updated public data."
     />
     <meta name="theme-color" content="#ffffff" />
-    <title>Inflation · Adam Hale Shapiro</title>
+    <title>Inflation dashboard · Adam Hale Shapiro</title>
     <link rel="stylesheet" href="style.css" />
     <script src="assets/chart.umd.min.js" defer></script>
     <script src="app.js" defer></script>
@@ -21,7 +21,7 @@
     <main>
       <div class="heading">
         <div>
-          <h1>Inflation</h1>
+          <h1>Inflation dashboard</h1>
           <p id="status" role="status">Loading official data…</p>
         </div>
         <a id="excel" href="inflation.xlsx">All data <span>Excel ↗</span></a>
@@ -173,6 +173,39 @@
       </section>
       <details class="sources">
         <summary>Sources and definitions</summary>
+        <p>
+          Professional forecasts:
+          <a
+            href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts"
+            >Philadelphia Fed Survey of Professional Forecasters</a
+          >
+          median CPI inflation over the next four quarters and annual-average
+          CPI and PCE inflation over the current and next nine calendar years.
+          Surveys are quarterly, dated to February, May, August and November;
+          connecting lines do not add monthly observations. Business survey:
+          <a
+            href="https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations"
+            >Atlanta Fed Business Inflation Expectations</a
+          >
+          measures mean expected own-firm unit-cost growth over the next 12
+          months among Sixth District businesses, rather than aggregate CPI or
+          PCE inflation.
+        </p>
+        <p>
+          <a href="https://www.newyorkfed.org/research/policy/mct"
+            >Federal Reserve Bank of New York, Multivariate Core Trend
+            Inflation</a
+          >
+          is a model estimate of underlying annual core PCE inflation, shown at
+          its published rate. No monthly or annualized price-index
+          transformations are applied. The source incorporates historical
+          revisions and normally releases on the first business day after PCE
+          data. These are not official estimates of the New York Fed, its
+          President, the Federal Reserve System or the FOMC. These sources are
+          checked approximately every six hours independently of BEA; failed
+          downloads preserve the previous data and retry at the next scheduled
+          check.
+        </p>
         <p>
           Inflation expectations are quoted annual percentages at the horizons
           shown in the series names and table. They are not monthly price
