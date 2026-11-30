@@ -31,7 +31,7 @@ function renderTable(){
   const td=document.createElement('td'),label=document.createElement('span');label.className='indicator-name';
   const swatch=document.createElement('i');swatch.className='swatch';swatch.style.background=colors[selected.indexOf(id)];
   label.append(swatch,document.createTextNode(s.name+(s.family==='PCE'&&!s.name.includes('PCE')?' · PCE':'')+(s.unit==='pp'?' (pp)':'')));
-  if(s.through<latest()){const tag=document.createElement('span');tag.className='date-tag';tag.textContent=month(s.through);label.append(tag)}
+  if(s.through<(data.latest_month||data.bea_through)){const tag=document.createElement('span');tag.className='date-tag';tag.textContent=month(s.through);label.append(tag)}
   const info=document.createElement('button');info.className='info';info.textContent='ⓘ';info.title=s.definition;info.setAttribute('aria-label','Definition: '+s.name);info.onclick=()=>{const existing=row.nextElementSibling;if(existing?.classList.contains('definition-row')){existing.remove();info.setAttribute('aria-expanded','false');return}const detail=document.createElement('tr');detail.className='definition-row';const cell=document.createElement('td');cell.colSpan=6;cell.style.cssText='white-space:normal;font-size:13px;text-align:left;color:#60727d;padding:10px';cell.textContent=s.definition;detail.append(cell);row.after(detail);info.setAttribute('aria-expanded','true')};
   label.append(info);td.append(label);row.append(td);
   const i=data.dates.indexOf(s.through);
