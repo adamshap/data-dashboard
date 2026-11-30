@@ -20,7 +20,7 @@ Run `pip install -r automation/requirements.txt`, `python automation/update_all.
 
 ## CPI and median inflation
 
-The PCE tab includes Cleveland Fed median PCE. The CPI tab includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. All permits cross-family comparisons. There are 24 indicators in total.
+The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 26 indicators in total.
 
 Median PCE comes directly from Cleveland Fed full-history CSV (monthly percent changes and published year-over-year rates). Median/trimmed CPI CSV monthly changes are fractions, converted to percentages. Atlanta workbook monthly changes are also fractions; its published 1-, 3- and 12-month horizons are retained, and six-month rates compound its unrounded monthly observations. Derived rates require every month in the window; no missing-month interpolation is added.
 
@@ -29,3 +29,9 @@ Headline/core CPI-U indexes are published by BLS and downloaded from FRED (CPIAU
 The independent CPI check does not wait for BEA. On scheduled runs, sources are polled while any CPI measure is short of the preceding calendar month, including before release day; unavailable new months preserve the existing vintage without fabricating values. Once every source is current, CPI downloads stop until the next reference month or a forced run. Atlanta usually updates by 11 a.m. Eastern on CPI release days. BLS data on FRED may arrive later than the BLS release. Monthly and annual historical revisions are picked up by full-history downloads. BEA calendar outages do not prevent CPI updates. Each source failure retains its existing validated data while allowing other sources to publish.
 
 Use update_all.py as the entry point: it combines independent sources before committing a complete snapshot. Direct update.py is the internal PCE stage and should not be scheduled alone. Cleveland Fed data and derived rates are attributed and shared under CC BY-SA 4.0, linked in the dashboard.
+
+## SF Fed cyclical and acyclical core PCE
+
+The official SF Fed workbook supplies inflation rates separately from contributions. Only the two inflation-rate series are included in the PCE section. Published one-month annualized and 12-month rates are retained. Monthly changes are recovered from the rounded annualized rates and labeled as derived; unsupported 3- and 6-month rates remain blank. Source definitions and workbook links appear on the dashboard and in the Excel export.
+
+SF Fed freshness is checked against the latest due BEA reference month independently of BEA completion. If BEA is already current but SF Fed is behind, scheduled checks continue hourly, including the following day and subsequent days, without a one-day timeout or guessed release time. The previous SF Fed vintage remains visible with its own month until the source catches up. A source outage preserves both SF Fed histories and allows other validated sources to update.

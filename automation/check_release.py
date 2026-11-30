@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import os
 from release_calendar import download_calendar, parse_calendar, decide
+from source_status import sf_needs_refresh
 
 root=Path(__file__).resolve().parents[1]
 state=json.loads((root/'data.json').read_text(encoding='utf-8'))
@@ -20,7 +21,9 @@ cpi_ids={'cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi'
 # publishes, leave its existing vintage unchanged; hourly checks keep retrying.
 cpi_pending=any(k not in extra or extra[k]['through']<previous_month for k in cpi_ids)
 median_pending='median_pce' not in extra or extra['median_pce']['through']<gate.get('expected_month','')
-pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or os.environ.get('FORCE')=='true'
+sf_expected=max(state['bea_through'],gate.get('expected_month',''))
+sf_pending=sf_needs_refresh(extra,sf_expected)
+pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or sf_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'fetch_sources':pending}))
 if os.environ.get('GITHUB_OUTPUT'):
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:

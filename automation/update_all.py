@@ -9,15 +9,18 @@ import urllib.request
 import numpy as np
 import pandas as pd
 import update
+from source_status import sf_needs_refresh
 
 ROOT=Path(__file__).resolve().parents[1]
 CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/sticky-price/sticky-price-data.xlsx'
 BLS_FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL,CPILFESL,CPIAUCNS,CPILFENS'
-EXTRA_IDS={'median_pce','cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
+SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
+PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce'}
+EXTRA_IDS=PCE_EXTRA_IDS|{'cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
 
 def fetch(url):
-    req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0'})
+    req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
     with urllib.request.urlopen(req,timeout=90) as r: return r.read()
 
 def monthly_rates(monthly):
@@ -42,8 +45,30 @@ def item(key,name,source,definition,values,code=''):
     frame=pd.DataFrame(values).dropna(how='all')
     if frame.empty or pd.isna(frame.iloc[-1]['monthly']): raise ValueError('Latest monthly rate is missing: '+name)
     return dict(id=key,name=name,source=source,definition=definition,code=code,through=str(frame.index[-1]),
-                family='PCE' if key=='median_pce' else 'CPI',
+                family='PCE' if key in PCE_EXTRA_IDS else 'CPI',
                 _rates=values)
+
+def parse_sf(raw):
+    f=pd.read_excel(BytesIO(raw),sheet_name='Data')
+    required=['time_month','Cyclical core PCE inflation (y/y)','Acyclical core PCE inflation (y/y)',
+              'Cyclical core PCE inflation (m/m, ar)','Acyclical core PCE inflation (m/m, ar)']
+    if not set(required)<=set(f.columns):raise ValueError('SF Fed workbook schema changed')
+    months=f.time_month.astype(str).str.strip()
+    if not months.str.fullmatch(r'\d{4}m(?:[1-9]|1[0-2])').all():raise ValueError('Invalid SF Fed dates')
+    f.index=pd.PeriodIndex(months.str.replace('m','-',regex=False),freq='M')
+    if not f.index.equals(pd.period_range(f.index[0],f.index[-1],freq='M')):raise ValueError('SF Fed dates have gaps or duplicates')
+    items=[]
+    for key,prefix in [('cyclical_pce','Cyclical'),('acyclical_pce','Acyclical')]:
+        annual=pd.to_numeric(f[prefix+' core PCE inflation (m/m, ar)'],errors='coerce')
+        year=pd.to_numeric(f[prefix+' core PCE inflation (y/y)'],errors='coerce')
+        if pd.concat([annual,year],axis=1).iloc[-12:].isna().any().any() or (annual.dropna()<=-100).any():raise ValueError('Missing or invalid SF Fed inflation rates')
+        missing=pd.Series(float('nan'),index=f.index)
+        values={'monthly':((1+annual/100)**(1/12)-1)*100,'annualized':annual,'year':year,'three':missing,'six':missing}
+        s=item(key,prefix+' core PCE','SF Fed',
+            'San Francisco Fed '+prefix.lower()+' core PCE inflation rate, using the Mahedy–Shapiro classification; not its contribution to overall core inflation. Published 1-month annualized and 12-month rates. Monthly change is derived from the rounded annualized rate; 3- and 6-month rates are unavailable.',values)
+        s['unavailable_horizons']=['three','six']
+        items.append(s)
+    return items
 
 def parse_median_pce(raw):
     f=csv(raw)
@@ -117,12 +142,14 @@ def run(force=False):
     with pd.ExcelFile(ROOT/'inflation.xlsx') as x: saved_indexes['BEA price indexes']=x.parse('BEA price indexes')
     gathered={s['id']:s for s in old_extra}
     period=pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M')-1
-    cpi_ids=EXTRA_IDS-{'median_pce'}
+    cpi_ids=EXTRA_IDS-PCE_EXTRA_IDS
     cpi_pending=force or any(k not in gathered or gathered[k]['through']<str(period) for k in cpi_ids)
     tasks=[]
     median=gathered.get('median_pce')
     if force or not median or median['through']<current['bea_through']:
         tasks.append(('Median PCE',lambda:[parse_median_pce(fetch(CLEVELAND+'medianpce/median-pce-full-history.csv'))]))
+    if force or sf_needs_refresh(gathered,current['bea_through']):
+        tasks.append(('SF Fed',lambda:parse_sf(fetch(SF_DATA))))
     if cpi_pending:
         def bls():
             values,frame=parse_bls(fetch(BLS_FRED));saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
@@ -138,17 +165,19 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
         new={k:v for k,v in s.items() if k not in ('_rates','rates')}
         new['rates']={h:update.clean(v.reindex(dates)) for h,v in values.items()}
         if key=='median_pce':items.insert(3,new)
+        elif key=='cyclical_pce':items.insert(4,new)
+        elif key=='acyclical_pce':items.insert(5,new)
         else:items.append(new)
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
-        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED})
+        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA})
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
     if substantive!=old:

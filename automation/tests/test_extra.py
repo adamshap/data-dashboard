@@ -7,7 +7,8 @@ import tempfile
 import json
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta
+from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta,parse_sf
+from source_status import sf_needs_refresh
 import update_all
 
 class ExtraTests(unittest.TestCase):
@@ -27,9 +28,41 @@ class ExtraTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,'temporary source outage'):
                     update_all.run(True)
             result=json.loads((root/'data.json').read_text(encoding='utf-8'))
-            self.assertEqual(len(result['series']),24)
+            self.assertEqual(len(result['series']),26)
             self.assertEqual((root/'data.json').read_bytes(),saved)
             self.assertEqual(next(s for s in result['series'] if s['id']=='sticky_cpi')['rates'],next(s for s in original['series'] if s['id']=='sticky_cpi')['rates'])
+            self.assertEqual(next(s for s in result['series'] if s['id']=='cyclical_pce')['rates'],next(s for s in original['series'] if s['id']=='cyclical_pce')['rates'])
+
+    def sf_workbook(self,dates=(' 2026m9','2026m10')):
+        f=pd.DataFrame({'time_month':dates,'Cyclical core PCE inflation (y/y)':[3.19,3.54],
+            'Acyclical core PCE inflation (y/y)':[3.2,3.18],
+            'Cyclical core PCE inflation (m/m, ar)':[4.06,5.5],
+            'Acyclical core PCE inflation (m/m, ar)':[3.96,2.38],
+            'Cyclical core PCE contribution (y/y)':[1.23,1.37]})
+        b=BytesIO();f.to_excel(b,sheet_name='Data',index=False);return b.getvalue()
+
+    def test_sf_rates_not_contributions_or_monthly_fractions(self):
+        cyc,acyc=parse_sf(self.sf_workbook())
+        self.assertEqual(cyc['family'],'PCE')
+        self.assertEqual(cyc['through'],'2026-10')
+        self.assertEqual(cyc['_rates']['year'].iloc[-1],3.54)
+        self.assertEqual(acyc['_rates']['annualized'].iloc[-1],2.38)
+        self.assertAlmostEqual(cyc['_rates']['monthly'].iloc[-1],((1.055)**(1/12)-1)*100)
+        self.assertTrue(cyc['_rates']['three'].isna().all())
+        self.assertTrue(cyc['_rates']['six'].isna().all())
+
+    def test_sf_date_gap_rejected(self):
+        with self.assertRaisesRegex(ValueError,'gaps or duplicates'):
+            parse_sf(self.sf_workbook(('2026m8','2026m10')))
+
+    def test_sf_retries_after_bea_has_already_updated(self):
+        series={'cyclical_pce':{'through':'2026-09'},'acyclical_pce':{'through':'2026-09'}}
+        self.assertTrue(sf_needs_refresh(series,'2026-10'))
+        series['cyclical_pce']['through']='2026-10'
+        self.assertTrue(sf_needs_refresh(series,'2026-10'))
+        series['acyclical_pce']['through']='2026-10'
+        self.assertFalse(sf_needs_refresh(series,'2026-10'))
+        self.assertTrue(sf_needs_refresh({},'2026-10'))
 
     def test_monthly_compounding_preserves_gaps(self):
         monthly=pd.Series([.2]*26)
