@@ -19,6 +19,19 @@ for(const s of data.series){
  } else assert.equal(ctx.seriesAxis(s),"y");
 }
 ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
+for(const basis of ["real","nominal"]){
+ const groups=ctx.manufacturingGroups(data.groups,data.series,basis),ids=groups.flatMap(g=>g[1]),manufacturing=groups.filter(g=>g[3]);
+ assert.equal(ids.length,41,"Manufacturing must appear once rather than as duplicate nominal and real lists");
+ assert.equal(new Set(ids).size,41);assert.equal(manufacturing.length,1);assert.equal(manufacturing[0][1].length,7);
+ assert.ok(manufacturing[0][1].every(id=>id.startsWith(basis+"_")));
+ assert.equal(ctx.manufacturingVariant("real_gdp",basis,data.series),"real_gdp");
+ assert.equal(ctx.manufacturingVariant("real_pce",basis,data.series),"real_pce");
+}
+for(const s of data.series.filter(s=>s.price_basis==="PPI-adjusted estimate")){
+ const nominal=ctx.manufacturingVariant(s.id,"nominal",data.series);
+ assert.equal(data.series.find(s=>s.id===nominal).price_basis,"Nominal");
+ assert.equal(ctx.manufacturingVariant(nominal,"real",data.series),s.id);
+}
 ctx.selected=["news_sentiment"];ctx.syncRateMode();assert.equal(rate.value,"sentiment");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.position,"right");
 ctx.selected=["real_pce"];ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,false);
 ctx.selected=["real_gdp","real_pce"];rate.value="monthly";ctx.syncRateMode();

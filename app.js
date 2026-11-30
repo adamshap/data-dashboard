@@ -12,6 +12,7 @@ let data,
   selected = [...defaultSeries];
 let previousRate = "year";
 let seriesFamily = "All";
+let manufacturingBasis = "real";
 function hasReportedMeasures() {
   return data?.series.some(
     (s) =>
@@ -28,6 +29,40 @@ function seriesAxis(s) {
 }
 function seriesLabel(s) {
   return s.name + (seriesAxis(s) !== "y" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+}
+function manufacturingVariant(id, basis, series) {
+  const candidate = id.replace(/^(real|nominal)_/, basis + "_");
+  return series.some(s => s.id === candidate && s.price_basis) ? candidate : id;
+}
+function manufacturingGroups(groups, series, basis) {
+  return groups.flatMap(([name, ids, family]) => {
+    if (ids.length && ids.every(id => id.startsWith("nominal_"))) return [];
+    const manufacturing = ids.length > 0 && ids.every(id => manufacturingVariant(id, "nominal", series) !== id);
+    return [[manufacturing ? name.replace(" (PPI-adjusted)", "") : name,
+      manufacturing ? ids.map(id => manufacturingVariant(id, basis, series)) : ids, family, manufacturing]];
+  });
+}
+function visibleSeriesGroups() {
+  return spendingView ? manufacturingGroups(seriesGroups, data.series, manufacturingBasis) : seriesGroups;
+}
+function manufacturingBasisSelect(context) {
+  const select = document.createElement("select");
+  select.className = "manufacturing-basis";
+  select.setAttribute("aria-label", context);
+  select.title = "PPI-adjusted volume estimate or original nominal data";
+  for (const [value, name] of [["real", "PPI-adjusted"], ["nominal", "Nominal"]]) {
+    const option = document.createElement("option");
+    option.value = value; option.textContent = name; select.append(option);
+  }
+  select.value = manufacturingBasis;
+  select.addEventListener("change", () => {
+    manufacturingBasis = select.value;
+    changeSelection(selected.map(id => manufacturingVariant(id, manufacturingBasis, data.series)));
+    renderPicker();
+    renderHeatmap();
+    document.querySelector(`select[aria-label="${context}"]`)?.focus();
+  });
+  return select;
 }
 function displayValue(s, value) {
   if (value === null || value === undefined) return "—";
@@ -486,10 +521,14 @@ function changeSelection(next) {
 }
 function renderPicker() {
   $("series-menu").replaceChildren();
-  for (const [name, ids, family] of seriesGroups) {
+  for (const [name, ids, family, manufacturing] of visibleSeriesGroups()) {
     const fieldset = document.createElement("fieldset"),
       legend = document.createElement("legend");
     legend.textContent = name;
+    if (manufacturing) {
+      legend.classList.add("manufacturing-heading");
+      legend.append(manufacturingBasisSelect("Manufacturing values"));
+    }
     fieldset.dataset.family = family || name.split(" · ")[0];
     fieldset.append(legend);
     for (const id of ids) {
@@ -504,7 +543,7 @@ function renderPicker() {
       input.type = "checkbox";
       input.value = id;
       input.setAttribute("aria-label", "Compare " + seriesLabel(s));
-      label.append(input, document.createTextNode(seriesLabel(s)));
+      label.append(input, document.createTextNode(manufacturing ? s.provider_name : seriesLabel(s)));
       fieldset.append(label);
       input.addEventListener("change", () => {
         if (input.checked && selected.length === 5) {
@@ -1108,7 +1147,7 @@ function renderHeatmap() {
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
   $("heatmap-detail").textContent = "Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.";
   let rowIndex = 0;
-  for (const [group, ids] of seriesGroups) {
+  for (const [group, ids, , manufacturing] of visibleSeriesGroups()) {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean);
     if (!items.length) continue;
     const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
@@ -1117,6 +1156,10 @@ function renderHeatmap() {
     groupLabel.scope = "rowgroup";
     const groupName = document.createElement("span");
     groupName.textContent = group;
+    if (manufacturing) {
+      groupName.classList.add("manufacturing-heading");
+      groupName.append(manufacturingBasisSelect("Heat map manufacturing values"));
+    }
     groupLabel.append(groupName);
     groupRow.append(groupLabel);
     $("heatmap-body").append(groupRow);
@@ -1124,7 +1167,7 @@ function renderHeatmap() {
       const stats = heatmapSeries(s, data.dates, rate), row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
-      label.textContent = s.name + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? " (index)" : " (%)");
+      label.textContent = (manufacturing ? s.provider_name : s.name) + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? " (index)" : " (%)");
       label.title = s.definition;
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
@@ -1351,6 +1394,11 @@ document.querySelectorAll("button[data-family]").forEach((button) => {
 });
 $("series-reset").onclick = () => {
   $("series-search").value = "";
+  if (spendingView && manufacturingBasis !== "real") {
+    manufacturingBasis = "real";
+    renderPicker();
+    renderHeatmap();
+  }
   selectFamily("All");
   changeSelection([...defaultSeries]);
 };

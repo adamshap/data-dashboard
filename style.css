@@ -1365,6 +1365,8 @@ td .info {
 }
 
 /* Dashboard sections share the same compact chart and heat map layout. */
+.manufacturing-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; width: fit-content; max-width: calc(100vw - 44px); }
+.manufacturing-basis, .toolbar .manufacturing-basis { width: 145px; min-width: 0; min-height: 34px; padding: 4px 7px; font-size: 16px; font-weight: 400; line-height: 1.25; background: #f3f7f9; border-color: #d6e1e7; }
 .dashboard-tabs { display: flex; align-items: flex-end; gap: 8px; margin: 0 0 22px; border-bottom: 1px solid #b9c9d2; }
 .dashboard-tabs a { display: inline-flex; align-items: center; justify-content: center; min-width: 160px; min-height: 52px; margin-bottom: -1px; padding: 11px 28px; border: 1px solid #d8e2e8; border-bottom-color: #b9c9d2; border-radius: 8px 8px 0 0; background: #f0f4f6; text-decoration: none; white-space: nowrap; color: #526773; font-size: 21px; font-weight: 500; line-height: 1.25; }
 .dashboard-tabs a:hover { background: #e6eef2; color: #174f7c; }
