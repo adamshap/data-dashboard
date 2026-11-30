@@ -1019,7 +1019,7 @@ function heatmapTextColor(background) {
 }
 function renderHeatmap() {
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
-  for (const label of ["Measure", "Current", "2016–19 avg.", ...months.map(month)]) {
+  for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
@@ -1029,7 +1029,7 @@ function renderHeatmap() {
   $("heatmap-head").replaceChildren(head);
   $("heatmap-body").replaceChildren();
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
-  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–19 average, scaled by its historical variation.";
+  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–2019 pre-pandemic average, scaled by its historical variation.";
   let rowIndex = 0;
   for (const [group, ids] of seriesGroups) {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean);
@@ -1055,7 +1055,7 @@ function renderHeatmap() {
         const average = column === 1, current = column === 0,
           value = average ? stats.mean : stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
-          reference = stats.mean === null ? "2016–19 reference unavailable" : `2016–19 average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
+          reference = stats.mean === null ? "2016–2019 pre-pandemic reference unavailable" : `2016–2019 pre-pandemic average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above reference average" : value < stats.mean ? "; below reference average" : "; at reference average",
           rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
@@ -1095,12 +1095,12 @@ function syncHeatmapView() {
   $("heatmap-table").classList.toggle("heatmap-current-view", currentOnly);
   $("heatmap-table").closest(".heatmap-scroll").classList.toggle("heatmap-current-scroll", currentOnly);
   $("heatmap-table").closest(".heatmap-scroll").setAttribute("aria-label", currentOnly
-    ? "Current values and 2016–2019 averages; scroll vertically for all measures"
+    ? "Current values and 2016–2019 pre-pandemic averages; scroll vertically for all measures"
     : fullDesktop ? "All measures heat map, full desktop view"
     : "All measures heat map; scroll horizontally for monthly values");
   $("heatmap-table").caption.textContent = currentOnly
-    ? "Current values and 2016–2019 averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
-    : "Current value and 2016–2019 average, followed by 12 monthly observations for all measures, using the selected heat map rate. Use arrow keys to move between value cells.";
+    ? "Current values and 2016–2019 pre-pandemic averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
+    : "Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using the selected heat map rate. Use arrow keys to move between value cells.";
   document.querySelectorAll("[data-heatmap-view]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
@@ -1118,7 +1118,7 @@ function syncHeatmapView() {
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
   syncHeatmapView();
-  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–19 average, scaled by its historical variation.";
+  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–2019 pre-pandemic average, scaled by its historical variation.";
 }));
 window.matchMedia("(max-width: 640px)").addEventListener("change", syncHeatmapView);
 window.matchMedia("(min-width: 1024px)").addEventListener("change", syncHeatmapView);
