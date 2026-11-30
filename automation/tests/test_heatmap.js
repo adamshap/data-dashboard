@@ -48,6 +48,11 @@ assert.equal(new Set(warm).size,warm.length,"Elevated readings must not share on
 const green=rgb=>Number(rgb.split(",")[1]);
 for(let i=1;i<warm.length;i++) assert.ok(green(warm[i])<green(warm[i-1]),"Darker reds must preserve deviation ordering");
 assert.notEqual(ctx.heatmapColor(-3),ctx.heatmapColor(-9));
+const legend=ctx.heatmapLegendGradient();
+assert.ok(legend.startsWith("linear-gradient(to right, "+ctx.heatmapColor(-9)+" 0%"));
+assert.ok(legend.includes(ctx.heatmapColor(0)+" 50%"));
+assert.ok(legend.endsWith(ctx.heatmapColor(9)+" 100%)"));
+for(const score of [-6,-3,3,6]) assert.ok(legend.includes(ctx.heatmapColor(score)+" "+((score+9)/18*100)+"%"));
 assert.equal(ctx.heatmapTextColor("transparent"),"#243640");
 const luminance=rgb=>{
   const c=rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});

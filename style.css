@@ -1196,18 +1196,25 @@ td .info {
 .heatmap-key {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   margin: 10px 0;
   font-size: 12px;
   color: #60727d;
+  max-width: 410px;
 }
+.heatmap-key-label { flex: 0 0 92px; line-height: 1.2; }
+.heatmap-scale { flex: 1; min-width: 0; }
 .heatmap-key i {
   display: block;
-  width: 100px;
+  width: 100%;
   height: 8px;
   border-radius: 4px;
   background: linear-gradient(to right, rgb(66,126,173), rgb(107,157,192), rgb(194,216,230), #f7f8f7, rgb(243,209,194), rgb(215,131,117), rgb(190,88,84));
 }
+.heatmap-ticks { position: relative; height: 14px; margin-top: 3px; font-size: 10px; font-variant-numeric: tabular-nums; }
+.heatmap-ticks span { position: absolute; transform: translateX(-50%); }
+.heatmap-ticks span:first-child { transform: none; }
+.heatmap-ticks span:last-child { transform: translateX(-100%); }
 #heatmap-detail { min-height: 39px; max-width: 960px; }
 .heatmap-scroll {
   max-height: 560px;
@@ -1299,8 +1306,8 @@ td .info {
   .heatmap-scroll { max-height: 480px; }
   .heatmap-cell { height: 42px; min-height: 42px; }
   #heatmap-detail { min-height: 60px; font-size: 12px; }
-  .heatmap-key { gap: 6px; font-size: 11px; }
-  .heatmap-key i { width: 70px; }
+  .heatmap-key { gap: 10px; font-size: 11px; }
+  .heatmap-key-label { flex-basis: 80px; }
   .heatmap-toolbar label { width: 100%; }
   .heatmap-toolbar select { font-size: 16px; height: 42px; }
   .heatmap-view-switch { display: flex; gap: 4px; margin: 8px 0; }

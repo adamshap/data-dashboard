@@ -1017,7 +1017,12 @@ function heatmapTextColor(background) {
   if ((luminance + .05) / .0849 >= 4.5) return "#243640";
   return (luminance + .05) / .05 >= 4.5 ? "#000000" : "#ffffff";
 }
+function heatmapLegendGradient() {
+  const stops = Array.from({length: 37}, (_, i) => `${heatmapColor(-9 + i / 2)} ${i / 36 * 100}%`);
+  return `linear-gradient(to right, ${stops.join(", ")})`;
+}
 function renderHeatmap() {
+  $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
