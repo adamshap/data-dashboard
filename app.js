@@ -1190,6 +1190,33 @@ function heatmapLegendGradient() {
   const stops = Array.from({length: 37}, (_, i) => `${heatmapColor(-max + i / 36 * max * 2)} ${i / 36 * 100}%`);
   return `linear-gradient(to right, ${stops.join(", ")})`;
 }
+function heatmapHierarchy(items) {
+  // Explicit accounting relationships, never inferred from similar names.
+  const parents = {
+    core:"headline", market_core:"market", core_goods:"goods", durables:"goods", nondurables:"goods",
+    core_services:"services", pce_nonhousing_services:"core_services", housing:"services", health:"services",
+    core_cpi:"cpi", cpi_ex_shelter:"cpi", cpi_rent:"cpi_shelter", cpi_oer:"cpi_shelter",
+    core_sticky_cpi:"sticky_cpi", core_flexible_cpi:"flexible_cpi", ppi_core:"ppi", import_nonfuel:"import_prices",
+    real_domestic_final:"real_gdp", real_private_final:"real_domestic_final",
+    real_goods:"real_pce", real_services:"real_pce", real_durables:"real_goods", real_nondurables:"real_goods",
+    real_equipment:"real_business", real_structures:"real_business", real_intellectual:"real_business",
+    real_federal:"real_government", real_state_local:"real_government", real_defense:"real_federal", real_nondefense:"real_federal",
+    real_exports_goods:"real_exports", real_exports_services:"real_exports",
+    real_imports_goods:"real_imports", real_imports_services:"real_imports",
+    consumer_conditions:"consumer_sentiment", consumer_expectations:"consumer_sentiment",
+  };
+  for (const basis of ["real", "nominal"]) for (const [child,parent] of [
+    ["durable_shipments","manufacturing_shipments"],["core_capital_shipments","durable_shipments"],
+    ["durable_orders","manufacturing_orders"],["ex_transport_orders","durable_orders"],["core_capital_orders","durable_orders"],
+  ]) parents[basis+"_"+child]=basis+"_"+parent;
+  const present = new Set(items.map(s => s.id)), rows = [];
+  function append(series, depth) {
+    rows.push({series,depth,parent:present.has(parents[series.id]) ? parents[series.id] : null});
+    for (const child of items.filter(s => parents[s.id] === series.id)) append(child,depth+1);
+  }
+  for (const series of items.filter(s => !present.has(parents[s.id]))) append(series,0);
+  return rows;
+}
 function renderHeatmap() {
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
@@ -1224,10 +1251,12 @@ function renderHeatmap() {
     groupLabel.append(groupName);
     groupRow.append(groupLabel);
     $("heatmap-body").append(groupRow);
-    for (const s of items) {
+    for (const {series:s,depth,parent} of heatmapHierarchy(items)) {
       const stats = heatmapSeries(s, data.dates, rate), row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
+      label.style.setProperty("--heatmap-depth", depth);
+      if (parent) label.dataset.parent = parent;
       label.textContent = (manufacturing ? s.provider_name : s.name) + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? " (index)" : " (%)");
       label.title = s.definition;
       row.append(label);

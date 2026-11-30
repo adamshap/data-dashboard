@@ -88,3 +88,16 @@ for(const id of ["gdp_prices","domestic_purchases_prices","exp_spf_pce_next","ex
 }
 
 for(const h of ["monthly","three","year"]){const redfin=data.series.find(s=>s.id==="redfin_rent");const r=ctx.heatmapSeries(redfin,data.dates,h);assert.equal(r.mean,null);assert.ok(r.latestIndex>=0);assert.equal(ctx.heatmapColor(ctx.heatmapScore(r.values[r.latestIndex],r.mean,r.sd)),"transparent");}
+
+const hierarchy=ctx.heatmapHierarchy(["real_pce","real_services","real_durables","real_goods","real_nondurables","real_retail"].map(id=>({id})));
+assert.equal(JSON.stringify(hierarchy.map(r=>[r.series.id,r.depth])),JSON.stringify([["real_pce",0],["real_services",1],["real_goods",1],["real_durables",2],["real_nondurables",2],["real_retail",0]]));
+assert.equal(ctx.heatmapHierarchy([{id:"cpi_rent"}])[0].depth,0,"Do not indent beneath a parent that is absent from the group");
+const shelter=ctx.heatmapHierarchy(["cpi_oer","cpi_shelter","cpi_rent"].map(id=>({id})));
+assert.equal(shelter[0].series.id,"cpi_shelter");assert.equal(shelter[1].depth,1);assert.equal(shelter[2].depth,1);
+const productivity=ctx.heatmapHierarchy([{id:"tfp"},{id:"tfp_util"}]);
+assert.ok(productivity.every(r=>r.depth===0),"Utilization adjustment is a variant, not an accounting subcomponent");
+for(const file of ["data.json","spending-data.json"]){
+ const live=JSON.parse(fs.readFileSync(path.join(__dirname,"../..",file),"utf8")),rows=ctx.heatmapHierarchy(live.series);
+ assert.equal(rows.length,live.series.length);assert.equal(new Set(rows.map(r=>r.series.id)).size,live.series.length);
+ for(const row of rows.filter(r=>r.parent))assert.ok(rows.findIndex(r=>r.series.id===row.parent)<rows.indexOf(row));
+}
