@@ -112,3 +112,7 @@ At phone widths (640px and below), the selected-series table shows only Indicato
 ## Desktop month-range picker
 
 At widths above 640px, one date-range summary opens a compact year selector and month grid. Select a start month, then an end month; Apply commits the draft, while Cancel, Escape or clicking outside discards it. The selected range and endpoints are highlighted. Bounds follow the existing input/data bounds, including single-month ranges. Quick 1Y/2Y/5Y/10Y/20Y/All controls remain visible and update the range summary. The original From/To month inputs are deliberately retained on phones at Adam's request; switching to phone width closes the desktop picker. Popup positioning keeps it within the viewport, including short screens. The underlying start/end values still drive chart filtering, CSV/PNG and image-only sharing.
+
+## Relevant phone table notes
+
+Phone table notes describe only the displayed rate and series with available values. Year-over-year PCE uses one short sentence; seasonal-adjustment, contribution, forecast/trend and ISMI notes appear only when applicable. Missing-value guidance appears only for displayed missing values. The desktop table notes remain unchanged. `test_mobile_table_note.js` covers rate changes, mixed units, missing observations and absence of unrelated explanations.
