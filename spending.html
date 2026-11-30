@@ -112,10 +112,8 @@
           <label
             >Rate<select id="rate">
               <option value="year">Year-over-year</option>
-              <option value="six">6-month annualized</option>
-              <option value="three">3-month annualized</option>
-              <option value="annualized">1-month annualized</option>
-              <option value="monthly">Monthly change</option>
+              <option value="six">2-quarter / 6m annualized</option>
+              <option value="three">Quarter / 3m annualized</option>
             </select></label
           >
           <div class="range-group">
@@ -254,10 +252,10 @@
         <div class="table-heading"><h2 id="heatmap-heading">Real activity heat map</h2><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
           <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">
-            <option value="monthly">1-month change</option>
-            <option value="annualized">1-month annualized</option>
-            <option value="three">3-month annualized</option>
-            <option value="six">6-month annualized</option>
+            <option value="monthly">1-month change (monthly series)</option>
+            <option value="annualized">1-month annualized (monthly series)</option>
+            <option value="three">Quarter / 3m annualized</option>
+            <option value="six">2-quarter / 6m annualized</option>
             <option value="year" selected>12-month change (year-over-year)</option>
           </select></label>
           <p class="note">Growth rates · nominal series labeled; sentiment keeps index levels.</p>

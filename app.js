@@ -79,7 +79,9 @@ function syncRateMode() {
   if (!forced && ["reported", "index", "sentiment"].includes(next)) next = previousRate;
   // Remove irrelevant choices from the DOM. Native Safari pickers can display
   // <option hidden>, so hiding special modes is not sufficient.
-  select.replaceChildren(...rateChoices(forced).map(([value, label]) => {
+  const choices = rateChoices(forced);
+  if (!choices.some(([value]) => value === next)) next = "year";
+  select.replaceChildren(...choices.map(([value, label]) => {
     const option = document.createElement("option");
     option.value = value;
     option.textContent = label;
@@ -93,10 +95,18 @@ function syncRateMode() {
         ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
         : "";
 }
-function rateChoices(forced) {
+function rateChoices(forced, items = data.series.filter(s => selected.includes(s.id))) {
   if (forced === "sentiment") return [["sentiment", "Sentiment index"]];
   if (forced === "index") return [["index", "ISMI share"]];
   if (forced === "reported") return [["reported", "As reported"]];
+  const activity = items.filter(s => s.measure_type !== "sentiment"),
+    quarterly = typeof spendingView !== "undefined" && spendingView && activity.some(s => s.frequency === "Quarterly"),
+    mixed = activity.some(s => s.frequency !== "Quarterly");
+  if (quarterly) return [
+    ["year", "Year-over-year"],
+    ["six", mixed ? "2-quarter / 6m annualized" : "2-quarter annualized"],
+    ["three", mixed ? "Quarter / 3m annualized" : "Quarterly annualized"],
+  ];
   return [
     ["year", "Year-over-year"],
     ["six", "6-month annualized"],
@@ -105,16 +115,21 @@ function rateChoices(forced) {
     ["monthly", "Monthly change"],
   ];
 }
+function seriesRateLabel(s, rate) {
+  return rateChoices(null, [s]).find(([value]) => value === rate)?.[1] || "Unavailable";
+}
 function compactTableNote(items, rate, dates) {
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
     prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment"].includes(s.measure_type)),
     percentages = prices.filter(s => s.unit !== "pp"),
     contributions = prices.some(s => s.unit === "pp"),
     horizon = rate === "reported" ? "year" : rate,
-    labels = {year:"12-month",monthly:"Monthly",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"},
+    quarterly = percentages.some(s => s.frequency === "Quarterly"),
+    allQuarterly = quarterly && percentages.every(s => s.frequency === "Quarterly"),
+    labels = {year:"Year-over-year",monthly:"Monthly",annualized:"1-month annualized",three:allQuarterly ? "Quarterly annualized" : quarterly ? "Quarterly / 3-month annualized" : "3-month annualized",six:allQuarterly ? "2-quarter annualized" : quarterly ? "2-quarter / 6-month annualized" : "6-month annualized"},
     notes = [];
   if (percentages.length) {
-    notes.push(labels[horizon] + " percentage changes.");
+    notes.push((horizon === "year" && !quarterly ? "12-month" : labels[horizon]) + " percentage changes.");
     if (horizon === "year") {
       const sources = [];
       if (percentages.some(s => s.source === "BLS via FRED")) sources.push("BLS CPI");
@@ -521,7 +536,7 @@ function renderSources() {
 }
 function renderTable() {
   renderSources();
-  const expectations = hasReportedMeasures() || selected.includes("ismi") || data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"),
+  const expectations = spendingView || hasReportedMeasures() || selected.includes("ismi") || data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"),
     compact = window.matchMedia("(max-width: 640px)").matches,
     rate = $("rate").value;
   $("indicators")
@@ -601,7 +616,7 @@ function renderTable() {
       const context = document.createElement("span");
       context.className = "indicator-context";
       context.textContent = [
-        s.horizon || (rate === "reported" || rate === "year" ? "Observed 12-month change" : $("rate").selectedOptions[0].text),
+        s.horizon || (spendingView ? seriesRateLabel(s, rate) : rate === "reported" || rate === "year" ? "Observed 12-month change" : $("rate").selectedOptions[0].text),
         observationLabel(s),
       ].join(" · ");
       td.append(context);
@@ -616,10 +631,10 @@ function renderTable() {
     } else if (expectations) {
       for (const text of [
         displayValue(s, valuesFor(s, $("rate").value)[i]),
-        s.horizon ||
+        s.horizon || (spendingView ? seriesRateLabel(s, rate) :
           ($("rate").value === "reported" || $("rate").value === "year"
             ? "Observed 12-month change"
-            : $("rate").selectedOptions[0].text),
+            : $("rate").selectedOptions[0].text)),
         observationLabel(s),
       ]) {
         const cell = document.createElement("td");
@@ -1113,7 +1128,7 @@ function renderHeatmap() {
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = spendingView && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
-          rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : s.measure_type === "sentiment" ? "published index level" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
+          rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : s.measure_type === "sentiment" ? "published index level" : "published annual rate" : spendingView ? seriesRateLabel(s, $("heatmap-rate").value) : $("heatmap-rate").selectedOptions[0].text,
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
             : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`;
         button.type = "button";

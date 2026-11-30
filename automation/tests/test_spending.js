@@ -21,6 +21,16 @@ for(const s of data.series){
 ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
 ctx.selected=["news_sentiment"];ctx.syncRateMode();assert.equal(rate.value,"sentiment");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.position,"right");
 ctx.selected=["real_pce"];ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,false);
+ctx.selected=["real_gdp","real_pce"];rate.value="monthly";ctx.syncRateMode();
+assert.equal(rate.value,"year","Adding quarterly data must replace an unsupported monthly rate");
+assert.deepEqual(rate.options.map(o=>o.value),["year","six","three"]);
+assert.equal(rate.options[2].textContent,"Quarter / 3m annualized");
+ctx.selected=["real_gdp"];rate.value="three";ctx.syncRateMode();
+assert.equal(rate.value,"three");assert.equal(rate.options[2].textContent,"Quarterly annualized");
+assert.equal(ctx.seriesRateLabel(data.series.find(s=>s.id==='real_gdp'),'three'),"Quarterly annualized");
+assert.equal(ctx.seriesRateLabel(data.series.find(s=>s.id==='real_pce'),'three'),"3-month annualized");
+ctx.selected=["real_gdp","news_sentiment"];ctx.syncRateMode();assert.equal(rate.options.length,3);
+ctx.selected=["real_pce"];ctx.syncRateMode();assert.deepEqual(rate.options.map(o=>o.value),["year","six","three","annualized","monthly"]);
 assert.equal(ctx.heatmapScaleMax(),3);
 assert.equal(ctx.heatmapColor(-18),ctx.heatmapColor(-3));
 assert.equal(ctx.heatmapColor(18),ctx.heatmapColor(3));
