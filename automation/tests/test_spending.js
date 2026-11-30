@@ -1,7 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8"),data=JSON.parse(fs.readFileSync(path.join(root,"spending-data.json"),"utf8"));
-const rate={value:"year",options:[],replaceChildren(...v){this.options=v}},ctx=vm.createContext({data,selected:["real_pce","news_sentiment"],previousRate:"year",$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"—":v.toFixed(2),axisLabel:()=>"Percent"});
+const rate={value:"year",options:[],replaceChildren(...v){this.options=v}},ctx=vm.createContext({spendingView:true,data,selected:["real_pce","news_sentiment"],previousRate:"year",$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"—":v.toFixed(2),axisLabel:()=>"Percent"});
 vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
 for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
@@ -21,6 +21,13 @@ for(const s of data.series){
 ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
 ctx.selected=["news_sentiment"];ctx.syncRateMode();assert.equal(rate.value,"sentiment");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.position,"right");
 ctx.selected=["real_pce"];ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,false);
+assert.equal(ctx.heatmapScaleMax(),3);
+assert.equal(ctx.heatmapColor(-18),ctx.heatmapColor(-3));
+assert.equal(ctx.heatmapColor(18),ctx.heatmapColor(3));
+assert.equal(new Set([0,1,2,3].map(v=>ctx.heatmapColor(v))).size,4);
+assert.equal(ctx.heatmapScore(18,0,1),18,"Display scale must not clip the reported deviation");
+assert.ok(ctx.heatmapLegendGradient().startsWith("linear-gradient(to right, "+ctx.heatmapColor(-3)+" 0%"));
+assert.ok(ctx.heatmapLegendGradient().endsWith(ctx.heatmapColor(3)+" 100%)"));
 const html=fs.readFileSync(path.join(root,"spending.html"),"utf8");
 const shown=[...html.matchAll(/data-source-series="([^"]+)"/g)].flatMap(m=>m[1].split(/\s+/));
 for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source explanation");

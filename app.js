@@ -1039,14 +1039,19 @@ function heatmapAtVerticalEdge(top, height, viewport, delta) {
   if (end <= 1) return false;
   return delta < 0 ? top <= 0 : delta > 0 ? top >= end - 1 : false;
 }
+function heatmapScaleMax() {
+  return typeof spendingView !== "undefined" && spendingView ? 3 : 9;
+}
 function heatmapColor(score) {
   if (score === null) return "transparent";
-  // Fixed midpoint and scale: pale shades for modest deviations, deeper shades
-  // for large deviations, without clipping or rescaling after a new release.
+  // Fixed scales across releases: activity saturates at +/-3 SD; inflation
+  // retains its wider, smoothly deepening palette. Scores stay unmodified.
   const stops = score < 0
     ? [[247,248,247], [199,220,232], [126,171,201], [45,110,163]]
     : [[247,248,247], [244,214,199], [226,151,132], [177,66,68]],
-    positions = [0,.35,.65,1], amount = 1 - Math.exp(-((Math.abs(score) / 5) ** 1.5));
+    positions = [0,.35,.65,1], amount = heatmapScaleMax() === 3
+      ? Math.min(1, Math.abs(score) / 3)
+      : 1 - Math.exp(-((Math.abs(score) / 5) ** 1.5));
   const index = amount <= .35 ? 0 : amount <= .65 ? 1 : 2,
     fraction = (amount - positions[index]) / (positions[index + 1] - positions[index]);
   return `rgb(${stops[index].map((v, i) => Math.round(v + (stops[index + 1][i] - v) * fraction)).join(", ")})`;
@@ -1062,7 +1067,8 @@ function heatmapTextColor(background) {
   return (luminance + .05) / .05 >= 4.5 ? "#000000" : "#ffffff";
 }
 function heatmapLegendGradient() {
-  const stops = Array.from({length: 37}, (_, i) => `${heatmapColor(-9 + i / 2)} ${i / 36 * 100}%`);
+  const max = heatmapScaleMax();
+  const stops = Array.from({length: 37}, (_, i) => `${heatmapColor(-max + i / 36 * max * 2)} ${i / 36 * 100}%`);
   return `linear-gradient(to right, ${stops.join(", ")})`;
 }
 function renderHeatmap() {
