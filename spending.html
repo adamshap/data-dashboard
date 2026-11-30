@@ -163,10 +163,16 @@
             >
           </div>
         </div>
-        <div id="legend" aria-label="Selected indicators"></div>
+        <div class="chart-legend-row">
+          <div id="legend" aria-label="Selected indicators"></div>
+          <div class="chart-style" role="group" aria-label="Chart style">
+            <button type="button" data-chart-style="bar" aria-pressed="true">Bars</button>
+            <button type="button" data-chart-style="line" aria-pressed="false">Lines</button>
+          </div>
+        </div>
         <div class="canvas-wrap">
           <p id="empty-chart" hidden>
-            Choose a series above to start comparing inflation.
+            Choose a series above to start comparing real activity.
           </p>
           <canvas
             id="chart"

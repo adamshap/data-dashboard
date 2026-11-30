@@ -1365,6 +1365,12 @@ td .info {
 }
 
 /* Dashboard sections share the same compact chart and heat map layout. */
+.chart-legend-row { display: flex; align-items: flex-start; gap: 12px; margin: 17px 0 9px; }
+.chart-legend-row #legend { flex: 1; min-width: 0; margin: 0; }
+.chart-style { display: flex; flex: none; gap: 2px; }
+.chart-style button { min-height: 32px; padding: 4px 9px; border: 0; background: transparent; border-radius: 5px; font-size: 14px; color: #60727d; }
+.chart-style button[aria-pressed="true"] { background: #edf3f6; color: #174f7c; }
+@media (max-width: 640px) { .chart-style button { min-height: 40px; padding: 4px 8px; } }
 .manufacturing-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; width: fit-content; max-width: calc(100vw - 44px); }
 .manufacturing-basis, .toolbar .manufacturing-basis { width: 145px; min-width: 0; min-height: 34px; padding: 4px 7px; font-size: 16px; font-weight: 400; line-height: 1.25; background: #f3f7f9; border-color: #d6e1e7; }
 .dashboard-tabs { display: flex; align-items: flex-end; gap: 8px; margin: 0 0 22px; border-bottom: 1px solid #b9c9d2; }

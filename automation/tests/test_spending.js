@@ -3,6 +3,10 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("nod
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8"),data=JSON.parse(fs.readFileSync(path.join(root,"spending-data.json"),"utf8"));
 const rate={value:"year",options:[],replaceChildren(...v){this.options=v}},ctx=vm.createContext({spendingView:true,data,selected:["real_pce","news_sentiment"],previousRate:"year",$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"—":v.toFixed(2),axisLabel:()=>"Percent"});
 vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
+assert.equal(ctx.selectedChartType(),"bar","Real activity defaults to bars");
+ctx.activityChartStyle="line";assert.equal(ctx.selectedChartType(),"line");
+ctx.activityChartStyle="bar";ctx.spendingView=false;assert.equal(ctx.selectedChartType(),"line","Inflation must remain a line chart");
+ctx.spendingView=true;
 for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
  assert.equal(stats.n,s.frequency==="Quarterly"?16:48,s.id);

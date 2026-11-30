@@ -13,6 +13,7 @@ let data,
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
+let activityChartStyle = "bar";
 function hasReportedMeasures() {
   return data?.series.some(
     (s) =>
@@ -26,6 +27,11 @@ function valuesFor(s, rate) {
 }
 function seriesAxis(s) {
   return s.measure_type === "sentiment" ? "sentiment" : s.measure_type === "momentum" ? "ismi" : "y";
+}
+function selectedChartType() {
+  return typeof spendingView !== "undefined" && spendingView
+    ? typeof activityChartStyle === "undefined" ? "bar" : activityChartStyle
+    : "line";
 }
 function seriesLabel(s) {
   return s.name + (seriesAxis(s) !== "y" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
@@ -75,6 +81,7 @@ function valueScales(size) {
   const font = { family: "Source Sans", size };
   return {
     y: {
+      beginAtZero: selectedChartType() === "bar",
       display: data.series.some(s => selected.includes(s.id) && !["momentum", "sentiment"].includes(s.measure_type)),
       position: "left",
       title: { display: true, text: axisLabel(), font },
@@ -769,7 +776,7 @@ function draw() {
   $("csv").disabled = selected.length === 0;
   $("png").disabled = selected.length === 0;
   $("share").disabled = selected.length === 0;
-  const dates = visibleDates(),
+  const dates = visibleDates(), chartType = selectedChartType(),
     rate = $("rate").value;
   const datasets = selected.map((id, j) => {
     const s = data.series.find((x) => x.id === id),
@@ -783,8 +790,12 @@ function draw() {
       data: dates.map((x) => plottedValues[x.i]),
       borderColor: colors[j],
       backgroundColor: colors[j],
-      borderWidth: 2,
-      pointRadius: s.frequency === "Quarterly" ? 2 : 0,
+      borderWidth: chartType === "bar" ? 0 : 2,
+      pointRadius: chartType === "bar" ? 0 : s.frequency === "Quarterly" ? 2 : 0,
+      skipNull: true,
+      barPercentage: .85,
+      categoryPercentage: .9,
+      maxBarThickness: 32,
       pointHitRadius: 12,
       tension: 0,
       spanGaps: s.frequency === "Quarterly",
@@ -842,7 +853,7 @@ function draw() {
         ? " Their 3- and 6-month views are unavailable."
         : "");
   if (data.series.some(s => selected.includes(s.id) && s.measure_type === "real_activity" && s.frequency === "Quarterly"))
-    $("chart-note").textContent += " Dots show quarterly data." +
+    $("chart-note").textContent += (chartType === "bar" ? " Quarterly data appear only at quarter ends." : " Dots show quarterly data.") +
       (["three", "six"].includes(rate) ? " Rates are annualized." : " No monthly estimates.") +
       (data.series.some(s => selected.includes(s.id) && s.frequency === "Monthly" && s.measure_type !== "sentiment") && ["three", "six"].includes(rate)
         ? ` Monthly series use rolling ${rate === "three" ? "3" : "6"}-month growth.` : "");
@@ -892,6 +903,8 @@ function draw() {
     chart.options.scales.y = scales.y;
     chart.options.scales.ismi = scales.ismi;
     chart.options.scales.sentiment = scales.sentiment;
+    chart.options.scales.x.offset = chartType === "bar";
+    chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.data = cfg;
     chart.update("none");
@@ -899,7 +912,7 @@ function draw() {
   }
   chart = new Chart($("chart"), {
     plugins: [recessionPlugin],
-    type: "line",
+    type: chartType,
     data: cfg,
     options: {
       responsive: true,
@@ -930,6 +943,7 @@ function draw() {
       },
       scales: {
         x: {
+          offset: chartType === "bar",
           grid: { display: false },
           ticks: {
             maxTicksLimit: responsiveTickLimit(window.innerWidth),
@@ -1406,6 +1420,13 @@ $("series-done").onclick = () => {
   $("series-picker").removeAttribute("open");
   $("series-picker").querySelector("summary").focus();
 };
+document.querySelectorAll("[data-chart-style]").forEach(button => {
+  button.addEventListener("click", () => {
+    activityChartStyle = button.dataset.chartStyle;
+    document.querySelectorAll("[data-chart-style]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+    draw();
+  });
+});
 function positionPicker() {
   if (!$("series-picker").open) return;
   const box = $("series-picker").getBoundingClientRect();
@@ -1551,7 +1572,7 @@ async function createChartPNG() {
   plot.height = plotHeight;
   const c = new Chart(plot, {
     plugins: [recessionPlugin],
-    type: "line",
+    type: selectedChartType(),
     data: {
       labels: [...chart.data.labels],
       datasets: chart.data.datasets
@@ -1571,6 +1592,7 @@ async function createChartPNG() {
       },
       scales: {
         x: {
+          offset: selectedChartType() === "bar",
           grid: { display: false },
           ticks: {
             maxTicksLimit: 7,
