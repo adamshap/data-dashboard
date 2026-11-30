@@ -15,6 +15,7 @@ import urllib.request
 import numpy as np
 import pandas as pd
 from update import rates, clean
+from activity_indicators import PRODUCTIVITY_URL,GAP_URL,TFP_URL,TFP_PAGE,PRODUCTIVITY_SPECS,parse_productivity,parse_gap,parse_tfp
 from source_releases import day, text, match, record, collect
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -52,13 +53,14 @@ M3_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(M3_CODES)
 DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods excluding food and energy','WPSFD41312':'PPI private capital equipment'}
 
 GROUPS=[
- ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final'],'Overview'],
+ ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap'],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services','real_durables','real_nondurables','real_retail'],'Households'],
  ['Households · Housing investment',['real_residential'],'Households'],
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_intellectual'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Shipments & orders (nominal)', ['nominal_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Production',['industrial_production','manufacturing_production'],'Businesses'],
+ ['Businesses · Productivity',[s[0] for s in PRODUCTIVITY_SPECS]+['tfp','tfp_util'],'Businesses'],
  ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
  ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
  ['Sentiment · Households',['consumer_sentiment','consumer_conditions','consumer_expectations'],'Sentiment'],
@@ -276,7 +278,21 @@ def release_dates(items,previous,downloader=fetch):
         try:
             if len(periods)!=1:raise ValueError('Source series vintages disagree')
             period=next(iter(periods));s=members[0]
-            if source.startswith('BEA'):
+            if source=='SF Fed · Total factor productivity':
+                body=text(get(TFP_PAGE).decode('utf8',errors='replace'))
+                at=day(match(r'Updated\s+(\d{1,2}/\d{1,2}/\d{4})',body))
+                if not re.search(r'ending in the '+['first','second','third','fourth'][int(period[-1])-1]+r' quarter of '+period[:4],body,re.I):raise ValueError('TFP source period mismatch')
+                candidate=record(at,period,'Updated',TFP_PAGE,now)
+            elif source in ('BLS · Labor productivity','CBO / BEA · Output gap'):
+                codes=['GDPC1','GDPPOT'] if source.startswith('CBO') else [m['code'] for m in members]
+                inputs=[]
+                for code in codes:
+                    url='https://fred.stlouisfed.org/series/'+code;raw=get(url).decode('utf8',errors='replace')
+                    end=match(r'id="coed" value="(\d{4}-\d{2}-\d{2})"',raw)
+                    if pd.Period(end,freq='Q-DEC')<pd.Period(period.replace(' ',''),freq='Q-DEC'):raise ValueError('FRED quarterly vintage mismatch')
+                    inputs.append((day(text(match(r'class="series-meta-updated-date">([^<]+)',raw))),url))
+                at,url=max(inputs);candidate=record(at,period,'Inputs updated' if source.startswith('CBO') else 'FRED updated',url,now)
+            elif source.startswith('BEA'):
                 dates={s['source_release_date'] for s in members}
                 if len(dates)!=1:raise ValueError('BEA workbook publication dates disagree')
                 url=BEA_GDP if source.endswith('GDP') else BEA_PCE
@@ -356,11 +372,11 @@ def publish(content):
 def run(cache=None):
     previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
     gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS};errors=[]
-    cache_names={BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv'}
+    cache_names={BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx'}
     def get(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     def task(pair):
         label,fn=pair
         try:

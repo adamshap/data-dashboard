@@ -59,7 +59,7 @@ class DataTests(unittest.TestCase):
 
     def test_snapshot(self):
         data=json.loads((ROOT/'data.json').read_text())
-        self.assertEqual(len(data['series']),66)
+        self.assertEqual(len(data['series']),68)
         self.assertEqual(data['dates'][-1], data['latest_month'])
         for s in data['series']:
             for values in s['rates'].values():

@@ -14,7 +14,7 @@ assert.equal(note([cpi,ppi],"year"),"12-month percentage changes. BLS CPI and PP
 assert.ok(!/monthly|annualized|ISMI|expectations/i.test(note([cpi,ppi],"year")));
 const imports={...pce,seasonal_adjustment:"NSA"};
 assert.equal(note([imports],"monthly"),"Monthly percentage changes. Not seasonally adjusted.");
-assert.ok(note([pce,imports],"three").includes("Import prices are not seasonally adjusted; other changes are seasonally adjusted."));
+assert.ok(note([pce,imports],"three").includes("NSA series are unadjusted; other changes are seasonally adjusted."));
 const ismi={through:dates[0],measure_type:"momentum",unit:"share",rates:{reported:[-.085]}},
   survey={through:dates[0],measure_type:"expectation",rates:{reported:[3.9]}},
   trend={...survey,measure_type:"trend"};

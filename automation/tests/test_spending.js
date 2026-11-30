@@ -38,8 +38,8 @@ for(const s of data.series){
 ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
 for(const basis of ["real","nominal"]){
  const groups=ctx.manufacturingGroups(data.groups,data.series,basis),ids=groups.flatMap(g=>g[1]),manufacturing=groups.filter(g=>g[3]);
- assert.equal(ids.length,41,"Manufacturing must appear once rather than as duplicate nominal and real lists");
- assert.equal(new Set(ids).size,41);assert.equal(manufacturing.length,1);assert.equal(manufacturing[0][1].length,7);
+ assert.equal(ids.length,47,"Manufacturing must appear once rather than as duplicate nominal and real lists");
+ assert.equal(new Set(ids).size,47);assert.equal(manufacturing.length,1);assert.equal(manufacturing[0][1].length,7);
  assert.ok(manufacturing[0][1].every(id=>id.startsWith(basis+"_")));
  assert.equal(ctx.manufacturingVariant("real_gdp",basis,data.series),"real_gdp");
  assert.equal(ctx.manufacturingVariant("real_pce",basis,data.series),"real_pce");
@@ -74,4 +74,9 @@ for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source
 assert.ok(html.includes('aria-current="page">Real activity'));
 assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1>Inflation dashboard</h1>'));
 assert.ok(source.includes('spendingView ? ["real_pce"] : ["headline", "core"]'));
-console.log("Spending: all 48 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");
+ctx.previousRate="year";ctx.selected=["output_gap"];ctx.syncRateMode();assert.equal(rate.value,"gap");
+const gap=data.series.find(s=>s.id==="output_gap");
+for(const h of ["monthly","three","year","gap"]) assert.deepEqual(ctx.valuesFor(gap,h),gap.rates.reported);
+assert.equal(ctx.valueScales(12).y.display,true);
+ctx.selected=["output_gap","real_pce"];ctx.syncRateMode();assert.equal(rate.value,"three","Restore the rate selected before viewing the output gap");
+console.log("Spending: all 54 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");

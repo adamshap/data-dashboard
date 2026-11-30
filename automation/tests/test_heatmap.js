@@ -86,3 +86,5 @@ for(const id of ["gdp_prices","domestic_purchases_prices","exp_spf_pce_next","ex
   if(item.rates.reported) for(const rate of ["monthly","three","six","year"])
     assert.equal(ctx.heatmapSeries(item,data.dates,rate).mean,stats.mean,id+" keeps its forecast horizon");
 }
+
+for(const h of ["monthly","three","year"]){const redfin=data.series.find(s=>s.id==="redfin_rent");const r=ctx.heatmapSeries(redfin,data.dates,h);assert.equal(r.mean,null);assert.ok(r.latestIndex>=0);assert.equal(ctx.heatmapColor(ctx.heatmapScore(r.values[r.latestIndex],r.mean,r.sd)),"transparent");}

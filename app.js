@@ -22,7 +22,7 @@ function hasReportedMeasures() {
   );
 }
 function valuesFor(s, rate) {
-  if (["momentum", "sentiment"].includes(s.measure_type)) return s.rates.reported;
+  if (["momentum", "sentiment", "gap"].includes(s.measure_type)) return s.rates.reported;
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
 function seriesAxis(s) {
@@ -143,18 +143,18 @@ function syncRateMode() {
   const active = hasReportedMeasures(),
     select = $("rate");
   const allSentiment = selected.length > 0 && data.series.filter(s => selected.includes(s.id)).every(s => s.measure_type === "sentiment");
-  const forced = allSentiment ? "sentiment" : active
+  const forced = selected.length === 1 && selected[0] === "output_gap" ? "gap" : allSentiment ? "sentiment" : active
     ? "reported"
     : selected.length === 1 && selected[0] === "ismi"
       ? "index"
       : null;
   let next = select.value;
   if (forced && next !== forced) {
-    if (!["reported", "index", "sentiment"].includes(select.value))
+    if (!["reported", "index", "sentiment", "gap"].includes(select.value))
       previousRate = select.value;
     next = forced;
   }
-  if (!forced && ["reported", "index", "sentiment"].includes(next)) next = previousRate;
+  if (!forced && ["reported", "index", "sentiment", "gap"].includes(next)) next = previousRate;
   // Remove irrelevant choices from the DOM. Native Safari pickers can display
   // <option hidden>, so hiding special modes is not sufficient.
   const choices = rateChoices(forced);
@@ -174,6 +174,7 @@ function syncRateMode() {
         : "";
 }
 function rateChoices(forced, items = chartSeries()) {
+  if (forced === "gap") return [["gap", "% of potential GDP"]];
   if (forced === "sentiment") return [["sentiment", "Sentiment index"]];
   if (forced === "index") return [["index", "ISMI share"]];
   if (forced === "reported") return [["reported", "As reported"]];
@@ -199,7 +200,7 @@ function seriesRateLabel(s, rate) {
 }
 function compactTableNote(items, rate, dates) {
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
-    prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment"].includes(s.measure_type)),
+    prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment", "gap"].includes(s.measure_type)),
     percentages = prices.filter(s => s.unit !== "pp"),
     contributions = prices.some(s => s.unit === "pp"),
     horizon = rate === "reported" ? "year" : rate,
@@ -214,15 +215,16 @@ function compactTableNote(items, rate, dates) {
       if (percentages.some(s => s.source === "BLS via FRED")) sources.push("BLS CPI");
       if (percentages.some(s => s.source === "BLS · Producer prices")) sources.push("PPI");
       if (sources.length) notes.push(sources.join(" and ") + (sources.length === 1 ? " uses" : " use") + " unadjusted indexes.");
-      if (percentages.some(s => s.seasonal_adjustment === "NSA")) notes.push("Import prices are unadjusted.");
+      if (percentages.some(s => s.seasonal_adjustment === "NSA")) notes.push("NSA series are not seasonally adjusted.");
     } else {
       const imports = percentages.some(s => s.seasonal_adjustment === "NSA"),
         adjusted = percentages.some(s => s.seasonal_adjustment !== "NSA");
       notes.push(imports
-        ? adjusted ? "Import prices are not seasonally adjusted; other changes are seasonally adjusted." : "Not seasonally adjusted."
+        ? adjusted ? "NSA series are unadjusted; other changes are seasonally adjusted." : "Not seasonally adjusted."
         : "Seasonally adjusted.");
     }
   }
+  if (shown.some(s => s.measure_type === "gap")) notes.push("Output gap: % of CBO potential GDP, not a growth rate.");
   if (contributions) {
     notes.push("Contributions are in percentage points.");
     if (horizon === "annualized") notes.push("Annualized contributions use monthly values × 12.");
@@ -246,7 +248,7 @@ function desktopTableNote(items, rate, dates, singleRate) {
     const imports = percentages.some(s => s.seasonal_adjustment === "NSA"),
       adjusted = percentages.some(s => s.seasonal_adjustment !== "NSA" && horizons.slice(0, 4).some(h => available(s, h)));
     if (adjusted) notes.push(imports
-      ? "Import prices are unadjusted; other monthly and annualized rates are seasonally adjusted."
+      ? "NSA series are unadjusted; other monthly and annualized rates are seasonally adjusted."
       : "Monthly and annualized rates are seasonally adjusted.");
     else if (imports) notes.push("Not seasonally adjusted.");
     const sources = [];
@@ -449,6 +451,7 @@ let seriesGroups = [
     ],
   ],
   ["PCE · Inflation momentum", ["ismi"]],
+  ["Housing · Market rents", ["zillow_zori", "redfin_rent"], "CPI"],
   ["CPI · Main", ["cpi", "core_cpi", "cpi_ex_shelter"]],
   ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy", "cpi_food", "cpi_energy"]],
   ["CPI · Housing", ["cpi_shelter", "cpi_rent", "cpi_oer"]],
@@ -496,6 +499,7 @@ const month = (s) =>
     timeZone: "UTC",
   });
 function axisLabel() {
+  if (selected.length === 1 && selected[0] === "output_gap") return "% of potential GDP";
   const units = data.series
     .filter((s) => selected.includes(s.id) && s.measure_type !== "momentum")
     .map((s) => s.unit === "pp");
@@ -905,6 +909,9 @@ function draw() {
     $("chart-note").textContent += " Nominal manufacturing series include price changes.";
   if (data.series.some(s => selected.includes(s.id) && s.price_basis === "PPI-adjusted estimate"))
     $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
+  if (selected.includes("output_gap")) $("chart-note").textContent += " Output gap: % of CBO potential GDP; not a growth rate.";
+  if (selected.includes("redfin_rent")) $("chart-note").textContent += " Redfin: unadjusted, 3-month median; latest public history ends " + month(data.series.find(s => s.id === "redfin_rent").through) + ".";
+  if (selected.some(id => ["tfp", "tfp_util"].includes(id))) $("chart-note").textContent += " SF Fed TFP uses log growth rates.";
   if (selected.includes("news_sentiment"))
     $("chart-note").textContent += " News sentiment: monthly averages; latest month may be partial.";
   const cfg = { labels: dates.map((x) => x.d), datasets };
@@ -932,7 +939,7 @@ function draw() {
   if (selected.includes("ismi"))
     $("chart-note").textContent +=
       " ISMI uses the right axis (share); it is not an inflation rate.";
-  if (data.series.some(s => selected.includes(s.id) && s.seasonal_adjustment === "NSA"))
+  if (data.series.some(s => selected.includes(s.id) && s.seasonal_adjustment === "NSA" && s.family !== "Market rents"))
     $("chart-note").textContent += " Import prices: not seasonally adjusted (NSA); exclude import duties.";
   if (selected.some(id => id.startsWith("import_")) && dates.some(x => x.d >= "2025-10" && x.d <= "2026-10" && selected.some(id => id.startsWith("import_") && valuesFor(data.series.find(s => s.id === id),rate)[x.i] === null)))
     $("chart-note").textContent += " Import-price gaps reflect missing BLS October 2025 data.";
@@ -1134,7 +1141,7 @@ window.addEventListener("resize", () => {
 });
 function heatmapSeries(s, dates, rate = "year") {
   const values = s.rates.reported || s.rates[rate] || [],
-    reference = dates.flatMap((date, i) => date >= "2016-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
+    reference = s.benchmark_unavailable ? [] : dates.flatMap((date, i) => date >= "2016-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
     mean = reference.length >= 2 ? reference.reduce((sum, v) => sum + v, 0) / reference.length : null,
     sd = mean === null ? null : Math.sqrt(reference.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (reference.length - 1));
   let latestIndex = -1;
@@ -1188,7 +1195,7 @@ function renderHeatmap() {
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
   if (spendingView) $("heatmap-rate-note").textContent =
     (["three", "six"].includes(rate) ? `Monthly series use rolling ${rate === "three" ? "3" : "6"}-month growth; quarterly series use ${rate === "three" ? "one quarter" : "two quarters"}. Annualized. ` : "") +
-    "Nominal series labeled; sentiment keeps index levels.";
+    "Output gap: % of potential GDP; sentiment: index levels. Nominal series labeled.";
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -1232,7 +1239,7 @@ function renderHeatmap() {
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = spendingView && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
-          rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : s.measure_type === "sentiment" ? "published index level" : "published annual rate" : spendingView ? seriesRateLabel(s, $("heatmap-rate").value) : $("heatmap-rate").selectedOptions[0].text,
+          rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : s.measure_type === "sentiment" ? "published index level" : s.measure_type === "gap" ? "% of potential GDP" : "published annual rate" : spendingView ? seriesRateLabel(s, $("heatmap-rate").value) : $("heatmap-rate").selectedOptions[0].text,
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
             : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`;
         button.type = "button";

@@ -10,6 +10,7 @@ import urllib.request
 import numpy as np
 import pandas as pd
 import update
+from market_rents import IDS as RENT_IDS,ZILLOW_URL,REDFIN_URL,parse_zillow,parse_redfin
 from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_due,cpi_needs_refresh,ismi_needs_refresh,PPI_IDS,IMPORT_IDS
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,parse_ny,parse_michigan,parse_market
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
@@ -40,7 +41,7 @@ BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xls
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
 PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi'}|set(SD_IDS)
-EXTRA_IDS=PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
+EXTRA_IDS=RENT_IDS|PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
 
 def fetch(url,timeout=90):
     req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
@@ -204,7 +205,7 @@ def run(force=False):
     old_extra=[s for s in previous['series'] if s['id'] in EXTRA_IDS]
     saved_indexes={}
     with pd.ExcelFile(ROOT/'inflation.xlsx') as x:
-        for name in ('BEA price indexes','BLS price indexes','BEA nonhousing index','PPI price indexes','Import price indexes','BEA broad price indexes'):
+        for name in ('BEA price indexes','BLS price indexes','BEA nonhousing index','PPI price indexes','Import price indexes','BEA broad price indexes','Zillow rent levels','Redfin rent levels'):
             if name in x.sheet_names: saved_indexes[name]=x.parse(name)
     errors=[]
     expectation_state_path=ROOT/'automation/expectations-state.json'
@@ -227,6 +228,11 @@ def run(force=False):
     period=pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M')-1
     cpi_pending=force or cpi_needs_refresh(gathered,str(period))
     tasks=[]
+    for label,key,url,parser in [('Zillow','zillow_zori',ZILLOW_URL,parse_zillow),('Redfin','redfin_rent',REDFIN_URL,parse_redfin)]:
+        if force or check_expectations or key not in gathered or gathered[key]['through']<str(period):
+            def rental_task(label=label,url=url,parser=parser):
+                s,levels=parser(fetch(url));saved_indexes[label+' rent levels']=levels.rename('rent').rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return [s]
+            tasks.append((label,rental_task))
     # Independent release families: do not wait for CPI or the later BEA release.
     # Six-hour refreshes also pick up revisions within the current reference month.
     for label,ids,url,parser,sheet in [('PPI',PPI_IDS,PPI_URL,parse_ppi,'PPI price indexes'),('Import prices',IMPORT_IDS,IMPORT_URL,parse_imports,'Import price indexes')]:
@@ -281,7 +287,7 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi']:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','redfin_rent','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi']:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
@@ -295,6 +301,7 @@ def run(force=False):
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
         sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL,'ISMI dashboard':ISMI_URL})
     current['sources'].update({'BEA broad prices':BEA_BROAD_URL,'SPF near-term PCE':SPF_NEAR_URL,'SPF near-term core PCE':SPF_CORE_NEAR_URL,'Cleveland Fed expectations':CLEVELAND_EXPECTATIONS_URL})
+    current['sources'].update({'Zillow':ZILLOW_URL,'Redfin':REDFIN_URL})
     current['sources'].update({'BLS · Producer prices':'https://www.bls.gov/ppi/','BLS · Import prices':'https://www.bls.gov/mxp/'})
     if recession_data is not None:current['recessions']=recession_data
     # Metadata collection is independent of data publication. A date-page outage
