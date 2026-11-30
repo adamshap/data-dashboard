@@ -1202,7 +1202,7 @@ td .info {
   width: 100px;
   height: 8px;
   border-radius: 4px;
-  background: linear-gradient(to right, #adcde4, #f7f8f7, #e7ab9f);
+  background: linear-gradient(to right, rgb(86,138,180), rgb(105,151,188), rgb(146,179,205), #f7f8f7, rgb(218,156,153), rgb(205,118,114), rgb(200,102,97));
 }
 #heatmap-detail { min-height: 39px; max-width: 960px; }
 .heatmap-scroll {

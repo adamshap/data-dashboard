@@ -987,13 +987,26 @@ function heatmapSeries(s, dates) {
 }
 function heatmapScore(value, mean, sd) {
   if (!Number.isFinite(value) || !Number.isFinite(mean) || !Number.isFinite(sd)) return null;
-  if (sd === 0) return value === mean ? 0 : value > mean ? 2 : -2;
-  return Math.max(-2, Math.min(2, (value - mean) / sd));
+  if (sd === 0) return value === mean ? 0 : value > mean ? Infinity : -Infinity;
+  return (value - mean) / sd;
 }
 function heatmapColor(score) {
   if (score === null) return "transparent";
-  const neutral = [247, 248, 247], end = score < 0 ? [173, 205, 228] : [231, 171, 159], amount = Math.min(1, Math.abs(score) / 2);
+  // A fixed, symmetric soft scale preserves differences beyond ±2 SD without
+  // changing the 2015–19 midpoint or rescaling colors when new data arrive.
+  const neutral = [247, 248, 247], end = score < 0 ? [45, 110, 163] : [188, 64, 58],
+    amount = (2 / Math.PI) * Math.atan(Math.abs(score) / 3);
   return `rgb(${neutral.map((v, i) => Math.round(v + (end[i] - v) * amount)).join(", ")})`;
+}
+function heatmapTextColor(background) {
+  if (background === "transparent") return "#243640";
+  const channels = background.match(/\d+/g).map(Number).map(v => {
+    const c = v / 255;
+    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  });
+  const luminance = channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+  if ((luminance + .05) / .0849 >= 4.5) return "#243640";
+  return (luminance + .05) / .05 >= 4.5 ? "#000000" : "#ffffff";
 }
 function renderHeatmap() {
   const months = data.dates.slice(-12), head = document.createElement("tr");
@@ -1037,6 +1050,7 @@ function renderHeatmap() {
         button.type = "button";
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
+        button.style.color = heatmapTextColor(heatmapColor(score));
         button.textContent = Number.isFinite(value) ? value.toFixed(s.unit === "share" ? 3 : 2) : "—";
         button.dataset.row = rowIndex;
         button.dataset.column = column;

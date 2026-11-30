@@ -10,8 +10,8 @@ assert.equal(r.values[6],null);
 assert.equal(ctx.heatmapScore(3,r.mean,r.sd),1);
 assert.equal(ctx.heatmapScore(1,r.mean,r.sd),-1);
 assert.equal(ctx.heatmapScore(2,r.mean,r.sd),0);
-assert.equal(ctx.heatmapScore(9,r.mean,r.sd),2);
-assert.equal(ctx.heatmapScore(-9,r.mean,r.sd),-2);
+assert.equal(ctx.heatmapScore(9,r.mean,r.sd),7);
+assert.equal(ctx.heatmapScore(-9,r.mean,r.sd),-11);
 assert.equal(ctx.heatmapScore(null,r.mean,r.sd),null);
 r=ctx.heatmapSeries({rates:{reported:[99,0,null,2,99,-.1,null],year:[9,9,9,9,9,9,9]}},dates);
 assert.equal(r.mean,1);assert.equal(r.n,2);assert.equal(r.latestIndex,5);
@@ -19,12 +19,30 @@ r=ctx.heatmapSeries({rates:{reported:[null,null,null,null,null,3,4]}},dates);
 assert.equal(r.mean,null);assert.equal(ctx.heatmapScore(4,r.mean,r.sd),null);
 assert.equal(r.latestIndex,6);
 assert.equal(ctx.heatmapScore(1,1,0),0);
-assert.equal(ctx.heatmapScore(2,1,0),2);
-assert.equal(ctx.heatmapScore(0,1,0),-2);
+assert.equal(ctx.heatmapScore(2,1,0),Infinity);
+assert.equal(ctx.heatmapScore(0,1,0),-Infinity);
 assert.equal(ctx.heatmapColor(null),"transparent");
 assert.equal(ctx.heatmapColor(0),"rgb(247, 248, 247)");
-assert.equal(ctx.heatmapColor(-2),"rgb(173, 205, 228)");
-assert.equal(ctx.heatmapColor(2),"rgb(231, 171, 159)");
+assert.equal(ctx.heatmapColor(-3),"rgb(146, 179, 205)");
+assert.equal(ctx.heatmapColor(3),"rgb(218, 156, 153)");
+assert.equal(ctx.heatmapColor(Infinity),"rgb(188, 64, 58)");
+assert.equal(ctx.heatmapColor(-Infinity),"rgb(45, 110, 163)");
+const warm=[2,3,4,6,9,13].map(z=>ctx.heatmapColor(z));
+assert.equal(new Set(warm).size,warm.length,"Elevated readings must not share one clipped color");
+const green=rgb=>Number(rgb.split(",")[1]);
+for(let i=1;i<warm.length;i++) assert.ok(green(warm[i])<green(warm[i-1]),"Darker reds must preserve deviation ordering");
+assert.notEqual(ctx.heatmapColor(-3),ctx.heatmapColor(-9));
+assert.equal(ctx.heatmapTextColor("transparent"),"#243640");
+const luminance=rgb=>{
+  const c=rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
+  return c[0]*.2126+c[1]*.7152+c[2]*.0722;
+};
+for(const z of [-Infinity,-13,-9,-6,-3,0,3,6,9,13,Infinity]){
+  const bg=ctx.heatmapColor(z),fg=ctx.heatmapTextColor(bg),
+    a=luminance(bg.match(/\d+/g).map(Number)),
+    b=luminance(fg.slice(1).match(/../g).map(v=>parseInt(v,16)));
+  assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,"Readable text at score "+z);
+}
 const data=JSON.parse(fs.readFileSync(path.join(__dirname,"../../data.json"),"utf8"));
 assert.equal(data.dates.slice(-12).length,12);
 for(const series of data.series){
@@ -34,4 +52,6 @@ for(const series of data.series){
   if(stats.latestIndex>=0) assert.ok(Number.isFinite(stats.values[stats.latestIndex]),series.id);
 }
 assert.equal(ctx.heatmapSeries(data.series.find(s=>s.id==="exp_ny_5"),data.dates).mean,null);
+const headline=ctx.heatmapSeries(data.series.find(s=>s.id==="headline"),data.dates);
+assert.ok(new Set(headline.values.slice(-12).filter(Number.isFinite).map(v=>ctx.heatmapColor(ctx.heatmapScore(v,headline.mean,headline.sd)))).size>=4,"Headline PCE must show month-to-month color differences");
 console.log("Heat map: fixed 2015–19 baseline, sample SD, colors, missing months, reported units and all live measures passed.");
