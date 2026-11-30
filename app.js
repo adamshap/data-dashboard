@@ -992,6 +992,7 @@ function heatmapScore(value, mean, sd) {
 }
 function heatmapAtVerticalEdge(top, height, viewport, delta) {
   const end = Math.max(0, height - viewport);
+  if (end <= 1) return false;
   return delta < 0 ? top <= 0 : delta > 0 ? top >= end - 1 : false;
 }
 function heatmapColor(score) {
@@ -1018,11 +1019,11 @@ function heatmapTextColor(background) {
 }
 function renderHeatmap() {
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
-  for (const label of ["Measure", "Current", ...months.map(month), "2016–19 avg."]) {
+  for (const label of ["Measure", "Current", "2016–19 avg.", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
-    if (head.children.length >= 2 && head.children.length <= 13) th.className = "heatmap-history-column";
+    if (head.children.length >= 3) th.className = "heatmap-history-column";
     head.append(th);
   }
   $("heatmap-head").replaceChildren(head);
@@ -1049,9 +1050,9 @@ function renderHeatmap() {
       label.textContent = s.name + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : " (%)");
       label.title = s.definition;
       row.append(label);
-      const indices = [stats.latestIndex, ...months.map(date => data.dates.indexOf(date)), -2];
+      const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
       indices.forEach((index, column) => {
-        const average = column === indices.length - 1, current = column === 0,
+        const average = column === 1, current = column === 0,
           value = average ? stats.mean : stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
           reference = stats.mean === null ? "2016–19 reference unavailable" : `2016–19 average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
@@ -1089,21 +1090,24 @@ function renderHeatmap() {
 let heatmapMobileView = "current";
 function syncHeatmapView() {
   const compact = window.matchMedia("(max-width: 640px)").matches,
+    fullDesktop = window.matchMedia("(min-width: 1024px)").matches,
     currentOnly = compact && heatmapMobileView === "current";
   $("heatmap-table").classList.toggle("heatmap-current-view", currentOnly);
   $("heatmap-table").closest(".heatmap-scroll").classList.toggle("heatmap-current-scroll", currentOnly);
   $("heatmap-table").closest(".heatmap-scroll").setAttribute("aria-label", currentOnly
     ? "Current values and 2016–2019 averages; scroll vertically for all measures"
+    : fullDesktop ? "All measures heat map, full desktop view"
     : "All measures heat map; scroll horizontally for monthly values");
   $("heatmap-table").caption.textContent = currentOnly
     ? "Current values and 2016–2019 averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
-    : "Current value, 12 monthly observations and 2016–2019 average at the far right for all measures, using the selected heat map rate. Use arrow keys to move between value cells.";
+    : "Current value and 2016–2019 average, followed by 12 monthly observations for all measures, using the selected heat map rate. Use arrow keys to move between value cells.";
   document.querySelectorAll("[data-heatmap-view]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
   document.querySelectorAll(".heatmap-group th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
   document.querySelector(".heatmap-hint").textContent = currentOnly
     ? "Scroll for all measures. Tap a value for details."
+    : fullDesktop ? "All measures and months shown. Select a cell for its reference average."
     : "Scroll for all measures and months. Select a cell for its reference average.";
   const active = $("heatmap-body").querySelector('.heatmap-cell[tabindex="0"]');
   if (currentOnly && active?.closest(".heatmap-history-column")) {
@@ -1117,6 +1121,7 @@ document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEve
   $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–19 average, scaled by its historical variation.";
 }));
 window.matchMedia("(max-width: 640px)").addEventListener("change", syncHeatmapView);
+window.matchMedia("(min-width: 1024px)").addEventListener("change", syncHeatmapView);
 function focusHeatmapCell(button) {
   $("heatmap-body").querySelectorAll('.heatmap-cell[tabindex="0"]').forEach(cell => cell.tabIndex = -1);
   button.tabIndex = 0;
@@ -1134,12 +1139,12 @@ $("heatmap-body").addEventListener("keydown", event => {
   if (!button) return;
   let row = Number(button.dataset.row), column = Number(button.dataset.column);
   const currentOnly = $("heatmap-table").classList.contains("heatmap-current-view");
-  if (event.key === "ArrowRight") column = currentOnly ? column === 0 ? 13 : 14 : column + 1;
-  else if (event.key === "ArrowLeft") column = currentOnly ? column === 13 ? 0 : -1 : column - 1;
+  if (event.key === "ArrowRight") column = currentOnly ? column === 0 ? 1 : 14 : column + 1;
+  else if (event.key === "ArrowLeft") column = currentOnly ? column === 1 ? 0 : -1 : column - 1;
   else if (event.key === "ArrowDown") row++;
   else if (event.key === "ArrowUp") row--;
   else if (event.key === "Home") column = 0;
-  else if (event.key === "End") column = 13;
+  else if (event.key === "End") column = currentOnly ? 1 : 13;
   else return;
   event.preventDefault();
   const next = $("heatmap-body").querySelector(`[data-row="${row}"][data-column="${column}"]`);
