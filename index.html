@@ -366,6 +366,10 @@
         <div class="heatmap-key" aria-label="Blue is below the 2016 to 2019 average; red is above it">
           <span>Below 2016–19 average</span><i aria-hidden="true"></i><span>Above</span>
         </div>
+        <div class="heatmap-view-switch" role="group" aria-label="Heat map view">
+          <button type="button" data-heatmap-view="current" aria-pressed="true">Current</button>
+          <button type="button" data-heatmap-view="history" aria-pressed="false">Monthly history</button>
+        </div>
         <p class="note heatmap-hint">Scroll for all measures and months. Select a cell for its reference average.</p>
         <p id="heatmap-detail" class="note" role="status">Colors show deviations from each measure’s 2016–19 average, scaled by its historical variation.</p>
         <div class="heatmap-scroll" role="region" aria-label="All measures heat map; scroll horizontally for monthly values" tabindex="0">

@@ -1018,6 +1018,7 @@ function renderHeatmap() {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
+    if (head.children.length >= 2 && head.children.length <= 13) th.className = "heatmap-history-column";
     head.append(th);
   }
   $("heatmap-head").replaceChildren(head);
@@ -1072,13 +1073,46 @@ function renderHeatmap() {
           button.append(asOf);
         }
         cell.append(button);
+        if (!average && !current) cell.className = "heatmap-history-column";
         row.append(cell);
       });
       $("heatmap-body").append(row);
       rowIndex++;
     }
   }
+  syncHeatmapView();
 }
+let heatmapMobileView = "current";
+function syncHeatmapView() {
+  const compact = window.matchMedia("(max-width: 640px)").matches,
+    currentOnly = compact && heatmapMobileView === "current";
+  $("heatmap-table").classList.toggle("heatmap-current-view", currentOnly);
+  $("heatmap-table").closest(".heatmap-scroll").classList.toggle("heatmap-current-scroll", currentOnly);
+  $("heatmap-table").closest(".heatmap-scroll").setAttribute("aria-label", currentOnly
+    ? "Current values and 2016–2019 averages; scroll vertically for all measures"
+    : "All measures heat map; scroll horizontally for monthly values");
+  $("heatmap-table").caption.textContent = currentOnly
+    ? "Current values and 2016–2019 averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
+    : "Current value, 12 monthly observations and 2016–2019 average at the far right for all measures, using the selected heat map rate. Use arrow keys to move between value cells.";
+  document.querySelectorAll("[data-heatmap-view]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
+  });
+  document.querySelectorAll(".heatmap-group th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
+  document.querySelector(".heatmap-hint").textContent = currentOnly
+    ? "Scroll for all measures. Tap a value for details."
+    : "Scroll for all measures and months. Select a cell for its reference average.";
+  const active = $("heatmap-body").querySelector('.heatmap-cell[tabindex="0"]');
+  if (currentOnly && active?.closest(".heatmap-history-column")) {
+    active.tabIndex = -1;
+    active.closest("tr").querySelector(".heatmap-cell").tabIndex = 0;
+  }
+}
+document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
+  heatmapMobileView = button.dataset.heatmapView;
+  syncHeatmapView();
+  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–19 average, scaled by its historical variation.";
+}));
+window.matchMedia("(max-width: 640px)").addEventListener("change", syncHeatmapView);
 function focusHeatmapCell(button) {
   $("heatmap-body").querySelectorAll('.heatmap-cell[tabindex="0"]').forEach(cell => cell.tabIndex = -1);
   button.tabIndex = 0;
@@ -1095,8 +1129,9 @@ $("heatmap-body").addEventListener("keydown", event => {
   const button = event.target.closest(".heatmap-cell");
   if (!button) return;
   let row = Number(button.dataset.row), column = Number(button.dataset.column);
-  if (event.key === "ArrowRight") column++;
-  else if (event.key === "ArrowLeft") column--;
+  const currentOnly = $("heatmap-table").classList.contains("heatmap-current-view");
+  if (event.key === "ArrowRight") column = currentOnly ? column === 0 ? 13 : 14 : column + 1;
+  else if (event.key === "ArrowLeft") column = currentOnly ? column === 13 ? 0 : -1 : column - 1;
   else if (event.key === "ArrowDown") row++;
   else if (event.key === "ArrowUp") row--;
   else if (event.key === "Home") column = 0;

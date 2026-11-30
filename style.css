@@ -1285,6 +1285,7 @@ td .info {
 .heatmap-asof { display: block; font-size: 10px; margin-top: 3px; }
 .heatmap-method { color: #60727d; font-size: 13px; margin-top: 12px; }
 .heatmap-method summary { cursor: pointer; width: fit-content; }
+.heatmap-view-switch { display: none; }
 @media (max-width: 640px) {
   .heatmap-section { margin-top: 22px; }
   .heatmap-section .table-heading { align-items: start; }
@@ -1297,6 +1298,16 @@ td .info {
   .heatmap-key i { width: 70px; }
   .heatmap-toolbar label { width: 100%; }
   .heatmap-toolbar select { font-size: 16px; height: 42px; }
+  .heatmap-view-switch { display: flex; gap: 4px; margin: 8px 0; }
+  .heatmap-view-switch button { min-height: 38px; padding: 6px 12px; border: 0; border-radius: 19px; background: transparent; font-size: 13px; color: #60727d; }
+  .heatmap-view-switch button[aria-pressed="true"] { background: #edf3f6; color: #254f6a; font-weight: 550; }
+  #heatmap-table.heatmap-current-view { width: 100%; min-width: 0; }
+  .heatmap-current-scroll { overflow-x: hidden; }
+  #heatmap-table.heatmap-current-view .heatmap-history-column { display: none; }
+  #heatmap-table.heatmap-current-view th:first-child { width: 55%; font-size: 12px; }
+  #heatmap-table.heatmap-current-view thead th:nth-child(2) { width: 24%; }
+  #heatmap-table.heatmap-current-view thead th:last-child { width: 21%; }
+  #heatmap-table.heatmap-current-view .heatmap-cell { font-size: 13px; }
 }
 @media (max-width: 640px) {
   #selected-table-section .table-scroll {
