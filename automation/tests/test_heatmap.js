@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict"), fs=require("node:fs"), vm=require("node:vm"), path=require("node:path");
 const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8"), ctx=vm.createContext({});
 vm.runInContext(source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap(")),ctx);
-const dates=["2014-12","2015-01","2016-01","2019-12","2020-01","2026-10","2026-11"],
+const dates=["2015-12","2016-01","2017-01","2019-12","2020-01","2026-10","2026-11"],
   s={rates:{year:[99,1,2,3,99,4,null]}};
 let r=ctx.heatmapSeries(s,dates);
 assert.equal(r.mean,2);assert.equal(r.sd,1);assert.equal(r.n,3);assert.equal(r.latestIndex,5);
@@ -58,4 +58,4 @@ for(const series of data.series){
 assert.equal(ctx.heatmapSeries(data.series.find(s=>s.id==="exp_ny_5"),data.dates).mean,null);
 const headline=ctx.heatmapSeries(data.series.find(s=>s.id==="headline"),data.dates);
 assert.ok(new Set(headline.values.slice(-12).filter(Number.isFinite).map(v=>ctx.heatmapColor(ctx.heatmapScore(v,headline.mean,headline.sd)))).size>=4,"Headline PCE must show month-to-month color differences");
-console.log("Heat map: fixed 2015–19 baseline, sample SD, colors, missing months, reported units and all live measures passed.");
+console.log("Heat map: fixed 2016–19 baseline, sample SD, colors, missing months, reported units and all live measures passed.");

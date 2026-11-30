@@ -978,7 +978,7 @@ window.addEventListener("resize", () => {
 });
 function heatmapSeries(s, dates, rate = "year") {
   const values = s.rates.reported || s.rates[rate] || [],
-    reference = dates.flatMap((date, i) => date >= "2015-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
+    reference = dates.flatMap((date, i) => date >= "2016-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
     mean = reference.length >= 2 ? reference.reduce((sum, v) => sum + v, 0) / reference.length : null,
     sd = mean === null ? null : Math.sqrt(reference.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (reference.length - 1));
   let latestIndex = -1;
@@ -1014,7 +1014,7 @@ function heatmapTextColor(background) {
 }
 function renderHeatmap() {
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
-  for (const label of ["Measure", "Current", ...months.map(month), "2015–19 avg."]) {
+  for (const label of ["Measure", "Current", ...months.map(month), "2016–19 avg."]) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
@@ -1023,7 +1023,7 @@ function renderHeatmap() {
   $("heatmap-head").replaceChildren(head);
   $("heatmap-body").replaceChildren();
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
-  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2015–19 average, scaled by its historical variation.";
+  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–19 average, scaled by its historical variation.";
   let rowIndex = 0;
   for (const [group, ids] of seriesGroups) {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean);
@@ -1049,7 +1049,7 @@ function renderHeatmap() {
         const average = column === indices.length - 1, current = column === 0,
           value = average ? stats.mean : stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
-          reference = stats.mean === null ? "2015–19 reference unavailable" : `2015–19 average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
+          reference = stats.mean === null ? "2016–19 reference unavailable" : `2016–19 average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above reference average" : value < stats.mean ? "; below reference average" : "; at reference average",
           rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
