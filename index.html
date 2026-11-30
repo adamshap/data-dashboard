@@ -140,8 +140,6 @@
               <option value="three">3-month annualized</option>
               <option value="annualized">1-month annualized</option>
               <option value="monthly">Monthly change</option>
-              <option value="reported" hidden>Annual rates</option>
-              <option value="index" hidden>ISMI share</option>
             </select></label
           >
           <div class="range-group">
@@ -224,214 +222,70 @@
       <details class="sources">
         <summary>Sources and definitions</summary>
         <p>
-          <a href="https://www.bls.gov/ppi/">BLS producer prices</a> cover final
-          demand, including the measure excluding food, energy and trade services.
-          Monthly and annualized rates use seasonally adjusted indexes; 12-month
-          rates use unadjusted indexes.
-          <a href="https://www.bls.gov/mxp/">BLS import prices</a> cover all goods
-          and goods excluding fuels. They are not seasonally adjusted (NSA), and
-          exclude import duties. Indexes are obtained through FRED; missing
-          observations are left blank.
+          <strong>Prices:</strong>
+          <a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx">BEA PCE</a>,
+          <a href="https://www.bls.gov/cpi/">BLS CPI</a>, and
+          <a href="https://www.bls.gov/ppi/">BLS PPI</a>.
+          <a href="https://www.bls.gov/mxp/">Import prices</a> are unadjusted (NSA)
+          and exclude import duties. BLS indexes are obtained through FRED.
         </p>
         <p>
-          Optional gray recession bands use
-          <a href="https://fred.stlouisfed.org/series/USREC"
-            >FRED USREC, based on NBER business-cycle dates</a
-          >: the month after the peak through the trough month. Dates are
-          historical and may be announced or revised with a lag. The source is
-          refreshed automatically; months beyond its latest observation are not
-          classified. The selected shading is also included in shared PNGs, and
-          USREC indicators are included in the data exports.
+          <strong>Underlying inflation:</strong>
+          <a href="https://www.dallasfed.org/research/pce">Dallas Fed trimmed mean</a>,
+          <a href="https://www.clevelandfed.org/indicators-and-data/median-pce-inflation">Cleveland Fed median PCE</a>,
+          <a href="https://www.clevelandfed.org/indicators-and-data/median-cpi">median/trimmed CPI</a>,
+          <a href="https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi">Atlanta Fed sticky/flexible CPI</a>, and
+          <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed cyclical/acyclical PCE</a>.
+          Available horizons vary by measure.
         </p>
         <p>
-          <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html"
-            >Inflation Shock Momentum Index (ISMI)</a
-          >
-          uses the headline PCE baseline (AR(1), k=3) from Lansing and Shapiro
-          (2026). It is a momentum index expressed as a share, not an inflation
-          rate. It always uses a separate right-hand axis, including in
-          shared/downloaded PNGs. Rate transformations apply only to inflation
-          series; the ISMI values remain unchanged. The source dashboard updates
-          from BEA, and this dashboard retries independently until ISMI reaches
-          the latest PCE reference month.
+          <strong><a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI:</a></strong>
+          Inflation-shock momentum, expressed as a share on the right axis—not an inflation rate.
         </p>
         <p>
-          Professional forecasts:
-          <a
-            href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts"
-            >Philadelphia Fed Survey of Professional Forecasters</a
-          >
-          median CPI inflation over the next four quarters and annual-average
-          CPI and PCE inflation over the current and next nine calendar years.
-          Surveys are quarterly, dated to February, May, August and November;
-          connecting lines do not add monthly observations. Business survey:
-          <a
-            href="https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations"
-            >Atlanta Fed Business Inflation Expectations</a
-          >
-          measures mean expected own-firm unit-cost growth over the next 12
-          months among Sixth District businesses, rather than aggregate CPI or
-          PCE inflation.
+          <strong><a href="https://adamshap.github.io/supply-demand-webapp/">Supply and demand:</a></strong>
+          Contributions to PCE inflation in percentage points, including the ambiguous component.
         </p>
         <p>
-          <a href="https://www.newyorkfed.org/research/policy/mct"
-            >Federal Reserve Bank of New York, Multivariate Core Trend
-            Inflation</a
-          >
-          is a model estimate of underlying annual core PCE inflation, shown at
-          its published rate. No monthly or annualized price-index
-          transformations are applied. The source incorporates historical
-          revisions and normally releases on the first business day after PCE
-          data. These are not official estimates of the New York Fed, its
-          President, the Federal Reserve System or the FOMC. These sources are
-          checked approximately every six hours independently of BEA; failed
-          downloads preserve the previous data and retry at the next scheduled
-          check.
+          <strong>Expectations and trends:</strong>
+          <a href="https://www.newyorkfed.org/microeconomics/sce">NY Fed consumer survey</a>,
+          <a href="https://www.sca.isr.umich.edu/tables.html">Michigan consumer survey</a>,
+          <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts">Philadelphia Fed SPF</a>,
+          <a href="https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations">Atlanta Fed business survey</a>, and
+          <a href="https://www.newyorkfed.org/research/policy/mct">NY Fed core trend</a>.
+          “As reported” preserves published annual rates and horizons.
+          <a href="https://fred.stlouisfed.org/series/T5YIE">Treasury breakevens</a> and
+          <a href="https://fred.stlouisfed.org/series/T5YIFR">5y5y forward</a>
+          are monthly averages and include risk/liquidity premiums.
         </p>
         <p>
-          Inflation expectations are quoted annual percentages at the horizons
-          shown in the series names and table. They are not monthly price
-          changes and are not reannualized. When expectations are selected,
-          observed inflation is shown as its 12-month change for comparison.
-          Market inflation compensation includes risk and liquidity premiums.
-          Daily market quotes are averaged by month; the latest month may be
-          partial.
+          <strong><a href="https://fred.stlouisfed.org/series/USREC">Recessions:</a></strong>
+          Gray bands show NBER recession months.
+          Data update automatically; missing observations remain blank.
+          See Source dates for releases, or ⓘ and the Excel download for detailed definitions.
         </p>
-        <p>
-          Consumer surveys:
-          <a href="https://www.newyorkfed.org/microeconomics/topics/inflation"
-            >New York Fed Survey of Consumer Expectations</a
-          >
-          (1-, 3- and 5-year ahead) and
-          <a href="https://www.sca.isr.umich.edu/tables.html"
-            >University of Michigan Surveys of Consumers</a
-          >
-          (next year and next 5–10 years). NY Fed 3- and 5-year horizons refer
-          to one-year inflation at those future horizons, not averages over 3 or
-          5 years. Source: Surveys of Consumers, University of Michigan.
-        </p>
-        <p>
-          Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve
-          Bank of New York (FRBNY). The SCE data are available without charge at
-          <a href="https://www.newyorkfed.org/microeconomics/sce"
-            >www.newyorkfed.org</a
-          >
-          and may be used subject to license terms posted there. FRBNY disclaims
-          any responsibility for this analysis and interpretation of Survey of
-          Consumer Expectations data.
-        </p>
-        <p>
-          Market measures: Federal Reserve Bank of St. Louis/FRED
-          <a href="https://fred.stlouisfed.org/series/T5YIE">5-year breakeven</a
-          >,
-          <a href="https://fred.stlouisfed.org/series/T10YIE"
-            >10-year breakeven</a
-          >
-          and
-          <a href="https://fred.stlouisfed.org/series/T5YIFR"
-            >5-year, 5-year-forward inflation compensation</a
-          >. Expectations sources are checked approximately every six hours
-          independently of BEA releases; source failures preserve existing data
-          and retry on the next scheduled check.
-        </p>
-
-        <p>
-          BEA price indexes:
-          <a
-            href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx"
-            >NIPA underlying detail tables 2.3.4U and 2.4.4U</a
-          >. Rates are calculated from the official aggregate indexes using
-          compounded changes. Core goods excludes food and energy; core services
-          excludes energy and includes food services. Housing excludes
-          utilities. Food excludes restaurant meals.
-        </p>
-        <p>
-          <a href="https://www.dallasfed.org/research/pce"
-            >Dallas Fed trimmed mean PCE</a
-          >: published one-, six-, and twelve-month annual rates. Its monthly
-          change is derived from the rounded one-month annual rate. A
-          three-month rate is not supplied. The dashboard shows the latest
-          available month separately if Dallas Fed data lag BEA.
-        </p>
-        <p>
-          <a
-            href="https://www.clevelandfed.org/indicators-and-data/median-pce-inflation"
-            >Cleveland Fed median PCE</a
-          >,
-          <a href="https://www.clevelandfed.org/indicators-and-data/median-cpi"
-            >median and 16% trimmed-mean CPI</a
-          >, and
-          <a
-            href="https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi"
-            >Atlanta Fed sticky- and flexible-price CPI</a
-          >
-          use the source monthly changes, with published horizons retained where
-          supplied. Other horizons compound the unrounded monthly changes.
-          Cleveland Fed data and derived rates are shared under
-          <a href="https://creativecommons.org/licenses/by-sa/4.0/"
-            >CC BY-SA 4.0</a
-          >.
-        </p>
-        <p>
-          CPI headline, core, goods, services, shelter, rent and owners’
-          equivalent rent are
-          <a href="https://www.bls.gov/cpi/">BLS CPI-U indexes</a> downloaded
-          through
-          <a href="https://fred.stlouisfed.org/series/CPIAUCSL">FRED</a>.
-          Missing source observations are left blank, including horizons that
-          require the missing October 2025 CPI observation. Cleveland Fed median
-          and trimmed CPI use the source’s own interpolated October 2025 data.
-          The dashboard adds no interpolation.
-        </p>
-        <p>
-          CPI sources are checked independently on the scheduled runs, with
-          retries while awaiting the latest reference month. Atlanta Fed
-          typically publishes by 11 a.m. Eastern on CPI release days.
-        </p>
-        <p>
-          <a
-            href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/"
-            >San Francisco Fed cyclical and acyclical core PCE inflation</a
-          >
-          uses the Mahedy–Shapiro classification. These are inflation rates, not
-          contributions to core PCE. The
-          <a
-            href="https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx"
-            >source workbook</a
-          >
-          publishes one-month annualized and 12-month rates; monthly changes are
-          derived from the rounded annualized rates. Three- and six-month rates
-          are left blank. SF Fed updates may follow BEA by a day or more; checks
-          continue hourly until both measures reach the new reference month.
-        </p>
-        <p>
-          <a href="https://adamshap.github.io/supply-demand-webapp/"
-            >Supply- and demand-driven PCE inflation</a
-          >
-          uses the automatically updated dashboard’s ambiguous-separated
-          decomposition for headline and core PCE. Supply, demand, and ambiguous
-          series are <strong>contributions in percentage points</strong>.
-          Monthly and 12-month values come directly from its CSV; one-month
-          annualized contributions multiply monthly values by 12. Three- and
-          six-month views are unavailable. This page keeps checking until the
-          source dashboard reaches the new BEA reference month.
-        </p>
-        <p>
-          PCE services excluding energy and housing uses BEA’s official
-          aggregate index IA001260 from
-          <a
-            href="https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx"
-            >NIPA Table 2.8.4</a
-          >. All horizons are compounded from that index. CPI housing and
-          component indexes follow the same seasonally adjusted monthly /
-          unadjusted 12-month conventions as headline CPI.
-        </p>
-        <p>
-          PCE updates follow the
-          <a href="https://www.bea.gov/news/schedule">BEA release calendar</a>.
-          Each refresh replaces the full history with the latest vintage,
-          including annual revisions. These are descriptive data, not forecasts.
-        </p>
+        <details class="source-credits">
+          <summary>Data credits</summary>
+          <p>
+            ISMI: Lansing and Shapiro (2026), headline PCE baseline (AR(1), k=3).
+            SF Fed cyclical/acyclical measures: Mahedy and Shapiro (2017).
+            Cleveland Fed data and derived rates:
+            <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+            Michigan data: Surveys of Consumers, University of Michigan.
+          </p>
+          <p>
+            Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve
+            Bank of New York (FRBNY). The SCE data are available without charge at
+            <a href="https://www.newyorkfed.org/microeconomics/sce">www.newyorkfed.org</a>
+            and may be used subject to license terms posted there. FRBNY disclaims
+            any responsibility for this analysis and interpretation of Survey of
+            Consumer Expectations data.
+          </p>
+          <p>
+            Multivariate Core Trend estimates are not official estimates of the
+            New York Fed, its President, the Federal Reserve System or the FOMC.
+          </p>
+        </details>
       </details>
     </main>
     <footer>

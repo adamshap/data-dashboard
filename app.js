@@ -60,25 +60,39 @@ function syncRateMode() {
     : selected.length === 1 && selected[0] === "ismi"
       ? "index"
       : null;
-  if (forced && select.value !== forced) {
+  let next = select.value;
+  if (forced && next !== forced) {
     if (!["reported", "index"].includes(select.value))
       previousRate = select.value;
-    select.value = forced;
+    next = forced;
   }
-  if (!forced && ["reported", "index"].includes(select.value))
-    select.value = previousRate;
-  for (const option of select.options) {
-    option.disabled = Boolean(forced) && option.value !== forced;
-    option.hidden = forced
-      ? option.value !== forced
-      : ["reported", "index"].includes(option.value);
-  }
+  if (!forced && ["reported", "index"].includes(next)) next = previousRate;
+  // Remove irrelevant choices from the DOM. Native Safari pickers can display
+  // <option hidden>, so hiding special modes is not sufficient.
+  select.replaceChildren(...rateChoices(forced).map(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    return option;
+  }));
+  select.value = next;
   select.title =
     forced === "index"
       ? "ISMI is shown as its published share on the right axis. It is never annualized."
       : active
         ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
         : "";
+}
+function rateChoices(forced) {
+  if (forced === "index") return [["index", "ISMI share"]];
+  if (forced === "reported") return [["reported", "As reported"]];
+  return [
+    ["year", "Year-over-year"],
+    ["six", "6-month annualized"],
+    ["three", "3-month annualized"],
+    ["annualized", "1-month annualized"],
+    ["monthly", "Monthly change"],
+  ];
 }
 function responsiveTickLimit(width) {
   return width < 380 ? 3 : width < 640 ? 4 : 7;
