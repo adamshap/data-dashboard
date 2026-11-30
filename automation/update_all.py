@@ -15,6 +15,7 @@ from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,parse_ny,par
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
 from recessions import URL as RECESSION_URL,parse_recessions
 from source_releases import collect as collect_releases,due as release_dates_due
+from broad_indicators import BEA_BROAD_URL,SPF_NEAR_URL,SPF_CORE_NEAR_URL,CLEVELAND_EXPECTATIONS_URL,BROAD_IDS,parse_broad_prices,parse_spf_near,parse_cleveland_expectations
 from producer_import_prices import PPI_URL,IMPORT_URL,parse_ppi,parse_imports
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -39,7 +40,7 @@ BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xls
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
 PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi'}|set(SD_IDS)
-EXTRA_IDS=PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS
+EXTRA_IDS=PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
 
 def fetch(url,timeout=90):
     req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
@@ -186,8 +187,8 @@ def publish(content,indexes):
         if content.get('recessions'):
             pd.DataFrame({'date':content['dates'],'USREC':columns['USREC']}).to_excel(writer,sheet_name='Recessions',index=False)
         for name,frame in indexes.items(): frame.to_excel(writer,sheet_name=name,index=False)
-        pd.DataFrame([{k:s.get(k,'') for k in ('name','code','source','through','source_as_of','source_period','frequency','seasonal_adjustment','measure_type','unit','y_axis','horizon','definition')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
-        pd.DataFrame([{'source':'Philadelphia Fed SPF','url':SPF_URL,'additional_url':SPF_PCE_URL,'notes':'Quarterly median CPI one-year-ahead and ten-year CPI/PCE forecasts. Survey month only; no monthly fill.'},{'source':'Atlanta Fed Business Inflation Expectations','url':BIE_URL,'notes':'Mean expected own-firm unit-cost growth over next 12 months. Decimal fractions converted to percent.'},{'source':'Federal Reserve Bank of New York, Multivariate Core Trend Inflation','url':MCT_URL,'notes':'Published central annual-rate trend estimate. Historical values incorporate revisions; not official estimates of the New York Fed, its President, the Federal Reserve System, or the FOMC.'}]).to_excel(writer,sheet_name='Additional sources',index=False)
+        pd.DataFrame([{k:s.get(k,'') for k in ('name','code','source','through','source_as_of','source_period','source_release_date','frequency','seasonal_adjustment','measure_type','unit','y_axis','horizon','definition')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
+        pd.DataFrame([{'source':'Philadelphia Fed SPF','url':SPF_URL,'additional_url':SPF_PCE_URL,'notes':'Quarterly median CPI one-year-ahead, next-quarter headline/core PCE and ten-year CPI/PCE forecasts. Survey month only; no monthly fill.'},{'source':'SPF next-quarter headline PCE','url':SPF_NEAR_URL,'additional_url':SPF_CORE_NEAR_URL,'notes':'PCE3 and COREPCE3: published median next-quarter annualized inflation forecasts; survey-month observations only.'},{'source':'Cleveland Fed model expectations','url':CLEVELAND_EXPECTATIONS_URL,'notes':'1-, 5- and 10-year average annual CPI inflation expectations; source fractions converted to percent.'},{'source':'BEA broad economy prices','url':BEA_BROAD_URL,'notes':'NIPA Table 1.6.4 quarterly GDP and gross domestic purchases price indexes; publication date is from the same workbook.'},{'source':'Atlanta Fed Business Inflation Expectations','url':BIE_URL,'notes':'Mean expected own-firm unit-cost growth over next 12 months. Decimal fractions converted to percent.'},{'source':'Federal Reserve Bank of New York, Multivariate Core Trend Inflation','url':MCT_URL,'notes':'Published central annual-rate trend estimate. Historical values incorporate revisions; not official estimates of the New York Fed, its President, the Federal Reserve System, or the FOMC.'}]).to_excel(writer,sheet_name='Additional sources',index=False)
         pd.DataFrame([{'source':key,**value} for key,value in content.get('source_releases',{}).items()]).to_excel(writer,sheet_name='Source dates',index=False)
         pd.DataFrame([{'source':'Survey of Consumer Expectations, New York Fed','notice':'Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve Bank of New York (FRBNY). The SCE data are available without charge at https://www.newyorkfed.org/microeconomics/sce and may be used subject to license terms posted there. FRBNY disclaims any responsibility for this analysis and interpretation of Survey of Consumer Expectations data.'},{'source':'Surveys of Consumers, University of Michigan','notice':'Source: Surveys of Consumers, University of Michigan. Median expected price changes, next year and next 5–10 years.'},{'source':'Federal Reserve Bank of St. Louis / FRED','notice':'Treasury inflation compensation. Monthly averages of daily annual-rate quotes; includes risk and liquidity premiums.'}]).to_excel(writer,sheet_name='Expectations sources',index=False)
         for sheet in writer.sheets.values():
@@ -203,7 +204,7 @@ def run(force=False):
     old_extra=[s for s in previous['series'] if s['id'] in EXTRA_IDS]
     saved_indexes={}
     with pd.ExcelFile(ROOT/'inflation.xlsx') as x:
-        for name in ('BEA price indexes','BLS price indexes','BEA nonhousing index','PPI price indexes','Import price indexes'):
+        for name in ('BEA price indexes','BLS price indexes','BEA nonhousing index','PPI price indexes','Import price indexes','BEA broad price indexes'):
             if name in x.sheet_names: saved_indexes[name]=x.parse(name)
     errors=[]
     expectation_state_path=ROOT/'automation/expectations-state.json'
@@ -258,6 +259,11 @@ def run(force=False):
         tasks.extend([('BLS',bls),('Median CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/mcpi_revised.csv'))]),('Trimmed CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/trim_revised.csv'),True)]),('Atlanta Fed',lambda:parse_atlanta(fetch(ATLANTA)))])
     if check_expectations:
         tasks.extend([('Expectations · NY Fed',lambda:parse_ny(fetch(NY_URL))),('Expectations · Michigan',lambda:parse_michigan(fetch(MICH_URL))),('Expectations · Markets',lambda:parse_market(fetch(MARKET_URL)))])
+        def broad():
+            values,frame=parse_broad_prices(fetch(BEA_BROAD_URL))
+            saved_indexes['BEA broad price indexes']=frame
+            return values
+        tasks.extend([('BEA broad prices',broad),('Expectations · SPF near term',lambda:parse_spf_near(fetch(SPF_NEAR_URL),fetch(SPF_CORE_NEAR_URL))),('Expectations · Cleveland model',lambda:parse_cleveland_expectations(fetch(CLEVELAND_EXPECTATIONS_URL)))])
         tasks.extend([('Expectations · SPF',lambda:parse_spf(fetch(SPF_URL),fetch(SPF_PCE_URL))),('Expectations · Business',lambda:parse_bie(fetch(BIE_URL))),('NY Fed MCT',lambda:parse_mct(fetch(MCT_URL)))])
     for source,task in tasks:
         try:
@@ -266,7 +272,7 @@ def run(force=False):
                 gathered[s['id']]=s
         except Exception as exc:
             errors.append(source+': '+str(exc))
-            if source.startswith('Expectations') or source=='NY Fed MCT':expectation_failed=True
+            if source.startswith('Expectations') or source in ('NY Fed MCT','BEA broad prices'):expectation_failed=True
     if check_expectations and not expectation_failed:
         expectation_state_path.parent.mkdir(parents=True,exist_ok=True)
         expectation_state_path.write_text(json.dumps({**expectation_state,'checked_at':datetime.now(timezone.utc).isoformat()})+'\n',encoding='utf-8')
@@ -275,7 +281,7 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','ppi','ppi_core','import_prices','import_nonfuel',*EXPECTATION_IDS,'mct','ismi']:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi']:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
@@ -288,6 +294,7 @@ def run(force=False):
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
         sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL,'ISMI dashboard':ISMI_URL})
+    current['sources'].update({'BEA broad prices':BEA_BROAD_URL,'SPF near-term PCE':SPF_NEAR_URL,'SPF near-term core PCE':SPF_CORE_NEAR_URL,'Cleveland Fed expectations':CLEVELAND_EXPECTATIONS_URL})
     current['sources'].update({'BLS · Producer prices':'https://www.bls.gov/ppi/','BLS · Import prices':'https://www.bls.gov/mxp/'})
     if recession_data is not None:current['recessions']=recession_data
     # Metadata collection is independent of data publication. A date-page outage

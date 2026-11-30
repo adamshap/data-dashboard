@@ -111,6 +111,7 @@
                     >
                       PPI &amp; imports
                     </button>
+                    <button type="button" data-family="Broad economy" aria-pressed="false">Broad economy</button>
                     <button
                       type="button"
                       data-family="Expectations"
@@ -306,8 +307,14 @@
         <p data-source-series="exp_mich_1 exp_mich_5_10" hidden>
           <a href="https://www.sca.isr.umich.edu/tables.html">Michigan consumer survey</a>: Median inflation expectations at the selected horizons.
         </p>
-        <p data-source-series="exp_spf_cpi_1 exp_spf_cpi_10 exp_spf_pce_10" hidden>
+        <p data-source-series="exp_spf_cpi_1 exp_spf_pce_next exp_spf_core_pce_next exp_spf_cpi_10 exp_spf_pce_10" hidden>
           <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts">Philadelphia Fed SPF</a>: Median professional forecasts; quarterly observations.
+        </p>
+        <p data-source-series="gdp_prices domestic_purchases_prices" hidden>
+          <a href="https://www.bea.gov/data/prices-inflation">BEA broad economy prices</a>: quarterly GDP and domestic purchases price indexes. Quarter-end dates; 3- and 6-month annualized and 12-month changes. Monthly rates unavailable.
+        </p>
+        <p data-source-series="exp_cleveland_1 exp_cleveland_5 exp_cleveland_10" hidden>
+          <a href="https://www.clevelandfed.org/our-research/indicators-and-data/inflation-expectations">Cleveland Fed expectations</a>: model-based average annual CPI inflation over 1, 5 or 10 years, accounting for risk premiums.
         </p>
         <p data-source-series="exp_bie" hidden>
           <a href="https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations">Atlanta Fed business survey</a>: Expected own-firm unit cost growth over the next year.

@@ -982,9 +982,6 @@ button:disabled {
   border-color: #dce5eb;
   color: #254f6a;
 }
-.series-categories button:nth-child(n + 4) {
-  grid-column: span 3;
-}
 .picker-options {
   overflow-y: auto;
   overscroll-behavior: contain;

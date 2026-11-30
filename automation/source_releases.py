@@ -111,6 +111,19 @@ def collect(content, previous=None, fetch=download, now=None):
             if observed != through or len(candidates) != 1:
                 raise ValueError('Dallas date/reference month is ambiguous')
             at = candidates[0]
+        elif k == 'BEA · GDP release':
+            # The official NIPA workbook binds its publication date directly to
+            # the exact quarterly indexes downloaded, including revisions.
+            url = 'https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'
+            at = s['source_release_date']
+            kind = 'Released'
+        elif k == 'Cleveland Fed expectations':
+            url = 'https://www.clevelandfed.org/our-research/indicators-and-data/inflation-expectations'
+            body = text(get(url))
+            at = day(match(r'Last updated\s+(' + DAY + ')', body))
+            # Model dates denote the publication month, not the previous CPI month.
+            if at[:7] != through:
+                raise ValueError('Cleveland model release is for a different month')
         elif k.startswith('Cleveland Fed'):
             url = 'https://www.clevelandfed.org/indicators-and-data/' + ('median-pce-inflation' if k.endswith('PCE') else 'median-cpi')
             body = text(get(url))
@@ -232,6 +245,8 @@ def collect(content, previous=None, fetch=download, now=None):
         try:
             if len({period_key(s) for s in members}) != 1:
                 raise ValueError('Source series have different vintages')
+            if key == 'BEA · GDP release' and len({s.get('source_release_date') for s in members}) != 1:
+                raise ValueError('BEA quarterly series have different publication dates')
             candidate = source(key, members[0])
             old = previous.get(key)
             # Preserve a verified original release date when a later check can

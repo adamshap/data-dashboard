@@ -116,3 +116,12 @@ At widths above 640px, one date-range summary opens a compact year selector and 
 ## Relevant phone table notes
 
 Phone table notes describe only the displayed rate and series with available values. Year-over-year PCE uses one short sentence; seasonal-adjustment, contribution, forecast/trend and ISMI notes appear only when applicable. Missing-value guidance appears only for displayed missing values. The desktop table notes remain unchanged. `test_mobile_table_note.js` covers rate changes, mixed units, missing observations and absence of unrelated explanations.
+
+
+### Broad prices and additional forecasts
+
+The Broad economy dropdown group contains BEA NIPA Table 1.6.4 GDP (A191RG) and gross domestic purchases (B712RG) chain-type price indexes. Quarterly histories come from Section1All_xls.xlsx, dated to quarter-end months without monthly fill. Three- and six-month views use one- and two-quarter annualized changes; year-over-year uses four quarters. Monthly rates are unavailable. Publication dates come from the same workbook as the indexes.
+
+SPF professional forecasts include published median next-quarter headline/core PCE inflation (PCE3/COREPCE3, annualized), dated to the survey month. These are not next-four-quarter forecasts or compounded averages of median forecasts. Both source workbooks must agree on the survey quarter. Model expectations add Cleveland Fed 1-, 5- and 10-year average annual CPI inflation estimates. Source fractions become percentages; model-output months and historical revisions are retained. The official page's last-updated date must match the model month.
+
+All seven additions participate in the existing six-hour independent source and release-date checks, with failed downloads preserving validated data for the next retry. CSV, Excel and heat map use the same complete snapshot. The heat map retains its 2016–2019 pre-pandemic mean/sample SD and leaves quarterly gaps blank. The default headline/core PCE chart is unchanged.

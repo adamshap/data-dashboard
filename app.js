@@ -219,6 +219,8 @@ function sourceDisplayName(key) {
     "Survey of Consumer Expectations, New York Fed": "NY Fed · Consumer expectations",
     "Michigan Surveys of Consumers": "Michigan · Consumer expectations",
     "St. Louis Fed / FRED": "Breakevens (5y, 10y) & 5y5y forward",
+    "BEA · GDP release": "BEA · Broad economy prices",
+    "Cleveland Fed expectations": "Cleveland Fed · Model expectations",
     "Philadelphia Fed SPF": "Philadelphia Fed · SPF",
     "Atlanta Fed BIE": "Atlanta Fed · Business expectations",
     "New York Fed MCT": "NY Fed · Core trend",
@@ -359,14 +361,16 @@ const seriesGroups = [
     ["import_prices", "import_nonfuel"],
     "Producer & imports",
   ],
+  ["Broad economy · Quarterly prices", ["gdp_prices", "domestic_purchases_prices"], "Broad economy"],
   [
     "Expectations · Consumer surveys",
     ["exp_ny_1", "exp_ny_3", "exp_ny_5", "exp_mich_1", "exp_mich_5_10"],
   ],
   [
     "Expectations · Professional forecasts",
-    ["exp_spf_cpi_1", "exp_spf_cpi_10", "exp_spf_pce_10"],
+    ["exp_spf_cpi_1", "exp_spf_pce_next", "exp_spf_core_pce_next", "exp_spf_cpi_10", "exp_spf_pce_10"],
   ],
+  ["Expectations · Model estimates", ["exp_cleveland_1", "exp_cleveland_5", "exp_cleveland_10"]],
   ["Expectations · Business survey", ["exp_bie"]],
   [
     "Expectations · Markets",
@@ -772,6 +776,10 @@ function draw() {
       " Market measures are monthly averages and include risk/liquidity premiums.";
   if (selected.some((id) => id.startsWith("exp_spf")))
     $("chart-note").textContent += " SPF: quarterly observations.";
+  if (selected.some(id => ["gdp_prices", "domestic_purchases_prices"].includes(id)))
+    $("chart-note").textContent += " Broad economy prices: quarterly; monthly rates unavailable.";
+  if (selected.some(id => id.startsWith("exp_cleveland")))
+    $("chart-note").textContent += " Cleveland expectations: model estimates, with labeled horizons.";
   if (selected.includes("exp_bie"))
     $("chart-note").textContent +=
       " Business survey: expected own-firm unit-cost growth.";

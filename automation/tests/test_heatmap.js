@@ -76,3 +76,13 @@ assert.equal(ctx.heatmapSeries(data.series.find(s=>s.id==="exp_ny_5"),data.dates
 const headline=ctx.heatmapSeries(data.series.find(s=>s.id==="headline"),data.dates);
 assert.ok(new Set(headline.values.slice(-12).filter(Number.isFinite).map(v=>ctx.heatmapColor(ctx.heatmapScore(v,headline.mean,headline.sd)))).size>=4,"Headline PCE must show month-to-month color differences");
 console.log("Heat map: fixed 2016–19 baseline, sample SD, colors, missing months, reported units and all live measures passed.");
+
+for(const id of ["gdp_prices","domestic_purchases_prices","exp_spf_pce_next","exp_spf_core_pce_next","exp_cleveland_1","exp_cleveland_5","exp_cleveland_10"]){
+  const item=data.series.find(s=>s.id===id), stats=ctx.heatmapSeries(item,data.dates);
+  assert.ok(item,id+" must be present");
+  assert.equal(stats.n,item.frequency==="Quarterly"?16:48,id+" pre-pandemic observation count");
+  assert.ok(Number.isFinite(stats.mean)&&Number.isFinite(stats.sd),id+" benchmark and colors");
+  assert.equal(stats.latestIndex,data.dates.indexOf(item.through),id+" current date");
+  if(item.rates.reported) for(const rate of ["monthly","three","six","year"])
+    assert.equal(ctx.heatmapSeries(item,data.dates,rate).mean,stats.mean,id+" keeps its forecast horizon");
+}
