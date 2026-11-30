@@ -144,7 +144,7 @@ function sourceDisplayName(key) {
     "Atlanta Fed": "Atlanta Fed · Sticky/flexible CPI",
     "Survey of Consumer Expectations, New York Fed": "NY Fed · Consumer expectations",
     "Michigan Surveys of Consumers": "Michigan · Consumer expectations",
-    "St. Louis Fed / FRED": "Treasury market measures · FRED",
+    "St. Louis Fed / FRED": "Breakevens (5y, 10y) & 5y5y forward",
     "Philadelphia Fed SPF": "Philadelphia Fed · SPF",
     "Atlanta Fed BIE": "Atlanta Fed · Business expectations",
     "New York Fed MCT": "NY Fed · Core trend",
