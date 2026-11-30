@@ -5,7 +5,6 @@ import unittest
 from unittest.mock import patch
 import tempfile
 import json
-from datetime import datetime, timezone
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta
@@ -22,11 +21,11 @@ class ExtraTests(unittest.TestCase):
             def refresh(force):
                 interim={**original,'series':[s for s in original['series'] if s['id'] not in update_all.EXTRA_IDS]}
                 (root/'data.json').write_text(json.dumps(interim),encoding='utf-8')
-            with patch.object(update_all,'ROOT',root),patch.object(update_all.update,'run',side_effect=refresh),patch.object(update_all,'fetch',side_effect=OSError('temporary source outage')),patch.object(update_all,'datetime') as clock:
-                clock.now.return_value=datetime(2026,11,29,tzinfo=timezone.utc)
-                # Current month sources need no downloads; a PCE refresh must
-                # still restore the complete snapshot rather than leave 15 rows.
-                update_all.run(False)
+            with patch.object(update_all,'ROOT',root),patch.object(update_all.update,'run',side_effect=refresh),patch.object(update_all,'fetch',side_effect=OSError('temporary source outage')):
+                # Even if every extra source fails after a PCE refresh, keep
+                # the exact complete snapshot and report the failure for retry.
+                with self.assertRaisesRegex(RuntimeError,'temporary source outage'):
+                    update_all.run(True)
             result=json.loads((root/'data.json').read_text(encoding='utf-8'))
             self.assertEqual(len(result['series']),24)
             self.assertEqual((root/'data.json').read_bytes(),saved)
