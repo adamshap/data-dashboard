@@ -1,75 +1,611 @@
-'use strict';
-const $=id=>document.getElementById(id), horizons=['monthly','annualized','three','six','year'];
-const colors=['#174f7c','#8b4857','#669c99','#a88340','#6974a0'];
-let data,chart,version,selected=['headline','core','trimmed'];
-function latest(){return data.series.filter(s=>selected.includes(s.id)).map(s=>s.through).sort().at(-1)||data.latest_month||data.bea_through}
-const seriesGroups=[['PCE · Main',['headline','core']],['PCE · Underlying measures',['trimmed','median_pce','cyclical_pce','acyclical_pce','market','market_core']],['PCE · Supply & demand (contributions)',['supply_headline_pce','demand_headline_pce','ambiguous_headline_pce','supply_core_pce','demand_core_pce','ambiguous_core_pce']],['PCE · Components',['goods','core_goods','services','core_services','durables','nondurables','food','energy','housing','health']],['CPI · Main',['cpi','core_cpi']],['CPI · Underlying measures',['median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']]];
-const month=s=>new Date(s+'-15T12:00:00Z').toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'});
-function axisLabel(){const units=data.series.filter(s=>selected.includes(s.id)).map(s=>s.unit==='pp');return units.length&&units.every(Boolean)?'Percentage points':units.some(Boolean)?'Percent / percentage points':'Percent'}
-const format=v=>v===null||v===undefined?'—':v.toFixed(2);
-function visibleDates(){return data.dates.map((d,i)=>({d,i})).filter(x=>x.d>=$('start').value&&x.d<=$('end').value)}
-function syncPicker(){
- $('series-count').textContent=selected.length+' selected';
- document.querySelectorAll('#series-menu input').forEach(input=>{input.checked=selected.includes(input.value);input.disabled=selected.length===5&&!input.checked});
- $('selection-status').textContent=selected.length===5?'Five selected. Remove one to choose another.':selected.length===0?'Choose a series above to display its chart and rates.':'';
+"use strict";
+const $ = (id) => document.getElementById(id),
+  horizons = ["monthly", "annualized", "three", "six", "year"];
+const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
+let data,
+  chart,
+  version,
+  selected = ["headline", "core", "trimmed"];
+function latest() {
+  return (
+    data.series
+      .filter((s) => selected.includes(s.id))
+      .map((s) => s.through)
+      .sort()
+      .at(-1) ||
+    data.latest_month ||
+    data.bea_through
+  );
 }
-function renderPicker(){
- $('series-menu').replaceChildren();
- for(const [name,ids] of seriesGroups){
-  const fieldset=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=name;fieldset.append(legend);
-  for(const id of ids){const s=data.series.find(x=>x.id===id);if(!s)continue;const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=id;input.setAttribute('aria-label','Compare '+s.name);label.append(input,document.createTextNode(s.name));fieldset.append(label);
-   input.addEventListener('change',()=>{if(input.checked&&selected.length===5){input.checked=false;return}const followLatest=$('end').value===latest();selected=input.checked?[...selected,id]:selected.filter(x=>x!==id);if(followLatest)$('end').value=latest();syncPicker();renderTable();draw()});
+const seriesGroups = [
+  ["PCE · Main", ["headline", "core"]],
+  [
+    "PCE · Underlying measures",
+    [
+      "trimmed",
+      "median_pce",
+      "cyclical_pce",
+      "acyclical_pce",
+      "market",
+      "market_core",
+    ],
+  ],
+  [
+    "PCE · Components",
+    [
+      "goods",
+      "core_goods",
+      "services",
+      "core_services",
+      "pce_nonhousing_services",
+      "durables",
+      "nondurables",
+      "food",
+      "energy",
+      "housing",
+      "health",
+    ],
+  ],
+  [
+    "PCE · Supply & demand (contributions)",
+    [
+      "supply_headline_pce",
+      "demand_headline_pce",
+      "ambiguous_headline_pce",
+      "supply_core_pce",
+      "demand_core_pce",
+      "ambiguous_core_pce",
+    ],
+  ],
+  ["CPI · Main", ["cpi", "core_cpi"]],
+  ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy"]],
+  ["CPI · Housing", ["cpi_shelter", "cpi_rent", "cpi_oer"]],
+  [
+    "CPI · Underlying measures",
+    [
+      "median_cpi",
+      "trimmed_cpi",
+      "sticky_cpi",
+      "flexible_cpi",
+      "core_sticky_cpi",
+      "core_flexible_cpi",
+    ],
+  ],
+];
+const month = (s) =>
+  new Date(s + "-15T12:00:00Z").toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+function axisLabel() {
+  const units = data.series
+    .filter((s) => selected.includes(s.id))
+    .map((s) => s.unit === "pp");
+  return units.length && units.every(Boolean)
+    ? "Percentage points"
+    : units.some(Boolean)
+      ? "Percent / percentage points"
+      : "Percent";
+}
+const format = (v) => (v === null || v === undefined ? "—" : v.toFixed(2));
+function visibleDates() {
+  return data.dates
+    .map((d, i) => ({ d, i }))
+    .filter((x) => x.d >= $("start").value && x.d <= $("end").value);
+}
+function syncPicker() {
+  $("series-count").textContent = "Choose series";
+  $("series-badge").textContent = selected.length;
+  $("series-picker")
+    .querySelector("summary")
+    .setAttribute(
+      "aria-label",
+      "Choose series, " + selected.length + " selected",
+    );
+  document.querySelectorAll("#series-menu input").forEach((input) => {
+    input.checked = selected.includes(input.value);
+    input.disabled = selected.length === 5 && !input.checked;
+  });
+  $("selection-status").textContent =
+    selected.length === 5
+      ? "5 of 5 selected · Remove one to add another"
+      : selected.length + " of 5 selected";
+}
+function filterPicker() {
+  const terms = $("series-search")
+    .value.trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  let shown = 0;
+  document.querySelectorAll("#series-menu fieldset").forEach((group) => {
+    let found = 0;
+    group.querySelectorAll("label").forEach((label) => {
+      const text = (
+        group.querySelector("legend").textContent +
+        " " +
+        label.textContent +
+        " " +
+        label.dataset.definition
+      ).toLowerCase();
+      const show = terms.every((term) => text.includes(term));
+      label.hidden = !show;
+      if (show) found++;
+    });
+    group.hidden = found === 0;
+    shown += found;
+  });
+  $("series-empty").hidden = shown !== 0;
+}
+function changeSelection(next) {
+  const followLatest = $("end").value === latest();
+  selected = next;
+  if (followLatest) $("end").value = latest();
+  syncPicker();
+  renderTable();
+  draw();
+}
+function renderPicker() {
+  $("series-menu").replaceChildren();
+  for (const [name, ids] of seriesGroups) {
+    const fieldset = document.createElement("fieldset"),
+      legend = document.createElement("legend");
+    legend.textContent = name;
+    fieldset.append(legend);
+    for (const id of ids) {
+      const s = data.series.find((x) => x.id === id);
+      if (!s) continue;
+      const label = document.createElement("label"),
+        input = document.createElement("input");
+      label.dataset.definition =
+        s.definition +
+        (id === "pce_nonhousing_services" ? " supercore" : "") +
+        (id === "cpi_oer" ? " OER" : "");
+      input.type = "checkbox";
+      input.value = id;
+      input.setAttribute("aria-label", "Compare " + s.name);
+      label.append(input, document.createTextNode(s.name));
+      fieldset.append(label);
+      input.addEventListener("change", () => {
+        if (input.checked && selected.length === 5) {
+          input.checked = false;
+          return;
+        }
+        changeSelection(
+          input.checked ? [...selected, id] : selected.filter((x) => x !== id),
+        );
+      });
+    }
+    $("series-menu").append(fieldset);
   }
-  $('series-menu').append(fieldset);
- }
- syncPicker();
+  syncPicker();
+  filterPicker();
 }
-function renderTable(){
- $('indicators').replaceChildren();
- for(const id of selected){
-  const s=data.series.find(x=>x.id===id),row=document.createElement('tr');
-  const td=document.createElement('td'),label=document.createElement('span');label.className='indicator-name';
-  const swatch=document.createElement('i');swatch.className='swatch';swatch.style.background=colors[selected.indexOf(id)];
-  label.append(swatch,document.createTextNode(s.name+(s.family==='PCE'&&!s.name.includes('PCE')?' · PCE':'')+(s.unit==='pp'?' (pp)':'')));
-  if(s.through<(data.latest_month||data.bea_through)){const tag=document.createElement('span');tag.className='date-tag';tag.textContent=month(s.through);label.append(tag)}
-  const info=document.createElement('button');info.className='info';info.textContent='ⓘ';info.title=s.definition;info.setAttribute('aria-label','Definition: '+s.name);info.onclick=()=>{const existing=row.nextElementSibling;if(existing?.classList.contains('definition-row')){existing.remove();info.setAttribute('aria-expanded','false');return}const detail=document.createElement('tr');detail.className='definition-row';const cell=document.createElement('td');cell.colSpan=6;cell.style.cssText='white-space:normal;font-size:13px;text-align:left;color:#60727d;padding:10px';cell.textContent=s.definition;detail.append(cell);row.after(detail);info.setAttribute('aria-expanded','true')};
-  label.append(info);td.append(label);row.append(td);
-  const i=data.dates.indexOf(s.through);
-  for(const h of horizons){const cell=document.createElement('td');cell.textContent=format(s.rates[h][i]);row.append(cell)}
-  $('indicators').append(row);
- }
+function renderTable() {
+  $("selected-table-section").hidden = selected.length === 0;
+  $("indicators").replaceChildren();
+  for (const id of selected) {
+    const s = data.series.find((x) => x.id === id),
+      row = document.createElement("tr");
+    const td = document.createElement("td"),
+      label = document.createElement("span");
+    label.className = "indicator-name";
+    const swatch = document.createElement("i");
+    swatch.className = "swatch";
+    swatch.style.background = colors[selected.indexOf(id)];
+    label.append(
+      swatch,
+      document.createTextNode(
+        s.name +
+          (s.family === "PCE" && !s.name.includes("PCE") ? " · PCE" : "") +
+          (s.unit === "pp" ? " (pp)" : ""),
+      ),
+    );
+    if (s.through < (data.latest_month || data.bea_through)) {
+      const tag = document.createElement("span");
+      tag.className = "date-tag";
+      tag.textContent = month(s.through);
+      label.append(tag);
+    }
+    const info = document.createElement("button");
+    info.className = "info";
+    info.textContent = "ⓘ";
+    info.title = s.definition;
+    info.setAttribute("aria-label", "Definition: " + s.name);
+    info.onclick = () => {
+      const existing = row.nextElementSibling;
+      if (existing?.classList.contains("definition-row")) {
+        existing.remove();
+        info.setAttribute("aria-expanded", "false");
+        return;
+      }
+      const detail = document.createElement("tr");
+      detail.className = "definition-row";
+      const cell = document.createElement("td");
+      cell.colSpan = 6;
+      cell.style.cssText =
+        "white-space:normal;font-size:13px;text-align:left;color:#60727d;padding:10px";
+      cell.textContent = s.definition;
+      detail.append(cell);
+      row.after(detail);
+      info.setAttribute("aria-expanded", "true");
+    };
+    label.append(info);
+    td.append(label);
+    row.append(td);
+    const i = data.dates.indexOf(s.through);
+    for (const h of horizons) {
+      const cell = document.createElement("td");
+      cell.textContent = format(s.rates[h][i]);
+      row.append(cell);
+    }
+    $("indicators").append(row);
+  }
 }
-function draw(){
- $('csv').disabled=selected.length===0;$('png').disabled=selected.length===0;
- const dates=visibleDates(),rate=$('rate').value;
- const datasets=selected.map((id,j)=>{const s=data.series.find(x=>x.id===id);return{label:s.name,unit:s.unit||'percent',data:dates.map(x=>s.rates[rate][x.i]),borderColor:colors[j],backgroundColor:colors[j],borderWidth:2,pointRadius:0,pointHitRadius:12,tension:0,spanGaps:false}});
- $('legend').replaceChildren();datasets.forEach(d=>{const span=document.createElement('span'),swatch=document.createElement('i');swatch.className='swatch';swatch.style.background=d.borderColor;span.append(swatch,document.createTextNode(d.label));$('legend').append(span)});
- $('chart-note').textContent=rate==='three'&&selected.includes('trimmed')?'Dallas Fed does not publish a three-month trimmed mean rate.':rate==='monthly'&&selected.includes('trimmed')?'Trimmed mean monthly change is derived from the published one-month annual rate.':'';
- if(selected.some(id=>['cyclical_pce','acyclical_pce'].includes(id))){const sfNote=['three','six'].includes(rate)?'SF Fed publishes one-month annualized and 12-month cyclical/acyclical rates; this horizon is unavailable.':rate==='monthly'?'SF Fed monthly changes are derived from the published, rounded annualized rates.':'';if(sfNote)$('chart-note').textContent+=($('chart-note').textContent?' ':'')+sfNote}
- if(selected.some(id=>['cpi','core_cpi'].includes(id))&&dates.some((x,i)=>datasets.some(d=>['Headline CPI','Core CPI'].includes(d.label)&&d.data[i]===null)&&x.d>='2025-10'&&x.d<='2026-10'))$('chart-note').textContent+=($('chart-note').textContent?' ':'')+'Headline/core CPI gaps reflect missing BLS October 2025 data.';
- if(data.series.some(s=>selected.includes(s.id)&&s.unit==='pp'))$('chart-note').textContent+=($('chart-note').textContent?' ':'')+'Supply/demand series are contributions, in percentage points.'+(['three','six'].includes(rate)?' Their 3- and 6-month views are unavailable.':'');
- const cfg={labels:dates.map(x=>x.d),datasets};
- if(chart){chart.options.scales.y.title.text=axisLabel();chart.data=cfg;chart.update('none');return}
- chart=new Chart($('chart'),{type:'line',data:cfg,options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{intersect:false,mode:'index'},plugins:{legend:{display:false},tooltip:{callbacks:{title:items=>month(items[0].label),label:c=>c.dataset.label+': '+format(c.raw)+(c.dataset.unit==='pp'?' pp':'%')}}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:window.innerWidth<640?4:7,maxRotation:0,font:{family:'Source Sans',size:12},callback:function(value){const d=this.getLabelForValue(value);return month(d)}}},y:{title:{display:true,text:axisLabel(),font:{family:'Source Sans',size:12}},grid:{color:c=>c.tick.value===0?'#b1bdc4':'#edf0f2'},ticks:{font:{family:'Source Sans',size:12}}}}}});
+function draw() {
+  $("csv").disabled = selected.length === 0;
+  $("png").disabled = selected.length === 0;
+  const dates = visibleDates(),
+    rate = $("rate").value;
+  const datasets = selected.map((id, j) => {
+    const s = data.series.find((x) => x.id === id);
+    return {
+      label: s.name,
+      isBls: s.source === "BLS via FRED",
+      unit: s.unit || "percent",
+      data: dates.map((x) => s.rates[rate][x.i]),
+      borderColor: colors[j],
+      backgroundColor: colors[j],
+      borderWidth: 2,
+      pointRadius: 0,
+      pointHitRadius: 12,
+      tension: 0,
+      spanGaps: false,
+    };
+  });
+  $("legend").replaceChildren();
+  datasets.forEach((d, i) => {
+    const chip = document.createElement("span"),
+      swatch = document.createElement("i"),
+      remove = document.createElement("button");
+    swatch.className = "swatch";
+    swatch.style.background = d.borderColor;
+    remove.className = "remove-series";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Remove " + d.label);
+    remove.title = "Remove " + d.label;
+    remove.onclick = () =>
+      changeSelection(selected.filter((id) => id !== selected[i]));
+    chip.append(swatch, document.createTextNode(d.label), remove);
+    $("legend").append(chip);
+  });
+  $("empty-chart").hidden = selected.length !== 0;
+  $("chart-note").textContent =
+    rate === "three" && selected.includes("trimmed")
+      ? "Dallas Fed does not publish a three-month trimmed mean rate."
+      : rate === "monthly" && selected.includes("trimmed")
+        ? "Trimmed mean monthly change is derived from the published one-month annual rate."
+        : "";
+  if (selected.some((id) => ["cyclical_pce", "acyclical_pce"].includes(id))) {
+    const sfNote = ["three", "six"].includes(rate)
+      ? "SF Fed publishes one-month annualized and 12-month cyclical/acyclical rates; this horizon is unavailable."
+      : rate === "monthly"
+        ? "SF Fed monthly changes are derived from the published, rounded annualized rates."
+        : "";
+    if (sfNote)
+      $("chart-note").textContent +=
+        ($("chart-note").textContent ? " " : "") + sfNote;
+  }
+  if (
+    dates.some(
+      (x, i) =>
+        datasets.some((d) => d.isBls && d.data[i] === null) &&
+        x.d >= "2025-10" &&
+        x.d <= "2026-10",
+    )
+  )
+    $("chart-note").textContent +=
+      ($("chart-note").textContent ? " " : "") +
+      "CPI gaps reflect missing BLS October 2025 data.";
+  if (data.series.some((s) => selected.includes(s.id) && s.unit === "pp"))
+    $("chart-note").textContent +=
+      ($("chart-note").textContent ? " " : "") +
+      "Supply/demand series are contributions, in percentage points." +
+      (["three", "six"].includes(rate)
+        ? " Their 3- and 6-month views are unavailable."
+        : "");
+  const cfg = { labels: dates.map((x) => x.d), datasets };
+  if (chart) {
+    chart.options.scales.y.title.text = axisLabel();
+    chart.data = cfg;
+    chart.update("none");
+    return;
+  }
+  chart = new Chart($("chart"), {
+    type: "line",
+    data: cfg,
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { intersect: false, mode: "index" },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (items) => month(items[0].label),
+            label: (c) =>
+              c.dataset.label +
+              ": " +
+              format(c.raw) +
+              (c.dataset.unit === "pp" ? " pp" : "%"),
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: {
+            maxTicksLimit: window.innerWidth < 640 ? 4 : 7,
+            maxRotation: 0,
+            font: { family: "Source Sans", size: 12 },
+            callback: function (value) {
+              const d = this.getLabelForValue(value);
+              return month(d);
+            },
+          },
+        },
+        y: {
+          title: {
+            display: true,
+            text: axisLabel(),
+            font: { family: "Source Sans", size: 12 },
+          },
+          grid: { color: (c) => (c.tick.value === 0 ? "#b1bdc4" : "#edf0f2") },
+          ticks: { font: { family: "Source Sans", size: 12 } },
+        },
+      },
+    },
+  });
 }
-function setRange(years){const end=latest();$('end').value=end;$('start').value=years==='all'?data.dates[12]:String(Number(end.slice(0,4))-Number(years))+end.slice(4);document.querySelectorAll('[data-years]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.years===String(years))));draw()}
-async function load(initial=false){
- const m=await fetch('manifest.json?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Manifest unavailable');return r.json()});
- if(version===m.version)return;
- const next=await fetch('data.json?v='+m.version,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Data unavailable');return r.json()});
- if(!next.series?.length||next.bea_through!==m.bea_through)throw Error('Incomplete data snapshot');
- const followLatest=!data||$('end').value===latest();data=next;version=m.version;
- $('status').textContent='PCE through '+month(data.bea_through)+(data.cpi_through?' · CPI through '+month(data.cpi_through):'')+' · BEA released '+new Date(data.bea_release_date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
- $('excel').href='inflation.xlsx?v='+version;
- for(const id of ['start','end']){$(id).min=data.dates[12];$(id).max=data.latest_month||data.bea_through}
- renderPicker();renderTable();if(initial)setRange('5');else{if(followLatest)$('end').value=latest();draw()}
+function setRange(years) {
+  const end = latest();
+  $("end").value = end;
+  $("start").value =
+    years === "all"
+      ? data.dates[12]
+      : String(Number(end.slice(0, 4)) - Number(years)) + end.slice(4);
+  document
+    .querySelectorAll("[data-years]")
+    .forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.years === String(years))),
+    );
+  draw();
 }
-function save(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
-for(const id of ['start','end','rate'])$(id).addEventListener('change',()=>{if($('start').value>$('end').value)$('start').value=$('end').value;document.querySelectorAll('[data-years]').forEach(b=>b.setAttribute('aria-pressed','false'));draw()});
-document.querySelectorAll('[data-years]').forEach(b=>b.onclick=()=>setRange(b.dataset.years));
-document.addEventListener('click',e=>{if(!$('series-picker').contains(e.target))$('series-picker').removeAttribute('open')});
-$('series-picker').addEventListener('keydown',e=>{if(e.key==='Escape'){$('series-picker').removeAttribute('open');$('series-picker').querySelector('summary').focus()}});
-$('csv').onclick=()=>{const series=selected.map(id=>data.series.find(s=>s.id===id));const rows=[['date',...series.map(s=>s.name+' ('+$('rate').selectedOptions[0].text+(s.unit==='pp'?'; pp':'')+')')],...visibleDates().map(x=>[x.d,...series.map(s=>s.rates[$('rate').value][x.i]??'')])];save(new Blob([rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'inflation-'+$('rate').value+'.csv')};
-$('png').onclick=async()=>{await document.fonts.ready;const canvas=document.createElement('canvas');canvas.width=2400;canvas.height=1400;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,2400,1400);ctx.fillStyle='#243640';ctx.font='500 52px "Source Sans"';ctx.fillText('Inflation',90,90);ctx.font='30px "Source Sans"';ctx.fillStyle='#60727d';ctx.fillText($('rate').selectedOptions[0].text+' · Through '+month($('end').value),90,140);const plot=document.createElement('canvas');plot.width=2200;plot.height=1000;const c=new Chart(plot,{type:'line',data:{labels:[...chart.data.labels],datasets:chart.data.datasets.filter(d=>d.data.some(v=>v!==null)).map(d=>({...d,data:[...d.data]}))},options:{responsive:false,animation:false,devicePixelRatio:1,plugins:{legend:{labels:{font:{size:26,family:'Source Sans'},boxWidth:30}},tooltip:{enabled:false}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:7,maxRotation:0,font:{size:24},callback:function(v){return month(this.getLabelForValue(v))}}},y:{ticks:{font:{size:24}},title:{display:true,text:axisLabel(),font:{size:24}}}}}});ctx.drawImage(plot,90,200,2200,1000);c.destroy();ctx.font='24px "Source Sans"';ctx.fillStyle='#687d87';if($('chart-note').textContent){ctx.font='22px "Source Sans"';let line='',y=1225;for(const word of $('chart-note').textContent.split(' ')){if(ctx.measureText(line+word).width>2180){ctx.fillText(line,90,y);line='';y+=25}line+=word+' '}ctx.fillText(line,90,y)}ctx.font='24px "Source Sans"';ctx.fillText('Sources: '+[...new Set(data.series.filter(s=>selected.includes(s.id)).map(s=>s.source))].join(', ')+' · adam-hale-shapiro.com',90,1350);canvas.toBlob(b=>save(b,'inflation-'+$('end').value+'.png'),'image/png')};
-load(true).catch(()=>{$('status').textContent='Unable to load the data. Please refresh to try again.'});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')load().catch(()=>{})});setInterval(()=>{if(document.visibilityState==='visible')load().catch(()=>{})},300000);
+async function load(initial = false) {
+  const m = await fetch("manifest.json?t=" + Date.now(), {
+    cache: "no-store",
+  }).then((r) => {
+    if (!r.ok) throw Error("Manifest unavailable");
+    return r.json();
+  });
+  if (version === m.version) return;
+  const next = await fetch("data.json?v=" + m.version, {
+    cache: "no-store",
+  }).then((r) => {
+    if (!r.ok) throw Error("Data unavailable");
+    return r.json();
+  });
+  if (!next.series?.length || next.bea_through !== m.bea_through)
+    throw Error("Incomplete data snapshot");
+  const followLatest = !data || $("end").value === latest();
+  data = next;
+  version = m.version;
+  $("status").textContent =
+    "PCE through " +
+    month(data.bea_through) +
+    (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "") +
+    " · BEA released " +
+    new Date(data.bea_release_date + "T12:00:00Z").toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  $("excel").href = "inflation.xlsx?v=" + version;
+  for (const id of ["start", "end"]) {
+    $(id).min = data.dates[12];
+    $(id).max = data.latest_month || data.bea_through;
+  }
+  renderPicker();
+  renderTable();
+  if (initial) setRange("5");
+  else {
+    if (followLatest) $("end").value = latest();
+    draw();
+  }
+}
+function save(blob, name) {
+  const a = document.createElement("a"),
+    url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+for (const id of ["start", "end", "rate"])
+  $(id).addEventListener("change", () => {
+    if ($("start").value > $("end").value) $("start").value = $("end").value;
+    document
+      .querySelectorAll("[data-years]")
+      .forEach((b) => b.setAttribute("aria-pressed", "false"));
+    draw();
+  });
+document
+  .querySelectorAll("[data-years]")
+  .forEach((b) => (b.onclick = () => setRange(b.dataset.years)));
+$("series-search").addEventListener("input", filterPicker);
+$("series-reset").onclick = () => {
+  $("series-search").value = "";
+  filterPicker();
+  changeSelection(["headline", "core", "trimmed"]);
+};
+$("series-done").onclick = () => {
+  $("series-picker").removeAttribute("open");
+  $("series-picker").querySelector("summary").focus();
+};
+$("series-picker").addEventListener("toggle", () => {
+  if (!$("series-picker").open) {
+    $("series-search").value = "";
+    filterPicker();
+  }
+});
+document.addEventListener("click", (e) => {
+  if (!$("series-picker").contains(e.target))
+    $("series-picker").removeAttribute("open");
+});
+$("series-picker").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    $("series-picker").removeAttribute("open");
+    $("series-picker").querySelector("summary").focus();
+  }
+});
+$("csv").onclick = () => {
+  const series = selected.map((id) => data.series.find((s) => s.id === id));
+  const rows = [
+    [
+      "date",
+      ...series.map(
+        (s) =>
+          s.name +
+          " (" +
+          $("rate").selectedOptions[0].text +
+          (s.unit === "pp" ? "; pp" : "") +
+          ")",
+      ),
+    ],
+    ...visibleDates().map((x) => [
+      x.d,
+      ...series.map((s) => s.rates[$("rate").value][x.i] ?? ""),
+    ]),
+  ];
+  save(
+    new Blob(
+      [
+        rows
+          .map((r) =>
+            r.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(","),
+          )
+          .join("\r\n"),
+      ],
+      { type: "text/csv;charset=utf-8" },
+    ),
+    "inflation-" + $("rate").value + ".csv",
+  );
+};
+$("png").onclick = async () => {
+  await document.fonts.ready;
+  const canvas = document.createElement("canvas");
+  canvas.width = 2400;
+  canvas.height = 1400;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, 2400, 1400);
+  ctx.fillStyle = "#243640";
+  ctx.font = '500 52px "Source Sans"';
+  ctx.fillText("Inflation", 90, 90);
+  ctx.font = '30px "Source Sans"';
+  ctx.fillStyle = "#60727d";
+  ctx.fillText(
+    $("rate").selectedOptions[0].text + " · Through " + month($("end").value),
+    90,
+    140,
+  );
+  const plot = document.createElement("canvas");
+  plot.width = 2200;
+  plot.height = 1000;
+  const c = new Chart(plot, {
+    type: "line",
+    data: {
+      labels: [...chart.data.labels],
+      datasets: chart.data.datasets
+        .filter((d) => d.data.some((v) => v !== null))
+        .map((d) => ({ ...d, data: [...d.data] })),
+    },
+    options: {
+      responsive: false,
+      animation: false,
+      devicePixelRatio: 1,
+      plugins: {
+        legend: {
+          labels: { font: { size: 26, family: "Source Sans" }, boxWidth: 30 },
+        },
+        tooltip: { enabled: false },
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: {
+            maxTicksLimit: 7,
+            maxRotation: 0,
+            font: { size: 24 },
+            callback: function (v) {
+              return month(this.getLabelForValue(v));
+            },
+          },
+        },
+        y: {
+          ticks: { font: { size: 24 } },
+          title: { display: true, text: axisLabel(), font: { size: 24 } },
+        },
+      },
+    },
+  });
+  ctx.drawImage(plot, 90, 200, 2200, 1000);
+  c.destroy();
+  ctx.font = '24px "Source Sans"';
+  ctx.fillStyle = "#687d87";
+  if ($("chart-note").textContent) {
+    ctx.font = '22px "Source Sans"';
+    let line = "",
+      y = 1225;
+    for (const word of $("chart-note").textContent.split(" ")) {
+      if (ctx.measureText(line + word).width > 2180) {
+        ctx.fillText(line, 90, y);
+        line = "";
+        y += 25;
+      }
+      line += word + " ";
+    }
+    ctx.fillText(line, 90, y);
+  }
+  ctx.font = '24px "Source Sans"';
+  ctx.fillText(
+    "Sources: " +
+      [
+        ...new Set(
+          data.series
+            .filter((s) => selected.includes(s.id))
+            .map((s) => s.source),
+        ),
+      ].join(", ") +
+      " · adam-hale-shapiro.com",
+    90,
+    1350,
+  );
+  canvas.toBlob(
+    (b) => save(b, "inflation-" + $("end").value + ".png"),
+    "image/png",
+  );
+};
+load(true).catch(() => {
+  $("status").textContent =
+    "Unable to load the data. Please refresh to try again.";
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") load().catch(() => {});
+});
+setInterval(() => {
+  if (document.visibilityState === "visible") load().catch(() => {});
+}, 300000);

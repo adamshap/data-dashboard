@@ -5,6 +5,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import re
 import urllib.request
 import numpy as np
 import pandas as pd
@@ -14,11 +15,23 @@ from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS
 ROOT=Path(__file__).resolve().parents[1]
 CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/sticky-price/sticky-price-data.xlsx'
-BLS_FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL,CPILFESL,CPIAUCNS,CPILFENS'
+BLS_SPECS=[
+    ('cpi','Headline CPI','CPIAUCSL','CPIAUCNS','CUSR0000SA0 / CUUR0000SA0'),
+    ('core_cpi','Core CPI','CPILFESL','CPILFENS','CUSR0000SA0L1E / CUUR0000SA0L1E'),
+    ('cpi_core_goods','Core goods CPI','CUSR0000SACL1E','CUUR0000SACL1E','CUSR0000SACL1E / CUUR0000SACL1E'),
+    ('cpi_services_ex_energy','CPI services ex energy','CUSR0000SASLE','CUUR0000SASLE','CUSR0000SASLE / CUUR0000SASLE'),
+    ('cpi_shelter','Shelter CPI','CUSR0000SAH1','CUUR0000SAH1','CUSR0000SAH1 / CUUR0000SAH1'),
+    ('cpi_rent','Rent CPI','CUSR0000SEHA','CUUR0000SEHA','CUSR0000SEHA / CUUR0000SEHA'),
+    ('cpi_oer','Owners’ equivalent rent CPI','CUSR0000SEHC','CUUR0000SEHC','CUSR0000SEHC / CUUR0000SEHC'),
+]
+BLS_FRED='https://fred.stlouisfed.org/release?rid=10'
+BLS_CODES=[code for s in BLS_SPECS for code in s[2:4]]
+BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_CODES[i:i+10]) for i in range(0,len(BLS_CODES),10)]
+BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
-PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce'}|set(SD_IDS)
-EXTRA_IDS=PCE_EXTRA_IDS|{'cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
+PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services'}|set(SD_IDS)
+EXTRA_IDS=PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
 
 def fetch(url):
     req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
@@ -71,6 +84,21 @@ def parse_sf(raw):
         items.append(s)
     return items
 
+def parse_nonhousing_pce(raw):
+    f=pd.read_excel(BytesIO(raw),sheet_name='T20804-M',header=None)
+    header=f.iloc[7]
+    columns=[i for i,v in header.items() if isinstance(v,str) and re.fullmatch(r'\d{4}M\d{2}',v)]
+    if not columns:raise ValueError('BEA nonhousing-services monthly dates missing')
+    dates=pd.PeriodIndex([header[i].replace('M','-') for i in columns],freq='M')
+    if not dates.equals(pd.period_range(dates[0],dates[-1],freq='M')):raise ValueError('BEA nonhousing-services dates have gaps or duplicates')
+    rows=f.loc[f[2]=='IA001260']
+    if len(rows)!=1:raise ValueError('BEA nonhousing-services aggregate missing or duplicated')
+    index=pd.Series(pd.to_numeric(rows.iloc[0][columns],errors='coerce').values,index=dates,dtype=float)
+    if index.iloc[-24:].isna().any() or (index.dropna()<=0).any():raise ValueError('Invalid BEA nonhousing-services indexes')
+    s=item('pce_nonhousing_services','PCE services ex energy & housing','BEA',
+        'BEA PCE services excluding energy and housing, official chain-type price index IA001260 in NIPA Table 2.8.4. Rates compound the published aggregate index; housing and energy are not subtracted from other chain-type indexes.',update.rates(index),'IA001260')
+    return s,pd.DataFrame({'date':dates.astype(str),'IA001260':index.values})
+
 def parse_median_pce(raw):
     f=csv(raw)
     if list(f.columns)!=['Median PCE Inflation, monthly percent change','Median PCE Inflation, year-over-year percent change']:
@@ -121,12 +149,13 @@ def parse_atlanta(raw):
 
 def parse_bls(raw):
     f=csv(raw)
-    if set(f.columns)!={'CPIAUCSL','CPILFESL','CPIAUCNS','CPILFENS'}: raise ValueError('BLS/FRED schema changed')
+    if set(f.columns)!={code for s in BLS_SPECS for code in s[2:4]}: raise ValueError('BLS/FRED schema changed')
     items=[]
-    for key,name,sa,nsa,code in [('cpi','Headline CPI','CPIAUCSL','CPIAUCNS','CUSR0000SA0 / CUUR0000SA0'),('core_cpi','Core CPI','CPILFESL','CPILFENS','CUSR0000SA0L1E / CUUR0000SA0L1E')]:
+    descriptions={'cpi':'All items.','core_cpi':'All items less food and energy.','cpi_core_goods':'Commodities less food and energy commodities.','cpi_services_ex_energy':'Services less energy services; includes shelter.','cpi_shelter':'Shelter aggregate, including rent, owners’ equivalent rent and other shelter costs.','cpi_rent':'Rent of primary residence.','cpi_oer':'Owners’ equivalent rent of residences, an imputed rental cost; not house purchase prices.'}
+    for key,name,sa,nsa,code in BLS_SPECS:
         if (f[[sa,nsa]].stack()<=0).any(): raise ValueError('Invalid CPI indexes')
         values=update.rates(f[sa]);values['year']=(f[nsa]/f[nsa].shift(12)-1)*100
-        items.append(item(key,name,'BLS via FRED','BLS CPI-U, U.S. city average'+('; excludes food and energy.' if key=='core_cpi' else '.')+' Monthly and annualized rates use seasonally adjusted indexes; 12-month rates use unadjusted indexes, matching BLS convention. Missing observations, including October 2025, are left blank.',values,code))
+        items.append(item(key,name,'BLS via FRED','BLS CPI-U, U.S. city average. '+descriptions[key]+' Monthly and annualized rates use seasonally adjusted indexes; 12-month rates use unadjusted indexes, matching BLS convention. Missing observations, including October 2025, are left blank.',values,code))
     return items,f
 
 def publish(content,indexes):
@@ -156,7 +185,7 @@ def run(force=False):
     old_extra=[s for s in previous['series'] if s['id'] in EXTRA_IDS]
     saved_indexes={}
     with pd.ExcelFile(ROOT/'inflation.xlsx') as x:
-        for name in ('BEA price indexes','BLS price indexes'):
+        for name in ('BEA price indexes','BLS price indexes','BEA nonhousing index'):
             if name in x.sheet_names: saved_indexes[name]=x.parse(name)
     errors=[]
     try: update.run(force)
@@ -171,13 +200,21 @@ def run(force=False):
     median=gathered.get('median_pce')
     if force or not median or median['through']<current['bea_through']:
         tasks.append(('Median PCE',lambda:[parse_median_pce(fetch(CLEVELAND+'medianpce/median-pce-full-history.csv'))]))
+    if force or 'pce_nonhousing_services' not in gathered or gathered['pce_nonhousing_services']['through']<current['bea_through']:
+        def nonhousing():
+            s,frame=parse_nonhousing_pce(fetch(BEA_SURVEY));saved_indexes['BEA nonhousing index']=frame;return [s]
+        tasks.append(('BEA nonhousing services',nonhousing))
     if force or sf_needs_refresh(gathered,current['bea_through']):
         tasks.append(('SF Fed',lambda:parse_sf(fetch(SF_DATA))))
     if force or sd_needs_refresh(gathered,current['bea_through']):
         tasks.append(('Supply/demand',lambda:parse_supply_demand(fetch(SD_DATA+'?refresh='+datetime.now(timezone.utc).strftime('%Y%m%d%H')))))
     if cpi_pending:
         def bls():
-            values,frame=parse_bls(fetch(BLS_FRED));saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
+            # FRED graph exports silently truncate large series requests.
+            # Fetch bounded batches and validate the complete combined schema.
+            joined=pd.concat([csv(fetch(url)) for url in BLS_URLS],axis=1).sort_index()
+            values,frame=parse_bls(joined.rename_axis('date').to_csv().encode())
+            saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
         tasks.extend([('BLS',bls),('Median CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/mcpi_revised.csv'))]),('Trimmed CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/trim_revised.csv'),True)]),('Atlanta Fed',lambda:parse_atlanta(fetch(ATLANTA)))])
     for source,task in tasks:
         try:
@@ -190,7 +227,7 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cyclical_pce','acyclical_pce',*SD_IDS,'cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
@@ -202,7 +239,7 @@ def run(force=False):
         else:items.append(new)
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
-        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA})
+        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY})
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
     if substantive!=old:

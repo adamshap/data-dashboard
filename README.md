@@ -20,7 +20,7 @@ Run `pip install -r automation/requirements.txt`, `python automation/update_all.
 
 ## CPI and median inflation
 
-The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 32 indicators in total.
+The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 38 indicators in total.
 
 Median PCE comes directly from Cleveland Fed full-history CSV (monthly percent changes and published year-over-year rates). Median/trimmed CPI CSV monthly changes are fractions, converted to percentages. Atlanta workbook monthly changes are also fractions; its published 1-, 3- and 12-month horizons are retained, and six-month rates compound its unrounded monthly observations. Derived rates require every month in the window; no missing-month interpolation is added.
 
@@ -41,3 +41,11 @@ SF Fed freshness is checked against the latest due BEA reference month independe
 Six contribution series are read directly from the existing supply-demand dashboard's published supply_demand_ambiguous.csv: supply, demand and ambiguous, each for headline and core PCE. These are percentage-point contributions, not stand-alone inflation rates. Monthly and 12-month source values are retained; annualized one-month contributions multiply monthly contributions by 12, without compounding. Unsupported 3- and 6-month views remain blank. The picker groups these contributions separately; axis, table, tooltips, CSV and PNG identify their units.
 
 The source dashboard already updates from BEA. This dashboard polls independently until all six source series reach the latest due BEA reference month, including after its own BEA indexes have updated. New source uploads are fetched with a changing hourly query to avoid stale Pages caches. Failed or regressed source downloads preserve the existing complete snapshot.
+
+## Housing and services detail
+
+PCE services excluding energy and housing is BEA's official IA001260 chain-type price index from Survey workbook Table 2.8.4. It is fetched independently until it matches the latest BEA reference month. All horizons use compounded index ratios, with the underlying index included in Excel. No subtraction of chain-type indexes or compounding of rounded headline rates is used.
+
+CPI shelter, rent of primary residence, owners' equivalent rent of residences, core goods (commodities less food and energy), and services less energy use paired BLS seasonally adjusted and unadjusted indexes distributed by FRED. Monthly/annualized rates use SA indexes; year-over-year uses NSA indexes. FRED exports are fetched in batches of at most ten series and validated as a complete 14-index panel, preventing silent export truncation. Full histories incorporate revisions. Missing source observations remain blank.
+
+The grouped picker contains 38 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.

@@ -7,7 +7,7 @@ import tempfile
 import json
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta,parse_sf,parse_supply_demand
+from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta,parse_sf,parse_supply_demand,parse_nonhousing_pce,BLS_SPECS
 from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS
 import update_all
 
@@ -54,7 +54,7 @@ class ExtraTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,'temporary source outage'):
                     update_all.run(True)
             result=json.loads((root/'data.json').read_text(encoding='utf-8'))
-            self.assertEqual(len(result['series']),32)
+            self.assertEqual(len(result['series']),38)
             self.assertEqual((root/'data.json').read_bytes(),saved)
             self.assertEqual(next(s for s in result['series'] if s['id']=='sticky_cpi')['rates'],next(s for s in original['series'] if s['id']=='sticky_cpi')['rates'])
             self.assertEqual(next(s for s in result['series'] if s['id']=='cyclical_pce')['rates'],next(s for s in original['series'] if s['id']=='cyclical_pce')['rates'])
@@ -112,12 +112,30 @@ class ExtraTests(unittest.TestCase):
     def test_cpi_annual_rate_uses_unadjusted_index(self):
         dates=pd.date_range('2025-01-01',periods=14,freq='MS')
         f=pd.DataFrame({'observation_date':dates,'CPIAUCSL':[100+i for i in range(14)],'CPILFESL':[100+i for i in range(14)],'CPIAUCNS':[100+2*i for i in range(14)],'CPILFENS':[100+2*i for i in range(14)]})
+        for _,_,sa,nsa,_ in BLS_SPECS[2:]:
+            f[sa]=f.CPIAUCSL;f[nsa]=f.CPIAUCNS
         items,_=parse_bls(f.to_csv(index=False).encode())
         self.assertAlmostEqual(items[0]['_rates']['year'].iloc[12],24)
         self.assertAlmostEqual(items[0]['_rates']['monthly'].iloc[12],(112/111-1)*100)
         f.loc[0,'CPIAUCNS']=None
         items,_=parse_bls(f.to_csv(index=False).encode())
         self.assertTrue(pd.isna(items[0]['_rates']['year'].iloc[12]))
+        self.assertEqual(len(items),7)
+        with self.assertRaisesRegex(ValueError,'schema changed'):
+            parse_bls(f.drop(columns='CUSR0000SEHA').to_csv(index=False).encode())
+
+    def test_official_nonhousing_pce_index_and_compounding(self):
+        rows=[[None]*17 for _ in range(8)]
+        months=pd.period_range('2025-01',periods=14,freq='M')
+        rows[7]=['Line',None,None]+[str(m).replace('-','M') for m in months]
+        rows.append([28,'PCE services excluding energy and housing','IA001260']+[100*1.002**i for i in range(14)])
+        b=BytesIO();pd.DataFrame(rows).to_excel(b,sheet_name='T20804-M',index=False,header=False)
+        s,index=parse_nonhousing_pce(b.getvalue())
+        self.assertEqual(s['code'],'IA001260')
+        self.assertEqual(s['family'],'PCE')
+        self.assertAlmostEqual(s['_rates']['monthly'].iloc[-1],.2)
+        self.assertAlmostEqual(s['_rates']['year'].iloc[-1],(1.002**12-1)*100)
+        self.assertEqual(len(index),14)
 
     def test_atlanta_published_columns_and_fraction_units(self):
         columns=['Date']

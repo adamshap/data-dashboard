@@ -16,7 +16,7 @@ except Exception:
 now=datetime.now(timezone.utc)
 previous_month=f'{now.year-1}-12' if now.month==1 else f'{now.year}-{now.month-1:02}'
 extra={s['id']:s for s in state['series']}
-cpi_ids={'cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
+cpi_ids={'cpi','core_cpi','cpi_core_goods','cpi_services_ex_energy','cpi_shelter','cpi_rent','cpi_oer','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
 # Independent CPI polling: never wait for the later BEA release. Before a source
 # publishes, leave its existing vintage unchanged; hourly checks keep retrying.
 cpi_pending=any(k not in extra or extra[k]['through']<previous_month for k in cpi_ids)
@@ -24,7 +24,8 @@ median_pending='median_pce' not in extra or extra['median_pce']['through']<gate.
 sf_expected=max(state['bea_through'],gate.get('expected_month',''))
 sf_pending=sf_needs_refresh(extra,sf_expected)
 sd_pending=sd_needs_refresh(extra,sf_expected)
-pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or sf_pending or sd_pending or os.environ.get('FORCE')=='true'
+nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousing_services']['through']<sf_expected
+pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or sf_pending or sd_pending or nonhousing_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'fetch_sources':pending}))
 if os.environ.get('GITHUB_OUTPUT'):
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:
