@@ -6,6 +6,32 @@ let data,
   chart,
   version,
   selected = ["headline", "core"];
+let previousRate = "year";
+const inflationTableNote = $("table-note").textContent;
+function hasExpectations() {
+  return data?.series.some(
+    (s) => selected.includes(s.id) && s.measure_type === "expectation",
+  );
+}
+function valuesFor(s, rate) {
+  return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
+}
+function syncRateMode() {
+  const active = hasExpectations(),
+    select = $("rate");
+  if (active && select.value !== "reported") {
+    previousRate = select.value;
+    select.value = "reported";
+  }
+  if (!active && select.value === "reported") select.value = previousRate;
+  for (const option of select.options) {
+    option.disabled = active && option.value !== "reported";
+    option.hidden = option.value === "reported" ? !active : active;
+  }
+  select.title = active
+    ? "Expectations are quoted annual rates; price-index transformations do not apply."
+    : "";
+}
 function latest() {
   return (
     data.series
@@ -70,6 +96,14 @@ const seriesGroups = [
       "core_sticky_cpi",
       "core_flexible_cpi",
     ],
+  ],
+  [
+    "Expectations · Consumer surveys",
+    ["exp_ny_1", "exp_ny_3", "exp_ny_5", "exp_mich_1", "exp_mich_5_10"],
+  ],
+  [
+    "Expectations · Markets",
+    ["exp_market_5", "exp_market_10", "exp_market_5_5"],
   ],
 ];
 const month = (s) =>
@@ -141,6 +175,7 @@ function filterPicker() {
 function changeSelection(next) {
   const followLatest = $("end").value === latest();
   selected = next;
+  syncRateMode();
   if (followLatest) $("end").value = latest();
   syncPicker();
   renderTable();
@@ -183,6 +218,16 @@ function renderPicker() {
   filterPicker();
 }
 function renderTable() {
+  const expectations = hasExpectations();
+  $("indicators")
+    .closest("table")
+    .classList.toggle("expectations-table", Boolean(expectations));
+  $("indicator-head").innerHTML = expectations
+    ? '<tr><th scope="col">Indicator</th><th scope="col">Annual rate</th><th scope="col">Horizon</th><th scope="col">As of</th></tr>'
+    : '<tr><th scope="col">Indicator</th><th scope="col">Monthly</th><th scope="col">1m ann.</th><th scope="col">3m ann.</th><th scope="col">6m ann.</th><th scope="col">12m</th></tr>';
+  $("table-note").textContent = expectations
+    ? "Reported annual expectations at the stated horizons. Observed inflation lines show 12-month changes; supply/demand contributions remain in percentage points. Market series are monthly averages, including a partial latest month."
+    : inflationTableNote;
   $("selected-table-section").hidden = selected.length === 0;
   $("indicators").replaceChildren();
   for (const id of selected) {
@@ -202,7 +247,10 @@ function renderTable() {
           (s.unit === "pp" ? " (pp)" : ""),
       ),
     );
-    if (s.through < (data.latest_month || data.bea_through)) {
+    if (
+      !expectations &&
+      s.through < [data.bea_through, data.cpi_through].sort().at(-1)
+    ) {
       const tag = document.createElement("span");
       tag.className = "date-tag";
       tag.textContent = month(s.through);
@@ -223,7 +271,7 @@ function renderTable() {
       const detail = document.createElement("tr");
       detail.className = "definition-row";
       const cell = document.createElement("td");
-      cell.colSpan = 6;
+      cell.colSpan = expectations ? 4 : 6;
       cell.style.cssText =
         "white-space:normal;font-size:13px;text-align:left;color:#60727d;padding:10px";
       cell.textContent = s.definition;
@@ -235,11 +283,32 @@ function renderTable() {
     td.append(label);
     row.append(td);
     const i = data.dates.indexOf(s.through);
-    for (const h of horizons) {
-      const cell = document.createElement("td");
-      cell.textContent = format(s.rates[h][i]);
-      row.append(cell);
-    }
+    if (expectations) {
+      for (const text of [
+        format(valuesFor(s, "reported")[i]) + (s.unit === "pp" ? " pp" : "%"),
+        s.horizon || "Observed 12-month change",
+        s.source_as_of?.length === 10
+          ? new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString(
+              "en-US",
+              {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+                timeZone: "UTC",
+              },
+            )
+          : month(s.through),
+      ]) {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        row.append(cell);
+      }
+    } else
+      for (const h of horizons) {
+        const cell = document.createElement("td");
+        cell.textContent = format(s.rates[h][i]);
+        row.append(cell);
+      }
     $("indicators").append(row);
   }
 }
@@ -254,7 +323,7 @@ function draw() {
       label: s.name,
       isBls: s.source === "BLS via FRED",
       unit: s.unit || "percent",
-      data: dates.map((x) => s.rates[rate][x.i]),
+      data: dates.map((x) => valuesFor(s, rate)[x.i]),
       borderColor: colors[j],
       backgroundColor: colors[j],
       borderWidth: 2,
@@ -316,6 +385,9 @@ function draw() {
         ? " Their 3- and 6-month views are unavailable."
         : "");
   const cfg = { labels: dates.map((x) => x.d), datasets };
+  if (hasExpectations())
+    $("chart-note").textContent +=
+      " Expectations are reported annual rates at their labeled horizons; observed inflation uses 12-month changes. Market measures are monthly averages and include risk/liquidity premiums.";
   if (chart) {
     chart.options.scales.y.title.text = axisLabel();
     chart.data = cfg;
@@ -418,6 +490,7 @@ async function load(initial = false) {
     $(id).min = data.dates[12];
     $(id).max = data.latest_month || data.bea_through;
   }
+  syncRateMode();
   renderPicker();
   renderTable();
   if (initial) setRange("10");
@@ -514,7 +587,7 @@ $("csv").onclick = () => {
     ],
     ...visibleDates().map((x) => [
       x.d,
-      ...series.map((s) => s.rates[$("rate").value][x.i] ?? ""),
+      ...series.map((s) => valuesFor(s, $("rate").value)[x.i] ?? ""),
     ]),
   ];
   save(

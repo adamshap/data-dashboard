@@ -69,6 +69,7 @@
               <option value="three">3-month annualized</option>
               <option value="annualized">1-month annualized</option>
               <option value="monthly">Monthly change</option>
+              <option value="reported" hidden>Annual rates</option>
             </select></label
           >
           <div class="range-group">
@@ -117,7 +118,7 @@
               Latest selected series, in percent or percentage points as
               labeled.
             </caption>
-            <thead>
+            <thead id="indicator-head">
               <tr>
                 <th scope="col">Indicator</th>
                 <th scope="col">Monthly</th>
@@ -130,7 +131,7 @@
             <tbody id="indicators"></tbody>
           </table>
         </div>
-        <p class="note">
+        <p class="note" id="table-note">
           Percent change; supply/demand contributions are in percentage points
           (pp). Monthly and annualized rates are seasonally adjusted; BLS CPI
           12-month rates use unadjusted indexes. “Ann.” means annualized;
@@ -140,6 +141,53 @@
       </section>
       <details class="sources">
         <summary>Sources and definitions</summary>
+        <p>
+          Inflation expectations are quoted annual percentages at the horizons
+          shown in the series names and table. They are not monthly price
+          changes and are not reannualized. When expectations are selected,
+          observed inflation is shown as its 12-month change for comparison.
+          Market inflation compensation includes risk and liquidity premiums.
+          Daily market quotes are averaged by month; the latest month may be
+          partial.
+        </p>
+        <p>
+          Consumer surveys:
+          <a href="https://www.newyorkfed.org/microeconomics/topics/inflation"
+            >New York Fed Survey of Consumer Expectations</a
+          >
+          (1-, 3- and 5-year ahead) and
+          <a href="https://www.sca.isr.umich.edu/tables.html"
+            >University of Michigan Surveys of Consumers</a
+          >
+          (next year and next 5–10 years). NY Fed 3- and 5-year horizons refer
+          to one-year inflation at those future horizons, not averages over 3 or
+          5 years. Source: Surveys of Consumers, University of Michigan.
+        </p>
+        <p>
+          Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve
+          Bank of New York (FRBNY). The SCE data are available without charge at
+          <a href="https://www.newyorkfed.org/microeconomics/sce"
+            >www.newyorkfed.org</a
+          >
+          and may be used subject to license terms posted there. FRBNY disclaims
+          any responsibility for this analysis and interpretation of Survey of
+          Consumer Expectations data.
+        </p>
+        <p>
+          Market measures: Federal Reserve Bank of St. Louis/FRED
+          <a href="https://fred.stlouisfed.org/series/T5YIE">5-year breakeven</a
+          >,
+          <a href="https://fred.stlouisfed.org/series/T10YIE"
+            >10-year breakeven</a
+          >
+          and
+          <a href="https://fred.stlouisfed.org/series/T5YIFR"
+            >5-year, 5-year-forward inflation compensation</a
+          >. Expectations sources are checked approximately every six hours
+          independently of BEA releases; source failures preserve existing data
+          and retry on the next scheduled check.
+        </p>
+
         <p>
           BEA price indexes:
           <a

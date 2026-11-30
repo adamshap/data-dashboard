@@ -1,0 +1,45 @@
+from datetime import datetime,timedelta,timezone
+from io import BytesIO
+import sys
+from pathlib import Path
+import unittest
+import pandas as pd
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from expectations import parse_ny,parse_michigan,parse_market
+from source_status import expectations_due
+
+class ExpectationsTests(unittest.TestCase):
+    def test_michigan_rates_are_reported_not_transformed(self):
+        items=parse_michigan(b'Month,YYYY,PX_MD,PX5_MD\r\r\nOctober,2026,4.7,3.5\r\r\nNovember,2026,3.7,3.3\r\r\n')
+        self.assertEqual(items[0]['_rates']['reported'].iloc[-1],3.7)
+        self.assertEqual(items[1]['_rates']['reported'].iloc[-1],3.3)
+        for item in items:
+            self.assertEqual(item['family'],'Expectations')
+            self.assertTrue(item['_rates']['monthly'].isna().all())
+            self.assertTrue(item['_rates']['year'].isna().all())
+
+    def test_ny_uses_median_expectations_and_distinct_horizons(self):
+        rows=[[None]*14 for _ in range(4)]
+        for col,name in [(1,'Median one-year ahead expected inflation rate'),(2,'Median three-year ahead expected inflation rate'),(10,'Median five-year ahead expected inflation rate')]:rows[3][col]=name
+        rows.extend([[202609,3.9,3.3]+[None]*7+[3.0]+[None]*3,[202610,3.8,3.2]+[None]*7+[2.9]+[None]*3])
+        b=BytesIO();pd.DataFrame(rows).to_excel(b,sheet_name='Inflation expectations',index=False,header=False)
+        items=parse_ny(b.getvalue())
+        self.assertEqual([s['_rates']['reported'].iloc[-1] for s in items],[3.8,3.2,2.9])
+        self.assertIn('starting 2 years',items[1]['definition'])
+        self.assertIn('starting 4 years',items[2]['definition'])
+
+    def test_market_monthly_average_and_latest_quote_date(self):
+        raw=b'observation_date,T5YIE,T10YIE,T5YIFR\n2026-10-29,2,3,4\n2026-10-30,4,5,6\n2026-11-02,6,7,8\n2026-11-03,,,\n'
+        items=parse_market(raw)
+        self.assertEqual(items[0]['_rates']['reported'].tolist(),[3,6])
+        self.assertEqual(items[0]['source_as_of'],'2026-11-02')
+        self.assertEqual(items[0]['through'],'2026-11')
+        self.assertIn('premiums',items[0]['definition'])
+
+    def test_refresh_schedule_is_independent_of_bea(self):
+        now=datetime(2026,11,29,18,tzinfo=timezone.utc)
+        self.assertTrue(expectations_due({},now))
+        self.assertFalse(expectations_due({'checked_at':(now-timedelta(hours=5)).isoformat()},now))
+        self.assertTrue(expectations_due({'checked_at':(now-timedelta(hours=6)).isoformat()},now))
+
+if __name__=='__main__':unittest.main()

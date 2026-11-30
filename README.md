@@ -1,6 +1,6 @@
 # Inflation dashboard
 
-A compact, static dashboard of official PCE and CPI inflation indicators, hosted on GitHub Pages. No Haver connection, BEA API key, private data, or running personal computer is required.
+A compact, static dashboard of official PCE and CPI inflation indicators and inflation expectations, hosted on GitHub Pages. No Haver connection, BEA API key, private data, or running personal computer is required.
 
 ## Data
 
@@ -10,7 +10,7 @@ Dallas Fed supplies rounded one-, six- and twelve-month annual inflation rates. 
 
 ## Automatic updates
 
-The official BEA iCalendar gates downloads. Scheduled checks start at 8:31 a.m. Eastern on release days, then repeat every ten minutes through 9:21, and hourly at :31 thereafter. GitHub schedules are best effort and can start late. Outside a pending release, no data downloads occur. Dallas retries continue after BEA succeeds if Dallas is behind. Failures preserve validated data and appear as failed GitHub Actions runs; BEA can publish independently of Dallas. Enable workflow failure notifications in GitHub notification settings.
+The official BEA iCalendar gates PCE downloads. Scheduled checks start at 8:31 a.m. Eastern on release days, then repeat every ten minutes through 9:21, and hourly at :31 thereafter. GitHub schedules are best effort and can start late. CPI and expectations have independent freshness checks described below. Dallas retries continue after BEA succeeds if Dallas is behind. Failures preserve validated data and appear as failed GitHub Actions runs; BEA can publish independently of Dallas. Enable workflow failure notifications in GitHub notification settings.
 
 Full-history downloads incorporate revisions, including annual benchmarks. This dashboard does not estimate a model or freeze September vintages. Manual Actions runs can force a refresh if BEA corrects a release after the first successful download.
 
@@ -20,7 +20,7 @@ Run `pip install -r automation/requirements.txt`, `python automation/update_all.
 
 ## CPI and median inflation
 
-The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 38 indicators in total.
+The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 38 inflation indicators plus eight expectations measures, 46 series in total.
 
 Median PCE comes directly from Cleveland Fed full-history CSV (monthly percent changes and published year-over-year rates). Median/trimmed CPI CSV monthly changes are fractions, converted to percentages. Atlanta workbook monthly changes are also fractions; its published 1-, 3- and 12-month horizons are retained, and six-month rates compound its unrounded monthly observations. Derived rates require every month in the window; no missing-month interpolation is added.
 
@@ -48,4 +48,12 @@ PCE services excluding energy and housing is BEA's official IA001260 chain-type 
 
 CPI shelter, rent of primary residence, owners' equivalent rent of residences, core goods (commodities less food and energy), and services less energy use paired BLS seasonally adjusted and unadjusted indexes distributed by FRED. Monthly/annualized rates use SA indexes; year-over-year uses NSA indexes. FRED exports are fetched in batches of at most ten series and validated as a complete 14-index panel, preventing silent export truncation. Full histories incorporate revisions. Missing source observations remain blank.
 
-The grouped picker contains 38 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.
+The grouped picker contains 46 series. Search supports multiple words, group names and common aliases such as OER and supercore. A fixed picker header/footer keeps search, selection count, Reset and Done within reach. Selected chart labels have remove buttons; the table contains only selected series and disappears when none are selected. The chart, source colors, font and compact layout remain consistent across desktop and mobile.
+
+## Inflation expectations
+
+Separate consumer-survey and market groups contain New York Fed SCE median one-, three- and five-year-ahead expectations; University of Michigan median one-year and five-to-ten-year expectations; and FRED Treasury five-year and ten-year breakevens and the five-year/five-year forward rate. NY Fed three- and five-year measures describe one-year inflation starting two and four years ahead, rather than averages over three or five years. Original public source histories and attribution appear in Sources and definitions and the Excel workbook.
+
+Expectations are reported annual percentages. Selecting any expectation switches to Annual rates: expectations retain their quoted values, observed inflation uses its 12-month change, and contribution series retain percentage-point units. Monthly and annualized price-index transformations cannot be applied to forecasts. The selected table then shows annual rate, horizon and observation date. Removing the last expectation restores the previous inflation-rate view. Downloads follow the same rules.
+
+Daily market quotes are averaged by calendar month to share the survey/inflation timeline. The latest month is partial, and its last available trading date is shown separately. Market compensation includes inflation risk and liquidity premiums and is not a pure expectation. Independent scheduled refreshes run approximately every six hours; a failed source preserves its previous history and is retried at the next scheduled check. Successful check timestamps are committed separately without republishing an unchanged site.

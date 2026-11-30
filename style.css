@@ -816,3 +816,19 @@ td .info {
     padding-right: 3px;
   }
 }
+
+.expectations-table th:nth-child(3),
+.expectations-table td:nth-child(3) {
+  text-align: left;
+  white-space: normal;
+  min-width: 160px;
+  max-width: 240px;
+}
+.expectations-table td:nth-child(3) {
+  color: #60727d;
+  font-size: 13px;
+}
+.expectations-table td:nth-child(4) {
+  white-space: nowrap;
+  font-size: 13px;
+}
