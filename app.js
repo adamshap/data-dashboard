@@ -787,7 +787,7 @@ function draw() {
         ? " Their 3- and 6-month views are unavailable."
         : "");
   if (data.series.some(s => selected.includes(s.id) && s.measure_type === "real_activity" && s.frequency === "Quarterly"))
-    $("chart-note").textContent += " Quarterly series: quarter-end observations; no monthly rates.";
+    $("chart-note").textContent += " Quarterly series: dots mark quarter ends; lines connect observations without monthly estimates.";
   if (data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"))
     $("chart-note").textContent += " Sentiment uses the right axis (standard deviations from 2016–2019); the table shows index levels.";
   if (selected.includes("real_retail") && ["year", "reported"].includes(rate))
@@ -1112,9 +1112,10 @@ function renderHeatmap() {
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
+          deviation = spendingView && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
           rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : s.measure_type === "sentiment" ? "published index level" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
-            : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}.`;
+            : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`;
         button.type = "button";
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
