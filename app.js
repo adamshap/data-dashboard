@@ -1029,7 +1029,7 @@ function renderHeatmap() {
   $("heatmap-head").replaceChildren(head);
   $("heatmap-body").replaceChildren();
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
-  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–2019 pre-pandemic average, scaled by its historical variation.";
+  $("heatmap-detail").textContent = "Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.";
   let rowIndex = 0;
   for (const [group, ids] of seriesGroups) {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean);
@@ -1118,7 +1118,7 @@ function syncHeatmapView() {
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
   syncHeatmapView();
-  $("heatmap-detail").textContent = "Colors show deviations from each measure’s 2016–2019 pre-pandemic average, scaled by its historical variation.";
+  $("heatmap-detail").textContent = "Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.";
 }));
 window.matchMedia("(max-width: 640px)").addEventListener("change", syncHeatmapView);
 window.matchMedia("(min-width: 1024px)").addEventListener("change", syncHeatmapView);
