@@ -15,6 +15,7 @@ import urllib.request
 import numpy as np
 import pandas as pd
 from update import rates, clean
+from pressure_indicators import GSCPI_URL,SHORTAGE_URL,SHORTAGE_PAGE,EPU_URL,CATEGORIES_URL,CATEGORIES,SHORTAGES,parse_gscpi,parse_shortages,parse_epu,parse_categories
 from activity_indicators import PRODUCTIVITY_URL,GAP_URL,TFP_URL,TFP_PAGE,PRODUCTIVITY_SPECS,parse_productivity,parse_gap,parse_tfp
 from source_releases import day, text, match, record, collect
 
@@ -63,6 +64,10 @@ GROUPS=[
  ['Businesses · Productivity',[s[0] for s in PRODUCTIVITY_SPECS]+['tfp','tfp_util'],'Businesses'],
  ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
  ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
+ ['Conditions · Supply chains',['gscpi'],'Conditions'],
+ ['Conditions · Shortages',[s[0] for s in SHORTAGES],'Conditions'],
+ ['Policy uncertainty · Headline',['epu'],'Conditions'],
+ ['Policy uncertainty · U.S. categories',[s[0] for s in CATEGORIES],'Conditions'],
  ['Sentiment · Households',['consumer_sentiment','consumer_conditions','consumer_expectations'],'Sentiment'],
  ['Sentiment · Businesses (Philadelphia Fed)',['business_conditions','business_outlook','business_capex_outlook'],'Sentiment'],
  ['Sentiment · News',['news_sentiment'],'Sentiment']]
@@ -278,7 +283,16 @@ def release_dates(items,previous,downloader=fetch):
         try:
             if len(periods)!=1:raise ValueError('Source series vintages disagree')
             period=next(iter(periods));s=members[0]
-            if source=='SF Fed · Total factor productivity':
+            if source=='Caldara, Iacoviello & Yu · Shortages':
+                url=SHORTAGE_PAGE;body=text(get(url).decode('utf8',errors='replace'))
+                at=day(match(r'Last updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',body))
+                if (pd.Period(at,freq='M')-1).strftime('%Y-%m')!=s['through']:raise ValueError('Shortage update month does not match reference period')
+                candidate=record(at,period,'Updated',url,now)
+            elif source in ('New York Fed · Supply chain pressure','Baker, Bloom & Davis · U.S. EPU','Baker, Bloom & Davis · Categorical EPU'):
+                # These download files expose reference periods but no verified
+                # posting timestamp. Do not manufacture one from retrieval time.
+                raise ValueError('Provider publication date not verified; observation month shown')
+            elif source=='SF Fed · Total factor productivity':
                 body=text(get(TFP_PAGE).decode('utf8',errors='replace'))
                 at=day(match(r'Updated\s+(\d{1,2}/\d{1,2}/\d{4})',body))
                 if not re.search(r'ending in the '+['first','second','third','fourth'][int(period[-1])-1]+r' quarter of '+period[:4],body,re.I):raise ValueError('TFP source period mismatch')
@@ -345,7 +359,7 @@ def publish(content):
     definitions=[];levels={'date':content['dates']}
     for s in content['series']:
         for h,values in s['rates'].items():
-            if s.get('measure_type')!='sentiment' or h=='reported':columns[s['id']+'_'+h]=values
+            if s.get('measure_type') not in ('sentiment','index') or h=='reported':columns[s['id']+'_'+h]=values
         if s.get('levels') is not None:levels[s['id']]=s['levels']
         definitions.append({k:v for k,v in s.items() if k not in ('rates','levels','quarterly')})
     frame=pd.DataFrame(columns);workbook=BytesIO()
@@ -372,11 +386,11 @@ def publish(content):
 def run(cache=None):
     previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
     gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS};errors=[]
-    cache_names={BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx'}
+    cache_names={BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
     def get(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     def task(pair):
         label,fn=pair
         try:

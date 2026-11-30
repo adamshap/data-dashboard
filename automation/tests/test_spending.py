@@ -92,7 +92,7 @@ class SpendingTests(unittest.TestCase):
         self.assertEqual({s['id'] for s in d['series']},sp.ALL_IDS)
         ids=[key for _,keys,_ in d['groups'] for key in keys]
         self.assertEqual(len(ids),len(set(ids)))
-        self.assertEqual(len(d['series']),54)
+        self.assertEqual(len(d['series']),73)
         self.assertIsInstance(d['source_releases'],dict)
         for s in d['series']:
             with self.subTest(series=s['id']):
@@ -136,7 +136,7 @@ class SpendingTests(unittest.TestCase):
             self.assertIsNone(current['industrial_production']['levels'][-1])
             self.assertEqual(new['dates'][-1],str(next_month))
             self.assertAlmostEqual(current['real_pce']['rates']['year'][i],pce[0]['rates']['year'][i],places=6)
-            self.assertEqual(len(new['series']),54)
+            self.assertEqual(len(new['series']),73)
 
     def test_manufacturing_nominal_growth_and_separate_price_adjustment(self):
         f=pd.DataFrame({'observation_date':['2016-01-01','2016-02-01']})

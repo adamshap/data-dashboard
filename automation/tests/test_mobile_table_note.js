@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8");
 const context=vm.createContext({horizons:["monthly","annualized","three","six","year"]});
-vm.runInContext(source.slice(source.indexOf("function valuesFor("),source.indexOf("function seriesAxis("))+
+vm.runInContext(source.slice(source.indexOf("function isIndexMeasure("),source.indexOf("function seriesAxis("))+
   source.slice(source.indexOf("function compactTableNote("),source.indexOf("function responsiveTickLimit(")),context);
 const dates=["2026-10"], pce={through:dates[0],rates:{monthly:[.3],annualized:[3.6],three:[3.5],six:[3.4],year:[3.2]}};
 const note=(items,rate)=>context.compactTableNote(items,rate,dates);

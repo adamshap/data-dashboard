@@ -24,7 +24,7 @@ for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
  assert.equal(stats.n,s.frequency==="Quarterly"?16:48,s.id);
  assert.ok(stats.sd>0,s.id+" sample standard deviation");
- if(s.measure_type==="sentiment"){
+ if(["sentiment","index"].includes(s.measure_type)){
   assert.equal(ctx.seriesAxis(s),"sentiment");
   for(const horizon of ["monthly","annualized","three","six","year","sentiment"])
    assert.deepEqual(ctx.valuesFor(s,horizon),s.rates.reported,s.id+" index must never be transformed");
@@ -38,8 +38,8 @@ for(const s of data.series){
 ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
 for(const basis of ["real","nominal"]){
  const groups=ctx.manufacturingGroups(data.groups,data.series,basis),ids=groups.flatMap(g=>g[1]),manufacturing=groups.filter(g=>g[3]);
- assert.equal(ids.length,47,"Manufacturing must appear once rather than as duplicate nominal and real lists");
- assert.equal(new Set(ids).size,47);assert.equal(manufacturing.length,1);assert.equal(manufacturing[0][1].length,7);
+ assert.equal(ids.length,66,"Manufacturing must appear once rather than as duplicate nominal and real lists");
+ assert.equal(new Set(ids).size,66);assert.equal(manufacturing.length,1);assert.equal(manufacturing[0][1].length,7);
  assert.ok(manufacturing[0][1].every(id=>id.startsWith(basis+"_")));
  assert.equal(ctx.manufacturingVariant("real_gdp",basis,data.series),"real_gdp");
  assert.equal(ctx.manufacturingVariant("real_pce",basis,data.series),"real_pce");
@@ -79,4 +79,7 @@ const gap=data.series.find(s=>s.id==="output_gap");
 for(const h of ["monthly","three","year","gap"]) assert.deepEqual(ctx.valuesFor(gap,h),gap.rates.reported);
 assert.equal(ctx.valueScales(12).y.display,true);
 ctx.selected=["output_gap","real_pce"];ctx.syncRateMode();assert.equal(rate.value,"three","Restore the rate selected before viewing the output gap");
-console.log("Spending: all 54 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");
+console.log("Spending: all 73 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");
+
+ctx.selected=["gscpi","epu"];ctx.syncRateMode();assert.equal(rate.value,"sentiment");assert.equal(rate.options[0].textContent,"Index level");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.title.text,"Indexes (std. dev.)");
+ctx.selected=["real_gdp","gscpi"];ctx.syncRateMode();assert.equal(rate.options.length,3);const qPressure=ctx.asQuarterlySeries(data.series.find(s=>s.id==="gscpi"),data.dates);assert.ok(qPressure.rates.reported.some(Number.isFinite));assert.ok(qPressure.rates.year.every(v=>v===null));
