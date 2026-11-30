@@ -80,6 +80,9 @@ function syncRateMode() {
         ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
         : "";
 }
+function responsiveTickLimit(width) {
+  return width < 380 ? 3 : width < 640 ? 4 : 7;
+}
 function latest() {
   return (
     data.series
@@ -93,7 +96,6 @@ function latest() {
 }
 const seriesGroups = [
   ["PCE · Main", ["headline", "core"]],
-  ["PCE · Inflation momentum", ["ismi"]],
   [
     "PCE · Underlying measures",
     [
@@ -133,6 +135,7 @@ const seriesGroups = [
       "ambiguous_core_pce",
     ],
   ],
+  ["PCE · Inflation momentum", ["ismi"]],
   ["CPI · Main", ["cpi", "core_cpi"]],
   ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy"]],
   ["CPI · Housing", ["cpi_shelter", "cpi_rent", "cpi_oer"]],
@@ -484,6 +487,11 @@ function draw() {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
+      onResize: (resizedChart) => {
+        resizedChart.options.scales.x.ticks.maxTicksLimit = responsiveTickLimit(
+          window.innerWidth,
+        );
+      },
       interaction: { intersect: false, mode: "index" },
       plugins: {
         legend: { display: false },
@@ -505,7 +513,7 @@ function draw() {
         x: {
           grid: { display: false },
           ticks: {
-            maxTicksLimit: window.innerWidth < 640 ? 4 : 7,
+            maxTicksLimit: responsiveTickLimit(window.innerWidth),
             maxRotation: 0,
             font: { family: "Source Sans", size: 12 },
             callback: function (value) {
