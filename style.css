@@ -609,21 +609,42 @@ td .info {
 }
 footer {
   max-width: 1144px;
-  margin: 60px auto 0;
-  padding: 18px 0 24px;
+  width: calc(100% - 56px);
+  margin: 48px auto 0;
+  padding: 14px 0 20px;
   border-top: 1px solid #e4e9eb;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif;
   font-size: 13px;
   color: #71828b;
+  line-height: 1.5;
   display: flex;
-  gap: 24px;
+  align-items: baseline;
   justify-content: space-between;
+  gap: 24px;
 }
 footer > a {
+  color: inherit;
   white-space: nowrap;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 footer p {
   margin: 0;
   max-width: 690px;
+}
+@media (max-width: 768px) {
+  footer { width: calc(100% - 32px); }
+}
+@media (max-width: 640px) {
+  footer { margin-top: 32px; padding: 12px 0 16px; display: block; }
+  footer p { margin-top: 6px; font-size: 12px; }
+}
+@media (max-width: 360px) {
+  footer { width: calc(100% - 24px); }
+  header, main { padding-left: 12px; padding-right: 12px; }
+}
+@media (min-width: 641px) and (max-width: 768px) {
+  header, main { padding-left: 16px; padding-right: 16px; }
 }
 @media (max-width: 640px) {
   header {
@@ -758,15 +779,6 @@ footer p {
   }
   .sources {
     margin-top: 18px;
-  }
-  footer {
-    margin: 42px 16px 0;
-    padding: 15px 0 20px;
-    display: block;
-  }
-  footer p {
-    margin-top: 6px;
-    font-size: 12px;
   }
 }
 
