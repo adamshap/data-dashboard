@@ -108,3 +108,7 @@ The Rate select contains only the five inflation transformations for ordinary/mi
 ## Responsive selected-values table
 
 At phone widths (640px and below), the selected-series table shows only Indicator and the value at the active rate. Forecast/trend/ISMI rows retain horizon and observation date below the name, and values retain percent, percentage-point or share units. Wider layouts retain all rate columns and subtly highlight the active one. Crossing the breakpoint rebuilds the table; definition disclosures span the correct columns. The series selector and active date preset use stronger contrast from the existing palette. Rate changes preserve the active date preset. Chart rendering, dimensions, colors, PNG generation and image-only sharing remain unchanged.
+
+## Desktop month-range picker
+
+At widths above 640px, one date-range summary opens a compact year selector and month grid. Select a start month, then an end month; Apply commits the draft, while Cancel, Escape or clicking outside discards it. The selected range and endpoints are highlighted. Bounds follow the existing input/data bounds, including single-month ranges. Quick 1Y/2Y/5Y/10Y/20Y/All controls remain visible and update the range summary. The original From/To month inputs are deliberately retained on phones at Adam's request; switching to phone width closes the desktop picker. Popup positioning keeps it within the viewport, including short screens. The underlying start/end values still drive chart filtering, CSV/PNG and image-only sharing.

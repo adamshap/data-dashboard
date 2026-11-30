@@ -146,6 +146,31 @@
             <label>From<input type="month" id="start" /></label
             ><label>To<input type="month" id="end" /></label>
           </div>
+          <div class="desktop-date-range">
+            <span class="control-label">Date range</span>
+            <details id="date-range-picker">
+              <summary aria-label="Choose chart date range">
+                <span id="date-range-label">Choose dates</span><span aria-hidden="true">⌄</span>
+              </summary>
+              <div class="date-range-panel" role="dialog" aria-label="Choose date range">
+                <div class="date-range-targets" role="group" aria-label="Choose start or end month">
+                  <button type="button" id="range-start-target" aria-pressed="true">Start month<span id="range-start-label"></span></button>
+                  <button type="button" id="range-end-target" aria-pressed="false">End month<span id="range-end-label"></span></button>
+                </div>
+                <p id="range-hint" role="status">Choose the start month.</p>
+                <div class="range-year-controls">
+                  <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
+                  <select id="range-year" aria-label="Year"></select>
+                  <button type="button" id="range-year-next" aria-label="Next year">›</button>
+                </div>
+                <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
+                <div class="date-range-actions">
+                  <button type="button" id="range-cancel">Cancel</button>
+                  <button type="button" id="range-apply">Apply</button>
+                </div>
+              </div>
+            </details>
+          </div>
           <div class="range-options">
             <div class="presets" aria-label="Chart date range">
               <button data-years="1" aria-pressed="false">1Y</button

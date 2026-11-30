@@ -548,6 +548,7 @@ window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
   if (data) renderTable();
 });
 function draw() {
+  updateDateRangeLabel();
   $("csv").disabled = selected.length === 0;
   $("png").disabled = selected.length === 0;
   $("share").disabled = selected.length === 0;
@@ -720,6 +721,124 @@ function setRange(years) {
     );
   draw();
 }
+function validRangeMonth(value, min, max) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= min && value <= max;
+}
+function selectRangeMonth(draft, value, target, min, max) {
+  if (!validRangeMonth(value, min, max) || (target === "end" && value < draft.start)) return draft;
+  return target === "start"
+    ? { start: value, end: value > draft.end ? value : draft.end }
+    : { start: draft.start, end: value };
+}
+let rangeDraft = null, rangeTarget = "start", rangeYear;
+function updateDateRangeLabel() {
+  const start = $("start").value, end = $("end").value;
+  $("date-range-label").textContent = start && end ? month(start) + " – " + month(end) : "Choose dates";
+}
+function positionDateRange() {
+  if (!$("date-range-picker").open) return;
+  const box = $("date-range-picker").getBoundingClientRect(),
+    panel = document.querySelector(".date-range-panel"),
+    below = window.innerHeight - box.bottom - 16,
+    above = box.top - 16,
+    upward = below < 340 && above > below;
+  panel.style.top = upward ? "auto" : "calc(100% + 6px)";
+  panel.style.bottom = upward ? "calc(100% + 6px)" : "auto";
+  panel.style.left = Math.max(16 - box.left, Math.min(0, window.innerWidth - 16 - box.left - panel.offsetWidth)) + "px";
+  panel.style.maxHeight = Math.max(100, Math.min(420, upward ? above : below)) + "px";
+}
+function renderDateRange() {
+  if (!rangeDraft) return;
+  const min = $("start").min, max = $("end").max,
+    minYear = Number(min.slice(0, 4)), maxYear = Number(max.slice(0, 4));
+  rangeYear = Math.max(minYear, Math.min(maxYear, rangeYear));
+  $("range-start-label").textContent = month(rangeDraft.start);
+  $("range-end-label").textContent = month(rangeDraft.end);
+  for (const target of ["start", "end"])
+    $("range-" + target + "-target").setAttribute("aria-pressed", String(rangeTarget === target));
+  $("range-hint").textContent = "Choose the " + rangeTarget + " month.";
+  $("range-year").replaceChildren();
+  for (let year = minYear; year <= maxYear; year++) {
+    const option = document.createElement("option");
+    option.value = String(year);
+    option.textContent = String(year);
+    $("range-year").append(option);
+  }
+  $("range-year").value = String(rangeYear);
+  $("range-year-prev").disabled = rangeYear === minYear;
+  $("range-year-next").disabled = rangeYear === maxYear;
+  $("range-months").replaceChildren();
+  for (let m = 1; m <= 12; m++) {
+    const value = String(rangeYear) + "-" + String(m).padStart(2, "0"),
+      button = document.createElement("button"),
+      edge = value === rangeDraft.start || value === rangeDraft.end;
+    button.type = "button";
+    button.dataset.month = value;
+    button.textContent = month(value).split(" ")[0];
+    button.disabled = !validRangeMonth(value, min, max) || (rangeTarget === "end" && value < rangeDraft.start);
+    button.classList.toggle("in-range", value >= rangeDraft.start && value <= rangeDraft.end);
+    button.classList.toggle("range-edge", edge);
+    button.setAttribute("aria-pressed", String(edge));
+    button.setAttribute("aria-label", month(value) + ", select " + rangeTarget + " month");
+    $("range-months").append(button);
+  }
+  positionDateRange();
+}
+function closeDateRange(restoreFocus = false) {
+  $("date-range-picker").open = false;
+  rangeDraft = null;
+  if (restoreFocus) $("date-range-picker").querySelector("summary").focus();
+}
+$("date-range-picker").addEventListener("toggle", () => {
+  if (!$("date-range-picker").open) { rangeDraft = null; return; }
+  if (!data) { closeDateRange(); return; }
+  rangeDraft = { start: $("start").value, end: $("end").value };
+  rangeTarget = "start";
+  rangeYear = Number(rangeDraft.start.slice(0, 4));
+  renderDateRange();
+});
+for (const target of ["start", "end"])
+  $("range-" + target + "-target").onclick = () => {
+    rangeTarget = target;
+    rangeYear = Number(rangeDraft[target].slice(0, 4));
+    renderDateRange();
+  };
+$("range-year").onchange = () => { rangeYear = Number($("range-year").value); renderDateRange(); };
+$("range-year-prev").onclick = () => { rangeYear--; renderDateRange(); };
+$("range-year-next").onclick = () => { rangeYear++; renderDateRange(); };
+$("range-months").onclick = (event) => {
+  const button = event.target.closest("button[data-month]");
+  if (!button || button.disabled || !rangeDraft) return;
+  rangeDraft = selectRangeMonth(rangeDraft, button.dataset.month, rangeTarget, $("start").min, $("end").max);
+  if (rangeTarget === "start") {
+    rangeTarget = "end";
+    rangeYear = Number(rangeDraft.end.slice(0, 4));
+  }
+  renderDateRange();
+  $("range-" + rangeTarget + "-target").focus();
+};
+$("range-cancel").onclick = () => closeDateRange(true);
+$("range-apply").onclick = () => {
+  if (!rangeDraft || !validRangeMonth(rangeDraft.start, $("start").min, $("end").max) ||
+      !validRangeMonth(rangeDraft.end, rangeDraft.start, $("end").max)) return;
+  $("start").value = rangeDraft.start;
+  $("end").value = rangeDraft.end;
+  closeDateRange(true);
+  $("end").dispatchEvent(new Event("change", { bubbles: true }));
+};
+$("date-range-picker").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { event.preventDefault(); closeDateRange(true); }
+});
+$("date-range-picker").addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !$("date-range-picker").contains(event.relatedTarget)) closeDateRange();
+});
+document.addEventListener("pointerdown", (event) => {
+  if ($("date-range-picker").open && !$("date-range-picker").contains(event.target)) closeDateRange();
+});
+window.addEventListener("resize", () => {
+  if (window.innerWidth <= 640) closeDateRange();
+  else positionDateRange();
+});
 async function load(initial = false) {
   const m = await fetch("manifest.json?t=" + Date.now(), {
     cache: "no-store",
