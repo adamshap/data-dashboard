@@ -27,7 +27,7 @@ ismi_pending=ismi_needs_refresh(extra,sf_expected)
 nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousing_services']['through']<sf_expected
 expectation_path=root/'automation/expectations-state.json'
 expectation_state=json.loads(expectation_path.read_text()) if expectation_path.exists() else {}
-expectation_pending=expectations_due(expectation_state,now)
+expectation_pending=expectations_due(expectation_state,now) or not state.get('recessions')
 pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or sf_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'fetch_sources':pending}))
 if os.environ.get('GITHUB_OUTPUT'):

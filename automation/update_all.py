@@ -13,6 +13,7 @@ import update
 from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_due,cpi_needs_refresh,ismi_needs_refresh
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,parse_ny,parse_michigan,parse_market
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
+from recessions import URL as RECESSION_URL,parse_recessions
 
 ROOT=Path(__file__).resolve().parents[1]
 CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
@@ -165,6 +166,9 @@ def publish(content,indexes):
     raw=(json.dumps(content,separators=(',',':'),allow_nan=False)+'\n').encode()
     version=hashlib.sha256(raw).hexdigest()[:16]
     columns={'date':content['dates']}
+    if content.get('recessions'):
+        r=content['recessions']
+        columns['USREC']=[int(any(p['start']<=d<p['end'] for p in r['periods'])) if r['from']<=d<=r['through'] else None for d in content['dates']]
     for s in content['series']:
         for h,v in s['rates'].items():
             if s.get('measure_type') not in ('expectation','trend','momentum') or h=='reported':columns[s['id']+'_'+h]=v
@@ -173,6 +177,8 @@ def publish(content,indexes):
     workbook=BytesIO()
     with pd.ExcelWriter(workbook,engine='openpyxl') as writer:
         export.to_excel(writer,sheet_name='Inflation rates',index=False)
+        if content.get('recessions'):
+            pd.DataFrame({'date':content['dates'],'USREC':columns['USREC']}).to_excel(writer,sheet_name='Recessions',index=False)
         for name,frame in indexes.items(): frame.to_excel(writer,sheet_name=name,index=False)
         pd.DataFrame([{k:s.get(k,'') for k in ('name','code','source','through','source_as_of','source_period','frequency','measure_type','unit','y_axis','horizon','definition')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
         pd.DataFrame([{'source':'Philadelphia Fed SPF','url':SPF_URL,'additional_url':SPF_PCE_URL,'notes':'Quarterly median CPI one-year-ahead and ten-year CPI/PCE forecasts. Survey month only; no monthly fill.'},{'source':'Atlanta Fed Business Inflation Expectations','url':BIE_URL,'notes':'Mean expected own-firm unit-cost growth over next 12 months. Decimal fractions converted to percent.'},{'source':'Federal Reserve Bank of New York, Multivariate Core Trend Inflation','url':MCT_URL,'notes':'Published central annual-rate trend estimate. Historical values incorporate revisions; not official estimates of the New York Fed, its President, the Federal Reserve System, or the FOMC.'}]).to_excel(writer,sheet_name='Additional sources',index=False)
@@ -195,8 +201,16 @@ def run(force=False):
     errors=[]
     expectation_state_path=ROOT/'automation/expectations-state.json'
     expectation_state=json.loads(expectation_state_path.read_text()) if expectation_state_path.exists() else {}
-    check_expectations=force or expectations_due(expectation_state,datetime.now(timezone.utc)) or any(key not in {s['id'] for s in old_extra} for key in (*EXPECTATION_IDS,'mct'))
+    check_expectations=force or expectations_due(expectation_state,datetime.now(timezone.utc)) or not previous.get('recessions') or any(key not in {s['id'] for s in old_extra} for key in (*EXPECTATION_IDS,'mct'))
     expectation_failed=False
+    recession_data=previous.get('recessions')
+    if force or check_expectations or recession_data is None:
+        try:
+            candidate=parse_recessions(fetch(RECESSION_URL))
+            if recession_data and candidate['through']<recession_data['through']:raise ValueError('Recession source regressed')
+            recession_data=candidate
+        except Exception as exc:
+            errors.append('Recessions: '+str(exc));expectation_failed=True
     try: update.run(force)
     except Exception as exc: errors.append('PCE: '+str(exc))
     current=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))
@@ -258,6 +272,7 @@ def run(force=False):
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
         sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL,'ISMI dashboard':ISMI_URL})
+    if recession_data is not None:current['recessions']=recession_data
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
     if substantive!=old:

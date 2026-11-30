@@ -7,11 +7,11 @@ import shutil
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
     output.mkdir(parents=True,exist_ok=True)
-    for name in ('index.html','style.css','app.js','data.json','manifest.json','inflation.csv','inflation.xlsx'):
+    for name in ('index.html','analytics-preferences.html','style.css','app.js','data.json','manifest.json','inflation.csv','inflation.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)
     html=(ROOT/'index.html').read_text(encoding='utf-8')
-    for name in ('style.css','app.js'):
+    for name in ('style.css','app.js','assets/analytics.js'):
         version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
         html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
     (output/'index.html').write_text(html,encoding='utf-8')

@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="style.css" />
     <script src="assets/chart.umd.min.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="assets/analytics.js" defer></script>
   </head>
   <body>
     <main>
@@ -103,13 +104,22 @@
             <label>From<input type="month" id="start" /></label
             ><label>To<input type="month" id="end" /></label>
           </div>
-          <div class="presets" aria-label="Chart date range">
-            <button data-years="1" aria-pressed="false">1Y</button
-            ><button data-years="2" aria-pressed="false">2Y</button
-            ><button data-years="5" aria-pressed="false">5Y</button
-            ><button data-years="10" aria-pressed="true">10Y</button
-            ><button data-years="20" aria-pressed="false">20Y</button
-            ><button data-years="all" aria-pressed="false">All</button>
+          <div class="range-options">
+            <div class="presets" aria-label="Chart date range">
+              <button data-years="1" aria-pressed="false">1Y</button
+              ><button data-years="2" aria-pressed="false">2Y</button
+              ><button data-years="5" aria-pressed="false">5Y</button
+              ><button data-years="10" aria-pressed="true">10Y</button
+              ><button data-years="20" aria-pressed="false">20Y</button
+              ><button data-years="all" aria-pressed="false">All</button>
+            </div>
+            <label class="recession-option"
+              ><input
+                type="checkbox"
+                id="recessions"
+                disabled
+              />Recessions</label
+            >
           </div>
         </div>
         <div id="legend" aria-label="Selected indicators"></div>
@@ -169,6 +179,16 @@
       </section>
       <details class="sources">
         <summary>Sources and definitions</summary>
+        <p>
+          Optional gray recession bands use
+          <a href="https://fred.stlouisfed.org/series/USREC"
+            >FRED USREC, based on NBER business-cycle dates</a
+          >: the month after the peak through the trough month. Dates are
+          historical and may be announced or revised with a lag. The source is
+          refreshed automatically; months beyond its latest observation are not
+          classified. The selected shading is also included in shared PNGs, and
+          USREC indicators are included in the data exports.
+        </p>
         <p>
           <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html"
             >Inflation Shock Momentum Index (ISMI)</a

@@ -83,6 +83,57 @@ function syncRateMode() {
 function responsiveTickLimit(width) {
   return width < 380 ? 3 : width < 640 ? 4 : 7;
 }
+function recessionBands(labels, periods) {
+  return periods
+    .map((period) => {
+      const indexes = labels
+        .map((date, i) => (date >= period.start && date < period.end ? i : -1))
+        .filter((i) => i >= 0);
+      return indexes.length ? [indexes[0] - 0.5, indexes.at(-1) + 0.5] : null;
+    })
+    .filter(Boolean);
+}
+function recessionFlag(date) {
+  const r = data.recessions;
+  return r && r.from <= date && date <= r.through
+    ? Number(r.periods.some((p) => p.start <= date && date < p.end))
+    : null;
+}
+const recessionPlugin = {
+  id: "recessionBands",
+  beforeDraw(c, args, options) {
+    if (!options.enabled || !c.chartArea) return;
+    const {
+      ctx,
+      chartArea: a,
+      scales: { x },
+    } = c;
+    ctx.save();
+    ctx.fillStyle = "rgba(111,125,137,0.14)";
+    for (const [start, end] of recessionBands(
+      c.data.labels,
+      options.periods || [],
+    )) {
+      const left =
+          c.data.labels.length === 1
+            ? a.left
+            : Math.max(a.left, x.getPixelForValue(start)),
+        right =
+          c.data.labels.length === 1
+            ? a.right
+            : Math.min(a.right, x.getPixelForValue(end));
+      if (right > left)
+        ctx.fillRect(left, a.top, right - left, a.bottom - a.top);
+    }
+    ctx.restore();
+  },
+};
+function recessionOptions() {
+  return {
+    enabled: $("recessions").checked,
+    periods: data.recessions?.periods || [],
+  };
+}
 function latest() {
   return (
     data.series
@@ -472,15 +523,19 @@ function draw() {
   if (selected.includes("ismi"))
     $("chart-note").textContent +=
       " ISMI uses the right axis (share); it is not an inflation rate.";
+  if ($("recessions").checked)
+    $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
   if (chart) {
     const scales = valueScales(12);
     chart.options.scales.y = scales.y;
     chart.options.scales.ismi = scales.ismi;
+    chart.options.plugins.recessionBands = recessionOptions();
     chart.data = cfg;
     chart.update("none");
     return;
   }
   chart = new Chart($("chart"), {
+    plugins: [recessionPlugin],
     type: "line",
     data: cfg,
     options: {
@@ -494,6 +549,7 @@ function draw() {
       },
       interaction: { intersect: false, mode: "index" },
       plugins: {
+        recessionBands: recessionOptions(),
         legend: { display: false },
         tooltip: {
           callbacks: {
@@ -572,6 +628,7 @@ async function load(initial = false) {
       timeZone: "UTC",
     });
   $("excel").href = "inflation.xlsx?v=" + version;
+  $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
     $(id).min = data.dates[12];
     $(id).max = data.latest_month || data.bea_through;
@@ -606,6 +663,7 @@ document
   .querySelectorAll("[data-years]")
   .forEach((b) => (b.onclick = () => setRange(b.dataset.years)));
 $("series-search").addEventListener("input", filterPicker);
+$("recessions").addEventListener("change", draw);
 function selectFamily(family) {
   seriesFamily = family;
   document.querySelectorAll("[data-family]").forEach((button) => {
@@ -688,10 +746,12 @@ $("csv").onclick = () => {
           (s.unit === "pp" ? "; pp" : "") +
           ")",
       ),
+      ...($("recessions").checked ? ["USREC (NBER recession indicator)"] : []),
     ],
     ...visibleDates().map((x) => [
       x.d,
       ...series.map((s) => valuesFor(s, $("rate").value)[x.i] ?? ""),
+      ...($("recessions").checked ? [recessionFlag(x.d) ?? ""] : []),
     ]),
   ];
   save(
@@ -758,6 +818,7 @@ async function createChartPNG() {
       ...new Set(
         data.series.filter((s) => selected.includes(s.id)).map((s) => s.source),
       ),
+      ...($("recessions").checked ? ["NBER dates / FRED USREC"] : []),
     ].join(", ") +
     " · adam-hale-shapiro.com";
   ctx.font = '24px "Source Sans"';
@@ -770,6 +831,7 @@ async function createChartPNG() {
   plot.width = 2200;
   plot.height = plotHeight;
   const c = new Chart(plot, {
+    plugins: [recessionPlugin],
     type: "line",
     data: {
       labels: [...chart.data.labels],
@@ -782,6 +844,7 @@ async function createChartPNG() {
       animation: false,
       devicePixelRatio: 1,
       plugins: {
+        recessionBands: recessionOptions(),
         legend: {
           labels: { font: { size: 26, family: "Source Sans" }, boxWidth: 30 },
         },

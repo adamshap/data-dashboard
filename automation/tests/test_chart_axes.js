@@ -11,6 +11,15 @@ const forecast = {id:"forecast",measure_type:"expectation",rates:{reported:[2.5]
 const rate = {value:"monthly",options:["monthly","year","reported","index"].map(value=>({value}))};
 const ctx = vm.createContext({data:{series:[ismi,pce,forecast]},selected:["headline","ismi"],previousRate:"year",$:()=>rate,axisLabel:()=>"Percent",format:String});
 vm.runInContext(functions,ctx);
+const periods=[{start:"2020-03",end:"2020-05"}];
+assert.equal(JSON.stringify(ctx.recessionBands(["2020-02","2020-03","2020-04","2020-05"],periods)),JSON.stringify([[.5,2.5]]));
+assert.equal(JSON.stringify(ctx.recessionBands(["2020-04","2020-05"],periods)),JSON.stringify([[-.5,.5]]));
+assert.equal(ctx.recessionBands(["2021-01"],periods).length,0);
+const rectangles=[];
+const shadeChart={data:{labels:["2020-04"]},chartArea:{left:100,right:300,top:10,bottom:210},scales:{x:{getPixelForValue:n=>100+n*10}},ctx:{save(){},restore(){},fillRect(...args){rectangles.push(args)}}};
+const shadePlugin=vm.runInContext("recessionPlugin",ctx);
+shadePlugin.beforeDraw(shadeChart,null,{enabled:false,periods});assert.equal(rectangles.length,0);
+shadePlugin.beforeDraw(shadeChart,null,{enabled:true,periods});assert.deepEqual(rectangles[0],[100,10,200,200]);
 for(const [width,ticks] of [[320,3],[375,3],[380,4],[390,4],[639,4],[640,7],[768,7],[1024,7],[1366,7]]) {
  assert.equal(ctx.responsiveTickLimit(width),ticks);
 }

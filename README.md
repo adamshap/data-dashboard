@@ -14,7 +14,7 @@ The official BEA iCalendar gates PCE downloads. Scheduled checks start at 8:31 a
 
 Full-history downloads incorporate revisions, including annual benchmarks. This dashboard does not estimate a model or freeze September vintages. Manual Actions runs can force a refresh if BEA corrects a release after the first successful download.
 
-Public files are packaged explicitly; automation and scratch files are excluded. A version manifest and no-store requests refresh new data even in an already-open tab when it becomes visible again. No visitor analytics are installed.
+Public files are packaged explicitly; automation and scratch files are excluded. A version manifest and no-store requests refresh new data even in an already-open tab when it becomes visible again. GoatCounter analytics use the separate inflation-dashboard site and respect the shared skipgc browser exclusion; local previews are not tracked.
 
 Run `pip install -r automation/requirements.txt`, `python automation/update_all.py --force`, and `python -m unittest discover -s automation/tests`. Serve the root directory with a static HTTP server to preview.
 
@@ -75,3 +75,10 @@ The page heading is Inflation dashboard. Exported/shared PNG titles name the sel
 Headline PCE ISMI uses the existing dashboard's published ism_data.csv baseline column ismi_headline_ar1_k3. It remains a share, never percent inflation or an annualized change. It always uses the separate right-hand ISMI (share) axis in both the page and PNG export, even when displayed alone. The left inflation axis is hidden for an ISMI-only chart. The CSV and Excel preserve the raw index and identify its units; the selected-value table reports shares alongside the selected inflation rate. It is organized under PCE / Inflation momentum.
 
 ISMI is polled independently until it matches the latest due BEA month, with cache-busting downloads and hourly retries after the upstream dashboard's automatic BEA update. Every displayed series is covered by an updater; regression tests check complete 52-series coverage and that every CPI series can trigger a retry independently. The calendar gate and data runner share the same CPI freshness function. Failed sources preserve prior validated histories, and successful independent sources can still publish. Shared ISMI axis/rate tests run in the automatic workflow. The top name banner has been removed; the footer retains the homepage link.
+
+
+## Recession shading and analytics
+
+The optional Recessions checkbox is off by default. Subtle gray bands use monthly FRED USREC: from the month after the NBER peak through the trough month. The source refreshes with the independent six-hour sources; failed downloads retain prior dates and retry. Source coverage is explicit, so future unknown months are not inferred to be recessions or expansions. The same shading appears in PNG shares/downloads, and indicator values appear in full data exports and the chart CSV when shading is enabled.
+
+GoatCounter stats: https://inflation-dashboard.goatcounter.com/ (private, existing account users). Production visits use one canonical / path and the Inflation dashboard title. Analytics do not load when skipgc=t in local storage, the same origin-wide preference used by the ISMI and supply/demand apps. Existing exclusions on adamshap.github.io therefore apply automatically. The local analytics-preferences.html page can set and verify this preference without tracking its own visit; it is per browser/device and survives IP changes. No credentials or IP addresses are stored in the repository.

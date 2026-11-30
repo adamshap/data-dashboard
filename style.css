@@ -142,6 +142,41 @@ select {
   gap: 4px;
   margin-left: auto;
 }
+.range-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-left: auto;
+  max-width: 100%;
+}
+.range-options .presets {
+  margin-left: 0;
+}
+.recession-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  font-size: 13px;
+  color: #60727d;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.recession-option input {
+  margin: 0;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: #205677;
+}
+@media (max-width: 640px) {
+  .range-options {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+}
 .presets button {
   height: 36px;
   min-width: 41px;
