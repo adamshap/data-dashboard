@@ -621,8 +621,71 @@ function renderTable() {
 window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
   if (data) renderTable();
 });
+function comparisonStatistics(a, b, rate, dates, start, end) {
+  const av = valuesFor(a, rate) || [], bv = valuesFor(b, rate) || [], pairs = [];
+  dates.forEach((date, i) => {
+    if (date >= start && date <= end && Number.isFinite(av[i]) && Number.isFinite(bv[i]))
+      pairs.push({date, a: av[i], b: bv[i]});
+  });
+  const n = pairs.length,
+    kind = s => s.measure_type || "inflation",
+    compatible = kind(a) !== "momentum" && kind(a) === kind(b) &&
+      (a.unit || "percent") === (b.unit || "percent") && (a.horizon || "") === (b.horizon || "");
+  if (!n) return {n, compatible, gap: null, correlation: null};
+  const meanA = pairs.reduce((sum, p) => sum + p.a, 0) / n,
+    meanB = pairs.reduce((sum, p) => sum + p.b, 0) / n;
+  let cross = 0, varianceA = 0, varianceB = 0;
+  for (const p of pairs) {
+    const da = p.a - meanA, db = p.b - meanB;
+    cross += da * db;
+    varianceA += da * da;
+    varianceB += db * db;
+  }
+  return {n, compatible, first: pairs[0].date, last: pairs[n - 1].date,
+    gap: compatible ? meanA - meanB : null,
+    correlation: n >= 3 && varianceA > 0 && varianceB > 0
+      ? Math.max(-1, Math.min(1, cross / Math.sqrt(varianceA * varianceB))) : null};
+}
+function renderComparison() {
+  const items = selected.map(id => data.series.find(s => s.id === id)),
+    aSelect = $("comparison-a"), bSelect = $("comparison-b");
+  $("comparison-empty").hidden = items.length >= 2;
+  $("comparison-content").hidden = items.length < 2;
+  if (items.length < 2) return;
+  const aId = selected.includes(aSelect.value) ? aSelect.value : selected[0],
+    bId = selected.includes(bSelect.value) && bSelect.value !== aId
+      ? bSelect.value : selected.find(id => id !== aId);
+  for (const [select, value] of [[aSelect, aId], [bSelect, bId]]) {
+    select.replaceChildren(...items.map(s => {
+      const option = document.createElement("option");
+      option.value = s.id;
+      option.textContent = seriesLabel(s);
+      return option;
+    }));
+    select.value = value;
+  }
+  const a = items.find(s => s.id === aId), b = items.find(s => s.id === bId),
+    stats = comparisonStatistics(a, b, $("rate").value, data.dates, $("start").value, $("end").value);
+  $("comparison-period").textContent = stats.n
+    ? `${month(stats.first)} – ${month(stats.last)} · ${stats.n} matched ${stats.n === 1 ? "month" : "months"} · ${$("rate").selectedOptions[0].text}`
+    : "No overlapping observations in the selected date range.";
+  const gap = stats.gap === null ? null : Math.abs(stats.gap) < .005 ? 0 : stats.gap;
+  $("comparison-gap").textContent = gap === null ? "—" : (gap > 0 ? "+" : "") + gap.toFixed(2) + " pp";
+  $("comparison-correlation").textContent = stats.correlation === null ? "—" : stats.correlation.toFixed(2);
+  const notes = ["Uses the chart’s rate and matched months only; missing observations are not filled."];
+  if (!stats.compatible) notes.push("Average gap requires matching units, measure types and horizons.");
+  if (stats.n && stats.correlation === null) notes.push("Correlation needs at least 3 matched values and variation in both series.");
+  $("comparison-note").textContent = notes.join(" ");
+}
+for (const id of ["comparison-a", "comparison-b"])
+  $(id).addEventListener("change", () => {
+    const other = $(id === "comparison-a" ? "comparison-b" : "comparison-a");
+    if (other.value === $(id).value) other.value = selected.find(value => value !== $(id).value);
+    renderComparison();
+  });
 function draw() {
   updateDateRangeLabel();
+  renderComparison();
   $("csv").disabled = selected.length === 0;
   $("png").disabled = selected.length === 0;
   $("share").disabled = selected.length === 0;

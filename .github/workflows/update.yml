@@ -48,6 +48,7 @@ jobs:
       - run: node automation/tests/test_date_range_picker.js
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_mobile_table_note.js
+      - run: node automation/tests/test_series_comparison.js
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_analytics.js
         if: steps.calendar.outputs.fetch_sources == 'true'
