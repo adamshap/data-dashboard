@@ -24,7 +24,7 @@ function seriesAxis(s) {
   return s.measure_type === "momentum" ? "ismi" : "y";
 }
 function seriesLabel(s) {
-  return s.name + (seriesAxis(s) === "ismi" ? " (right axis)" : "");
+  return s.name + (seriesAxis(s) === "ismi" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
 }
 function displayValue(s, value) {
   if (value === null || value === undefined) return "—";
@@ -149,6 +149,8 @@ function sourceDisplayName(key) {
     "Atlanta Fed BIE": "Atlanta Fed · Business expectations",
     "New York Fed MCT": "NY Fed · Core trend",
     "Lansing and Shapiro / SF Fed": "ISMI dashboard",
+    "BLS · Producer prices": "Producer prices · PPI",
+    "BLS · Import prices": "Import prices",
   })[key] || key;
 }
 function matchingRelease(key, members) {
@@ -259,8 +261,8 @@ const seriesGroups = [
     ],
   ],
   ["PCE · Inflation momentum", ["ismi"]],
-  ["CPI · Main", ["cpi", "core_cpi"]],
-  ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy"]],
+  ["CPI · Main", ["cpi", "core_cpi", "cpi_ex_shelter"]],
+  ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy", "cpi_food", "cpi_energy"]],
   ["CPI · Housing", ["cpi_shelter", "cpi_rent", "cpi_oer"]],
   [
     "CPI · Underlying measures",
@@ -272,6 +274,16 @@ const seriesGroups = [
       "core_sticky_cpi",
       "core_flexible_cpi",
     ],
+  ],
+  [
+    "Producer prices",
+    ["ppi", "ppi_core"],
+    "Producer & imports",
+  ],
+  [
+    "Import prices",
+    ["import_prices", "import_nonfuel"],
+    "Producer & imports",
   ],
   [
     "Expectations · Consumer surveys",
@@ -366,11 +378,11 @@ function changeSelection(next) {
 }
 function renderPicker() {
   $("series-menu").replaceChildren();
-  for (const [name, ids] of seriesGroups) {
+  for (const [name, ids, family] of seriesGroups) {
     const fieldset = document.createElement("fieldset"),
       legend = document.createElement("legend");
     legend.textContent = name;
-    fieldset.dataset.family = name.split(" · ")[0];
+    fieldset.dataset.family = family || name.split(" · ")[0];
     fieldset.append(legend);
     for (const id of ids) {
       const s = data.series.find((x) => x.id === id);
@@ -412,6 +424,8 @@ function renderTable() {
   $("table-note").textContent = expectations
     ? "Forecasts and model trends retain their annual rates; ISMI retains its share and uses the right axis. Other values follow the selected rate. Select ⓘ for definitions and frequency."
     : inflationTableNote;
+  if (data.series.some(s => selected.includes(s.id) && s.seasonal_adjustment === "NSA"))
+    $("table-note").textContent += " Import prices are not seasonally adjusted (NSA), including annualized rates.";
   $("selected-table-section").hidden = selected.length === 0;
   $("indicators").replaceChildren();
   for (const id of selected) {
@@ -584,6 +598,10 @@ function draw() {
   if (selected.includes("ismi"))
     $("chart-note").textContent +=
       " ISMI uses the right axis (share); it is not an inflation rate.";
+  if (data.series.some(s => selected.includes(s.id) && s.seasonal_adjustment === "NSA"))
+    $("chart-note").textContent += " Import prices: not seasonally adjusted (NSA); exclude import duties.";
+  if (selected.some(id => id.startsWith("import_")) && dates.some(x => x.d >= "2025-10" && x.d <= "2026-10" && selected.some(id => id.startsWith("import_") && valuesFor(data.series.find(s => s.id === id),rate)[x.i] === null)))
+    $("chart-note").textContent += " Import-price gaps reflect missing BLS October 2025 data.";
   if ($("recessions").checked)
     $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
   if (chart) {
@@ -808,6 +826,7 @@ $("csv").onclick = () => {
             ? "share; right axis"
             : $("rate").selectedOptions[0].text) +
           (s.unit === "pp" ? "; pp" : "") +
+          (s.seasonal_adjustment === "NSA" ? "; NSA" : "") +
           ")",
       ),
       ...($("recessions").checked ? ["USREC (NBER recession indicator)"] : []),

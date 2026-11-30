@@ -78,6 +78,23 @@ class ReleaseDatesTests(unittest.TestCase):
         self.assertFalse(errors)
         self.assertEqual(records['BLS via FRED']['kind'],'FRED updated')
 
+    def test_ppi_and_import_dates_use_their_own_releases(self):
+        records, errors = self.collect([series('BLS · Producer prices'),series('BLS · Import prices')],{
+            'ppi.htm':'Transmission of material in this release is embargoed until USDL 26-1687 8:30 a.m. (ET) Friday, November 13, 2026 PRODUCER PRICE INDEXES - OCTOBER 2026',
+            'ximpim.htm':'Transmission of material in this release is embargoed until USDL 26-1711 8:30 a.m. (ET) Tuesday, November 17, 2026 U.S. IMPORT AND EXPORT PRICE INDEXES - OCTOBER 2026'})
+        self.assertFalse(errors)
+        self.assertEqual(records['BLS · Producer prices']['date'],'2026-11-13')
+        self.assertEqual(records['BLS · Import prices']['date'],'2026-11-17')
+        self.assertEqual(records['BLS · Import prices']['kind'],'Released')
+
+    def test_wrong_month_or_outage_never_reuses_old_ppi_release(self):
+        old={'BLS · Producer prices':{'date':'2026-11-13','period':'2026-10','kind':'Released','url':'https://www.bls.gov/news.release/ppi.htm'}}
+        records, errors = self.collect([series('BLS · Producer prices',period='2026-11')],{
+            'ppi.htm':'embargoed until Friday, November 13, 2026 PRODUCER PRICE INDEXES - OCTOBER 2026',
+            'PPIFIS':'<span class="series-meta-updated-date">Nov 13, 2026</span><input id="coed" value="2026-10-01">'},old)
+        self.assertEqual(records,{})
+        self.assertTrue(errors)
+
     def test_michigan_calendar_requires_published_matching_results(self):
         pages={'www.sca.isr.umich.edu/':'<h1>Final Results for November 2026</h1>', 'survey-info.php':'<a href="fetchdoc.php?docid=42">2026 Release Dates</a>', 'fetchdoc.php?docid=42':b'pdf'}
         page=SimpleNamespace(extract_text=lambda:'November 6 November Prelim November 20 November Final December 4 December Prelim')

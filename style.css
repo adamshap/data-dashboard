@@ -773,12 +773,13 @@ button:disabled {
   margin: 7px 0 0;
 }
 .series-categories {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
   margin-top: 9px;
 }
 .series-categories button {
-  flex: 1;
+  grid-column: span 2;
   min-height: 34px;
   padding: 5px 7px;
   border-color: transparent;
@@ -790,6 +791,9 @@ button:disabled {
   background: #edf3f6;
   border-color: #dce5eb;
   color: #254f6a;
+}
+.series-categories button:nth-child(n + 4) {
+  grid-column: span 3;
 }
 .picker-options {
   overflow-y: auto;

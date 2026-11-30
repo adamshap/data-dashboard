@@ -54,7 +54,7 @@ class ExtraTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,'temporary source outage'):
                     update_all.run(True)
             result=json.loads((root/'data.json').read_text(encoding='utf-8'))
-            self.assertEqual(len(result['series']),52)
+            self.assertEqual(len(result['series']),len(original['series']))
             self.assertEqual((root/'data.json').read_bytes(),saved)
             self.assertEqual(next(s for s in result['series'] if s['id']=='sticky_cpi')['rates'],next(s for s in original['series'] if s['id']=='sticky_cpi')['rates'])
             self.assertEqual(next(s for s in result['series'] if s['id']=='cyclical_pce')['rates'],next(s for s in original['series'] if s['id']=='cyclical_pce')['rates'])
@@ -120,7 +120,7 @@ class ExtraTests(unittest.TestCase):
         f.loc[0,'CPIAUCNS']=None
         items,_=parse_bls(f.to_csv(index=False).encode())
         self.assertTrue(pd.isna(items[0]['_rates']['year'].iloc[12]))
-        self.assertEqual(len(items),7)
+        self.assertEqual(len(items),10)
         with self.assertRaisesRegex(ValueError,'schema changed'):
             parse_bls(f.drop(columns='CUSR0000SEHA').to_csv(index=False).encode())
 

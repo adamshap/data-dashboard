@@ -14,6 +14,7 @@ vm.runInContext(functions,ctx);
 assert.equal(ctx.observationLabel({source_period:"2026 Q4",through:"2026-11"}),"2026 Q4");
 assert.equal(ctx.observationLabel({source_as_of:"2026-11-27",through:"2026-11"}),"Nov 27, 2026");
 assert.equal(ctx.observationLabel({through:"2026-10"}),"Oct 2026");
+assert.equal(ctx.seriesLabel({name:"Import prices",seasonal_adjustment:"NSA"}),"Import prices (NSA)");
 assert.equal(ctx.sourceReleaseKey({id:"median_pce",source:"Cleveland Fed"}),"Cleveland Fed · PCE");
 assert.equal(ctx.sourceReleaseKey({id:"median_cpi",source:"Cleveland Fed"}),"Cleveland Fed · CPI");
 ctx.data.source_releases={BEA:{period:"2026-10",date:"2026-11-25"}};
