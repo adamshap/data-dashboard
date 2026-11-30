@@ -7,11 +7,37 @@ import tempfile
 import json
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta,parse_sf
-from source_status import sf_needs_refresh
+from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta,parse_sf,parse_supply_demand
+from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS
 import update_all
 
 class ExtraTests(unittest.TestCase):
+    def test_supply_demand_contributions_and_annualization(self):
+        f=pd.DataFrame({'date':['2026m9','2026m10']})
+        for scope in ('hdln','core'):
+            for prefix in ('sup','dem','amb'):
+                f[f'{prefix}_{scope}_mom']=[.3,-.1]
+                f[f'{prefix}_{scope}_yoy']=[1.4,1.2]
+        items=parse_supply_demand(f.to_csv(index=False).encode())
+        self.assertEqual(len(items),6)
+        self.assertEqual({s['id'] for s in items},set(SD_IDS))
+        for s in items:
+            self.assertEqual(s['family'],'PCE')
+            self.assertEqual(s['unit'],'pp')
+            self.assertAlmostEqual(s['_rates']['annualized'].iloc[-1],-1.2)
+            self.assertEqual(s['_rates']['year'].iloc[-1],1.2)
+            self.assertTrue(s['_rates']['three'].isna().all())
+        f.loc[1,'date']='2026m11'
+        with self.assertRaisesRegex(ValueError,'gaps or duplicates'):
+            parse_supply_demand(f.to_csv(index=False).encode())
+
+    def test_supply_demand_retries_independently(self):
+        s={key:{'through':'2026-10'} for key in SD_IDS}
+        self.assertFalse(sd_needs_refresh(s,'2026-10'))
+        s['supply_core_pce']['through']='2026-09'
+        self.assertTrue(sd_needs_refresh(s,'2026-10'))
+        self.assertTrue(sd_needs_refresh({},'2026-10'))
+
     def test_bea_refresh_preserves_existing_cpi_even_when_unchanged(self):
         original=json.loads((update_all.ROOT/'data.json').read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as tmp:
@@ -28,7 +54,7 @@ class ExtraTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,'temporary source outage'):
                     update_all.run(True)
             result=json.loads((root/'data.json').read_text(encoding='utf-8'))
-            self.assertEqual(len(result['series']),26)
+            self.assertEqual(len(result['series']),32)
             self.assertEqual((root/'data.json').read_bytes(),saved)
             self.assertEqual(next(s for s in result['series'] if s['id']=='sticky_cpi')['rates'],next(s for s in original['series'] if s['id']=='sticky_cpi')['rates'])
             self.assertEqual(next(s for s in result['series'] if s['id']=='cyclical_pce')['rates'],next(s for s in original['series'] if s['id']=='cyclical_pce')['rates'])

@@ -9,14 +9,15 @@ import urllib.request
 import numpy as np
 import pandas as pd
 import update
-from source_status import sf_needs_refresh
+from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS
 
 ROOT=Path(__file__).resolve().parents[1]
 CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/sticky-price/sticky-price-data.xlsx'
 BLS_FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL,CPILFESL,CPIAUCNS,CPILFENS'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
-PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce'}
+SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
+PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce'}|set(SD_IDS)
 EXTRA_IDS=PCE_EXTRA_IDS|{'cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}
 
 def fetch(url):
@@ -76,6 +77,28 @@ def parse_median_pce(raw):
         raise ValueError('Median PCE schema changed')
     values=monthly_rates(f.iloc[:,0]); values['year']=f.iloc[:,1]
     return item('median_pce','Median PCE','Cleveland Fed','Cleveland Fed median PCE. Monthly and 12-month rates are published; other horizons compound the unrounded monthly changes.',values)
+
+def parse_supply_demand(raw):
+    f=pd.read_csv(BytesIO(raw))
+    required={'date'}|{f'{kind}_{scope}_{rate}' for kind in ('sup','dem','amb') for scope in ('hdln','core') for rate in ('mom','yoy')}
+    if not required<=set(f.columns):raise ValueError('Supply/demand CSV schema changed')
+    months=f.date.astype(str).str.strip()
+    if not months.str.fullmatch(r'\d{4}m(?:[1-9]|1[0-2])').all():raise ValueError('Invalid supply/demand dates')
+    f.index=pd.PeriodIndex(months.str.replace('m','-',regex=False),freq='M')
+    if not f.index.equals(pd.period_range(f.index[0],f.index[-1],freq='M')):raise ValueError('Supply/demand dates have gaps or duplicates')
+    items=[]
+    for scope,label,code in [('headline','PCE','hdln'),('core','core PCE','core')]:
+        for kind,prefix,title in [('supply','sup','Supply-driven'),('demand','dem','Demand-driven'),('ambiguous','amb','Ambiguous')]:
+            monthly=pd.to_numeric(f[f'{prefix}_{code}_mom'],errors='coerce')
+            year=pd.to_numeric(f[f'{prefix}_{code}_yoy'],errors='coerce')
+            if pd.concat([monthly,year],axis=1).iloc[-12:].isna().any().any():raise ValueError('Missing recent supply/demand contributions')
+            missing=pd.Series(float('nan'),index=f.index)
+            s=item(f'{kind}_{scope}_pce',title+' '+label,'Supply & demand dashboard',
+                'Shapiro supply/demand decomposition: '+kind+' contribution to '+scope+' PCE inflation, in percentage points. Uses the ambiguous-separated view of Adam Shapiro’s automatically updated dashboard. Monthly and 12-month contributions are published; one-month annualized contributions are monthly values multiplied by 12. Contributions are additive, not compounded inflation indexes. Three- and six-month rates are unavailable.',
+                {'monthly':monthly,'annualized':monthly*12,'year':year,'three':missing,'six':missing})
+            s.update(unit='pp',unavailable_horizons=['three','six'])
+            items.append(s)
+    return items
 
 def parse_median_cpi(raw,trimmed=False):
     f=csv(raw); prefix='trim' if trimmed else 'mcpi'
@@ -150,6 +173,8 @@ def run(force=False):
         tasks.append(('Median PCE',lambda:[parse_median_pce(fetch(CLEVELAND+'medianpce/median-pce-full-history.csv'))]))
     if force or sf_needs_refresh(gathered,current['bea_through']):
         tasks.append(('SF Fed',lambda:parse_sf(fetch(SF_DATA))))
+    if force or sd_needs_refresh(gathered,current['bea_through']):
+        tasks.append(('Supply/demand',lambda:parse_supply_demand(fetch(SD_DATA+'?refresh='+datetime.now(timezone.utc).strftime('%Y%m%d%H')))))
     if cpi_pending:
         def bls():
             values,frame=parse_bls(fetch(BLS_FRED));saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
@@ -165,7 +190,7 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cyclical_pce','acyclical_pce','cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']:
+    for key in ['median_pce','cyclical_pce','acyclical_pce',*SD_IDS,'cpi','core_cpi','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi']:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
@@ -177,7 +202,7 @@ def run(force=False):
         else:items.append(new)
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
-        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA})
+        sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA})
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
     if substantive!=old:
