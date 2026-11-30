@@ -353,7 +353,16 @@
       </details>
       <section class="heatmap-section" aria-labelledby="heatmap-heading">
         <div class="table-heading"><h2 id="heatmap-heading">Inflation heat map</h2><span id="heatmap-period"></span></div>
-        <p class="note">All measures · year-over-year inflation, published annual expectations and trends, and ISMI shares.</p>
+        <div class="heatmap-toolbar">
+          <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">
+            <option value="monthly">1-month change</option>
+            <option value="annualized">1-month annualized</option>
+            <option value="three">3-month annualized</option>
+            <option value="six">6-month annualized</option>
+            <option value="year" selected>12-month change (year-over-year)</option>
+          </select></label>
+          <p class="note">All measures · expectations and trends retain published annual rates; ISMI retains shares.</p>
+        </div>
         <div class="heatmap-key" aria-label="Blue is below the 2015 to 2019 average; red is above it">
           <span>Below 2015–19 average</span><i aria-hidden="true"></i><span>Above</span>
         </div>
@@ -361,13 +370,13 @@
         <p id="heatmap-detail" class="note" role="status">Colors show deviations from each measure’s 2015–19 average, scaled by its historical variation.</p>
         <div class="heatmap-scroll" role="region" aria-label="All measures heat map; scroll horizontally for monthly values" tabindex="0">
           <table id="heatmap-table">
-            <caption class="sr-only">Latest available value and 12 monthly observations for all measures, compared with their 2015–2019 averages. Use arrow keys to move between value cells.</caption>
+            <caption class="sr-only">2015–2019 average, 12 monthly observations and current value at the far right for all measures, using the selected heat map rate. Use arrow keys to move between value cells.</caption>
             <thead id="heatmap-head"></thead><tbody id="heatmap-body"></tbody>
           </table>
         </div>
         <details class="heatmap-method"><summary>How to read this</summary>
           <p class="note">Blue is below the measure’s 2015–2019 average; red is above. Darker shades mean larger deviations, measured in that measure’s 2015–2019 sample standard deviations. A fixed, gradual color scale preserves differences between unusually high or low readings without a hard cutoff. Each reference uses available observations, including quarterly forecasts. Colors describe relative levels, not whether a measure is good or bad.</p>
-          <p class="note">Current is each measure’s latest available observation, with its date. The 12 month columns use the same calendar months for every row; missing months stay blank. Price measures and supply/demand contributions use 12-month rates; expectations and trends retain their published annual rates; ISMI retains its share. Measures without a usable reference period remain uncolored.</p>
+          <p class="note">The 2015–19 average, monthly values and colors use the selected heat map rate. Annualized rates express changes at an annual pace. Current, at the far right, is each measure’s latest available observation, with its date. The 12 month columns use the same calendar months for every row; missing months stay blank. Expectations and trends retain their published annual rates; ISMI retains its share. Measures without a usable reference period remain uncolored.</p>
         </details>
       </section>
     </main>

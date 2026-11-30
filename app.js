@@ -976,8 +976,8 @@ window.addEventListener("resize", () => {
   if (window.innerWidth <= 640) closeDateRange();
   else positionDateRange();
 });
-function heatmapSeries(s, dates) {
-  const values = s.rates.reported || s.rates.year || [],
+function heatmapSeries(s, dates, rate = "year") {
+  const values = s.rates.reported || s.rates[rate] || [],
     reference = dates.flatMap((date, i) => date >= "2015-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
     mean = reference.length >= 2 ? reference.reduce((sum, v) => sum + v, 0) / reference.length : null,
     sd = mean === null ? null : Math.sqrt(reference.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (reference.length - 1));
@@ -992,11 +992,15 @@ function heatmapScore(value, mean, sd) {
 }
 function heatmapColor(score) {
   if (score === null) return "transparent";
-  // A fixed, symmetric soft scale preserves differences beyond ±2 SD without
-  // changing the 2015–19 midpoint or rescaling colors when new data arrive.
-  const neutral = [247, 248, 247], end = score < 0 ? [45, 110, 163] : [188, 64, 58],
-    amount = (2 / Math.PI) * Math.atan(Math.abs(score) / 3);
-  return `rgb(${neutral.map((v, i) => Math.round(v + (end[i] - v) * amount)).join(", ")})`;
+  // Fixed midpoint and scale: pale shades for modest deviations, deeper shades
+  // for large deviations, without clipping or rescaling after a new release.
+  const stops = score < 0
+    ? [[247,248,247], [199,220,232], [126,171,201], [45,110,163]]
+    : [[247,248,247], [244,214,199], [226,151,132], [177,66,68]],
+    positions = [0,.35,.65,1], amount = 1 - Math.exp(-((Math.abs(score) / 5) ** 1.5));
+  const index = amount <= .35 ? 0 : amount <= .65 ? 1 : 2,
+    fraction = (amount - positions[index]) / (positions[index + 1] - positions[index]);
+  return `rgb(${stops[index].map((v, i) => Math.round(v + (stops[index + 1][i] - v) * fraction)).join(", ")})`;
 }
 function heatmapTextColor(background) {
   if (background === "transparent") return "#243640";
@@ -1009,8 +1013,8 @@ function heatmapTextColor(background) {
   return (luminance + .05) / .05 >= 4.5 ? "#000000" : "#ffffff";
 }
 function renderHeatmap() {
-  const months = data.dates.slice(-12), head = document.createElement("tr");
-  for (const label of ["Measure", "Current", ...months.map(month)]) {
+  const months = data.dates.slice(-12), head = document.createElement("tr"), rate = $("heatmap-rate").value;
+  for (const label of ["Measure", "2015–19 avg.", ...months.map(month), "Current"]) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
@@ -1026,7 +1030,7 @@ function renderHeatmap() {
     if (!items.length) continue;
     const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
     groupRow.className = "heatmap-group";
-    groupLabel.colSpan = 14;
+    groupLabel.colSpan = 15;
     groupLabel.scope = "rowgroup";
     const groupName = document.createElement("span");
     groupName.textContent = group;
@@ -1034,19 +1038,22 @@ function renderHeatmap() {
     groupRow.append(groupLabel);
     $("heatmap-body").append(groupRow);
     for (const s of items) {
-      const stats = heatmapSeries(s, data.dates), row = document.createElement("tr"), label = document.createElement("th");
+      const stats = heatmapSeries(s, data.dates, rate), row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
       label.textContent = s.name + (s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : " (%)");
       label.title = s.definition;
       row.append(label);
-      const indices = [stats.latestIndex, ...months.map(date => data.dates.indexOf(date))];
+      const indices = [-2, ...months.map(date => data.dates.indexOf(date)), stats.latestIndex];
       indices.forEach((index, column) => {
-        const value = stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
+        const average = column === 0, current = column === indices.length - 1,
+          value = average ? stats.mean : stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = displayValue(s, value),
           reference = stats.mean === null ? "2015–19 reference unavailable" : `2015–19 average ${displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above reference average" : value < stats.mean ? "; below reference average" : "; at reference average",
-          description = `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${reference}${direction}.`;
+          rateLabel = s.rates.reported ? s.measure_type === "momentum" ? "published share" : "published annual rate" : $("heatmap-rate").selectedOptions[0].text,
+          description = average ? `${s.name}: ${reference}; ${rateLabel}.`
+            : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}.`;
         button.type = "button";
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
@@ -1058,7 +1065,7 @@ function renderHeatmap() {
         button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
         button.title = description;
         button.setAttribute("aria-label", description);
-        if (column === 0 && date) {
+        if (current && date) {
           const asOf = document.createElement("span");
           asOf.className = "heatmap-asof";
           asOf.textContent = s.source_period || month(date);
@@ -1093,11 +1100,14 @@ $("heatmap-body").addEventListener("keydown", event => {
   else if (event.key === "ArrowDown") row++;
   else if (event.key === "ArrowUp") row--;
   else if (event.key === "Home") column = 0;
-  else if (event.key === "End") column = 12;
+  else if (event.key === "End") column = 13;
   else return;
   event.preventDefault();
   const next = $("heatmap-body").querySelector(`[data-row="${row}"][data-column="${column}"]`);
   if (next) next.focus();
+});
+$("heatmap-rate").addEventListener("change", () => {
+  if (data) renderHeatmap();
 });
 async function load(initial = false) {
   const m = await fetch("manifest.json?t=" + Date.now(), {

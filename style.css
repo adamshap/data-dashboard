@@ -1189,6 +1189,10 @@ td .info {
 }
 .heatmap-section .table-heading { margin-top: 14px; }
 .heatmap-section > .note { margin: 6px 0; }
+.heatmap-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0; }
+.heatmap-toolbar label { font-size: 13px; color: #60727d; }
+.heatmap-toolbar select { background: #f5f8f9; border-color: transparent; border-radius: 8px; font-size: 14px; }
+.heatmap-toolbar .note { margin: 0 0 4px; max-width: 590px; }
 .heatmap-key {
   display: flex;
   align-items: center;
@@ -1202,7 +1206,7 @@ td .info {
   width: 100px;
   height: 8px;
   border-radius: 4px;
-  background: linear-gradient(to right, rgb(86,138,180), rgb(105,151,188), rgb(146,179,205), #f7f8f7, rgb(218,156,153), rgb(205,118,114), rgb(200,102,97));
+  background: linear-gradient(to right, rgb(66,126,173), rgb(107,157,192), rgb(194,216,230), #f7f8f7, rgb(243,209,194), rgb(215,131,117), rgb(190,88,84));
 }
 #heatmap-detail { min-height: 39px; max-width: 960px; }
 .heatmap-scroll {
@@ -1236,7 +1240,7 @@ td .info {
   position: sticky;
   left: 0;
   z-index: 2;
-  width: 240px;
+  width: 220px;
   max-width: none;
   background: #fff;
   box-shadow: none;
@@ -1248,7 +1252,8 @@ td .info {
   font-weight: 400;
 }
 #heatmap-table thead th:first-child { z-index: 4; }
-#heatmap-table thead th:nth-child(2) { width: 86px; }
+#heatmap-table thead th:nth-child(2) { width: 76px; }
+#heatmap-table thead th:last-child { width: 82px; }
 #heatmap-table .heatmap-group th {
   position: static;
   padding: 12px 0 5px;
@@ -1276,13 +1281,15 @@ td .info {
 @media (max-width: 640px) {
   .heatmap-section { margin-top: 22px; }
   .heatmap-section .table-heading { align-items: start; }
-  #heatmap-table { width: 1070px; min-width: 1070px; }
+  #heatmap-table { width: 1150px; min-width: 1150px; }
   #heatmap-table th:first-child { width: 158px; font-size: 11px; }
   .heatmap-scroll { max-height: 480px; }
   .heatmap-cell { height: 42px; min-height: 42px; }
   #heatmap-detail { min-height: 60px; font-size: 12px; }
   .heatmap-key { gap: 6px; font-size: 11px; }
   .heatmap-key i { width: 70px; }
+  .heatmap-toolbar label { width: 100%; }
+  .heatmap-toolbar select { font-size: 16px; height: 42px; }
 }
 @media (max-width: 640px) {
   #selected-table-section .table-scroll {
