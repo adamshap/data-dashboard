@@ -455,12 +455,28 @@ $("series-done").onclick = () => {
   $("series-picker").removeAttribute("open");
   $("series-picker").querySelector("summary").focus();
 };
+function positionPicker() {
+  if (!$("series-picker").open) return;
+  const box = $("series-picker").getBoundingClientRect();
+  const top = window.visualViewport?.offsetTop || 0;
+  const height = window.visualViewport?.height || window.innerHeight;
+  const below = top + height - box.bottom - 16;
+  const above = box.top - top - 16;
+  const upward = below < 240 && above > below;
+  const panel = $("series-picker").querySelector(".series-panel");
+  panel.style.top = upward ? "auto" : "calc(100% + 6px)";
+  panel.style.bottom = upward ? "calc(100% + 6px)" : "auto";
+  panel.style.maxHeight =
+    Math.max(100, Math.min(540, upward ? above : below)) + "px";
+}
 $("series-picker").addEventListener("toggle", () => {
   if (!$("series-picker").open) {
     $("series-search").value = "";
     filterPicker();
-  }
+  } else positionPicker();
 });
+window.addEventListener("resize", positionPicker);
+window.visualViewport?.addEventListener("resize", positionPicker);
 document.addEventListener("click", (e) => {
   if (!$("series-picker").contains(e.target))
     $("series-picker").removeAttribute("open");
