@@ -101,29 +101,59 @@ function observationLabel(s) {
 function renderSourceDates() {
   const sources = new Map();
   for (const s of data.series) {
-    if (!sources.has(s.source)) sources.set(s.source, new Set());
-    sources.get(s.source).add(observationLabel(s));
+    const key = sourceReleaseKey(s);
+    if (!sources.has(key)) sources.set(key, []);
+    sources.get(key).push(s);
   }
   if (data.recessions)
     sources.set(
       "NBER recession dates / FRED",
-      new Set([observationLabel({ through: data.recessions.through })]),
+      [{ through: data.recessions.through }],
     );
   $("source-date-rows").replaceChildren();
-  for (const [source, dates] of sources) {
+  for (const [source, members] of sources) {
     const row = document.createElement("tr");
-    for (const text of [source, Array.from(dates).join(" · ")]) {
-      const cell = document.createElement("td");
-      cell.textContent = text;
-      row.append(cell);
+    const name = document.createElement("td"), dates = document.createElement("td");
+    name.textContent = sourceDisplayName(source);
+    dates.textContent = Array.from(new Set(members.map(observationLabel))).join(" · ");
+    const release = matchingRelease(source, members);
+    const note = document.createElement(release ? "a" : "span");
+    note.className = "source-release-date";
+    if (release) {
+      note.href = release.url;
+      note.target = "_blank";
+      note.rel = "noopener";
+      note.textContent = release.kind + " " + observationLabel({source_as_of: release.date});
+      note.setAttribute("aria-label", name.textContent + ": " + note.textContent + ". View source");
+    } else {
+      note.textContent = "Release date unavailable";
     }
+    dates.append(note);
+    row.append(name, dates);
     $("source-date-rows").append(row);
   }
-  $("recorded-release").textContent = data.bea_release_date
-    ? "Recorded publication date: BEA PCE — " +
-      observationLabel({ source_as_of: data.bea_release_date }) +
-      ". Publication dates for other sources are not currently collected."
-    : "Publication dates are not currently available.";
+  $("recorded-release").textContent = "Dates link to the provider. “Updated” is the provider’s posting date; “FRED updated” is FRED’s posting date. Dates are verified for the data period shown.";
+}
+function sourceReleaseKey(s) {
+  return s.source === "Cleveland Fed"
+    ? "Cleveland Fed · " + (s.id === "median_pce" ? "PCE" : "CPI")
+    : s.source;
+}
+function sourceDisplayName(key) {
+  return ({
+    "Atlanta Fed": "Atlanta Fed · Sticky/flexible CPI",
+    "Survey of Consumer Expectations, New York Fed": "NY Fed · Consumer expectations",
+    "Michigan Surveys of Consumers": "Michigan · Consumer expectations",
+    "St. Louis Fed / FRED": "Treasury market measures · FRED",
+    "Philadelphia Fed SPF": "Philadelphia Fed · SPF",
+    "Atlanta Fed BIE": "Atlanta Fed · Business expectations",
+    "New York Fed MCT": "NY Fed · Core trend",
+    "Lansing and Shapiro / SF Fed": "ISMI dashboard",
+  })[key] || key;
+}
+function matchingRelease(key, members) {
+  const r = data.source_releases?.[key];
+  return r && members.every(s => r.period === (s.source_period || s.source_as_of || s.through)) ? r : null;
 }
 function recessionBands(labels, periods) {
   return periods

@@ -5,6 +5,7 @@ import json
 import os
 from release_calendar import download_calendar, parse_calendar, decide
 from source_status import sf_needs_refresh,sd_needs_refresh,expectations_due,cpi_needs_refresh,ismi_needs_refresh
+from source_releases import due as release_dates_due
 
 root=Path(__file__).resolve().parents[1]
 state=json.loads((root/'data.json').read_text(encoding='utf-8'))
@@ -27,7 +28,7 @@ ismi_pending=ismi_needs_refresh(extra,sf_expected)
 nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousing_services']['through']<sf_expected
 expectation_path=root/'automation/expectations-state.json'
 expectation_state=json.loads(expectation_path.read_text()) if expectation_path.exists() else {}
-expectation_pending=expectations_due(expectation_state,now) or not state.get('recessions')
+expectation_pending=expectations_due(expectation_state,now) or not state.get('recessions') or release_dates_due(expectation_state,now) or not state.get('source_releases')
 pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or median_pending or sf_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'fetch_sources':pending}))
 if os.environ.get('GITHUB_OUTPUT'):

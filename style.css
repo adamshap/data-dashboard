@@ -119,7 +119,7 @@ h1 {
   left: 0;
   top: calc(100% + 7px);
   z-index: 6;
-  width: 440px;
+  width: 490px;
   max-width: calc(100vw - 32px);
   max-height: min(410px, 65vh);
   overflow: auto;
@@ -156,11 +156,20 @@ h1 {
   min-width: 0;
   max-width: none;
   box-shadow: none;
-  width: 65%;
+  width: 47%;
 }
 .source-date-panel th:last-child,
 .source-date-panel td:last-child {
-  white-space: nowrap;
+  white-space: normal;
+}
+.source-release-date {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #60727d;
+  text-decoration-color: #c4cfd5;
+  text-underline-offset: 2px;
 }
 .heading > a {
   white-space: nowrap;

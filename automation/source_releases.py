@@ -1,0 +1,251 @@
+"""Provider-reported publication/update dates, bound to the displayed data period.
+
+Never substitute HTTP Last-Modified, retrieval time, or a future scheduled date.
+Missing/changed source markup leaves the date unavailable and retries next run.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from html import unescape
+from io import BytesIO
+import json
+import re
+import urllib.request
+from urllib.parse import urljoin
+
+MONTHS = 'January February March April May June July August September October November December'.split()
+MONTH_PATTERN = r'(?:' + '|'.join(MONTHS) + r')'
+DAY = MONTH_PATTERN + r'\s+\d{1,2},?\s+\d{4}'
+
+
+def text(raw):
+    raw = re.sub(r'<(script|style)\b[^>]*>.*?</\1>', '', raw, flags=re.S | re.I)
+    return re.sub(r'\s+', ' ', unescape(re.sub(r'<[^>]+>', ' ', raw))).strip()
+
+
+def match(pattern, value):
+    found = re.search(pattern, value, re.I)
+    if not found:
+        raise ValueError('Publication-date markup or data period changed')
+    return found.group(1)
+
+
+def day(value):
+    value = value.replace('’', "'").replace('\ufffd', "'").replace('.', '')
+    for fmt in ('%B %d, %Y', '%B %d %Y', '%b %d, %Y', '%b %d %Y', '%d %b \'%y', '%m/%d/%Y', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(value.strip(), fmt).date().isoformat()
+        except ValueError:
+            pass
+    raise ValueError('Unrecognized publication date')
+
+
+def period_in(value):
+    found = re.search(r'\b(' + MONTH_PATTERN + r')\s+(20\d\d)\b', value, re.I)
+    if not found:
+        raise ValueError('Source observation month missing')
+    return f'{found[2]}-{MONTHS.index(found[1].title()) + 1:02}'
+
+
+def release_key(s):
+    if s['source'] == 'Cleveland Fed':
+        return 'Cleveland Fed · PCE' if s['id'] == 'median_pce' else 'Cleveland Fed · CPI'
+    return s['source']
+
+
+def period_key(s):
+    return s.get('source_period') or s.get('source_as_of') or s['through']
+
+
+def due(state, now):
+    try:
+        return now - datetime.fromisoformat(state['release_dates_checked_at']) >= timedelta(hours=6)
+    except (KeyError, ValueError, TypeError):
+        return True
+
+
+def download(url):
+    request = urllib.request.Request(url, headers={'User-Agent': 'Inflation-data-dashboard/1.0', 'Cache-Control': 'no-cache'})
+    with urllib.request.urlopen(request, timeout=25) as response:
+        return response.read()
+
+
+def record(at, period, kind, url, now):
+    parsed = date.fromisoformat(at)
+    # A publication may follow its reference period, but cannot predate it.
+    start = period[:4] + '-' + (f'{int(period[-1])*3-2:02}' if ' Q' in period else period[5:7]) + '-01'
+    if parsed > now.date() or parsed < date.fromisoformat(start):
+        raise ValueError('Future publication date or date before observation period')
+    return {'date': at, 'period': period, 'kind': kind, 'url': url}
+
+
+def collect(content, previous=None, fetch=download, now=None):
+    now = now or datetime.now(timezone.utc)
+    previous = previous or {}
+    groups = {}
+    for s in content['series']:
+        groups.setdefault(release_key(s), []).append(s)
+    if content.get('recessions'):
+        groups['NBER recession dates / FRED'] = [{'through': content['recessions']['through']}]
+
+    def get(url):
+        return fetch(url).decode('utf-8-sig', errors='replace')
+
+    def source(k, s):
+        period = period_key(s)
+        through = s['through']
+        kind = 'Updated'
+        if k == 'BEA':
+            return record(content['bea_release_date'], period, 'Released', 'https://www.bea.gov/news/schedule', now)
+        if k == 'Dallas Fed':
+            url = 'https://www.dallasfed.org/research/pce'
+            body = text(get(url)).split('Latest update:', 1)[1]
+            short = match(r'^\s*([A-Za-z]+\.?\s+\d{1,2})', body)
+            observed = period_in(body)
+            # Month/day lacks a year. Only use the latest past occurrence within
+            # 90 days and require the source's reference month to match.
+            candidates = []
+            for year in (now.year - 1, now.year):
+                at = date.fromisoformat(day(short + ', ' + str(year)))
+                if timedelta(0) <= now.date() - at <= timedelta(days=90):
+                    candidates.append(at.isoformat())
+            if observed != through or len(candidates) != 1:
+                raise ValueError('Dallas date/reference month is ambiguous')
+            at = candidates[0]
+        elif k.startswith('Cleveland Fed'):
+            url = 'https://www.clevelandfed.org/indicators-and-data/' + ('median-pce-inflation' if k.endswith('PCE') else 'median-cpi')
+            body = text(get(url))
+            observed = period_in(match(r'Latest Numbers(.*?)Update Schedule', body))
+            at = day(match(r'Last updated\s+(' + DAY + ')', body))
+            if observed != through:
+                raise ValueError('Cleveland release is for a different month')
+        elif k in ('Atlanta Fed', 'Atlanta Fed BIE'):
+            url = 'https://www.atlantafed.org/data/research-data'
+            alias = 'CPI' if k == 'Atlanta Fed' else 'BIE'
+            rows = [v for v in json.loads(get(url))['ResearchData'] if v['IconAlias'] == alias]
+            name = rows[0]['Name'] if len(rows) == 1 else ''
+            if k == 'Atlanta Fed BIE' and rows:
+                # The API omits the year in "November data"; its explicit
+                # publication timestamp supplies that year (never today's year).
+                name = re.sub(r'\bdata\b', rows[0]['UpdatedDate'][:4], name)
+            if len(rows) != 1 or period_in(name) != through:
+                raise ValueError('Atlanta release is for a different month')
+            at = rows[0]['UpdatedDate'][:10]
+        elif k == 'SF Fed':
+            url = 'https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/'
+            raw = get(url)
+            # Ignore stale SEO description/dateModified and use the visible note.
+            body = text(raw.split('<h1', 1)[1])
+            at = day(match(r'Updated\s+(\d{1,2}/\d{1,2}/\d{4})', body))
+            csv = get('https://www.frbsf.org/wp-content/uploads/cyclical_acyclical_data_chart_1.csv')
+            months = re.findall(r'(20\d\d)m(\d{1,2}),', csv)
+            if not months or f'{months[-1][0]}-{int(months[-1][1]):02}' != through:
+                raise ValueError('SF release is for a different month')
+        elif k == 'Survey of Consumer Expectations, New York Fed':
+            base = 'https://www.newyorkfed.org'
+            links = re.findall(r'href="(/newsevents/news/research/\d{4}/\d{8}(?:\.html)?)"', get(base + '/microeconomics/sce'))
+            if not links:
+                raise ValueError('SCE press release link missing')
+            url = base + links[0]
+            body = text(get(url))
+            observed = period_in(match(r'today released\s+(?:the\s+)?(' + MONTH_PATTERN + r'\s+\d{4})', body))
+            if observed != through:
+                raise ValueError('SCE release is for a different month')
+            at = day(match(r'Press Release.*?(' + DAY + ')', body))
+            kind = 'Released'
+        elif k == 'New York Fed MCT':
+            url = 'https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/mct/mct-chart-meta-content.json'
+            meta = json.loads(get(url))['--#mct']
+            if period_in(meta['chart-update-note']) != through:
+                raise ValueError('MCT release is for a different month')
+            at = day(match('(' + DAY + ')', meta['chart-latest-release']))
+            kind = 'Released'
+        elif k == 'Philadelphia Fed SPF':
+            year, quarter = period.split(' Q')
+            url = f'https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/spf-q{quarter}-{year}'
+            raw = get(url)
+            at = day(text(match(r'<[^>]+itemprop="datePublished"[^>]*>(.*?)</', raw)))
+            kind = 'Released'
+        elif k == 'Michigan Surveys of Consumers':
+            # Calendar dates are accepted only after the official home page says
+            # the corresponding prelim/final results have actually been published.
+            url = 'https://data.sca.isr.umich.edu/survey-info.php'
+            home = text(get('https://www.sca.isr.umich.edu/'))
+            result = re.search(r'(Final|Preliminary) Results for (' + MONTH_PATTERN + r'\s+\d{4})', home)
+            if not result or period_in(result[2]) != through:
+                raise ValueError('Michigan results are for a different month')
+            raw = get(url)
+            link = match(r'href=["\']([^"\']+)["\'][^>]*>\s*' + through[:4] + r' Release Dates', raw)
+            url = urljoin(url, link)
+            from pypdf import PdfReader
+            calendar = ' '.join(p.extract_text() for p in PdfReader(BytesIO(fetch(url))).pages)
+            label = 'Final' if result[1] == 'Final' else 'Prelim'
+            month = MONTHS[int(through[5:7]) - 1]
+            found = match(r'(' + MONTH_PATTERN + r'\s+\d{1,2})\s+' + month + r'\s+' + label, calendar)
+            at = day(found + ', ' + through[:4])
+            kind = 'Released · ' + label.lower()
+        elif k in ('Supply & demand dashboard', 'Lansing and Shapiro / SF Fed'):
+            repo = 'supply-demand-webapp' if k.startswith('Supply') else 'ismi-webapp'
+            url = f'https://adamshap.github.io/{repo}/data-update.json'
+            meta = json.loads(get(url))
+            if meta['data_through'] != through:
+                raise ValueError('Upstream dashboard metadata is for a different month')
+            # Dashboard publication, not the BEA release timestamp.
+            from zoneinfo import ZoneInfo
+            at = datetime.fromisoformat(meta['dashboard_updated_at']).astimezone(ZoneInfo('America/New_York')).date().isoformat()
+        elif k == 'BLS via FRED':
+            url = 'https://www.bls.gov/news.release/cpi.htm'
+            try:
+                body = text(get(url))
+                if period_in(match(r'CONSUMER PRICE INDEX\s*[-–]\s*(' + MONTH_PATTERN + r'\s+\d{4})', body)) != through:
+                    raise ValueError('BLS release is for a different month')
+                at = day(match(r'embargoed until.*?(' + DAY + ')', body))
+                kind = 'Released'
+            except Exception:
+                # FRED's posting date is useful but must not be called a BLS
+                # publication date. The UI keeps that distinction explicit.
+                url = 'https://fred.stlouisfed.org/series/CPIAUCSL'
+                raw = get(url)
+                if match(r'id="coed" value="(\d{4}-\d{2})-\d{2}"', raw) != through:
+                    raise ValueError('FRED CPI is for a different month')
+                at = day(text(match(r'class="series-meta-updated-date">([^<]+)', raw)))
+                kind = 'FRED updated'
+        elif k in ('St. Louis Fed / FRED', 'NBER recession dates / FRED'):
+            code = 'T5YIE' if k.startswith('St.') else 'USREC'
+            url = 'https://fred.stlouisfed.org/series/' + code
+            raw = get(url)
+            observed = match(r'id="coed" value="(\d{4}-\d{2}-\d{2})"', raw)
+            if (observed if len(period) == 10 else observed[:7]) != period:
+                raise ValueError('FRED posting is for a different observation date')
+            at = day(text(match(r'class="series-meta-updated-date">([^<]+)', raw)))
+            kind = 'FRED updated'
+        else:
+            raise ValueError('No verified release-date source')
+        return record(at, period, kind, url, now)
+
+    def task(kv):
+        key, members = kv
+        try:
+            if len({period_key(s) for s in members}) != 1:
+                raise ValueError('Source series have different vintages')
+            candidate = source(key, members[0])
+            old = previous.get(key)
+            # Preserve a verified original release date when a later check can
+            # only confirm the identical FRED posting date for the same period.
+            if old and old['kind'].startswith('Released') and candidate['kind'] == 'FRED updated' and old['period'] == candidate['period'] and old['date'] == candidate['date']:
+                candidate = old
+            return key, candidate, None
+        except Exception as exc:
+            old = previous.get(key)
+            # Retain verified metadata only for the exact same data period.
+            if not old or any(old['period'] != period_key(s) for s in members):
+                old = None
+            return key, old, f'{key}: {exc}'
+
+    records, errors = {}, []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for key, value, error in pool.map(task, groups.items()):
+            if value:
+                records[key] = value
+            if error:
+                errors.append(error)
+    return records, errors

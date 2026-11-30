@@ -14,6 +14,7 @@ from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,parse_ny,parse_michigan,parse_market
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
 from recessions import URL as RECESSION_URL,parse_recessions
+from source_releases import collect as collect_releases,due as release_dates_due
 
 ROOT=Path(__file__).resolve().parents[1]
 CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
@@ -36,9 +37,9 @@ SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous
 PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi'}|set(SD_IDS)
 EXTRA_IDS=PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)
 
-def fetch(url):
+def fetch(url,timeout=90):
     req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
-    with urllib.request.urlopen(req,timeout=90) as r: return r.read()
+    with urllib.request.urlopen(req,timeout=timeout) as r: return r.read()
 
 def monthly_rates(monthly):
     if ((monthly.dropna() <= -100) | (monthly.dropna() > 100)).any():
@@ -182,6 +183,7 @@ def publish(content,indexes):
         for name,frame in indexes.items(): frame.to_excel(writer,sheet_name=name,index=False)
         pd.DataFrame([{k:s.get(k,'') for k in ('name','code','source','through','source_as_of','source_period','frequency','measure_type','unit','y_axis','horizon','definition')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
         pd.DataFrame([{'source':'Philadelphia Fed SPF','url':SPF_URL,'additional_url':SPF_PCE_URL,'notes':'Quarterly median CPI one-year-ahead and ten-year CPI/PCE forecasts. Survey month only; no monthly fill.'},{'source':'Atlanta Fed Business Inflation Expectations','url':BIE_URL,'notes':'Mean expected own-firm unit-cost growth over next 12 months. Decimal fractions converted to percent.'},{'source':'Federal Reserve Bank of New York, Multivariate Core Trend Inflation','url':MCT_URL,'notes':'Published central annual-rate trend estimate. Historical values incorporate revisions; not official estimates of the New York Fed, its President, the Federal Reserve System, or the FOMC.'}]).to_excel(writer,sheet_name='Additional sources',index=False)
+        pd.DataFrame([{'source':key,**value} for key,value in content.get('source_releases',{}).items()]).to_excel(writer,sheet_name='Source dates',index=False)
         pd.DataFrame([{'source':'Survey of Consumer Expectations, New York Fed','notice':'Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve Bank of New York (FRBNY). The SCE data are available without charge at https://www.newyorkfed.org/microeconomics/sce and may be used subject to license terms posted there. FRBNY disclaims any responsibility for this analysis and interpretation of Survey of Consumer Expectations data.'},{'source':'Surveys of Consumers, University of Michigan','notice':'Source: Surveys of Consumers, University of Michigan. Median expected price changes, next year and next 5–10 years.'},{'source':'Federal Reserve Bank of St. Louis / FRED','notice':'Treasury inflation compensation. Monthly averages of daily annual-rate quotes; includes risk and liquidity premiums.'}]).to_excel(writer,sheet_name='Expectations sources',index=False)
         for sheet in writer.sheets.values():
             sheet.freeze_panes='B2';sheet.column_dimensions['A'].width=16
@@ -201,7 +203,7 @@ def run(force=False):
     errors=[]
     expectation_state_path=ROOT/'automation/expectations-state.json'
     expectation_state=json.loads(expectation_state_path.read_text()) if expectation_state_path.exists() else {}
-    check_expectations=force or expectations_due(expectation_state,datetime.now(timezone.utc)) or not previous.get('recessions') or any(key not in {s['id'] for s in old_extra} for key in (*EXPECTATION_IDS,'mct'))
+    check_expectations=force or expectations_due(expectation_state,datetime.now(timezone.utc)) or release_dates_due(expectation_state,datetime.now(timezone.utc)) or not previous.get('recessions') or any(key not in {s['id'] for s in old_extra} for key in (*EXPECTATION_IDS,'mct'))
     expectation_failed=False
     recession_data=previous.get('recessions')
     if force or check_expectations or recession_data is None:
@@ -253,7 +255,7 @@ def run(force=False):
             if source.startswith('Expectations') or source=='NY Fed MCT':expectation_failed=True
     if check_expectations and not expectation_failed:
         expectation_state_path.parent.mkdir(parents=True,exist_ok=True)
-        expectation_state_path.write_text(json.dumps({'checked_at':datetime.now(timezone.utc).isoformat()})+'\n',encoding='utf-8')
+        expectation_state_path.write_text(json.dumps({**expectation_state,'checked_at':datetime.now(timezone.utc).isoformat()})+'\n',encoding='utf-8')
     dates=pd.period_range(min(current['dates'][0],previous['dates'][0]),max([current['bea_through']]+[s['through'] for s in gathered.values()]),freq='M')
     items=[]
     for s in current['series']:
@@ -273,6 +275,21 @@ def run(force=False):
         cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
         sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL,'ISMI dashboard':ISMI_URL})
     if recession_data is not None:current['recessions']=recession_data
+    # Metadata collection is independent of data publication. A date-page outage
+    # must never block validated indicator updates or attach an old date to new data.
+    release_state=json.loads(expectation_state_path.read_text()) if expectation_state_path.exists() else {}
+    previous_releases=previous.get('source_releases',{})
+    old_periods={s['id']:tuple(s.get(k) for k in ('through','source_as_of','source_period')) for s in previous['series']}
+    periods_changed=any(tuple(s.get(k) for k in ('through','source_as_of','source_period')) != old_periods.get(s['id']) for s in items)
+    if force or release_dates_due(release_state,datetime.now(timezone.utc)) or periods_changed or not previous_releases:
+        current['source_releases'],release_errors=collect_releases(current,previous_releases,fetch=lambda url:fetch(url,timeout=25))
+        if release_errors:
+            for error in release_errors:print('Release-date check: '+error)
+        else:
+            release_state['release_dates_checked_at']=datetime.now(timezone.utc).isoformat()
+            expectation_state_path.write_text(json.dumps(release_state)+'\n',encoding='utf-8')
+    else:
+        current['source_releases']=previous_releases
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
     if substantive!=old:
