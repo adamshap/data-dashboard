@@ -1390,7 +1390,7 @@ async function load(initial = false) {
   syncRateMode();
   renderPicker();
   renderTable();
-  if (initial) setRange("10");
+  if (initial) setRange(spendingView ? "5" : "10");
   else {
     if (followLatest) $("end").value = latest();
     draw();
