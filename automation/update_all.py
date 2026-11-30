@@ -103,7 +103,8 @@ def publish(content,indexes):
     (ROOT/'manifest.json').write_text(json.dumps({'version':version,'bea_through':content['bea_through'],'latest_month':content['latest_month'],'dallas_through':content['dallas_through']})+'\n',encoding='utf-8')
 
 def run(force=False):
-    previous=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))
+    previous_files={name:(ROOT/name).read_bytes() for name in ('data.json','inflation.csv','inflation.xlsx','manifest.json') if (ROOT/name).exists()}
+    previous=json.loads(previous_files['data.json'])
     old_extra=[s for s in previous['series'] if s['id'] in EXTRA_IDS]
     saved_indexes={}
     with pd.ExcelFile(ROOT/'inflation.xlsx') as x:
@@ -150,8 +151,13 @@ def run(force=False):
         sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED})
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
-    intermediate={k:v for k,v in json.loads((ROOT/'data.json').read_text(encoding='utf-8')).items() if k!='updated_at'}
-    if substantive!=old or intermediate!=substantive:publish(current,saved_indexes)
+    if substantive!=old:
+        publish(current,saved_indexes)
+    else:
+        # The internal PCE stage may have written a PCE-only intermediate.
+        # Restore the exact complete snapshot when every source is unchanged.
+        for name,raw in previous_files.items():
+            if (ROOT/name).read_bytes()!=raw: (ROOT/name).write_bytes(raw)
     print('PCE through '+current['bea_through']+'; CPI through '+current['cpi_through']+'; '+str(len(items))+' indicators')
     if errors:raise RuntimeError('; '.join(errors))
 
