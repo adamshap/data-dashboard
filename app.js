@@ -290,7 +290,7 @@ const seriesGroups = [
     ],
   ],
   [
-    "Producer prices",
+    "PPI",
     ["ppi", "ppi_core"],
     "Producer & imports",
   ],
