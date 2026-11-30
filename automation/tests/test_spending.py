@@ -14,6 +14,17 @@ import spending as sp
 
 
 class SpendingTests(unittest.TestCase):
+    def test_official_quarterly_pce_companions(self):
+        d=json.loads((sp.ROOT/'spending-data.json').read_text())
+        for s in d['series']:
+            if s['id'] not in {spec[0] for spec in sp.PCE_SPECS}:continue
+            q=s['quarterly'];self.assertEqual(q['aggregation'],'BEA published quarterly levels')
+            self.assertLessEqual(q['through'],s['through'])
+            self.assertTrue(all(v is None for v in q['rates']['monthly']))
+            self.assertTrue(all(v is None for date,v in zip(d['dates'],q['levels']) if int(date[-2:])%3))
+            i=d['dates'].index(q['through'])
+            self.assertAlmostEqual(q['rates']['three'][i],((q['levels'][i]/q['levels'][i-3])**4-1)*100,places=5)
+
     def test_growth_uses_levels_not_saar_twice_and_keeps_gaps(self):
         dates=pd.period_range('2016-01','2017-03',freq='M')
         values=pd.Series([100*(1.01**i) for i in range(len(dates))],index=dates)

@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
 const spendingView = document.body?.dataset.dashboard === "spending";
-const defaultSeries = spendingView ? ["real_gdp", "real_pce"] : ["headline", "core"];
+const defaultSeries = spendingView ? ["real_pce"] : ["headline", "core"];
 const dataPrefix = spendingView ? "spending-" : "";
 const downloadPrefix = spendingView ? "real-activity" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
@@ -32,6 +32,42 @@ function selectedChartType() {
   return typeof spendingView !== "undefined" && spendingView
     ? typeof activityChartStyle === "undefined" ? "bar" : activityChartStyle
     : "line";
+}
+function seriesColor(s, index) {
+  if (spendingView && s.id === "real_gdp") return "#174f7c";
+  if (spendingView && s.id === "real_pce") return "#b56f4d";
+  return colors[index];
+}
+function quarterlyChart() {
+  return typeof spendingView !== "undefined" && spendingView && data.series.some(s => selected.includes(s.id) && s.frequency === "Quarterly");
+}
+function asQuarterlySeries(s, dates) {
+  if (s.frequency === "Quarterly") return s;
+  let quarterly = s.quarterly;
+  if (!quarterly) {
+    const raw = s.measure_type === "sentiment" ? s.rates.reported : s.levels,
+      levels = dates.map(() => null), rates = Object.fromEntries(["monthly","annualized","three","six","year"].map(h => [h, dates.map(() => null)]));
+    if (raw) dates.forEach((date, i) => {
+      if (+date.slice(5) % 3 !== 0 || i < 2 || s.partial_month && date === s.through) return;
+      const values = raw.slice(i - 2, i + 1);
+      if (values.length === 3 && values.every(Number.isFinite)) levels[i] = values.reduce((a, b) => a + b, 0) / 3;
+    });
+    if (s.measure_type === "sentiment") rates.reported = levels;
+    else for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]])
+      rates[h] = levels.map((v,i) => Number.isFinite(v) && Number.isFinite(levels[i-lag]) && levels[i-lag] > 0 ? ((v/levels[i-lag])**power-1)*100 : null);
+    const last = levels.findLastIndex(Number.isFinite);
+    quarterly = {levels, rates, through:last < 0 ? "" : dates[last], aggregation:"Quarterly average of monthly levels"};
+  }
+  return {...s, ...quarterly, frequency:"Quarterly", source_as_of:undefined,
+    source_period:quarterly.through ? `${quarterly.through.slice(0,4)} Q${+quarterly.through.slice(5)/3}` : "Unavailable",
+    horizon:s.measure_type === "sentiment" ? "Quarterly average · index" : undefined};
+}
+function chartSeries() {
+  const items = selected.map(id => data.series.find(s => s.id === id));
+  return quarterlyChart() ? items.map(s => asQuarterlySeries(s, data.dates)) : items;
+}
+function chartDateLabel(date) {
+  return quarterlyChart() ? `Q${+date.slice(5)/3} ${date.slice(0,4)}` : month(date);
 }
 function seriesLabel(s) {
   return s.name + (seriesAxis(s) !== "y" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
@@ -137,7 +173,7 @@ function syncRateMode() {
         ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
         : "";
 }
-function rateChoices(forced, items = data.series.filter(s => selected.includes(s.id))) {
+function rateChoices(forced, items = chartSeries()) {
   if (forced === "sentiment") return [["sentiment", "Sentiment index"]];
   if (forced === "index") return [["index", "ISMI share"]];
   if (forced === "reported") return [["reported", "As reported"]];
@@ -305,11 +341,14 @@ function matchingRelease(key, members) {
   const r = data.source_releases?.[key];
   return r && members.every(s => r.period === (s.source_period || s.source_as_of || s.through)) ? r : null;
 }
-function recessionBands(labels, periods) {
+function recessionBands(labels, periods, quarterly = false) {
   return periods
     .map((period) => {
       const indexes = labels
-        .map((date, i) => (date >= period.start && date < period.end ? i : -1))
+        .map((date, i) => {
+          const start = quarterly ? date.slice(0,5) + String(+date.slice(5)-2).padStart(2,"0") : date;
+          return quarterly ? date >= period.start && start < period.end ? i : -1 : date >= period.start && date < period.end ? i : -1;
+        })
         .filter((i) => i >= 0);
       return indexes.length ? [indexes[0] - 0.5, indexes.at(-1) + 0.5] : null;
     })
@@ -318,7 +357,7 @@ function recessionBands(labels, periods) {
 function recessionFlag(date) {
   const r = data.recessions;
   return r && r.from <= date && date <= r.through
-    ? Number(r.periods.some((p) => p.start <= date && date < p.end))
+    ? Number(r.periods.some((p) => p.start <= date && (quarterlyChart() ? date.slice(0,5) + String(+date.slice(5)-2).padStart(2,"0") : date) < p.end))
     : null;
 }
 const recessionPlugin = {
@@ -335,6 +374,7 @@ const recessionPlugin = {
     for (const [start, end] of recessionBands(
       c.data.labels,
       options.periods || [],
+      options.quarterly || false,
     )) {
       const left =
           c.data.labels.length === 1
@@ -354,12 +394,12 @@ function recessionOptions() {
   return {
     enabled: $("recessions").checked,
     periods: data.recessions?.periods || [],
+    quarterly: quarterlyChart(),
   };
 }
 function latest() {
   return (
-    data.series
-      .filter((s) => selected.includes(s.id))
+    chartSeries()
       .map((s) => s.through)
       .sort()
       .at(-1) ||
@@ -469,7 +509,7 @@ const format = (v) => (v === null || v === undefined ? "—" : v.toFixed(2));
 function visibleDates() {
   return data.dates
     .map((d, i) => ({ d, i }))
-    .filter((x) => x.d >= $("start").value && x.d <= $("end").value);
+    .filter((x) => x.d >= $("start").value && x.d <= $("end").value && (!quarterlyChart() || +x.d.slice(5) % 3 === 0));
 }
 function syncPicker() {
   $("series-count").textContent = "Choose series";
@@ -583,6 +623,7 @@ function renderSources() {
 }
 function renderTable() {
   renderSources();
+  const tableSeries = chartSeries();
   const expectations = spendingView || hasReportedMeasures() || selected.includes("ismi") || data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"),
     compact = window.matchMedia("(max-width: 640px)").matches,
     rate = $("rate").value;
@@ -602,21 +643,20 @@ function renderTable() {
     activeHeader.classList.add("active-rate");
     activeHeader.setAttribute("aria-label", activeHeader.textContent + ", selected chart rate");
   }
-  const tableSeries = data.series.filter(s => selected.includes(s.id));
   $("table-note").textContent = compact
     ? compactTableNote(tableSeries, rate, data.dates)
     : desktopTableNote(tableSeries, rate, data.dates, expectations);
   $("selected-table-section").hidden = selected.length === 0;
   $("indicators").replaceChildren();
   for (const id of selected) {
-    const s = data.series.find((x) => x.id === id),
+    const s = tableSeries.find((x) => x.id === id),
       row = document.createElement("tr");
     const td = document.createElement("td"),
       label = document.createElement("span");
     label.className = "indicator-name";
     const swatch = document.createElement("i");
     swatch.className = "swatch";
-    swatch.style.background = colors[selected.indexOf(id)];
+    swatch.style.background = seriesColor(s, selected.indexOf(id));
     label.append(
       swatch,
       document.createTextNode(
@@ -727,7 +767,7 @@ function comparisonStatistics(a, b, rate, dates, start, end) {
       ? Math.max(-1, Math.min(1, cross / Math.sqrt(varianceA * varianceB))) : null};
 }
 function renderComparison() {
-  const items = selected.map(id => data.series.find(s => s.id === id)),
+  const items = chartSeries(),
     aSelect = $("comparison-a"), bSelect = $("comparison-b");
   $("comparison-empty").hidden = items.length >= 2;
   $("comparison-content").hidden = items.length < 2;
@@ -747,12 +787,12 @@ function renderComparison() {
   const a = items.find(s => s.id === aId), b = items.find(s => s.id === bId),
     stats = comparisonStatistics(a, b, $("rate").value, data.dates, $("start").value, $("end").value);
   $("comparison-period").textContent = stats.n
-    ? `${month(stats.first)} – ${month(stats.last)} · ${stats.n} matched ${stats.n === 1 ? "month" : "months"} · ${$("rate").selectedOptions[0].text}`
+    ? `${chartDateLabel(stats.first)} – ${chartDateLabel(stats.last)} · ${stats.n} matched ${quarterlyChart() ? stats.n === 1 ? "quarter" : "quarters" : stats.n === 1 ? "month" : "months"} · ${$("rate").selectedOptions[0].text}`
     : "No overlapping observations in the selected date range.";
   const gap = stats.gap === null ? null : Math.abs(stats.gap) < .005 ? 0 : stats.gap;
   $("comparison-gap").textContent = gap === null ? "—" : (gap > 0 ? "+" : "") + gap.toFixed(2) + " pp";
   $("comparison-correlation").textContent = stats.correlation === null ? "—" : stats.correlation.toFixed(2);
-  const notes = ["Uses the chart’s rate and matched months only; missing observations are not filled."];
+  const notes = [`Uses the chart’s rate and matched ${quarterlyChart() ? "quarters" : "months"} only; missing observations are not filled.`];
   if (!stats.compatible) notes.push("Average gap requires matching units, measure types and horizons.");
   if (stats.n && stats.correlation === null) notes.push("Correlation needs at least 3 matched values and variation in both series.");
   $("comparison-note").textContent = notes.join(" ");
@@ -772,14 +812,15 @@ function chartValuesFor(s, rate) {
 }
 function draw() {
   updateDateRangeLabel();
+  if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : "Monthly data through ") + chartDateLabel(latest());
   renderComparison();
   $("csv").disabled = selected.length === 0;
   $("png").disabled = selected.length === 0;
   $("share").disabled = selected.length === 0;
-  const dates = visibleDates(), chartType = selectedChartType(),
+  const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
     rate = $("rate").value;
   const datasets = selected.map((id, j) => {
-    const s = data.series.find((x) => x.id === id),
+    const s = items.find((x) => x.id === id),
       plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
     return {
       label: seriesLabel(s),
@@ -788,12 +829,12 @@ function draw() {
       unit: s.measure_type === "sentiment" ? "zscore" : s.unit || "percent",
       rawValues: dates.map(x => rawValues[x.i]),
       data: dates.map((x) => plottedValues[x.i]),
-      borderColor: colors[j],
-      backgroundColor: colors[j],
+      borderColor: seriesColor(s, j),
+      backgroundColor: seriesColor(s, j),
       borderWidth: chartType === "bar" ? 0 : 2,
       pointRadius: chartType === "bar" ? 0 : s.frequency === "Quarterly" ? 2 : 0,
-      skipNull: true,
-      barPercentage: .85,
+      skipNull: false,
+      barPercentage: .72,
       categoryPercentage: .9,
       maxBarThickness: 32,
       pointHitRadius: 12,
@@ -852,11 +893,10 @@ function draw() {
       (["three", "six"].includes(rate)
         ? " Their 3- and 6-month views are unavailable."
         : "");
-  if (data.series.some(s => selected.includes(s.id) && s.measure_type === "real_activity" && s.frequency === "Quarterly"))
-    $("chart-note").textContent += (chartType === "bar" ? " Quarterly data appear only at quarter ends." : " Dots show quarterly data.") +
-      (["three", "six"].includes(rate) ? " Rates are annualized." : " No monthly estimates.") +
-      (data.series.some(s => selected.includes(s.id) && s.frequency === "Monthly" && s.measure_type !== "sentiment") && ["three", "six"].includes(rate)
-        ? ` Monthly series use rolling ${rate === "three" ? "3" : "6"}-month growth.` : "");
+  if (quarterlyChart())
+    $("chart-note").textContent += " Quarterly view; incomplete quarters omitted." +
+      (items.some(s => s.aggregation === "BEA published quarterly levels") ? " PCE uses BEA quarterly data." : "") +
+      (items.some(s => s.aggregation === "Quarterly average of monthly levels") ? " Other monthly measures use quarterly averages." : "");
   if (data.series.some(s => selected.includes(s.id) && s.measure_type === "sentiment"))
     $("chart-note").textContent += " Sentiment uses the right axis (standard deviations from 2016–2019); the table shows index levels.";
   if (selected.includes("real_retail") && ["year", "reported"].includes(rate))
@@ -929,7 +969,7 @@ function draw() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            title: (items) => month(items[0].label),
+            title: (items) => chartDateLabel(items[0].label),
             label: (c) =>
               c.dataset.label +
               ": " +
@@ -951,7 +991,7 @@ function draw() {
             font: { family: "Source Sans", size: 12 },
             callback: function (value) {
               const d = this.getLabelForValue(value);
-              return month(d);
+              return chartDateLabel(d);
             },
           },
         },
@@ -1471,10 +1511,10 @@ $("series-picker").addEventListener("keydown", (e) => {
   }
 });
 $("csv").onclick = () => {
-  const series = selected.map((id) => data.series.find((s) => s.id === id));
+  const series = chartSeries();
   const rows = [
     [
-      "date",
+      quarterlyChart() ? "quarter" : "date",
       ...series.map(
         (s) =>
           s.name +
@@ -1489,7 +1529,7 @@ $("csv").onclick = () => {
       ...($("recessions").checked ? ["USREC (NBER recession indicator)"] : []),
     ],
     ...visibleDates().map((x) => [
-      x.d,
+      quarterlyChart() ? `${x.d.slice(0,4)} Q${+x.d.slice(5)/3}` : x.d,
       ...series.map((s) => valuesFor(s, $("rate").value)[x.i] ?? ""),
       ...($("recessions").checked ? [recessionFlag(x.d) ?? ""] : []),
     ]),
@@ -1544,9 +1584,9 @@ async function createChartPNG() {
   ctx.fillText(
     $("rate").selectedOptions[0].text +
       " · " +
-      month($("start").value) +
+      chartDateLabel(visibleDates()[0]?.d || $("start").value) +
       "–" +
-      month($("end").value),
+      chartDateLabel(visibleDates().at(-1)?.d || $("end").value),
     90,
     subtitleY,
   );
@@ -1599,7 +1639,7 @@ async function createChartPNG() {
             maxRotation: 0,
             font: { size: 24 },
             callback: function (v) {
-              return month(this.getLabelForValue(v));
+              return chartDateLabel(this.getLabelForValue(v));
             },
           },
         },

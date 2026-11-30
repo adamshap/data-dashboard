@@ -25,6 +25,7 @@ const periods=[{start:"2020-03",end:"2020-05"}];
 assert.equal(JSON.stringify(ctx.recessionBands(["2020-02","2020-03","2020-04","2020-05"],periods)),JSON.stringify([[.5,2.5]]));
 assert.equal(JSON.stringify(ctx.recessionBands(["2020-04","2020-05"],periods)),JSON.stringify([[-.5,.5]]));
 assert.equal(ctx.recessionBands(["2021-01"],periods).length,0);
+assert.equal(JSON.stringify(ctx.recessionBands(["2019-12","2020-03","2020-06","2020-09"],periods,true)),JSON.stringify([[.5,2.5]]),"Quarterly shading includes quarters overlapping a recession, not only their final months");
 const rectangles=[];
 const shadeChart={data:{labels:["2020-04"]},chartArea:{left:100,right:300,top:10,bottom:210},scales:{x:{getPixelForValue:n=>100+n*10}},ctx:{save(){},restore(){},fillRect(...args){rectangles.push(args)}}};
 const shadePlugin=vm.runInContext("recessionPlugin",ctx);

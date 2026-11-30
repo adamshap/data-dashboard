@@ -140,8 +140,15 @@ def bea_table(raw,sheet,codes):
 
 def parse_pce(raw):
     panel,published=bea_table(raw,'U20306-M',[s[2] for s in PCE_SPECS])
-    return [activity(key,name,'BEA · Household spending',panel[code],'Households',
-        'BEA official inflation-adjusted personal consumption expenditures, NIPA Table 2.3.6U. Monthly chained-dollar aggregate; seasonally adjusted at annual rates. Growth rates compare the official aggregate, never sums of chained-dollar components.',code,published=published) for key,name,code in PCE_SPECS]
+    quarters,quarter_release=bea_table(raw,'U20306-Q',[s[2] for s in PCE_SPECS])
+    result=[]
+    for key,name,code in PCE_SPECS:
+        item=activity(key,name,'BEA · Household spending',panel[code],'Households',
+            'BEA official inflation-adjusted personal consumption expenditures, NIPA Table 2.3.6U. Monthly and quarterly chained-dollar aggregates; seasonally adjusted at annual rates. Growth rates compare the official aggregate, never sums of chained-dollar components.',code,published=published)
+        item['_quarterly_levels']=quarters[code]
+        item['quarterly_release_date']=quarter_release
+        result.append(item)
+    return result
 
 
 def parse_gdp(raw):
@@ -324,11 +331,17 @@ def publish(content):
         for h,values in s['rates'].items():
             if s.get('measure_type')!='sentiment' or h=='reported':columns[s['id']+'_'+h]=values
         if s.get('levels') is not None:levels[s['id']]=s['levels']
-        definitions.append({k:v for k,v in s.items() if k not in ('rates','levels')})
+        definitions.append({k:v for k,v in s.items() if k not in ('rates','levels','quarterly')})
     frame=pd.DataFrame(columns);workbook=BytesIO()
     with pd.ExcelWriter(workbook,engine='openpyxl') as writer:
         frame.to_excel(writer,sheet_name='Real activity and sentiment',index=False)
         pd.DataFrame(levels).to_excel(writer,sheet_name='Series levels',index=False)
+        quarterly={'date':content['dates']}
+        for s in content['series']:
+            if 'quarterly' in s:
+                quarterly[s['id']+'_level']=s['quarterly']['levels']
+                for h in ('three','six','year'):quarterly[s['id']+'_'+h]=s['quarterly']['rates'][h]
+        pd.DataFrame(quarterly).to_excel(writer,sheet_name='BEA quarterly PCE',index=False)
         pd.DataFrame({'date':content['dates'],**content.get('deflators',{})}).to_excel(writer,sheet_name='Manufacturing deflators',index=False)
         pd.DataFrame(definitions).to_excel(writer,sheet_name='Definitions',index=False)
         pd.DataFrame([{'source':k,**v} for k,v in content['source_releases'].items()]).to_excel(writer,sheet_name='Source dates',index=False)
@@ -368,10 +381,17 @@ def run(cache=None):
     for _,ids,_ in GROUPS:
         for key in ids:
             s=gathered[key];rr=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
-            item={k:v for k,v in s.items() if k not in ('_rates','_levels','_deflator_levels','rates')}
+            item={k:v for k,v in s.items() if k not in ('_rates','_levels','_quarterly_levels','_deflator_levels','rates')}
             item['rates']={h:clean(v.reindex(dates)) for h,v in rr.items()}
             if '_levels' in s:item['levels']=clean(s['_levels'].reindex(dates))
             elif 'levels' in s:item['levels']=clean(pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates))
+            if '_quarterly_levels' in s:
+                q=activity(key,s['name'],s['source'],s['_quarterly_levels'],s['family'],s['definition'],quarterly=True)
+                item['quarterly']={'through':q['through'],'aggregation':'BEA published quarterly levels','levels':clean(q['_levels'].reindex(dates)),
+                    'rates':{h:clean(v.reindex(dates)) for h,v in q['_rates'].items()}}
+            elif 'quarterly' in s and previous['dates']!=dates.astype(str).tolist():
+                item['quarterly']={**s['quarterly'],'levels':clean(pd.Series(s['quarterly']['levels'],index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates)),
+                    'rates':{h:clean(pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates)) for h,v in s['quarterly']['rates'].items()}}
             if '_deflator_levels' in s:deflators[s['deflator_code']]=clean(s['_deflator_levels'].reindex(dates))
             items.append(item)
     releases,release_errors=release_dates(items,previous.get('source_releases',{}))

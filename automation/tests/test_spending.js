@@ -7,6 +7,19 @@ assert.equal(ctx.selectedChartType(),"bar","Real activity defaults to bars");
 ctx.activityChartStyle="line";assert.equal(ctx.selectedChartType(),"line");
 ctx.activityChartStyle="bar";ctx.spendingView=false;assert.equal(ctx.selectedChartType(),"line","Inflation must remain a line chart");
 ctx.spendingView=true;
+const fixtureDates=["2026-01","2026-02","2026-03","2026-04","2026-05","2026-06","2026-07"];
+const monthlyFixture={id:"fixture",frequency:"Monthly",through:"2026-07",levels:[90,100,110,110,130,150,200],rates:{}};
+const quarterlyFixture=ctx.asQuarterlySeries(monthlyFixture,fixtureDates);
+assert.equal(quarterlyFixture.through,"2026-06","An incomplete quarter must not become an observation");
+assert.equal(quarterlyFixture.levels[2],100);assert.equal(quarterlyFixture.levels[5],130);
+assert.ok(Math.abs(quarterlyFixture.rates.three[5]-((130/100)**4-1)*100)<1e-10,"Growth uses quarterly average levels, not end-month rates");
+assert.ok(quarterlyFixture.rates.monthly.every(v=>v===null));
+const missingFixture=ctx.asQuarterlySeries({...monthlyFixture,levels:[90,null,110,110,130,150,200]},fixtureDates);
+assert.equal(missingFixture.levels[2],null);assert.equal(missingFixture.rates.three[5],null);
+const sentimentFixture=ctx.asQuarterlySeries({...monthlyFixture,measure_type:"sentiment",rates:{reported:[1,2,3,4,5,6,7]}},fixtureDates);
+assert.equal(sentimentFixture.rates.reported[2],2);assert.equal(sentimentFixture.rates.reported[5],5);
+const official=data.series.find(s=>s.id==='real_pce');
+assert.equal(ctx.asQuarterlySeries(official,data.dates).aggregation,"BEA published quarterly levels");
 for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
  assert.equal(stats.n,s.frequency==="Quarterly"?16:48,s.id);
@@ -60,4 +73,5 @@ const shown=[...html.matchAll(/data-source-series="([^"]+)"/g)].flatMap(m=>m[1].
 for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source explanation");
 assert.ok(html.includes('aria-current="page">Real activity'));
 assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1>Inflation dashboard</h1>'));
+assert.ok(source.includes('spendingView ? ["real_pce"] : ["headline", "core"]'));
 console.log("Spending: all 48 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");
