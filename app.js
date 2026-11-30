@@ -420,7 +420,7 @@ async function load(initial = false) {
   }
   renderPicker();
   renderTable();
-  if (initial) setRange("5");
+  if (initial) setRange("10");
   else {
     if (followLatest) $("end").value = latest();
     draw();
