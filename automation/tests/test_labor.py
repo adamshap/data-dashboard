@@ -70,6 +70,20 @@ class LaborTests(unittest.TestCase):
         self.assertNotIn('payems_year',columns)
         self.assertIn('payems_change_reported',columns)
 
+    def test_claims_and_percentage_denominators(self):
+        d=json.loads((labor.ROOT/'labor-data.json').read_text());series={s['id']:s for s in d['series']}
+        for key in ('icsa','ccsa'):
+            self.assertEqual(series[key]['unit'],'thousands')
+            self.assertLess(max(v for v in series[key]['levels'] if v is not None),50000)
+            self.assertIn('thousands of people',series[key]['definition'])
+        self.assertEqual(series['longterm_share']['code'],'LNS13025703')
+        self.assertIn('all unemployed people',series['longterm_share']['definition'])
+        self.assertIn('employment plus job openings',series['jtsjor']['definition'])
+        self.assertIn('Denominator: employment in the same sector',series['jtshir']['definition'])
+        for item in series.values():
+            if item['unit']=='percent':
+                self.assertTrue(any(word in item['definition'].lower() for word in ('denominator','divided by','among plants','compares wages')),item['id'])
+
     def test_unavailable_sources_preserve_validated_histories(self):
         before=json.loads((labor.ROOT/'labor-data.json').read_text());published=[]
         with patch.object(labor,'fetch',side_effect=OSError('Fixture source unavailable')),patch.object(labor,'publish',side_effect=published.append):

@@ -682,6 +682,17 @@
     "seasonal_adjustment": "SA"
   },
   {
+    "id": "longterm_share",
+    "code": "LNS13025703",
+    "group": "Unemployment \u00b7 Duration & reasons",
+    "kind": "level",
+    "provider": "BLS",
+    "name": "Long-term unemployed (% of unemployed)",
+    "level_unit": "Percent",
+    "frequency": "Monthly",
+    "seasonal_adjustment": "SA"
+  },
+  {
     "id": "uemp15ov",
     "code": "UEMP15OV",
     "group": "Unemployment \u00b7 Duration & reasons",

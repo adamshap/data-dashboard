@@ -38,6 +38,24 @@ def validate(values, label):
     if values.last_valid_index()>observation_month():raise ValueError('Future observation: '+label)
     return values
 
+def percentage_basis(spec,reported):
+    code=spec.get('code','');name=spec['name']
+    if not reported:return 'Growth denominator: the same series at the start of the selected comparison period; annualized choices compound that change to a yearly rate.'
+    if code in ('JTSJOR','JTS1000JOR'):return 'Denominator: employment plus job openings (filled and unfilled jobs) in the same sector. Job openings divided by this total, times 100.'
+    if code.startswith('JTS') and spec.get('level_unit') in ('Rate','Percent'):return 'Denominator: employment in the same sector. The monthly number of hires or separations of the named type is divided by employment, times 100.'
+    if code in ('EMRATIO','CIVPART') or code.startswith(('LNS123','LNS113')):
+        numerator='Employed people' if code=='EMRATIO' or code.startswith('LNS123') else 'Employed plus unemployed people (the labor force)'
+        return numerator+' divided by the civilian noninstitutional population, times 100. Denominator: population age 16+ unless the series specifies an age or demographic group; then that same group.'
+    if code=='UNRATE' or code.startswith('LNS140'):return 'Unemployed people divided by the civilian labor force (employed plus unemployed), times 100. Denominator: labor force age 16+ unless the series names an age or demographic group; then that same group.'
+    bases={'U1RATE':'civilian labor force; numerator: people unemployed 15 weeks or longer','U2RATE':'civilian labor force; numerator: job losers and people who completed temporary jobs','U4RATE':'civilian labor force plus discouraged workers','U5RATE':'civilian labor force plus all marginally attached workers','U6RATE':'civilian labor force plus all marginally attached workers','LNS13025703':'all unemployed people; numerator: people unemployed 27 weeks or longer','NROU':'civilian labor force. CBO estimates the unemployment rate absent cyclical fluctuations'}
+    if code in bases:return 'Denominator: '+bases[code]+'. Expressed as a percentage.'
+    if code.startswith('ADP_'):return 'Growth denominator: pay 12 months earlier for the matched worker; the published measure summarizes individual pay changes.'
+    if code.startswith('Indeed'):return 'Year-over-year posted-wage growth compares wages with 12 months earlier, controlling for job titles, regions and salary type.'
+    if 'tracker' in spec.get('group','').lower():
+        if 'zero wage' in name.lower():return 'Denominator: matched workers in the tracker sample; numerator: workers with no wage change over 12 months.'
+        return 'Growth denominator: hourly wage for the same worker 12 months earlier. Published statistics summarize these individual percentage changes.'
+    return ''
+
 def measure(spec,values,source,*,reported=False,unit=None,definition='',release=None):
     values=validate(values,spec['id']);values=values.loc[:values.last_valid_index()]
     quarterly=spec.get('frequency')=='Quarterly'
@@ -58,6 +76,8 @@ def measure(spec,values,source,*,reported=False,unit=None,definition='',release=
         level_unit=spec.get('level_unit','Percent'),frequency=spec.get('frequency','Monthly'),
         seasonal_adjustment=spec.get('seasonal_adjustment','NSA'),definition=definition,
         through=str(values.last_valid_index()),_levels=values,_rates=rr)
+    basis=percentage_basis(spec,reported)
+    if basis:item['definition']+=' '+basis
     if quarterly:item['source_period']=f'{values.index[-1].year} Q{(values.index[-1].month-1)//3+1}'
     if release:item['source_release_date']=release
     if reported:item['horizon']=spec.get('level_unit','Percent')
@@ -116,12 +136,15 @@ def native_unit(spec):
     return 'number'
 
 def fred_item(spec,values):
+    if spec['code'] in ('ICSA','CCSA'):
+        values=values/1000
+        spec={**spec,'level_unit':'Thousands of persons'}
     if spec['level_unit']=='Rate':spec={**spec,'level_unit':'Percent'}
     reported=spec['kind']=='level'
     desc=spec['name']+'. '+spec['level_unit']+'; '+spec['frequency'].lower()+'. '+('Not seasonally adjusted.' if spec['seasonal_adjustment']=='NSA' else 'Seasonally adjusted.')
     desc+=' Source: https://fred.stlouisfed.org/series/'+spec['code']
     if not reported:desc+=' Chart rates are compounded changes in the published level; quarterly observations are not interpolated.'
-    if spec['code'] in ('ICSA','CCSA'):desc+=' Monthly mean of weekly observations; the latest month may be partial.'
+    if spec['code'] in ('ICSA','CCSA'):desc+=' Monthly mean of weekly claims, expressed in thousands of people; the latest month may be partial.'
     if spec['code']=='NROU':desc+=' CBO estimate, not directly observed unemployment. Future projections are excluded.'
     if spec['code']=='U6RATE':
         desc='Broad unemployment (U-6): unemployed people, marginally attached workers, and involuntary part-time workers, as a share of the labor force plus marginally attached workers. Seasonally adjusted. Source: https://fred.stlouisfed.org/series/U6RATE'
@@ -290,6 +313,9 @@ def run(cache=None):
         if path:path.parent.mkdir(exist_ok=True,parents=True);path.write_bytes(result)
         return result
     gathered={s['id']:{**s,'_levels':pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float),'_rates':{k:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float) for k,v in s['rates'].items()}} for s in previous.get('series',[]) if '(DISCONTINUED)' not in s['name']}
+    for key in ('icsa','ccsa'):
+        if key in gathered and gathered[key].get('unit')=='persons':
+            gathered[key]=fred_item(next(s for s in catalog if s['id']==key),gathered[key]['_levels'])
     if 'nrou' in gathered and gathered['nrou']['through']>str((observation_month().asfreq('Q')-1).asfreq('M')):
         del gathered['nrou'] # Never preserve a previously included projected quarter.
     def batch(specs):
