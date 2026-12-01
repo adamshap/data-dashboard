@@ -1430,3 +1430,7 @@ td .info {
 
 .barometer-reading { fill: #243640; font: 500 31px "Source Sans", sans-serif; font-variant-numeric: tabular-nums; }
 .barometer-reading-label { fill: #60727d; font: 18px "Source Sans", sans-serif; }
+
+@media (min-width: 1024px) {
+  .inflation-pressure .heatmap-hint { display: none; }
+}
