@@ -885,7 +885,7 @@ button:disabled {
   accent-color: #205677;
 }
 .series-panel label:has(input:disabled) {
-  opacity: 0.5;
+  opacity: 0.7;
   cursor: default;
 }
 .indicator-name {
@@ -1535,12 +1535,17 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .chart-notes .note { margin:5px 0; }
 .chart-notes[hidden] { display:none; }
 
-.picker-selected { margin:8px 0 3px; }
-.picker-selected > p { margin:0 0 2px; font-size:11px; color:#60727d; }
-.picker-selected-series { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:28px; padding:3px 5px; border:0; border-radius:4px; background:transparent; color:#254f6a; text-align:left; font-size:13px; }
-.picker-selected-series:hover { background:#edf3f6; }
-.picker-selected-series > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.picker-selected { margin:9px 0 3px; }
+.picker-selected > p { margin:0 0 5px; font-size:11px; font-weight:600; color:#426475; }
+#picker-selected-list { padding:3px; border-radius:8px; background:#eff4f7; }
+.picker-selected-series { display:flex; align-items:center; gap:8px; width:100%; min-height:29px; padding:3px 6px; border:0; border-radius:5px; background:transparent; color:#254f6a; text-align:left; font-size:13px; line-height:1.35; }
+.picker-selected-series:hover { background:#e0ebf1; }
+.picker-selected-series:focus-visible { outline:2px solid #426f8a; outline-offset:-2px; }
+.picker-selected-check { display:grid; place-items:center; flex:none; width:15px; height:15px; border-radius:50%; background:#426f8a; color:#fff; font-size:10px; font-weight:600; }
+.picker-selected-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .picker-selected-series > span:last-child { flex:none; font-size:18px; line-height:1; color:#60727d; }
-@media(max-width:600px) { .picker-selected-series { min-height:32px; } }
+.series-panel label:has(input:checked) { background:#edf3f6; color:#254f6a; }
+@media(max-width:640px) { .picker-selected-series { min-height:32px; } }
+@media(max-height:560px) { #picker-selected-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px 4px; } .picker-selected-series { min-height:28px; } }
 
 #heatmap-detail:empty { display:none; }

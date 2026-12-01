@@ -820,14 +820,16 @@ function syncPicker() {
   const selectedHost=$("picker-selected-list");
   selectedHost.replaceChildren();
   $("picker-selected").hidden=selected.length===0;
+  $("picker-selected").querySelector("p").textContent="Selected · "+selected.length+" of 5";
   selected.forEach((id,index)=>{
     const series=data.series.find(s=>s.id===id);
     if (!series) return;
-    const button=document.createElement("button"),name=document.createElement("span"),remove=document.createElement("span");
+    const button=document.createElement("button"),check=document.createElement("span"),name=document.createElement("span"),remove=document.createElement("span");
     button.type="button";button.className="picker-selected-series";
     const title=seriesLabel(series);
     button.setAttribute("aria-label","Remove selected series: "+title);button.title=title;
-    name.textContent=title;remove.textContent="\u00d7";remove.setAttribute("aria-hidden","true");button.append(name,remove);
+    check.className="picker-selected-check";check.textContent="\u2713";check.setAttribute("aria-hidden","true");
+    name.className="picker-selected-name";name.textContent=title;remove.textContent="\u00d7";remove.setAttribute("aria-hidden","true");button.append(check,name,remove);
     button.addEventListener("click",event=>{
       event.stopPropagation();
       changeSelection(selected.filter(value=>value!==id));
@@ -838,8 +840,9 @@ function syncPicker() {
   });
   $("selection-status").textContent =
     selected.length === 5
-      ? "5 of 5 selected · Remove one to add another"
-      : selected.length + " of 5 selected";
+      ? "Remove one to add another"
+      : "Up to 5 series";
+  positionPicker();
 }
 function filterPicker() {
   const terms = $("series-search")
@@ -2017,7 +2020,8 @@ function positionPicker() {
   const above = box.top - top - 16;
   const panel = $("series-picker").querySelector(".series-panel");
   const compact = window.innerWidth <= 640;
-  const roomy = compact || Math.max(below,above) < 380;
+  const required=panel.querySelector(".picker-top").offsetHeight+panel.querySelector(".picker-footer").offsetHeight+220;
+  const roomy = compact || Math.max(below,above) < required;
   if (roomy) {
     const available=Math.min(640,height-24);
     panel.style.position="fixed";
@@ -2027,7 +2031,7 @@ function positionPicker() {
     panel.style.maxHeight=available+"px";
     return;
   }
-  const upward=below < 380 && above > below;
+  const upward=below < required && above > below;
   panel.style.position="absolute";
   panel.style.left="0";
   panel.style.top=upward ? "auto" : "calc(100% + 6px)";
