@@ -27,7 +27,7 @@
     const svg = root.querySelector(".barometer-history-chart");
     const tooltip = root.querySelector(".barometer-history-tooltip");
     const host = root.querySelector(".barometer-history");
-    const width = 600, height = desktop.matches ? 230 : 110, left = 12, right = 588, top = 12, bottom = height - 26;
+    const width = 600, height = desktop.matches ? 280 : 110, left = 12, right = 588, top = 12, bottom = height - 26;
     svg.setAttribute("viewBox",`0 0 ${width} ${height}`);
     tooltip.hidden = true;
     const time = history.map(row => Date.parse(row.date + "-01T00:00:00Z"));

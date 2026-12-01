@@ -1437,7 +1437,11 @@ td .info {
 }
 
 @media (min-width: 1024px) {
-  .barometer-pair { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: center; gap: 40px; max-width: 800px; margin-top: 20px; }
+  .barometer-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 32px; max-width: 900px; margin-top: 20px; }
+  .barometer-dial-label { font-size: 16px; }
+  .barometer-reading { font-size: 20px; }
+  .barometer-reading-label { font-size: 15px; }
+  .barometer-year { font-size: 18px; }
   .barometer-history { min-width: 0; margin-top: 0; }
   .barometer-history summary { margin: 0; list-style: none; cursor: default; font-size: 14px; font-weight: 500; }
   .barometer-history summary::-webkit-details-marker { display: none; }
