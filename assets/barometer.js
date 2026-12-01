@@ -1,10 +1,22 @@
-/* A shared visual summary above the inflation heat map. No forecast readout. */
+/* A compact dial and responsive History chart above the inflation heat map. */
 (() => {
   "use strict";
   const root = document.getElementById("inflation-barometer");
   if (!root) return;
   const ns = "http://www.w3.org/2000/svg";
-  let request = 0;
+  let request = 0, historyData = [];
+  const desktop = window.matchMedia("(min-width: 1024px)");
+  const historyPanel = root.querySelector(".barometer-history");
+  const historySummary = historyPanel.querySelector("summary");
+  function syncHistoryLayout() {
+    historyPanel.open = desktop.matches;
+    historySummary.tabIndex = desktop.matches ? -1 : 0;
+    historySummary.setAttribute("aria-disabled",String(desktop.matches));
+    if (historyData.length) renderHistory(historyData);
+  }
+  historySummary.addEventListener("click",event => { if (desktop.matches) event.preventDefault(); });
+  desktop.addEventListener("change",syncHistoryLayout);
+  syncHistoryLayout();
   const node = (tag, attributes = {}, text) => {
     const el = document.createElementNS(ns, tag);
     for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
@@ -15,7 +27,9 @@
     const svg = root.querySelector(".barometer-history-chart");
     const tooltip = root.querySelector(".barometer-history-tooltip");
     const host = root.querySelector(".barometer-history");
-    const width = 600, height = 110, left = 12, right = 588, top = 12, bottom = 84;
+    const width = 600, height = desktop.matches ? 230 : 110, left = 12, right = 588, top = 12, bottom = height - 26;
+    svg.setAttribute("viewBox",`0 0 ${width} ${height}`);
+    tooltip.hidden = true;
     const time = history.map(row => Date.parse(row.date + "-01T00:00:00Z"));
     const first = time[0], last = time.at(-1);
     const x = value => left + (right - left) * (value - first) / (last - first || 1);
@@ -25,7 +39,7 @@
       node("polyline", {points:history.map((row,i) => `${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" "),class:"barometer-history-line"}),
       node("circle", {cx:right,cy:y(history.at(-1).position),r:2.5,class:"barometer-history-latest"})];
     const years = [new Date(first).getUTCFullYear(), Math.round((new Date(first).getUTCFullYear() + new Date(last).getUTCFullYear()) / 2), new Date(last).getUTCFullYear()];
-    years.forEach((year,i) => marks.push(node("text", {x:i === 0 ? left : i === 2 ? right : x(Date.UTC(year,0,1)),y:104,"text-anchor":i===0?"start":i===2?"end":"middle",class:"barometer-year"},String(year))));
+    years.forEach((year,i) => marks.push(node("text", {x:i === 0 ? left : i === 2 ? right : x(Date.UTC(year,0,1)),y:height-6,"text-anchor":i===0?"start":i===2?"end":"middle",class:"barometer-year"},String(year))));
     const guide = node("line", {y1:top,y2:bottom,class:"barometer-hover-guide",visibility:"hidden"});
     const point = node("circle", {r:3.5,class:"barometer-history-latest",visibility:"hidden"});
     svg.replaceChildren(...marks,guide,point);
@@ -89,7 +103,8 @@
       root.querySelector(".barometer-dial").removeAttribute("hidden");
       root.querySelector(".barometer-status").hidden = true;
       root.querySelector(".barometer-history").hidden = false;
-      renderHistory(result.history);
+      historyData = result.history;
+      renderHistory(historyData);
     } catch (error) {
       if (current !== request) return;
       root.querySelector(".barometer-dial").setAttribute("hidden", "");

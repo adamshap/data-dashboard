@@ -1210,7 +1210,8 @@ td .info {
 .barometer-method, .barometer-history { color: #60727d; font-size: 13px; }
 .barometer-method summary, .barometer-history summary { cursor: pointer; width: fit-content; }
 .barometer-method .note, .barometer-history .note { margin: 7px 0; font-size: 13px; }
-.barometer-visual { width: 100%; max-width: 360px; min-width: 0; margin: 0 auto; padding-top: 25px; }
+.barometer-pair { width: 100%; max-width: 360px; margin: 25px auto 0; }
+.barometer-visual { width: 100%; min-width: 0; }
 .barometer-dial { display: block; width: 100%; height: auto; overflow: visible; }
 .barometer-dial[hidden], .barometer-history[hidden], .barometer-status[hidden] { display: none; }
 .barometer-dial-label { fill: #60727d; font: 20px "Source Sans", sans-serif; }
@@ -1227,7 +1228,7 @@ td .info {
 @media (max-width: 640px) {
   .inflation-pressure > h2 { font-size: 20px; }
   .inflation-barometer { padding: 14px 0 18px; }
-  .barometer-visual { padding-top: 25px; }
+  .barometer-pair { margin-top: 25px; }
   .barometer-title h3 { font-size: 18px; }
 }
 .heatmap-section > .note { margin: 6px 0; }
@@ -1433,4 +1434,12 @@ td .info {
 
 @media (min-width: 1024px) {
   .inflation-pressure .heatmap-hint { display: none; }
+}
+
+@media (min-width: 1024px) {
+  .barometer-pair { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: center; gap: 40px; max-width: 800px; margin-top: 20px; }
+  .barometer-history { min-width: 0; margin-top: 0; }
+  .barometer-history summary { margin: 0; list-style: none; cursor: default; font-size: 14px; font-weight: 500; }
+  .barometer-history summary::-webkit-details-marker { display: none; }
+  .barometer-history > .note { text-align: left; }
 }
