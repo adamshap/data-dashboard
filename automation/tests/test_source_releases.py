@@ -17,6 +17,13 @@ def series(source, key='example', period='2026-10', **extra):
 
 
 class ReleaseDatesTests(unittest.TestCase):
+    def test_cpi_breadth_release_tracks_component_vintage_not_last_computable_yoy(self):
+        records, errors = self.collect([series('BLS · CPI breadth',period='2026-09',source_as_of='2026-10')],{
+            'cpi.htm':'CONSUMER PRICE INDEX – October 2026 embargoed until 8:30 a.m. November 10, 2026'})
+        self.assertFalse(errors)
+        self.assertEqual(records['BLS · CPI breadth']['period'],'2026-10')
+        self.assertEqual(records['BLS · CPI breadth']['date'],'2026-11-10')
+
     def collect(self, items, pages, previous=None):
         def fetch(url):
             for suffix, body in pages.items():

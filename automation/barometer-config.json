@@ -1,17 +1,17 @@
 {
   "seed": 20261130,
   "scale": {
-    "min": -0.311161607503891,
-    "max": 5.883068561553955,
+    "min": -0.3296746611595154,
+    "max": 5.912612438201904,
     "target": 2.0,
     "min_date": "2009-06",
-    "max_date": "2022-11",
+    "max_date": "2022-10",
     "first_observation": "2005-01",
     "last_observation": "2026-11",
     "basis": "Chronological three-month-ahead XGBoost historical predictions, not fitted values or actual outcomes",
     "frozen": true,
-    "source_sha256": "f004fd7c147c92a3f0f00c180f06f3143157122ec2b19b7445f6f72426c255b9",
-    "prediction_sd": 1.108829381734103,
+    "source_sha256": "63d25b5e504a5435c344b71433b95a3930dee20cd86018964c86c36fd26e0048",
+    "prediction_sd": 1.09830752232591,
     "sd_definition": "Legacy SD reading uses the sample SD of the frozen three-month-ahead historical predictions; the website displays percentages."
   },
   "predictors": [
@@ -617,6 +617,78 @@
       "frequency": "Monthly",
       "training_observations": 490,
       "available_at_latest_origin": true
+    },
+    {
+      "id": "pce_breadth_raw_ge3",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "pce_breadth_raw_ge4",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "pce_breadth_raw_lt0",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "pce_breadth_weighted_ge3",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "pce_breadth_weighted_ge4",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "pce_breadth_weighted_lt0",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "cpi_breadth_raw_ge3",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "cpi_breadth_raw_ge4",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "cpi_breadth_raw_lt0",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "cpi_breadth_weighted_ge3",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "cpi_breadth_weighted_ge4",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "cpi_breadth_weighted_lt0",
+      "rate": "reported",
+      "frequency": "Monthly",
+      "assumed_publication_lag_months": 1
     }
   ],
   "forecast_horizon_months": 3,

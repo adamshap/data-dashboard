@@ -78,7 +78,7 @@ jobs:
           git add data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json automation/barometer-state.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi
-          git add automation/expectations-state.json
+          git add automation/expectations-state.json automation/cpi-breadth-weights.json automation/cpi-breadth-prices.csv.gz automation/breadth-api-state.json
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else

@@ -230,6 +230,7 @@ function displaySeriesName(s, grouped = false) {
   if (s.id === "epu") name="News-based EPU";
   if (s.id === "epu_categorical") name="Categorical EPU";
   if (!grouped && s.family === "PCE" && ["goods","core_goods","services","core_services","durables","nondurables","food","energy","housing","health","market_core"].includes(s.id)) name="PCE · "+name;
+  if (s.measure_type === "breadth" && grouped) return "Inflation "+({ge3:"≥3%",ge4:"≥4%",lt0:"<0%"}[s.id.split("_").at(-1)]);
   if (s.measure_type === "expectation") name=name.replace(/-year ahead/g,"y ahead").replace(/-year average/g,"y average").replace(/ years$/,"y").replace(/5–10 years/,"5–10y");
   if (grouped && s.family === "PCE") name=name.replace(/^Headline PCE$/,"Headline").replace(/ PCE$/," ").trim();
   if (grouped && s.family === "CPI") name=name.replace(/^Headline CPI$/,"Headline").replace(/^CPI /,"").replace(/ CPI$/,"");
@@ -307,6 +308,7 @@ function briefSeriesDefinition(s) {
   if (s.group?.includes("Monthly job changes")) return "Monthly change in payroll jobs, in thousands.";
   if (s.group?.includes("Payroll levels")) return "Number of payroll jobs in the named industry, in thousands.";
   if (s.group?.includes("Household survey")) return id.endsWith("_change") ? "Monthly change in employed people, in thousands; household survey." : "Employed people in the named group, in thousands; household survey.";
+  if (s.measure_type === "breadth") return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+" share of "+(s.family === "PCE" ? "128 PCE" : "64 CPI")+" categories with the stated 12-month inflation. Measured in percent.";
   if (s.measure_type === "expectation") return "Expected inflation: "+s.horizon+".";
   if (s.price_basis) return s.price_basis === "Nominal" ? "Published manufacturers’ shipments or orders, in current dollars." : "Shipments or orders deflated using PPI; a volume estimate, not an official real series.";
   if (id.startsWith("productivity_")) return "Real output per hour worked in the named sector.";
@@ -483,7 +485,7 @@ function compactTableNote(items, rate, dates) {
   if (rate === "series") return Array.from(new Set(items.flatMap(s=>compactTableNote([s],selectedSeriesRate(s,rate),dates).split(/(?<=\.) /)))).join(" ");
   if (typeof laborView !== "undefined" && laborView) return "Units and observation dates are shown for each series. Wage growth is nominal unless labeled real. Rates and job counts are never shown as percentage growth.";
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
-    prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment", "index", "gap"].includes(s.measure_type)),
+    prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment", "index", "gap", "breadth"].includes(s.measure_type)),
     percentages = prices.filter(s => s.unit !== "pp"),
     contributions = prices.some(s => s.unit === "pp"),
     horizon = rate === "reported" ? "year" : rate,
@@ -513,6 +515,7 @@ function compactTableNote(items, rate, dates) {
     if (horizon === "annualized") notes.push("Annualized contributions use monthly values × 12.");
   }
   if (shown.some(s => s.measure_type === "expectation")) notes.push("Expectations use the horizons shown.");
+  if (shown.some(s => s.measure_type === "breadth")) notes.push("Category shares (%) based on 12-month inflation.");
   if (shown.some(s => s.measure_type === "trend")) notes.push("Trend estimates use published annual rates.");
   if (shown.some(s => s.measure_type === "momentum")) notes.push("ISMI uses shares on the right axis.");
   if (shown.some(s => isIndexMeasure(s))) notes.push("Index values are published levels; the chart uses standard deviations on the right axis.");
@@ -738,6 +741,8 @@ let seriesGroups = [
     ],
   ],
   ["PCE · Inflation momentum", ["ismi"]],
+  ["PCE · Breadth — equal weight", ["pce_breadth_raw_ge3","pce_breadth_raw_ge4","pce_breadth_raw_lt0"]],
+  ["PCE · Breadth — expenditure weight", ["pce_breadth_weighted_ge3","pce_breadth_weighted_ge4","pce_breadth_weighted_lt0"]],
   ["Housing · Market rents", ["zillow_zori"], "CPI"],
   ["CPI · Main", ["cpi", "core_cpi", "cpi_ex_shelter"]],
   ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy", "cpi_food", "cpi_energy"]],
@@ -753,6 +758,8 @@ let seriesGroups = [
       "core_flexible_cpi",
     ],
   ],
+  ["CPI · Breadth — equal weight", ["cpi_breadth_raw_ge3","cpi_breadth_raw_ge4","cpi_breadth_raw_lt0"]],
+  ["CPI · Breadth — expenditure weight", ["cpi_breadth_weighted_ge3","cpi_breadth_weighted_ge4","cpi_breadth_weighted_lt0"]],
   [
     "PPI",
     ["ppi", "ppi_core"],

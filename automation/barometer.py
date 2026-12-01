@@ -4,7 +4,7 @@ The XGBoost specification and historical predictions come from the reviewed
 offline study. Public output contains dial positions and estimates for history tooltips.
 """
 from pathlib import Path
-import hashlib,json
+import argparse,hashlib,json
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
@@ -92,7 +92,7 @@ def atomic_json(path,value):
     if path.exists() and path.read_text(encoding='utf8')==text:return
     temp=path.with_suffix('.tmp');temp.write_text(text,encoding='utf8');temp.replace(path)
 
-def run():
+def run(rebuild=False):
     raw=(ROOT/'data.json').read_bytes();source_sha=hashlib.sha256(raw).hexdigest()
     snapshot_version=json.loads((ROOT/'manifest.json').read_text(encoding='utf8'))['version']
     config=json.loads((ROOT/'automation/barometer-config.json').read_text(encoding='utf8'))
@@ -102,15 +102,23 @@ def run():
     artifact=config.get('public_artifact','barometer.json')
     if artifact not in ('barometer.json','barometer-quarter.json'):raise ValueError('Invalid public barometer artifact')
     output=ROOT/artifact;state_path=ROOT/'automation/barometer-state.json'
-    if output.exists():
+    if output.exists() and not rebuild:
         prior=json.loads(output.read_text(encoding='utf8'))
         if prior.get('schema_version')==5 and prior.get('config_sha256')==config_sha and prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
     data=json.loads(raw)
     state=json.loads(state_path.read_text(encoding='utf8'));dates,X,y=dataset(data,config)
+    specification={k:v for k,v in config.items() if k not in ('scale','public_artifact')}
+    specification_sha=hashlib.sha256(json.dumps(specification,sort_keys=True).encode()).hexdigest()
+    if rebuild:
+        state=dict(model=MODEL,forecast_horizon_months=horizon,history=[],annual_parameters={})
+    elif state.get('specification_sha256') not in (None,specification_sha):
+        raise ValueError('Barometer predictors changed; rebuild history before publishing')
+    elif state.get('specification_sha256') is None and output.exists() and json.loads(output.read_text(encoding='utf8')).get('config_sha256')!=config_sha:
+        raise ValueError('Barometer configuration changed; rebuild history before publishing')
     if state.get('model')!=MODEL:raise ValueError('Historical state uses a different model; install its matching backtest first')
     if state.get('forecast_horizon_months',12)!=horizon:raise ValueError('Historical state uses a different forecast horizon; install its matching backtest first')
     history={row['origin']:row['forecast'] for row in state['history']}
-    last=max(history);latest=str(dates[-1])
+    last=max(history,default='2004-12');latest=str(dates[-1])
     if latest<last:raise ValueError('Barometer source history regressed')
     # Refit all missed origins after downtime, plus the latest origin on revisions.
     origins=[i for i,date in enumerate(dates) if str(date)>last or str(date)==latest]
@@ -125,9 +133,17 @@ def run():
             pred=float(fit_model(config,state['annual_parameters'][year],a,y[ix]).predict(b)[0])
             if not np.isfinite(pred):raise ValueError('Nonfinite barometer prediction')
             history[str(dates[origin])]=pred
+            if rebuild and len(history)%12==0:print('Inflation history rebuilt through '+str(dates[origin]),flush=True)
     state['history']=[dict(origin=k,forecast=v) for k,v in sorted(history.items())]
     state['source_sha256']=source_sha
     state['forecast_horizon_months']=horizon
+    state['specification_sha256']=specification_sha
+    if rebuild:
+        low=min(history,key=history.get);high=max(history,key=history.get)
+        config['scale'].update(min=history[low],max=history[high],min_date=low,max_date=high,
+            first_observation=min(history),last_observation=max(history),source_sha256=source_sha,
+            prediction_sd=float(np.std(list(history.values()),ddof=1)))
+        config_sha=hashlib.sha256(json.dumps(config,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     scale=config['scale']
     public=dict(schema_version=5,version=snapshot_version,source_sha256=source_sha,config_sha256=config_sha,as_of=latest,
         forecast_horizon_months=horizon,target_rate='year_over_year',model=MODEL,
@@ -136,7 +152,10 @@ def run():
         history=[dict(date=k,position=position(v,scale),value=v,sd=standardized_reading(v,scale)) for k,v in sorted(history.items())],
         methodology=f'XGBoost using current readings and 12 monthly lags, trained on headline PCE year-over-year inflation {horizon} months ahead. Frozen XGBoost historical-prediction bounds; target centered at 2%. Revised data and approximate release lags.',
         clipped=bool(history[latest]<scale['min'] or history[latest]>scale['max']))
+    if rebuild:atomic_json(ROOT/'automation/barometer-config.json',config)
     atomic_json(state_path,state);atomic_json(output,public)
     print('Inflation Barometer refreshed through '+latest)
 
-if __name__=='__main__':run()
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--rebuild',action='store_true')
+    run(parser.parse_args().rebuild)

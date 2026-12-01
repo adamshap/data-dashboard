@@ -10,6 +10,7 @@ import urllib.request
 import numpy as np
 import pandas as pd
 import update
+from inflation_breadth import PCE_IDS as PCE_BREADTH_IDS, CPI_IDS as CPI_BREADTH_IDS, pce_items, cpi_items
 from market_rents import IDS as RENT_IDS,ZILLOW_URL,parse_zillow
 from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_due,cpi_needs_refresh,ismi_needs_refresh,PPI_IDS,IMPORT_IDS
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,parse_ny,parse_michigan,parse_market
@@ -40,8 +41,8 @@ BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_COD
 BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
-PCE_EXTRA_IDS={'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi'}|set(SD_IDS)
-EXTRA_IDS=RENT_IDS|PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
+PCE_EXTRA_IDS=set(PCE_BREADTH_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi'}|set(SD_IDS)
+EXTRA_IDS=set(CPI_BREADTH_IDS)|RENT_IDS|PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
 
 def fetch(url,timeout=90):
     req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
@@ -279,6 +280,22 @@ def run(force=False):
         except Exception as exc:
             errors.append(source+': '+str(exc))
             if source.startswith('Expectations') or source in ('NY Fed MCT','BEA broad prices'):expectation_failed=True
+    # Breadth uses official component panels and its own full-basket checks.
+    # Refresh with each release and on the six-hour revision check.
+    for label, ids, through, task in [
+        ('PCE breadth', PCE_BREADTH_IDS, current['bea_through'], lambda:pce_items(fetch(update.BEA))),
+        ('CPI breadth', CPI_BREADTH_IDS, gathered.get('cpi', {}).get('through'), lambda:cpi_items(fetch, gathered['cpi']['through']))]:
+        if through and (force or check_expectations or any(key not in gathered or gathered[key].get('source_as_of', gathered[key]['through']) < through for key in ids)):
+            try:
+                for series in task():
+                    if label == 'PCE breadth' and (series['through'] != through or series['source_release_date'] != current['bea_release_date']):
+                        raise ValueError('PCE breadth and aggregate vintages differ')
+                    if series['id'] in gathered and series['through'] < gathered[series['id']]['through']:
+                        raise ValueError('Breadth history regressed')
+                    gathered[series['id']] = series
+            except Exception as exc:
+                errors.append(label+': '+str(exc))
+                expectation_failed = True
     if check_expectations and not expectation_failed:
         expectation_state_path.parent.mkdir(parents=True,exist_ok=True)
         expectation_state_path.write_text(json.dumps({**expectation_state,'checked_at':datetime.now(timezone.utc).isoformat()})+'\n',encoding='utf-8')
@@ -287,7 +304,7 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi']:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS]:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
@@ -298,10 +315,10 @@ def run(force=False):
         elif key=='acyclical_pce':items.insert(5,new)
         else:items.append(new)
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
-        cpi_through=min((s['through'] for s in items if s['family']=='CPI'),default=''),
+        cpi_through=min((s.get('source_as_of',s['through']) for s in items if s['family']=='CPI'),default=''),
         sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL,'ISMI dashboard':ISMI_URL})
     current['sources'].update({'BEA broad prices':BEA_BROAD_URL,'SPF near-term PCE':SPF_NEAR_URL,'SPF near-term core PCE':SPF_CORE_NEAR_URL,'Cleveland Fed expectations':CLEVELAND_EXPECTATIONS_URL})
-    current['sources'].update({'Zillow':ZILLOW_URL})
+    current['sources'].update({'Zillow':ZILLOW_URL,'BLS · CPI breadth':'https://www.bls.gov/cpi/tables/relative-importance/'})
     current['sources'].update({'BLS · Producer prices':'https://www.bls.gov/ppi/','BLS · Import prices':'https://www.bls.gov/mxp/'})
     if recession_data is not None:current['recessions']=recession_data
     # Metadata collection is independent of data publication. A date-page outage
