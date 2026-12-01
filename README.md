@@ -148,7 +148,7 @@ At Adam's request, Businesses also includes seven manufacturing indicators in bo
 
 ## Inflation Barometer
 
-The inflation heat map includes a compact random-forest barometer and expandable History chart. The visible description is “Current inflation pressure.” No forecast number, endpoint numbers, variable counts, or technical-check table is displayed. The model is trained on 12-month-ahead headline PCE inflation; it is an experimental forward-looking signal, not the current measured inflation rate. Heat map colors retain their separate 2016–2019 comparison.
+The inflation heat map includes a compact random-forest barometer and expandable History chart. Both visuals sit under “Current Inflation Pressure,” with a centered barometer and a shared visual layout. No forecast number, endpoint numbers, variable counts, or technical-check table is displayed. The model is trained on 12-month-ahead headline PCE inflation; it is an experimental forward-looking signal, not the current measured inflation rate. Heat map colors retain their separate 2016–2019 comparison.
 
 `automation/barometer.py` uses the reviewed 128-tree specification, current readings plus 12 monthly lags, expanding 1985+ training, minimum 36 observed training months, and training-only median imputation and standardization. Source-specific monthly publication delays precede the additional lags. Training outcomes must already be available (forecast origins at least 13 months earlier). Four depth/leaf combinations are selected in January using three chronological validation folds, 18 months each, with a 12-month gap; settings are retained within the year. Seed and initial settings are in `barometer-config.json` and `barometer-state.json`.
 

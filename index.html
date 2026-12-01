@@ -364,13 +364,14 @@
           </p>
         </details>
       </details>
-      <section class="heatmap-section" aria-labelledby="heatmap-heading">
+      <section class="heatmap-section inflation-pressure" aria-labelledby="inflation-pressure-heading">
+        <h2 id="inflation-pressure-heading">Current Inflation Pressure</h2>
         <section id="inflation-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
           <div class="barometer-copy">
-            <div class="barometer-title"><h2 id="barometer-heading">The Inflation Barometer</h2><span class="barometer-period"></span></div>
-            <p class="note">Current inflation pressure</p>
+            <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">A random forest combines inflation readings and their recent history, trained on PCE inflation one year ahead. The midpoint is the 2% target; the ends reflect the lowest and highest historical predictions.</p>
+              <p class="note">The inflation barometer maps the dashboard’s inflation indicators into one metric. It uses a random forest: many decision trees divide historical observations into groups based on the inflation indicators. The model averages their predictions.</p>
+              <p class="note">Using current readings and up to 12 months of history, the model is trained to predict headline PCE inflation one year ahead. The midpoint is the 2% target; the ends reflect the lowest and highest historical predictions.</p>
             </details>
           </div>
           <div class="barometer-visual">
@@ -390,7 +391,7 @@
             </details>
           </div>
         </section>
-        <div class="table-heading"><h2 id="heatmap-heading">Inflation heat map</h2><span id="heatmap-period"></span></div>
+        <div class="table-heading"><h3 id="heatmap-heading">Inflation heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
           <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">
             <option value="monthly">1-month change</option>
