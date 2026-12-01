@@ -27,6 +27,7 @@ jobs:
       - run: pip install -r automation/preview-requirements.txt
       - name: Stage public files only
         run: |
+          node automation/tests/test_chart_styles.js
           node automation/tests/test_chart_axes.js
           node automation/tests/test_date_range_picker.js
           node automation/tests/test_mobile_table_note.js

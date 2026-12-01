@@ -11,7 +11,7 @@ let data,
   chart,
   version,
   selected = [...defaultSeries];
-const chartRates = {}, chartAxes = {};
+const chartRates = {}, chartAxes = {}, chartStyles = {};
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
@@ -118,9 +118,15 @@ function selectedChartType() {
     : "line";
 }
 function seriesColor(s, index) {
+  const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
+  if (colors.includes(custom)) return custom;
   if (spendingView && s.id === "real_gdp") return "#174f7c";
   if (spendingView && s.id === "real_pce") return "#b56f4d";
   return colors[index];
+}
+function seriesLineStyle(s) {
+  const style = typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : "regular";
+  return { width: style === "bold" ? 4 : 2.4, dash: style === "dashed" ? [8, 5] : [] };
 }
 function quarterlyChart() {
   return ((typeof spendingView !== "undefined" && spendingView) || isLaborView()) && data.series.some(s => selected.includes(s.id) && s.frequency === "Quarterly");
@@ -1291,7 +1297,8 @@ function chartDatasets(items,dates,rate,chartType) {
       data: dates.map((x) => plottedValues[x.i]),
       borderColor: seriesColor(s, j),
       backgroundColor: seriesColor(s, j),
-      borderWidth: chartType === "bar" ? 0 : 2,
+      borderWidth: chartType === "bar" ? 0 : seriesLineStyle(s).width,
+      borderDash: chartType === "bar" ? [] : seriesLineStyle(s).dash,
       pointRadius: 0,
       pointHoverRadius: 0,
       skipNull: false,
@@ -1318,10 +1325,16 @@ function draw() {
   $("legend").replaceChildren();
   datasets.forEach((d, i) => {
     const chip = document.createElement("span"),
-      swatch = document.createElement("i"),
+      swatch = document.createElement("button"),
       remove = document.createElement("button");
-    swatch.className = "swatch";
-    swatch.style.background = d.borderColor;
+    swatch.className = "swatch series-style-trigger";
+    swatch.type = "button";
+    swatch.style.setProperty("--series-color",d.borderColor);
+    swatch.style.setProperty("--series-weight",d.borderWidth+"px");
+    swatch.dataset.line = seriesLineStyle({id:d.seriesId}).dash.length ? "dashed" : "regular";
+    swatch.setAttribute("aria-label","Style: "+displaySeriesName(items.find(s=>s.id===d.seriesId)));
+    swatch.title = "Change color"+(chartType === "line" ? " or line style" : "");
+    swatch.onclick = () => openChartStyle(d.seriesId,swatch.getBoundingClientRect());
     remove.className = "remove-series";
     remove.textContent = "×";
     remove.setAttribute("aria-label", "Remove " + d.label);
@@ -1457,6 +1470,13 @@ function draw() {
         resizedChart.options.scales.x.ticks.maxTicksLimit = responsiveTickLimit(
           window.innerWidth,
         );
+      },
+      onClick: (event, elements, instance) => {
+        const nearest = instance.getElementsAtEventForMode(event,"nearest",{intersect:false},false)[0];
+        if (!nearest) return;
+        const box = instance.canvas.getBoundingClientRect();
+        openChartStyle(instance.data.datasets[nearest.datasetIndex].seriesId,
+          {left:box.left+event.x,top:box.top+event.y,bottom:box.top+event.y});
       },
       interaction: { intersect: false, mode: "index" },
       plugins: {
@@ -2112,9 +2132,15 @@ $("csv").onclick = () => {
   );
 };
 function chartTitle() {
-  return selected
-    .map((id) => seriesLabel(data.series.find((s) => s.id === id)))
-    .join(" · ");
+  if (selected.length === 2 && selected.includes("headline") && selected.includes("core")) return "Headline and core PCE inflation";
+  function formalChartName(s) {
+  const names = {headline:"Headline PCE inflation",core:"Core PCE inflation",trimmed:"Trimmed mean PCE inflation",median_pce:"Median PCE inflation",cpi:"Headline CPI inflation",core_cpi:"Core CPI inflation",real_pce:"Real personal consumption expenditures",real_gdp:"Real gross domestic product",unrate:"Unemployment rate",jtsjor:"Job openings rate"};
+  if (names[s.id]) return names[s.id];
+  const name=(s.provider_name || s.name).replace(/ · /g," — ");
+  return name[0].toUpperCase()+name.slice(1);
+}
+  if (selected.length > 2) return isLaborView() ? "Labor market indicators" : spendingView ? "Real activity indicators" : "Inflation indicators";
+  return selected.map(id => formalChartName(data.series.find(s=>s.id === id))).join(" and ");
 }
 function canvasLines(ctx, text, width) {
   const lines = [];
@@ -2129,6 +2155,34 @@ function canvasLines(ctx, text, width) {
   if (line) lines.push(line);
   return lines;
 }
+const exportInsetLegend = {
+  id: "exportInsetLegend",
+  afterDraw(instance) {
+    const {ctx,chartArea:area}=instance;
+    if (!area) return;
+    const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite));
+    if (!entries.length) return;
+    ctx.save();ctx.font='28px "Source Sans"';
+    const maxWidth=Math.min(1350,area.width*.76), lineHeight=36, padding=18;
+    const rows=entries.map(d=>({d,lines:canvasLines(ctx,d.label.replace(" (right axis)"," · right axis"),maxWidth-100)}));
+    const width=Math.min(maxWidth,Math.max(...rows.flatMap(r=>r.lines.map(t=>ctx.measureText(t).width)))+100);
+    const height=rows.reduce((n,r)=>n+r.lines.length*lineHeight+8,0)+padding*2-8;
+    const x=area.left+18,y=area.top+16;
+    ctx.fillStyle="rgba(255,255,255,.92)";ctx.fillRect(x,y,width,height);
+    let top=y+padding;
+    ctx.textBaseline="middle";
+    for (const {d,lines} of rows) {
+      ctx.strokeStyle=d.borderColor;ctx.fillStyle=d.backgroundColor;ctx.lineWidth=d.borderWidth || 4;
+      ctx.setLineDash(d.borderDash || []);
+      if (instance.config.type === "bar") ctx.fillRect(x+padding,top+8,40,18);
+      else {ctx.beginPath();ctx.moveTo(x+padding,top+18);ctx.lineTo(x+padding+40,top+18);ctx.stroke();}
+      ctx.fillStyle="#344b58";
+      lines.forEach((line,i)=>ctx.fillText(line,x+padding+58,top+18+i*lineHeight));
+      top+=lines.length*lineHeight+8;
+    }
+    ctx.restore();
+  }
+};
 async function createChartPNG() {
   await document.fonts.ready;
   const canvas = document.createElement("canvas");
@@ -2141,16 +2195,6 @@ async function createChartPNG() {
   ctx.font = '500 44px "Source Sans"';
   const titleLines = canvasLines(ctx, chartTitle(), 2200);
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52));
-  const subtitleY = 130 + (titleLines.length - 1) * 52;
-  ctx.font = '30px "Source Sans"';
-  ctx.fillStyle = "#60727d";
-  ctx.fillText(
-    chartDateLabel(visibleDates()[0]?.d || $("start").value) +
-      "–" +
-      chartDateLabel(visibleDates().at(-1)?.d || $("end").value),
-    90,
-    subtitleY,
-  );
   ctx.font = '22px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts keep published units; growth rates are labeled in the legend."), 2180);
   const sourceText =
@@ -2160,25 +2204,24 @@ async function createChartPNG() {
         data.series.filter((s) => selected.includes(s.id)).map((s) => s.source),
       ),
       ...($("recessions").checked ? ["NBER dates / FRED USREC"] : []),
-    ].join(", ") +
-    " · adam-hale-shapiro.com";
+    ].join(", ");
   ctx.font = '24px "Source Sans"';
   const sourceLines = canvasLines(ctx, sourceText, 2180);
   const sourceY = 1345 - (sourceLines.length - 1) * 28;
   const noteY = sourceY - 40 - Math.max(0, noteLines.length - 1) * 26;
-  const plotTop = subtitleY + 55;
+  const plotTop = 120 + (titleLines.length - 1) * 52;
   const plotHeight = (noteLines.length ? noteY - 35 : sourceY - 45) - plotTop;
   const plot = document.createElement("canvas");
   plot.width = 2200;
   plot.height = plotHeight;
   const c = new Chart(plot, {
-    plugins: [recessionPlugin],
+    plugins: [recessionPlugin,exportInsetLegend],
     type: selectedChartType(),
     data: {
       labels: [...chart.data.labels],
       datasets: chart.data.datasets
         .filter((d) => d.data.some((v) => v !== null))
-        .map((d) => ({ ...d, data: [...d.data] })),
+        .map((d) => ({ ...d, data: [...d.data], borderWidth: selectedChartType() === "bar" ? 0 : d.borderWidth * 1.75, borderDash: d.borderDash?.map(v=>v*1.75) || [] })),
     },
     options: {
       responsive: false,
@@ -2186,9 +2229,7 @@ async function createChartPNG() {
       devicePixelRatio: 1,
       plugins: {
         recessionBands: recessionOptions(),
-        legend: {
-          labels: { font: { size: 26, family: "Source Sans" }, boxWidth: 30 },
-        },
+        legend: { display: false },
         tooltip: { enabled: false },
       },
       scales: {
@@ -2198,13 +2239,13 @@ async function createChartPNG() {
           ticks: {
             maxTicksLimit: 7,
             maxRotation: 0,
-            font: { size: 24 },
+            font: { size: 28, family: "Source Sans" },
             callback: function (v) {
               return chartDateLabel(this.getLabelForValue(v));
             },
           },
         },
-        ...valueScales(24,chart.data.datasets),
+        ...valueScales(28,chart.data.datasets),
       },
     },
   });
@@ -2269,3 +2310,53 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
   if (document.visibilityState === "visible") load().catch(() => {});
 }, 300000);
+
+
+let chartStyleMenu, styledSeries;
+function initChartStyleMenu() {
+  chartStyleMenu=document.createElement("dialog");
+  chartStyleMenu.className="chart-style-menu";
+  chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");
+  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-colors" role="group" aria-label="Line color"></div><div class="style-lines" role="group" aria-label="Line style"></div>';
+  chartStyleMenu.querySelector("button").onclick=()=>chartStyleMenu.close();
+  const colorNames=["Blue","Burgundy","Teal","Ochre","Violet"];
+  colors.forEach((color,i)=>{
+    const button=document.createElement("button");button.type="button";
+    button.setAttribute("aria-label",colorNames[i]);button.dataset.color=color;
+    button.style.setProperty("--option-color",color);
+    button.onclick=()=>setChartStyle({color});
+    chartStyleMenu.querySelector(".style-colors").append(button);
+  });
+  for (const line of ["regular","bold","dashed"]) {
+    const button=document.createElement("button");button.type="button";button.dataset.line=line;
+    button.textContent=line[0].toUpperCase()+line.slice(1);button.onclick=()=>setChartStyle({line});
+    chartStyleMenu.querySelector(".style-lines").append(button);
+  }
+  chartStyleMenu.addEventListener("click",event=>{
+    if (event.target!==chartStyleMenu) return;
+    const box=chartStyleMenu.getBoundingClientRect();
+    if (event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) chartStyleMenu.close();
+  });
+  document.body.append(chartStyleMenu);
+}
+function refreshChartStyleMenu() {
+  const s=data.series.find(s=>s.id===styledSeries);
+  chartStyleMenu.querySelector("h3").textContent=displaySeriesName(s);
+  const color=seriesColor(s,selected.indexOf(styledSeries));
+  chartStyleMenu.querySelectorAll("[data-color]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.color===color)));
+  const line=chartStyles[styledSeries]?.line || "regular";
+  chartStyleMenu.querySelectorAll("[data-line]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.line===line)));
+  chartStyleMenu.querySelector(".style-lines").hidden=selectedChartType()!=="line";
+}
+function openChartStyle(id,box) {
+  styledSeries=id;refreshChartStyleMenu();
+  chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
+  chartStyleMenu.style.top=Math.max(12,Math.min(box.bottom+8,innerHeight-210))+"px";
+  chartStyleMenu.showModal();
+}
+function setChartStyle(change) {
+  chartStyles[styledSeries]={...chartStyles[styledSeries],...change};
+  draw();renderTable();refreshChartStyleMenu();
+}
+
+initChartStyleMenu();
