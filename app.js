@@ -124,6 +124,9 @@ function seriesColor(s, index) {
   if (spendingView && s.id === "real_pce") return "#b56f4d";
   return colors[index];
 }
+function desktopChartStyling() {
+  return typeof matchMedia === "function" && matchMedia("(min-width: 851px)").matches && !matchMedia("(pointer: coarse)").matches;
+}
 function seriesLineStyle(s) {
   const style = typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : "regular";
   return { width: style === "bold" ? 4 : 2.4, dash: style === "dashed" ? [8, 5] : [] };
@@ -1325,16 +1328,19 @@ function draw() {
   $("legend").replaceChildren();
   datasets.forEach((d, i) => {
     const chip = document.createElement("span"),
-      swatch = document.createElement("button"),
+      swatch = document.createElement(desktopChartStyling() ? "button" : "i"),
       remove = document.createElement("button");
-    swatch.className = "swatch series-style-trigger";
-    swatch.type = "button";
-    swatch.style.setProperty("--series-color",d.borderColor);
-    swatch.style.setProperty("--series-weight",d.borderWidth+"px");
-    swatch.dataset.line = seriesLineStyle({id:d.seriesId}).dash.length ? "dashed" : "regular";
-    swatch.setAttribute("aria-label","Style: "+displaySeriesName(items.find(s=>s.id===d.seriesId)));
-    swatch.title = "Change color"+(chartType === "line" ? " or line style" : "");
-    swatch.onclick = () => openChartStyle(d.seriesId,swatch.getBoundingClientRect());
+    swatch.className = "swatch";
+    if (desktopChartStyling()) {
+      swatch.classList.add("series-style-trigger");
+      swatch.type = "button";
+      swatch.style.setProperty("--series-color",d.borderColor);
+      swatch.style.setProperty("--series-weight",d.borderWidth+"px");
+      swatch.dataset.line = seriesLineStyle({id:d.seriesId}).dash.length ? "dashed" : "regular";
+      swatch.setAttribute("aria-label","Style: "+displaySeriesName(items.find(s=>s.id===d.seriesId)));
+      swatch.title = "Change color"+(chartType === "line" ? " or line style" : "");
+      swatch.onclick = () => openChartStyle(d.seriesId,swatch.getBoundingClientRect());
+    } else swatch.style.background = d.borderColor;
     remove.className = "remove-series";
     remove.textContent = "×";
     remove.setAttribute("aria-label", "Remove " + d.label);
@@ -1351,6 +1357,7 @@ function draw() {
     chip.append(remove);
     $("legend").append(chip);
   });
+  $("chart-style-hint").hidden = !desktopChartStyling() || chartType !== "line" || !selected.length;
   $("empty-chart").hidden = selected.length !== 0;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
@@ -1472,6 +1479,7 @@ function draw() {
         );
       },
       onClick: (event, elements, instance) => {
+        if (!desktopChartStyling()) return;
         const nearest = instance.getElementsAtEventForMode(event,"nearest",{intersect:false},false)[0];
         if (!nearest) return;
         const box = instance.canvas.getBoundingClientRect();
@@ -2314,6 +2322,14 @@ setInterval(() => {
 
 let chartStyleMenu, styledSeries;
 function initChartStyleMenu() {
+  const hint=document.createElement("p");hint.id="chart-style-hint";hint.className="chart-style-hint";hint.hidden=true;
+  hint.textContent="Click a line to change its color or style.";
+  $("chart").parentElement.before(hint);
+  const onStyleCapabilityChange=()=>{
+    if (chartStyleMenu.open) chartStyleMenu.close();
+    if (data && chart) draw();
+  };
+  for (const query of ["(min-width: 851px)","(pointer: coarse)"]) matchMedia(query).addEventListener("change",onStyleCapabilityChange);
   chartStyleMenu=document.createElement("dialog");
   chartStyleMenu.className="chart-style-menu";
   chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");
@@ -2349,6 +2365,7 @@ function refreshChartStyleMenu() {
   chartStyleMenu.querySelector(".style-lines").hidden=selectedChartType()!=="line";
 }
 function openChartStyle(id,box) {
+  if (!desktopChartStyling()) return;
   styledSeries=id;refreshChartStyleMenu();
   chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
   chartStyleMenu.style.top=Math.max(12,Math.min(box.bottom+8,innerHeight-210))+"px";

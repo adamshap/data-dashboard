@@ -5,6 +5,10 @@ const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
 const palette=["#174f7c","#8b4857","#669c99","#a88340","#6974a0"];
 const ctx=vm.createContext({colors:palette,chartStyles:{},spendingView:false,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE"},{id:"core",name:"Core PCE"}]},displaySeriesName:s=>s.name});
 vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG()"),ctx);
+for (const desktop of [false,true]) {
+  ctx.matchMedia=query=>({matches:query.includes("min-width") ? desktop : !desktop});
+  assert.equal(ctx.desktopChartStyling(),desktop,"Style editing follows desktop pointer/viewport capability");
+}
 assert.equal(ctx.chartTitle(),"Headline PCE inflation");
 ctx.selected=["headline","core"];
 assert.equal(ctx.chartTitle(),"Headline and core PCE inflation");

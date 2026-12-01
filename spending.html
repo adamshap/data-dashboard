@@ -282,9 +282,9 @@
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="barometer-heading">The Real Activity Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The real activity barometer nowcasts current-quarter real GDP growth. XGBoost directly predicts GDP growth using all of the dashboard’s indicators and 12 monthly lags. Inputs account for publication delays.</p>
-              <p class="note">Growth is quarter-on-quarter annualized. The midpoint follows CBO’s latest estimate of potential GDP growth for that quarter. The endpoints reflect historical nowcasts relative to potential growth.</p>
-              <p class="note">History uses revised data and approximate release lags, not forecasts recorded in real time. Tree models can underreact to unprecedented shocks.</p>
+              <p class="note">The real activity barometer uses XGBoost and all of the dashboard’s indicators, with 12 monthly lags, to nowcast current-quarter real GDP growth.</p>
+              <p class="note">Growth is quarterly annualized. The midpoint is CBO potential GDP growth; endpoints reflect historical nowcasts relative to potential growth.</p>
+              <p class="note">History uses revised data and approximate release lags.</p>
               <p class="note">Sources: <a href="https://fred.stlouisfed.org/series/GDPPOT" target="_blank" rel="noopener noreferrer">CBO potential GDP via FRED</a>. <span class="barometer-cbo-date"></span> Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
             </details>
           </div>

@@ -1592,3 +1592,6 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .style-lines > button[aria-pressed="true"] { color:#174f7c; background:#fff; box-shadow:0 1px 4px #24364014; }
 .chart-style-menu button:focus-visible { outline:2px solid #174f7c; outline-offset:2px; }
 @media(max-width:640px) { #legend .series-choice > .series-style-trigger { grid-row:1; grid-column:1; width:20px; min-width:20px; margin-left:-3px; } }
+
+.chart-style-hint { margin:0 0 5px; color:#60727d; font-size:13px; line-height:1.35; }
+@media (max-width:850px), (pointer:coarse) { .chart-style-hint { display:none; } }
