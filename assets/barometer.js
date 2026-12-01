@@ -92,6 +92,7 @@
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
       if (result.forecast_horizon_months !== 3) throw Error("Barometer horizon unavailable");
+      if (result.model !== "xgboost") throw Error("Barometer model updating");
       if (!["percent","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       const latestValue = result.history.at(-1).value;

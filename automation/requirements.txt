@@ -6,3 +6,4 @@ pypdf==6.14.2
 -r preview-requirements.txt
 scikit-learn==1.9.1
 scipy==1.17.1
+xgboost==3.4.1

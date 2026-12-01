@@ -1,17 +1,17 @@
 {
   "seed": 20261130,
   "scale": {
-    "min": 0.33971419208982895,
-    "max": 5.136491003813294,
+    "min": -0.311161607503891,
+    "max": 5.883068561553955,
     "target": 2.0,
-    "min_date": "2009-10",
-    "max_date": "2022-12",
+    "min_date": "2009-06",
+    "max_date": "2022-11",
     "first_observation": "2005-01",
     "last_observation": "2026-11",
-    "basis": "Chronological three-month-ahead historical predictions, not fitted values or actual outcomes",
+    "basis": "Chronological three-month-ahead XGBoost historical predictions, not fitted values or actual outcomes",
     "frozen": true,
     "source_sha256": "f004fd7c147c92a3f0f00c180f06f3143157122ec2b19b7445f6f72426c255b9",
-    "prediction_sd": 0.953996795710122,
+    "prediction_sd": 1.108829381734103,
     "sd_definition": "Legacy SD reading uses the sample SD of the frozen three-month-ahead historical predictions; the website displays percentages."
   },
   "predictors": [
@@ -620,5 +620,17 @@
     }
   ],
   "forecast_horizon_months": 3,
-  "public_artifact": "barometer-quarter.json"
+  "public_artifact": "barometer-quarter.json",
+  "model": "xgboost",
+  "model_parameters": {
+    "n_estimators": 200,
+    "learning_rate": 0.05,
+    "min_child_weight": 10,
+    "subsample": 0.8,
+    "colsample_bytree": 0.5,
+    "reg_alpha": 0,
+    "max_bin": 64,
+    "tree_method": "hist",
+    "objective": "reg:squarederror"
+  }
 }

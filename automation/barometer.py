@@ -1,6 +1,6 @@
 """Refresh the Inflation Barometer from the dashboard's validated snapshot.
 
-The forest specification and historical predictions come from the reviewed
+The XGBoost specification and historical predictions come from the reviewed
 offline study. Public output contains dial positions and estimates for history tooltips.
 """
 from pathlib import Path
@@ -8,12 +8,15 @@ import hashlib,json
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
+from xgboost import XGBRegressor
 from sklearn.model_selection import TimeSeriesSplit
 from threadpoolctl import threadpool_limits
 
 ROOT=Path(__file__).resolve().parents[1]
 GRID=[dict(max_depth=depth,min_samples_leaf=leaf,max_features=.5)
       for depth in (4,None) for leaf in (5,20)]
+XGB_GRID=[dict(max_depth=depth,reg_lambda=penalty) for depth in (2,3) for penalty in (1,10)]
+MODEL='xgboost'
 
 def forecast_horizon(config):
     months=config.get('forecast_horizon_months',12)
@@ -64,19 +67,25 @@ def prepare(train,test):
     return second.transform(a),second.transform(b)
 
 def forest(config,parameters):
+    # Retained for reproducibility of the offline random-forest comparison.
     return RandomForestRegressor(n_estimators=128,random_state=config['seed'],
         n_jobs=2,bootstrap=True,**parameters)
 
+def fit_model(config,parameters,X,y):
+    return XGBRegressor(**config['model_parameters'],**parameters,
+        random_state=config['seed'],base_score=float(np.mean(y)),n_jobs=2,
+        verbosity=0,importance_type='total_gain').fit(X,y)
+
 def tune(X,y,config):
-    losses=[[] for _ in GRID]
+    losses=[[] for _ in XGB_GRID]
     horizon=forecast_horizon(config)
     for train,test in TimeSeriesSplit(n_splits=3,test_size=18,gap=horizon).split(X):
         assert train[-1]+horizon+1<=test[0]
         a,b=prepare(X[train],X[test])
-        for i,params in enumerate(GRID):
-            pred=forest(config,params).fit(a,y[train]).predict(b)
+        for i,params in enumerate(XGB_GRID):
+            pred=fit_model(config,params,a,y[train]).predict(b)
             losses[i].append(float(np.mean((pred-y[test])**2)))
-    return GRID[min(range(len(GRID)),key=lambda i:np.mean(losses[i]))]
+    return XGB_GRID[min(range(len(XGB_GRID)),key=lambda i:np.mean(losses[i]))]
 
 def atomic_json(path,value):
     text=json.dumps(value,separators=(',',':'),allow_nan=False)+'\n'
@@ -88,6 +97,7 @@ def run():
     snapshot_version=json.loads((ROOT/'manifest.json').read_text(encoding='utf8'))['version']
     config=json.loads((ROOT/'automation/barometer-config.json').read_text(encoding='utf8'))
     horizon=forecast_horizon(config)
+    if config.get('model')!=MODEL:raise ValueError('Unexpected barometer model configuration')
     config_sha=hashlib.sha256(json.dumps(config,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     artifact=config.get('public_artifact','barometer.json')
     if artifact not in ('barometer.json','barometer-quarter.json'):raise ValueError('Invalid public barometer artifact')
@@ -97,6 +107,7 @@ def run():
         if prior.get('schema_version')==5 and prior.get('config_sha256')==config_sha and prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
     data=json.loads(raw)
     state=json.loads(state_path.read_text(encoding='utf8'));dates,X,y=dataset(data,config)
+    if state.get('model')!=MODEL:raise ValueError('Historical state uses a different model; install its matching backtest first')
     if state.get('forecast_horizon_months',12)!=horizon:raise ValueError('Historical state uses a different forecast horizon; install its matching backtest first')
     history={row['origin']:row['forecast'] for row in state['history']}
     last=max(history);latest=str(dates[-1])
@@ -111,7 +122,7 @@ def run():
             if year not in state['annual_parameters']:
                 state['annual_parameters'][year]=tune(X[ix],y[ix],config)
             a,b=prepare(X[ix],X[origin:origin+1])
-            pred=float(forest(config,state['annual_parameters'][year]).fit(a,y[ix]).predict(b)[0])
+            pred=float(fit_model(config,state['annual_parameters'][year],a,y[ix]).predict(b)[0])
             if not np.isfinite(pred):raise ValueError('Nonfinite barometer prediction')
             history[str(dates[origin])]=pred
     state['history']=[dict(origin=k,forecast=v) for k,v in sorted(history.items())]
@@ -119,11 +130,11 @@ def run():
     state['forecast_horizon_months']=horizon
     scale=config['scale']
     public=dict(schema_version=5,version=snapshot_version,source_sha256=source_sha,config_sha256=config_sha,as_of=latest,
-        forecast_horizon_months=horizon,target_rate='year_over_year',
+        forecast_horizon_months=horizon,target_rate='year_over_year',model=MODEL,
         units='percent',
         position=position(history[latest],scale),
         history=[dict(date=k,position=position(v,scale),value=v,sd=standardized_reading(v,scale)) for k,v in sorted(history.items())],
-        methodology=f'Random forest using current readings and 12 monthly lags, trained on headline PCE year-over-year inflation {horizon} months ahead. Frozen historical-prediction bounds; target centered at 2%. Revised data and approximate release lags.',
+        methodology=f'XGBoost using current readings and 12 monthly lags, trained on headline PCE year-over-year inflation {horizon} months ahead. Frozen XGBoost historical-prediction bounds; target centered at 2%. Revised data and approximate release lags.',
         clipped=bool(history[latest]<scale['min'] or history[latest]>scale['max']))
     atomic_json(state_path,state);atomic_json(output,public)
     print('Inflation Barometer refreshed through '+latest)

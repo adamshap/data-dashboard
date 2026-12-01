@@ -370,8 +370,9 @@
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric. It averages across the indicators using a random forest model trained to predict headline PCE inflation three months ahead.</p>
+              <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric using XGBoost. The model builds small decision trees in sequence, each correcting errors from the earlier trees, to predict headline PCE inflation three months ahead using current readings and 12 monthly lags.</p>
               <p class="note">The percentage shown is the model’s estimate of year-over-year headline PCE inflation three months ahead. The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions.</p>
+              <p class="note">Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost: A Scalable Tree Boosting System</a>.</p>
             </details>
           </div>
           <div class="barometer-pair">
