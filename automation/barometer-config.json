@@ -1,18 +1,18 @@
 {
   "seed": 20261130,
   "scale": {
-    "min": 0.30204427900250774,
-    "max": 4.260135439619347,
+    "min": 0.33971419208982895,
+    "max": 5.136491003813294,
     "target": 2.0,
-    "min_date": "2017-04",
-    "max_date": "2022-11",
+    "min_date": "2009-10",
+    "max_date": "2022-12",
     "first_observation": "2005-01",
     "last_observation": "2026-11",
-    "basis": "Chronological historical predictions, not fitted values or actual outcomes",
+    "basis": "Chronological three-month-ahead historical predictions, not fitted values or actual outcomes",
     "frozen": true,
     "source_sha256": "f004fd7c147c92a3f0f00c180f06f3143157122ec2b19b7445f6f72426c255b9",
-    "prediction_sd": 0.7538497008943211,
-    "sd_definition": "Sample standard deviation of historical predictions over the frozen 2005-01 to 2026-11 calibration. Readings subtract the 2% target before dividing by this SD."
+    "prediction_sd": 0.953996795710122,
+    "sd_definition": "Legacy SD reading uses the sample SD of the frozen three-month-ahead historical predictions; the website displays percentages."
   },
   "predictors": [
     {
@@ -618,5 +618,7 @@
       "training_observations": 490,
       "available_at_latest_origin": true
     }
-  ]
+  ],
+  "forecast_horizon_months": 3,
+  "public_artifact": "barometer-quarter.json"
 }

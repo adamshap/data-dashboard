@@ -86,11 +86,12 @@
   async function load(expectedVersion) {
     const current = ++request;
     try {
-      const response = await fetch("barometer.json?v=" + (expectedVersion || Date.now()), {cache:"no-store"});
+      const response = await fetch("barometer-quarter.json?v=" + (expectedVersion || Date.now()), {cache:"no-store"});
       if (!response.ok) throw Error("Barometer unavailable");
       const result = await response.json();
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
+      if (result.forecast_horizon_months !== 3) throw Error("Barometer horizon unavailable");
       if (!["percent","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       const latestValue = result.history.at(-1).value;
@@ -98,7 +99,7 @@
       const angle = Math.PI * (1 - result.position), needle = root.querySelector(".barometer-needle");
       needle.setAttribute("x2",(240 + 166 * Math.cos(angle)).toFixed(3));
       needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));
-      root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied inflation " + latestValue.toFixed(2) + "% one year ahead.");
+      root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied inflation " + latestValue.toFixed(2) + "% three months ahead.");
       root.querySelector(".barometer-period").textContent = new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of + "-01T00:00:00Z"));
       root.querySelector(".barometer-dial").removeAttribute("hidden");
       root.querySelector(".barometer-status").hidden = true;

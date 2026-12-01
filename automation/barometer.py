@@ -15,6 +15,17 @@ ROOT=Path(__file__).resolve().parents[1]
 GRID=[dict(max_depth=depth,min_samples_leaf=leaf,max_features=.5)
       for depth in (4,None) for leaf in (5,20)]
 
+def forecast_horizon(config):
+    months=config.get('forecast_horizon_months',12)
+    if not isinstance(months,int) or not 1<=months<=12:raise ValueError('Invalid forecast horizon')
+    return months
+
+def training_indices(dates,y,origin,horizon):
+    ix=np.arange(dates.get_loc('1985-01'),origin-horizon)
+    ix=ix[np.isfinite(y[ix])]
+    if len(ix):assert dates[ix[-1]]+horizon+1<=dates[origin]
+    return ix
+
 def position(value,scale):
     if not scale['min']<2<scale['max']:raise ValueError('Bounds must surround 2%')
     return float(np.clip(.5+.5*(value-2)/(scale['max']-2 if value>=2 else 2-scale['min']),0,1))
@@ -38,7 +49,7 @@ def dataset(data,config):
         if lag:block[lag:]=original[:-lag]
         else:block[:]=original
         blocks.append(block)
-    target=pd.Series(lookup['headline']['rates']['year'],index=dates,dtype=float).shift(-12).to_numpy()
+    target=pd.Series(lookup['headline']['rates']['year'],index=dates,dtype=float).shift(-forecast_horizon(config)).to_numpy()
     return dates,np.column_stack(blocks),target
 
 def prepare(train,test):
@@ -58,8 +69,9 @@ def forest(config,parameters):
 
 def tune(X,y,config):
     losses=[[] for _ in GRID]
-    for train,test in TimeSeriesSplit(n_splits=3,test_size=18,gap=12).split(X):
-        assert train[-1]+13<=test[0]
+    horizon=forecast_horizon(config)
+    for train,test in TimeSeriesSplit(n_splits=3,test_size=18,gap=horizon).split(X):
+        assert train[-1]+horizon+1<=test[0]
         a,b=prepare(X[train],X[test])
         for i,params in enumerate(GRID):
             pred=forest(config,params).fit(a,y[train]).predict(b)
@@ -73,13 +85,19 @@ def atomic_json(path,value):
 
 def run():
     raw=(ROOT/'data.json').read_bytes();source_sha=hashlib.sha256(raw).hexdigest()
-    snapshot_version=json.loads((ROOT/'manifest.json').read_text())['version']
-    output=ROOT/'barometer.json';state_path=ROOT/'automation/barometer-state.json'
+    snapshot_version=json.loads((ROOT/'manifest.json').read_text(encoding='utf8'))['version']
+    config=json.loads((ROOT/'automation/barometer-config.json').read_text(encoding='utf8'))
+    horizon=forecast_horizon(config)
+    config_sha=hashlib.sha256(json.dumps(config,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    artifact=config.get('public_artifact','barometer.json')
+    if artifact not in ('barometer.json','barometer-quarter.json'):raise ValueError('Invalid public barometer artifact')
+    output=ROOT/artifact;state_path=ROOT/'automation/barometer-state.json'
     if output.exists():
-        prior=json.loads(output.read_text())
-        if prior.get('schema_version')==4 and all('sd' in x for x in prior.get('history',[])) and prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
-    data=json.loads(raw);config=json.loads((ROOT/'automation/barometer-config.json').read_text())
-    state=json.loads(state_path.read_text());dates,X,y=dataset(data,config)
+        prior=json.loads(output.read_text(encoding='utf8'))
+        if prior.get('schema_version')==5 and prior.get('config_sha256')==config_sha and prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
+    data=json.loads(raw)
+    state=json.loads(state_path.read_text(encoding='utf8'));dates,X,y=dataset(data,config)
+    if state.get('forecast_horizon_months',12)!=horizon:raise ValueError('Historical state uses a different forecast horizon; install its matching backtest first')
     history={row['origin']:row['forecast'] for row in state['history']}
     last=max(history);latest=str(dates[-1])
     if latest<last:raise ValueError('Barometer source history regressed')
@@ -87,9 +105,8 @@ def run():
     origins=[i for i,date in enumerate(dates) if str(date)>last or str(date)==latest]
     with threadpool_limits(limits=2):
         for origin in origins:
-            ix=np.arange(dates.get_loc('1985-01'),origin-12);ix=ix[np.isfinite(y[ix])]
+            ix=training_indices(dates,y,origin,horizon)
             if len(ix)<200:raise ValueError('Insufficient observable target history')
-            assert dates[ix[-1]]+13<=dates[origin]
             year=str(dates[origin].year)
             if year not in state['annual_parameters']:
                 state['annual_parameters'][year]=tune(X[ix],y[ix],config)
@@ -99,12 +116,14 @@ def run():
             history[str(dates[origin])]=pred
     state['history']=[dict(origin=k,forecast=v) for k,v in sorted(history.items())]
     state['source_sha256']=source_sha
+    state['forecast_horizon_months']=horizon
     scale=config['scale']
-    public=dict(schema_version=4,version=snapshot_version,source_sha256=source_sha,as_of=latest,
+    public=dict(schema_version=5,version=snapshot_version,source_sha256=source_sha,config_sha256=config_sha,as_of=latest,
+        forecast_horizon_months=horizon,target_rate='year_over_year',
         units='percent',
         position=position(history[latest],scale),
         history=[dict(date=k,position=position(v,scale),value=v,sd=standardized_reading(v,scale)) for k,v in sorted(history.items())],
-        methodology='Random forest using current readings and 12 monthly lags, trained on headline PCE inflation 12 months ahead. Frozen historical-prediction bounds; target centered at 2%. Revised data and approximate release lags.',
+        methodology=f'Random forest using current readings and 12 monthly lags, trained on headline PCE year-over-year inflation {horizon} months ahead. Frozen historical-prediction bounds; target centered at 2%. Revised data and approximate release lags.',
         clipped=bool(history[latest]<scale['min'] or history[latest]>scale['max']))
     atomic_json(state_path,state);atomic_json(output,public)
     print('Inflation Barometer refreshed through '+latest)

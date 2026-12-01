@@ -3,9 +3,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from barometer import dataset,position,prepare,standardized_reading
+from barometer import dataset,position,prepare,standardized_reading,forecast_horizon,training_indices
 
 class BarometerTests(unittest.TestCase):
+    def test_horizon_and_label_availability(self):
+        self.assertEqual(forecast_horizon({}),12)
+        self.assertEqual(forecast_horizon({'forecast_horizon_months':3}),3)
+        for invalid in [0,13,'3']:
+            with self.assertRaises(ValueError):forecast_horizon({'forecast_horizon_months':invalid})
+        dates=pd.period_range('1985-01',periods=60,freq='M');y=np.arange(60,dtype=float)
+        self.assertEqual(training_indices(dates,y,50,3)[-1],46)
+        self.assertEqual(training_indices(dates,y,50,12)[-1],37)
+
     def test_history_sd_is_distance_from_target_not_percent(self):
         scale={'prediction_sd':.75}
         self.assertEqual(standardized_reading(2,scale),0)
@@ -35,6 +44,10 @@ class BarometerTests(unittest.TestCase):
         self.assertEqual(X[30,1],26)
         self.assertEqual(y[30],42)
         self.assertTrue(np.isnan(y[-12:]).all())
+        _,quarter_X,quarter_y=dataset(data,{**config,'forecast_horizon_months':3})
+        np.testing.assert_equal(X,quarter_X)
+        self.assertEqual(quarter_y[30],33)
+        self.assertTrue(np.isnan(quarter_y[-3:]).all())
         changed={**data,'series':[{'id':'headline','rates':{'year':values[:-1]+[99999]}},data['series'][1]]}
         _,altered,_=dataset(changed,config)
         np.testing.assert_equal(X[:59],altered[:59])

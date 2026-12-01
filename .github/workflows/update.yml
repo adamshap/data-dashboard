@@ -75,7 +75,7 @@ jobs:
       - name: Save validated data, including BEA if Dallas is pending
         id: commit
         run: |
-          git add data.json manifest.json inflation.csv inflation.xlsx barometer.json automation/barometer-state.json
+          git add data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json automation/barometer-state.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi
           git add automation/expectations-state.json

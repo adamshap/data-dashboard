@@ -370,8 +370,8 @@
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric. It averages across the indicators using a random forest model trained to predict headline PCE inflation one year ahead.</p>
-              <p class="note">The percentage shown is the model’s estimate of headline PCE inflation one year ahead. The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions.</p>
+              <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric. It averages across the indicators using a random forest model trained to predict headline PCE inflation three months ahead.</p>
+              <p class="note">The percentage shown is the model’s estimate of year-over-year headline PCE inflation three months ahead. The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions.</p>
             </details>
           </div>
           <div class="barometer-pair">
@@ -392,7 +392,7 @@
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: 2% target.</p>
               <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Inflation Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
-              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Model-implied inflation<br>one year ahead</span></div>
+              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Model-implied inflation<br>three months ahead</span></div>
             </details>
           </div>
         </section>
