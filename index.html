@@ -370,8 +370,8 @@
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The inflation barometer maps the dashboard’s inflation indicators into one metric. It uses a random forest: many decision trees divide historical observations into groups based on the inflation indicators. The model averages their predictions.</p>
-              <p class="note">Using current readings and up to 12 months of history, the model is trained to predict headline PCE inflation one year ahead. The midpoint is the 2% target; the ends reflect the lowest and highest historical predictions.</p>
+              <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric. It averages across the indicators using a random forest model trained to predict headline PCE inflation one year ahead.</p>
+              <p class="note">The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions.</p>
             </details>
           </div>
           <div class="barometer-visual">
