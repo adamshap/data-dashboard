@@ -26,6 +26,7 @@
     <link rel="stylesheet" href="style.css" />
     <script src="assets/chart.umd.min.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="assets/barometer.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
   <body data-dashboard="spending">
@@ -269,8 +270,42 @@
           <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden>Source: Surveys of Consumers, University of Michigan.</p>
         </details>
       </details>
-      <section class="heatmap-section" aria-labelledby="heatmap-heading">
-        <div class="table-heading"><h2 id="heatmap-heading">Real activity heat map</h2><span id="heatmap-period"></span></div>
+      <section class="heatmap-section inflation-pressure" aria-labelledby="activity-pressure-heading">
+        <h2 id="activity-pressure-heading">Current Real Activity</h2>
+        <section id="activity-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
+          <div class="barometer-copy">
+            <div class="barometer-title"><h3 id="barometer-heading">The Real Activity Barometer</h3><span class="barometer-period"></span></div>
+            <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">The real activity barometer nowcasts current-quarter real GDP growth. It starts with spending and industrial production momentum, then uses XGBoost and the dashboard’s indicators with 12 monthly lags to refine the estimate. Inputs account for publication delays.</p>
+              <p class="note">Growth is quarter-on-quarter annualized. The midpoint follows CBO’s latest estimate of potential GDP growth for that quarter. The endpoints reflect historical nowcasts relative to potential growth.</p>
+              <p class="note">History uses revised data and approximate release lags, not forecasts recorded in real time.</p>
+              <p class="note">Sources: <a href="https://fred.stlouisfed.org/series/GDPPOT" target="_blank" rel="noopener noreferrer">CBO potential GDP via FRED</a>. <span class="barometer-cbo-date"></span> Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
+            </details>
+          </div>
+          <div class="barometer-pair">
+            <div class="barometer-visual">
+              <p class="note barometer-status" role="status">Loading barometer…</p>
+              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="GDP nowcast relative to CBO potential growth" hidden>
+                <defs><linearGradient id="barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">CBO potential growth</text>
+                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                <text x="52" y="245" class="barometer-dial-label">Below potential</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above potential</text>
+                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
+                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Current-quarter GDP nowcast</text>
+              </svg>
+            </div>
+            <details class="barometer-history" hidden><summary>History</summary>
+              <p class="note">Hover or tap for values · line: CBO potential growth.</p>
+              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Activity Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
+              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
+            </details>
+          </div>
+        </section>
+
+        <div class="table-heading"><h3 id="heatmap-heading">Real activity heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
         <p class="note" id="heatmap-rate-note">Year-over-year growth where applicable; published measures keep their units.</p>
         </div>

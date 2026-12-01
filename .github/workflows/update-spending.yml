@@ -34,14 +34,19 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_spending.py
       - run: python -m unittest discover -s automation/tests -p test_pressure_indicators.py
       - run: node automation/tests/test_spending.js
+      - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py
       - name: Refresh official spending and sentiment sources
         id: fetch
         continue-on-error: true
         run: python automation/spending.py
+      - name: Refresh Real Activity Barometer
+        id: barometer
+        continue-on-error: true
+        run: python automation/activity_barometer.py
       - name: Save validated source updates
         id: commit
         run: |
-          git add spending-data.json spending-manifest.json spending.csv spending.xlsx
+          git add spending-data.json spending-manifest.json spending.csv spending.xlsx activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -52,9 +57,9 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Report unavailable source for next retry
-        if: steps.fetch.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.barometer.outcome == 'failure'
         run: |
-          echo '::error::A source is unavailable. Existing validated observations are preserved; the next scheduled check retries.'
+          echo '::error::A source or activity barometer update is unavailable. Existing validated artifacts are preserved; the next scheduled check retries.'
           exit 1
   deploy:
     needs: update
