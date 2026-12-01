@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from update import rates, clean
 from source_releases import text, day
+from pressure_indicators import SHORTAGE_URL,SHORTAGE_PAGE,LABOR_SHORTAGE,parse_shortages
 
 ROOT=Path(__file__).resolve().parents[1]
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/wage-growth-tracker/wage-growth-data.xlsx'
@@ -303,6 +304,13 @@ def publish(content):
     for name,value in [('labor-data.json',raw),('labor.csv',frame.to_csv(index=False,float_format='%.6f').encode()),('labor.xlsx',book.getvalue()),('labor-manifest.json',(json.dumps(dict(version=version,bea_through=content['bea_through'],latest_month=content['latest_month']))+'\n').encode())]:
         temp=ROOT/(name+'.tmp');temp.write_bytes(value);temp.replace(ROOT/name)
 
+
+def parse_caldara_labor(raw):
+    original=parse_shortages(raw,[LABOR_SHORTAGE])[0]
+    spec=dict(id=original['id'],name=original['name'],group='Shortages · News-based',frequency='Monthly',level_unit='Index',seasonal_adjustment='NSA',code=original['code'])
+    return [measure(spec,original['_levels'],original['source'],reported=True,unit='index_level',definition=original['definition'])]
+
+
 def run(cache=None):
     previous=json.loads((ROOT/'labor-data.json').read_text()) if (ROOT/'labor-data.json').exists() else {}
     catalog=json.loads((ROOT/'automation/labor-catalog.json').read_text());errors=[]
@@ -330,6 +338,7 @@ def run(cache=None):
     tasks=[('FRED '+','.join(s['code'] for s in chunk),lambda chunk=chunk:batch(chunk)) for chunk in batches]
     tasks.append(('Atlanta wage tracker',lambda:parse_atlanta(get(ATLANTA))))
     tasks.append(('Census labor shortages',lambda:qpc_updates(previous,get)))
+    tasks.append(('Caldara labor shortages',lambda:parse_caldara_labor(get(SHORTAGE_URL))))
     def adp():
         metadata=json.loads(get(ADP_JSON));link=urljoin(ADP_PAGE,metadata['reportDownloadLink'])
         values=parse_adp(get(link));stamp=re.search(r'/us_wage/(\d{8})/',metadata['reportDownloadLink'])[1]
@@ -375,7 +384,7 @@ def run(cache=None):
         spec=dict(id='real_'+key,name='Real '+original['name']+' (CPI-adjusted)',group='Wages · Real earnings',frequency='Monthly',level_unit='1982–84 dollars',seasonal_adjustment='SA')
         gathered[spec['id']]=measure(spec,values,'Dashboard calculations · BLS',definition='Published average earnings divided by '+('CPI-U' if deflator=='cpiaucsl' else 'CPI-W')+' and multiplied by 100. Dashboard estimate in 1982–84 dollars, not an independently published BLS real-earnings series. Missing CPI months remain blank.')
     for s in derived(list(gathered.values())):gathered[s['id']]=s
-    required={'unrate','payems','ce16ov','jtsqur','jtsjor','eciwag','ulcnfb','census_labor_shortage'}
+    required={'unrate','payems','ce16ov','jtsqur','jtsjor','eciwag','ulcnfb','census_labor_shortage','shortage_labor'}
     if not required<=gathered.keys():raise RuntimeError('Missing required sources: '+str(required-gathered.keys())+'; '+'; '.join(errors))
     groups={}
     # Catalog order is authoritative; put additions and derived series after
@@ -423,6 +432,12 @@ def run(cache=None):
     def release_task(pair):
         source,members=pair;periods={s.get('source_period',s['through']) for s in members}
         try:
+            if source=='Caldara, Iacoviello & Yu · Shortages':
+                body=text(get(SHORTAGE_PAGE).decode(errors='replace'))
+                at=day(re.search(r'Last updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',body)[1])
+                period=max(s['through'] for s in members)
+                if (pd.Period(at,freq='M')-1).strftime('%Y-%m')!=period:raise ValueError('Shortage update month does not match reference period')
+                return source,dict(date=at,period=period,kind='Updated',url=SHORTAGE_PAGE)
             if source=='Atlanta Fed · Wage Growth Tracker':
                 raw=get(ATLANTA_PAGE).decode(errors='replace');at=day(re.search(r'Updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',text(raw))[1])
                 # A page timestamp is a source update, only attached if it is

@@ -14,15 +14,11 @@ EPU_PAGE='https://www.policyuncertainty.com/us_monthly.html'
 CATEGORIES_URL='https://www.policyuncertainty.com/media/Categorical_EPU_Data.xlsx'
 CATEGORIES_PAGE='https://www.policyuncertainty.com/categorical_epu.html'
 CATEGORIES=[
- ('epu_categorical','U.S. Economic Policy Uncertainty (categorical)','1. Economic Policy Uncertainty'),
  ('epu_monetary','Monetary policy','2. Monetary policy'),
- ('epu_fiscal','Fiscal Policy (Taxes OR Spending)','Fiscal Policy (Taxes OR Spending)'),
- ('epu_taxes','Taxes','3. Taxes'),('epu_spending','Government spending','4. Government spending'),
- ('epu_health','Health care','5. Health care'),('epu_security','National security','6. National security'),
- ('epu_entitlements','Entitlement programs','7. Entitlement programs'),('epu_regulation','Regulation','8. Regulation'),
- ('epu_financial','Financial Regulation','Financial Regulation'),('epu_trade','Trade policy','9. Trade policy'),
- ('epu_debt','Sovereign debt, currency crises','10. Sovereign debt, currency crises')]
-SHORTAGES=[('shortage','Shortage Index','index_all_shortage'),('shortage_industry','Industry shortages','industry_shortage'),('shortage_energy','Energy shortages','energy_shortage'),('shortage_food','Food shortages','food_shortage'),('shortage_labor','Labor shortages','labor_shortage')]
+ ('epu_fiscal','Fiscal Policy (Taxes OR Spending)','Fiscal Policy (Taxes OR Spending)')]
+SHORTAGES=[('shortage','Shortage Index','index_all_shortage')]
+LABOR_SHORTAGE=('shortage_labor','Caldara labor shortage index','labor_shortage')
+SHORTAGE_COMPONENTS=('industry_shortage','energy_shortage','food_shortage','labor_shortage')
 IDS={'gscpi','epu'}|{s[0] for s in CATEGORIES+SHORTAGES}
 
 def index_item(key,name,source,values,definition,code,horizon='Published index level'):
@@ -44,15 +40,16 @@ def parse_gscpi(raw):
     return [index_item('gscpi','Global Supply Chain Pressure Index (GSCPI)','New York Fed · Supply chain pressure',values,
         'Federal Reserve Bank of New York Global Supply Chain Pressure Index. Published standard deviations from its historical average; higher values indicate greater supply-chain pressure. Transportation costs and manufacturing indicators; not a growth rate. Source index levels appear in the table and heat map; the chart standardizes them to 2016–2019 for comparison with other indexes. Not an official estimate of the FRBNY, its President, the Federal Reserve System or FOMC. Source: '+GSCPI_PAGE,'GSCPI','Standard deviations · provider scale')]
 
-def parse_shortages(raw):
+def parse_shortages(raw, specs=None):
+    specs=SHORTAGES if specs is None else specs
     f=pd.read_csv(BytesIO(raw))
-    if not {'date',*[s[2] for s in SHORTAGES]}<=set(f):raise ValueError('Shortage CSV schema changed')
+    if not {'date','index_all_shortage',*SHORTAGE_COMPONENTS}<=set(f):raise ValueError('Shortage CSV schema changed')
     if not f.date.astype(str).str.fullmatch(r'\d{4}m(?:[1-9]|1[0-2])').all():raise ValueError('Invalid shortage dates')
     dates=pd.PeriodIndex(f.date.str.replace('m','-',regex=False),freq='M')
-    components=f[[s[2] for s in SHORTAGES[1:]]].apply(pd.to_numeric,errors='raise')
+    components=f[list(SHORTAGE_COMPONENTS)].apply(pd.to_numeric,errors='raise')
     if not np.allclose(components.sum(axis=1),f.index_all_shortage,rtol=1e-5,atol=1e-4):raise ValueError('Shortage components do not sum to total')
     result=[]
-    for key,name,col in SHORTAGES:
+    for key,name,col in specs:
         values=pd.Series(pd.to_numeric(f[col],errors='raise').to_numpy(),index=dates,dtype=float)
         if (values<0).any():raise ValueError('Negative shortage index')
         result.append(index_item(key,name,'Caldara, Iacoviello & Yu · Shortages',values,
@@ -82,6 +79,6 @@ def parse_categories(raw):
         values=pd.to_numeric(f[col],errors='raise')
         if (values<0).any():raise ValueError('Negative EPU category index')
         s=index_item(key,name,'Baker, Bloom & Davis · Categorical EPU',values,
-            'Baker, Bloom and Davis (2016), Measuring Economic Policy Uncertainty: U.S. categorical news-based index. '+col+'. Each series normalized to a 1985–2010 mean of 100. Categories overlap and are not additive contributions; fiscal policy includes taxes or spending, and financial regulation is a regulation subcategory. Published index level, not growth; latest month may be preliminary. Data: '+CATEGORIES_PAGE,col)
+            'Baker, Bloom and Davis (2016), Measuring Economic Policy Uncertainty: U.S. categorical news-based index. '+col+'. Each series normalized to a 1985–2010 mean of 100. Categories overlap and are not additive contributions; fiscal policy includes taxes or spending. Published index level, not growth; latest month may be preliminary. Data: '+CATEGORIES_PAGE,col)
         s['provider_name']=col;result.append(s)
     return result

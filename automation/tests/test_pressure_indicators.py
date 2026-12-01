@@ -4,7 +4,7 @@ import sys
 import unittest
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from pressure_indicators import parse_shortages,parse_gscpi,parse_epu,parse_categories,CATEGORIES
+from pressure_indicators import parse_shortages,parse_gscpi,parse_epu,parse_categories,CATEGORIES,LABOR_SHORTAGE
 
 def workbook(frame,sheet):
     raw=BytesIO()
@@ -22,8 +22,10 @@ class PressureTests(unittest.TestCase):
     def test_shortage_components_add_up_and_must_not_be_individually_rebased(self):
         raw=b'date,index_all_shortage,energy_shortage,food_shortage,industry_shortage,labor_shortage\n2016m1,10,1,2,3,4\n2016m2,20,2,4,6,8\n'
         items=parse_shortages(raw)
-        self.assertEqual(len(items),5)
-        self.assertEqual(sum(s['_rates']['reported'].iloc[-1] for s in items[1:]),20)
+        self.assertEqual([s['id'] for s in items],['shortage'])
+        self.assertEqual(items[0]['_rates']['reported'].iloc[-1],20)
+        labor=parse_shortages(raw,[LABOR_SHORTAGE])[0]
+        self.assertEqual(labor['_rates']['reported'].tolist(),[4,8])
         with self.assertRaises(ValueError):parse_shortages(raw.replace(b'2016m2,20',b'2016m2,99'))
         with self.assertRaises(ValueError):parse_shortages(raw.replace(b'2016m2',b'2016m3'))
 
@@ -35,11 +37,11 @@ class PressureTests(unittest.TestCase):
         frame.loc[1,'Month']=2
         with self.assertRaises(ValueError):parse_epu(workbook(frame,'Main News Index'))
 
-    def test_all_categorical_series_retained_and_no_additivity_assumed(self):
+    def test_only_monetary_and_fiscal_categories_retained(self):
         frame=pd.DataFrame({'Year':[2016,2016],'Month':[1,2]})
         for i,(_,_,col) in enumerate(CATEGORIES):frame[col]=[100+i,200+i]
         items=parse_categories(workbook(frame,'Indices'))
-        self.assertEqual({s['id'] for s in items},{s[0] for s in CATEGORIES})
+        self.assertEqual({s['id'] for s in items},{'epu_monetary','epu_fiscal'})
         self.assertTrue(all(s['measure_type']=='index' for s in items))
-        self.assertEqual(items[-1]['_rates']['reported'].iloc[-1],211)
+        self.assertEqual(items[-1]['_rates']['reported'].iloc[-1],201)
         self.assertIn('not additive',items[0]['definition'])

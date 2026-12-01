@@ -231,6 +231,7 @@ function briefSeriesDefinition(s) {
     unemployment_gap:"Unemployment rate minus CBO’s estimated noncyclical rate, in percentage points.",
     nrou:"CBO’s estimate of the unemployment rate without cyclical fluctuations.",
     sahmrealtime:"The 3-month average unemployment rate minus its lowest 3-month average over the preceding year.",
+    shortage_labor:"News-based labor shortage index; contributes to the overall Shortage Index, not a percentage.",
     census_labor_shortage:"Among manufacturers operating below full capacity, the share citing labor shortages.",
     real_gdp:"Inflation-adjusted value of U.S. economic output; quarterly.",
     real_private_final:"Inflation-adjusted consumer spending and private fixed investment.",
@@ -922,6 +923,8 @@ function renderTable() {
     activeHeader.classList.add("active-rate");
     activeHeader.setAttribute("aria-label", activeHeader.textContent + ", selected chart rate");
   }
+  $("selected-table-section").querySelector(".table-heading span").textContent = compact
+    ? "Tap names for definitions" : "Select names for definitions";
   $("table-note").textContent = compact
     ? compactTableNote(tableSeries, rate, data.dates)
     : desktopTableNote(tableSeries, rate, data.dates, expectations);
@@ -1467,7 +1470,7 @@ function heatmapHierarchy(items) {
     real_imports_goods:"real_imports", real_imports_services:"real_imports",
     consumer_conditions:"consumer_sentiment", consumer_expectations:"consumer_sentiment",
     shortage_industry:"shortage", shortage_energy:"shortage", shortage_food:"shortage", shortage_labor:"shortage",
-    epu_monetary:"epu_categorical", epu_fiscal:"epu_categorical", epu_taxes:"epu_fiscal", epu_spending:"epu_fiscal",
+    epu_monetary:"epu", epu_fiscal:"epu", epu_taxes:"epu_fiscal", epu_spending:"epu_fiscal",
     epu_health:"epu_categorical", epu_security:"epu_categorical", epu_entitlements:"epu_categorical",
     epu_regulation:"epu_categorical", epu_financial:"epu_regulation", epu_trade:"epu_categorical", epu_debt:"epu_categorical",
   };
@@ -1583,7 +1586,7 @@ function syncHeatmapView() {
   document.querySelectorAll(".heatmap-group th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
   document.querySelector(".heatmap-hint").textContent = currentOnly
     ? "Tap names for definitions; values for details."
-    : fullDesktop ? "All measures and months shown. Select a cell for its pre-pandemic average."
+    : fullDesktop ? ""
     : "Scroll for all measures and months. Select a cell for its pre-pandemic average.";
   if (isLaborView()) document.querySelector(".heatmap-hint").textContent = currentOnly ? "Tap names for definitions; values for details." : "Select names for definitions; values for details.";
   $("heatmap-body").querySelectorAll(".definition-row td").forEach(cell=>cell.colSpan=currentOnly ? 3 : 15);
@@ -1634,7 +1637,7 @@ function laborHeatmapVisible(s) {
   const family=$("labor-heatmap-family").value;
   if (family === "All") return true;
   if (family !== "Overview") return s.family === family;
-  return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","uempmed","icsa","ccsa","unemployment_gap","census_labor_shortage"]).has(s.id);
+  return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","uempmed","icsa","ccsa","unemployment_gap","census_labor_shortage","shortage_labor"]).has(s.id);
 }
 if (isLaborView()) $("labor-heatmap-family").addEventListener("change",()=>{renderHeatmap();syncHeatmapView();});
 // Keep native momentum scrolling inside the table. The edge guard backs up
@@ -1755,6 +1758,7 @@ function selectFamily(family) {
       );
   });
   filterPicker();
+  document.querySelector(`.series-categories button[data-family="${family}"]`)?.scrollIntoView({block:"nearest",inline:"nearest"});
   document.querySelector(".picker-options").scrollTop = 0;
 }
 document.querySelectorAll("button[data-family]").forEach((button) => {
@@ -1788,23 +1792,24 @@ function positionPicker() {
   const height = window.visualViewport?.height || window.innerHeight;
   const below = top + height - box.bottom - 16;
   const above = box.top - top - 16;
-  const upward = below < 240 && above > below;
   const panel = $("series-picker").querySelector(".series-panel");
-  if (height < 500) {
-    panel.style.position = "fixed";
-    panel.style.top = top + 12 + "px";
-    panel.style.bottom = "auto";
-    panel.style.left =
-      Math.max(12, Math.min(box.left, window.innerWidth - 364)) + "px";
-    panel.style.maxHeight = height - 24 + "px";
+  const compact = window.innerWidth <= 640;
+  const roomy = compact || Math.max(below,above) < 380;
+  if (roomy) {
+    const available=Math.min(640,height-24);
+    panel.style.position="fixed";
+    panel.style.top=top+Math.max(12,(height-available)/2)+"px";
+    panel.style.bottom="auto";
+    panel.style.left=compact ? "12px" : Math.max(12,Math.min(box.left,window.innerWidth-452))+"px";
+    panel.style.maxHeight=available+"px";
     return;
   }
-  panel.style.position = "absolute";
-  panel.style.left = "0";
-  panel.style.top = upward ? "auto" : "calc(100% + 6px)";
-  panel.style.bottom = upward ? "calc(100% + 6px)" : "auto";
-  panel.style.maxHeight =
-    Math.max(100, Math.min(540, upward ? above : below)) + "px";
+  const upward=below < 380 && above > below;
+  panel.style.position="absolute";
+  panel.style.left="0";
+  panel.style.top=upward ? "auto" : "calc(100% + 6px)";
+  panel.style.bottom=upward ? "calc(100% + 6px)" : "auto";
+  panel.style.maxHeight=Math.min(600,upward ? above : below)+"px";
 }
 $("series-picker").addEventListener("toggle", () => {
   if (!$("series-picker").open) {

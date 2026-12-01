@@ -66,8 +66,7 @@ GROUPS=[
  ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
  ['Conditions · Supply chains',['gscpi'],'Conditions'],
  ['Conditions · Shortages',[s[0] for s in SHORTAGES],'Conditions'],
- ['Policy uncertainty · Headline',['epu'],'Conditions'],
- ['Policy uncertainty · U.S. categories',[s[0] for s in CATEGORIES],'Conditions'],
+ ['Conditions · Policy uncertainty',['epu']+[s[0] for s in CATEGORIES],'Conditions'],
  ['Sentiment · Households',['consumer_sentiment','consumer_conditions','consumer_expectations'],'Sentiment'],
  ['Sentiment · Businesses (Philadelphia Fed)',['business_conditions','business_outlook','business_capex_outlook'],'Sentiment'],
  ['Sentiment · News',['news_sentiment'],'Sentiment']]

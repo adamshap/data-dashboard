@@ -39,6 +39,15 @@ class LaborTests(unittest.TestCase):
         self.assertEqual(d['unemployment_gap']['through'],'2024-03')
         self.assertEqual(d['vacancy_unemployment']['_levels'].loc['2024-03'],2)
 
+    def test_caldara_labor_index_retains_provider_levels_and_units(self):
+        raw=b'date,index_all_shortage,energy_shortage,food_shortage,industry_shortage,labor_shortage\n2016m1,10,1,2,3,4\n2016m2,20,2,4,6,8\n'
+        item=labor.parse_caldara_labor(raw)[0]
+        self.assertEqual(item['id'],'shortage_labor')
+        self.assertEqual(item['unit'],'index_level')
+        self.assertEqual(item['measure_type'],'labor_level')
+        self.assertEqual(item['_rates']['reported'].tolist(),[4,8])
+        self.assertTrue(item['_rates']['year'].isna().all())
+
     def test_live_snapshot_units_alignment_and_payroll_changes(self):
         d=json.loads((labor.ROOT/'labor-data.json').read_text());series={s['id']:s for s in d['series']};n=len(d['dates'])
         self.assertGreater(len(series),150)
