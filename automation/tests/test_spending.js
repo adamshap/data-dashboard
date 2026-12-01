@@ -22,7 +22,7 @@ const official=data.series.find(s=>s.id==='real_pce');
 assert.equal(ctx.asQuarterlySeries(official,data.dates).aggregation,"BEA published quarterly levels");
 for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
- assert.equal(stats.n,s.frequency==="Quarterly"?16:48,s.id);
+ assert.equal(stats.n,s.frequency==="Quarterly"?16:s.observation_schedule==="beige_book"?32:48,s.id);
  assert.ok(stats.sd>0,s.id+" sample standard deviation");
  if(["sentiment","index"].includes(s.measure_type)){
   assert.equal(ctx.seriesAxis(s),"sentiment");
@@ -83,3 +83,13 @@ console.log("Spending: all live series, quarterly gaps, sentiment units/right ax
 
 ctx.selected=["gscpi","epu"];ctx.syncRateMode();assert.equal(rate.value,"series");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.title.text,"Indexes (std. dev.)");
 ctx.selected=["real_gdp","gscpi"];ctx.syncRateMode();const qPressure=ctx.asQuarterlySeries(data.series.find(s=>s.id==="gscpi"),data.dates);assert.ok(qPressure.rates.reported.some(Number.isFinite));assert.ok(qPressure.rates.year.every(v=>v===null));
+
+for (const id of ['bbscdi','scb_sentiment']) {
+ const s=data.series.find(s=>s.id===id),i=data.dates.indexOf('2026-08');
+ assert.equal(s.rates.reported[i],null,'Non-release months remain missing');
+ const q=ctx.asQuarterlySeries(s,data.dates),j=data.dates.indexOf('2026-09');
+ const values=s.rates.reported.slice(j-2,j+1).filter(Number.isFinite);
+ assert.equal(q.rates.reported[j],values.reduce((a,b)=>a+b,0)/values.length);
+ assert.equal(q.aggregation,'Quarterly average of Beige Book releases');
+ assert.equal(q.through,'2026-09','An incomplete fourth quarter is not synthesized');
+}

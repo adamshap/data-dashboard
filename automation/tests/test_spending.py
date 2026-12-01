@@ -21,6 +21,26 @@ class SpendingTests(unittest.TestCase):
         self.assertTrue(pd.isna(s['_rates']['monthly'].loc['2016-03']))
         with self.assertRaises(ValueError):sp.parse_income(b'observation_date,WRONG\n2016-01-01,100\n')
 
+    def test_beige_book_preserves_release_gaps_and_rejects_invalid_values(self):
+        raw=b'MonthEnd,SCB_Sentiment,BBSCDI\n2016-01-31,-0.1,0\n2016-03-31,0.2,10\n'
+        a,b=sp.parse_beige(raw)
+        self.assertEqual(a['_levels'].dropna().tolist(),[0,10])
+        self.assertTrue(pd.isna(a['_levels'].loc['2016-02']))
+        self.assertEqual(b['_rates']['reported'].dropna().tolist(),[-.1,.2])
+        self.assertTrue(b['_rates']['year'].isna().all())
+        with self.assertRaises(ValueError):sp.parse_beige(raw.replace(b'0.2,10',b'1.2,10'))
+        with self.assertRaises(ValueError):sp.parse_beige(raw.replace(b'2016-03-31',b'2016-01-31'))
+        with self.assertRaises(ValueError):sp.parse_beige(raw.replace(b'0.2,10',b'0.2,'))
+        with self.assertRaises(ValueError):sp.parse_beige(raw.replace(b'2016-03-31',b'2016-03-15'))
+
+    def test_beige_book_release_date_matches_data_vintage(self):
+        items=sp.parse_beige(b'MonthEnd,SCB_Sentiment,BBSCDI\n2016-01-31,.1,10\n2016-03-31,.2,12\n')
+        records,errors=sp.release_dates(items,{},lambda _:b'<strong>Updated</strong>: April 1, 2016')
+        self.assertFalse(errors)
+        self.assertEqual(records[sp.BEIGE_SOURCE]['date'],'2016-04-01')
+        records,errors=sp.release_dates(items,{},lambda _:b'Updated: February 1, 2016')
+        self.assertFalse(records);self.assertTrue(errors)
+
     def test_official_quarterly_pce_companions(self):
         d=json.loads((sp.ROOT/'spending-data.json').read_text())
         for s in d['series']:
@@ -110,7 +130,7 @@ class SpendingTests(unittest.TestCase):
                 latest=s['rates']['reported'] if s['measure_type']=='sentiment' else s['levels']
                 self.assertIsNotNone(latest[d['dates'].index(s['through'])])
                 baseline=[v for date,v in zip(d['dates'],values) if '2016-01'<=date<='2019-12' and v is not None]
-                self.assertEqual(len(baseline),16 if s['frequency']=='Quarterly' else 48)
+                self.assertEqual(len(baseline),16 if s['frequency']=='Quarterly' else 32 if s.get('observation_schedule')=='beige_book' else 48)
                 self.assertGreater(np.std(baseline,ddof=1),0)
                 if s['measure_type']=='sentiment':self.assertEqual(s['unit'],'index')
                 else:self.assertEqual(len(s['levels']),len(d['dates']))

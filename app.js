@@ -134,13 +134,16 @@ function asQuarterlySeries(s, dates) {
     if (raw) dates.forEach((date, i) => {
       if (+date.slice(5) % 3 !== 0 || i < 2 || s.partial_month && date === s.through) return;
       const values = raw.slice(i - 2, i + 1);
-      if (values.length === 3 && values.every(Number.isFinite)) levels[i] = values.reduce((a, b) => a + b, 0) / 3;
+      if (s.observation_schedule === "beige_book") {
+        const releases=values.filter(Number.isFinite);
+        if (date<=s.through && releases.length>=2) levels[i]=releases.reduce((a,b)=>a+b,0)/releases.length;
+      } else if (values.length === 3 && values.every(Number.isFinite)) levels[i] = values.reduce((a, b) => a + b, 0) / 3;
     });
     if (isIndexMeasure(s) || s.measure_type === "labor_level") rates.reported = levels;
     else for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]])
       rates[h] = levels.map((v,i) => Number.isFinite(v) && Number.isFinite(levels[i-lag]) && levels[i-lag] > 0 ? ((v/levels[i-lag])**power-1)*100 : null);
     const last = levels.findLastIndex(Number.isFinite);
-    quarterly = {levels, rates, through:last < 0 ? "" : dates[last], aggregation:"Quarterly average of monthly levels"};
+    quarterly = {levels, rates, through:last < 0 ? "" : dates[last], aggregation:s.observation_schedule === "beige_book" ? "Quarterly average of Beige Book releases" : "Quarterly average of monthly levels"};
   }
   return {...s, ...quarterly, frequency:"Quarterly", source_as_of:undefined,
     source_period:quarterly.through ? `${quarterly.through.slice(0,4)} Q${+quarterly.through.slice(5)/3}` : "Unavailable",
@@ -212,7 +215,7 @@ function displaySeriesName(s, grouped = false) {
     productivity_nonfarm:"Labor productivity · Nonfarm business",productivity_business:"Labor productivity · Business",productivity_manufacturing:"Labor productivity · Manufacturing",
     tfp:"TFP",tfp_util:"TFP · Utilization-adjusted",real_government:"Real government purchases",real_federal:"Real federal purchases",real_defense:"Real federal purchases · Defense",real_nondefense:"Real federal purchases · Nondefense",real_state_local:"Real state & local purchases",
     real_exports:"Real exports",real_exports_goods:"Real goods exports",real_exports_services:"Real services exports",real_imports:"Real imports",real_imports_goods:"Real goods imports",real_imports_services:"Real services imports",
-    shortage:"Caldara et al. shortage index",gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
+    bbscdi:"Beige Book · Supply chain disruptions",scb_sentiment:"Beige Book · Bottleneck sentiment",shortage:"Caldara et al. shortage index",gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
     consumer_sentiment:"Consumer sentiment",consumer_conditions:"Consumer current conditions",consumer_expectations:"Consumer expectations",business_conditions:"Business current activity",business_outlook:"Business activity outlook",business_capex_outlook:"Business capex outlook",news_sentiment:"News sentiment"
   };
   const inflation={zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
@@ -256,6 +259,8 @@ function briefSeriesDefinition(s) {
     real_domestic_final:"Inflation-adjusted purchases by U.S. consumers, businesses and governments.",
     output_gap:"Real GDP minus CBO potential GDP, as a percentage of potential GDP.",
     real_income:"Inflation-adjusted personal income before personal taxes.",
+    bbscdi:"Supply-chain word counts in the Beige Book (Kliesen & Werner). Higher means more mentions.",
+    scb_sentiment:"Supply-chain bottleneck sentiment (Soto). Higher means more negative sentiment.",
     real_pce:"Inflation-adjusted consumer spending.",
     real_retail:"Retail and food services sales adjusted for consumer prices.",
     tfp:"Output growth not explained by measured capital and labor inputs.",
@@ -396,7 +401,7 @@ function manufacturingBasisSelect(context) {
 function displayValue(s, value) {
   if (isLaborView()) return laborDisplay(s,value,$("rate").value);
   if (value === null || value === undefined) return "—";
-  if (s.unit === "index") return format(value);
+  if (s.unit === "index") return s.id === "scb_sentiment" ? value.toFixed(3) : format(value);
   return s.unit === "share"
     ? value.toFixed(3) + " share"
     : format(value) + (s.unit === "pp" ? " pp" : "%");
@@ -1288,13 +1293,13 @@ function chartDatasets(items,dates,rate,chartType) {
       maxBarThickness: 32,
       pointHitRadius: 12,
       tension: 0,
-      spanGaps: s.frequency === "Quarterly",
+      spanGaps: s.frequency === "Quarterly" || s.observation_schedule === "beige_book",
     };
   });
 }
 function draw() {
   updateDateRangeLabel();
-  if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : "Monthly data through ") + chartDateLabel(latest());
+  if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
   if (isLaborView()) $("status").textContent = "Payrolls through " + month(data.bea_through) + " · JOLTS through " + month(data.series.find(s=>s.id==="jtsjor").through);
   renderComparison();
   $("csv").disabled = selected.length === 0;
@@ -1377,6 +1382,8 @@ function draw() {
   if (selected.includes("output_gap")) $("chart-note").textContent += " Output gap: % of CBO potential GDP; not a growth rate.";
   if (selected.some(id => ["tfp", "tfp_util"].includes(id))) $("chart-note").textContent += " SF Fed TFP uses log growth rates.";
   if (selected.some(id => id === "epu" || id.startsWith("epu_"))) $("chart-note").textContent += " EPU: latest month may be preliminary; categories are not additive.";
+  if (data.series.some(s=>selected.includes(s.id) && s.observation_schedule === "beige_book"))
+    $("chart-note").textContent += quarterlyChart() ? " Beige Book: averages of releases in completed quarters (at least two releases)." : " Beige Book: eight releases per year; non-release months are blank.";
   if (selected.includes("news_sentiment"))
     $("chart-note").textContent += " News sentiment: monthly averages; latest month may be partial.";
   const cfg = { labels: dates.map((x) => x.d), datasets };
@@ -1770,7 +1777,7 @@ function renderHeatmap() {
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
         button.style.color = heatmapTextColor(heatmapColor(score));
-        button.textContent = Number.isFinite(value) ? value.toFixed(isLaborView() && ["icsa","ccsa"].includes(s.id) ? 1 : s.unit === "share" ? 3 : 2) : "—";
+        button.textContent = Number.isFinite(value) ? value.toFixed(isLaborView() && ["icsa","ccsa"].includes(s.id) ? 1 : s.unit === "share" || s.id === "scb_sentiment" ? 3 : 2) : "—";
         button.dataset.row = rowIndex;
         button.dataset.column = column;
         button.dataset.description = description;
