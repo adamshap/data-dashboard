@@ -1199,14 +1199,14 @@ td .info {
 .heatmap-section .table-heading { margin-top: 14px; }
 .inflation-pressure > h2 { margin: 18px 0 0; font-size: 22px; font-weight: 500; }
 .inflation-barometer { padding: 16px 0 18px; }
-.barometer-copy { max-width: 650px; margin: 0 auto; text-align: center; }
-.barometer-title { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 4px 12px; }
+.barometer-copy { margin: 0; text-align: left; }
+.barometer-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
 .barometer-title h3 { margin: 0; font-size: 18px; font-weight: 500; }
 .inflation-pressure .table-heading h3 { margin: 0; font-size: 18px; font-weight: 500; }
 .barometer-period { font-size: 12px; color: #60727d; }
 .barometer-method { margin-top: 6px; }
-.barometer-method summary { margin: 0 auto; }
-.barometer-method[open] { text-align: left; }
+.barometer-method summary { margin: 0; }
+.barometer-method[open] { max-width: 650px; text-align: left; }
 .barometer-method, .barometer-history { color: #60727d; font-size: 13px; }
 .barometer-method summary, .barometer-history summary { cursor: pointer; width: fit-content; }
 .barometer-method .note, .barometer-history .note { margin: 7px 0; font-size: 13px; }

@@ -3,9 +3,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from barometer import dataset,position,prepare
+from barometer import dataset,position,prepare,standardized_reading
 
 class BarometerTests(unittest.TestCase):
+    def test_history_sd_is_distance_from_target_not_percent(self):
+        scale={'prediction_sd':.75}
+        self.assertEqual(standardized_reading(2,scale),0)
+        self.assertEqual(standardized_reading(2.75,scale),1)
+        self.assertEqual(standardized_reading(.5,scale),-2)
+        with self.assertRaises(ValueError):standardized_reading(2,{'prediction_sd':0})
+
     def test_frozen_endpoints_and_target(self):
         scale={'min':.3,'max':4.26}
         self.assertEqual(position(.3,scale),0)

@@ -35,7 +35,8 @@
       active = Math.max(0,Math.min(history.length-1,index));
       const row = history[active], px = x(time[active]);
       tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (active === history.length-1 ? " · Current" : "");
-      tooltip.querySelector(".barometer-tooltip-value").textContent = row.value.toFixed(2) + "%";
+      const value = Math.abs(row.sd) < .005 ? 0 : row.sd;
+      tooltip.querySelector(".barometer-tooltip-value").textContent = (value > 0 ? "+" : "") + value.toFixed(2) + " SD";
       tooltip.hidden = false;
       const box = svg.getBoundingClientRect(), bounds = host.getBoundingClientRect();
       tooltip.style.left = Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,box.left-bounds.left+px/width*box.width-tooltip.offsetWidth/2)) + "px";
@@ -76,7 +77,8 @@
       const result = await response.json();
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
-      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
+      if (result.units !== "standard_deviations_from_2_percent_target") throw Error("Barometer units unavailable");
+      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.sd) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       const angle = Math.PI * (1 - result.position), needle = root.querySelector(".barometer-needle");
       needle.setAttribute("x2",(240 + 166 * Math.cos(angle)).toFixed(3));
       needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));

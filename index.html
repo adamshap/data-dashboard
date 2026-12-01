@@ -371,7 +371,7 @@
             <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
               <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric. It averages across the indicators using a random forest model trained to predict headline PCE inflation one year ahead.</p>
-              <p class="note">The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions.</p>
+              <p class="note">The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions. History values show standard deviations above or below 2%, scaled by the variation in historical model predictions.</p>
             </details>
           </div>
           <div class="barometer-visual">
@@ -386,9 +386,9 @@
               <text x="52" y="245" class="barometer-dial-label">Below target</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above target</text>
             </svg>
             <details class="barometer-history" hidden><summary>History</summary>
-              <p class="note">Hover or tap for values · line: 2% target.</p>
+              <p class="note">Hover or tap · standard deviations from the 2% target.</p>
               <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Inflation Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
-              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>PCE inflation estimate<br>one year ahead</span></div>
+              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Standard deviations<br>from the 2% target</span></div>
             </details>
           </div>
         </section>
@@ -401,7 +401,6 @@
             <option value="six">6-month annualized</option>
             <option value="year" selected>12-month change (year-over-year)</option>
           </select></label>
-          <p class="note">All measures · expectations and trends retain published annual rates; ISMI retains shares.</p>
         </div>
         <div class="heatmap-key" aria-label="Standard deviations from the 2016 to 2019 pre-pandemic average: blue below zero, red above zero">
           <span class="heatmap-key-label">Standard deviations</span>

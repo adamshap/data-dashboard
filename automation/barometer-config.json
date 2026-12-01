@@ -10,7 +10,9 @@
     "last_observation": "2026-11",
     "basis": "Chronological historical predictions, not fitted values or actual outcomes",
     "frozen": true,
-    "source_sha256": "f004fd7c147c92a3f0f00c180f06f3143157122ec2b19b7445f6f72426c255b9"
+    "source_sha256": "f004fd7c147c92a3f0f00c180f06f3143157122ec2b19b7445f6f72426c255b9",
+    "prediction_sd": 0.7538497008943211,
+    "sd_definition": "Sample standard deviation of historical predictions over the frozen 2005-01 to 2026-11 calibration. Readings subtract the 2% target before dividing by this SD."
   },
   "predictors": [
     {

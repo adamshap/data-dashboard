@@ -19,6 +19,11 @@ def position(value,scale):
     if not scale['min']<2<scale['max']:raise ValueError('Bounds must surround 2%')
     return float(np.clip(.5+.5*(value-2)/(scale['max']-2 if value>=2 else 2-scale['min']),0,1))
 
+def standardized_reading(value,scale):
+    sd=scale['prediction_sd']
+    if not np.isfinite(sd) or sd<=0:raise ValueError('Invalid historical prediction SD')
+    return float((value-2)/sd)
+
 def dataset(data,config):
     dates=pd.PeriodIndex(data['dates'],freq='M');lookup={s['id']:s for s in data['series']}
     base=[]
@@ -72,7 +77,7 @@ def run():
     output=ROOT/'barometer.json';state_path=ROOT/'automation/barometer-state.json'
     if output.exists():
         prior=json.loads(output.read_text())
-        if prior.get('schema_version')==2 and prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
+        if prior.get('schema_version')==3 and all('sd' in x for x in prior.get('history',[])) and prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
     data=json.loads(raw);config=json.loads((ROOT/'automation/barometer-config.json').read_text())
     state=json.loads(state_path.read_text());dates,X,y=dataset(data,config)
     history={row['origin']:row['forecast'] for row in state['history']}
@@ -95,9 +100,10 @@ def run():
     state['history']=[dict(origin=k,forecast=v) for k,v in sorted(history.items())]
     state['source_sha256']=source_sha
     scale=config['scale']
-    public=dict(schema_version=2,version=snapshot_version,source_sha256=source_sha,as_of=latest,
+    public=dict(schema_version=3,version=snapshot_version,source_sha256=source_sha,as_of=latest,
+        units='standard_deviations_from_2_percent_target',
         position=position(history[latest],scale),
-        history=[dict(date=k,position=position(v,scale),value=v) for k,v in sorted(history.items())],
+        history=[dict(date=k,position=position(v,scale),value=v,sd=standardized_reading(v,scale)) for k,v in sorted(history.items())],
         methodology='Random forest using current readings and 12 monthly lags, trained on headline PCE inflation 12 months ahead. Frozen historical-prediction bounds; target centered at 2%. Revised data and approximate release lags.',
         clipped=bool(history[latest]<scale['min'] or history[latest]>scale['max']))
     atomic_json(state_path,state);atomic_json(output,public)
