@@ -371,12 +371,12 @@
             <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
               <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric. It averages across the indicators using a random forest model trained to predict headline PCE inflation one year ahead.</p>
-              <p class="note">The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions. History values show standard deviations above or below 2%, scaled by the variation in historical model predictions.</p>
+              <p class="note">The percentage shown is the model’s estimate of headline PCE inflation one year ahead. The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions. History shows the same percentage measure.</p>
             </details>
           </div>
           <div class="barometer-visual">
             <p class="note barometer-status" role="status">Loading barometer…</p>
-            <svg class="barometer-dial" viewBox="0 0 480 255" role="img" aria-label="Current inflation pressure relative to the 2% target" hidden>
+            <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Current inflation pressure relative to the 2% target" hidden>
               <defs><linearGradient id="barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
               <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
               <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
@@ -384,11 +384,13 @@
               <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
               <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
               <text x="52" y="245" class="barometer-dial-label">Below target</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above target</text>
+              <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
+              <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Model-implied inflation</text>
             </svg>
             <details class="barometer-history" hidden><summary>History</summary>
-              <p class="note">Hover or tap · standard deviations from the 2% target.</p>
+              <p class="note">Hover or tap for values · line: 2% target.</p>
               <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Inflation Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
-              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Standard deviations<br>from the 2% target</span></div>
+              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Model-implied inflation<br>one year ahead</span></div>
             </details>
           </div>
         </section>
