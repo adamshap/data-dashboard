@@ -1428,7 +1428,7 @@ td .info {
 .barometer-tooltip-date { color: #60727d; }
 .barometer-tooltip-value { display: block; font-size: 18px; font-weight: 500; margin: 2px 0; }
 
-.barometer-reading { fill: #243640; font: 500 31px "Source Sans", sans-serif; font-variant-numeric: tabular-nums; }
+.barometer-reading { fill: #243640; font: 500 24px "Source Sans", sans-serif; font-variant-numeric: tabular-nums; }
 .barometer-reading-label { fill: #60727d; font: 18px "Source Sans", sans-serif; }
 
 @media (min-width: 1024px) {
