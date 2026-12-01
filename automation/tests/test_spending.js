@@ -91,5 +91,10 @@ for (const id of ['bbscdi','scb_sentiment']) {
  const values=s.rates.reported.slice(j-2,j+1).filter(Number.isFinite);
  assert.equal(q.rates.reported[j],values.reduce((a,b)=>a+b,0)/values.length);
  assert.equal(q.aggregation,'Quarterly average of Beige Book releases');
- assert.equal(q.through,'2026-09','An incomplete fourth quarter is not synthesized');
+ assert.ok(q.through<=s.through,'Quarterly averages cannot extend beyond the source vintage');
+ assert.equal(+q.through.slice(5)%3,0,'Quarterly averages are placed at quarter ends');
+ if (+s.through.slice(5)%3) {
+  const end=s.through.slice(0,5)+String(Math.ceil(+s.through.slice(5)/3)*3).padStart(2,'0');
+  assert.equal(q.rates.reported[data.dates.indexOf(end)] ?? null,null,'An incomplete quarter is not synthesized');
+ }
 }
