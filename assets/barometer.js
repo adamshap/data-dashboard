@@ -13,6 +13,8 @@
   };
   function renderHistory(history) {
     const svg = root.querySelector(".barometer-history-chart");
+    const tooltip = root.querySelector(".barometer-history-tooltip");
+    const host = root.querySelector(".barometer-history");
     const width = 600, height = 110, left = 12, right = 588, top = 12, bottom = 84;
     const time = history.map(row => Date.parse(row.date + "-01T00:00:00Z"));
     const first = time[0], last = time.at(-1);
@@ -24,7 +26,47 @@
       node("circle", {cx:right,cy:y(history.at(-1).position),r:2.5,class:"barometer-history-latest"})];
     const years = [new Date(first).getUTCFullYear(), Math.round((new Date(first).getUTCFullYear() + new Date(last).getUTCFullYear()) / 2), new Date(last).getUTCFullYear()];
     years.forEach((year,i) => marks.push(node("text", {x:i === 0 ? left : i === 2 ? right : x(Date.UTC(year,0,1)),y:104,"text-anchor":i===0?"start":i===2?"end":"middle",class:"barometer-year"},String(year))));
-    svg.replaceChildren(...marks);
+    const guide = node("line", {y1:top,y2:bottom,class:"barometer-hover-guide",visibility:"hidden"});
+    const point = node("circle", {r:3.5,class:"barometer-history-latest",visibility:"hidden"});
+    svg.replaceChildren(...marks,guide,point);
+    let active = history.length - 1;
+    const formatDate = date => new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(date + "-01T00:00:00Z"));
+    function show(index) {
+      active = Math.max(0,Math.min(history.length-1,index));
+      const row = history[active], px = x(time[active]);
+      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (active === history.length-1 ? " · Current" : "");
+      tooltip.querySelector(".barometer-tooltip-value").textContent = row.value.toFixed(2) + "%";
+      tooltip.hidden = false;
+      const box = svg.getBoundingClientRect(), bounds = host.getBoundingClientRect();
+      tooltip.style.left = Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,box.left-bounds.left+px/width*box.width-tooltip.offsetWidth/2)) + "px";
+      tooltip.style.top = (box.top-bounds.top-tooltip.offsetHeight-5) + "px";
+      guide.setAttribute("x1",px);guide.setAttribute("x2",px);guide.setAttribute("visibility","visible");
+      point.setAttribute("cx",px);point.setAttribute("cy",y(row.position));point.setAttribute("visibility","visible");
+    }
+    function hide() {
+      tooltip.hidden = true;
+      guide.setAttribute("visibility","hidden");point.setAttribute("visibility","hidden");
+    }
+    function inspect(event) {
+      const rect = svg.getBoundingClientRect(), coordinate = (event.clientX-rect.left)/rect.width*width;
+      const target = first + Math.max(0,Math.min(1,(coordinate-left)/(right-left)))*(last-first);
+      let nearest = 0;
+      for (let i=1;i<time.length;i++) if (Math.abs(time[i]-target)<Math.abs(time[nearest]-target)) nearest=i;
+      show(nearest);
+    }
+    svg.onpointermove = event => { if (event.pointerType === "mouse") inspect(event); };
+    svg.onpointerdown = event => { inspect(event);svg.focus({preventScroll:true}); };
+    svg.onpointerleave = event => { if (event.pointerType === "mouse") hide(); };
+    svg.onpointercancel = hide;
+    svg.onfocus = () => show(active);
+    svg.onblur = hide;
+    svg.onkeydown = event => {
+      if (!["ArrowLeft","ArrowRight","Home","End","Escape"].includes(event.key)) return;
+      event.preventDefault();
+      if (event.key === "Escape") return hide();
+      show(event.key === "Home" ? 0 : event.key === "End" ? history.length-1 : active + (event.key === "ArrowRight" ? 1 : -1));
+    };
+    host.ontoggle = () => { if (!host.open) hide(); };
   }
   async function load(expectedVersion) {
     const current = ++request;
@@ -34,7 +76,7 @@
       const result = await response.json();
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
-      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
+      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       const angle = Math.PI * (1 - result.position), needle = root.querySelector(".barometer-needle");
       needle.setAttribute("x2",(240 + 166 * Math.cos(angle)).toFixed(3));
       needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));

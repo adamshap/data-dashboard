@@ -1,7 +1,7 @@
 """Refresh the Inflation Barometer from the dashboard's validated snapshot.
 
 The forest specification and historical predictions come from the reviewed
-offline study. Forecasts stay internal; public output contains dial positions.
+offline study. Public output contains dial positions and estimates for history tooltips.
 """
 from pathlib import Path
 import hashlib,json
@@ -72,7 +72,7 @@ def run():
     output=ROOT/'barometer.json';state_path=ROOT/'automation/barometer-state.json'
     if output.exists():
         prior=json.loads(output.read_text())
-        if prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
+        if prior.get('schema_version')==2 and prior['source_sha256']==source_sha and prior['version']==snapshot_version:return
     data=json.loads(raw);config=json.loads((ROOT/'automation/barometer-config.json').read_text())
     state=json.loads(state_path.read_text());dates,X,y=dataset(data,config)
     history={row['origin']:row['forecast'] for row in state['history']}
@@ -95,9 +95,9 @@ def run():
     state['history']=[dict(origin=k,forecast=v) for k,v in sorted(history.items())]
     state['source_sha256']=source_sha
     scale=config['scale']
-    public=dict(version=snapshot_version,source_sha256=source_sha,as_of=latest,
+    public=dict(schema_version=2,version=snapshot_version,source_sha256=source_sha,as_of=latest,
         position=position(history[latest],scale),
-        history=[dict(date=k,position=position(v,scale)) for k,v in sorted(history.items())],
+        history=[dict(date=k,position=position(v,scale),value=v) for k,v in sorted(history.items())],
         methodology='Random forest using current readings and 12 monthly lags, trained on headline PCE inflation 12 months ahead. Frozen historical-prediction bounds; target centered at 2%. Revised data and approximate release lags.',
         clipped=bool(history[latest]<scale['min'] or history[latest]>scale['max']))
     atomic_json(state_path,state);atomic_json(output,public)
