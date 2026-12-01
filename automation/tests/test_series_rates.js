@@ -37,7 +37,7 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   if (ismi) {ctx.chartAxes.ismi="left";assert.equal(ctx.seriesAxis(ismi),"ismi","ISMI always retains its independent share axis");}
  }
  if (laborView) {
-  for (const item of data.series.filter(s=>ctx.hasSeriesRates(s))) {
+  for (const item of data.series.filter(s=>ctx.hasSeriesRates(s) && !ctx.isEmploymentCount(s))) {
    ctx.selected=[item.id];ctx.chartRates[item.id]="level";
    assert.equal(ctx.selectedSeriesRate(item,"series"),"level",item.id+" keeps the Levels selection");
    assert.deepEqual(ctx.valuesFor(item,"series"),item.levels,item.id+" Levels use source observations");

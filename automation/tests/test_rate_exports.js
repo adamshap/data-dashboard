@@ -15,10 +15,10 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   for (const raw of data.series) {
    ctx.selected=[raw.id];ctx.chartAxes={};
    const item=ctx.chartSeries()[0];
-   const choices=ctx.hasSeriesRates(item) ? ctx.rateChoices(null,[item]).filter(([h])=>h==="level" ? item.levels?.some(Number.isFinite) : item.rates[h]?.some(Number.isFinite)).map(([h])=>h) : ["reported"];
+   const choices=ctx.hasSeriesRates(item) ? ctx.rateChoices(null,[item]).filter(([h])=>h==="change" ? ctx.employmentChangeValues(item).some(Number.isFinite) : h==="level" ? item.levels?.some(Number.isFinite) : item.rates[h]?.some(Number.isFinite)).map(([h])=>h) : ["reported"];
    for (const rate of choices) {
     cases++;ctx.chartRates[raw.id]=rate;
-    const expected=rate==="level" ? item.levels : item.rates[rate];
+    const expected=rate==="change" ? data.series.find(s=>s.id===item.id+"_change").rates.reported : rate==="level" ? item.levels : item.rates[rate];
     assert.ok(expected?.some(Number.isFinite),raw.id+" "+rate+" source values");
     assert.equal(ctx.selectedSeriesRate(item,"series"),rate,raw.id+" "+rate+" selected");
     ctx.dates=data.dates.map((d,i)=>({d,i})).filter(x=>!ctx.quarterlyChart() || +x.d.slice(5)%3===0);

@@ -52,7 +52,7 @@ console.log('Labor: native units, mixed-unit comparison, quarterly rates, growth
 
 vm.runInContext(source.slice(source.indexOf("function laborPickerGroups("),source.indexOf("function renderPicker("))+source.slice(source.indexOf("function heatmapHierarchy("),source.indexOf("function renderHeatmap(")),ctx);
 const picker=ctx.laborPickerGroups(data.groups),pickerIds=picker.flatMap(g=>g[1]);
-assert.deepEqual([...pickerIds].sort(),data.groups.flatMap(g=>g[1]).sort(),"Every labor series stays available exactly once");
+assert.deepEqual([...pickerIds].sort(),data.groups.flatMap(g=>g[1]).filter(id=>!id.endsWith("_change") || !data.series.some(item=>item.id===id.slice(0,-7) && ctx.isEmploymentCount(item))).sort(),"Every labor measure stays available once, with employment changes in its dropdown");
 for (const [key,count] of [["atlanta",3],["adp",3],["indeed",1]]) {
  const extra=picker.filter(g=>g[4]?.key===key);
  assert.ok(extra.length>0,key+" detailed measures remain expandable");
@@ -86,4 +86,30 @@ assert.equal(ctx.pickerSeriesName(get("comprnfb")),"Real hourly compensation");
 assert.equal(ctx.pickerSeriesName(get("ulcnfb")),"Unit labor costs");
 assert.ok(get("ulcnfb").name.startsWith("Nonfarm Business Sector:"),"Full provider name retained");
 assert.equal(ctx.pickerSeriesName(get("lns12500000_change")),"Full-time");
-assert.equal(picker.filter(g=>g[5]==="Household survey").length,2);
+assert.equal(picker.find(g=>g[0]==="Employment · Household survey")[1].length,3);
+
+assert.equal(ctx.pickerSourceTag(data.groups.find(g=>g[0]==="Wages · Real earnings")[1]),"BLS data");
+assert.equal(ctx.pickerSourceTag(["ce16ov"]),"BLS");
+assert.equal(ctx.pickerSourceTag(["icsa","ccsa"]),"DOL");
+for (const item of data.series.filter(s=>ctx.isEmploymentCount(s))) {
+ ctx.selected=[item.id];ctx.chartRates[item.id]="level";
+ assert.deepEqual(ctx.valuesFor(item,"series"),item.levels,item.id+" source levels");
+ ctx.chartRates[item.id]="change";
+ assert.deepEqual(Array.from(ctx.valuesFor(item,"series")),data.series.find(s=>s.id===item.id+"_change").rates.reported,item.id+" absolute monthly changes match validated series");
+ assert.equal(ctx.seriesRateLabel(item,"series"),"Monthly change (thousands)");
+ assert.deepEqual(Array.from(ctx.rateChoices(null,[item]),r=>r[0]),["level","change"],"No percentage growth options for employment counts");
+ assert.deepEqual(ctx.heatmapSeries(item,data.dates,"heatmap").values,item.rates.reported,"Chart change choice does not alter heat map units");
+}
+
+ctx.selected=["ce16ov","eciwag"];ctx.chartRates.ce16ov="change";
+const qEmployment=ctx.chartSeries().find(s=>s.id==="ce16ov");
+assert.equal(ctx.seriesRateLabel(qEmployment,"series"),"Quarterly change (thousands)");
+const qChange=ctx.valuesFor(qEmployment,"series");
+for (let i=0;i<data.dates.length;i++) {
+ const expected=Number.isFinite(qEmployment.levels[i]) && Number.isFinite(qEmployment.levels[i-3]) ? qEmployment.levels[i]-qEmployment.levels[i-3] : null;
+ assert.equal(qChange[i],expected,"Quarterly changes use complete-quarter averages and do not bridge missing quarters");
+}
+console.log("Employment controls: one entry, absolute level/change choices, source-matched monthly changes, and quarterly aggregation passed.");
+
+assert.equal(picker.filter(g=>g[5]==="Real earnings").length,2,"Real earnings separates hourly and weekly groups beneath the source heading");
+for (const group of picker.filter(g=>g[5]==="Real earnings")) assert.equal(new Set(group[1].map(id=>ctx.pickerSeriesName(get(id)))).size,group[1].length,"No indistinguishable real-earnings labels within a subgroup");
