@@ -195,7 +195,7 @@ function displaySeriesName(s, grouped = false) {
     productivity_nonfarm:"Labor productivity · Nonfarm business",productivity_business:"Labor productivity · Business",productivity_manufacturing:"Labor productivity · Manufacturing",
     tfp:"TFP",tfp_util:"TFP · Utilization-adjusted",real_government:"Real government purchases",real_federal:"Real federal purchases",real_defense:"Real federal purchases · Defense",real_nondefense:"Real federal purchases · Nondefense",real_state_local:"Real state & local purchases",
     real_exports:"Real exports",real_exports_goods:"Real goods exports",real_exports_services:"Real services exports",real_imports:"Real imports",real_imports_goods:"Real goods imports",real_imports_services:"Real services imports",
-    gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
+    shortage:"Caldara et al. shortage index",gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
     consumer_sentiment:"Consumer sentiment",consumer_conditions:"Consumer current conditions",consumer_expectations:"Consumer expectations",business_conditions:"Business current activity",business_outlook:"Business activity outlook",business_capex_outlook:"Business capex outlook",news_sentiment:"News sentiment"
   };
   const inflation={zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
@@ -858,6 +858,23 @@ function laborPickerGroups(groups) {
   ];
   const result=[],seen=new Set(),available=new Set(groups.flatMap(g=>g[1]));
   for (const group of groups) {
+    if (group[2] === "Compensation & unit labor costs") {
+      const sectors=new Map();
+      for (const id of group[1]) {
+        const item=data.series.find(s=>s.id===id),sector=item.name.split(":")[0];
+        if (!sectors.has(sector)) sectors.set(sector,[]);sectors.get(sector).push(id);
+      }
+      for (const [sector,ids] of sectors) result.push([group[2]+" · "+sector.charAt(0)+sector.slice(1).toLowerCase(),ids,group[2]]);
+      continue;
+    }
+    if (group[0] === "Employment · Household survey") {
+      for (const [change,title] of [[false,"Levels"],[true,"Monthly changes"]]) {
+        const ids=group[1].filter(id=>id.endsWith("_change") === change);
+        if (ids.length) result.push(["Employment · "+title,ids,"Employment",undefined,undefined,"Household survey"]);
+      }
+      continue;
+    }
+    if (group[0] === "Employment · Hours") {result.push(["Employment · Average weekly hours",group[1],group[2]]);continue;}
     if (group[0].includes("Employment cost index")) {
       for (const [title,ids] of [["Wages & salaries",["cis1020000000000i","eciwag","cis202s000000000i","ecigvtwag"]],["Total compensation",["eciallciv","ecicom","ecigvtcom"]],["Benefits",["cis1030000000000i","eciben","ecigvtben"]]]) {
         const present=ids.filter(id=>group[1].includes(id));
@@ -914,6 +931,17 @@ function laborPickerGroups(groups) {
 function pickerSeriesName(s) {
   let name=displaySeriesName(s,true);
   if (!isLaborView()) return name;
+  if (s.family === "Compensation & unit labor costs") {
+    const metric=s.name.replace(/^[^:]+:\s*/,"").replace(/ for All Workers$/i,"");
+    return metric.charAt(0)+metric.slice(1).toLowerCase();
+  }
+  const concise={
+    awhaetp:"Total private",awhman:"Manufacturing · Production & nonsupervisory",hoanbs:"Nonfarm business sector",
+    ce16ov:"Total employed",lns12500000:"Full-time",lns12600000:"Part-time",ce16ov_change:"Total employed",lns12500000_change:"Full-time",lns12600000_change:"Part-time",
+    uempmean:"Average duration (weeks)",uempmed:"Median duration (weeks)",uemp27ov:"27+ weeks",uemp15ov:"15+ weeks",uemplt5:"Less than 5 weeks",uemp5to14:"5–14 weeks",
+    lns13023621:"Job losers",lns13023557:"Reentrants to labor force",unemploy:"Unemployed",clf16ov:"Civilian labor force",nilfwjn:"Outside labor force · Want a job"
+  };
+  if (concise[s.id]) return concise[s.id];
   if (["ahetpi","ces0500000030","real_ahetpi","real_ces0500000030"].includes(s.id)) return "Production & nonsupervisory";
   if (s.group === "Vacancies · Job openings") return name.replace(/^Job Openings: /,"");
   if (s.group?.startsWith("Flows · JOLTS")) return name.replace(/: Total Nonfarm$/,"");

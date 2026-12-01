@@ -77,3 +77,13 @@ const vacancies=picker.filter(g=>g[5]==="Job openings");
 assert.equal(vacancies.length,2,"Job opening rates and levels have distinct subcategory headings");
 assert.ok(vacancies.find(g=>g[0].includes("Rates")).at(1).every(id=>get(id).unit==="percent"));
 assert.ok(vacancies.find(g=>g[0].includes("Levels")).at(1).every(id=>get(id).unit==="thousands"));
+
+const laborCosts=picker.filter(g=>g[2]==="Compensation & unit labor costs");
+assert.equal(laborCosts.length,3,"Labor costs organized once by sector");
+assert.equal(laborCosts.find(g=>g[0].endsWith("Nonfarm business sector"))[1].length,3);
+assert.equal(ctx.pickerSeriesName(get("compnfb")),"Hourly compensation");
+assert.equal(ctx.pickerSeriesName(get("comprnfb")),"Real hourly compensation");
+assert.equal(ctx.pickerSeriesName(get("ulcnfb")),"Unit labor costs");
+assert.ok(get("ulcnfb").name.startsWith("Nonfarm Business Sector:"),"Full provider name retained");
+assert.equal(ctx.pickerSeriesName(get("lns12500000_change")),"Full-time");
+assert.equal(picker.filter(g=>g[5]==="Household survey").length,2);
