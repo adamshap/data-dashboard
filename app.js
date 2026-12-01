@@ -847,11 +847,13 @@ function renderPicker() {
     }
     fieldset.dataset.family = family || name.split(" · ")[0];
     fieldset.append(legend);
-    for (const id of ids) {
-      const s = data.series.find((x) => x.id === id);
-      if (!s) continue;
+    const members=ids.map(id=>data.series.find(s=>s.id === id)).filter(Boolean);
+    for (const {series:s,depth,parent} of heatmapHierarchy(members)) {
+      const id=s.id;
       const label = document.createElement("label"),
         input = document.createElement("input");
+      label.style.setProperty("--series-depth",depth);
+      if (parent) label.dataset.parent=parent;
       label.dataset.definition =
         s.definition +
         (id === "pce_nonhousing_services" ? " supercore" : "") +
@@ -1758,7 +1760,6 @@ function selectFamily(family) {
       );
   });
   filterPicker();
-  document.querySelector(`.series-categories button[data-family="${family}"]`)?.scrollIntoView({block:"nearest",inline:"nearest"});
   document.querySelector(".picker-options").scrollTop = 0;
 }
 document.querySelectorAll("button[data-family]").forEach((button) => {

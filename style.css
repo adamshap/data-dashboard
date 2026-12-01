@@ -868,6 +868,7 @@ button:disabled {
   align-items: center;
   gap: 9px;
   padding: 7px 6px;
+  padding-left: calc(6px + var(--series-depth, 0) * 16px);
   font-size: 15px;
   line-height: 1.25;
   border-radius: 4px;
@@ -980,14 +981,9 @@ button:disabled {
 }
 .series-categories {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 4px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #ccd6dc transparent;
-  margin-top: 9px;
-  padding-bottom: 5px;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  margin-top: 8px;
 }
 .series-categories button {
   flex: none;
@@ -1516,5 +1512,5 @@ label:has(> #rate) { display:none; }
 .picker-footer #selection-status { margin:0; color:#657984; font-size:12px; line-height:1.35; text-align:center; }
 @media(max-width:640px) {
  .series-panel { width:calc(100vw - 24px); max-width:calc(100vw - 24px); }
- .series-categories button { min-height:34px; font-size:14px; padding:4px 10px; }
+ .series-categories button { min-height:32px; font-size:14px; padding:4px 7px; }
 }
