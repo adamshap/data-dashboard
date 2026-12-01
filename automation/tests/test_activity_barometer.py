@@ -3,10 +3,15 @@ import sys, unittest
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from activity_barometer import dataset,training_indices,potential,dial_position,quarter_momentum,fit,predict,PARAMETERS,validate_input_vintage
+from activity_barometer import dataset,training_indices,potential,dial_position,quarter_momentum,fit,predict,PARAMETERS,validate_input_vintage,run
 from unittest.mock import patch
 
 class ActivityBarometerTests(unittest.TestCase):
+    def test_local_research_cannot_overwrite_production_predictions(self):
+        with patch('activity_barometer.sys.platform','win32'):
+            with self.assertRaisesRegex(RuntimeError,'scratch directory'):
+                run()
+
     def test_stale_major_inputs_cannot_receive_a_fresh_nowcast_date(self):
         data=dict(series=[dict(id='real_pce',through='2026-10'),dict(id='industrial_production',through='2026-10'),dict(id='real_gdp',through='2026-09')])
         validate_input_vintage(data,'2026-12-01')

@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from io import BytesIO
-import argparse, hashlib, json
+import argparse, hashlib, json, sys
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import TimeSeriesSplit
@@ -174,7 +174,11 @@ def diagnostics(history,y,dates,features,model,active):
     return dict(quarter_end_backtest=scores,importance=sorted([dict(id=k,gain=v) for k,v in grouped.items()],key=lambda x:-x['gain']),
         interpretation='Retrospective expanding-window checks with revised data and approximate release lags; not a real-time-vintage backtest.')
 
-def run(rebuild=False):
+def run(rebuild=False,output_dir=None):
+    if sys.platform!='linux' and output_dir is None:
+        raise RuntimeError('Production nowcasts are fitted in the GitHub Linux workflow. Use --output-dir with a scratch directory for local research.')
+    destination=Path(output_dir) if output_dir is not None else ROOT
+    (destination/'automation').mkdir(parents=True,exist_ok=True)
     as_of=datetime.now(ZoneInfo('America/New_York')).date().isoformat()
     raw=(ROOT/'spending-data.json').read_bytes();data=json.loads(raw)
     validate_input_vintage(data,as_of)
@@ -183,7 +187,7 @@ def run(rebuild=False):
     quarter=str(pd.Period(as_of,freq='Q-DEC'))
     if quarter not in cbo['growth']:raise ValueError('CBO potential-growth benchmark unavailable for current quarter')
     fingerprint=hashlib.sha256(raw+json.dumps(cbo,sort_keys=True).encode()+Path(__file__).read_bytes()).hexdigest()
-    output=ROOT/'activity-barometer.json';state_path=ROOT/'automation/activity-barometer-state.json'
+    output=destination/'activity-barometer.json';state_path=destination/'automation/activity-barometer-state.json'
     old=json.loads(output.read_text(encoding='utf8')) if output.exists() else {}
     if not rebuild and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:return old
     dates,X,y,availability,features,specs=dataset(data,as_of)
@@ -222,10 +226,11 @@ def run(rebuild=False):
         value=rows[-1]['value'],position=rows[-1]['position'],scale=scale,history=rows,
         methodology='Current-quarter real GDP growth, quarter-on-quarter annualized. A regularized spending/industrial-production bridge is refined by XGBoost using all dashboard indicators and 12 monthly lags. Approximate publication delays and actually available live readings; historical estimates use revised data, not real-time vintages.')
     state.update(specification_sha256=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],scale=scale,predictors=specs,diagnostics=report)
-    atomic_json(ROOT/'automation/activity-potential.json',cbo)
+    atomic_json(destination/'automation/activity-potential.json',cbo)
     atomic_json(state_path,state);atomic_json(output,public)
     print(json.dumps(dict(nowcast=public['value'],quarter=quarter,potential=public['benchmark'],parameters=state['parameters'],checks=report['quarter_end_backtest'],top_indicators=report['importance'][:6])),flush=True)
     return public
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--rebuild',action='store_true');run(p.parse_args().rebuild)
+    p=argparse.ArgumentParser();p.add_argument('--rebuild',action='store_true');p.add_argument('--output-dir',type=Path)
+    args=p.parse_args();run(args.rebuild,args.output_dir)
