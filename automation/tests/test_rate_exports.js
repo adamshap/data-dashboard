@@ -23,6 +23,8 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     assert.equal(ctx.selectedSeriesRate(item,"series"),rate,raw.id+" "+rate+" selected");
     ctx.dates=data.dates.map((d,i)=>({d,i})).filter(x=>!ctx.quarterlyChart() || +x.d.slice(5)%3===0);
     const plotted=ctx.chartDatasets([item],ctx.dates,"series",ctx.selectedChartType());
+    assert.equal(plotted[0].pointRadius,0,"No persistent point markers");
+    assert.equal(plotted[0].pointHoverRadius,0,"No hover point markers");
     assert.deepEqual(Array.from(plotted[0].rawValues),ctx.dates.map(x=>expected[x.i]),raw.id+" "+rate+" raw chart data");
     if (!ctx.isIndexMeasure(item)) assert.deepEqual(Array.from(plotted[0].data),ctx.dates.map(x=>expected[x.i]),raw.id+" "+rate+" plotted values");
     const rows=ctx.chartCSVRows([item],ctx.dates,"series",false);

@@ -42,13 +42,11 @@
     const marks = [node("title", {}, "Historical Inflation Barometer readings"),defs,
       node("path",{d:area,fill:"url(#barometer-history-temperature)","fill-opacity":.92,"pointer-events":"none",class:"barometer-history-area"}),
       node("line", {x1:left,y1:y(.5),x2:right,y2:y(.5),class:"barometer-target-line"}),
-      node("polyline", {points:history.map((row,i) => `${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" "),class:"barometer-history-line"}),
-      node("circle", {cx:right,cy:y(history.at(-1).position),r:2.5,class:"barometer-history-latest"})];
+      node("polyline", {points:history.map((row,i) => `${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" "),class:"barometer-history-line"})];
     const years = [new Date(first).getUTCFullYear(), Math.round((new Date(first).getUTCFullYear() + new Date(last).getUTCFullYear()) / 2), new Date(last).getUTCFullYear()];
     years.forEach((year,i) => marks.push(node("text", {x:i === 0 ? left : i === 2 ? right : x(Date.UTC(year,0,1)),y:height-6,"text-anchor":i===0?"start":i===2?"end":"middle",class:"barometer-year"},String(year))));
     const guide = node("line", {y1:top,y2:bottom,class:"barometer-hover-guide",visibility:"hidden"});
-    const point = node("circle", {r:3.5,class:"barometer-history-latest",visibility:"hidden"});
-    svg.replaceChildren(...marks,guide,point);
+    svg.replaceChildren(...marks,guide);
     let active = history.length - 1;
     const formatDate = date => new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(date + "-01T00:00:00Z"));
     function show(index) {
@@ -62,11 +60,10 @@
       tooltip.style.left = Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,box.left-bounds.left+px/width*box.width-tooltip.offsetWidth/2)) + "px";
       tooltip.style.top = (box.top-bounds.top-tooltip.offsetHeight-5) + "px";
       guide.setAttribute("x1",px);guide.setAttribute("x2",px);guide.setAttribute("visibility","visible");
-      point.setAttribute("cx",px);point.setAttribute("cy",y(row.position));point.setAttribute("visibility","visible");
     }
     function hide() {
       tooltip.hidden = true;
-      guide.setAttribute("visibility","hidden");point.setAttribute("visibility","hidden");
+      guide.setAttribute("visibility","hidden");
     }
     function inspect(event) {
       const rect = svg.getBoundingClientRect(), coordinate = (event.clientX-rect.left)/rect.width*width;

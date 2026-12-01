@@ -1229,7 +1229,7 @@ td .info {
 .barometer-dial-label { fill: #60727d; font: 20px "Source Sans", sans-serif; }
 .barometer-target-mark { stroke: #89969d; stroke-width: 1.5; }
 .barometer-needle { stroke: #2d4655; stroke-width: 3; stroke-linecap: round; }
-.barometer-pivot, .barometer-history-latest { fill: #2d4655; }
+.barometer-pivot { fill: #2d4655; }
 .barometer-history { position: relative; margin-top: 5px; }
 .barometer-history summary { margin: 0 auto; }
 .barometer-history > .note { text-align: center; }
