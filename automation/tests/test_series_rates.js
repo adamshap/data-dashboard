@@ -37,6 +37,27 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   if (ismi) {ctx.chartAxes.ismi="left";assert.equal(ctx.seriesAxis(ismi),"ismi","ISMI always retains its independent share axis");}
  }
  if (laborView) {
+  for (const item of data.series.filter(s=>ctx.hasSeriesRates(s))) {
+   ctx.selected=[item.id];ctx.chartRates[item.id]="level";
+   assert.equal(ctx.selectedSeriesRate(item,"series"),"level",item.id+" keeps the Levels selection");
+   assert.deepEqual(ctx.valuesFor(item,"series"),item.levels,item.id+" Levels use source observations");
+   assert.deepEqual(ctx.chartValuesFor(item,"series"),item.levels,item.id+" single-series level chart");
+   assert.equal(ctx.seriesRateLabel(item,"series"),item.level_unit,item.id+" level units");
+   assert.equal(ctx.axisLabel("y"),item.level_unit,item.id+" level axis title");
+   assert.deepEqual(ctx.heatmapSeries(item,data.dates,"heatmap").values,item.rates.year,item.id+" level choice does not change heat map");
+   ctx.chartRates[item.id]="year";
+   assert.deepEqual(ctx.valuesFor(item,"series"),item.rates.year,item.id+" switching back restores growth");
+  }
+ }
+ if (laborView) {
+  const earnings=data.series.find(s=>s.id==="leu0252911300q"),hourly=data.series.find(s=>s.id==="ces0500000003");
+  ctx.selected=[earnings.id,hourly.id];ctx.chartRates[earnings.id]="level";ctx.chartRates[hourly.id]="level";
+  const quarterly=ctx.chartSeries(),qHourly=quarterly.find(s=>s.id===hourly.id);
+  assert.equal(qHourly.frequency,"Quarterly");
+  assert.deepEqual(ctx.valuesFor(qHourly,"series"),qHourly.levels,"Monthly levels keep quarterly aggregation when a quarterly series is selected");
+  const qi=qHourly.levels.findIndex(Number.isFinite);
+  assert.ok(Math.abs(qHourly.levels[qi]-hourly.levels.slice(qi-2,qi+1).reduce((a,b)=>a+b,0)/3) < 1e-10);
+  assert.deepEqual(ctx.valuesFor(quarterly.find(s=>s.id===earnings.id),"series"),earnings.levels);
   const u=data.series.find(s=>s.id==="unrate"),jobs=data.series.find(s=>s.id==="payems_change");
   ctx.selected=[u.id,jobs.id];
   assert.equal(ctx.laborNormalized("series"),true,"Different units on one labor axis are standardized");

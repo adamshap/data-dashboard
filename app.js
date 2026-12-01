@@ -32,6 +32,7 @@ function selectedSeriesRate(s, rate) {
   if (!hasSeriesRates(s)) return "reported";
   const value = rate === "series" ? chartRates[s.id] || "year" : "year";
   const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
+  if (isLaborView() && resolved === "level" && s.levels?.some(Number.isFinite)) return resolved;
   if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
   return ["year","three","six","annualized","monthly"].find(h=>s.rates[h]?.some(Number.isFinite)) || "year";
 }
@@ -40,7 +41,7 @@ function seriesRateControl(s) {
   select.dataset.rateSeries=s.id;select.dataset.rateContext="series";
   select.setAttribute("aria-label","Chart rate: "+s.name);
   const item=quarterlyChart() ? {...s,frequency:"Quarterly"} : s;
-  const choices=rateChoices(null,[item]).filter(([value])=>value === "level" || item.rates[value]?.some(Number.isFinite));
+  const choices=rateChoices(null,[item]).filter(([value])=>value === "level" ? item.levels?.some(Number.isFinite) : item.rates[value]?.some(Number.isFinite));
   for (const [value,label] of choices) {
     const option=document.createElement("option");option.value=value;option.textContent=label.replace(/ growth/g, "").replace(/ annualized/g," (ann.)");select.append(option);
   }
@@ -1077,7 +1078,7 @@ function draw() {
       label: seriesLabel(s)+" · "+seriesRateLabel(s,rate),
       yAxisID: seriesAxis(s),
       isBls: s.source === "BLS via FRED",
-      unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && rate === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
+      unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
       seriesId:s.id,
       rawValues: dates.map(x => rawValues[x.i]),
       data: dates.map((x) => plottedValues[x.i]),
@@ -1873,7 +1874,6 @@ function chartTitle() {
     .map((id) => seriesLabel(data.series.find((s) => s.id === id)))
     .join(" · ");
 }
-function chartDisplayLabel() { return "Rates and horizons shown in the legend"; }
 function canvasLines(ctx, text, width) {
   const lines = [];
   let line = "";
@@ -1903,9 +1903,7 @@ async function createChartPNG() {
   ctx.font = '30px "Source Sans"';
   ctx.fillStyle = "#60727d";
   ctx.fillText(
-    chartDisplayLabel() +
-      " · " +
-      chartDateLabel(visibleDates()[0]?.d || $("start").value) +
+    chartDateLabel(visibleDates()[0]?.d || $("start").value) +
       "–" +
       chartDateLabel(visibleDates().at(-1)?.d || $("end").value),
     90,
