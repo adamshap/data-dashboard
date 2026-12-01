@@ -1428,6 +1428,7 @@ async function load(initial = false) {
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
   renderSourceDates();
   renderHeatmap();
+  if (!spendingView) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version}}));
   $("excel").href = (spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {

@@ -1,0 +1,620 @@
+{
+  "seed": 20261130,
+  "scale": {
+    "min": 0.30204427900250774,
+    "max": 4.260135439619347,
+    "target": 2.0,
+    "min_date": "2017-04",
+    "max_date": "2022-11",
+    "first_observation": "2005-01",
+    "last_observation": "2026-11",
+    "basis": "Chronological historical predictions, not fitted values or actual outcomes",
+    "frozen": true,
+    "source_sha256": "f004fd7c147c92a3f0f00c180f06f3143157122ec2b19b7445f6f72426c255b9"
+  },
+  "predictors": [
+    {
+      "id": "headline",
+      "name": "Headline PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "core",
+      "name": "Core PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "trimmed",
+      "name": "Dallas Fed trimmed mean",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "median_pce",
+      "name": "Median PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 2,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "cyclical_pce",
+      "name": "Cyclical core PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 2,
+      "frequency": "Monthly",
+      "training_observations": 452,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "acyclical_pce",
+      "name": "Acyclical core PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 2,
+      "frequency": "Monthly",
+      "training_observations": 452,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "goods",
+      "name": "Goods",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "core_goods",
+      "name": "Core goods",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "services",
+      "name": "Services",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "core_services",
+      "name": "Core services",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "durables",
+      "name": "Durable goods",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "nondurables",
+      "name": "Nondurable goods",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "food",
+      "name": "Food",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "energy",
+      "name": "Energy",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "housing",
+      "name": "Housing",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "health",
+      "name": "Health care",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "market",
+      "name": "Market-based PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 453,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "market_core",
+      "name": "Market-based core",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 453,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "pce_nonhousing_services",
+      "name": "PCE services ex energy & housing",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "supply_headline_pce",
+      "name": "Supply-driven PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "demand_headline_pce",
+      "name": "Demand-driven PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "ambiguous_headline_pce",
+      "name": "Ambiguous PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "supply_core_pce",
+      "name": "Supply-driven core PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "demand_core_pce",
+      "name": "Demand-driven core PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "ambiguous_core_pce",
+      "name": "Ambiguous core PCE",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "cpi",
+      "name": "Headline CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "core_cpi",
+      "name": "Core CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_ex_shelter",
+      "name": "CPI ex shelter",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_food",
+      "name": "CPI food",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_energy",
+      "name": "CPI energy",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_core_goods",
+      "name": "Core goods CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_services_ex_energy",
+      "name": "CPI services ex energy",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_shelter",
+      "name": "Shelter CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_rent",
+      "name": "Rent CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "cpi_oer",
+      "name": "Owners\u2019 equivalent rent CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "median_cpi",
+      "name": "Median CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "trimmed_cpi",
+      "name": "16% trimmed-mean CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "sticky_cpi",
+      "name": "Sticky-price CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "flexible_cpi",
+      "name": "Flexible-price CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "core_sticky_cpi",
+      "name": "Core sticky-price CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "core_flexible_cpi",
+      "name": "Core flexible-price CPI",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "zillow_zori",
+      "name": "Zillow Observed Rent Index (ZORI)",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 117,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "ppi",
+      "name": "PPI \u00b7 Final demand",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 179,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "ppi_core",
+      "name": "PPI \u00b7 Ex food, energy & trade services",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 134,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "import_prices",
+      "name": "Import prices \u00b7 All goods",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 450,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "import_nonfuel",
+      "name": "Import prices \u00b7 Ex fuels",
+      "rate": "year",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 274,
+      "available_at_latest_origin": false
+    },
+    {
+      "id": "gdp_prices",
+      "name": "GDP price index",
+      "rate": "year",
+      "assumed_publication_lag_months": 2,
+      "frequency": "Quarterly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "domestic_purchases_prices",
+      "name": "Gross domestic purchases prices",
+      "rate": "year",
+      "assumed_publication_lag_months": 2,
+      "frequency": "Quarterly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_ny_1",
+      "name": "NY Fed \u00b7 1-year ahead",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 148,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_ny_3",
+      "name": "NY Fed \u00b7 3-year ahead",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 148,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_ny_5",
+      "name": "NY Fed \u00b7 5-year ahead",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 45,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_mich_1",
+      "name": "Michigan \u00b7 1-year ahead",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_mich_5_10",
+      "name": "Michigan \u00b7 5\u201310 years",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Monthly",
+      "training_observations": 441,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_market_5",
+      "name": "Treasury breakeven \u00b7 5 years",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Monthly",
+      "training_observations": 274,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_market_10",
+      "name": "Treasury breakeven \u00b7 10 years",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Monthly",
+      "training_observations": 274,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_market_5_5",
+      "name": "Treasury forward \u00b7 5y5y",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Monthly",
+      "training_observations": 274,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_spf_cpi_1",
+      "name": "SPF \u00b7 CPI, 1-year ahead",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Quarterly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_spf_cpi_10",
+      "name": "SPF \u00b7 CPI, 10-year average",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Quarterly",
+      "training_observations": 408,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_spf_pce_10",
+      "name": "SPF \u00b7 PCE, 10-year average",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Quarterly",
+      "training_observations": 225,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_bie",
+      "name": "Atlanta Fed \u00b7 Business unit costs",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Monthly",
+      "training_observations": 169,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_spf_pce_next",
+      "name": "SPF \u00b7 PCE, next quarter",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Quarterly",
+      "training_observations": 225,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_spf_core_pce_next",
+      "name": "SPF \u00b7 Core PCE, next quarter",
+      "rate": "reported",
+      "assumed_publication_lag_months": 0,
+      "frequency": "Quarterly",
+      "training_observations": 225,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_cleveland_1",
+      "name": "Cleveland Fed \u00b7 1-year average",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_cleveland_5",
+      "name": "Cleveland Fed \u00b7 5-year average",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "exp_cleveland_10",
+      "name": "Cleveland Fed \u00b7 10-year average",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "mct",
+      "name": "NY Fed multivariate core trend",
+      "rate": "reported",
+      "assumed_publication_lag_months": 2,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    },
+    {
+      "id": "ismi",
+      "name": "ISMI \u00b7 Headline PCE",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 490,
+      "available_at_latest_origin": true
+    }
+  ]
+}

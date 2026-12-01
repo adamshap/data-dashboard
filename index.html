@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="style.css" />
     <script src="assets/chart.umd.min.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="assets/barometer.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
   <body>
@@ -364,6 +365,32 @@
         </details>
       </details>
       <section class="heatmap-section" aria-labelledby="heatmap-heading">
+        <section id="inflation-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
+          <div class="barometer-copy">
+            <div class="barometer-title"><h2 id="barometer-heading">The Inflation Barometer</h2><span class="barometer-period"></span></div>
+            <p class="note">Current inflation pressure</p>
+            <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">A random forest combines inflation readings and their recent history, trained on PCE inflation one year ahead. The midpoint is the 2% target; the ends reflect the lowest and highest historical predictions.</p>
+              <p class="note">Experimental; uses revised data and approximate publication lags. The heat map below compares individual measures with their pre-pandemic averages.</p>
+            </details>
+          </div>
+          <div class="barometer-visual">
+            <p class="note barometer-status" role="status">Loading barometer…</p>
+            <svg class="barometer-dial" viewBox="0 0 480 255" role="img" aria-label="Current inflation pressure relative to the 2% target" hidden>
+              <defs><linearGradient id="barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+              <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+              <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+              <text x="240" y="8" text-anchor="middle" class="barometer-dial-label">2% target</text>
+              <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+              <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+              <text x="52" y="245" class="barometer-dial-label">Below target</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above target</text>
+            </svg>
+            <details class="barometer-history" hidden><summary>History</summary>
+              <p class="note">Monthly readings · line: 2% target.</p>
+              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" aria-label="Historical Inflation Barometer readings"></svg>
+            </details>
+          </div>
+        </section>
         <div class="table-heading"><h2 id="heatmap-heading">Inflation heat map</h2><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
           <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">

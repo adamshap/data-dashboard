@@ -1197,6 +1197,38 @@ td .info {
   padding-top: 4px;
 }
 .heatmap-section .table-heading { margin-top: 14px; }
+.inflation-barometer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
+  align-items: center;
+  gap: 18px 36px;
+  padding: 22px 0 18px;
+}
+.barometer-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.barometer-title h2 { margin: 0; font-size: 20px; font-weight: 500; }
+.barometer-period { font-size: 12px; color: #60727d; }
+.barometer-copy > .note { margin: 5px 0 10px; font-size: 14px; }
+.barometer-method, .barometer-history { color: #60727d; font-size: 13px; }
+.barometer-method summary, .barometer-history summary { cursor: pointer; width: fit-content; }
+.barometer-method .note, .barometer-history .note { margin: 7px 0; font-size: 13px; }
+.barometer-visual { min-width: 0; padding-top: 14px; }
+.barometer-dial { display: block; width: 100%; height: auto; overflow: visible; }
+.barometer-dial[hidden], .barometer-history[hidden], .barometer-status[hidden] { display: none; }
+.barometer-dial-label { fill: #60727d; font: 20px "Source Sans", sans-serif; }
+.barometer-target-mark { stroke: #89969d; stroke-width: 1.5; }
+.barometer-needle { stroke: #2d4655; stroke-width: 3; stroke-linecap: round; }
+.barometer-pivot, .barometer-history-latest { fill: #2d4655; }
+.barometer-history { margin-top: 5px; }
+.barometer-history-chart { display: block; width: 100%; height: auto; margin-top: 8px; }
+.barometer-target-line { stroke: #d7e0e4; stroke-width: 1; }
+.barometer-history-line { stroke: #567e94; stroke-width: 1.5; fill: none; }
+.barometer-year { fill: #60727d; font: 22px "Source Sans", sans-serif; }
+@media (max-width: 640px) {
+  .inflation-barometer { grid-template-columns: 1fr; gap: 4px; padding: 16px 0 20px; }
+  .barometer-copy > .note { margin-bottom: 6px; }
+  .barometer-visual { width: 100%; max-width: 360px; justify-self: center; padding-top: 20px; }
+  .barometer-title h2 { font-size: 19px; }
+}
 .heatmap-section > .note { margin: 6px 0; }
 .heatmap-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0; }
 .heatmap-toolbar label { font-size: 13px; color: #60727d; }

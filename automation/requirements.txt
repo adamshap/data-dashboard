@@ -4,3 +4,5 @@ openpyxl==3.1.5
 tzdata==2025.2
 pypdf==6.14.2
 -r preview-requirements.txt
+scikit-learn==1.9.1
+scipy==1.17.1
