@@ -36,6 +36,25 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   const ismi=data.series.find(s=>s.id==="ismi");
   if (ismi) {ctx.chartAxes.ismi="left";assert.equal(ctx.seriesAxis(ismi),"ismi","ISMI always retains its independent share axis");}
  }
+ if (laborView) {
+  const u=data.series.find(s=>s.id==="unrate"),jobs=data.series.find(s=>s.id==="payems_change");
+  ctx.selected=[u.id,jobs.id];
+  assert.equal(ctx.laborNormalized("series"),true,"Different units on one labor axis are standardized");
+  ctx.chartAxes[jobs.id]="right";
+  assert.equal(ctx.laborNormalized("series"),false,"Separate axes keep native units");
+  assert.deepEqual(ctx.chartValuesFor(u,"series"),u.rates.reported);
+  assert.deepEqual(ctx.chartValuesFor(jobs,"series"),jobs.rates.reported);
+  assert.equal(ctx.axisLabel("y"),"Percent");
+  assert.ok(ctx.axisLabel("right").toLowerCase().includes("thousand"));
+ }
+ for (const item of data.series) assert.ok(ctx.briefSeriesDefinition(item).length <= 180,item.id+" brief definition");
+ const sample=[{yAxisID:"y",data:[-2,3]},{yAxisID:"right",data:[100,500]}];
+ const bounds=ctx.barAxisBounds(sample),fraction=b=>-b.min/(b.max-b.min);
+ assert.ok(Math.abs(fraction(bounds.y)-fraction(bounds.right)) < 1e-12,"Bar axes put zero at the same relative height");
+ assert.ok(bounds.y.min <= -2 && bounds.y.max >= 3 && bounds.right.max >= 500);
+ ctx.activityChartStyle="bar";ctx.selected=[data.series[0].id];
+ if (ctx.selectedChartType() === "bar") assert.ok(Number.isFinite(ctx.valueScales(12,sample).y.min));
+ ctx.activityChartStyle="line";assert.equal(ctx.valueScales(12,sample).y.min,undefined,"Line chart scaling remains independent");
  if (!spendingView && !laborView) {
   const a=data.series.find(s=>s.id==="headline"),b=data.series.find(s=>s.id==="core");
   ctx.chartRates.headline="monthly";ctx.chartRates.core="year";
