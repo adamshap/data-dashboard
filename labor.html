@@ -9,20 +9,20 @@
     />
     <meta name="theme-color" content="#ffffff" />
     <title>Labor market dashboard · Adam Hale Shapiro</title>
-    <link rel="canonical" href="https://adamshap.github.io/pce-inflation-dashboard/labor.html" />
+    <link rel="canonical" href="https://adamshap.github.io/data-dashboard/labor.html" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Adam Hale Shapiro" />
     <meta property="og:title" content="Labor market dashboard" />
     <meta property="og:description" content="Wages, employment, unemployment, vacancies, labor flows and shortages." />
-    <meta property="og:url" content="https://adamshap.github.io/pce-inflation-dashboard/labor.html" />
+    <meta property="og:url" content="https://adamshap.github.io/data-dashboard/labor.html" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Labor market dashboard" />
     <meta name="twitter:description" content="Wages, employment, unemployment, vacancies, labor flows and shortages." />
-    <meta property="og:image" content="https://adamshap.github.io/pce-inflation-dashboard/labor-preview.png" />
+    <meta property="og:image" content="https://adamshap.github.io/data-dashboard/labor-preview.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="U.S. labor market indicators, by Adam Hale Shapiro." />
-    <meta name="twitter:image" content="https://adamshap.github.io/pce-inflation-dashboard/labor-preview.png" />
+    <meta name="twitter:image" content="https://adamshap.github.io/data-dashboard/labor-preview.png" />
     <link rel="stylesheet" href="style.css" />
     <script src="assets/chart.umd.min.js" defer></script>
     <script src="app.js" defer></script>
@@ -30,11 +30,17 @@
   </head>
   <body data-dashboard="labor">
     <main>
-      <nav class="dashboard-tabs" aria-label="Dashboard sections">
-        <a href="./">Inflation</a>
-        <a href="spending.html">Real activity</a>
-        <a href="labor.html" aria-current="page">Labor market</a>
-      </nav>
+      <div class="dashboard-navigation">
+        <nav class="dashboard-tabs" aria-label="Dashboard sections">
+          <a href="./">Inflation</a>
+          <a href="spending.html">Real activity</a>
+          <a href="labor.html" aria-current="page">Labor market</a>
+        </nav>
+        <nav class="dashboard-related" aria-label="Other dashboards">
+          <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI</a>
+          <a href="https://adamshap.github.io/supply-demand-webapp/">Supply &amp; demand</a>
+        </nav>
+      </div>
       <div class="heading">
         <div>
           <h1>Labor market dashboard</h1>

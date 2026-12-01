@@ -9,14 +9,14 @@
     />
     <meta name="theme-color" content="#ffffff" />
     <title>Inflation dashboard · Adam Hale Shapiro</title>
-    <link rel="canonical" href="https://adamshap.github.io/pce-inflation-dashboard/" />
+    <link rel="canonical" href="https://adamshap.github.io/data-dashboard/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Adam Hale Shapiro" />
     <meta property="og:title" content="Inflation Dashboard" />
     <meta property="og:description" content="Compare inflation measures and expectations across consumer, producer, and import prices." />
-    <meta property="og:url" content="https://adamshap.github.io/pce-inflation-dashboard/" />
-    <meta property="og:image" content="https://adamshap.github.io/pce-inflation-dashboard/preview.png" />
-    <meta property="og:image:secure_url" content="https://adamshap.github.io/pce-inflation-dashboard/preview.png" />
+    <meta property="og:url" content="https://adamshap.github.io/data-dashboard/" />
+    <meta property="og:image" content="https://adamshap.github.io/data-dashboard/preview.png" />
+    <meta property="og:image:secure_url" content="https://adamshap.github.io/data-dashboard/preview.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -24,7 +24,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Inflation Dashboard" />
     <meta name="twitter:description" content="Compare inflation measures and expectations across consumer, producer, and import prices." />
-    <meta name="twitter:image" content="https://adamshap.github.io/pce-inflation-dashboard/preview.png" />
+    <meta name="twitter:image" content="https://adamshap.github.io/data-dashboard/preview.png" />
     <meta name="twitter:image:alt" content="Inflation Dashboard by Adam Hale Shapiro, showing headline PCE inflation." />
     <link rel="stylesheet" href="style.css" />
     <script src="assets/chart.umd.min.js" defer></script>
@@ -34,11 +34,17 @@
   </head>
   <body>
     <main>
-      <nav class="dashboard-tabs" aria-label="Dashboard sections">
-        <a href="./" aria-current="page">Inflation</a>
-        <a href="spending.html">Real activity</a>
-        <a href="labor.html">Labor market</a>
-      </nav>
+      <div class="dashboard-navigation">
+        <nav class="dashboard-tabs" aria-label="Dashboard sections">
+          <a href="./" aria-current="page">Inflation</a>
+          <a href="spending.html">Real activity</a>
+          <a href="labor.html">Labor market</a>
+        </nav>
+        <nav class="dashboard-related" aria-label="Other dashboards">
+          <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI</a>
+          <a href="https://adamshap.github.io/supply-demand-webapp/">Supply &amp; demand</a>
+        </nav>
+      </div>
       <div class="heading">
         <div>
           <h1>Inflation dashboard</h1>

@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE_URL = 'https://adamshap.github.io/pce-inflation-dashboard/'
+BASE_URL = 'https://adamshap.github.io/data-dashboard/'
 TITLE = 'Inflation Dashboard'
 DESCRIPTION = 'Compare inflation measures and expectations across consumer, producer, and import prices.'
 
