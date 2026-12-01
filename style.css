@@ -1452,26 +1452,19 @@ td .info {
   .barometer-history > .note { text-align: left; }
 }
 
-/* Labor rates belong to the indicator they transform. */
-body[data-dashboard="labor"] #legend > span { flex-wrap:wrap; }
-.labor-series-rate { width:auto; max-width:100%; min-height:30px; padding:3px 22px 3px 6px; border:0; border-radius:4px; background:#edf3f6; color:#345665; font:inherit; font-size:12px; }
-.heatmap-row .labor-series-rate { display:block; margin-top:4px; max-width:100%; font-size:11px; }
-@media(max-width:640px) { .labor-series-rate { min-height:40px; font-size:14px; } .heatmap-row .labor-series-rate { min-height:36px; font-size:12px; width:100%; } }
-
+/* Rate controls stay beside the indicator they transform. */
+#legend > span { flex-wrap:wrap; }
+#legend .series-name { display:inline; min-width:0; flex:1; }
+#legend > .series-choice { align-items:center; }
+.series-rate { width:auto; max-width:100%; height:28px; min-height:28px; padding:3px 22px 3px 6px; border:0; border-radius:4px; background:#edf3f6; color:#345665; font:inherit; font-size:12px; }
+.heatmap-row .series-rate { display:block; margin-top:4px; max-width:100%; height:26px; min-height:26px; font-size:11px; }
+label:has(> #rate), label:has(> #heatmap-rate) { display:none; }
 .labor-definition { white-space:normal; text-align:left; padding:8px 6px; color:#60727d; font-size:12px; line-height:1.45; }
-
-body[data-dashboard="labor"] label:has(> #rate), body[data-dashboard="labor"] label:has(> #heatmap-rate) { display:none; }
-
-#legend .labor-series-name { display:inline; min-width:0; }
-body[data-dashboard="labor"] #legend .labor-series-name { flex:1; }
-body[data-dashboard="labor"] #legend > .labor-series-choice { align-items:center; }
 @media(max-width:640px) {
- body[data-dashboard="labor"] #legend > .labor-series-choice { width:100%; }
- body[data-dashboard="labor"] #legend .labor-series-name { order:1; }
- body[data-dashboard="labor"] #legend .remove-series { order:2; }
- body[data-dashboard="labor"] #legend .labor-series-rate { order:3; flex-basis:calc(100% - 21px); margin-left:21px; }
+ .series-rate { height:40px; min-height:40px; font-size:14px; }
+ .heatmap-row .series-rate { height:36px; min-height:36px; font-size:12px; width:100%; }
+ #legend > .series-choice { width:100%; }
+ #legend .series-name { order:1; }
+ #legend .remove-series { order:2; }
+ #legend .series-rate { order:3; flex-basis:calc(100% - 21px); margin-left:21px; }
 }
-
-.labor-series-rate { height:28px; min-height:28px; }
-.heatmap-row .labor-series-rate { height:26px; min-height:26px; }
-@media(max-width:640px) { .labor-series-rate { height:40px; min-height:40px; } .heatmap-row .labor-series-rate { height:36px; min-height:36px; } }

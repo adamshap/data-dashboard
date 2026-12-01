@@ -1,7 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8"),data=JSON.parse(fs.readFileSync(path.join(root,"spending-data.json"),"utf8"));
-const rate={value:"year",options:[],replaceChildren(...v){this.options=v}},ctx=vm.createContext({spendingView:true,data,selected:["real_pce","news_sentiment"],previousRate:"year",$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"—":v.toFixed(2),axisLabel:()=>"Percent"});
+const rate={value:"year",options:[],closest:()=>({}),replaceChildren(...v){this.options=v}},ctx=vm.createContext({spendingView:true,data,selected:["real_pce","news_sentiment"],previousRate:"year",chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"—":v.toFixed(2),axisLabel:()=>"Percent"});
 vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
 assert.equal(ctx.selectedChartType(),"bar","Real activity defaults to bars");
 ctx.activityChartStyle="line";assert.equal(ctx.selectedChartType(),"line");
@@ -35,7 +35,7 @@ for(const s of data.series){
   assert.equal(ctx.heatmapSeries(s,data.dates,"monthly").mean,stats.mean);
  } else assert.equal(ctx.seriesAxis(s),"y");
 }
-ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
+ctx.syncRateMode();assert.equal(rate.value,"series");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
 for(const basis of ["real","nominal"]){
  const groups=ctx.manufacturingGroups(data.groups,data.series,basis),ids=groups.flatMap(g=>g[1]),manufacturing=groups.filter(g=>g[3]);
  assert.equal(ids.length,66,"Manufacturing must appear once rather than as duplicate nominal and real lists");
@@ -49,18 +49,18 @@ for(const s of data.series.filter(s=>s.price_basis==="PPI-adjusted estimate")){
  assert.equal(data.series.find(s=>s.id===nominal).price_basis,"Nominal");
  assert.equal(ctx.manufacturingVariant(nominal,"real",data.series),s.id);
 }
-ctx.selected=["news_sentiment"];ctx.syncRateMode();assert.equal(rate.value,"sentiment");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.position,"right");
-ctx.selected=["real_pce"];ctx.syncRateMode();assert.equal(rate.value,"year");assert.equal(ctx.valueScales(12).sentiment.display,false);
+ctx.selected=["news_sentiment"];ctx.syncRateMode();assert.equal(rate.value,"series");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.position,"right");
+ctx.selected=["real_pce"];ctx.syncRateMode();assert.equal(rate.value,"series");assert.equal(ctx.valueScales(12).sentiment.display,false);
 ctx.selected=["real_gdp","real_pce"];rate.value="monthly";ctx.syncRateMode();
-assert.equal(rate.value,"year","Adding quarterly data must replace an unsupported monthly rate");
-assert.deepEqual(rate.options.map(o=>o.value),["year","six","three"]);
-assert.equal(rate.options[2].textContent,"Quarterly (ann.)");
+assert.equal(rate.value,"series");
+
+
 ctx.selected=["real_gdp"];rate.value="three";ctx.syncRateMode();
-assert.equal(rate.value,"three");assert.equal(rate.options[2].textContent,"Quarterly (ann.)");
+assert.equal(rate.value,"series");
 assert.equal(ctx.seriesRateLabel(data.series.find(s=>s.id==='real_gdp'),'three'),"Quarterly annualized");
 assert.equal(ctx.seriesRateLabel(data.series.find(s=>s.id==='real_pce'),'three'),"3-month annualized");
-ctx.selected=["real_gdp","news_sentiment"];ctx.syncRateMode();assert.equal(rate.options.length,3);
-ctx.selected=["real_pce"];ctx.syncRateMode();assert.deepEqual(rate.options.map(o=>o.value),["year","six","three","annualized","monthly"]);
+ctx.selected=["real_gdp","news_sentiment"];ctx.syncRateMode();
+ctx.selected=["real_pce"];ctx.syncRateMode();
 assert.equal(ctx.heatmapScaleMax(),3);
 assert.equal(ctx.heatmapColor(-18),ctx.heatmapColor(-3));
 assert.equal(ctx.heatmapColor(18),ctx.heatmapColor(3));
@@ -74,12 +74,12 @@ for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source
 assert.ok(html.includes('aria-current="page">Real activity'));
 assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1>Inflation dashboard</h1>'));
 assert.ok(source.includes('spendingView ? ["real_pce"] : ["headline", "core"]'));
-ctx.previousRate="year";ctx.selected=["output_gap"];ctx.syncRateMode();assert.equal(rate.value,"gap");
+ctx.previousRate="year";ctx.selected=["output_gap"];ctx.syncRateMode();assert.equal(rate.value,"series");
 const gap=data.series.find(s=>s.id==="output_gap");
 for(const h of ["monthly","three","year","gap"]) assert.deepEqual(ctx.valuesFor(gap,h),gap.rates.reported);
 assert.equal(ctx.valueScales(12).y.display,true);
-ctx.selected=["output_gap","real_pce"];ctx.syncRateMode();assert.equal(rate.value,"three","Restore the rate selected before viewing the output gap");
+ctx.selected=["output_gap","real_pce"];ctx.syncRateMode();assert.equal(rate.value,"series");
 console.log("Spending: all 73 series, quarterly gaps, sentiment units/right axis, pre-pandemic standardization, source definitions and unchanged inflation title passed.");
 
-ctx.selected=["gscpi","epu"];ctx.syncRateMode();assert.equal(rate.value,"sentiment");assert.equal(rate.options[0].textContent,"Index level");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.title.text,"Indexes (std. dev.)");
-ctx.selected=["real_gdp","gscpi"];ctx.syncRateMode();assert.equal(rate.options.length,3);const qPressure=ctx.asQuarterlySeries(data.series.find(s=>s.id==="gscpi"),data.dates);assert.ok(qPressure.rates.reported.some(Number.isFinite));assert.ok(qPressure.rates.year.every(v=>v===null));
+ctx.selected=["gscpi","epu"];ctx.syncRateMode();assert.equal(rate.value,"series");assert.equal(ctx.valueScales(12).y.display,false);assert.equal(ctx.valueScales(12).sentiment.title.text,"Indexes (std. dev.)");
+ctx.selected=["real_gdp","gscpi"];ctx.syncRateMode();const qPressure=ctx.asQuarterlySeries(data.series.find(s=>s.id==="gscpi"),data.dates);assert.ok(qPressure.rates.reported.some(Number.isFinite));assert.ok(qPressure.rates.year.every(v=>v===null));

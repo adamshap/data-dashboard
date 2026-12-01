@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const source=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
 const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../../labor-data.json'),'utf8'));
 const label={hidden:false}, rate={value:'reported',closest:()=>label,replaceChildren(...v){this.options=v}};
-const ctx=vm.createContext({laborView:true,spendingView:false,data,selected:['unrate','jtsjor'],activityChartStyle:'line',previousRate:'year',laborChartRates:{},laborHeatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?'—':v.toFixed(2)});
+const ctx=vm.createContext({laborView:true,spendingView:false,data,selected:['unrate','jtsjor'],activityChartStyle:'line',previousRate:'year',chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?'—':v.toFixed(2)});
 vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function heatmapSeries('),source.indexOf('function renderHeatmap('))+source.slice(source.indexOf('function chartValuesFor('),source.indexOf('function draw(')),ctx);
 const get=id=>data.series.find(s=>s.id===id);
 assert.equal(ctx.selectedChartType(),'line');ctx.syncRateMode();assert.equal(rate.value,'series');
@@ -21,10 +21,10 @@ assert.equal(ctx.laborDisplay(get('payems_change'),100,'reported'),'100.00 thous
 assert.equal(ctx.laborDisplay(get('unemployment_gap'),-.3,'reported'),'-0.30 pp');
 ctx.selected=['eciwag','ces0500000003'];rate.value='year';assert.equal(ctx.quarterlyChart(),true);assert.ok(!ctx.rateChoices(null).some(([v])=>v==='monthly'));
 ctx.syncRateMode();assert.equal(label.hidden,true,'Wage growth has per-series controls');
-ctx.laborChartRates.ces0500000003='monthly';ctx.laborChartRates.ahetpi='year';
+ctx.chartRates.ces0500000003='monthly';ctx.chartRates.ahetpi='year';
 assert.deepEqual(ctx.valuesFor(get('ces0500000003'),'series'),get('ces0500000003').rates.monthly);
 assert.deepEqual(ctx.valuesFor(get('ahetpi'),'series'),get('ahetpi').rates.year);
-ctx.laborHeatmapRates.ces0500000003='three';
+ctx.heatmapRates.ces0500000003='three';
 assert.deepEqual(ctx.heatmapSeries(get('ces0500000003'),data.dates,'heatmap').values,get('ces0500000003').rates.three);
 assert.deepEqual(ctx.valuesFor(get('unrate'),'series'),get('unrate').rates.reported);
 assert.equal(ctx.laborDisplay(get('icsa'),198.345,'reported'),'198.3 thousand');

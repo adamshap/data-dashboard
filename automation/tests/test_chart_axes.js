@@ -8,8 +8,8 @@ const functions = source.slice(source.indexOf("function hasReportedMeasures()"),
 const ismi = { id: "ismi", name: "ISMI", measure_type: "momentum", rates: {reported:[-.085],year:[999],monthly:[888]} };
 const pce = {id:"headline",rates:{year:[3.8],monthly:[.3]}};
 const forecast = {id:"forecast",measure_type:"expectation",rates:{reported:[2.5]}};
-const rate = {value:"monthly",options:[],replaceChildren(...options){this.options=options}};
-const ctx = vm.createContext({data:{series:[ismi,pce,forecast]},selected:["headline","ismi"],previousRate:"year",$:()=>rate,document:{createElement:()=>({})},axisLabel:()=>"Percent",format:String});
+const rate = {value:"monthly",options:[],closest:()=>({}),replaceChildren(...options){this.options=options}};
+const ctx = vm.createContext({data:{series:[ismi,pce,forecast]},selected:["headline","ismi"],previousRate:"year",chartRates:{headline:"monthly"},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},axisLabel:()=>"Percent",format:String});
 vm.runInContext(functions,ctx);
 assert.equal(ctx.observationLabel({source_period:"2026 Q4",through:"2026-11"}),"2026 Q4");
 assert.equal(ctx.observationLabel({source_as_of:"2026-11-27",through:"2026-11"}),"Nov 27, 2026");
@@ -44,17 +44,13 @@ for(const size of [12,24]){
  assert.equal(scales.ismi.grid.drawOnChartArea,false);
  assert.equal(scales.y.display,true);
 }
-ctx.syncRateMode();assert.equal(rate.value,"monthly");
-assert.deepEqual(rate.options.map(o=>o.value),["year","six","three","annualized","monthly"]);
-ctx.selected=["ismi"];ctx.syncRateMode();assert.equal(rate.value,"index");
-assert.deepEqual(rate.options.map(o=>o.value),["index"]);
-assert.equal(ctx.valueScales(12).y.display,false);
-assert.equal(ctx.valueScales(12).ismi.display,true);
-ctx.selected=["ismi","forecast"];ctx.syncRateMode();assert.equal(rate.value,"reported");
-assert.deepEqual(rate.options.map(o=>o.textContent),["As reported"]);
-ctx.selected=["ismi","headline"];ctx.syncRateMode();assert.equal(rate.value,"monthly");
-assert.equal(rate.options.some(o=>["reported","index"].includes(o.value)),false);
-ctx.selected=["forecast"];ctx.syncRateMode();assert.equal(rate.value,"reported");
-ctx.selected=["headline"];ctx.syncRateMode();assert.equal(rate.value,"monthly");
-ctx.selected=["headline"];assert.equal(ctx.valueScales(12).ismi.display,false);
+ctx.syncRateMode();assert.equal(rate.value,"series");
+assert.equal(ctx.hasSeriesRates(ismi),false);
+assert.equal(ctx.hasSeriesRates(forecast),false);
+assert.equal(ctx.hasSeriesRates(pce),true);
+assert.deepEqual(ctx.valuesFor(pce,"series"),pce.rates.monthly);
+assert.deepEqual(ctx.valuesFor(forecast,"series"),forecast.rates.reported);
+assert.deepEqual(ctx.valuesFor(ismi,"series"),ismi.rates.reported);
+ctx.selected=["ismi"];ctx.syncRateMode();assert.equal(ctx.valueScales(12).y.display,false);
+ctx.selected=["headline"];ctx.syncRateMode();assert.equal(ctx.valueScales(12).ismi.display,false);
 console.log("ISMI axes and rate transformations passed for live and PNG font sizes.");

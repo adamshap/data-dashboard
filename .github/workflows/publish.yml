@@ -34,6 +34,7 @@ jobs:
           node automation/tests/test_heatmap.js
           node automation/tests/test_spending.js
           node automation/tests/test_labor.js
+          node automation/tests/test_series_rates.js
           python automation/package_site.py --output _site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

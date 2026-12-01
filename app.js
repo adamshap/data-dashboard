@@ -11,7 +11,7 @@ let data,
   chart,
   version,
   selected = [...defaultSeries];
-const laborChartRates = {}, laborHeatmapRates = {};
+const chartRates = {}, heatmapRates = {};
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
@@ -24,31 +24,37 @@ function hasReportedMeasures() {
   );
 }
 function isLaborView() { return typeof laborView !== "undefined" && laborView; }
-function laborRate(s, rate) {
-  if (rate !== "series" && rate !== "heatmap") return rate;
-  const choices = rate === "series" ? laborChartRates : laborHeatmapRates;
-  const value = choices[s.id] || "year";
-  return s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
+function hasSeriesRates(s) {
+  return !s.rates.reported && s.measure_type !== "labor_level";
 }
-function laborRateControl(s, context) {
+function selectedSeriesRate(s, rate) {
+  if (rate !== "series" && rate !== "heatmap") return rate;
+  if (!hasSeriesRates(s)) return "reported";
+  const choices = rate === "series" ? chartRates : heatmapRates;
+  const value = choices[s.id] || "year";
+  const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
+  if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
+  return ["year","three","six","annualized","monthly"].find(h=>s.rates[h]?.some(Number.isFinite)) || "year";
+}
+function seriesRateControl(s, context) {
   const select=document.createElement("select");
-  select.className="labor-series-rate";
+  select.className="series-rate";
   select.setAttribute("aria-label", (context === "series" ? "Chart rate: " : "Heat map rate: ")+s.name);
   const quarterly=context === "series" && quarterlyChart();
   const item=quarterly ? {...s,frequency:"Quarterly"} : s;
-  const choices=rateChoices(null,[item]).filter(([value])=>context === "series" || value !== "level");
+  const choices=rateChoices(null,[item]).filter(([value])=>(context === "series" || value !== "level") && (value === "level" || item.rates[value]?.some(Number.isFinite)));
   for (const [value,label] of choices) {
     const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);
   }
-  select.value=laborRate(item,context);
+  select.value=selectedSeriesRate(item,context);
   select.addEventListener("change",()=>{
-    (context === "series" ? laborChartRates : laborHeatmapRates)[s.id]=select.value;
+    (context === "series" ? chartRates : heatmapRates)[s.id]=select.value;
     if (context === "series") {renderTable();draw();} else renderHeatmap();
   });
   return select;
 }
 function laborUnit(s, rate) {
-  rate=laborRate(s,rate);
+  rate=selectedSeriesRate(s,rate);
   return s.measure_type === "labor_level" ? s.unit : rate === "level" ? s.level_unit : "percent";
 }
 function laborNormalized(rate = $("rate").value) {
@@ -56,7 +62,7 @@ function laborNormalized(rate = $("rate").value) {
 }
 function laborDisplay(s, value, rate) {
   if (!Number.isFinite(value)) return "—";
-  rate=laborRate(s,rate);
+  rate=selectedSeriesRate(s,rate);
   if (["icsa","ccsa"].includes(s.id)) return value.toFixed(1)+" thousand";
   if (rate === "level" && s.measure_type !== "labor_level") return format(value) + " " + s.level_unit;
   const suffix = {percent:"%",pp:" pp",thousands:" thousand",persons:" persons",weeks:" weeks",hours:" hours",ratio:"",index_level:" index"};
@@ -66,7 +72,7 @@ function isIndexMeasure(s) {
   return ["sentiment", "index"].includes(s.measure_type);
 }
 function valuesFor(s, rate) {
-  if (typeof laborView !== "undefined" && laborView && ["series","heatmap"].includes(rate)) rate=laborRate(s,rate);
+  if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
   if (s.measure_type === "labor_level") return s.rates.reported;
   if (typeof laborView !== "undefined" && laborView && rate === "level") return s.levels;
   if (["momentum", "sentiment", "index", "gap"].includes(s.measure_type)) return s.rates.reported;
@@ -145,7 +151,15 @@ function manufacturingBasisSelect(context) {
   }
   select.value = manufacturingBasis;
   select.addEventListener("change", () => {
-    manufacturingBasis = select.value;
+    const nextBasis=select.value;
+    for (const s of data.series) {
+      const next=manufacturingVariant(s.id,nextBasis,data.series);
+      if (next !== s.id) {
+        if (chartRates[s.id]) chartRates[next]=chartRates[s.id];
+        if (heatmapRates[s.id]) heatmapRates[next]=heatmapRates[s.id];
+      }
+    }
+    manufacturingBasis = nextBasis;
     changeSelection(selected.map(id => manufacturingVariant(id, manufacturingBasis, data.series)));
     renderPicker();
     renderHeatmap();
@@ -188,47 +202,10 @@ function valueScales(size) {
   };
 }
 function syncRateMode() {
-  if (isLaborView()) {
-    const select=$("rate");
-    select.innerHTML='<option value="series">Per-series rates</option>';
-    select.value="series";
-    select.closest("label").hidden=true;
-    return;
-  }
-  const active = hasReportedMeasures(),
-    select = $("rate");
-  const allSentiment = selected.length > 0 && data.series.filter(s => selected.includes(s.id)).every(s => isIndexMeasure(s));
-  const allLaborLevels = isLaborView() && selected.length > 0 && data.series.filter(s=>selected.includes(s.id)).every(s=>s.measure_type === "labor_level");
-  const forced = allLaborLevels ? "reported" : selected.length === 1 && selected[0] === "output_gap" ? "gap" : allSentiment ? "sentiment" : active
-    ? "reported"
-    : selected.length === 1 && selected[0] === "ismi"
-      ? "index"
-      : null;
-  let next = select.value;
-  if (forced && next !== forced) {
-    if (!["reported", "index", "sentiment", "gap"].includes(select.value))
-      previousRate = select.value;
-    next = forced;
-  }
-  if (!forced && ["reported", "index", "sentiment", "gap"].includes(next)) next = previousRate;
-  // Remove irrelevant choices from the DOM. Native Safari pickers can display
-  // <option hidden>, so hiding special modes is not sufficient.
-  const choices = rateChoices(forced);
-  if (!choices.some(([value]) => value === next)) next = "year";
-  select.replaceChildren(...choices.map(([value, label]) => {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    return option;
-  }));
-  select.value = next;
-  if (isLaborView()) select.disabled = allLaborLevels;
-  select.title =
-    forced === "index"
-      ? "ISMI is shown as its published share on the right axis. It is never annualized."
-      : active
-        ? "Forecasts and model trends retain their published annual rates; price-index transformations do not apply."
-        : "";
+  const select=$("rate");
+  select.innerHTML='<option value="series">Per-series rates</option>';
+  select.value="series";
+  select.closest("label").hidden=true;
 }
 function rateChoices(forced, items = chartSeries()) {
   if (isLaborView()) {
@@ -241,7 +218,7 @@ function rateChoices(forced, items = chartSeries()) {
   if (forced === "index") return [["index", "ISMI share"]];
   if (forced === "reported") return [["reported", "As reported"]];
   const activity = items.filter(s => !isIndexMeasure(s)),
-    quarterly = typeof spendingView !== "undefined" && spendingView && activity.some(s => s.frequency === "Quarterly");
+    quarterly = activity.some(s => s.frequency === "Quarterly");
   if (quarterly) return [
     ["year", "Year-over-year"],
     ["six", "2-quarter (ann.)"],
@@ -256,13 +233,15 @@ function rateChoices(forced, items = chartSeries()) {
   ];
 }
 function seriesRateLabel(s, rate) {
-  if (isLaborView()) rate=laborRate(s,rate);
+  rate=selectedSeriesRate(s,rate);
   if (isLaborView() && (rate === "level" || s.measure_type === "labor_level")) return s.level_unit;
-  if (typeof spendingView !== "undefined" && spendingView && s.frequency === "Quarterly" && ["three", "six"].includes(rate))
+  if (!hasSeriesRates(s)) return s.horizon || (s.measure_type === "momentum" ? "Published share" : isIndexMeasure(s) ? "Published index" : "Published annual rate");
+  if (s.frequency === "Quarterly" && ["three", "six"].includes(rate))
     return rate === "three" ? "Quarterly annualized" : "2-quarter annualized";
   return rateChoices(null, [s]).find(([value]) => value === rate)?.[1] || "Unavailable";
 }
 function compactTableNote(items, rate, dates) {
+  if (rate === "series") return Array.from(new Set(items.flatMap(s=>compactTableNote([s],selectedSeriesRate(s,rate),dates).split(/(?<=\.) /)))).join(" ");
   if (typeof laborView !== "undefined" && laborView) return "Units and observation dates are shown for each series. Wage growth is nominal unless labeled real. Rates and job counts are never shown as percentage growth.";
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
     prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment", "index", "gap"].includes(s.measure_type)),
@@ -571,8 +550,8 @@ function axisLabel() {
   if (isLaborView()) {
     if (laborNormalized()) return "Std. dev. (2016–2019)";
     const items=data.series.filter(s=>selected.includes(s.id)),s=items[0];
-    if (items.some(s=>laborRate(s,$("rate").value) !== "level") && items.some(s=>s.measure_type === "labor_level") && items.some(s=>s.measure_type !== "labor_level")) return "Percent / percent change";
-    return !s ? "Value" : laborRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.level_unit : "Percent change";
+    if (items.some(s=>selectedSeriesRate(s,$("rate").value) !== "level") && items.some(s=>s.measure_type === "labor_level") && items.some(s=>s.measure_type !== "labor_level")) return "Percent / percent change";
+    return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.level_unit : "Percent change";
   }
   if (selected.length === 1 && selected[0] === "output_gap") return "% of potential GDP";
   const units = data.series
@@ -714,7 +693,7 @@ function renderSources() {
 function renderTable() {
   renderSources();
   const tableSeries = chartSeries();
-  const expectations = spendingView || isLaborView() || hasReportedMeasures() || selected.includes("ismi") || data.series.some(s => selected.includes(s.id) && isIndexMeasure(s)),
+  const expectations = $("rate").value === "series" || spendingView || isLaborView() || hasReportedMeasures() || selected.includes("ismi") || data.series.some(s => selected.includes(s.id) && isIndexMeasure(s)),
     compact = window.matchMedia("(max-width: 640px)").matches,
     rate = $("rate").value;
   $("indicators")
@@ -793,7 +772,7 @@ function renderTable() {
       const context = document.createElement("span");
       context.className = "indicator-context";
       context.textContent = [
-        s.horizon || (spendingView || isLaborView() ? seriesRateLabel(s, rate) : rate === "reported" || rate === "year" ? "Observed 12-month change" : $("rate").selectedOptions[0].text),
+        s.horizon || seriesRateLabel(s,rate),
         observationLabel(s),
       ].join(" · ");
       td.append(context);
@@ -808,10 +787,7 @@ function renderTable() {
     } else if (expectations) {
       for (const text of [
         displayValue(s, valuesFor(s, $("rate").value)[i]),
-        s.horizon || (spendingView || isLaborView() ? seriesRateLabel(s, rate) :
-          ($("rate").value === "reported" || $("rate").value === "year"
-            ? "Observed 12-month change"
-            : $("rate").selectedOptions[0].text)),
+        s.horizon || seriesRateLabel(s,rate),
         observationLabel(s),
       ]) {
         const cell = document.createElement("td");
@@ -841,7 +817,7 @@ function comparisonStatistics(a, b, rate, dates, start, end) {
     kind = s => s.measure_type || "inflation",
     compatible = kind(a) !== "momentum" && kind(a) === kind(b) &&
       (a.unit || "percent") === (b.unit || "percent") && a.unit !== "index" && b.unit !== "index" && (a.horizon || "") === (b.horizon || "") &&
-      (typeof laborView === "undefined" || !laborView || seriesRateLabel(a,rate) === seriesRateLabel(b,rate));
+      (rate !== "series" || seriesRateLabel(a,rate) === seriesRateLabel(b,rate));
   if (!n) return {n, compatible, gap: null, correlation: null};
   const meanA = pairs.reduce((sum, p) => sum + p.a, 0) / n,
     meanB = pairs.reduce((sum, p) => sum + p.b, 0) / n;
@@ -857,6 +833,7 @@ function comparisonStatistics(a, b, rate, dates, start, end) {
     correlation: n >= 3 && varianceA > 0 && varianceB > 0
       ? Math.max(-1, Math.min(1, cross / Math.sqrt(varianceA * varianceB))) : null};
 }
+function rateModeLabel() { return "each series’ selected rate"; }
 function renderComparison() {
   const items = chartSeries(),
     aSelect = $("comparison-a"), bSelect = $("comparison-b");
@@ -883,7 +860,7 @@ function renderComparison() {
   const gap = stats.gap === null ? null : Math.abs(stats.gap) < .005 ? 0 : stats.gap;
   $("comparison-gap").textContent = gap === null ? "—" : (gap > 0 ? "+" : "") + (isLaborView() ? laborDisplay(a,gap,$("rate").value).replace(/%$/, " pp") : gap.toFixed(2)+" pp");
   $("comparison-correlation").textContent = stats.correlation === null ? "—" : stats.correlation.toFixed(2);
-  const notes = [`Uses ${isLaborView() ? "each series’ selected rate" : "the chart’s rate"} and matched ${quarterlyChart() ? "quarters" : "months"} only; missing observations are not filled.`];
+  const notes = [`Uses ${rateModeLabel()} and matched ${quarterlyChart() ? "quarters" : "months"} only; missing observations are not filled.`];
   if (!stats.compatible) notes.push("Average gap requires matching units, measure types and horizons.");
   if (stats.n && stats.correlation === null) notes.push("Correlation needs at least 3 matched values and variation in both series.");
   $("comparison-note").textContent = notes.join(" ");
@@ -921,7 +898,7 @@ function draw() {
     const s = items.find((x) => x.id === id),
       plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
     return {
-      label: seriesLabel(s)+(isLaborView() && s.measure_type === "labor_growth" ? " · "+seriesRateLabel(s,rate) : ""),
+      label: seriesLabel(s)+" · "+seriesRateLabel(s,rate),
       yAxisID: seriesAxis(s),
       isBls: s.source === "BLS via FRED",
       unit: isLaborView() && laborNormalized(rate) ? "labor_zscore" : isLaborView() && rate === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
@@ -954,28 +931,29 @@ function draw() {
     remove.title = "Remove " + d.label;
     remove.onclick = () =>
       changeSelection(selected.filter((id) => id !== selected[i]));
-    if (isLaborView()) {
-      const name=document.createElement("span");name.className="labor-series-name";
+    {
+      const name=document.createElement("span");name.className="series-name";
       name.textContent=seriesLabel(items.find(s=>s.id===d.seriesId));chip.append(swatch,name);
-    } else chip.append(swatch,document.createTextNode(d.label));
-    if (isLaborView()) {
+    }
+    {
       const s=items.find(s=>s.id===d.seriesId);
-      if (s.measure_type === "labor_growth") {chip.className="labor-series-choice";chip.append(laborRateControl(s,"series"));}
+      if (hasSeriesRates(s)) {chip.className="series-choice";chip.append(seriesRateControl(s,"series"));}
     }
     chip.append(remove);
     $("legend").append(chip);
   });
   $("empty-chart").hidden = selected.length !== 0;
   $("chart-note").textContent =
-    rate === "three" && selected.includes("trimmed")
+    selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
       ? "Dallas Fed does not publish a three-month trimmed mean rate."
-      : rate === "monthly" && selected.includes("trimmed")
+      : selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "monthly"
         ? "Trimmed mean monthly change is derived from the published one-month annual rate."
         : "";
   if (selected.some((id) => ["cyclical_pce", "acyclical_pce"].includes(id))) {
-    const sfNote = ["three", "six"].includes(rate)
+    const sfRates=items.filter(s=>["cyclical_pce","acyclical_pce"].includes(s.id)).map(s=>selectedSeriesRate(s,rate));
+    const sfNote = sfRates.some(r=>["three", "six"].includes(r))
       ? "SF Fed publishes one-month annualized and 12-month cyclical/acyclical rates; this horizon is unavailable."
-      : rate === "monthly"
+      : sfRates.includes("monthly")
         ? "SF Fed monthly changes are derived from the published, rounded annualized rates."
         : "";
     if (sfNote)
@@ -997,7 +975,7 @@ function draw() {
     $("chart-note").textContent +=
       ($("chart-note").textContent ? " " : "") +
       "Supply/demand series are contributions, in percentage points." +
-      (["three", "six"].includes(rate)
+      (items.some(s=>s.unit === "pp" && ["three","six"].includes(selectedSeriesRate(s,rate)))
         ? " Their 3- and 6-month views are unavailable."
         : "");
   if (quarterlyChart())
@@ -1006,7 +984,7 @@ function draw() {
       (items.some(s => s.aggregation === "Quarterly average of monthly levels") ? " Other monthly measures use quarterly averages." : "");
   if (data.series.some(s => selected.includes(s.id) && isIndexMeasure(s)))
     $("chart-note").textContent += " Indexes use the right axis (standard deviations from 2016–2019); the table shows published values.";
-  if (selected.includes("real_retail") && ["year", "reported"].includes(rate))
+  if (selected.includes("real_retail") && ["year", "reported"].includes(selectedSeriesRate(items.find(s=>s.id==="real_retail"),rate)))
     $("chart-note").textContent += " Real retail gaps reflect missing October 2025 CPI used in the deflator.";
   if (data.series.some(s => selected.includes(s.id) && s.price_basis === "Nominal"))
     $("chart-note").textContent += " Nominal manufacturing series include price changes.";
@@ -1024,7 +1002,7 @@ function draw() {
     )
   )
     $("chart-note").textContent +=
-      " Forecasts retain their labeled horizons; observed inflation uses 12-month changes.";
+      " Expectations retain their published horizons; observed inflation uses each series’ selected rate.";
   if (selected.some((id) => id.startsWith("exp_market")))
     $("chart-note").textContent +=
       " Market measures are monthly averages and include risk/liquidity premiums.";
@@ -1252,7 +1230,7 @@ window.addEventListener("resize", () => {
   else positionDateRange();
 });
 function heatmapSeries(s, dates, rate = "year") {
-  if (typeof laborView !== "undefined" && laborView && rate === "heatmap") rate=laborRate(s,rate);
+  if (rate === "heatmap") rate=selectedSeriesRate(s,rate);
   const values = s.rates.reported || s.rates[rate] || [],
     reference = s.benchmark_unavailable ? [] : dates.flatMap((date, i) => date >= "2016-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
     mean = reference.length >= 2 ? reference.reduce((sum, v) => sum + v, 0) / reference.length : null,
@@ -1339,13 +1317,10 @@ function heatmapHierarchy(items) {
 }
 function renderHeatmap() {
   if (!data) return;
-  if (isLaborView()) syncLaborHeatmapRate();
+  syncLaborHeatmapRate();
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
-  const months = data.dates.slice(-12), head = document.createElement("tr"), rate = isLaborView() ? "heatmap" : $("heatmap-rate").value;
-  if (spendingView) $("heatmap-rate-note").textContent =
-    (["three", "six"].includes(rate) ? `Monthly series use rolling ${rate === "three" ? "3" : "6"}-month growth; quarterly series use ${rate === "three" ? "one quarter" : "two quarters"}. Annualized. ` : "") +
-    "Output gap: % of potential GDP; indexes retain published levels. Nominal series labeled.";
-  if (isLaborView()) $("heatmap-rate-note").textContent = rate === "reported" ? "Published values; no growth transformation." : "Choose growth rates beside individual measures; rates and job counts keep published units.";
+  const months = data.dates.slice(-12), head = document.createElement("tr"), rate = "heatmap";
+  $("heatmap-rate-note").textContent = "Choose a rate beside each measure; published rates and indexes retain their units.";
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -1393,7 +1368,7 @@ function renderHeatmap() {
           cell.className="labor-definition";cell.textContent=s.definition;detail.append(cell);row.after(detail);info.setAttribute("aria-expanded","true");
         };label.append(info);
       }
-      if (isLaborView() && s.measure_type === "labor_growth") label.append(laborRateControl(s,"heatmap"));
+      if (hasSeriesRates(s)) label.append(seriesRateControl(s,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
       indices.forEach((index, column) => {
@@ -1403,7 +1378,7 @@ function renderHeatmap() {
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${isLaborView() ? laborDisplay(s,stats.mean,rate) : displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = spendingView && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
-          rateLabel = isLaborView() ? s.horizon || seriesRateLabel(s,rate) : s.rates.reported ? s.measure_type === "momentum" ? "published share" : isIndexMeasure(s) ? "published index level" : s.measure_type === "gap" ? "% of potential GDP" : "published annual rate" : spendingView ? seriesRateLabel(s, $("heatmap-rate").value) : $("heatmap-rate").selectedOptions[0].text,
+          rateLabel = seriesRateLabel(s,rate),
           description = average ? `${s.name}: ${reference}; ${rateLabel}.`
             : `${s.name}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`;
         button.type = "button";
@@ -1708,9 +1683,9 @@ $("csv").onclick = () => {
         (s) =>
           s.name +
           " (" +
-          (isLaborView() ? (s.measure_type === "labor_level" || laborRate(s,$("rate").value) === "level" ? s.level_unit : seriesRateLabel(s,$("rate").value)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on right axis" : s.unit === "share"
+          (isLaborView() ? (s.measure_type === "labor_level" || selectedSeriesRate(s,$("rate").value) === "level" ? s.level_unit : seriesRateLabel(s,$("rate").value)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on right axis" : s.unit === "share"
             ? "share; right axis"
-            : $("rate").selectedOptions[0].text) +
+            : seriesRateLabel(s,$("rate").value)) +
           (s.unit === "pp" ? "; pp" : "") +
           (s.seasonal_adjustment === "NSA" ? "; NSA" : "") +
           ")",
@@ -1734,7 +1709,7 @@ $("csv").onclick = () => {
       ],
       { type: "text/csv;charset=utf-8" },
     ),
-    downloadPrefix + "-" + (isLaborView() ? "chart" : $("rate").value) + ".csv",
+    downloadPrefix + "-chart.csv",
   );
 };
 function chartTitle() {
@@ -1742,12 +1717,7 @@ function chartTitle() {
     .map((id) => seriesLabel(data.series.find((s) => s.id === id)))
     .join(" · ");
 }
-function chartDisplayLabel() {
-  if (isLaborView()) return "Published values and selected growth rates";
-  const label=$("rate").selectedOptions[0].text;
-  return isLaborView() && data.series.some(s=>selected.includes(s.id) && s.measure_type === "labor_level") && data.series.some(s=>selected.includes(s.id) && s.measure_type !== "labor_level")
-    ? label+" · other measures in published units" : label;
-}
+function chartDisplayLabel() { return "Rates and horizons shown in the legend"; }
 function canvasLines(ctx, text, width) {
   const lines = [];
   let line = "";
@@ -1892,7 +1862,8 @@ async function exportChart(mode) {
 }
 $("png").onclick = () => exportChart("download");
 $("share").onclick = () => exportChart("share");
-load(true).catch(() => {
+load(true).catch((error) => {
+  console.error("Dashboard load failed",error);
   $("status").textContent =
     "Unable to load the data. Please refresh to try again.";
 });
