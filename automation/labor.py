@@ -123,12 +123,17 @@ def fred_item(spec,values):
     if not reported:desc+=' Chart rates are compounded changes in the published level; quarterly observations are not interpolated.'
     if spec['code'] in ('ICSA','CCSA'):desc+=' Monthly mean of weekly observations; the latest month may be partial.'
     if spec['code']=='NROU':desc+=' CBO estimate, not directly observed unemployment. Future projections are excluded.'
+    if spec['code']=='U6RATE':
+        desc='Broad unemployment (U-6): unemployed people, marginally attached workers, and involuntary part-time workers, as a share of the labor force plus marginally attached workers. Seasonally adjusted. Source: https://fred.stlouisfed.org/series/U6RATE'
     item=measure(spec,values,source_for(spec),reported=reported,unit=native_unit(spec) if reported else 'percent',definition=desc)
+    if spec['code']=='U6RATE':item['name']='Broad unemployment (U-6)'
     if spec['code'] in ('ICSA','CCSA'):item['partial_month']=True;item['frequency']='Monthly'
     return item
 
 def parse_atlanta(raw):
     workbook=pd.ExcelFile(BytesIO(raw));items=[]
+    header=pd.read_excel(workbook,sheet_name='data_overall',header=None,nrows=1)
+    stamps=[v.date().isoformat() for v in header.iloc[0] if isinstance(v,(datetime,pd.Timestamp)) and v.year>1990]
     sheets=['data_overall','data_chart2','data_chart3','Race','Education','Age','Sex','Occupation','Industry','Census Divisions','Full-Time or Part-Time','Job Switcher','MSA or non-MSA','Average Wage Quartile','Paid Hourly','Overall 12ma','Alternative WGT','WGT_1983']
     for sheet in sheets:
         f=pd.read_excel(workbook,sheet_name=sheet,header=None)
@@ -150,6 +155,7 @@ def parse_atlanta(raw):
             definition='Atlanta Fed Wage Growth Tracker. '+smooth+' of individual 12-month nominal wage changes; median unless explicitly labeled mean, trimmed mean, percentile, or zero-change share. This is already a growth rate and is never compounded again. Source: '+ATLANTA_PAGE
             item=measure(spec,values,'Atlanta Fed · Wage Growth Tracker',reported=True,definition=definition)
             item['horizon']=smooth+' · '+('zero-change share' if 'zero wage' in label else '12-month wage change')
+            if len(stamps)==1:item['_release']=dict(date=stamps[0],period=item['through'],kind='Workbook updated',url=ATLANTA_PAGE)
             items.append(item)
     if len({s['id'] for s in items})!=len(items):raise ValueError('Duplicate Atlanta series')
     return items
@@ -251,10 +257,12 @@ def derived(items):
     if {'unrate','nrou'}<=by.keys():
         u=by['unrate']['_levels'];q=u.groupby(u.index.asfreq('Q'));means=q.mean();counts=q.count();means[counts!=3]=np.nan;means.index=means.index.asfreq('M')
         make('unemployment_gap','Unemployment gap (U − CBO noncyclical rate)',means-by['nrou']['_levels'],'Unemployment · Gap','pp','Quarterly average of BLS unemployment rate minus CBO noncyclical unemployment rate, in percentage points. Positive means more unemployment than the CBO benchmark. Only complete three-month quarters; missing months are not interpolated. CBO benchmark is estimated, not observed.',True)
-    for key in ['payems','uspriv','usgovt','manemp','uscons','ustpu','uspbs','usehs','uslah','temphelps','usmine','dmanemp','ndmanemp','uswtrade','ustrade','usinfo','usfire','usserv','ces6562000001','ces6561000001','ce16ov']:
+    payrolls=[s['id'] for s in items if s.get('group') in ['Employment · Payrolls','Employment · Payroll levels']]
+    household=['ce16ov','lns12500000','lns12600000']
+    for key in payrolls+household:
         if key in by:
             s=by[key];v=s['_levels'].reindex(pd.period_range(s['_levels'].index[0],s['_levels'].index[-1],freq='M'))
-            make(key+'_change',s['name']+' · Monthly change',v.diff(),'Employment · Monthly job changes' if key!='ce16ov' else 'Employment · Household survey','thousands','First difference of the published seasonally adjusted employment level, in thousands. No interpolation. '+('Household-survey employment counts people, not payroll jobs.' if key=='ce16ov' else 'Establishment-survey payroll jobs; revisions and annual benchmarks incorporated.'))
+            make(key+'_change',s['name']+' · Monthly change',v.diff(),'Employment · Monthly job changes' if key not in household else 'Employment · Household survey','thousands','First difference of the published seasonally adjusted employment level, in thousands. No interpolation. '+('Household-survey employment counts people, not payroll jobs.' if key in household else 'Establishment-survey payroll jobs; revisions and annual benchmarks incorporated.'))
     return output
 
 def publish(content):
@@ -266,6 +274,7 @@ def publish(content):
         pd.DataFrame({'date':content['dates'],**{s['id']:s['levels'] for s in content['series']}}).to_excel(writer,sheet_name='Series levels',index=False)
         pd.DataFrame([{k:v for k,v in s.items() if k not in ('rates','levels')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
         pd.DataFrame([dict(source=k,**v) for k,v in content['source_releases'].items()]).to_excel(writer,sheet_name='Source dates',index=False)
+        pd.DataFrame([dict(series_id=k,**v) for k,v in content.get('series_releases',{}).items()]).to_excel(writer,sheet_name='Series update dates',index=False)
         pd.DataFrame([dict(date=k,**v) for k,v in content['census_observations'].items()]).to_excel(writer,sheet_name='Census shortage survey',index=False)
         for ws in writer.sheets.values():ws.freeze_panes='B2';ws.column_dimensions['A'].width=24
     for name,value in [('labor-data.json',raw),('labor.csv',frame.to_csv(index=False,float_format='%.6f').encode()),('labor.xlsx',book.getvalue()),('labor-manifest.json',(json.dumps(dict(version=version,bea_through=content['bea_through'],latest_month=content['latest_month']))+'\n').encode())]:
@@ -297,9 +306,32 @@ def run(cache=None):
     tasks.append(('Census labor shortages',lambda:qpc_updates(previous,get)))
     def adp():
         metadata=json.loads(get(ADP_JSON));link=urljoin(ADP_PAGE,metadata['reportDownloadLink'])
-        return parse_adp(get(link))
+        values=parse_adp(get(link));stamp=re.search(r'/us_wage/(\d{8})/',metadata['reportDownloadLink'])[1]
+        at=datetime.strptime(stamp,'%Y%m%d').date().isoformat()
+        period=datetime.strptime(str(metadata['reportMonth'])+' '+str(metadata['reportYear']),'%B %Y').strftime('%Y-%m')
+        for s in values:
+            if s['through']!=period:raise ValueError('ADP history and release metadata differ')
+            s['_release']=dict(date=at,period=period,kind='Released',url=ADP_PAGE)
+        return values
     tasks.append(('ADP pay',adp))
-    tasks.append(('Indeed posted wages',lambda:parse_indeed(get(INDEED+'posted-wage-growth-by-country.csv'),get(INDEED+'posted-wage-growth-by-sector.csv'))))
+    def indeed():
+        blobs=[];records=[]
+        for filename in ['posted-wage-growth-by-country.csv','posted-wage-growth-by-sector.csv']:
+            url='https://api.github.com/repos/hiring-lab/indeed-wage-tracker/commits?path='+filename+'&per_page=1'
+            try:
+                commit=json.loads(get(url))[0];sha=commit['sha']
+                # Pin the observations to the commit whose date is displayed.
+                blob=get('https://raw.githubusercontent.com/hiring-lab/indeed-wage-tracker/'+sha+'/'+filename)
+                records.append(dict(date=commit['commit']['committer']['date'][:10],kind='Data updated',url='https://github.com/hiring-lab/indeed-wage-tracker/commit/'+sha))
+            except Exception:
+                blob=get(INDEED+filename);records.append(None)
+            blobs.append(blob)
+        values=parse_indeed(*blobs)
+        for s in values:
+            candidate=records[0 if s['id'].startswith('indeed_overall') else 1]
+            s['_release']={**candidate,'period':s['through']} if candidate else False
+        return values
+    tasks.append(('Indeed posted wages',indeed))
     census=previous.get('census_observations',{});all_values={}
     for label,result,error in ThreadPoolExecutor(5).map(safe,tasks):
         if error:errors.append(label+': '+error);continue
@@ -343,8 +375,23 @@ def run(cache=None):
         at=day(text(re.search(r'class="series-meta-updated-date">([^<]+)',raw)[1]))
         end=re.search(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)[1]
         if s['frequency']=='Quarterly':end=str(pd.Period(end,freq='M').asfreq('Q').asfreq('M'))
-        if end!=s['through']:return None
+        if end!=s['through'] and not(s['code']=='NROU' and end>=s['through']):return None
         return dict(date=at,period=s.get('source_period',s['through']),kind='FRED updated',url=url)
+    def bls_release(source,s):
+        aliases={'BLS · Employment situation':'empsit','BLS · Employment cost index':'eci','BLS · Usual weekly earnings':'wkyeng','BLS · Productivity and costs':'prod2','BLS · JOLTS':'jolts','BLS · Labor force flows':'empsit'}
+        if source not in aliases:return None
+        url='https://www.bls.gov/news.release/'+aliases[source]+'.nr0.htm'
+        body=text(get(url).decode(errors='replace'));start=re.search(r'(?:Transmission|embargoed)',body,re.I)
+        if not start:raise ValueError('BLS publication header unavailable')
+        header=body[start.start():start.start()+2500]
+        stamp=re.search(r'([A-Za-z]+\s+\d{1,2},\s+20\d{2})',header)
+        if not stamp:raise ValueError('BLS release date unavailable')
+        at=day(stamp[1]);p=pd.Period(s['through'],freq='M')
+        month=p.strftime('%B')+r'\s+'+str(p.year)
+        quarter=['First','Second','Third','Fourth'][(p.month-1)//3]+r'\s+Quarter\s+'+str(p.year)
+        if not re.search(quarter if s['frequency']=='Quarterly' and aliases[source] not in ['eci'] else month,header,re.I):raise ValueError('BLS report period mismatch')
+        if at>pd.Timestamp.now(tz='America/New_York').date().isoformat():raise ValueError('Future BLS release')
+        return dict(date=at,period=s.get('source_period',s['through']),kind='Released',url=url)
     releases={};sources={}
     for s in items:sources.setdefault(s['source'],[]).append(s)
     def release_task(pair):
@@ -369,6 +416,10 @@ def run(cache=None):
                 at=day(stamp[1])
                 if at[:7]<period:return source,None
                 return source,dict(date=at,period=members[0].get('source_period',period),kind='Page updated',url=url)
+            try:
+                original=bls_release(source,members[0])
+                if original and periods=={original['period']}:return source,original
+            except Exception:pass # Explicitly label the verified FRED fallback.
             candidates=[metadata(s) for s in members[:1]]
             candidate=candidates[0]
             if candidate and periods=={candidate['period']}:return source,candidate
@@ -377,8 +428,57 @@ def run(cache=None):
         return source,prior if prior and periods=={prior['period']} else None
     for source,value in ThreadPoolExecutor(5).map(release_task,sources.items()):
         if value:releases[source]=value
+    series_releases={}
+    old_series_releases=previous.get('series_releases',{})
+    old_items={s['id']:s for s in previous.get('series',[])}
+    def verified_prior(s):
+        old=old_items.get(s['id']);r=old_series_releases.get(s['id'])
+        if not old or not r:return None
+        old_values={d:v for d,v in zip(previous['dates'],old['levels']) if v is not None}
+        new_values={d:v for d,v in zip(content_dates,s['levels']) if v is not None}
+        return r if old_values==new_values else None
+    content_dates=dates.astype(str).tolist()
+    catalog_codes={s['code'] for s in catalog}
+    def series_release(s):
+        period=s.get('source_period',s['through'])
+        if gathered[s['id']].get('_release') is False:return s['id'],None
+        candidate=gathered[s['id']].get('_release') or verified_prior(s) or releases.get(s['source'])
+        if s.get('code') in catalog_codes and (not candidate or candidate.get('kind')!='Released'):
+            try:candidate=metadata(s)
+            except Exception:candidate=verified_prior(s)
+        return s['id'],candidate if candidate and candidate['period']==period else None
+    for key,candidate in ThreadPoolExecutor(6).map(series_release,items):
+        if candidate:series_releases[key]=candidate
+    input_releases={}
+    for spec in catalog:
+        if spec['kind']!='deflator':continue
+        key=spec['id'];values=all_values.get(key)
+        if values is None:continue
+        through=str(values.last_valid_index())
+        try:candidate=metadata({**spec,'through':through})
+        except Exception:candidate=previous.get('input_releases',{}).get(key)
+        if candidate and candidate['period']==through:input_releases[key]=candidate
+    # Calculations have input update dates, not independent statistical releases.
+    def calculation_inputs(s):
+        key=s['id']
+        if key=='vacancy_unemployment':return ['jtsjol','unemploy']
+        if key=='unemployment_gap':return ['unrate','nrou']
+        if key.endswith('_change'):return [key.removesuffix('_change')]
+        if key.startswith('real_'):
+            original=key.removeprefix('real_')
+            return [original,'cpiaucsl' if original in ['ces0500000003','ces0500000011'] else 'cwsr0000sa0']
+        return []
+    for s in items:
+        if not s['source'].startswith('Dashboard calculations'):continue
+        inputs=calculation_inputs(s);available={**input_releases,**series_releases};candidates=[available[key] for key in inputs if key in available]
+        if inputs and len(candidates)==len(inputs):
+            latest=max(candidates,key=lambda v:v['date']);series_releases[s['id']]={**latest,'kind':'Inputs updated','period':s.get('source_period',s['through'])}
+    # A verified posting date may predate the estimated quarter for CBO's model.
+    # It remains a posting date, never a fabricated release for that quarter.
     inflation=json.loads((ROOT/'data.json').read_text())
-    content=dict(dates=dates.astype(str).tolist(),series=items,groups=[[g,ids,g.split(' · ')[0]] for g,ids in groups.items()],latest_month=str(dates[-1]),bea_through=gathered['payems']['through'],cpi_through='',source_releases=releases,recessions=inflation.get('recessions'),census_observations=census,updated_at=datetime.now(timezone.utc).isoformat())
+    recession_release=inflation.get('source_releases',{}).get('NBER recession dates / FRED')
+    if recession_release:releases['NBER recession dates / FRED']=recession_release
+    content=dict(dates=dates.astype(str).tolist(),series=items,groups=[[g,ids,g.split(' · ')[0]] for g,ids in groups.items()],latest_month=str(dates[-1]),bea_through=gathered['payems']['through'],cpi_through='',source_releases=releases,series_releases=series_releases,input_releases=input_releases,recessions=inflation.get('recessions'),census_observations=census,updated_at=datetime.now(timezone.utc).isoformat())
     if {k:v for k,v in content.items() if k!='updated_at'}!={k:v for k,v in previous.items() if k!='updated_at'}:publish(content)
     print('Labor market:',len(items),'series; payrolls through',content['bea_through'])
     if errors:raise RuntimeError('; '.join(errors))

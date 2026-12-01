@@ -61,6 +61,14 @@ class LaborTests(unittest.TestCase):
         self.assertTrue(all(s.get('benchmark_unavailable') for s in series.values() if s['id'].startswith(('adp_','indeed_'))))
         self.assertLessEqual(pd.Period(d['latest_month'],freq='M'),labor.observation_month())
         self.assertLessEqual(pd.Period(series['nrou']['through'],freq='M'),(labor.observation_month().asfreq('Q')-1).asfreq('M'))
+        for s in d['series']:
+            if s['group'] in ['Employment · Payroll levels','Employment · Household survey']:
+                self.assertEqual(s['measure_type'],'labor_level',s['id'])
+                self.assertEqual(s['unit'],'thousands',s['id'])
+                self.assertTrue(all(v is None for v in s['rates']['year']),s['id'])
+        columns=pd.read_csv(labor.ROOT/'labor.csv',nrows=0).columns
+        self.assertNotIn('payems_year',columns)
+        self.assertIn('payems_change_reported',columns)
 
     def test_unavailable_sources_preserve_validated_histories(self):
         before=json.loads((labor.ROOT/'labor-data.json').read_text());published=[]
@@ -72,5 +80,17 @@ class LaborTests(unittest.TestCase):
             for s in before['series']:
                 self.assertEqual(after[s['id']]['levels'],s['levels'],s['id'])
                 self.assertEqual(after[s['id']]['rates'],s['rates'],s['id'])
+
+    def test_individual_update_dates_match_displayed_periods(self):
+        d=json.loads((labor.ROOT/'labor-data.json').read_text());records=d['series_releases']
+        self.assertEqual(set(records),{s['id'] for s in d['series']})
+        for s in d['series']:
+            r=records[s['id']]
+            self.assertEqual(r['period'],s.get('source_period',s['through']),s['id'])
+            self.assertRegex(r['date'],r'^\d{4}-\d{2}-\d{2}$')
+            self.assertTrue(r['url'].startswith('https://'))
+        self.assertEqual(records['nrou']['kind'],'FRED updated')
+        self.assertEqual(records['indeed_overall']['kind'],'Data updated')
+        self.assertEqual(records['real_ces0500000003']['date'],max(records['ces0500000003']['date'],d['input_releases']['cpiaucsl']['date']))
 
 if __name__=='__main__':unittest.main()
