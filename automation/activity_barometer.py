@@ -11,10 +11,6 @@ import argparse, hashlib, json, sys
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import TimeSeriesSplit
-from sklearn.pipeline import make_pipeline
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import Ridge
 from xgboost import XGBRegressor
 from threadpoolctl import threadpool_limits
 from spending import fetch
@@ -24,8 +20,7 @@ from barometer import atomic_json
 ROOT=Path(__file__).resolve().parents[1]
 POTENTIAL_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPPOT'
 POTENTIAL_PAGE='https://fred.stlouisfed.org/series/GDPPOT'
-METHOD='xgboost-gdp-bridge-v2'
-BRIDGE_FEATURES=('real_pce:quarter_to_date:lag0','industrial_production:quarter_to_date:lag0')
+METHOD='xgboost-direct-gdp-v3'
 GRID=[dict(max_depth=d,reg_lambda=r) for d in (2,3) for r in (10,50)]
 PARAMETERS=dict(n_estimators=200,learning_rate=.04,min_child_weight=10,
     subsample=.8,colsample_bytree=.5,reg_alpha=1,max_bin=64,
@@ -105,38 +100,27 @@ def dataset(data,as_of):
 def training_indices(dates,y,availability,origin):
     return np.flatnonzero((dates>=pd.Period('1985-01',freq='M')) & (dates<dates[origin]) & (availability<=dates[origin]) & np.isfinite(y))
 
-def bridge_prediction(bridge,X):
-    values=X[:,bridge['columns']].copy()
-    values[:,~bridge['usable']]=np.nan
-    return bridge['model'].predict(values)
-
-
-def fit(X,y,parameters,bridge_columns):
+def fit(X,y,parameters):
     active=np.isfinite(X).sum(axis=0)>=36
     if active.sum()<10:raise ValueError('Insufficient activity features')
-    # GDP's monthly bridge can extrapolate extreme spending/production moves;
-    # XGBoost refines it with all available indicators and their monthly lags.
-    # Every bridge coefficient, median and scale is estimated on training only.
-    bridge=dict(columns=bridge_columns,usable=np.isfinite(X[:,bridge_columns]).sum(axis=0)>=36,
-        model=make_pipeline(SimpleImputer(strategy='median',keep_empty_features=True),StandardScaler(),Ridge(alpha=10)))
-    values=X[:,bridge_columns].copy();values[:,~bridge['usable']]=np.nan
-    bridge['model'].fit(values,y)
-    model=XGBRegressor(**PARAMETERS,**parameters)
-    model.fit(X[:,active],y,base_margin=bridge_prediction(bridge,X))
-    return model,active,bridge
+    # Fit quarterly GDP growth itself, with no regression offset or base margin.
+    model=XGBRegressor(**PARAMETERS,**parameters,base_score=float(np.mean(y)))
+    model.fit(X[:,active],y)
+    return model,active
 
 
-def predict(model,active,bridge,X):
-    return model.predict(X[:,active],base_margin=bridge_prediction(bridge,X))
+def predict(model,active,X):
+    return model.predict(X[:,active])
 
-def tune(X,y,availability,dates,bridge_columns):
+
+def tune(X,y,availability,dates):
     losses=[]
     for params in GRID:
         scores=[]
         for train,test in TimeSeriesSplit(n_splits=3,test_size=36,gap=3).split(X):
             train=train[availability[train]<=dates[test[0]]]
-            model,active,bridge=fit(X[train],y[train],params,bridge_columns)
-            predictions=predict(model,active,bridge,X[test])
+            model,active=fit(X[train],y[train],params)
+            predictions=predict(model,active,X[test])
             # Score by quarter rather than treating repeated quarterly outcomes
             # as independent observations.
             q=pd.DataFrame(dict(pred=predictions,actual=y[test]),index=dates[test].asfreq('Q-DEC')).groupby(level=0).mean()
@@ -198,19 +182,18 @@ def run(rebuild=False,output_dir=None):
         predictors=[{k:s[k] for k in ('id','rates','publication_lag_months')} for s in specs]),sort_keys=True).encode()).hexdigest()
     if state and state.get('specification_sha256',signature)!=signature:
         raise ValueError('Activity predictors or parameters changed; rebuild history before publishing')
-    bridge_columns=[features.index(name) for name in BRIDGE_FEATURES]
     history={row['date']:row['value'] for row in state.get('history',[])}
     with threadpool_limits(limits=2):
         if not state:
             initial=dates.get_loc('2005-01');ix=training_indices(dates,y,availability,initial)
-            params,validation=tune(X[ix],y[ix],availability[ix],dates[ix],bridge_columns)
+            params,validation=tune(X[ix],y[ix],availability[ix],dates[ix])
             state=dict(method=METHOD,parameters=params,initial_validation=validation,history=[])
         origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2004-12') or i==len(dates)-1]
         for origin in origins:
             ix=training_indices(dates,y,availability,origin)
             if len(ix)<180:raise ValueError('Insufficient observable GDP training history')
-            model,active,bridge=fit(X[ix],y[ix],state['parameters'],bridge_columns)
-            pred=float(predict(model,active,bridge,X[origin:origin+1])[0])
+            model,active=fit(X[ix],y[ix],state['parameters'])
+            pred=float(predict(model,active,X[origin:origin+1])[0])
             if not np.isfinite(pred):raise ValueError('Nonfinite GDP nowcast')
             history[str(dates[origin])]=pred
             if rebuild and len(history)%36==0:print('Activity history: '+str(dates[origin]),flush=True)
@@ -219,12 +202,10 @@ def run(rebuild=False,output_dir=None):
     scale=state.get('scale') or dict(min_gap=min(gaps),max_gap=max(gaps))
     for row in rows:row['position']=dial_position(row['value'],row['benchmark'],scale)
     report=diagnostics(rows,y,dates,features,model,active)
-    report['gain_interpretation']='Importance describes XGBoost corrections only, not the separate spending/production bridge.'
-    report['bridge']=dict(inputs=list(BRIDGE_FEATURES),ridge_penalty=10,usable=bridge['usable'].tolist(),coefficients_standardized=bridge['model'][-1].coef_.tolist())
-    public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',units='percent',target_rate='quarterly_annualized',
+    public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,units='percent',target_rate='quarterly_annualized',
         as_of=as_of,as_of_month=str(dates[-1]),target_quarter=quarter,benchmark=cbo['growth'][quarter],benchmark_source=cbo,
         value=rows[-1]['value'],position=rows[-1]['position'],scale=scale,history=rows,
-        methodology='Current-quarter real GDP growth, quarter-on-quarter annualized. A regularized spending/industrial-production bridge is refined by XGBoost using all dashboard indicators and 12 monthly lags. Approximate publication delays and actually available live readings; historical estimates use revised data, not real-time vintages.')
+        methodology='Current-quarter real GDP growth, quarter-on-quarter annualized. XGBoost directly predicts GDP growth from all dashboard indicators and 12 monthly lags, with no separate regression baseline or indicator-specific offset. Approximate publication delays and actually available live readings; historical estimates use revised data, not real-time vintages.')
     state.update(specification_sha256=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],scale=scale,predictors=specs,diagnostics=report)
     atomic_json(destination/'automation/activity-potential.json',cbo)
     atomic_json(state_path,state);atomic_json(output,public)

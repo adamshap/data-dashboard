@@ -70,20 +70,18 @@ class ActivityBarometerTests(unittest.TestCase):
         changed=levels.copy();changed.iloc[5:]=999999.
         np.testing.assert_equal(q[:6],quarter_momentum(changed,dates,1)[:6])
 
-    def test_bridge_and_boosting_are_train_only_and_predict_together(self):
+    def test_xgboost_fits_gdp_directly_without_a_regression_offset(self):
+        from xgboost import XGBRegressor
         rng=np.random.default_rng(41)
         X=rng.normal(size=(100,12));y=2+1.2*X[:,0]+.8*X[:,1]
+        X[:,11]=np.nan
         with patch.dict(PARAMETERS,dict(n_estimators=10)):
-            model,active,bridge=fit(X,y,dict(max_depth=2,reg_lambda=50),[0,1])
-        coef=bridge['model'][-1].coef_.copy()
-        future=np.zeros((1,12));future[0,:2]=20
-        forecast=predict(model,active,bridge,future)
-        self.assertGreater(forecast[0],max(y),'Prediction must include the bridge, not just XGBoost residuals')
-        np.testing.assert_equal(coef,bridge['model'][-1].coef_,'Prediction cannot refit preprocessing')
-        no_history=X.copy();no_history[:,0]=np.nan
-        with patch.dict(PARAMETERS,dict(n_estimators=10)):
-            model,active,bridge=fit(no_history,y,dict(max_depth=2,reg_lambda=50),[0,1])
-        self.assertFalse(bridge['usable'][0])
-        self.assertTrue(np.isfinite(predict(model,active,bridge,future)).all())
+            model,active=fit(X,y,dict(max_depth=2,reg_lambda=50))
+            reference=XGBRegressor(**PARAMETERS,max_depth=2,reg_lambda=50,base_score=float(np.mean(y)))
+            reference.fit(X[:,active],y)
+        self.assertFalse(active[11])
+        probe=rng.normal(size=(3,12))
+        np.testing.assert_array_equal(predict(model,active,probe),reference.predict(probe[:,active]))
+        self.assertEqual(model.get_params()['base_score'],float(np.mean(y)))
 
 if __name__=='__main__':unittest.main()
