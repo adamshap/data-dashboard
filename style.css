@@ -1549,3 +1549,10 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 @media(max-height:560px) { .picker-selected-series { min-height:28px; } }
 
 #heatmap-detail:empty { display:none; }
+
+@media(max-width:640px) {
+  .toolbar .range-group { gap:8px; }
+  .toolbar .range-group label { font-size:11px; line-height:1.2; }
+  .toolbar .range-group input[type="month"] { height:32px; min-height:32px; margin-top:3px; padding:3px 7px; font-size:14px; border-radius:7px; }
+  .toolbar .range-group input[type="month"]:focus { font-size:16px; }
+}
