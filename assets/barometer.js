@@ -99,7 +99,7 @@
       const angle = Math.PI * (1 - result.position), needle = root.querySelector(".barometer-needle");
       needle.setAttribute("x2",(240 + 166 * Math.cos(angle)).toFixed(3));
       needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));
-      root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied inflation " + latestValue.toFixed(2) + "% three months ahead.");
+      root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied 1-quarter-ahead inflation " + latestValue.toFixed(2) + "%.");
       root.querySelector(".barometer-period").textContent = new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of + "-01T00:00:00Z"));
       root.querySelector(".barometer-dial").removeAttribute("hidden");
       root.querySelector(".barometer-status").hidden = true;
