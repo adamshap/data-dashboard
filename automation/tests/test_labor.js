@@ -36,5 +36,16 @@ for(const h of ['monthly','three','six','year']) {
  assert.ok(Math.abs(stats.mean-raw.reduce((a,b)=>a+b,0)/raw.length)<1e-10);
  assert.deepEqual(ctx.heatmapSeries(get('wgt_data_overall_overall'),data.dates,h).values,get('wgt_data_overall_overall').rates.reported,'Published wage growth stays unchanged across rate choices');
 }
+assert.equal(ctx.laborSeriesName(get('eciwag'),true),'Wages & salaries · Private industry');
+assert.equal(ctx.laborSeriesName(get('eciwag')),'ECI: Wages & salaries · Private industry');
+assert.equal(ctx.laborSeriesName(get('ces3000000003'),true),'Manufacturing');
+assert.equal(ctx.laborSeriesName(get('ahetpi'),true),'Total Private · Production & nonsupervisory');
+assert.equal(ctx.laborSeriesName(get('ces0500000003')),'Hourly earnings · Total Private');
+assert.equal(ctx.laborSeriesName(get('real_ces0500000003')),'Real hourly earnings · Total Private');
+assert.ok(get('ces0500000003').name.startsWith('Average Hourly Earnings of All Employees'),'Provider names remain intact');
+for (const [group,ids] of data.groups) {
+ const original=ids.map(id=>get(id).name),short=ids.map(id=>ctx.laborSeriesName(get(id),true));
+ if (new Set(original).size === ids.length) assert.equal(new Set(short).size,ids.length,group+' must keep each measure distinguishable');
+}
 const html=fs.readFileSync(path.join(__dirname,'../../labor.html'),'utf8');assert.ok(html.includes('data-dashboard="labor"'));assert.ok(html.includes('id="share"'));assert.ok(html.includes('id="labor-heatmap-family"'));
 console.log('Labor: native units, mixed-unit comparison, quarterly rates, growth/level separation, heat-map baselines and mobile sharing passed.');
