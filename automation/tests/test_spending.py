@@ -14,6 +14,13 @@ import spending as sp
 
 
 class SpendingTests(unittest.TestCase):
+    def test_personal_income_source_units_and_missing_months(self):
+        s=sp.parse_income(b'observation_date,RPI\n2016-01-01,100\n2016-02-01,.\n2016-03-01,102\n')[0]
+        self.assertEqual(s['code'],'RPI')
+        self.assertEqual(s['level_unit'],'Billions of chained 2017 dollars, SAAR')
+        self.assertTrue(pd.isna(s['_rates']['monthly'].loc['2016-03']))
+        with self.assertRaises(ValueError):sp.parse_income(b'observation_date,WRONG\n2016-01-01,100\n')
+
     def test_official_quarterly_pce_companions(self):
         d=json.loads((sp.ROOT/'spending-data.json').read_text())
         for s in d['series']:
@@ -92,7 +99,7 @@ class SpendingTests(unittest.TestCase):
         self.assertEqual({s['id'] for s in d['series']},sp.ALL_IDS)
         ids=[key for _,keys,_ in d['groups'] for key in keys]
         self.assertEqual(len(ids),len(set(ids)))
-        self.assertEqual(len(d['series']),59)
+        self.assertEqual(len(d['series']),len(sp.ALL_IDS))
         self.assertEqual({s['id'] for s in d['series'] if s['id'].startswith('epu')},{'epu','epu_monetary','epu_fiscal'})
         self.assertEqual({s['id'] for s in d['series'] if s['id'].startswith('shortage')},{'shortage'})
         self.assertIsInstance(d['source_releases'],dict)
@@ -138,7 +145,7 @@ class SpendingTests(unittest.TestCase):
             self.assertIsNone(current['industrial_production']['levels'][-1])
             self.assertEqual(new['dates'][-1],str(next_month))
             self.assertAlmostEqual(current['real_pce']['rates']['year'][i],pce[0]['rates']['year'][i],places=6)
-            self.assertEqual(len(new['series']),59)
+            self.assertEqual(len(new['series']),len(sp.ALL_IDS))
 
     def test_manufacturing_nominal_growth_and_separate_price_adjustment(self):
         f=pd.DataFrame({'observation_date':['2016-01-01','2016-02-01']})

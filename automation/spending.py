@@ -23,6 +23,7 @@ ROOT=Path(__file__).resolve().parents[1]
 BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
 BEA_GDP='https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'
 FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id=INDPRO,IPMAN,RRSFS'
+INCOME_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=RPI'
 MICH='https://www.sca.isr.umich.edu/files/tbmics.csv'
 MICH_COMPONENTS='https://www.sca.isr.umich.edu/files/tbmiccice.csv'
 PHILLY='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/MBOS/Historical-Data/Diffusion-Indexes/bos_dif.csv'
@@ -56,6 +57,7 @@ DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods exc
 GROUPS=[
  ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap'],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services','real_durables','real_nondurables','real_retail'],'Households'],
+ ['Households · Income',['real_income'],'Households'],
  ['Households · Housing investment',['real_residential'],'Households'],
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_intellectual'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
@@ -188,6 +190,18 @@ def parse_production(raw):
     return result
 
 
+def parse_income(raw):
+    frame=pd.read_csv(BytesIO(raw),na_values=['.'])
+    if list(frame.columns)!=['observation_date','RPI']:raise ValueError('Real personal income CSV schema changed')
+    dates=pd.DatetimeIndex(pd.to_datetime(frame.observation_date,errors='raise')).to_period('M')
+    values=pd.Series(pd.to_numeric(frame.RPI,errors='raise').to_numpy(),index=dates,dtype=float)
+    if values.last_valid_index()>pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M'):raise ValueError('Future personal income observation')
+    item=activity('real_income','Real Personal Income','BEA / FRED · Personal income',values.dropna(),'Households',
+        'BEA personal income adjusted for prices using the PCE price index. Before personal taxes; not disposable personal income. Billions of chained 2017 dollars, seasonally adjusted at annual rates. Distributed by FRED. Source: https://fred.stlouisfed.org/series/RPI','RPI')
+    item['level_unit']='Billions of chained 2017 dollars, SAAR'
+    return [item]
+
+
 def parse_manufacturing(raw):
     f=pd.read_csv(BytesIO(raw),parse_dates=[0]).set_index('observation_date').apply(pd.to_numeric,errors='raise')
     if set(f.columns)!=set(M3_CODES):raise ValueError('Manufacturing/deflator CSV schema changed')
@@ -305,6 +319,8 @@ def release_dates(items,previous,downloader=fetch):
                     if pd.Period(end,freq='Q-DEC')<pd.Period(period.replace(' ',''),freq='Q-DEC'):raise ValueError('FRED quarterly vintage mismatch')
                     inputs.append((day(text(match(r'class="series-meta-updated-date">([^<]+)',raw))),url))
                 at,url=max(inputs);candidate=record(at,period,'Inputs updated' if source.startswith('CBO') else 'FRED updated',url,now)
+            elif source=='BEA / FRED · Personal income':
+                at,url=fred_date('RPI',s['through']);candidate=record(at,period,'FRED updated',url,now)
             elif source.startswith('BEA'):
                 dates={s['source_release_date'] for s in members}
                 if len(dates)!=1:raise ValueError('BEA workbook publication dates disagree')
@@ -385,11 +401,11 @@ def publish(content):
 def run(cache=None):
     previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
     gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS};errors=[]
-    cache_names={BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
+    cache_names={INCOME_URL:'income.csv',BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
     def get(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     def task(pair):
         label,fn=pair
         try:

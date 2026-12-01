@@ -82,19 +82,15 @@
                     autocomplete="off"
                   />
 
+                  <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><p>Selected</p><div id="picker-selected-list"></div></section>
                   <div
                     class="series-categories"
                     role="group"
                     aria-label="Series categories"
                   >
 <button type="button" data-family="All" aria-pressed="true">All</button>
-<button type="button" data-family="Wages" aria-pressed="false">Wages</button>
-<button type="button" data-family="Compensation & unit labor costs" aria-pressed="false">Labor costs</button>
-<button type="button" data-family="Employment" aria-pressed="false">Employment</button>
-<button type="button" data-family="Unemployment" aria-pressed="false">Unemployment</button>
-<button type="button" data-family="Vacancies" aria-pressed="false">Vacancies</button>
-<button type="button" data-family="Flows" aria-pressed="false">Flows</button>
-<button type="button" data-family="Shortages" aria-pressed="false">Shortages</button>
+<button type="button" data-family="Pay" aria-pressed="false">Wages &amp; pay</button>
+<button type="button" data-family="Jobs" aria-pressed="false">Jobs &amp; workers</button>
 </div>
                 </div>
                 <div class="picker-options">
@@ -186,7 +182,7 @@
             aria-label="Labor market indicators over time. Exact values are available in the data table and CSV download."
           ></canvas>
         </div>
-        <p id="chart-note" class="note"></p>
+        <details class="chart-notes"><summary>Notes</summary><p id="chart-note" class="note"></p></details>
         <div class="chart-actions">
           <button id="csv">Chart data <span>CSV ↓</span></button
           ><button id="png">Save chart <span>PNG ↓</span></button>
@@ -243,10 +239,10 @@
         </p>
       </section>
       <details class="sources">
-        <summary>Sources and definitions</summary>
+        <summary>Sources</summary>
         <div id="labor-source-summary">Choose an indicator to see its source and definition.</div>
         <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: NBER recession months.</p>
-        <p id="source-help">Select a measure name for a brief definition.</p>
+        <p id="source-help" hidden>Select a measure name for a brief definition.</p>
       </details>
       <section class="heatmap-section" aria-labelledby="heatmap-heading">
         <div class="table-heading"><h2 id="heatmap-heading">Labor market heat map</h2><span id="heatmap-period"></span></div>

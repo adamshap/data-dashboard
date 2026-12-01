@@ -155,7 +155,7 @@ function chartDateLabel(date) {
 }
 function laborSeriesName(s, grouped = false) {
   const exact = {
-    ce16ov:"Household employment",lns12500000:"Household employment · Full-time",lns12600000:"Household employment · Part-time",
+    jtshir:"Hiring rate",ce16ov:"Household employment",lns12500000:"Household employment · Full-time",lns12600000:"Household employment · Part-time",
     ce16ov_change:"Household employment · Monthly change",lns12500000_change:"Household employment · Full-time · Monthly change",lns12600000_change:"Household employment · Part-time · Monthly change",
     eciwag:"Wages & salaries · Private industry",ecicom:"Total compensation · Private industry",
     cis1020000000000i:"Wages & salaries · Civilian workers",cis1030000000000i:"Benefits · Civilian workers",
@@ -175,6 +175,11 @@ function laborSeriesName(s, grouped = false) {
     return (grouped ? "" : prefix)+exact[s.id];
   }
   const name=s.name;
+  const laborCost=name.match(/^(Nonfarm Business|Business|Manufacturing) Sector: (.+?) for All Workers$/i);
+  if (laborCost) {
+    const metric=laborCost[2].replace(/^./,c=>c.toUpperCase());
+    return (grouped ? "" : laborCost[1]+" · ")+metric;
+  }
   const earnings=name.match(/^Average (Hourly|Weekly) Earnings of (All Employees|Production and Nonsupervisory Employees), (.+)$/i);
   if (earnings) {
     const worker=earnings[2].toLowerCase().startsWith("production") ? " · Production & nonsupervisory" : "";
@@ -250,6 +255,7 @@ function briefSeriesDefinition(s) {
     real_private_final:"Inflation-adjusted consumer spending and private fixed investment.",
     real_domestic_final:"Inflation-adjusted purchases by U.S. consumers, businesses and governments.",
     output_gap:"Real GDP minus CBO potential GDP, as a percentage of potential GDP.",
+    real_income:"Inflation-adjusted personal income before personal taxes.",
     real_pce:"Inflation-adjusted consumer spending.",
     real_retail:"Retail and food services sales adjusted for consumer prices.",
     tfp:"Output growth not explained by measured capital and labor inputs.",
@@ -343,7 +349,7 @@ function fullSeriesDefinition(s) {
   return s.definition.startsWith(full) ? s.definition : full+". "+s.definition;
 }
 function seriesLabel(s) {
-  return displaySeriesName(s) + (isLaborView() && s.code?.startsWith("JTS") ? s.unit === "percent" ? " (rate)" : " (level)" : "") + (axisSide(s) === "right" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+  return displaySeriesName(s) + (isLaborView() && s.code?.startsWith("JTS") ? s.unit === "percent" ? /rate$/i.test(displaySeriesName(s)) ? "" : " (rate)" : " (level)" : "") + (axisSide(s) === "right" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
 }
 function manufacturingVariant(id, basis, series) {
   const candidate = id.replace(/^(real|nominal)_/, basis + "_");
@@ -811,6 +817,25 @@ function syncPicker() {
     input.checked = selected.includes(input.value);
     input.disabled = selected.length === 5 && !input.checked;
   });
+  const selectedHost=$("picker-selected-list");
+  selectedHost.replaceChildren();
+  $("picker-selected").hidden=selected.length===0;
+  selected.forEach((id,index)=>{
+    const series=data.series.find(s=>s.id===id);
+    if (!series) return;
+    const button=document.createElement("button"),name=document.createElement("span"),remove=document.createElement("span");
+    button.type="button";button.className="picker-selected-series";
+    const title=seriesLabel(series);
+    button.setAttribute("aria-label","Remove selected series: "+title);button.title=title;
+    name.textContent=title;remove.textContent="\u00d7";remove.setAttribute("aria-hidden","true");button.append(name,remove);
+    button.addEventListener("click",event=>{
+      event.stopPropagation();
+      changeSelection(selected.filter(value=>value!==id));
+      const buttons=Array.from(selectedHost.querySelectorAll("button"));
+      (buttons[Math.min(index,buttons.length-1)] || $("series-search")).focus();
+    });
+    selectedHost.append(button);
+  });
   $("selection-status").textContent =
     selected.length === 5
       ? "5 of 5 selected · Remove one to add another"
@@ -834,7 +859,7 @@ function filterPicker() {
         label.dataset.definition
       ).toLowerCase();
       const show =
-        (seriesFamily === "All" || group.dataset.family === seriesFamily) &&
+        (seriesFamily === "All" || group.dataset.family === seriesFamily || isLaborView() && (seriesFamily === "Pay" ? ["Wages","Compensation & unit labor costs"].includes(group.dataset.family) : seriesFamily === "Jobs" && !["Wages","Compensation & unit labor costs"].includes(group.dataset.family))) &&
         terms.every((term) => text.includes(term));
       label.hidden = !show;
       if (show) found++;
@@ -1028,7 +1053,7 @@ function renderPicker() {
     let host=$("series-menu");
     if (isLaborView()) {
       if (!families.has(family)) {
-        const section=document.createElement("section"),heading=document.createElement("h3");section.className="picker-family";heading.textContent=family === "Compensation & unit labor costs" ? "Labor costs (BLS)" : family;
+        const section=document.createElement("section"),heading=document.createElement("h3");section.className="picker-family";heading.textContent=family === "Compensation & unit labor costs" ? "Labor costs (BLS)" : family === "Flows" ? "Hiring & separations" : family;
         section.append(heading);host.append(section);families.set(family,section);
       }
       host=families.get(family);
@@ -1106,6 +1131,7 @@ function renderTable() {
   $("table-note").textContent = compact
     ? compactTableNote(tableSeries, rate, data.dates)
     : desktopTableNote(tableSeries, rate, data.dates, expectations);
+  $("table-note").hidden = true;
   $("selected-table-section").hidden = selected.length === 0;
   $("indicators").replaceChildren();
   for (const id of selected) {
@@ -1391,6 +1417,7 @@ function draw() {
     $("chart-note").textContent += " Import-price gaps reflect missing BLS October 2025 data.";
   if ($("recessions").checked)
     $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
+  document.querySelector(".chart-notes").hidden=!$("chart-note").textContent.trim();
   if (chart) {
     const scales = valueScales(12,datasets);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
@@ -1674,6 +1701,15 @@ function heatmapHierarchy(items) {
   for (const series of items.filter(s => !present.has(parents[s.id]))) append(series,0);
   return rows;
 }
+function heatmapGroups(groups) {
+  if (!isLaborView()) return groups;
+  return groups.flatMap(group=>group[0] === "Compensation & unit labor costs"
+    ? [["Labor costs · Nonfarm business (BLS)",["compnfb","comprnfb","ulcnfb"]],
+       ["Labor costs · Business (BLS)",["hcompbs","ulcbs"]],
+       ["Labor costs · Manufacturing (BLS)",["ulcmfg"]]]
+       .map(([title,ids])=>[title,ids.filter(id=>group[1].includes(id)),group[2]])
+    : [group]);
+}
 function renderHeatmap() {
   if (!data) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
@@ -1689,9 +1725,9 @@ function renderHeatmap() {
   $("heatmap-head").replaceChildren(head);
   $("heatmap-body").replaceChildren();
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
-  $("heatmap-detail").textContent = "Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.";
+  $("heatmap-detail").textContent = "";
   let rowIndex = 0;
-  for (const [group, ids, , manufacturing] of visibleSeriesGroups()) {
+  for (const [group, ids, , manufacturing] of heatmapGroups(visibleSeriesGroups())) {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean).filter(s=>laborHeatmapVisible(s));
     if (!items.length) continue;
     const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
@@ -1787,7 +1823,7 @@ function syncHeatmapView() {
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
   syncHeatmapView();
-  $("heatmap-detail").textContent = "Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.";
+  $("heatmap-detail").textContent = "";
 }));
 window.matchMedia("(max-width: 640px)").addEventListener("change", syncHeatmapView);
 window.matchMedia("(min-width: 1024px)").addEventListener("change", syncHeatmapView);

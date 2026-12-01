@@ -43,7 +43,7 @@ assert.equal(ctx.laborSeriesName(get('ahetpi'),true),'Total Private · Productio
 assert.equal(ctx.laborSeriesName(get('ces0500000003')),'Hourly earnings · Total Private');
 assert.equal(ctx.laborSeriesName(get('real_ces0500000003')),'Real hourly earnings · Total Private');
 assert.ok(get('ces0500000003').name.startsWith('Average Hourly Earnings of All Employees'),'Provider names remain intact');
-for (const [group,ids] of data.groups) {
+for (const [group,ids] of ctx.heatmapGroups(data.groups)) {
  const original=ids.map(id=>get(id).name),short=ids.map(id=>ctx.laborSeriesName(get(id),true));
  if (new Set(original).size === ids.length) assert.equal(new Set(short).size,ids.length,group+' must keep each measure distinguishable');
 }
@@ -72,7 +72,7 @@ const cost=picker.filter(g=>g[5]==="Employment cost index");
 assert.equal(cost.length,3,"ECI groups separate wages, compensation and benefits");
 assert.equal(ctx.pickerSeriesName(get("eciwag")),"Private industry");
 assert.equal(ctx.pickerSeriesName(get("ahetpi")),"Production & nonsupervisory");
-assert.equal(ctx.pickerSeriesName(get("jtshir")),"Hires");
+assert.equal(ctx.pickerSeriesName(get("jtshir")),"Hiring rate");
 const vacancies=picker.filter(g=>g[5]==="Job openings");
 assert.equal(vacancies.length,2,"Job opening rates and levels have distinct subcategory headings");
 assert.ok(vacancies.find(g=>g[0].includes("Rates")).at(1).every(id=>get(id).unit==="percent"));
@@ -113,3 +113,7 @@ console.log("Employment controls: one entry, absolute level/change choices, sour
 
 assert.equal(picker.filter(g=>g[5]==="Real earnings").length,2,"Real earnings separates hourly and weekly groups beneath the source heading");
 for (const group of picker.filter(g=>g[5]==="Real earnings")) assert.equal(new Set(group[1].map(id=>ctx.pickerSeriesName(get(id)))).size,group[1].length,"No indistinguishable real-earnings labels within a subgroup");
+
+assert.equal(ctx.laborSeriesName(get('compnfb'),true),'Hourly Compensation');
+assert.equal(ctx.laborSeriesName(get('ulcnfb'),true),'Unit Labor Costs');
+assert.equal(ctx.laborSeriesName(get('compnfb')),'Nonfarm Business · Hourly Compensation');

@@ -86,6 +86,7 @@
                     autocomplete="off"
                   />
 
+                  <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><p>Selected</p><div id="picker-selected-list"></div></section>
                   <div
                     class="series-categories"
                     role="group"
@@ -208,7 +209,7 @@
             aria-label="Inflation over time. Exact values are available in the data table and CSV download."
           ></canvas>
         </div>
-        <p id="chart-note" class="note"></p>
+        <details class="chart-notes"><summary>Notes</summary><p id="chart-note" class="note"></p></details>
         <div class="chart-actions">
           <button id="csv">Chart data <span>CSV ↓</span></button
           ><button id="png">Save chart <span>PNG ↓</span></button>
@@ -265,7 +266,7 @@
         </p>
       </section>
       <details class="sources">
-        <summary>Sources and definitions</summary>
+        <summary>Sources</summary>
         <p data-source-series="zillow_zori" hidden><a href="https://www.zillow.com/research/data/">Zillow Observed Rent Index</a>: National all-homes asking rents, smoothed and seasonally adjusted. Data provided by Zillow Group.</p>
         <p data-source-series="headline core goods core_goods services core_services durables nondurables food energy housing health market market_core pce_nonhousing_services" hidden>
           <a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx">BEA PCE</a>: Consumer spending price indexes.
@@ -342,7 +343,7 @@
         <p id="recession-source" hidden>
           <a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.
         </p>
-        <p id="source-help">Select a measure name for a brief definition.</p>
+        <p id="source-help" hidden>Select a measure name for a brief definition.</p>
         <details class="source-credits" hidden>
           <summary>Data credits</summary>
           <p data-source-series="ismi" hidden>ISMI: Lansing and Shapiro (2026), headline PCE baseline (AR(1), k=3).</p>
