@@ -39,6 +39,7 @@ function selectedSeriesRate(s, rate) {
 function seriesRateControl(s, context) {
   const select=document.createElement("select");
   select.className="series-rate";
+  select.dataset.rateSeries=s.id;select.dataset.rateContext=context;
   select.setAttribute("aria-label", (context === "series" ? "Chart rate: " : "Heat map rate: ")+s.name);
   const quarterly=context === "series" && quarterlyChart();
   const item=quarterly ? {...s,frequency:"Quarterly"} : s;
@@ -49,7 +50,11 @@ function seriesRateControl(s, context) {
   select.value=selectedSeriesRate(item,context);
   select.addEventListener("change",()=>{
     (context === "series" ? chartRates : heatmapRates)[s.id]=select.value;
+    const scroller=context === "heatmap" ? $("heatmap-table").closest(".heatmap-scroll") : null;
+    const scroll=scroller ? {top:scroller.scrollTop,left:scroller.scrollLeft} : null;
     if (context === "series") {renderTable();draw();} else renderHeatmap();
+    if (scroller) {scroller.scrollTop=scroll.top;scroller.scrollLeft=scroll.left;}
+    document.querySelector(`select[data-rate-series="${CSS.escape(s.id)}"][data-rate-context="${context}"]`)?.focus({preventScroll:true});
   });
   return select;
 }
