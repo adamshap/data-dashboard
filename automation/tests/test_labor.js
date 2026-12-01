@@ -1,0 +1,26 @@
+"use strict";
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
+const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../../labor-data.json'),'utf8'));
+const rate={value:'reported',replaceChildren(...v){this.options=v}};
+const ctx=vm.createContext({laborView:true,spendingView:false,data,selected:['unrate','jtsjor'],activityChartStyle:'line',previousRate:'year',$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?'—':v.toFixed(2)});
+vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function heatmapSeries('),source.indexOf('function renderHeatmap('))+source.slice(source.indexOf('function chartValuesFor('),source.indexOf('function draw(')),ctx);
+const get=id=>data.series.find(s=>s.id===id);
+assert.equal(ctx.selectedChartType(),'line');ctx.syncRateMode();assert.equal(rate.value,'reported');
+assert.equal(ctx.laborNormalized('reported'),false);
+assert.deepEqual(ctx.valuesFor(get('unrate'),'three'),get('unrate').rates.reported,'Unemployment is never compounded');
+ctx.selected=['unrate','payems_change'];assert.equal(ctx.laborNormalized('reported'),true);
+const standardized=ctx.chartValuesFor(get('unrate'),'reported');const base=standardized.filter((v,i)=>data.dates[i]>='2016-01'&&data.dates[i]<='2019-12'&&Number.isFinite(v));
+assert.ok(Math.abs(base.reduce((a,b)=>a+b,0)/base.length)<1e-10);
+assert.equal(ctx.laborDisplay(get('payems_change'),100,'reported'),'100.00 thousand');
+assert.equal(ctx.laborDisplay(get('unemployment_gap'),-.3,'reported'),'-0.30 pp');
+ctx.selected=['eciwag','ces0500000003'];rate.value='year';assert.equal(ctx.quarterlyChart(),true);assert.ok(!ctx.rateChoices(null).some(([v])=>v==='monthly'));
+const transformed=ctx.asQuarterlySeries(get('unrate'),data.dates);assert.ok(transformed.rates.reported,'Quarterly averaging of a monthly rate stays a rate');assert.ok(transformed.rates.year.every(v=>v===null));
+for(const s of data.series){const stats=ctx.heatmapSeries(s,data.dates,'year');if(s.benchmark_unavailable)assert.equal(stats.mean,null,s.id);}
+for(const h of ['monthly','three','six','year']) {
+ const s=get('ces0500000003'),stats=ctx.heatmapSeries(s,data.dates,h),raw=s.rates[h].filter((v,i)=>data.dates[i]>='2016-01'&&data.dates[i]<='2019-12'&&Number.isFinite(v));
+ assert.ok(Math.abs(stats.mean-raw.reduce((a,b)=>a+b,0)/raw.length)<1e-10);
+ assert.deepEqual(ctx.heatmapSeries(get('wgt_data_overall_overall'),data.dates,h).values,get('wgt_data_overall_overall').rates.reported,'Published wage growth stays unchanged across rate choices');
+}
+const html=fs.readFileSync(path.join(__dirname,'../../labor.html'),'utf8');assert.ok(html.includes('data-dashboard="labor"'));assert.ok(html.includes('id="share"'));assert.ok(html.includes('id="labor-heatmap-family"'));
+console.log('Labor: native units, mixed-unit comparison, quarterly rates, growth/level separation, heat-map baselines and mobile sharing passed.');

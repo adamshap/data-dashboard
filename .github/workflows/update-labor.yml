@@ -1,0 +1,63 @@
+name: Update labor market data
+on:
+  schedule:
+    - cron: '15 * * * *'
+      timezone: America/New_York
+    - cron: '31,41,51 8 * * *'
+      timezone: America/New_York
+    - cron: '1,11 9 * * *'
+      timezone: America/New_York
+    - cron: '1,11 10 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: inflation-data-update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: automation/requirements.txt
+      - run: pip install -r automation/requirements.txt
+      - run: python -m unittest discover -s automation/tests -p test_labor.py
+      - run: node automation/tests/test_labor.js
+      - name: Refresh labor market sources
+        id: fetch
+        continue-on-error: true
+        run: python automation/labor.py
+      - name: Save validated source updates
+        id: commit
+        run: |
+          git add labor-data.json labor-manifest.json labor.csv labor.xlsx
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Update labor market data'
+            git push
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report source failure for retry
+        if: steps.fetch.outcome == 'failure'
+        run: |
+          echo '::error::A labor source is unavailable. Existing validated observations are preserved; the next scheduled check retries.'
+          exit 1
+  deploy:
+    needs: update
+    if: always() && needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/publish.yml

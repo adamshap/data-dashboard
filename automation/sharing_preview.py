@@ -12,13 +12,13 @@ TITLE = 'Inflation Dashboard'
 DESCRIPTION = 'Compare inflation measures and expectations across consumer, producer, and import prices.'
 
 
-def preview_png(content, font_path, *, series_id="headline", title=TITLE, description=DESCRIPTION):
+def preview_png(content, font_path, *, series_id="headline", title=TITLE, description=DESCRIPTION, rate='year', rate_label='Year-over-year (%)', provider='BEA'):
     series = next(s for s in content['series'] if s['id'] == series_id)
     through = series['through']
     end = content['dates'].index(through)
     start = max(0, end - 120)
     dates = content['dates'][start:end + 1]
-    values = series['rates']['year'][start:end + 1]
+    values = series['rates'][rate][start:end + 1]
     valid = [v for v in values if v is not None and math.isfinite(v)]
     if len(valid) < 12 or values[-1] is None:
         raise ValueError('Sharing card needs a populated headline PCE history')
@@ -37,8 +37,8 @@ def preview_png(content, font_path, *, series_id="headline", title=TITLE, descri
 
     label(48, 27, title, 44)
     label(48, 86, description, 21, '#60727d')
-    label(68, 145, series['name'] + ' · Year-over-year (%)', 20, '#60727d')
-    label(1152, 145, 'Source: BEA', 18, '#60727d', 'ra')
+    label(68, 145, series['name'] + ' · '+rate_label, 20, '#60727d')
+    label(1152, 145, 'Source: '+provider, 18, '#60727d', 'ra')
     left, top, right, bottom = 68, 188, 1152, 512
     low = min(0, math.floor(min(valid) / 2) * 2)
     high = max(2, math.ceil(max(valid) / 2) * 2)
@@ -100,4 +100,12 @@ def generate_spending(site):
     (site/filename).write_bytes(png)
     (site/'spending-preview.png').write_bytes(png)
     (site/'spending-preview-release.json').write_text(json.dumps({'data_version':json.loads((site/'spending-manifest.json').read_text())['version'],'data_through':through,'image':filename,'width':1200,'height':630,'series':[next(s['name'] for s in content['series'] if s['id']=='real_pce')],'rate':'Year-over-year'})+'\n',encoding='utf8')
+    return BASE_URL+filename
+
+def generate_labor(site):
+    site=Path(site);content=json.loads((site/'labor-data.json').read_text(encoding='utf8'))
+    png,through=preview_png(content,site/'assets/source-sans-3-preview.ttf',series_id='unrate',title='Labor market dashboard',description='Wages, employment, unemployment, vacancies, labor flows and shortages.',rate='reported',rate_label='Percent',provider='BLS')
+    filename='labor-preview-'+sha256(png).hexdigest()[:20]+'.png'
+    (site/filename).write_bytes(png);(site/'labor-preview.png').write_bytes(png)
+    (site/'labor-preview-release.json').write_text(json.dumps(dict(data_version=json.loads((site/'labor-manifest.json').read_text())['version'],data_through=through,image=filename,width=1200,height=630,series=['Unemployment Rate'],rate='Published percent'))+'\n',encoding='utf8')
     return BASE_URL+filename

@@ -8,7 +8,8 @@
     // GoatCounter can operate without browser storage.
   }
   const spending = location.pathname?.endsWith("/spending.html");
-  window.goatcounter = { path: spending ? "/spending" : "/", title: spending ? "Real activity" : "Inflation dashboard" };
+  const labor = location.pathname?.endsWith("/labor.html");
+  window.goatcounter = { path: labor ? "/labor" : spending ? "/spending" : "/", title: labor ? "Labor market" : spending ? "Real activity" : "Inflation dashboard" };
   const script = document.createElement("script");
   script.async = true;
   script.src = "https://gc.zgo.at/count.js";

@@ -1,0 +1,76 @@
+from io import BytesIO
+import json,sys,unittest,zipfile
+from pathlib import Path
+import numpy as np
+import pandas as pd
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import labor
+
+class LaborTests(unittest.TestCase):
+    def test_fred_mixed_frequency_zip_and_missing_months(self):
+        blob=BytesIO()
+        with zipfile.ZipFile(blob,'w') as z:
+            z.writestr('monthly.csv','observation_date,M\n2025-09-01,100\n2025-10-01,.\n2025-11-01,102\n')
+            z.writestr('quarterly.csv','observation_date,Q\n2025-07-01,101\n2025-10-01,103\n')
+        c=[dict(id='m',code='M',frequency='Monthly'),dict(id='q',code='Q',frequency='Quarterly')]
+        values=labor.fred_values(blob.getvalue(),c)
+        self.assertTrue(np.isnan(values['m'].loc['2025-10']))
+        self.assertEqual(list(values['q'].index.astype(str)),['2025-09','2025-12'])
+        self.assertEqual(values['q'].loc['2025-12'],103)
+
+    def test_quarterly_growth_and_published_rates_not_recompounded(self):
+        spec=dict(id='fixture',name='Fixture',group='Wages',frequency='Quarterly',level_unit='Index')
+        values=pd.Series([100,101,102,103,104],index=pd.period_range('2024Q1',periods=5,freq='Q').asfreq('M'))
+        growth=labor.measure(spec,values,'Fixture')
+        self.assertAlmostEqual(growth['_rates']['year'].iloc[-1],4)
+        self.assertAlmostEqual(growth['_rates']['three'].iloc[-1],((104/103)**4-1)*100)
+        self.assertTrue(growth['_rates']['monthly'].isna().all())
+        published=labor.measure(spec,values,'Fixture',reported=True)
+        pd.testing.assert_series_equal(published['_rates']['reported'],values)
+        self.assertTrue(published['_rates']['year'].isna().all())
+
+    def test_unemployment_gap_requires_complete_quarter_and_aligned_vacancies(self):
+        monthly=pd.period_range('2024-01',periods=6,freq='M')
+        values=pd.Series([4,4,4,5,np.nan,5],index=monthly)
+        items=[dict(id='unrate',_levels=values),dict(id='nrou',_levels=pd.Series([4.5,4.5],index=monthly[[2,5]])),dict(id='jtsjol',_levels=pd.Series([10],index=monthly[[2]])),dict(id='unemploy',_levels=pd.Series([5],index=monthly[[2]]))]
+        d={s['id']:s for s in labor.derived(items)}
+        self.assertEqual(d['unemployment_gap']['_levels'].loc['2024-03'],-.5)
+        self.assertEqual(d['unemployment_gap']['through'],'2024-03')
+        self.assertEqual(d['vacancy_unemployment']['_levels'].loc['2024-03'],2)
+
+    def test_live_snapshot_units_alignment_and_payroll_changes(self):
+        d=json.loads((labor.ROOT/'labor-data.json').read_text());series={s['id']:s for s in d['series']};n=len(d['dates'])
+        self.assertGreater(len(series),150)
+        self.assertEqual(len(series),len(d['series']))
+        self.assertEqual({i for _,ids,_ in d['groups'] for i in ids},set(series))
+        for s in series.values():
+            self.assertEqual(len(s['levels']),n,s['id'])
+            for h,v in s['rates'].items():
+                self.assertEqual(len(v),n,(s['id'],h))
+                self.assertTrue(all(x is None or np.isfinite(x) for x in v))
+                if s['frequency']=='Quarterly':self.assertTrue(all(x is None or int(date[-2:])%3==0 for date,x in zip(d['dates'],v)))
+            if s['measure_type']=='labor_level':self.assertEqual(s['rates']['reported'],s['levels'])
+        for key in ['payems','ce16ov']:
+            i=d['dates'].index(series[key]['through'])
+            self.assertAlmostEqual(series[key+'_change']['rates']['reported'][i],series[key]['levels'][i]-series[key]['levels'][i-1])
+        q=series['census_labor_shortage'];self.assertEqual(q['unit'],'percent');self.assertEqual(q['frequency'],'Quarterly')
+        baseline=[v for date,v in zip(d['dates'],q['levels']) if '2016-01'<=date<='2019-12' and v is not None]
+        self.assertEqual(len(baseline),16)
+        self.assertEqual(series['sahmrealtime']['unit'],'pp')
+        self.assertTrue(all(s.get('benchmark_unavailable') for s in series.values() if s['id'].startswith(('adp_','indeed_'))))
+        self.assertLessEqual(pd.Period(d['latest_month'],freq='M'),labor.observation_month())
+        self.assertLessEqual(pd.Period(series['nrou']['through'],freq='M'),(labor.observation_month().asfreq('Q')-1).asfreq('M'))
+
+    def test_unavailable_sources_preserve_validated_histories(self):
+        before=json.loads((labor.ROOT/'labor-data.json').read_text());published=[]
+        with patch.object(labor,'fetch',side_effect=OSError('Fixture source unavailable')),patch.object(labor,'publish',side_effect=published.append):
+            with self.assertRaisesRegex(RuntimeError,'Fixture source unavailable'):labor.run()
+        if published:
+            after={s['id']:s for s in published[0]['series']}
+            self.assertEqual(set(after),{s['id'] for s in before['series']})
+            for s in before['series']:
+                self.assertEqual(after[s['id']]['levels'],s['levels'],s['id'])
+                self.assertEqual(after[s['id']]['rates'],s['rates'],s['id'])
+
+if __name__=='__main__':unittest.main()

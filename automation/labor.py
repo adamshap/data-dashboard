@@ -1,0 +1,388 @@
+"""Labor-market observations, native units, and independently retryable updates.
+
+FRED distributes the BLS/CBO/DOL observations; Atlanta and Census are downloaded
+directly. No interpolation, forecast-as-observation, or invented release dates.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from html import unescape
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import urljoin
+import argparse, hashlib, json, re, urllib.request, zipfile
+import numpy as np
+import pandas as pd
+from update import rates, clean
+from source_releases import text, day
+
+ROOT=Path(__file__).resolve().parents[1]
+ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/wage-growth-tracker/wage-growth-data.xlsx'
+ATLANTA_PAGE='https://www.atlantafed.org/research-and-data/data/wage-growth-tracker'
+CENSUS_PAGE='https://www.census.gov/programs-surveys/qpc/data/tables.html'
+ADP_PAGE='https://payinsights.adp.com/'
+ADP_JSON=ADP_PAGE+'us_pay_insights_production.json'
+INDEED='https://raw.githubusercontent.com/hiring-lab/indeed-wage-tracker/main/'
+HORIZONS=('monthly','annualized','three','six','year')
+
+def observation_month():
+    # U.S. publication calendar; UTC can already be tomorrow in the evening.
+    return pd.Period(pd.Timestamp.now(tz='America/New_York').strftime('%Y-%m'),freq='M')
+
+def fetch(url):
+    req=urllib.request.Request(url,headers={'User-Agent':'Economic-data-dashboard/1.0','Cache-Control':'no-cache'})
+    with urllib.request.urlopen(req,timeout=40) as response:return response.read()
+
+def validate(values, label):
+    if values.index.has_duplicates or not values.index.is_monotonic_increasing:raise ValueError('Duplicate/unordered dates: '+label)
+    if not np.isfinite(values.dropna()).all() or values.dropna().empty:raise ValueError('Empty/nonfinite series: '+label)
+    if values.last_valid_index()>observation_month():raise ValueError('Future observation: '+label)
+    return values
+
+def measure(spec,values,source,*,reported=False,unit=None,definition='',release=None):
+    values=validate(values,spec['id']);values=values.loc[:values.last_valid_index()]
+    quarterly=spec.get('frequency')=='Quarterly'
+    if reported:
+        rr={h:pd.Series(np.nan,index=values.index) for h in HORIZONS};rr['reported']=values
+    elif quarterly:
+        if (values.dropna()<=0).any():raise ValueError('Nonpositive growth denominator')
+        q=values.reindex(pd.period_range(values.index[0],values.index[-1],freq='Q').asfreq('M'))
+        blank=pd.Series(np.nan,index=q.index)
+        rr=dict(monthly=blank,annualized=blank,three=((q/q.shift(1))**4-1)*100,six=((q/q.shift(2))**2-1)*100,year=(q/q.shift(4)-1)*100)
+    else:
+        values=values.reindex(pd.period_range(values.index[0],values.index[-1],freq='M'))
+        if (values.dropna()<=0).any():raise ValueError('Nonpositive growth denominator')
+        rr=rates(values)
+    item=dict(id=spec['id'],name=spec['name'],provider_name=spec['name'],source=source,
+        family=spec['group'].split(' · ')[0],group=spec['group'],code=spec.get('code',''),
+        measure_type='labor_level' if reported else 'labor_growth',unit=unit or ('percent' if reported else 'percent'),
+        level_unit=spec.get('level_unit','Percent'),frequency=spec.get('frequency','Monthly'),
+        seasonal_adjustment=spec.get('seasonal_adjustment','NSA'),definition=definition,
+        through=str(values.last_valid_index()),_levels=values,_rates=rr)
+    if quarterly:item['source_period']=f'{values.index[-1].year} Q{(values.index[-1].month-1)//3+1}'
+    if release:item['source_release_date']=release
+    if reported:item['horizon']=spec.get('level_unit','Percent')
+    return item
+
+def fred_values(raw,catalog):
+    if raw.startswith(b'PK'):
+        # FRED returns a ZIP of separate native-frequency CSVs for mixed
+        # frequencies. Do not resample the entire batch onto one frequency.
+        result={}
+        with zipfile.ZipFile(BytesIO(raw)) as archive:
+            for name in archive.namelist():
+                if not name.endswith('.csv'):continue
+                blob=archive.read(name);columns=pd.read_csv(BytesIO(blob),nrows=0).columns
+                subset=[s for s in catalog if s['code'] in columns]
+                if subset:result.update(fred_values(blob,subset))
+        if set(result)!={s['id'] for s in catalog}:raise ValueError('FRED ZIP omitted a series')
+        return result
+    f=pd.read_csv(BytesIO(raw),na_values=['.'])
+    if set(f.columns[1:])!={s['code'] for s in catalog}:raise ValueError('FRED batch missing or unexpected columns')
+    dates=pd.DatetimeIndex(pd.to_datetime(f.iloc[:,0],errors='raise'))
+    if dates.has_duplicates or not dates.is_monotonic_increasing:raise ValueError('FRED dates changed')
+    output={};now=observation_month()
+    for spec in catalog:
+        v=pd.Series(pd.to_numeric(f[spec['code']],errors='raise').to_numpy(),index=dates)
+        if spec['frequency']=='Quarterly':
+            v=v.dropna();v.index=v.index.to_period('Q').asfreq('M')
+        else:
+            # Weekly claims use a monthly mean (latest month may be partial).
+            v=v.groupby(v.index.to_period('M')).mean()
+        cutoff=(now.asfreq('Q')-1).asfreq('M') if spec['code']=='NROU' else now
+        output[spec['id']]=validate(v.loc[:cutoff],spec['id'])
+    return output
+
+def source_for(spec):
+    group=spec['group'];code=spec['code']
+    if code=='NROU':return 'CBO · Noncyclical unemployment'
+    if code=='SAHMREALTIME':return 'St. Louis Fed · Sahm rule'
+    if code in ('ICSA','CCSA'):return 'U.S. Department of Labor · Claims'
+    if 'cost index' in group:return 'BLS · Employment cost index'
+    if group.startswith('Compensation') or code=='HOANBS':return 'BLS · Productivity and costs'
+    if 'distribution' in group:return 'BLS · Usual weekly earnings'
+    if code.startswith('JTS'):return 'BLS · JOLTS'
+    if 'CPS transitions' in group:return 'BLS · Labor force flows'
+    return 'BLS · Employment situation'
+
+def native_unit(spec):
+    u=spec['level_unit'].lower()
+    if 'percentage point' in u:return 'pp'
+    if 'percent' in u or u=='rate':return 'percent'
+    if 'thousand' in u:return 'thousands'
+    if 'person' in u or 'number' in u:return 'persons'
+    if 'week' in u:return 'weeks'
+    if 'hour' in u:return 'hours'
+    if 'index' in u:return 'index_level'
+    return 'number'
+
+def fred_item(spec,values):
+    if spec['level_unit']=='Rate':spec={**spec,'level_unit':'Percent'}
+    reported=spec['kind']=='level'
+    desc=spec['name']+'. '+spec['level_unit']+'; '+spec['frequency'].lower()+'. '+('Not seasonally adjusted.' if spec['seasonal_adjustment']=='NSA' else 'Seasonally adjusted.')
+    desc+=' Source: https://fred.stlouisfed.org/series/'+spec['code']
+    if not reported:desc+=' Chart rates are compounded changes in the published level; quarterly observations are not interpolated.'
+    if spec['code'] in ('ICSA','CCSA'):desc+=' Monthly mean of weekly observations; the latest month may be partial.'
+    if spec['code']=='NROU':desc+=' CBO estimate, not directly observed unemployment. Future projections are excluded.'
+    item=measure(spec,values,source_for(spec),reported=reported,unit=native_unit(spec) if reported else 'percent',definition=desc)
+    if spec['code'] in ('ICSA','CCSA'):item['partial_month']=True;item['frequency']='Monthly'
+    return item
+
+def parse_atlanta(raw):
+    workbook=pd.ExcelFile(BytesIO(raw));items=[]
+    sheets=['data_overall','data_chart2','data_chart3','Race','Education','Age','Sex','Occupation','Industry','Census Divisions','Full-Time or Part-Time','Job Switcher','MSA or non-MSA','Average Wage Quartile','Paid Hourly','Overall 12ma','Alternative WGT','WGT_1983']
+    for sheet in sheets:
+        f=pd.read_excel(workbook,sheet_name=sheet,header=None)
+        start=next(i for i,v in enumerate(f.iloc[:,0]) if isinstance(v,(datetime,pd.Timestamp)))
+        header=f.iloc[start-1];body=f.iloc[start:];valid=body.iloc[:,0].map(lambda v:isinstance(v,(datetime,pd.Timestamp)))
+        body=body.loc[valid];dates=pd.PeriodIndex(pd.to_datetime(body.iloc[:,0]),freq='M')
+        group='Wages · Atlanta tracker' if sheet.startswith('data_') or sheet=='WGT_1983' else 'Wages · Atlanta tracker: '+sheet
+        for col in range(1,f.shape[1]):
+            label=str(header[col])
+            if label=='Recession' or label=='nan' or label=='Overall' and sheet!='data_overall':continue
+            slug=re.sub('[^a-z0-9]+','_',sheet.lower()+'_'+label.lower()).strip('_')
+            from openpyxl.utils.datetime import to_excel
+            numeric=body.iloc[:,col].map(lambda v: np.nan if str(v)=='.' else to_excel(v) if isinstance(v,(datetime,pd.Timestamp)) and v.year==1900 else v)
+            values=pd.Series(pd.to_numeric(numeric,errors='raise').to_numpy(),index=dates)
+            if values.dropna().empty:continue
+            smooth='12-month moving average' if sheet=='Overall 12ma' else 'unsmoothed' if 'Non-smoothed' in label else '3-month moving average'
+            name='Wage Growth Tracker: '+label+(' (12-month moving average)' if sheet=='Overall 12ma' else ' (alternative)' if sheet=='Alternative WGT' else '')
+            spec=dict(id='wgt_'+slug,name=name,group=group,frequency='Monthly',level_unit='Percent',seasonal_adjustment='NSA',code=sheet+': '+label)
+            definition='Atlanta Fed Wage Growth Tracker. '+smooth+' of individual 12-month nominal wage changes; median unless explicitly labeled mean, trimmed mean, percentile, or zero-change share. This is already a growth rate and is never compounded again. Source: '+ATLANTA_PAGE
+            item=measure(spec,values,'Atlanta Fed · Wage Growth Tracker',reported=True,definition=definition)
+            item['horizon']=smooth+' · '+('zero-change share' if 'zero wage' in label else '12-month wage change')
+            items.append(item)
+    if len({s['id'] for s in items})!=len(items):raise ValueError('Duplicate Atlanta series')
+    return items
+
+def qpc_workbook(raw,url):
+    book=pd.ExcelFile(BytesIO(raw));items=[];table=None
+    for sheet in book.sheet_names:
+        f=pd.read_excel(book,sheet_name=sheet,header=None)
+        cells=f.astype(str)
+        hits=np.argwhere(cells.apply(lambda col:col.str.replace(r'\s+',' ',regex=True).str.strip().str.match(r'^Insufficient supply of labor(?:\s*\d/?|\s*)$',case=False)).to_numpy())
+        if len(hits):table=f;header,col=hits[0];break
+    if table is None:raise ValueError('Census labor-shortage header changed: '+url)
+    title=' '.join(str(v) for v in table.iloc[:4,0]);match=re.search(r'(20\d{2})\s+Quarter\s+([1-4])',title,re.I)
+    if match:year,quarter=match[1],match[2]
+    else:
+        match=re.search(r'(First|Second|Third|Fourth)\s+Quarter\s+(20\d{2})',title,re.I)
+        if not match:raise ValueError('Census quarter not identified: '+url)
+        year,quarter=match[2],str(['first','second','third','fourth'].index(match[1].lower())+1)
+    period=pd.Period(f'{year}Q{quarter}',freq='Q').asfreq('M')
+    if period>pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M'):raise ValueError('Future Census quarter')
+    if col==0:
+        # Earlier releases transpose reasons and NAICS industries.
+        if 'all manufacturing' not in ' '.join(table.iloc[:header,1].astype(str)).lower():raise ValueError('Census transposed column changed')
+        value,se=float(table.iloc[header,1]),float(table.iloc[header,2])
+        if not 0<=value<=100 or not 0<=se<=100:raise ValueError('Invalid Census share/SE')
+        return period,value,se,url
+    for _,row in table.iloc[header+2:].iterrows():
+        if str(row.iloc[0]).strip()!='31-33':continue
+        value=float(row.iloc[col]);se=float(row.iloc[col+1])
+        if not 0<=value<=100 or not 0<=se<=100:raise ValueError('Invalid Census shortage share/SE')
+        # Denominator is plants reporting at least one reason for operating
+        # below full production capability, not all U.S. businesses.
+        return period,value,se,url
+    raise ValueError('Census all-manufacturing row changed')
+
+def parse_adp(raw):
+    with zipfile.ZipFile(BytesIO(raw)) as archive:
+        frame=pd.read_csv(archive.open('ADP_PAY_history.csv'))
+    if not {'Date','Median Change %','Aggregation Group','Category','Pay Type'}<=set(frame):raise ValueError('ADP history schema changed')
+    items=[]
+    for (group,category,pay),f in frame.groupby(['Aggregation Group','Category','Pay Type'],sort=True):
+        if group=='metro_area':continue # National dashboard, not local wage comparisons.
+        dates=pd.PeriodIndex(pd.to_datetime(f.Date,errors='raise'),freq='M')
+        values=pd.Series(pd.to_numeric(f['Median Change %'],errors='raise').to_numpy(),index=dates).sort_index()
+        slug=re.sub('[^a-z0-9]+','_',f'{group}_{category}_{pay}'.lower()).strip('_')
+        spec=dict(id='adp_'+slug,name='ADP Pay Insights: '+category+' ('+pay+' pay)',group='Wages · ADP: '+group.replace('_',' '),frequency='Monthly',level_unit='Percent',seasonal_adjustment='NSA',code='ADP_PAY_history: '+group+'/'+category+'/'+pay)
+        item=measure(spec,values,'ADP · Pay Insights',reported=True,definition='ADP Pay Insights median 12-month change in '+pay+' pay. Private employers using ADP payroll services; not the BLS household or establishment survey. Published wage-growth rate, not compounded again. Data © Automatic Data Processing, Inc. (ADP); provided for general informational, noncommercial research use. Source: '+ADP_PAGE)
+        item['horizon']='12-month '+pay+' pay change';item['benchmark_unavailable']=True;items.append(item)
+    return items
+
+def parse_indeed(country,sector):
+    national=pd.read_csv(BytesIO(country));industries=pd.read_csv(BytesIO(sector));items=[]
+    for f in (national,industries):
+        if not {'jobcountry','month','posted_wage_growth_yoy','posted_wage_growth_yoy_3moavg'}<=set(f):raise ValueError('Indeed schema changed')
+    national=national.loc[national.jobcountry=='US'].copy();national['sector']='Overall'
+    f=pd.concat([national,industries.loc[industries.jobcountry=='US']],ignore_index=True)
+    for label,subset in f.groupby('sector',sort=True):
+        for field,smooth in [('posted_wage_growth_yoy','monthly'),('posted_wage_growth_yoy_3moavg','3-month average')]:
+            dates=pd.PeriodIndex(pd.to_datetime(subset.month,format='%b-%y',errors='raise'),freq='M')
+            values=pd.Series(pd.to_numeric(subset[field],errors='raise').to_numpy()*100,index=dates).sort_index()
+            slug=re.sub('[^a-z0-9]+','_',label.lower())+('_3ma' if smooth!='monthly' else '')
+            spec=dict(id='indeed_'+slug,name='Indeed Wage Tracker: '+label+' ('+smooth+')',group='Wages · Indeed posted wages',frequency='Monthly',level_unit='Percent',seasonal_adjustment='NSA',code='Indeed '+field+': US/'+label)
+            item=measure(spec,values,'Indeed · Wage Tracker',reported=True,definition='Indeed Hiring Lab Wage Tracker. U.S. year-over-year advertised wage growth, controlling for job titles, regions and salary type. Published fractions converted to percent; not compounded again. Job postings, not the pay of all employed workers. Source: https://github.com/hiring-lab/indeed-wage-tracker')
+            item['horizon']='12-month posted wage change · '+smooth
+            # The series starts in 2019; do not color against a misleading
+            # one-year fragment of the requested 2016–2019 reference period.
+            item['benchmark_unavailable']=True;items.append(item)
+    return items
+
+def qpc_updates(previous,get):
+    prior=next((s for s in previous.get('series',[]) if s['id']=='census_labor_shortage'),None)
+    rows=dict(previous.get('census_observations',{}));now=datetime.now(timezone.utc)
+    # Discover published filenames rather than treating a missing future file
+    # as an error. Each run refreshes the full available history for revisions.
+    listing=get(CENSUS_PAGE).decode(errors='replace')
+    pages=sorted(set(re.findall(r'(?:https://www.census.gov)?(/data/tables/20\d{2}/econ/qpc/qpc-quarterly-tables.html)',listing)))
+    pages=[urljoin(CENSUS_PAGE,p) for p in pages if int(re.search(r'/tables/(\d{4})',p)[1])>=2016]
+    if not pages:raise ValueError('Census annual index changed')
+    def yearlinks(url):
+        raw=get(url).decode(errors='replace')
+        return list(dict.fromkeys(urljoin(url,u) for u in re.findall(r'href=["\']([^"\']+\.xlsx?)',raw,re.I) if 'qpc' in u.lower()))
+    links=[]
+    for result in ThreadPoolExecutor(4).map(yearlinks,pages):links.extend(result)
+    if not links:raise ValueError('Census workbook index changed')
+    def parse(url):return qpc_workbook(get(url),url)
+    for period,value,se,url in ThreadPoolExecutor(5).map(parse,links):rows[str(period)]=dict(value=value,standard_error=se,url=url)
+    values=pd.Series({pd.Period(k,freq='M'):v['value'] for k,v in rows.items()},dtype=float).sort_index()
+    spec=dict(id='census_labor_shortage',name='Insufficient supply of labor: All Manufacturing',group='Shortages · Census',frequency='Quarterly',level_unit='Percent',seasonal_adjustment='NSA',code='QPC Table 3b, NAICS 31–33')
+    item=measure(spec,values,'Census · Plant capacity',reported=True,definition='Census Quarterly Survey of Plant Capacity Utilization, Table 3b. Weighted percent of manufacturing plants reporting insufficient labor, among plants reporting at least one reason for operating below full production capability. Not all businesses or all plants. Not seasonally adjusted. Quarterly observations only. Standard errors and original workbook links are in the Excel download. Source: '+CENSUS_PAGE)
+    return item,rows
+
+def derived(items):
+    by={s['id']:s for s in items};output=[]
+    def make(key,name,values,group,unit,definition,quarterly=False):
+        spec=dict(id=key,name=name,group=group,frequency='Quarterly' if quarterly else 'Monthly',level_unit={'percent':'Percent','pp':'Percentage points','ratio':'Vacancies per unemployed person','thousands':'Thousands of persons'}[unit],seasonal_adjustment='SA')
+        output.append(measure(spec,values,'Dashboard calculations · BLS'+(' / CBO' if 'gap' in key else ''),reported=True,unit=unit,definition=definition))
+    if {'jtsjol','unemploy'}<=by.keys():
+        make('vacancy_unemployment','Job openings per unemployed person',by['jtsjol']['_levels']/by['unemploy']['_levels'],'Vacancies · Tightness','ratio','BLS JOLTS total nonfarm job openings divided by CPS unemployment; both in thousands, same month only. No forward filling. JOLTS and household survey populations differ.')
+    if {'unrate','nrou'}<=by.keys():
+        u=by['unrate']['_levels'];q=u.groupby(u.index.asfreq('Q'));means=q.mean();counts=q.count();means[counts!=3]=np.nan;means.index=means.index.asfreq('M')
+        make('unemployment_gap','Unemployment gap (U − CBO noncyclical rate)',means-by['nrou']['_levels'],'Unemployment · Gap','pp','Quarterly average of BLS unemployment rate minus CBO noncyclical unemployment rate, in percentage points. Positive means more unemployment than the CBO benchmark. Only complete three-month quarters; missing months are not interpolated. CBO benchmark is estimated, not observed.',True)
+    for key in ['payems','uspriv','usgovt','manemp','uscons','ustpu','uspbs','usehs','uslah','temphelps','usmine','dmanemp','ndmanemp','uswtrade','ustrade','usinfo','usfire','usserv','ces6562000001','ces6561000001','ce16ov']:
+        if key in by:
+            s=by[key];v=s['_levels'].reindex(pd.period_range(s['_levels'].index[0],s['_levels'].index[-1],freq='M'))
+            make(key+'_change',s['name']+' · Monthly change',v.diff(),'Employment · Monthly job changes' if key!='ce16ov' else 'Employment · Household survey','thousands','First difference of the published seasonally adjusted employment level, in thousands. No interpolation. '+('Household-survey employment counts people, not payroll jobs.' if key=='ce16ov' else 'Establishment-survey payroll jobs; revisions and annual benchmarks incorporated.'))
+    return output
+
+def publish(content):
+    raw=(json.dumps(content,separators=(',',':'),allow_nan=False)+'\n').encode();version=hashlib.sha256(raw).hexdigest()[:16]
+    frame=pd.DataFrame({'date':content['dates'],**{s['id']+'_'+h:v for s in content['series'] for h,v in s['rates'].items() if h=='reported' or 'reported' not in s['rates']}})
+    book=BytesIO()
+    with pd.ExcelWriter(book,engine='openpyxl') as writer:
+        frame.to_excel(writer,sheet_name='Labor market',index=False)
+        pd.DataFrame({'date':content['dates'],**{s['id']:s['levels'] for s in content['series']}}).to_excel(writer,sheet_name='Series levels',index=False)
+        pd.DataFrame([{k:v for k,v in s.items() if k not in ('rates','levels')} for s in content['series']]).to_excel(writer,sheet_name='Definitions',index=False)
+        pd.DataFrame([dict(source=k,**v) for k,v in content['source_releases'].items()]).to_excel(writer,sheet_name='Source dates',index=False)
+        pd.DataFrame([dict(date=k,**v) for k,v in content['census_observations'].items()]).to_excel(writer,sheet_name='Census shortage survey',index=False)
+        for ws in writer.sheets.values():ws.freeze_panes='B2';ws.column_dimensions['A'].width=24
+    for name,value in [('labor-data.json',raw),('labor.csv',frame.to_csv(index=False,float_format='%.6f').encode()),('labor.xlsx',book.getvalue()),('labor-manifest.json',(json.dumps(dict(version=version,bea_through=content['bea_through'],latest_month=content['latest_month']))+'\n').encode())]:
+        temp=ROOT/(name+'.tmp');temp.write_bytes(value);temp.replace(ROOT/name)
+
+def run(cache=None):
+    previous=json.loads((ROOT/'labor-data.json').read_text()) if (ROOT/'labor-data.json').exists() else {}
+    catalog=json.loads((ROOT/'automation/labor-catalog.json').read_text());errors=[]
+    def get(url):
+        path=Path(cache)/(hashlib.sha256(url.encode()).hexdigest()+'.bin') if cache else None
+        if path and path.exists():return path.read_bytes()
+        result=fetch(url)
+        if path:path.parent.mkdir(exist_ok=True,parents=True);path.write_bytes(result)
+        return result
+    gathered={s['id']:{**s,'_levels':pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float),'_rates':{k:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float) for k,v in s['rates'].items()}} for s in previous.get('series',[]) if '(DISCONTINUED)' not in s['name']}
+    if 'nrou' in gathered and gathered['nrou']['through']>str((observation_month().asfreq('Q')-1).asfreq('M')):
+        del gathered['nrou'] # Never preserve a previously included projected quarter.
+    def batch(specs):
+        url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(s['code'] for s in specs)
+        values=fred_values(get(url),specs)
+        return [fred_item(s,values[s['id']]) for s in specs if s['kind']!='deflator'],values
+    batches=[catalog[i:i+8] for i in range(0,len(catalog),8)]
+    def safe(task):
+        label,fn=task
+        try:return label,fn(),None
+        except Exception as exc:return label,None,str(exc)
+    tasks=[('FRED '+','.join(s['code'] for s in chunk),lambda chunk=chunk:batch(chunk)) for chunk in batches]
+    tasks.append(('Atlanta wage tracker',lambda:parse_atlanta(get(ATLANTA))))
+    tasks.append(('Census labor shortages',lambda:qpc_updates(previous,get)))
+    def adp():
+        metadata=json.loads(get(ADP_JSON));link=urljoin(ADP_PAGE,metadata['reportDownloadLink'])
+        return parse_adp(get(link))
+    tasks.append(('ADP pay',adp))
+    tasks.append(('Indeed posted wages',lambda:parse_indeed(get(INDEED+'posted-wage-growth-by-country.csv'),get(INDEED+'posted-wage-growth-by-sector.csv'))))
+    census=previous.get('census_observations',{});all_values={}
+    for label,result,error in ThreadPoolExecutor(5).map(safe,tasks):
+        if error:errors.append(label+': '+error);continue
+        if label.startswith('FRED '):candidates,values=result;all_values.update(values)
+        elif label.startswith('Census'):item,census=result;candidates=[item]
+        else:candidates=result
+        for s in candidates:
+            if s['id'] in gathered and s['through']<gathered[s['id']]['through']:errors.append('Source regressed: '+s['id']);continue
+            gathered[s['id']]=s
+    # Rebuild derived observations from the accepted source histories, never
+    # from ratios of different reference months or stale derived output.
+    for key,deflator in [('ces0500000003','cpiaucsl'),('ces0500000011','cpiaucsl'),('ahetpi','cwsr0000sa0'),('ces0500000030','cwsr0000sa0')]:
+        if key not in gathered or deflator not in all_values:continue
+        original=gathered[key];values=original['_levels']/all_values[deflator]*100
+        spec=dict(id='real_'+key,name='Real '+original['name']+' (CPI-adjusted)',group='Wages · Real earnings',frequency='Monthly',level_unit='1982–84 dollars',seasonal_adjustment='SA')
+        gathered[spec['id']]=measure(spec,values,'Dashboard calculations · BLS',definition='Published average earnings divided by '+('CPI-U' if deflator=='cpiaucsl' else 'CPI-W')+' and multiplied by 100. Dashboard estimate in 1982–84 dollars, not an independently published BLS real-earnings series. Missing CPI months remain blank.')
+    for s in derived(list(gathered.values())):gathered[s['id']]=s
+    required={'unrate','payems','ce16ov','jtsqur','jtsjor','eciwag','ulcnfb','census_labor_shortage'}
+    if not required<=gathered.keys():raise RuntimeError('Missing required sources: '+str(required-gathered.keys())+'; '+'; '.join(errors))
+    groups={}
+    # Catalog order is authoritative; put additions and derived series after
+    # their existing family, without dropping validated delayed sources.
+    dates=pd.period_range(min(s['_levels'].first_valid_index() for s in gathered.values()),max(s['_levels'].last_valid_index() for s in gathered.values()),freq='M')
+    items=[]
+    for s in gathered.values():
+        item={k:v for k,v in s.items() if not k.startswith('_') and k not in ('rates','levels')}
+        # Retain full source precision so a failed-source retry can reconstruct
+        # derived gaps/ratios without cumulative round-trip rounding drift.
+        item['levels']=[float(v) if pd.notna(v) else None for v in s['_levels'].reindex(dates)]
+        item['rates']={h:clean(v.reindex(dates)) for h,v in s['_rates'].items()}
+        if 'reported' in item['rates']:item['rates']['reported']=item['levels'][:]
+        items.append(item)
+    family_order={name:i for i,name in enumerate(['Wages','Compensation & unit labor costs','Employment','Unemployment','Vacancies','Flows','Shortages'])}
+    group_order={s['group']:i for i,s in reversed(list(enumerate(items)))}
+    items.sort(key=lambda s:(family_order.get(s['family'],99),group_order[s['group']]))
+    for item in items:groups.setdefault(item['group'],[]).append(item['id'])
+    # Verify source posting dates against the exact reference month downloaded.
+    def metadata(s):
+        if not s.get('code') or s['code'] not in {v['code'] for v in catalog}:return None
+        url='https://fred.stlouisfed.org/series/'+s['code'];raw=get(url).decode(errors='replace')
+        at=day(text(re.search(r'class="series-meta-updated-date">([^<]+)',raw)[1]))
+        end=re.search(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)[1]
+        if s['frequency']=='Quarterly':end=str(pd.Period(end,freq='M').asfreq('Q').asfreq('M'))
+        if end!=s['through']:return None
+        return dict(date=at,period=s.get('source_period',s['through']),kind='FRED updated',url=url)
+    releases={};sources={}
+    for s in items:sources.setdefault(s['source'],[]).append(s)
+    def release_task(pair):
+        source,members=pair;periods={s.get('source_period',s['through']) for s in members}
+        try:
+            if source=='Atlanta Fed · Wage Growth Tracker':
+                raw=get(ATLANTA_PAGE).decode(errors='replace');at=day(re.search(r'Updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',text(raw))[1])
+                # A page timestamp is a source update, only attached if it is
+                # at least as recent as all observation periods downloaded.
+                if at[:7]<max(s['through'] for s in members):return source,None
+                return source,dict(date=at,period=members[0]['through'],kind='Updated',url=ATLANTA_PAGE)
+            if source=='ADP · Pay Insights':
+                meta=json.loads(get(ADP_JSON));stamp=re.search(r'/us_wage/(\d{8})/',meta['reportDownloadLink'])[1]
+                at=datetime.strptime(stamp,'%Y%m%d').date().isoformat()
+                period=datetime.strptime(str(meta['reportMonth'])+' '+str(meta['reportYear']),'%B %Y').strftime('%Y-%m')
+                if periods!={period}:raise ValueError('ADP report period mismatch')
+                return source,dict(date=at,period=period,kind='Released',url=ADP_PAGE)
+            if source=='Census · Plant capacity':
+                period=max(s['through'] for s in members);year=period[:4];url=f'https://www.census.gov/data/tables/{year}/econ/qpc/qpc-quarterly-tables.html'
+                raw=text(get(url).decode(errors='replace'));stamp=re.search(r'Page Last Revised\s*-\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',raw)
+                if not stamp:return source,None
+                at=day(stamp[1])
+                if at[:7]<period:return source,None
+                return source,dict(date=at,period=members[0].get('source_period',period),kind='Page updated',url=url)
+            candidates=[metadata(s) for s in members[:1]]
+            candidate=candidates[0]
+            if candidate and periods=={candidate['period']}:return source,candidate
+        except Exception:pass
+        prior=previous.get('source_releases',{}).get(source)
+        return source,prior if prior and periods=={prior['period']} else None
+    for source,value in ThreadPoolExecutor(5).map(release_task,sources.items()):
+        if value:releases[source]=value
+    inflation=json.loads((ROOT/'data.json').read_text())
+    content=dict(dates=dates.astype(str).tolist(),series=items,groups=[[g,ids,g.split(' · ')[0]] for g,ids in groups.items()],latest_month=str(dates[-1]),bea_through=gathered['payems']['through'],cpi_through='',source_releases=releases,recessions=inflation.get('recessions'),census_observations=census,updated_at=datetime.now(timezone.utc).isoformat())
+    if {k:v for k,v in content.items() if k!='updated_at'}!={k:v for k,v in previous.items() if k!='updated_at'}:publish(content)
+    print('Labor market:',len(items),'series; payrolls through',content['bea_through'])
+    if errors:raise RuntimeError('; '.join(errors))
+    return content
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--cache',type=Path);args=parser.parse_args();run(args.cache)
