@@ -400,14 +400,7 @@
         </section>
         <div class="table-heading"><h3 id="heatmap-heading">Inflation heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
-          <label for="heatmap-rate">Heat map rate<select id="heatmap-rate">
-            <option value="monthly">1-month change</option>
-            <option value="annualized">1-month annualized</option>
-            <option value="three">3-month annualized</option>
-            <option value="six">6-month annualized</option>
-            <option value="year" selected>12-month change (year-over-year)</option>
-          </select></label>
-          <p class="note" id="heatmap-rate-note">Choose a rate beside each measure.</p>
+          <p class="note" id="heatmap-rate-note">Year-over-year growth where applicable; published measures keep their units.</p>
         </div>
         <div class="heatmap-key" aria-label="Standard deviations from the 2016 to 2019 pre-pandemic average: blue below zero, red above zero">
           <span class="heatmap-key-label">Standard deviations</span>
@@ -427,13 +420,13 @@
         <p id="heatmap-detail" class="note" role="status">Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.</p>
         <div class="heatmap-scroll" role="region" aria-label="All measures heat map; scroll horizontally for monthly values" tabindex="0">
           <table id="heatmap-table">
-            <caption class="sr-only">Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using the selected heat map rate. Use arrow keys to move between value cells.</caption>
+            <caption class="sr-only">Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using year-over-year growth where applicable. Use arrow keys to move between value cells.</caption>
             <thead id="heatmap-head"></thead><tbody id="heatmap-body"></tbody>
           </table>
         </div>
         <details class="heatmap-method"><summary>How to read this</summary>
           <p class="note">Red is above the 2016–2019 pre-pandemic average; blue is below. Darker shades mean more standard deviations away. Numbers can be large because pre-pandemic variation was small.</p>
-          <p class="note">Changing a measure’s rate updates values and pre-pandemic averages. Expectations, trends and ISMI keep published units. Current shows its observation date. — means unavailable; no pre-pandemic average means no color.</p>
+          <p class="note">Expectations, trends and ISMI keep published units. Current shows its observation date. — means unavailable; no pre-pandemic average means no color.</p>
         </details>
       </section>
     </main>

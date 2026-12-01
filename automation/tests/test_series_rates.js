@@ -3,8 +3,8 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("nod
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8");
 for (const [file,spendingView,laborView] of [["data.json",false,false],["spending-data.json",true,false],["labor-data.json",false,true]]) {
  const data=JSON.parse(fs.readFileSync(path.join(root,file),"utf8"));
- const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},heatmapRates:{},horizons:["monthly","annualized","three","six","year"],format:v=>v==null?"—":v.toFixed(2)});
- vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function comparisonStatistics("),source.indexOf("function rateModeLabel(")),ctx);
+ const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},heatmapRates:{},chartAxes:{},horizons:["monthly","annualized","three","six","year"],format:v=>v==null?"—":v.toFixed(2),$:()=>({value:"series"})});
+ vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function comparisonStatistics("),source.indexOf("function rateModeLabel("))+source.slice(source.indexOf("function axisLabel("),source.indexOf("function syncPicker("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
  for (const s of data.series) {
   if (!ctx.hasSeriesRates(s)) {
    for (const h of ["monthly","three","year"]) {
@@ -16,8 +16,25 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
    if (!s.rates[h]?.some(Number.isFinite)) continue;
    ctx.chartRates[s.id]=h;ctx.heatmapRates[s.id]=h;
    assert.deepEqual(ctx.valuesFor(s,"series"),s.rates[h],s.id+" chart "+h);
-   assert.deepEqual(ctx.heatmapSeries(s,data.dates,"heatmap").values,s.rates[h],s.id+" heat map "+h);
+   assert.deepEqual(ctx.heatmapSeries(s,data.dates,"heatmap").values,s.rates.year,s.id+" heat map stays year-over-year when chart rate is "+h);
   }
+ }
+ if (!laborView) {
+  const movable=data.series.find(s=>ctx.hasSeriesRates(s));ctx.selected=[movable.id];
+  const before=ctx.valuesFor(movable,"series");ctx.chartAxes[movable.id]="right";
+  assert.equal(ctx.seriesAxis(movable),"right");assert.equal(ctx.valueScales(12).right.position,"right");
+  assert.equal(ctx.valueScales(12).right.display,true);assert.equal(ctx.valueScales(12).y.display,false);
+  assert.deepEqual(ctx.valuesFor(movable,"series"),before,"Axis changes never transform observations");
+  ctx.chartAxes[movable.id]="left";assert.equal(ctx.seriesAxis(movable),"y");
+  for (const item of data.series) assert.ok(ctx.fullSeriesDefinition(item).startsWith(item.provider_name || item.name));
+  const index=data.series.find(s=>ctx.isIndexMeasure(s));
+  if (index) {
+   ctx.selected=[index.id];const values=ctx.chartValuesFor(index,"series");ctx.chartAxes[index.id]="left";
+   assert.equal(ctx.seriesAxis(index),"sentimentLeft");assert.equal(ctx.valueScales(12).sentimentLeft.position,"left");
+   assert.deepEqual(ctx.chartValuesFor(index,"series"),values,"Moving an index keeps its standardized scale");
+  }
+  const ismi=data.series.find(s=>s.id==="ismi");
+  if (ismi) {ctx.chartAxes.ismi="left";assert.equal(ctx.seriesAxis(ismi),"ismi","ISMI always retains its independent share axis");}
  }
  if (!spendingView && !laborView) {
   const a=data.series.find(s=>s.id==="headline"),b=data.series.find(s=>s.id==="core");
@@ -35,4 +52,8 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   assert.deepEqual(ctx.valuesFor(gdp,"series"),gdp.rates.year);
  }
 }
-console.log("Independent chart/heat-map rates: all three datasets, published units, quarterly aggregation and comparison compatibility passed.");
+for (const file of ["index.html","spending.html","labor.html"]) {
+ const html=fs.readFileSync(path.join(root,file),"utf8");assert.ok(!html.includes('id="heatmap-rate"'),"No heat-map rate dropdown in "+file);
+}
+assert.ok(!source.includes('seriesRateControl(s,"heatmap")'));
+console.log("All dashboards: per-series plot rates/axes, fixed annual heat maps, preserved units, full definitions and quarterly comparisons passed.");

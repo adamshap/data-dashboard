@@ -25,7 +25,7 @@ ctx.chartRates.ces0500000003='monthly';ctx.chartRates.ahetpi='year';
 assert.deepEqual(ctx.valuesFor(get('ces0500000003'),'series'),get('ces0500000003').rates.monthly);
 assert.deepEqual(ctx.valuesFor(get('ahetpi'),'series'),get('ahetpi').rates.year);
 ctx.heatmapRates.ces0500000003='three';
-assert.deepEqual(ctx.heatmapSeries(get('ces0500000003'),data.dates,'heatmap').values,get('ces0500000003').rates.three);
+assert.deepEqual(ctx.heatmapSeries(get('ces0500000003'),data.dates,'heatmap').values,get('ces0500000003').rates.year);
 assert.deepEqual(ctx.valuesFor(get('unrate'),'series'),get('unrate').rates.reported);
 assert.equal(ctx.laborDisplay(get('icsa'),198.345,'reported'),'198.3 thousand');
 const quarterlyWage=ctx.asQuarterlySeries(get('ces0500000003'),data.dates);assert.deepEqual(ctx.valuesFor(quarterlyWage,'series'),quarterlyWage.rates.three,'Monthly choices become quarterly growth in a quarterly chart');
