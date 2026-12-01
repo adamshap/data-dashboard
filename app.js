@@ -825,6 +825,19 @@ function filterPicker() {
     group.hidden = found === 0;
     shown += found;
   });
+  document.querySelectorAll("#series-menu .picker-more").forEach(details=>{
+    const found=Array.from(details.querySelectorAll("fieldset")).some(group=>!group.hidden);
+    details.hidden=!found;
+    if (terms.length) {
+      if (!details.dataset.searching) details.dataset.wasOpen=String(details.open);
+      details.dataset.searching="true";details.open=found;
+    } else if (details.dataset.searching) {
+      details.open=details.dataset.wasOpen === "true" || Boolean(details.querySelector("input:checked"));delete details.dataset.searching;delete details.dataset.wasOpen;
+    }
+  });
+  document.querySelectorAll("#series-menu .picker-family, #series-menu .picker-subcategory").forEach(section=>{
+    section.hidden=!Array.from(section.querySelectorAll("fieldset")).some(group=>!group.hidden);
+  });
   $("series-empty").hidden = shown !== 0;
 }
 function changeSelection(next) {
@@ -836,12 +849,88 @@ function changeSelection(next) {
   renderTable();
   draw();
 }
+function laborPickerGroups(groups) {
+  if (!isLaborView()) return groups;
+  const providers=[
+    {prefix:"Wages · Atlanta tracker",key:"atlanta",title:"More Atlanta wage measures",main:["wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher"]},
+    {prefix:"Wages · ADP:",key:"adp",title:"More ADP wage measures",main:["adp_worker_type_all_workers_gross","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross"]},
+    {prefix:"Wages · Indeed posted wages",key:"indeed",title:"More Indeed wage measures",main:["indeed_overall_3ma"]}
+  ];
+  const result=[],seen=new Set(),available=new Set(groups.flatMap(g=>g[1]));
+  for (const group of groups) {
+    if (group[0].includes("Employment cost index")) {
+      for (const [title,ids] of [["Wages & salaries",["cis1020000000000i","eciwag","cis202s000000000i","ecigvtwag"]],["Total compensation",["eciallciv","ecicom","ecigvtcom"]],["Benefits",["cis1030000000000i","eciben","ecigvtben"]]]) {
+        const present=ids.filter(id=>group[1].includes(id));
+        if (present.length) result.push(["Wages · "+title,present,"Wages",undefined,undefined,"Employment cost index"]);
+      }
+      continue;
+    }
+    if (group[0] === "Vacancies · Job openings") {
+      for (const [unit,title] of [["percent","Rates (%)"],["thousands","Levels (thousands)"]]) {
+        const ids=group[1].filter(id=>data.series.find(s=>s.id===id)?.unit===unit);
+        if (ids.length) result.push(["Vacancies · "+title,ids,"Vacancies",undefined,undefined,"Job openings"]);
+      }
+      continue;
+    }
+    if (group[0] === "Flows · JOLTS rates" || group[0] === "Flows · JOLTS levels") {
+      result.push([group[0].endsWith("rates") ? "Flows · Rates (%)" : "Flows · Levels (thousands)",group[1],"Flows",undefined,undefined,"JOLTS · Total nonfarm"]);continue;
+    }
+    const provider=providers.find(p=>group[0].startsWith(p.prefix));
+    if (!provider) {result.push(group);continue;}
+    if (seen.has(provider.key)) continue;
+    seen.add(provider.key);
+    const main=provider.main.filter(id=>available.has(id));
+    result.push([provider.key === "adp" ? "Wages · ADP gross pay" : provider.key === "indeed" ? "Wages · Indeed · 3-month average" : "Wages · Atlanta tracker",main,"Wages"]);
+    for (const member of groups.filter(g=>g[0].startsWith(provider.prefix))) {
+      const other=member[1].filter(id=>!main.includes(id));
+      if (!other.length) continue;
+      if (provider.key === "adp") {
+        const heading=member[0].split("ADP: ")[1].replace(/^./,c=>c.toUpperCase());
+        for (const [suffix,pay] of [["_gross","Gross pay"],["_base","Base pay"]]) {
+          const ids=other.filter(id=>id.endsWith(suffix));
+          if (ids.length) result.push([heading+" · "+pay,ids,member[2],member[3],provider]);
+        }
+      } else if (provider.key === "indeed") {
+        for (const [smooth,title] of [[true,"By sector · 3-month averages"],[false,"By sector · Monthly readings"]]) {
+          const ids=other.filter(id=>id.endsWith("_3ma") === smooth);
+          if (ids.length) result.push([title,ids,member[2],member[3],provider]);
+        }
+      } else {
+        const title=member[0].split("Atlanta tracker: ")[1];
+        if (title) {
+          const short={"Overall 12ma":"12-month averages","Alternative WGT":"Alternative tracker","Full-Time or Part-Time":"Full-time / part-time","Census Divisions":"Regions","MSA or non-MSA":"MSA / non-MSA","Average Wage Quartile":"Wage groups","Paid Hourly":"Pay basis"}[title] || title;
+          result.push([short,other,member[2],member[3],provider]);
+        }
+        else for (const [title,ids] of [
+          ["Worker breakdowns",other.filter(id=>/^wgt_data_overall_(services|full_time|college_degree|age_25_54|female|male|paid_hourly)$/.test(id))],
+          ["Distribution",other.filter(id=>id.startsWith("wgt_data_chart2_") || /_(lower|upper)_1_2_/.test(id))],
+          ["Alternative calculations",other.filter(id=>/^wgt_data_overall_overall_/.test(id))]
+        ]) if (ids.length) result.push([title,ids,member[2],member[3],provider]);
+      }
+    }
+  }
+  return result;
+}
+function pickerSeriesName(s) {
+  let name=displaySeriesName(s,true);
+  if (!isLaborView()) return name;
+  if (["ahetpi","ces0500000030","real_ahetpi","real_ces0500000030"].includes(s.id)) return "Production & nonsupervisory";
+  if (s.group === "Vacancies · Job openings") return name.replace(/^Job Openings: /,"");
+  if (s.group?.startsWith("Flows · JOLTS")) return name.replace(/: Total Nonfarm$/,"");
+  if (s.group === "Flows · CPS transitions") return name.replace(/^Labor Force Flows /,"").replace(/Not in Labor Force/g,"Outside labor force").replace(/ to /," → ");
+  if (s.group?.includes("Employment cost index")) name=name.replace(/^(Wages & salaries|Total compensation|Benefits) · /,"");
+  if (s.id.startsWith("adp_")) name=name.replace(/ \((gross|base) pay\)$/i,"");
+  if (s.id.startsWith("indeed_")) name=name.replace(/ \((3-month average|monthly)\)$/i,"");
+  if (s.id.startsWith("wgt_")) name=name.replace(/^Overall:\s*/,"").replace(/ \((alternative|12-month moving average)\)$/i,"");
+  return name;
+}
 function renderPicker() {
   $("series-menu").replaceChildren();
-  for (const [name, ids, family, manufacturing] of visibleSeriesGroups()) {
+  const disclosures=new Map(),families=new Map(),subcategories=new Map();
+  for (const [name, ids, family, manufacturing, extra, subcategory] of laborPickerGroups(visibleSeriesGroups())) {
     const fieldset = document.createElement("fieldset"),
       legend = document.createElement("legend");
-    legend.textContent = name;
+    legend.textContent = isLaborView() && name.startsWith(family+" · ") ? name.slice(family.length+3) : name;
     if (manufacturing) {
       legend.classList.add("manufacturing-heading");
       legend.append(manufacturingBasisSelect("Manufacturing values"));
@@ -856,13 +945,13 @@ function renderPicker() {
       label.style.setProperty("--series-depth",depth);
       if (parent) label.dataset.parent=parent;
       label.dataset.definition =
-        s.definition +
+        s.name + " " + seriesLabel(s) + " " + (s.group || "") + " " + s.definition +
         (id === "pce_nonhousing_services" ? " supercore" : "") +
         (id === "cpi_oer" ? " OER" : "");
       input.type = "checkbox";
       input.value = id;
       input.setAttribute("aria-label", "Compare " + seriesLabel(s));
-      label.append(input, document.createTextNode(displaySeriesName(s,true)+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "")));
+      label.append(input, document.createTextNode(pickerSeriesName(s)+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "")));
       fieldset.append(label);
       input.addEventListener("change", () => {
         if (input.checked && selected.length === 5) {
@@ -874,7 +963,31 @@ function renderPicker() {
         );
       });
     }
-    $("series-menu").append(fieldset);
+    let host=$("series-menu");
+    if (isLaborView()) {
+      if (!families.has(family)) {
+        const section=document.createElement("section"),heading=document.createElement("h3");section.className="picker-family";heading.textContent=family === "Compensation & unit labor costs" ? "Labor costs" : family;
+        section.append(heading);host.append(section);families.set(family,section);
+      }
+      host=families.get(family);
+      if (subcategory) {
+        const key=family+"/"+subcategory;
+        if (!subcategories.has(key)) {
+          const section=document.createElement("section"),heading=document.createElement("h4");section.className="picker-subcategory";heading.textContent=subcategory;
+          section.append(heading);host.append(section);subcategories.set(key,section);
+        }
+        host=subcategories.get(key);
+      }
+    }
+    if (extra) {
+      if (!disclosures.has(extra.key)) {
+        const details=document.createElement("details"),summary=document.createElement("summary");
+        details.className="picker-more";details.dataset.provider=extra.key;summary.textContent=extra.title;
+        details.append(summary);host.append(details);disclosures.set(extra.key,details);
+      }
+      const details=disclosures.get(extra.key);details.append(fieldset);
+      if (ids.some(id=>selected.includes(id))) details.open=true;
+    } else host.append(fieldset);
   }
   syncPicker();
   filterPicker();
@@ -1061,17 +1174,8 @@ function chartValuesFor(s, rate) {
   if (!Number.isFinite(stats.sd) || stats.sd <= 0) return values.map(() => null);
   return values.map(value => Number.isFinite(value) ? (value - stats.mean) / stats.sd : null);
 }
-function draw() {
-  updateDateRangeLabel();
-  if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : "Monthly data through ") + chartDateLabel(latest());
-  if (isLaborView()) $("status").textContent = "Payrolls through " + month(data.bea_through) + " · JOLTS through " + month(data.series.find(s=>s.id==="jtsjor").through);
-  renderComparison();
-  $("csv").disabled = selected.length === 0;
-  $("png").disabled = selected.length === 0;
-  $("share").disabled = selected.length === 0;
-  const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
-    rate = $("rate").value;
-  const datasets = selected.map((id, j) => {
+function chartDatasets(items,dates,rate,chartType) {
+  return selected.map((id, j) => {
     const s = items.find((x) => x.id === id),
       plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
     return {
@@ -1095,6 +1199,18 @@ function draw() {
       spanGaps: s.frequency === "Quarterly",
     };
   });
+}
+function draw() {
+  updateDateRangeLabel();
+  if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : "Monthly data through ") + chartDateLabel(latest());
+  if (isLaborView()) $("status").textContent = "Payrolls through " + month(data.bea_through) + " · JOLTS through " + month(data.series.find(s=>s.id==="jtsjor").through);
+  renderComparison();
+  $("csv").disabled = selected.length === 0;
+  $("png").disabled = selected.length === 0;
+  $("share").disabled = selected.length === 0;
+  const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
+    rate = $("rate").value;
+  const datasets=chartDatasets(items,dates,rate,chartType);
   $("legend").replaceChildren();
   datasets.forEach((d, i) => {
     const chip = document.createElement("span"),
@@ -1458,6 +1574,11 @@ function heatmapLegendGradient() {
 function heatmapHierarchy(items) {
   // Explicit accounting relationships, never inferred from similar names.
   const parents = {
+    ahetpi:"ces0500000003",ces0600000003:"ces0500000003",ces1000000003:"ces0600000003",ces2000000003:"ces0600000003",ces3000000003:"ces0600000003",
+    ces4000000003:"ces0500000003",ces5000000003:"ces0500000003",ces5500000003:"ces0500000003",ces6000000003:"ces0500000003",ces6500000003:"ces0500000003",ces7000000003:"ces0500000003",ces8000000003:"ces0500000003",
+    ces0500000030:"ces0500000011",real_ahetpi:"real_ces0500000003",real_ces0500000030:"real_ces0500000011",
+    wgt_data_overall_job_stayer:"wgt_data_overall_overall",wgt_data_overall_job_switcher:"wgt_data_overall_overall",
+    adp_worker_type_job_stayers_gross:"adp_worker_type_all_workers_gross",adp_worker_type_job_changers_gross:"adp_worker_type_all_workers_gross",
     uspriv:"payems",usgovt:"payems",manemp:"uspriv",uscons:"uspriv",ustpu:"uspriv",uspbs:"uspriv",usehs:"uspriv",uslah:"uspriv",usmine:"uspriv",usinfo:"uspriv",usfire:"uspriv",usserv:"uspriv",temphelps:"uspbs",
     dmanemp:"manemp",ndmanemp:"manemp",uswtrade:"ustpu",ustrade:"ustpu",ces6562000001:"usehs",ces6561000001:"usehs",ces9091000001:"usgovt",ces9092000001:"usgovt",ces9093000001:"usgovt",
     uspriv_change:"payems_change",usgovt_change:"payems_change",manemp_change:"uspriv_change",uscons_change:"uspriv_change",ustpu_change:"uspriv_change",uspbs_change:"uspriv_change",usehs_change:"uspriv_change",uslah_change:"uspriv_change",temphelps_change:"uspbs_change",dmanemp_change:"manemp_change",ndmanemp_change:"manemp_change",uswtrade_change:"ustpu_change",ustrade_change:"ustpu_change",
@@ -1831,30 +1952,32 @@ $("series-picker").addEventListener("keydown", (e) => {
     $("series-picker").querySelector("summary").focus();
   }
 });
-$("csv").onclick = () => {
-  const series = chartSeries();
-  const rows = [
+function chartCSVRows(series,dates,rate,includeRecessions) {
+  return [
     [
       quarterlyChart() ? "quarter" : "date",
       ...series.map(
         (s) =>
           displaySeriesName(s) +
           " (" +
-          (isLaborView() ? (s.measure_type === "labor_level" || selectedSeriesRate(s,$("rate").value) === "level" ? s.level_unit : seriesRateLabel(s,$("rate").value)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on right axis" : s.unit === "share"
+          (isLaborView() ? (s.measure_type === "labor_level" || selectedSeriesRate(s,rate) === "level" ? s.level_unit : seriesRateLabel(s,rate)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on "+axisSide(s)+" axis" : s.unit === "share"
             ? "share; right axis"
-            : seriesRateLabel(s,$("rate").value)) +
+            : seriesRateLabel(s,rate)) +
           (s.unit === "pp" ? "; pp" : "") +
           (s.seasonal_adjustment === "NSA" ? "; NSA" : "") +
           ")",
       ),
-      ...($("recessions").checked ? ["USREC (NBER recession indicator)"] : []),
+      ...(includeRecessions ? ["USREC (NBER recession indicator)"] : []),
     ],
-    ...visibleDates().map((x) => [
+    ...dates.map((x) => [
       quarterlyChart() ? `${x.d.slice(0,4)} Q${+x.d.slice(5)/3}` : x.d,
-      ...series.map((s) => valuesFor(s, $("rate").value)[x.i] ?? ""),
-      ...($("recessions").checked ? [recessionFlag(x.d) ?? ""] : []),
+      ...series.map((s) => valuesFor(s, rate)[x.i] ?? ""),
+      ...(includeRecessions ? [recessionFlag(x.d) ?? ""] : []),
     ]),
   ];
+}
+$("csv").onclick = () => {
+  const rows=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
   save(
     new Blob(
       [

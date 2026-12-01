@@ -34,7 +34,13 @@
     const first = time[0], last = time.at(-1);
     const x = value => left + (right - left) * (value - first) / (last - first || 1);
     const y = value => bottom - (bottom - top) * value;
-    const marks = [node("title", {}, "Historical Inflation Barometer readings"),
+    const gradient=node("linearGradient",{id:"barometer-history-temperature",gradientUnits:"userSpaceOnUse",x1:0,y1:top,x2:0,y2:bottom});
+    for (const [offset,color] of [[0,"#9d4540"],[.18,"#ca8d86"],[.32,"#e1c5c0"],[.5,"#e5e9e9"],[.65,"#c9dce3"],[.82,"#8fb6cc"],[1,"#2f6c8d"]])
+      gradient.append(node("stop",{offset,"stop-color":color}));
+    const defs=node("defs");defs.append(gradient);
+    const area=`M${left},${y(.5).toFixed(2)} `+history.map((row,i)=>`L${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" ")+` L${right},${y(.5).toFixed(2)} Z`;
+    const marks = [node("title", {}, "Historical Inflation Barometer readings"),defs,
+      node("path",{d:area,fill:"url(#barometer-history-temperature)","fill-opacity":.92,"pointer-events":"none",class:"barometer-history-area"}),
       node("line", {x1:left,y1:y(.5),x2:right,y2:y(.5),class:"barometer-target-line"}),
       node("polyline", {points:history.map((row,i) => `${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" "),class:"barometer-history-line"}),
       node("circle", {cx:right,cy:y(history.at(-1).position),r:2.5,class:"barometer-history-latest"})];

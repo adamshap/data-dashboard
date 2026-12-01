@@ -196,3 +196,7 @@ Series menus use compact wrapping category rows with every category visible, a l
 Real activity retains only headline news-based EPU, monetary and fiscal uncertainty, plus the overall Shortage Index. The Caldara labor-shortage component is in Labor market immediately after Census, with published index levels, its own pre-pandemic baseline, source update date and automatic refresh from the original shortage CSV. Other shortage and EPU categories are excluded from both current downloads and future data builds.
 
 Per-series Levels selections resolve to source levels, including quarterly aggregation when monthly and quarterly labor series are mixed. Native units are used consistently in chart labels, tables, CSV and PNG. PNG subtitles show the date range only.
+
+Labor wage menus keep overall/job-stayer/job-switcher Atlanta and ADP measures plus the overall Indeed tracker visible, with provider breakdowns in expandable More measures sections. Search reveals matching detailed groups, and selected breakdowns stay expanded. Hourly earnings industries nest beneath Total Private and Goods-Producing. Automated export checks cover every available series/rate combination in all three dashboards using the actual chart-dataset, CSV-row and PNG-rendering code.
+
+Inflation Barometer history shades only the area between the reading and the 2% target, using a vertical cool-to-warm gradient that deepens at the historical extremes. Hover, tap and keyboard readings are preserved.

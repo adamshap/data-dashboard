@@ -24,6 +24,7 @@ ADP_PAGE='https://payinsights.adp.com/'
 ADP_JSON=ADP_PAGE+'us_pay_insights_production.json'
 INDEED='https://raw.githubusercontent.com/hiring-lab/indeed-wage-tracker/main/'
 HORIZONS=('monthly','annualized','three','six','year')
+EXCLUDED_ATLANTA={'wgt_data_chart3_overall_percent_of_zero_wage_changes','wgt_wgt_1983_overall_from_1983','wgt_wgt_1983_overall_non_smoothed_from_1983'}
 
 def observation_month():
     # U.S. publication calendar; UTC can already be tomorrow in the evening.
@@ -158,7 +159,7 @@ def parse_atlanta(raw):
     workbook=pd.ExcelFile(BytesIO(raw));items=[]
     header=pd.read_excel(workbook,sheet_name='data_overall',header=None,nrows=1)
     stamps=[v.date().isoformat() for v in header.iloc[0] if isinstance(v,(datetime,pd.Timestamp)) and v.year>1990]
-    sheets=['data_overall','data_chart2','data_chart3','Race','Education','Age','Sex','Occupation','Industry','Census Divisions','Full-Time or Part-Time','Job Switcher','MSA or non-MSA','Average Wage Quartile','Paid Hourly','Overall 12ma','Alternative WGT','WGT_1983']
+    sheets=['data_overall','data_chart2','Race','Education','Age','Sex','Occupation','Industry','Census Divisions','Full-Time or Part-Time','Job Switcher','MSA or non-MSA','Average Wage Quartile','Paid Hourly','Overall 12ma','Alternative WGT']
     for sheet in sheets:
         f=pd.read_excel(workbook,sheet_name=sheet,header=None)
         start=next(i for i,v in enumerate(f.iloc[:,0]) if isinstance(v,(datetime,pd.Timestamp)))
@@ -167,7 +168,7 @@ def parse_atlanta(raw):
         group='Wages · Atlanta tracker' if sheet.startswith('data_') or sheet=='WGT_1983' else 'Wages · Atlanta tracker: '+sheet
         for col in range(1,f.shape[1]):
             label=str(header[col])
-            if label=='Recession' or label=='nan' or label=='Overall' and sheet!='data_overall':continue
+            if label=='Recession' or label=='nan' or label=='Overall' and sheet!='data_overall' or 'zero wage changes' in label.lower() or 'from 1983' in label.lower():continue
             slug=re.sub('[^a-z0-9]+','_',sheet.lower()+'_'+label.lower()).strip('_')
             from openpyxl.utils.datetime import to_excel
             numeric=body.iloc[:,col].map(lambda v: np.nan if str(v)=='.' else to_excel(v) if isinstance(v,(datetime,pd.Timestamp)) and v.year==1900 else v)
@@ -320,7 +321,7 @@ def run(cache=None):
         result=fetch(url)
         if path:path.parent.mkdir(exist_ok=True,parents=True);path.write_bytes(result)
         return result
-    gathered={s['id']:{**s,'_levels':pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float),'_rates':{k:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float) for k,v in s['rates'].items()}} for s in previous.get('series',[]) if '(DISCONTINUED)' not in s['name']}
+    gathered={s['id']:{**s,'_levels':pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float),'_rates':{k:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float) for k,v in s['rates'].items()}} for s in previous.get('series',[]) if '(DISCONTINUED)' not in s['name'] and s['id'] not in EXCLUDED_ATLANTA}
     for key in ('icsa','ccsa'):
         if key in gathered and gathered[key].get('unit')=='persons':
             gathered[key]=fred_item(next(s for s in catalog if s['id']==key),gathered[key]['_levels'])

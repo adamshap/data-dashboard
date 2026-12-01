@@ -49,3 +49,31 @@ for (const [group,ids] of data.groups) {
 }
 const html=fs.readFileSync(path.join(__dirname,'../../labor.html'),'utf8');assert.ok(html.includes('data-dashboard="labor"'));assert.ok(html.includes('id="share"'));assert.ok(html.includes('id="labor-heatmap-family"'));
 console.log('Labor: native units, mixed-unit comparison, quarterly rates, growth/level separation, heat-map baselines and mobile sharing passed.');
+
+vm.runInContext(source.slice(source.indexOf("function laborPickerGroups("),source.indexOf("function renderPicker("))+source.slice(source.indexOf("function heatmapHierarchy("),source.indexOf("function renderHeatmap(")),ctx);
+const picker=ctx.laborPickerGroups(data.groups),pickerIds=picker.flatMap(g=>g[1]);
+assert.deepEqual([...pickerIds].sort(),data.groups.flatMap(g=>g[1]).sort(),"Every labor series stays available exactly once");
+for (const [key,count] of [["atlanta",3],["adp",3],["indeed",1]]) {
+ const extra=picker.filter(g=>g[4]?.key===key);
+ assert.ok(extra.length>0,key+" detailed measures remain expandable");
+ const prefix=key==="atlanta"?"wgt_":key+"_";
+ const main=picker.filter(g=>!g[4]).flatMap(g=>g[1]).filter(id=>id.startsWith(prefix));
+ assert.equal(main.length,count,key+" concise main measures");
+}
+const hourly=data.series.filter(s=>s.group==="Wages · Average hourly earnings");
+const nested=ctx.heatmapHierarchy(hourly);
+assert.equal(nested.find(r=>r.series.id==="ces0600000003").depth,1);
+assert.equal(nested.find(r=>r.series.id==="ces3000000003").depth,2);
+assert.ok(nested.findIndex(r=>r.series.id==="ces0600000003")<nested.findIndex(r=>r.series.id==="ces3000000003"));
+console.log("Labor picker: compact main wage measures, all details retained exactly once, and visible wage subcategory nesting passed.");
+
+vm.runInContext(source.slice(source.indexOf("function pickerSeriesName("),source.indexOf("function renderPicker(")),ctx);
+const cost=picker.filter(g=>g[5]==="Employment cost index");
+assert.equal(cost.length,3,"ECI groups separate wages, compensation and benefits");
+assert.equal(ctx.pickerSeriesName(get("eciwag")),"Private industry");
+assert.equal(ctx.pickerSeriesName(get("ahetpi")),"Production & nonsupervisory");
+assert.equal(ctx.pickerSeriesName(get("jtshir")),"Hires");
+const vacancies=picker.filter(g=>g[5]==="Job openings");
+assert.equal(vacancies.length,2,"Job opening rates and levels have distinct subcategory headings");
+assert.ok(vacancies.find(g=>g[0].includes("Rates")).at(1).every(id=>get(id).unit==="percent"));
+assert.ok(vacancies.find(g=>g[0].includes("Levels")).at(1).every(id=>get(id).unit==="thousands"));

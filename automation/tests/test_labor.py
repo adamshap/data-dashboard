@@ -52,6 +52,7 @@ class LaborTests(unittest.TestCase):
         d=json.loads((labor.ROOT/'labor-data.json').read_text());series={s['id']:s for s in d['series']};n=len(d['dates'])
         self.assertGreater(len(series),150)
         self.assertEqual(len(series),len(d['series']))
+        self.assertFalse(labor.EXCLUDED_ATLANTA.intersection(series))
         self.assertEqual({i for _,ids,_ in d['groups'] for i in ids},set(series))
         for s in series.values():
             self.assertEqual(len(s['levels']),n,s['id'])

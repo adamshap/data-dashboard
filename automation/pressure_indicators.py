@@ -17,7 +17,7 @@ CATEGORIES=[
  ('epu_monetary','Monetary policy','2. Monetary policy'),
  ('epu_fiscal','Fiscal Policy (Taxes OR Spending)','Fiscal Policy (Taxes OR Spending)')]
 SHORTAGES=[('shortage','Shortage Index','index_all_shortage')]
-LABOR_SHORTAGE=('shortage_labor','Caldara labor shortage index','labor_shortage')
+LABOR_SHORTAGE=('shortage_labor','Caldara et al. labor shortage index','labor_shortage')
 SHORTAGE_COMPONENTS=('industry_shortage','energy_shortage','food_shortage','labor_shortage')
 IDS={'gscpi','epu'}|{s[0] for s in CATEGORIES+SHORTAGES}
 
