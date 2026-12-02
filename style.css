@@ -1337,6 +1337,11 @@ td .info {
   font-weight: 550;
 }
 #heatmap-table .heatmap-group span { position: sticky; left: 0; }
+#heatmap-table .heatmap-family th { padding:14px 0 3px; border-top:1px solid #e1e7ea; color:#243640; font-size:15px; font-weight:600; }
+#heatmap-table .heatmap-family:first-child th { border-top:0; padding-top:10px; }
+#heatmap-table .heatmap-family span { position:sticky; left:0; }
+#heatmap-table .heatmap-subgroup th { padding:7px 6px 4px; color:#60727d; font-weight:500; }
+#heatmap-table.heatmap-grouped .heatmap-row > th:first-child { padding-left:calc(12px + var(--heatmap-depth, 0) * 12px); }
 #heatmap-table .heatmap-row > th:first-child { padding-left: calc(6px + var(--heatmap-depth, 0) * 12px); }
 .heatmap-cell {
   width: 100%;

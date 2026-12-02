@@ -108,6 +108,9 @@ assert.equal(ctx.heatmapSeriesName({id:'real_core_capital_shipments',price_basis
 assert.equal(ctx.heatmapSeriesName({id:'real_durable_orders',name:'Orders · Durable goods',price_basis:'PPI-adjusted estimate'},null),'Orders · Durable goods','Keep context when the parent is absent');
 const activity=JSON.parse(fs.readFileSync(path.join(__dirname,'../../spending-data.json'),'utf8'));
 const grouped=ctx.heatmapGroups(activity.groups);
+assert.equal(ctx.heatmapGroupLabels('Businesses · Industrial production',true).family,'Businesses');
+assert.equal(ctx.heatmapGroupLabels('Businesses · Industrial production',true).title,'Industrial production');
+assert.equal(ctx.heatmapGroupLabels('PCE · Prices',false).title,'PCE · Prices','Other dashboard headings stay unchanged');
 assert.deepEqual(Array.from(grouped.flatMap(g=>g[1])).sort(),activity.groups.flatMap(g=>g[1]).sort(),'Short headings preserve every series exactly once');
 assert.ok(grouped.some(g=>g[0]==='Businesses · Labor productivity (BLS)'));
 assert.ok(grouped.some(g=>g[0]==='Businesses · Total factor productivity (SF Fed)'));

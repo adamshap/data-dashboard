@@ -1862,6 +1862,10 @@ function heatmapSeriesName(s,parent) {
   }
   return displaySeriesName(s,true);
 }
+function heatmapGroupLabels(group, grouped = false) {
+  const parts=group.split(" · ");
+  return grouped && parts.length>1 ? {family:parts.shift(),title:parts.join(" · ")} : {family:"",title:group};
+}
 function renderHeatmap() {
   if (!data) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
@@ -1879,16 +1883,26 @@ function renderHeatmap() {
   $("heatmap-body").replaceChildren();
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
   $("heatmap-detail").textContent = "";
-  let rowIndex = 0;
+  let rowIndex = 0, previousFamily = "";
+  $("heatmap-table").classList.toggle("heatmap-grouped",spendingView);
   for (const [group, ids, , manufacturing] of heatmapGroups(visibleSeriesGroups())) {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean).filter(s=>laborHeatmapVisible(s));
     if (!items.length) continue;
+    const headings=heatmapGroupLabels(group,spendingView);
+    if (headings.family && headings.family!==previousFamily) {
+      const familyRow=document.createElement("tr"),familyCell=document.createElement("th"),familyName=document.createElement("span");
+      familyRow.className="heatmap-family";familyCell.colSpan=15;familyCell.scope="rowgroup";
+      familyName.textContent=headings.family;familyName.setAttribute("role","heading");familyName.setAttribute("aria-level","4");
+      familyCell.append(familyName);familyRow.append(familyCell);$("heatmap-body").append(familyRow);
+      previousFamily=headings.family;
+    }
     const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
     groupRow.className = "heatmap-group";
+    if(headings.family) groupRow.classList.add("heatmap-subgroup");
     groupLabel.colSpan = 15;
     groupLabel.scope = "rowgroup";
     const groupName = document.createElement("span");
-    groupName.textContent = group;
+    groupName.textContent = headings.title;
     if (manufacturing) {
       groupName.classList.add("manufacturing-heading");
       groupName.append(manufacturingBasisSelect("Heat map manufacturing values"));
