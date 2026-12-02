@@ -220,7 +220,7 @@ function displaySeriesName(s, grouped = false) {
   const activity={
     real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
-    real_retail:"Real retail & food services sales",real_residential:"Real residential investment",real_business:"Real business fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
+    real_retail:"Real retail & food services sales",real_income:"Real Personal Income",real_disposable_income:"Real Disposable Personal Income",real_residential:"Real residential investment",real_business:"Real business fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
     industrial_production:"Industrial production",manufacturing_production:"Manufacturing production",
     ip_durable:"Durable manufacturing",ip_nondurable:"Nondurable manufacturing",ip_mining:"Mining",ip_utilities:"Utilities",ip_motor_vehicles:"Motor vehicles & parts",
     ip_consumer_goods:"Consumer goods production",ip_business_equipment:"Business equipment production",ip_defense:"Defense & space equipment",ip_construction_supplies:"Construction supplies",ip_materials:"Materials production",
@@ -280,6 +280,7 @@ function briefSeriesDefinition(s) {
     real_domestic_final:"Inflation-adjusted purchases by U.S. consumers, businesses and governments.",
     output_gap:"Real GDP minus CBO potential GDP, as a percentage of potential GDP.",
     real_income:"Inflation-adjusted personal income before personal taxes.",
+    real_disposable_income:"Income after personal taxes, adjusted for inflation.",
     bbscdi:"Supply-chain word counts in the Beige Book (Kliesen & Werner). Higher means more mentions.",
     scb_sentiment:"Supply-chain bottleneck sentiment (Soto). Higher means more negative sentiment.",
     real_pce:"Inflation-adjusted consumer spending.",

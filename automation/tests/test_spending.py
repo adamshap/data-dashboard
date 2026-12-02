@@ -28,10 +28,13 @@ class SpendingTests(unittest.TestCase):
         self.assertAlmostEqual(items['ip_business_equipment']['_rates']['monthly'].iloc[-1],100/101)
 
     def test_personal_income_source_units_and_missing_months(self):
-        s=sp.parse_income(b'observation_date,RPI\n2016-01-01,100\n2016-02-01,.\n2016-03-01,102\n')[0]
+        items=sp.parse_income(b'observation_date,RPI,DSPIC96\n2016-01-01,100,90\n2016-02-01,.,.\n2016-03-01,102,92\n');s=items[0]
         self.assertEqual(s['code'],'RPI')
         self.assertEqual(s['level_unit'],'Billions of chained 2017 dollars, SAAR')
         self.assertTrue(pd.isna(s['_rates']['monthly'].loc['2016-03']))
+        self.assertEqual(items[1]['code'],'DSPIC96')
+        self.assertEqual(items[1]['_levels'].iloc[-1],92)
+        self.assertTrue(pd.isna(items[1]['_rates']['monthly'].loc['2016-03']))
         with self.assertRaises(ValueError):sp.parse_income(b'observation_date,WRONG\n2016-01-01,100\n')
 
     def test_beige_book_preserves_release_gaps_and_rejects_invalid_values(self):

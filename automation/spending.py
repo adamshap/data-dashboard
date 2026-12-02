@@ -44,7 +44,7 @@ CAPACITY_SPECS=[
 PRODUCTION_CODES=[s[2] for s in PRODUCTION_SPECS+CAPACITY_SPECS]+['RRSFS']
 FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(PRODUCTION_CODES)
 PRODUCTION_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(PRODUCTION_CODES[i:i+8]) for i in range(0,len(PRODUCTION_CODES),8)]
-INCOME_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=RPI'
+INCOME_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=RPI,DSPIC96'
 MICH='https://www.sca.isr.umich.edu/files/tbmics.csv'
 MICH_COMPONENTS='https://www.sca.isr.umich.edu/files/tbmiccice.csv'
 PHILLY='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/MBOS/Historical-Data/Diffusion-Indexes/bos_dif.csv'
@@ -78,7 +78,7 @@ DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods exc
 GROUPS=[
  ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap'],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services','real_durables','real_nondurables','real_retail'],'Households'],
- ['Households · Income',['real_income'],'Households'],
+ ['Households · Income',['real_income','real_disposable_income'],'Households'],
  ['Households · Housing investment',['real_residential'],'Households'],
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_intellectual'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
@@ -230,14 +230,16 @@ def parse_production(raw):
 
 def parse_income(raw):
     frame=pd.read_csv(BytesIO(raw),na_values=['.'])
-    if list(frame.columns)!=['observation_date','RPI']:raise ValueError('Real personal income CSV schema changed')
+    if list(frame.columns)!=['observation_date','RPI','DSPIC96']:raise ValueError('Real personal income CSV schema changed')
     dates=pd.DatetimeIndex(pd.to_datetime(frame.observation_date,errors='raise')).to_period('M')
-    values=pd.Series(pd.to_numeric(frame.RPI,errors='raise').to_numpy(),index=dates,dtype=float)
-    if values.last_valid_index()>pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M'):raise ValueError('Future personal income observation')
-    item=activity('real_income','Real Personal Income','BEA / FRED · Personal income',values.dropna(),'Households',
-        'BEA personal income adjusted for prices using the PCE price index. Before personal taxes; not disposable personal income. Billions of chained 2017 dollars, seasonally adjusted at annual rates. Distributed by FRED. Source: https://fred.stlouisfed.org/series/RPI','RPI')
-    item['level_unit']='Billions of chained 2017 dollars, SAAR'
-    return [item]
+    items=[]
+    for key,name,code,definition in [('real_income','Real Personal Income','RPI','Personal income before personal taxes, adjusted using the PCE price index.'),('real_disposable_income','Real Disposable Personal Income','DSPIC96','Personal income less personal current taxes, adjusted using the PCE price index.')]:
+        values=pd.Series(pd.to_numeric(frame[code],errors='raise').to_numpy(),index=dates,dtype=float)
+        if values.last_valid_index()>pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M'):raise ValueError('Future personal income observation')
+        item=activity(key,name,'BEA / FRED · Personal income',values.dropna(),'Households',
+            'BEA. '+definition+' Billions of chained 2017 dollars, seasonally adjusted at annual rates. Source: https://fred.stlouisfed.org/series/'+code,code)
+        item['level_unit']='Billions of chained 2017 dollars, SAAR';items.append(item)
+    return items
 
 
 def parse_manufacturing(raw):
