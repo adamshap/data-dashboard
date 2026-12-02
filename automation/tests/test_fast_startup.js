@@ -7,7 +7,7 @@ const make=()=>({dates:Array.from({length:24},(_,i)=>(2025+Math.floor(i/12))+'-'
 const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPreferences(){},loadRequest:0,selectionRequest:0,pendingSelection:null,pickerVersion:null,data:undefined,version:undefined,selected:['headline','core','retired_series'],defaultSeries:['headline','core'],dataPrefix:'',spendingView:false,isLaborView:()=>false,
  $:id=>nodes[id],fetch:async()=>({ok:true,json:async()=>({version:release,bea_through:'2026-10'})}),
  DashboardData:{load:async()=>{loads++;return make();},ensure:async(_,ids)=>assert.ok(!ids.includes('retired_series'),'Removed catalog series must not block fresh-data loading')},month:v=>v,latest:()=>ctx.data?.latest_month || '',
- syncRateMode(){},syncPicker:()=>trace.push('picker'),renderTable:()=>trace.push('table'),renderPicker:()=>trace.push('menu'),renderSourceDates:()=>trace.push('dates'),renderHeatmap:()=>trace.push('heatmap'),
+ syncRateMode(){},syncPicker:()=>trace.push('picker'),renderSources:()=>trace.push('table'),renderPicker:()=>trace.push('menu'),renderSourceDates:()=>trace.push('dates'),renderHeatmap:()=>trace.push('heatmap'),
  setRange:()=>{trace.push('chart');nodes.end.value=ctx.data.latest_month;},draw:()=>trace.push('chart'),
  requestAnimationFrame:fn=>frames.push(fn),setTimeout:fn=>fn(),CustomEvent:function(name,options){this.type=name;this.detail=options.detail;},window:{dispatchEvent:event=>events.push(event)}});
 vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);

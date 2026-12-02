@@ -191,9 +191,52 @@
           <canvas
             id="chart"
             role="img"
-            aria-label="Real activity and sentiment over time. Exact values are available in the data table and CSV download."
+            aria-label="Real activity and sentiment over time. Exact chart values are available in the CSV download."
           ></canvas>
         </div>
+        <div class="date-slider" id="date-slider" role="group" aria-label="Chart date range slider" hidden>
+          <output id="slider-start-label" for="slider-start"></output>
+          <div class="date-slider-track">
+            <span class="date-slider-rail" aria-hidden="true"></span>
+            <input id="slider-start" type="range" min="0" max="1" step="1" value="0" aria-label="Chart start date" />
+            <input id="slider-end" type="range" min="0" max="1" step="1" value="1" aria-label="Chart end date" />
+          </div>
+          <output id="slider-end-label" for="slider-end"></output>
+        </div>
+        <details class="sources">
+          <summary>Sources</summary>
+          <p data-source-series="gscpi" hidden><a href="https://www.newyorkfed.org/research/policy/gscpi">New York Fed GSCPI</a>: Global supply-chain pressure, in published standard deviations. Not an official FRBNY or Federal Reserve estimate.</p>
+          <p data-source-series="shortage" hidden><a href="https://www.matteoiacoviello.com/shortages.html">Caldara et al. Shortage Index</a>: Overall U.S. news-based shortage index.</p>
+          <p data-source-series="epu" hidden><a href="https://www.policyuncertainty.com/us_monthly.html">U.S. Economic Policy Uncertainty</a>: Baker, Bloom and Davis news-based index from ten newspapers; latest month may be preliminary.</p>
+          <p data-source-series="epu_monetary epu_fiscal" hidden><a href="https://www.policyuncertainty.com/categorical_epu.html">U.S. categorical EPU</a>: Baker, Bloom and Davis indexes, each normalized to a 1985–2010 mean of 100. Categories overlap and do not sum to the overall index.</p>
+          <p data-source-series="output_gap" hidden><a href="https://fred.stlouisfed.org/series/GDPPOT">CBO potential GDP</a>: Output gap = 100 × (BEA real GDP / CBO potential GDP − 1). Observed quarters only; percent of potential, not growth.</p>
+          <p data-source-series="productivity_nonfarm productivity_business productivity_manufacturing" hidden><a href="https://www.bls.gov/productivity/">BLS labor productivity</a>: Quarterly real output per hour, seasonally adjusted; business, nonfarm business and manufacturing sectors.</p>
+          <p data-source-series="tfp tfp_util" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/total-factor-productivity-tfp/">SF Fed TFP</a>: Fernald’s business-sector total factor productivity, with and without utilization adjustment. Annualized log growth; quarterly observations. Fernald (2014), FRBSF Working Paper 2012-19.</p>
+          <p data-source-series="census_materials census_orders" hidden><a href="https://www.census.gov/programs-surveys/qpc/data/tables.html">Census QPC</a>: Weighted percentages of manufacturing plants reporting materials shortages or insufficient orders among those reporting a reason for operating below full capacity. Quarterly, not seasonally adjusted.</p>
+          <p data-source-series="census_idea" hidden><a href="https://www.census.gov/economic-indicators/econ_assets/econindex/index.html">Census IDEA</a>: Composite of 15 seasonally adjusted economic indicators; published monthly index from the current daily vintage.</p>
+          <p data-source-series="housing_starts" hidden><a href="https://fred.stlouisfed.org/series/HOUST">Census / HUD housing starts</a>: Total U.S. privately owned housing units started; thousands, seasonally adjusted annual rate.</p>
+          <p data-source-series="vehicle_assemblies" hidden><a href="https://fred.stlouisfed.org/series/MVATOTASSS">Federal Reserve vehicle assemblies</a>: U.S. cars and trucks; millions, seasonally adjusted annual rate. Covers the U.S., rather than all of North America.</p>
+          <p data-source-series="real_net_exports real_inventory_investment" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA GDP</a>: Official net exports and change in private inventories, in billions of chained 2017 dollars at annual rates. Dollar flows may be negative and are not percentage growth rates.</p>
+          <p data-source-series="real_data_centers" hidden><a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section5All_xls.xlsx">BEA fixed investment</a>: Data-center structures within nonresidential fixed investment; excludes equipment. Quarterly data begin in 2020, so no 2016-2019 benchmark is available.</p>
+          <p data-source-series="real_pce real_goods real_services real_durables real_nondurables real_services_housing real_services_health real_services_transport real_services_recreation real_services_food real_services_finance real_services_other real_services_nonprofit" hidden><a href="https://www.bea.gov/data/consumer-spending/main">BEA household spending</a>: Official inflation-adjusted spending aggregates, seasonally adjusted. Chained-dollar components are not additive.</p>
+          <p data-source-series="real_gdp real_private_final real_domestic_final real_business real_equipment real_structures real_intellectual real_residential real_government real_federal real_defense real_nondefense real_state_local real_exports real_exports_goods real_exports_services real_imports real_imports_goods real_imports_services" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA real GDP</a>: Quarterly real aggregates. Government excludes transfers. Exports are foreign purchases of U.S. output; imports are domestic purchases from abroad. Chained-dollar components are not additive.</p>
+          <p data-source-series="industrial_production manufacturing_production ip_durable ip_nondurable ip_mining ip_utilities ip_motor_vehicles ip_consumer_goods ip_business_equipment ip_defense ip_construction_supplies ip_materials capacity_utilization capacity_manufacturing capacity_mining capacity_utilities" hidden><a href="https://www.federalreserve.gov/releases/g17/current/">Federal Reserve G.17</a>: Industrial output volumes and capacity utilization, via FRED. Utilization is percent of capacity.</p>
+          <p data-source-series="real_retail" hidden><a href="https://fred.stlouisfed.org/series/RRSFS">Real retail sales</a>: Census sales deflated by CPI-U, published by FRED.</p>
+          <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden><a href="https://www.sca.isr.umich.edu/tables.html">Michigan household sentiment</a>: Published consumer sentiment, current conditions and expectations indexes.</p>
+          <p data-source-series="business_conditions business_outlook business_capex_outlook" hidden><a href="https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/manufacturing-business-outlook-survey">Philly Fed business sentiment</a>: Current conditions and six-month outlook indexes. Regional manufacturing survey; net percent reporting increases.</p>
+          <p data-source-series="bbscdi scb_sentiment" hidden><a href="https://www.federalreserve.gov/econres/notes/feds-notes/measurement-and-effects-of-supply-chain-bottlenecks-using-natural-language-processing-20230206.html">Beige Book supply chains (Federal Reserve Board)</a>: Disruptions: Kliesen &amp; Werner (2022). Bottleneck sentiment: Soto (2023). Eight releases per year; higher readings signal more supply-chain pressure.</p>
+          <p data-source-series="real_income" hidden><a href="https://fred.stlouisfed.org/series/RPI">Real personal income (BEA/FRED)</a>: Inflation-adjusted income before personal taxes.</p>
+          <p data-source-series="real_disposable_income" hidden><a href="https://fred.stlouisfed.org/series/DSPIC96">Real disposable personal income (BEA/FRED)</a>: Income after personal taxes, adjusted for inflation.</p>
+          <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">Daily News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed.</p>
+          <p data-source-series="nominal_manufacturing_shipments nominal_manufacturing_orders nominal_durable_shipments nominal_durable_orders nominal_ex_transport_orders nominal_core_capital_shipments nominal_core_capital_orders" hidden><a href="https://www.census.gov/manufacturing/m3/">Census shipments and orders</a>: Published nominal dollar values, seasonally adjusted. Core capital goods exclude defense and aircraft.</p>
+          <p data-source-series="real_manufacturing_shipments real_manufacturing_orders real_durable_shipments real_durable_orders real_ex_transport_orders real_core_capital_shipments real_core_capital_orders" hidden><a href="https://www.bls.gov/ppi/">PPI-adjusted manufacturing estimates</a>: Census dollar values divided by BLS producer-price indexes. Approximate volume proxies; the Excel download includes deflators and methods.</p>
+          <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.</p>
+          <p id="source-help" hidden>Select a measure name for a brief definition.</p>
+          <details class="source-credits" hidden><summary>Data credits</summary>
+            <p data-source-series="news_sentiment" hidden>News Sentiment Index: Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020). Source: Federal Reserve Bank of San Francisco.</p>
+            <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden>Source: Surveys of Consumers, University of Michigan.</p>
+          </details>
+        </details>
         <details class="chart-notes"><summary>Notes</summary><p id="chart-note" class="note"></p></details>
         <div class="chart-actions">
           <button id="csv">Chart data <span>CSV ↓</span></button
@@ -218,72 +261,7 @@
           <p class="note" id="comparison-note"></p>
         </div>
       </details>
-      <section id="selected-table-section" aria-labelledby="table-heading">
-        <div class="table-heading">
-          <h2 id="table-heading">Selected indicators</h2>
-          <span>Select a name for details</span>
-        </div>
-        <div
-          class="table-scroll"
-          tabindex="0"
-          role="region"
-          aria-label="Selected indicators table; scroll horizontally for all values"
-        >
-          <table>
-            <caption class="sr-only">
-              Latest selected series, with units and dates as labeled.
-            </caption>
-            <thead id="indicator-head">
-              <tr>
-                <th scope="col">Indicator</th>
-                <th scope="col">Monthly</th>
-                <th scope="col">1m ann.</th>
-                <th scope="col">3m ann.</th>
-                <th scope="col">6m ann.</th>
-                <th scope="col">12m</th>
-              </tr>
-            </thead>
-            <tbody id="indicators"></tbody>
-          </table>
-        </div>
-        <p class="note" id="table-note">
-          Select a measure name for its definition.
-        </p>
-      </section>
-      <details class="sources">
-        <summary>Sources</summary>
-        <p data-source-series="gscpi" hidden><a href="https://www.newyorkfed.org/research/policy/gscpi">New York Fed GSCPI</a>: Global supply-chain pressure, in published standard deviations. Not an official FRBNY or Federal Reserve estimate.</p>
-        <p data-source-series="shortage" hidden><a href="https://www.matteoiacoviello.com/shortages.html">Caldara et al. Shortage Index</a>: Overall U.S. news-based shortage index.</p>
-        <p data-source-series="epu" hidden><a href="https://www.policyuncertainty.com/us_monthly.html">U.S. Economic Policy Uncertainty</a>: Baker, Bloom and Davis news-based index from ten newspapers; latest month may be preliminary.</p>
-        <p data-source-series="epu_monetary epu_fiscal" hidden><a href="https://www.policyuncertainty.com/categorical_epu.html">U.S. categorical EPU</a>: Baker, Bloom and Davis indexes, each normalized to a 1985–2010 mean of 100. Categories overlap and do not sum to the overall index.</p>
-        <p data-source-series="output_gap" hidden><a href="https://fred.stlouisfed.org/series/GDPPOT">CBO potential GDP</a>: Output gap = 100 × (BEA real GDP / CBO potential GDP − 1). Observed quarters only; percent of potential, not growth.</p>
-        <p data-source-series="productivity_nonfarm productivity_business productivity_manufacturing" hidden><a href="https://www.bls.gov/productivity/">BLS labor productivity</a>: Quarterly real output per hour, seasonally adjusted; business, nonfarm business and manufacturing sectors.</p>
-        <p data-source-series="tfp tfp_util" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/total-factor-productivity-tfp/">SF Fed TFP</a>: Fernald’s business-sector total factor productivity, with and without utilization adjustment. Annualized log growth; quarterly observations. Fernald (2014), FRBSF Working Paper 2012-19.</p>
-        <p data-source-series="census_materials census_orders" hidden><a href="https://www.census.gov/programs-surveys/qpc/data/tables.html">Census QPC</a>: Weighted percentages of manufacturing plants reporting materials shortages or insufficient orders among those reporting a reason for operating below full capacity. Quarterly, not seasonally adjusted.</p>
-        <p data-source-series="census_idea" hidden><a href="https://www.census.gov/economic-indicators/econ_assets/econindex/index.html">Census IDEA</a>: Composite of 15 seasonally adjusted economic indicators; published monthly index from the current daily vintage.</p>
-        <p data-source-series="housing_starts" hidden><a href="https://fred.stlouisfed.org/series/HOUST">Census / HUD housing starts</a>: Total U.S. privately owned housing units started; thousands, seasonally adjusted annual rate.</p>
-        <p data-source-series="vehicle_assemblies" hidden><a href="https://fred.stlouisfed.org/series/MVATOTASSS">Federal Reserve vehicle assemblies</a>: U.S. cars and trucks; millions, seasonally adjusted annual rate. Covers the U.S., rather than all of North America.</p>
-        <p data-source-series="real_net_exports real_inventory_investment" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA GDP</a>: Official net exports and change in private inventories, in billions of chained 2017 dollars at annual rates. Dollar flows may be negative and are not percentage growth rates.</p>
-        <p data-source-series="real_data_centers" hidden><a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section5All_xls.xlsx">BEA fixed investment</a>: Data-center structures within nonresidential fixed investment; excludes equipment. Quarterly data begin in 2020, so no 2016-2019 benchmark is available.</p>
-        <p data-source-series="real_pce real_goods real_services real_durables real_nondurables real_services_housing real_services_health real_services_transport real_services_recreation real_services_food real_services_finance real_services_other real_services_nonprofit" hidden><a href="https://www.bea.gov/data/consumer-spending/main">BEA household spending</a>: Official inflation-adjusted spending aggregates, seasonally adjusted. Chained-dollar components are not additive.</p>
-        <p data-source-series="real_gdp real_private_final real_domestic_final real_business real_equipment real_structures real_intellectual real_residential real_government real_federal real_defense real_nondefense real_state_local real_exports real_exports_goods real_exports_services real_imports real_imports_goods real_imports_services" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA real GDP</a>: Quarterly real aggregates. Government excludes transfers. Exports are foreign purchases of U.S. output; imports are domestic purchases from abroad. Chained-dollar components are not additive.</p>
-        <p data-source-series="industrial_production manufacturing_production ip_durable ip_nondurable ip_mining ip_utilities ip_motor_vehicles ip_consumer_goods ip_business_equipment ip_defense ip_construction_supplies ip_materials capacity_utilization capacity_manufacturing capacity_mining capacity_utilities" hidden><a href="https://www.federalreserve.gov/releases/g17/current/">Federal Reserve G.17</a>: Industrial output volumes and capacity utilization, via FRED. Utilization is percent of capacity.</p>
-        <p data-source-series="real_retail" hidden><a href="https://fred.stlouisfed.org/series/RRSFS">Real retail sales</a>: Census sales deflated by CPI-U, published by FRED.</p>
-        <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden><a href="https://www.sca.isr.umich.edu/tables.html">Michigan household sentiment</a>: Published consumer sentiment, current conditions and expectations indexes.</p>
-        <p data-source-series="business_conditions business_outlook business_capex_outlook" hidden><a href="https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/manufacturing-business-outlook-survey">Philly Fed business sentiment</a>: Current conditions and six-month outlook indexes. Regional manufacturing survey; net percent reporting increases.</p>
-        <p data-source-series="bbscdi scb_sentiment" hidden><a href="https://www.federalreserve.gov/econres/notes/feds-notes/measurement-and-effects-of-supply-chain-bottlenecks-using-natural-language-processing-20230206.html">Beige Book supply chains (Federal Reserve Board)</a>: Disruptions: Kliesen &amp; Werner (2022). Bottleneck sentiment: Soto (2023). Eight releases per year; higher readings signal more supply-chain pressure.</p>
-        <p data-source-series="real_income" hidden><a href="https://fred.stlouisfed.org/series/RPI">Real personal income (BEA/FRED)</a>: Inflation-adjusted income before personal taxes.</p>
-        <p data-source-series="real_disposable_income" hidden><a href="https://fred.stlouisfed.org/series/DSPIC96">Real disposable personal income (BEA/FRED)</a>: Income after personal taxes, adjusted for inflation.</p>
-        <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">Daily News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed.</p>
-        <p data-source-series="nominal_manufacturing_shipments nominal_manufacturing_orders nominal_durable_shipments nominal_durable_orders nominal_ex_transport_orders nominal_core_capital_shipments nominal_core_capital_orders" hidden><a href="https://www.census.gov/manufacturing/m3/">Census shipments and orders</a>: Published nominal dollar values, seasonally adjusted. Core capital goods exclude defense and aircraft.</p>
-        <p data-source-series="real_manufacturing_shipments real_manufacturing_orders real_durable_shipments real_durable_orders real_ex_transport_orders real_core_capital_shipments real_core_capital_orders" hidden><a href="https://www.bls.gov/ppi/">PPI-adjusted manufacturing estimates</a>: Census dollar values divided by BLS producer-price indexes. Approximate volume proxies; the Excel download includes deflators and methods.</p>
-        <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.</p>
-        <p id="source-help" hidden>Select a measure name for a brief definition.</p>
-        <details class="source-credits" hidden><summary>Data credits</summary>
-          <p data-source-series="news_sentiment" hidden>News Sentiment Index: Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020). Source: Federal Reserve Bank of San Francisco.</p>
-          <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden>Source: Surveys of Consumers, University of Michigan.</p>
-        </details>
-      </details>
+
       <section class="heatmap-section inflation-pressure" aria-labelledby="activity-pressure-heading">
         <h2 id="activity-pressure-heading">Current Real Activity</h2>
         <section id="activity-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">

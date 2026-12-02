@@ -1,0 +1,25 @@
+"use strict";
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const root=path.join(__dirname,'../..'),source=fs.readFileSync(path.join(root,'app.js'),'utf8');
+const ctx=vm.createContext({});
+vm.runInContext(source.slice(source.indexOf('function dateSliderState('),source.indexOf('let sliderMonths=')),ctx);
+const dates=Array.from({length:12},(_,i)=>'2025-'+String(i+1).padStart(2,'0')).concat(Array.from({length:12},(_,i)=>'2026-'+String(i+1).padStart(2,'0')));
+let s=ctx.dateSliderState(dates,'2025-01','2026-10','2025-04','2026-09',false);
+assert.equal(s.months[s.start],'2025-04');assert.equal(s.months[s.end],'2026-09');
+s=ctx.dateSliderState(dates,'2025-01','2026-10','2025-04','2026-09',true);
+assert.equal(s.months[s.start],'2025-06');assert.equal(s.months[s.end],'2026-09');assert.ok(s.months.every(d=>+d.slice(5)%3===0));
+s=ctx.dateSliderState(dates,'2025-01','2026-11','2025-04','2026-11',false);
+assert.equal(s.months.at(-1),'2026-11','Newly released months become available without storing observations');
+assert.equal(s.months[s.end],'2026-11');
+for(const [start,end] of [['1900-01','2099-12'],['2099-01','2099-12'],['1900-01','1900-01'],['2026-04','2026-04']]) {
+ s=ctx.dateSliderState(dates,'2025-01','2026-10',start,end,false);
+ assert.ok(s.start>=0 && s.end<s.months.length && s.start<=s.end);
+}
+assert.equal(ctx.dateSliderState([], '2025-01','2026-10','','',false).months.length,0);
+for(const page of ['index.html','spending.html','labor.html']) {
+ const html=fs.readFileSync(path.join(root,page),'utf8');
+ assert.ok(!html.includes('selected-table-section'),'Removed table is absent from '+page);
+ assert.ok(html.indexOf('class="sources"')>html.indexOf('id="chart"') && html.indexOf('class="sources"')<html.indexOf('class="chart-actions"'),'Sources follow the chart in '+page);
+ for(const id of ['slider-start','slider-end']) assert.ok(html.includes('id="'+id+'"'),'Both range handles exist in '+page);
+}
+console.log('Desktop date sliders preserve monthly/quarterly bounds, accept new release months, and all three charts place Sources beneath the plot.');

@@ -101,7 +101,7 @@ function seriesRateControl(s) {
   select.value=selectedSeriesRate(item,"series");
   select.style.width=(Math.max(6,select.selectedOptions[0].text.length*.55+2))+"em";
   select.addEventListener("change",()=>{
-    chartRates[s.id]=select.value;renderTable();draw();
+    chartRates[s.id]=select.value;renderSources();draw();
     document.querySelector(`select[data-rate-series="${CSS.escape(s.id)}"]`)?.focus({preventScroll:true});
   });
   return select;
@@ -158,7 +158,7 @@ function seriesAxisControl(s) {
   select.value=axisSide(s);select.disabled=s.measure_type === "momentum";
   select.title=select.disabled ? "ISMI always uses its separate share axis." : "Choose the left or right axis for this series.";
   select.addEventListener("change",()=>{
-    chartAxes[s.id]=select.value;renderTable();draw();
+    chartAxes[s.id]=select.value;renderSources();draw();
     document.querySelector(`select[data-axis-series="${CSS.escape(s.id)}"]`)?.focus({preventScroll:true});
   });
   return select;
@@ -286,10 +286,13 @@ function displaySeriesName(s, grouped = false) {
     tfp:"TFP",tfp_util:"TFP · Utilization-adjusted",real_government:"Real government purchases",real_federal:"Real federal purchases",real_defense:"Real federal purchases · Defense",real_nondefense:"Real federal purchases · Nondefense",real_state_local:"Real state & local purchases",
     real_exports:"Real exports",real_exports_goods:"Real goods exports",real_exports_services:"Real services exports",real_imports:"Real imports",real_imports_goods:"Real goods imports",real_imports_services:"Real services imports",
     bbscdi:"Beige Book · Supply chain disruptions",scb_sentiment:"Beige Book · Bottleneck sentiment",shortage:"Caldara et al. shortage index",gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
-    consumer_sentiment:"Consumer sentiment",consumer_conditions:"Consumer current conditions",consumer_expectations:"Consumer expectations",business_conditions:"Business current activity",business_outlook:"Business activity outlook",business_capex_outlook:"Business capex outlook",news_sentiment:"News sentiment (SF Fed)"
+    consumer_sentiment:"Consumer sentiment (Michigan)",consumer_conditions:"Consumer current conditions (Michigan)",consumer_expectations:"Consumer expectations (Michigan)",business_conditions:"Business current activity",business_outlook:"Business activity outlook",business_capex_outlook:"Business capex outlook",news_sentiment:"News sentiment (SF Fed)"
   };
   const inflation={stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
   let name=activity[s.id] || inflation[s.id] || s.name;
+  if(grouped && /^(supply|demand|ambiguous)_(headline|core)_pce$/.test(s.id)) return ({supply:"Supply-driven",demand:"Demand-driven",ambiguous:"Ambiguous"})[s.id.split("_")[0]];
+  if(grouped && s.id === "consumer_conditions") return "Current conditions";
+  if(grouped && s.id === "consumer_expectations") return "Expectations";
   if(!grouped && ["sticky_cpi","flexible_cpi","core_sticky_cpi","core_flexible_cpi"].includes(s.id)) name+=" (Atlanta Fed)";
   if(!grouped && /^(supply|demand|ambiguous)_(headline|core)_pce$/.test(s.id)) name+=" (SF Fed)";
   if(grouped && s.measure_type === "utilization") return name.replace(/^Capacity utilization · /,"");
@@ -836,17 +839,8 @@ let seriesGroups = [
       "health",
     ],
   ],
-  [
-    "PCE · Supply & demand (SF Fed)",
-    [
-      "supply_headline_pce",
-      "demand_headline_pce",
-      "ambiguous_headline_pce",
-      "supply_core_pce",
-      "demand_core_pce",
-      "ambiguous_core_pce",
-    ],
-  ],
+  ["PCE · Supply & demand · Headline (SF Fed)", ["supply_headline_pce", "demand_headline_pce", "ambiguous_headline_pce"]],
+  ["PCE · Supply & demand · Core (SF Fed)", ["supply_core_pce", "demand_core_pce", "ambiguous_core_pce"]],
   ["PCE · Inflation momentum", ["ismi"]],
   ["PCE · Inflation pressure", ["stl_price_pressures"]],
   ["PCE · Breadth — equal weight", ["pce_breadth_raw_ge3","pce_breadth_raw_ge4","pce_breadth_raw_lt0"]],
@@ -1028,8 +1022,9 @@ function applySelection(next) {
   selected = next;
   syncRateMode();
   if (followLatest) $("end").value = latest();
+  if ($("start").value > $("end").value) $("start").value = $("end").value;
   syncPicker();
-  renderTable();
+  renderSources();
   if (!spendingView && !isLaborView()) $("status").textContent="PCE through "+month(data.bea_through)+(data.cpi_through ? " · CPI through "+month(data.cpi_through) : "");
   draw();
 }
@@ -1246,90 +1241,9 @@ function renderSources() {
   }
   $("recession-source").hidden = !$("recessions").checked;
   $("source-help").textContent = selected.length
-    ? "Select a measure name for a brief definition."
+    ? "Sources and brief definitions for the selected series."
     : "Choose a series to see its source and definition.";
 }
-function renderTable() {
-  renderSources();
-  const tableSeries = chartSeries();
-  const expectations = $("rate").value === "series" || spendingView || isLaborView() || hasReportedMeasures() || selected.includes("ismi") || data.series.some(s => selected.includes(s.id) && isIndexMeasure(s)),
-    compact = window.matchMedia("(max-width: 640px)").matches,
-    rate = $("rate").value;
-  $("indicators")
-    .closest("table")
-    .classList.toggle("expectations-table", Boolean(expectations));
-  $("indicators").closest("table").classList.toggle("compact-indicators", compact);
-  $("indicator-head").innerHTML = compact
-    ? '<tr><th scope="col">Indicator</th><th scope="col" class="active-rate"></th></tr>'
-    : expectations
-    ? '<tr><th scope="col">Indicator</th><th scope="col">Value</th><th scope="col">Measure / horizon</th><th scope="col">As of</th></tr>'
-    : '<tr><th scope="col">Indicator</th><th scope="col">Monthly</th><th scope="col">1m ann.</th><th scope="col">3m ann.</th><th scope="col">6m ann.</th><th scope="col">12m</th></tr>';
-  const activeColumn = compact || expectations ? 1 : horizons.indexOf(rate) + 1;
-  const activeHeader = $("indicator-head").querySelectorAll("th")[activeColumn];
-  if (compact) activeHeader.textContent = expectations ? "Value" : $("rate").selectedOptions[0].text;
-  if (activeHeader && activeColumn > 0) {
-    activeHeader.classList.add("active-rate");
-    activeHeader.setAttribute("aria-label", activeHeader.textContent + ", selected chart rate");
-  }
-  $("selected-table-section").querySelector(".table-heading span").textContent = compact
-    ? "Tap names for definitions" : "Select names for definitions";
-  $("table-note").textContent = compact
-    ? compactTableNote(tableSeries, rate, data.dates)
-    : desktopTableNote(tableSeries, rate, data.dates, expectations);
-  $("table-note").hidden = true;
-  $("selected-table-section").hidden = selected.length === 0;
-  $("indicators").replaceChildren();
-  for (const id of selected) {
-    const s = tableSeries.find((x) => x.id === id),
-      row = document.createElement("tr");
-    const td = document.createElement("td"),
-      label = document.createElement("span");
-    label.className = "indicator-name";
-    const swatch = document.createElement("i");
-    swatch.className = "swatch";
-    swatch.style.background = seriesColor(s, selected.indexOf(id));
-    const nameText=seriesLabel(s)+(s.family === "PCE" && !displaySeriesName(s).includes("PCE") ? " · PCE" : "")+(s.unit === "pp" ? " (pp)" : "");
-    label.append(swatch,definitionButton(s,nameText,row,()=>compact ? 2 : expectations ? 4 : 6,"table"));
-    td.append(label);
-    if (compact && expectations) {
-      const context = document.createElement("span");
-      context.className = "indicator-context";
-      context.textContent = [
-        seriesRateLabel(s,rate),
-        observationLabel(s),
-      ].join(" · ");
-      td.append(context);
-    }
-    row.append(td);
-    const i = data.dates.indexOf(s.through);
-    if (compact) {
-      const cell = document.createElement("td");
-      cell.className = "active-rate";
-      cell.textContent = displayValue(s, valuesFor(s, rate)[i]);
-      row.append(cell);
-    } else if (expectations) {
-      for (const text of [
-        displayValue(s, valuesFor(s, $("rate").value)[i]),
-        seriesRateLabel(s,rate),
-        observationLabel(s),
-      ]) {
-        const cell = document.createElement("td");
-        cell.textContent = text;
-        row.append(cell);
-      }
-    } else
-      for (const h of horizons) {
-        const cell = document.createElement("td");
-        cell.textContent = format(s.rates[h][i]);
-        row.append(cell);
-      }
-    if (!compact && activeColumn > 0) row.children[activeColumn].classList.add("active-rate");
-    $("indicators").append(row);
-  }
-}
-window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
-  if (data) renderTable();
-});
 function comparisonStatistics(a, b, rate, dates, start, end) {
   const av = valuesFor(a, rate) || [], bv = valuesFor(b, rate) || [], pairs = [];
   dates.forEach((date, i) => {
@@ -1490,6 +1404,7 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
 function draw() {
   rememberViewPreferences();
   updateDateRangeLabel();
+  syncDateSlider();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
   if (isLaborView()) $("status").textContent = "Payrolls through " + month(data.bea_through) + " · JOLTS through " + month(data.series.find(s=>s.id==="jtsjor").through);
   renderComparison();
@@ -1708,6 +1623,56 @@ function setRange(years) {
     );
   draw();
 }
+// The slider uses the same date inputs, so presets, downloads and updates stay in sync.
+function dateSliderState(dates,min,max,start,end,quarterly) {
+  const months=dates.filter(d=>d>=min && d<=max && (!quarterly || +d.slice(5)%3===0));
+  if(!months.length) return {months,start:0,end:0};
+  let first=months.findIndex(d=>d>=start),last=months.findLastIndex(d=>d<=end);
+  first=first<0 ? months.length-1 : first;last=Math.max(0,last);
+  return {months,start:Math.min(first,last),end:last};
+}
+let sliderMonths=[],sliderDrawPending=false;
+function syncDateSlider() {
+  const host=$("date-slider");
+  if(!host) return;
+  const state=dateSliderState(data.dates,data.dates[12] || data.dates[0],latest(),$("start").value,$("end").value,quarterlyChart());
+  sliderMonths=state.months;host.hidden=!selected.length || state.months.length<2;
+  if(host.hidden) return;
+  for(const side of ["start","end"]) {
+    const input=$("slider-"+side),label=chartDateLabel(state.months[state[side]]);
+    input.max=String(state.months.length-1);input.value=String(state[side]);
+    input.setAttribute("aria-valuetext",label);$("slider-"+side+"-label").textContent=label;
+  }
+  host.style.setProperty("--range-start",100*state.start/(state.months.length-1)+"%");
+  host.style.setProperty("--range-end",100*state.end/(state.months.length-1)+"%");
+}
+function applyDateSlider(side) {
+  if(!sliderMonths.length) return;
+  let first=+$("slider-start").value,last=+$("slider-end").value;
+  if(first>last) {if(side==="start")first=last;else last=first;}
+  $("start").value=sliderMonths[first];$("end").value=sliderMonths[last];
+  document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
+  syncDateSlider();updateDateRangeLabel();
+  if(!sliderDrawPending) {sliderDrawPending=true;requestAnimationFrame(()=>{sliderDrawPending=false;draw();});}
+}
+for(const side of ["start","end"]) $("slider-"+side).addEventListener("input",()=>applyDateSlider(side));
+const sliderTrack=$("date-slider").querySelector(".date-slider-track");
+let sliderPointer=null;
+function moveSliderPointer(event) {
+  if(!sliderPointer || event.pointerId!==sliderPointer.id) return;
+  const box=sliderTrack.getBoundingClientRect(),fraction=Math.max(0,Math.min(1,(event.clientX-box.left-7)/Math.max(1,box.width-14)));
+  $("slider-"+sliderPointer.side).value=String(Math.round(fraction*(sliderMonths.length-1)));
+  applyDateSlider(sliderPointer.side);
+}
+sliderTrack.addEventListener("pointerdown",event=>{
+  if(event.target.tagName==="INPUT" || event.button!==0 || !sliderMonths.length) return;
+  const box=sliderTrack.getBoundingClientRect(),fraction=Math.max(0,Math.min(1,(event.clientX-box.left-7)/Math.max(1,box.width-14))),value=fraction*(sliderMonths.length-1);
+  sliderPointer={id:event.pointerId,side:value<=(+$("slider-start").value + +$("slider-end").value)/2 ? "start" : "end"};
+  sliderTrack.setPointerCapture(event.pointerId);event.preventDefault();moveSliderPointer(event);
+});
+sliderTrack.addEventListener("pointermove",moveSliderPointer);
+for(const event of ["pointerup","pointercancel","lostpointercapture"]) sliderTrack.addEventListener(event,()=>{sliderPointer=null;});
+
 function validRangeMonth(value, min, max) {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= min && value <= max;
 }
@@ -2205,7 +2170,7 @@ async function load(initial = false) {
   syncRateMode();
   pickerVersion=null;
   syncPicker();
-  renderTable();
+  renderSources();
   if (initial) {restoreViewRange(savedView);restoringView=false;rememberViewPreferences();}
   else {
     if (followLatest) $("end").value = latest();
@@ -2237,7 +2202,7 @@ for (const id of ["start", "end", "rate"])
       document
         .querySelectorAll("[data-years]")
         .forEach((b) => b.setAttribute("aria-pressed", "false"));
-    if (id === "rate") renderTable();
+    if (id === "rate") renderSources();
     draw();
   });
 document
@@ -2642,7 +2607,7 @@ function openChartStyle(id,box) {
 }
 function setChartStyle(change) {
   chartStyles[styledSeries]={...chartStyles[styledSeries],...change};
-  draw();renderTable();refreshChartStyleMenu();
+  draw();renderSources();refreshChartStyleMenu();
 }
 
 initChartStyleMenu();
