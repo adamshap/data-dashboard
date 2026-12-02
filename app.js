@@ -967,6 +967,7 @@ function applySelection(next) {
   if (followLatest) $("end").value = latest();
   syncPicker();
   renderTable();
+  if (!spendingView && !isLaborView()) $("status").textContent="PCE through "+month(data.bea_through)+(data.cpi_through ? " · CPI through "+month(data.cpi_through) : "");
   draw();
 }
 function laborPickerGroups(groups) {
