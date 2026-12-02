@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
 const spendingView = document.body?.dataset.dashboard === "spending";
 const laborView = document.body?.dataset.dashboard === "labor";
-const defaultSeries = laborView ? ["unrate", "jtsjor"] : spendingView ? ["real_pce"] : ["headline", "core"];
+const defaultSeries = laborView ? ["unrate", "vacancy_unemployment"] : spendingView ? ["real_pce"] : ["headline", "core"];
 const dataPrefix = laborView ? "labor-" : spendingView ? "spending-" : "";
 const downloadPrefix = laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
