@@ -37,6 +37,8 @@ const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS
   const reading=root.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-value').textContent;
   assert.equal(reading,kinds[i]==='tightness'?'1.12 V/U':'4.10%','History preserves percent versus ratio units');
   if(kinds[i]==='tightness')assert.equal(root.querySelector('.barometer-reference').textContent,'V/U = 1');
+  if(kinds[i]==='wage')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% nominal wage target');
+  if(kinds[i]==='activity')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% potential growth');
  }
  assert.equal(new Set(gradients).size,4,'Each history owns a distinct SVG gradient');
  console.log('Inflation, activity, wage and tightness dials render independently with correct units and history tooltips.');

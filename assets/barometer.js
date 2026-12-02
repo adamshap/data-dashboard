@@ -116,7 +116,7 @@
       needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));
       if (activity || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
-        root.querySelector(".barometer-reference").textContent=tightness ? "V/U = 1" : result.benchmark.toFixed(2)+(wage ? "% nominal wage target" : "% potential growth");
+        root.querySelector(".barometer-reference").textContent=tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(wage ? "% nominal wage target" : "% potential growth");
         root.querySelector(".barometer-reading-label").textContent=wage ? "ECI nowcast · "+result.target_period.replace("Q"," Q")+" (annualized)" : tightness ? "V/U forecast · "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : "GDP nowcast · "+result.target_quarter.replace("Q"," Q")+" (annualized)";
         root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : "Current-quarter GDP growth nowcast "+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
         root.querySelector(".barometer-period").textContent="As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));

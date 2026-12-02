@@ -233,6 +233,11 @@ function displaySeriesName(s, grouped = false) {
   };
   const inflation={zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
   let name=activity[s.id] || inflation[s.id] || s.name;
+  if(grouped && s.measure_type === "utilization") return name.replace(/^Capacity utilization · /,"");
+  if(grouped && s.id === "manufacturing_production") return "Manufacturing";
+  if(grouped && s.id === "ip_durable") return "Durable goods";
+  if(grouped && s.id === "ip_nondurable") return "Nondurable goods";
+  if(grouped && /^ip_(consumer_goods|business_equipment|materials)$/.test(s.id)) return name.replace(/ production$/,"");
   if (s.price_basis) {
     const key=s.id.replace(/^(real|nominal)_/,"");
     const manufacturing={manufacturing_shipments:"Shipments · Total manufacturing",manufacturing_orders:"Orders · Total manufacturing",durable_shipments:"Shipments · Durable goods",durable_orders:"Orders · Durable goods",ex_transport_orders:"Orders · Durables ex transportation",core_capital_shipments:"Shipments · Nondefense capital ex aircraft",core_capital_orders:"Orders · Nondefense capital goods"};
@@ -815,6 +820,7 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>selected.includes(s.id) && seriesAxis(s) === axis);
+  if (items.length && items.every(s=>s.measure_type === "utilization")) return "Percent of capacity";
   if (items.length && items.every(s=>s.measure_type === "gap")) return "% of potential GDP";
   const units = data.series
     .filter((s) => selected.includes(s.id) && seriesAxis(s) === axis)
@@ -1348,6 +1354,7 @@ function chartDatasets(items,dates,rate,chartType) {
 function tooltipSeriesName(s) {
   const names={vacancy_unemployment:"V/U",unrate:"Unemployment",real_pce:"Real PCE",real_retail:"Real retail sales",real_business:"Real business investment",real_intellectual:"Real IP investment",pce_nonhousing_services:"PCE services ex housing/energy",cpi_oer:"CPI owners’ rent",gscpi:"GSCPI",shortage:"Caldara et al. shortages",shortage_labor:"Caldara et al. labor shortages",bbscdi:"Beige Book disruptions",scb_sentiment:"Beige Book bottlenecks",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",ces0500000003:"Hourly pay · Private",wgt_data_overall_overall:"Atlanta wage tracker"};
   return names[s.id] || displaySeriesName(s)
+    .replace(/Capacity utilization/gi,"Capacity use")
     .replace(/Average hourly earnings/gi,"Hourly pay").replace(/Average weekly earnings/gi,"Weekly pay")
     .replace(/Nonfarm business sector/gi,"Nonfarm business").replace(/Private industry/gi,"Private")
     .replace(/State & local government/gi,"State/local govt").replace(/Production & nonsupervisory/gi,"Production/nonsup.")
