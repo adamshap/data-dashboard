@@ -11,7 +11,7 @@ let data,
   chart,
   version,
   selected = [...defaultSeries];
-const chartRates = {}, chartAxes = {}, chartStyles = {};
+const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
