@@ -39,6 +39,8 @@ jobs:
       - name: Refresh labor market sources
         id: fetch
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python automation/labor.py
       - name: Refresh wage and tightness barometers
         id: barometers

@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from html import unescape
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import urljoin
-import argparse, hashlib, json, re, urllib.request, zipfile
+from urllib.parse import urljoin, urlsplit
+import argparse, hashlib, json, os, re, urllib.request, zipfile
 import numpy as np
 import pandas as pd
 from update import rates, clean
@@ -31,8 +31,19 @@ def observation_month():
     return pd.Period(pd.Timestamp.now(tz='America/New_York').strftime('%Y-%m'),freq='M')
 
 def fetch(url):
-    req=urllib.request.Request(url,headers={'User-Agent':'Economic-data-dashboard/1.0','Cache-Control':'no-cache'})
+    headers={'User-Agent':'Economic-data-dashboard/1.0','Cache-Control':'no-cache'}
+    if urlsplit(url).hostname=='api.github.com' and os.environ.get('GH_TOKEN'):
+        headers['Authorization']='Bearer '+os.environ['GH_TOKEN']
+    req=urllib.request.Request(url,headers=headers)
     with urllib.request.urlopen(req,timeout=40) as response:return response.read()
+
+def unchanged_release(previous,dates,s):
+    old=next((v for v in previous.get('series',[]) if v['id']==s['id']),None)
+    record=previous.get('series_releases',{}).get(s['id'])
+    if not old or not record or record['period']!=s.get('source_period',s['through']):return None
+    before={d:v for d,v in zip(previous['dates'],old['levels']) if v is not None}
+    after={d:v for d,v in zip(dates,s['levels']) if v is not None}
+    return record if before==after else None
 
 def validate(values, label):
     if values.index.has_duplicates or not values.index.is_monotonic_increasing:raise ValueError('Duplicate/unordered dates: '+label)
@@ -471,19 +482,13 @@ def run(cache=None):
     for source,value in ThreadPoolExecutor(5).map(release_task,sources.items()):
         if value:releases[source]=value
     series_releases={}
-    old_series_releases=previous.get('series_releases',{})
-    old_items={s['id']:s for s in previous.get('series',[])}
     def verified_prior(s):
-        old=old_items.get(s['id']);r=old_series_releases.get(s['id'])
-        if not old or not r:return None
-        old_values={d:v for d,v in zip(previous['dates'],old['levels']) if v is not None}
-        new_values={d:v for d,v in zip(content_dates,s['levels']) if v is not None}
-        return r if old_values==new_values else None
+        return unchanged_release(previous,content_dates,s)
     content_dates=dates.astype(str).tolist()
     catalog_codes={s['code'] for s in catalog}
     def series_release(s):
         period=s.get('source_period',s['through'])
-        if gathered[s['id']].get('_release') is False:return s['id'],None
+        if gathered[s['id']].get('_release') is False:return s['id'],verified_prior(s)
         candidate=gathered[s['id']].get('_release') or verified_prior(s) or releases.get(s['source'])
         if s.get('code') in catalog_codes and (not candidate or candidate.get('kind')!='Released'):
             try:candidate=metadata(s)

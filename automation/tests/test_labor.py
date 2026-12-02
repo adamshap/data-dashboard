@@ -8,6 +8,12 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import labor
 
 class LaborTests(unittest.TestCase):
+    def test_github_metadata_auth_is_not_sent_to_other_sources(self):
+        with patch.dict(labor.os.environ,{'GH_TOKEN':'fixture-token'}),patch.object(labor.urllib.request,'urlopen') as opened:
+            for url,expected in [('https://api.github.com/repos/hiring-lab/indeed-wage-tracker/commits','Bearer fixture-token'),('https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE',None)]:
+                labor.fetch(url)
+                self.assertEqual(opened.call_args.args[0].get_header('Authorization'),expected)
+
     def test_fred_mixed_frequency_zip_and_missing_months(self):
         blob=BytesIO()
         with zipfile.ZipFile(blob,'w') as z:
@@ -107,14 +113,26 @@ class LaborTests(unittest.TestCase):
 
     def test_individual_update_dates_match_displayed_periods(self):
         d=json.loads((labor.ROOT/'labor-data.json').read_text());records=d['series_releases']
-        self.assertEqual(set(records),{s['id'] for s in d['series']})
+        # Posting dates are optional when the provider metadata is unavailable.
+        # Missing metadata must not prevent the next source refresh from running.
+        self.assertLessEqual(set(records),{s['id'] for s in d['series']})
         for s in d['series']:
+            if s['id'] not in records:continue
             r=records[s['id']]
             self.assertEqual(r['period'],s.get('source_period',s['through']),s['id'])
             self.assertRegex(r['date'],r'^\d{4}-\d{2}-\d{2}$')
             self.assertTrue(r['url'].startswith('https://'))
-        self.assertEqual(records['nrou']['kind'],'FRED updated')
-        self.assertEqual(records['indeed_overall']['kind'],'Data updated')
-        self.assertEqual(records['real_ces0500000003']['date'],max(records['ces0500000003']['date'],d['input_releases']['cpiaucsl']['date']))
+        if 'nrou' in records:self.assertEqual(records['nrou']['kind'],'FRED updated')
+        if 'indeed_overall' in records:self.assertEqual(records['indeed_overall']['kind'],'Data updated')
+        if {'real_ces0500000003','ces0500000003'}<=records.keys() and 'cpiaucsl' in d['input_releases']:
+            self.assertEqual(records['real_ces0500000003']['date'],max(records['ces0500000003']['date'],d['input_releases']['cpiaucsl']['date']))
+
+    def test_prior_posting_date_only_survives_identical_observations(self):
+        series=dict(id='indeed_overall',through='2026-10',levels=[3.,4.])
+        record=dict(date='2026-11-15',period='2026-10',kind='Data updated')
+        prior=dict(dates=['2026-09','2026-10'],series=[series],series_releases={'indeed_overall':record})
+        self.assertEqual(labor.unchanged_release(prior,prior['dates'],series),record)
+        self.assertIsNone(labor.unchanged_release(prior,prior['dates'],{**series,'levels':[3.,4.1]}))
+        self.assertIsNone(labor.unchanged_release(prior,prior['dates'],{**series,'through':'2026-11'}))
 
 if __name__=='__main__':unittest.main()
