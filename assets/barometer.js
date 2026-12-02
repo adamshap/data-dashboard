@@ -122,7 +122,7 @@
         root.querySelector(".barometer-period").textContent="As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
         if (activity) root.querySelector(".barometer-cbo-date").textContent="CBO source updated "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.updated+"T00:00:00Z"))+".";
       } else {
-        root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied 1-quarter-ahead inflation " + latestValue.toFixed(2) + "%.");
+        root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied 3-months-ahead inflation " + latestValue.toFixed(2) + "%.");
         root.querySelector(".barometer-period").textContent = new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of + "-01T00:00:00Z"));
       }
       root.querySelector(".barometer-dial").removeAttribute("hidden");

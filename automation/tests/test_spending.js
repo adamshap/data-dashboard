@@ -38,8 +38,9 @@ for(const id of ['census_materials','census_orders']){
 }
 for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
- assert.equal(stats.n,s.frequency==="Quarterly"?16:s.observation_schedule==="beige_book"?32:48,s.id);
- assert.ok(stats.sd>0,s.id+" sample standard deviation");
+ assert.equal(stats.n,s.benchmark_unavailable ? 0 : s.frequency==="Quarterly"?16:s.observation_schedule==="beige_book"?32:48,s.id);
+ if(s.benchmark_unavailable) assert.equal(stats.mean,null,s.id+' must not invent a pre-pandemic benchmark');
+ else assert.ok(stats.sd>0,s.id+" sample standard deviation");
  if(["sentiment","index"].includes(s.measure_type)){
   assert.equal(ctx.seriesAxis(s),"sentiment");
   for(const horizon of ["monthly","annualized","three","six","year","sentiment"])
@@ -49,6 +50,14 @@ for(const s of data.series){
   assert.ok(Math.abs(baseline.reduce((a,b)=>a+(b-mean)**2,0)/(baseline.length-1)-1)<1e-10);
   assert.ok(!ctx.displayValue(s,2).includes("%"));
   assert.equal(ctx.heatmapSeries(s,data.dates,"monthly").mean,stats.mean);
+ } else if(s.measure_type==="real_flow") {
+  assert.equal(ctx.seriesAxis(s),"right","Dollar flows use a separate axis beside growth rates");
+  assert.equal(ctx.hasSeriesRates(s),false);
+  for(const horizon of ["monthly","annualized","three","six","year"])
+   assert.deepEqual(ctx.valuesFor(s,horizon),s.rates.reported,"Signed flows must never become percentage growth");
+  assert.ok(ctx.displayValue(s,-12).includes("bn"));
+  assert.ok(!ctx.displayValue(s,-12).includes("%"));
+  const saved=ctx.selected;ctx.selected=[s.id];assert.equal(ctx.seriesAxis(s),"y");ctx.selected=saved;
  } else assert.equal(ctx.seriesAxis(s),"y");
 }
 ctx.syncRateMode();assert.equal(rate.value,"series");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);

@@ -14,6 +14,24 @@ import spending as sp
 
 
 class SpendingTests(unittest.TestCase):
+    def test_signed_bea_flows_and_data_center_history(self):
+        dates=pd.period_range('2020Q1','2023Q4',freq='Q').asfreq('M','end')
+        def table(raw,sheet,codes):
+            return {code:pd.Series(np.arange(len(dates))+100000.,index=dates) if code not in {'A019RX','A014RX'} else pd.Series(np.linspace(-20000,10000,len(dates)),index=dates) for code in codes},'2024-01-25'
+        with patch.object(sp,'bea_table',side_effect=table):
+            items={s['id']:s for s in sp.parse_gdp(b'fixture')}
+            centers=sp.parse_data_centers(b'fixture')[0]
+        for key,_,_,_ in sp.FLOW_SPECS:
+            item=items[key]
+            self.assertEqual(item['measure_type'],'real_flow')
+            self.assertEqual(item['_rates']['reported'].iloc[0],-20)
+            self.assertEqual(item['_rates']['reported'].iloc[-1],10)
+            for rate in ('monthly','annualized','three','six','year'):
+                self.assertTrue(item['_rates'][rate].isna().all())
+        self.assertTrue(centers['benchmark_unavailable'])
+        self.assertEqual(str(centers['_levels'].index[0]),'2020-03')
+        self.assertEqual(centers['code'],'LB001282')
+
     def test_production_and_utilization_have_distinct_units_and_no_interpolation(self):
         frame=pd.DataFrame({'observation_date':['2016-01-01','2016-02-01','2016-03-01']})
         for code in sp.PRODUCTION_CODES:frame[code]=[100,101,102]
@@ -146,8 +164,8 @@ class SpendingTests(unittest.TestCase):
                 latest=s['rates']['reported'] if s['measure_type']=='sentiment' else s['levels']
                 self.assertIsNotNone(latest[d['dates'].index(s['through'])])
                 baseline=[v for date,v in zip(d['dates'],values) if '2016-01'<=date<='2019-12' and v is not None]
-                self.assertEqual(len(baseline),16 if s['frequency']=='Quarterly' else 32 if s.get('observation_schedule')=='beige_book' else 48)
-                self.assertGreater(np.std(baseline,ddof=1),0)
+                self.assertEqual(len(baseline),0 if s.get('benchmark_unavailable') else 16 if s['frequency']=='Quarterly' else 32 if s.get('observation_schedule')=='beige_book' else 48)
+                if not s.get('benchmark_unavailable'):self.assertGreater(np.std(baseline,ddof=1),0)
                 if s['measure_type']=='sentiment':self.assertEqual(s['unit'],'index')
                 else:self.assertEqual(len(s['levels']),len(d['dates']))
                 if s['frequency']=='Quarterly':

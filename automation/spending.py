@@ -24,6 +24,7 @@ from census_constraints import SOURCE as CENSUS_CONSTRAINTS, SPECS as CENSUS_CON
 ROOT=Path(__file__).resolve().parents[1]
 BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
 BEA_GDP='https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'
+BEA_INVESTMENT='https://apps.bea.gov/national/Release/XLS/Underlying/Section5All_xls.xlsx'
 PRODUCTION_SPECS=[
  ('industrial_production','Industrial Production: Total Index','INDPRO'),
  ('manufacturing_production','Industrial Production: Manufacturing (NAICS)','IPMAN'),
@@ -73,6 +74,8 @@ GDP_SPECS=[
  ('real_imports','Real imports of goods and services','A021RX','Foreign'),('real_imports_goods','Real imports of goods','A255RX','Foreign'),('real_imports_services','Real imports of services','B656RX','Foreign'),
  ('real_government','Real Government Consumption Expenditures and Gross Investment','A822RX','Government'),('real_federal','Real Federal Consumption Expenditures and Gross Investment','A823RX','Government'),('real_defense','Real government consumption expenditures and gross investment: Federal: National defense','A824RX','Government'),('real_nondefense','Real government consumption expenditures and gross investment: Federal: Nondefense','A825RX','Government'),('real_state_local','Real State and Local Consumption Expenditures & Gross Investment, 1 Decimal','A829RX','Government')]
 OVERVIEW_SPECS=[('real_domestic_final','Real final sales to domestic purchasers','A713RX','Overview'),('real_private_final','Real Final Sales to Private Domestic Purchasers','LB000003','Overview')]
+FLOW_SPECS=[('real_net_exports','Real Net Exports of Goods and Services','A019RX','Foreign'),
+ ('real_inventory_investment','Real Change in Private Inventories','A014RX','Businesses')]
 
 M3_SPECS=[
  ('manufacturing_shipments','Manufacturers’ Value of Shipments: Total Manufacturing','AMTMVS','WPSFD49207','Census · Manufacturing'),
@@ -91,7 +94,8 @@ GROUPS=[
  ['Households · Spending',['real_pce','real_goods','real_services']+[s[0] for s in SERVICE_SPECS]+['real_durables','real_nondurables','real_retail'],'Households'],
  ['Households · Income',['real_income','real_disposable_income'],'Households'],
  ['Households · Housing investment',['real_residential'],'Households'],
- ['Businesses · Investment',['real_business','real_equipment','real_structures','real_intellectual'],'Businesses'],
+ ['Businesses · Investment',['real_business','real_equipment','real_structures','real_data_centers','real_intellectual'],'Businesses'],
+ ['Businesses · Inventory investment',['real_inventory_investment'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Shipments & orders (nominal)', ['nominal_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Industrial production',[s[0] for s in PRODUCTION_SPECS[:7]],'Businesses'],
@@ -99,6 +103,7 @@ GROUPS=[
  ['Businesses · Capacity utilization',[s[0] for s in CAPACITY_SPECS],'Businesses'],
  ['Businesses · Productivity',[s[0] for s in PRODUCTIVITY_SPECS]+['tfp','tfp_util'],'Businesses'],
  ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
+ ['Foreign · Trade balance',['real_net_exports'],'Foreign'],
  ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
  ['Conditions · Supply chains',['gscpi','bbscdi','scb_sentiment'],'Conditions'],
  ['Conditions · Manufacturing constraints (Census)',[s[0] for s in CENSUS_CONSTRAINT_SPECS],'Conditions'],
@@ -208,7 +213,26 @@ def parse_gdp(raw):
             if key=='real_domestic_final':extra=' Final purchases by U.S. households, businesses and government; excludes inventory changes.'
             result.append(activity(key,name,'BEA · Real GDP',panel[code],family,
                 'BEA NIPA '+('Table 1.1.6' if sheet=='T10106-Q' else 'Table 1.4.6')+', official real chained-dollar aggregate, seasonally adjusted at annual rates. Quarter-end observations only; no monthly interpolation. Three-month = quarterly annualized, six-month = two-quarter annualized, 12-month = four-quarter growth. Monthly rates unavailable; chained-dollar components are not additive.'+extra,code,True,published))
+    panel,published=bea_table(raw,'T10106-Q',[s[2] for s in FLOW_SPECS])
+    for key,name,code,family in FLOW_SPECS:
+        values=ordered(panel[code])/1000
+        if not np.isfinite(values).all():raise ValueError('Invalid signed GDP flow: '+code)
+        missing=pd.Series(np.nan,index=values.index)
+        detail='Net exports of goods and services; the official BEA real aggregate, not an independently calculated difference of chained-dollar exports and imports.' if key=='real_net_exports' else 'Inventory investment: the change in private inventories, not the inventory stock or the contribution to GDP growth.'
+        result.append(dict(id=key,name=name,provider_name=name,code=code,source='BEA · Real GDP',family=family,
+            measure_type='real_flow',unit='billions',frequency='Quarterly',through=str(values.index[-1]),source_period=f'{values.index[-1].year} Q{values.index[-1].quarter}',
+            horizon='Billions of chained 2017 dollars, SAAR',level_unit='Billions of chained 2017 dollars, SAAR',source_release_date=published,
+            definition='BEA NIPA Table 1.1.6. '+detail+' Seasonally adjusted annual rate in billions of chained 2017 dollars. May be negative; shown as a dollar flow, never percentage growth.',
+            _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values}))
     return result
+
+
+def parse_data_centers(raw):
+    panel,published=bea_table(raw,'U50406-Q',['LB001282'])
+    item=activity('real_data_centers','Real Private Fixed Investment in Structures: Data Centers','BEA · Fixed investment',
+        panel['LB001282'],'Businesses','BEA NIPA Table 5.4.6U. Real investment in data-center structures, within nonresidential office structures. Excludes computers and other equipment. Seasonally adjusted annual rate. Starts in 2020; no 2016–2019 comparison average is available.','LB001282',True,published)
+    item['benchmark_unavailable']=True
+    return [item]
 
 
 def production_updates(get):
@@ -466,12 +490,12 @@ def publish(content):
 def run(cache=None):
     previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
     gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS};errors=[]
-    cache_names={BEIGE_URL:'beige.csv',INCOME_URL:'income.csv',BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
+    cache_names={BEIGE_URL:'beige.csv',INCOME_URL:'income.csv',BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',BEA_INVESTMENT:'investment.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
     cache_names.update({url:'production-'+str(i)+'.csv' for i,url in enumerate(PRODUCTION_URLS)})
     def get(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     def task(pair):
         label,fn=pair
         try:

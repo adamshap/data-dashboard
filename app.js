@@ -89,13 +89,14 @@ function valuesFor(s, rate) {
   if (rate === "change" && isEmploymentCount(s)) return employmentChangeValues(s);
   if (s.measure_type === "labor_level") return s.rates.reported;
   if (typeof laborView !== "undefined" && laborView && rate === "level") return s.levels;
-  if (["momentum", "sentiment", "index", "gap"].includes(s.measure_type)) return s.rates.reported;
+  if (["momentum", "sentiment", "index", "gap", "real_flow"].includes(s.measure_type)) return s.rates.reported;
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
 function seriesAxis(s) {
   if (s.measure_type === "momentum") return "ismi";
   const choice=typeof chartAxes !== "undefined" ? chartAxes[s.id] : null;
   if (isIndexMeasure(s)) return choice === "left" ? "sentimentLeft" : "sentiment";
+  if (!choice && s.measure_type === "real_flow" && data.series.some(other=>selected.includes(other.id) && other.measure_type !== "real_flow" && !isIndexMeasure(other) && other.measure_type !== "momentum")) return "right";
   return choice === "right" ? "right" : "y";
 }
 function axisSide(s) { return ["right","sentiment","ismi"].includes(seriesAxis(s)) ? "right" : "left"; }
@@ -224,7 +225,8 @@ function displaySeriesName(s, grouped = false) {
   const activity={
     real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
-    real_retail:"Real retail & food services sales",real_income:"Real Personal Income",real_disposable_income:"Real Disposable Personal Income",real_residential:"Real residential investment",real_business:"Real business fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
+    real_retail:"Real retail & food services sales",real_income:"Real Personal Income",real_disposable_income:"Real Disposable Personal Income",real_residential:"Real residential investment",real_business:"Real private nonresidential fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
+    real_data_centers:"Real data-center structures investment",real_net_exports:"Real net exports",real_inventory_investment:"Real inventory investment",
     real_services_housing:"Real PCE · Housing and utilities",real_services_health:"Real PCE · Health care",real_services_transport:"Real PCE · Transportation services",real_services_recreation:"Real PCE · Recreation services",real_services_food:"Real PCE · Food services and accommodations",real_services_finance:"Real PCE · Financial services and insurance",real_services_other:"Real PCE · Other services",real_services_nonprofit:"Real PCE · Nonprofit institutions",
     industrial_production:"Industrial production",manufacturing_production:"Manufacturing production",
     ip_durable:"Durable manufacturing",ip_nondurable:"Nondurable manufacturing",ip_mining:"Mining",ip_utilities:"Utilities",ip_motor_vehicles:"Motor vehicles & parts",
@@ -244,6 +246,8 @@ function displaySeriesName(s, grouped = false) {
   if(grouped && s.id === "ip_nondurable") return "Nondurable goods";
   if(grouped && /^ip_(consumer_goods|business_equipment|materials)$/.test(s.id)) return name.replace(/ production$/,"");
   if(grouped && s.id.startsWith('real_services_')) return ({real_services_housing:'Housing & utilities',real_services_health:'Health care',real_services_transport:'Transportation',real_services_recreation:'Recreation',real_services_food:'Food & accommodations',real_services_finance:'Finance & insurance',real_services_other:'Other',real_services_nonprofit:'Nonprofit institutions'})[s.id] || name.replace('Real PCE · ','');
+  if(grouped && s.id === 'real_business') return 'Nonresidential fixed investment';
+  if(grouped && s.id === 'real_data_centers') return 'Data centers';
   if (s.price_basis) {
     const key=s.id.replace(/^(real|nominal)_/,"");
     const manufacturing={manufacturing_shipments:"Shipments · Total manufacturing",manufacturing_orders:"Orders · Total manufacturing",durable_shipments:"Shipments · Durable goods",durable_orders:"Orders · Durable goods",ex_transport_orders:"Orders · Durables ex transportation",core_capital_shipments:"Shipments · Nondefense capital ex aircraft",core_capital_orders:"Orders · Nondefense capital goods"};
@@ -262,6 +266,9 @@ function displaySeriesName(s, grouped = false) {
   return name;
 }
 function briefSeriesDefinition(s) {
+  if(s.id === 'real_net_exports') return 'Exports minus imports of goods and services; BEA real dollar flow at an annual rate. May be negative.';
+  if(s.id === 'real_inventory_investment') return 'Change in private inventories, not the inventory stock. BEA real dollar flow at an annual rate; may be negative.';
+  if(s.id === 'real_data_centers') return 'Investment in data-center structures; excludes equipment. Starts in 2020, so no pre-pandemic average is available.';
   if(s.id?.startsWith('real_services_')) return s.id === 'real_services_nonprofit' ? 'Real final consumption by nonprofit institutions serving households; net expenses.' : 'Inflation-adjusted consumer spending on '+s.name.replace(/^Real Personal Consumption Expenditures: /,'').toLowerCase()+'.';
   if(s.measure_type === "utilization") return "Output as a percent of sustainable capacity; seasonally adjusted.";
   if(s.source === "Federal Reserve · Production") return "Industrial output volume; seasonally adjusted, 2022=100.";
@@ -442,6 +449,7 @@ function manufacturingBasisSelect(context) {
 function displayValue(s, value) {
   if (isLaborView()) return laborDisplay(s,value,$("rate").value);
   if (value === null || value === undefined) return "—";
+  if (s.unit === "billions") return format(value)+" bn";
   if (s.unit === "index") return s.id === "scb_sentiment" ? value.toFixed(3) : format(value);
   return s.unit === "share"
     ? value.toFixed(3) + " share"
@@ -524,7 +532,7 @@ function compactTableNote(items, rate, dates) {
   if (rate === "series") return Array.from(new Set(items.flatMap(s=>compactTableNote([s],selectedSeriesRate(s,rate),dates).split(/(?<=\.) /)))).join(" ");
   if (typeof laborView !== "undefined" && laborView) return "Units and observation dates are shown for each series. Wage growth is nominal unless labeled real. Rates and job counts are never shown as percentage growth.";
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
-    prices = shown.filter(s => !["expectation", "trend", "momentum", "sentiment", "index", "gap", "breadth"].includes(s.measure_type)),
+    prices = shown.filter(s => !s.rates.reported && !["expectation", "trend", "momentum", "sentiment", "index", "gap", "breadth"].includes(s.measure_type)),
     percentages = prices.filter(s => s.unit !== "pp"),
     contributions = prices.some(s => s.unit === "pp"),
     horizon = rate === "reported" ? "year" : rate,
@@ -549,6 +557,7 @@ function compactTableNote(items, rate, dates) {
     }
   }
   if (shown.some(s => s.measure_type === "gap")) notes.push("Output gap: % of CBO potential GDP, not a growth rate.");
+  if (shown.some(s => s.measure_type === "real_flow")) notes.push("Real dollar flows at annual rates, not percentage growth.");
   if (contributions) {
     notes.push("Contributions are in percentage points.");
     if (horizon === "annualized") notes.push("Annualized contributions use monthly values × 12.");
@@ -839,6 +848,7 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>selected.includes(s.id) && seriesAxis(s) === axis);
+  if (items.some(s=>s.unit === "billions")) return items.every(s=>s.unit === "billions") ? "Billions of chained 2017 dollars" : "Percent / billions of 2017 dollars";
   if (items.length && items.every(s=>s.measure_type === "utilization")) return "Percent of capacity";
   if (items.length && items.every(s=>s.measure_type === "gap")) return "% of potential GDP";
   const units = data.series
@@ -1318,7 +1328,7 @@ function renderComparison() {
     ? `${chartDateLabel(stats.first)} – ${chartDateLabel(stats.last)} · ${stats.n} matched ${quarterlyChart() ? stats.n === 1 ? "quarter" : "quarters" : stats.n === 1 ? "month" : "months"} · ${$("rate").selectedOptions[0].text}`
     : "No overlapping observations in the selected date range.";
   const gap = stats.gap === null ? null : Math.abs(stats.gap) < .005 ? 0 : stats.gap;
-  $("comparison-gap").textContent = gap === null ? "—" : (gap > 0 ? "+" : "") + (isLaborView() ? laborDisplay(a,gap,$("rate").value).replace(/%$/, " pp") : gap.toFixed(2)+" pp");
+  $("comparison-gap").textContent = gap === null ? "—" : (gap > 0 ? "+" : "") + (isLaborView() ? laborDisplay(a,gap,$("rate").value).replace(/%$/, " pp") : gap.toFixed(2)+(a.unit === "billions" ? " bn" : " pp"));
   $("comparison-correlation").textContent = stats.correlation === null ? "—" : stats.correlation.toFixed(2);
   const notes = [`Uses ${rateModeLabel()} and matched ${quarterlyChart() ? "quarters" : "months"} only; missing observations are not filled.`];
   if (!stats.compatible) notes.push("Average gap requires matching units, measure types and horizons.");
@@ -1349,7 +1359,7 @@ function legendSeriesName(s) {
     const threshold={ge3:"≥3%",ge4:"≥4%",lt0:"<0%"}[s.id.split("_").at(-1)];
     return s.family+" categories "+threshold+" inflation · "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equal weight");
   }
-  const names={real_pce:"Real PCE",real_income:"Real personal income",real_disposable_income:"Real disposable income",real_business:"Real business investment",real_intellectual:"Real intellectual property investment",vacancy_unemployment:"Job openings / unemployed",unrate:"Unemployment",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",census_labor_shortage:"Labor shortages · Census",shortage_labor:"Labor shortages · Caldara et al."};
+  const names={real_pce:"Real PCE",real_income:"Real personal income",real_disposable_income:"Real disposable income",real_business:"Real nonresidential fixed investment",real_intellectual:"Real intellectual property investment",vacancy_unemployment:"Job openings / unemployed",unrate:"Unemployment",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",census_labor_shortage:"Labor shortages · Census",shortage_labor:"Labor shortages · Caldara et al."};
   return (names[s.id] || displaySeriesName(s))
     .replace(/Hourly earnings/gi,"Hourly pay").replace(/Weekly earnings/gi,"Weekly pay")
     .replace(/Total Private/g,"Private").replace(/Nonfarm Business/g,"Nonfarm business")
@@ -1357,6 +1367,7 @@ function legendSeriesName(s) {
 }
 function legendRateLabel(s,rate) {
   if (s.measure_type === "breadth") return "12-month";
+  if (s.measure_type === "real_flow") return "2017 $bn, SAAR";
   if (s.id === "vacancy_unemployment") return ""; // The ratio's denominator is already in its name.
   const horizon=isLaborView() && !hasSeriesRates(s) && /12-month/.test(s.horizon || "") ? s.horizon : seriesRateLabel(s,rate);
   return horizon.replace(/Year-over-year/gi,"12-month").replace(/^Percent$/i,"%")
@@ -1391,7 +1402,7 @@ function chartDatasets(items,dates,rate,chartType) {
   });
 }
 function tooltipSeriesName(s) {
-  const names={vacancy_unemployment:"V/U",unrate:"Unemployment",real_pce:"Real PCE",real_retail:"Real retail sales",real_business:"Real business investment",real_intellectual:"Real IP investment",pce_nonhousing_services:"PCE services ex housing/energy",cpi_oer:"CPI owners’ rent",gscpi:"GSCPI",shortage:"Caldara et al. shortages",shortage_labor:"Caldara et al. labor shortages",bbscdi:"Beige Book disruptions",scb_sentiment:"Beige Book bottlenecks",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",ces0500000003:"Hourly pay · Private",wgt_data_overall_overall:"Atlanta wage tracker"};
+  const names={vacancy_unemployment:"V/U",unrate:"Unemployment",real_pce:"Real PCE",real_retail:"Real retail sales",real_business:"Real nonresidential fixed investment",real_intellectual:"Real IP investment",pce_nonhousing_services:"PCE services ex housing/energy",cpi_oer:"CPI owners’ rent",gscpi:"GSCPI",shortage:"Caldara et al. shortages",shortage_labor:"Caldara et al. labor shortages",bbscdi:"Beige Book disruptions",scb_sentiment:"Beige Book bottlenecks",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",ces0500000003:"Hourly pay · Private",wgt_data_overall_overall:"Atlanta wage tracker"};
   return names[s.id] || displaySeriesName(s)
     .replace(/Capacity utilization/gi,"Capacity use")
     .replace(/Average hourly earnings/gi,"Hourly pay").replace(/Average weekly earnings/gi,"Weekly pay")
@@ -1405,6 +1416,7 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
     : c.dataset.unit === "share" ? raw==null ? "—" : raw.toFixed(3)+" share"
+    : c.dataset.unit === "billions" ? raw==null ? "—" : format(raw)+" bn"
     : c.raw==null ? "—" : format(c.raw)+(c.dataset.unit === "pp" ? " pp" : "%");
   value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
   const rateName={year:"y/y",monthly:"m/m",annualized:"1m ann.",three:s.frequency === "Quarterly" ? "q/q ann." : "3m ann.",six:s.frequency === "Quarterly" ? "2q ann." : "6m ann."}[selectedSeriesRate(s,rate)];
@@ -1511,6 +1523,7 @@ function draw() {
   if (data.series.some(s => selected.includes(s.id) && s.price_basis === "PPI-adjusted estimate"))
     $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
   if (selected.includes("output_gap")) $("chart-note").textContent += " Output gap: % of CBO potential GDP; not a growth rate.";
+  if (items.some(s=>s.measure_type === "real_flow")) $("chart-note").textContent += " Dollar flows are in billions of chained 2017 dollars at annual rates, not percentage growth.";
   if (selected.some(id => ["tfp", "tfp_util"].includes(id))) $("chart-note").textContent += " SF Fed TFP uses log growth rates.";
   if (selected.some(id => id === "epu" || id.startsWith("epu_"))) $("chart-note").textContent += " EPU: latest month may be preliminary; categories are not additive.";
   if (data.series.some(s=>selected.includes(s.id) && s.observation_schedule === "beige_book"))
@@ -1835,7 +1848,7 @@ function heatmapHierarchy(items) {
     capacity_manufacturing:"capacity_utilization",capacity_mining:"capacity_utilization",capacity_utilities:"capacity_utilization",
     real_goods:"real_pce", real_services:"real_pce", real_durables:"real_goods", real_nondurables:"real_goods",
     real_services_housing:"real_services",real_services_health:"real_services",real_services_transport:"real_services",real_services_recreation:"real_services",real_services_food:"real_services",real_services_finance:"real_services",real_services_other:"real_services",real_services_nonprofit:"real_services",
-    real_equipment:"real_business", real_structures:"real_business", real_intellectual:"real_business",
+    real_equipment:"real_business", real_structures:"real_business", real_data_centers:"real_structures", real_intellectual:"real_business",
     real_federal:"real_government", real_state_local:"real_government", real_defense:"real_federal", real_nondefense:"real_federal",
     real_exports_goods:"real_exports", real_exports_services:"real_exports",
     real_imports_goods:"real_imports", real_imports_services:"real_imports",
@@ -1870,7 +1883,7 @@ function heatmapGroups(groups) {
     : [group]);
 }
 function heatmapSeriesName(s,parent) {
-  const names={real_business:"Total business",real_residential:"Residential",real_equipment:"Equipment",real_structures:"Structures",real_intellectual:"Intellectual property",
+  const names={real_business:"Nonresidential fixed",real_residential:"Residential",real_equipment:"Equipment",real_structures:"Structures",real_intellectual:"Intellectual property",
     productivity_nonfarm:"Nonfarm business",productivity_business:"Business",productivity_manufacturing:"Manufacturing",tfp:"Unadjusted",tfp_util:"Utilization-adjusted",
     real_federal:"Federal",real_state_local:"State & local",real_defense:"Defense",real_nondefense:"Nondefense",
     real_exports_goods:"Goods",real_exports_services:"Services",real_imports_goods:"Goods",real_imports_services:"Services",
@@ -1941,7 +1954,7 @@ function renderHeatmap() {
       label.scope = "row";
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
-      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? s.id === "longterm_share" ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? s.id === "gscpi" ? " (std. dev.)" : " (index)" : " (%)");
+      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? s.id === "longterm_share" ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? s.id === "gscpi" ? " (std. dev.)" : " (index)" : " (%)");
       const nameText=label.textContent;label.replaceChildren(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
