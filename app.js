@@ -1681,6 +1681,8 @@ function closeDateRange(restoreFocus = false) {
 $("date-range-picker").addEventListener("toggle", () => {
   if (!$("date-range-picker").open) { rangeDraft = null; return; }
   if (!data) { closeDateRange(); return; }
+  $("source-dates").open=false;
+  $("series-picker").open=false;
   rangeDraft = { start: $("start").value, end: $("end").value };
   rangeTarget = "start";
   rangeYear = Number(rangeDraft.start.slice(0, 4));
@@ -2203,11 +2205,19 @@ $("series-picker").addEventListener("toggle", () => {
     $("series-search").value = "";
     filterPicker();
   } else {
+    $("source-dates").open=false;
+    closeDateRange();
     if (data && pickerVersion!==version) renderPicker();
     positionPicker();
   }
 });
-$("source-dates").addEventListener("toggle",()=>{if (data && $("source-dates").open) renderSourceDates();});
+$("source-dates").addEventListener("toggle",()=>{
+  if ($("source-dates").open) {
+    $("series-picker").open=false;
+    closeDateRange();
+    if(data) renderSourceDates();
+  }
+});
 if (typeof IntersectionObserver!=="undefined") {
   const observer=new IntersectionObserver(entries=>{
     if (entries.some(entry=>entry.isIntersecting)) {heatmapVisible=true;renderHeatmap();observer.disconnect();}
@@ -2450,7 +2460,7 @@ setInterval(() => {
 let chartStyleMenu, styledSeries;
 function initChartStyleMenu() {
   const hint=document.createElement("p");hint.id="chart-style-hint";hint.className="chart-style-hint";hint.hidden=true;
-  hint.textContent="Click a line to change its color or style.";
+  hint.textContent="Click a line to change color or style.";
   $("chart").parentElement.before(hint);
   const onStyleCapabilityChange=()=>{
     if (chartStyleMenu.open) chartStyleMenu.close();
