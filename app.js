@@ -221,6 +221,7 @@ function displaySeriesName(s, grouped = false) {
     real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
     real_retail:"Real retail & food services sales",real_income:"Real Personal Income",real_disposable_income:"Real Disposable Personal Income",real_residential:"Real residential investment",real_business:"Real business fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
+    real_services_housing:"Real PCE · Housing and utilities",real_services_health:"Real PCE · Health care",real_services_transport:"Real PCE · Transportation services",real_services_recreation:"Real PCE · Recreation services",real_services_food:"Real PCE · Food services and accommodations",real_services_finance:"Real PCE · Financial services and insurance",real_services_other:"Real PCE · Other services",real_services_nonprofit:"Real PCE · Nonprofit institutions",
     industrial_production:"Industrial production",manufacturing_production:"Manufacturing production",
     ip_durable:"Durable manufacturing",ip_nondurable:"Nondurable manufacturing",ip_mining:"Mining",ip_utilities:"Utilities",ip_motor_vehicles:"Motor vehicles & parts",
     ip_consumer_goods:"Consumer goods production",ip_business_equipment:"Business equipment production",ip_defense:"Defense & space equipment",ip_construction_supplies:"Construction supplies",ip_materials:"Materials production",
@@ -238,6 +239,7 @@ function displaySeriesName(s, grouped = false) {
   if(grouped && s.id === "ip_durable") return "Durable goods";
   if(grouped && s.id === "ip_nondurable") return "Nondurable goods";
   if(grouped && /^ip_(consumer_goods|business_equipment|materials)$/.test(s.id)) return name.replace(/ production$/,"");
+  if(grouped && s.id.startsWith('real_services_')) return name.replace('Real PCE · ','');
   if (s.price_basis) {
     const key=s.id.replace(/^(real|nominal)_/,"");
     const manufacturing={manufacturing_shipments:"Shipments · Total manufacturing",manufacturing_orders:"Orders · Total manufacturing",durable_shipments:"Shipments · Durable goods",durable_orders:"Orders · Durable goods",ex_transport_orders:"Orders · Durables ex transportation",core_capital_shipments:"Shipments · Nondefense capital ex aircraft",core_capital_orders:"Orders · Nondefense capital goods"};
@@ -256,6 +258,7 @@ function displaySeriesName(s, grouped = false) {
   return name;
 }
 function briefSeriesDefinition(s) {
+  if(s.id?.startsWith('real_services_')) return s.id === 'real_services_nonprofit' ? 'Real final consumption by nonprofit institutions serving households; net expenses.' : 'Inflation-adjusted consumer spending on '+displaySeriesName(s,true).toLowerCase()+'.';
   if(s.measure_type === "utilization") return "Output as a percent of sustainable capacity; seasonally adjusted.";
   if(s.source === "Federal Reserve · Production") return "Industrial output volume; seasonally adjusted, 2022=100.";
   const code=s.code || "",id=s.id,name=s.name.toLowerCase();
@@ -1803,6 +1806,7 @@ function heatmapHierarchy(items) {
     manufacturing_production:"industrial_production",ip_mining:"industrial_production",ip_utilities:"industrial_production",ip_durable:"manufacturing_production",ip_nondurable:"manufacturing_production",ip_motor_vehicles:"ip_durable",
     capacity_manufacturing:"capacity_utilization",capacity_mining:"capacity_utilization",capacity_utilities:"capacity_utilization",
     real_goods:"real_pce", real_services:"real_pce", real_durables:"real_goods", real_nondurables:"real_goods",
+    real_services_housing:"real_services",real_services_health:"real_services",real_services_transport:"real_services",real_services_recreation:"real_services",real_services_food:"real_services",real_services_finance:"real_services",real_services_other:"real_services",real_services_nonprofit:"real_services",
     real_equipment:"real_business", real_structures:"real_business", real_intellectual:"real_business",
     real_federal:"real_government", real_state_local:"real_government", real_defense:"real_federal", real_nondefense:"real_federal",
     real_exports_goods:"real_exports", real_exports_services:"real_exports",

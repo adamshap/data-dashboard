@@ -24,6 +24,11 @@ assert.ok(utilization.rates.year.every(v=>v===null),'Capacity utilization is nev
 assert.equal(ctx.hasSeriesRates(utilization),false);
 const official=data.series.find(s=>s.id==='real_pce');
 assert.equal(ctx.asQuarterlySeries(official,data.dates).aggregation,"BEA published quarterly levels");
+for(const s of data.series.filter(s=>s.id.startsWith('real_services_'))){
+ assert.ok(s.quarterly?.rates.three.some(Number.isFinite),s.id+' retains published quarterly data');
+ assert.equal(ctx.displaySeriesName(s,true).includes('Real PCE'),false,'Avoid repeating the services parent label');
+}
+assert.ok(data.groups.some(g=>g[0]==='Businesses · Industrial production by market'));
 for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
  assert.equal(stats.n,s.frequency==="Quarterly"?16:s.observation_schedule==="beige_book"?32:48,s.id);

@@ -51,6 +51,16 @@ PHILLY='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/MBO
 NEWS='https://www.frbsf.org/wp-content/uploads/news-sentiment-chart-1.csv'
 NEWS_PAGE='https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/'
 PCE_SPECS=[('real_pce','Real consumer spending (PCE)','DPCERX'),('real_goods','Real Personal Consumption Expenditures: Goods','DGDSRX'),('real_durables','Real Personal Consumption Expenditures: Durable Goods','DDURRX'),('real_nondurables','Real Personal Consumption Expenditures: Nondurable Goods','DNDGRX'),('real_services','Real Personal Consumption Expenditures: Services','DSERRX')]
+SERVICE_SPECS=[
+ ('real_services_housing','Housing and utilities','DHUTRX'),
+ ('real_services_health','Health care','DHLCRX'),
+ ('real_services_transport','Transportation services','DTRSRX'),
+ ('real_services_recreation','Recreation services','DRCARX'),
+ ('real_services_food','Food services and accommodations','DFSARX'),
+ ('real_services_finance','Financial services and insurance','DIFSRX'),
+ ('real_services_other','Other services','DOTSRX'),
+ ('real_services_nonprofit','Final consumption expenditures of nonprofit institutions serving households (NPISHs)','DNPIRX')]
+PCE_SPECS += [(key,'Real Personal Consumption Expenditures: '+name,code) for key,name,code in SERVICE_SPECS]
 GDP_SPECS=[
  ('real_gdp','Real Gross Domestic Product','A191RX','Overview'),
  ('real_business','Real Private Nonresidential Fixed Investment','A008RX','Businesses'),
@@ -77,14 +87,14 @@ DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods exc
 
 GROUPS=[
  ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap'],'Overview'],
- ['Households · Spending',['real_pce','real_goods','real_services','real_durables','real_nondurables','real_retail'],'Households'],
+ ['Households · Spending',['real_pce','real_goods','real_services']+[s[0] for s in SERVICE_SPECS]+['real_durables','real_nondurables','real_retail'],'Households'],
  ['Households · Income',['real_income','real_disposable_income'],'Households'],
  ['Households · Housing investment',['real_residential'],'Households'],
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_intellectual'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Shipments & orders (nominal)', ['nominal_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Industrial production',[s[0] for s in PRODUCTION_SPECS[:7]],'Businesses'],
- ['Businesses · Production by market',[s[0] for s in PRODUCTION_SPECS[7:]],'Businesses'],
+ ['Businesses · Industrial production by market',[s[0] for s in PRODUCTION_SPECS[7:]],'Businesses'],
  ['Businesses · Capacity utilization',[s[0] for s in CAPACITY_SPECS],'Businesses'],
  ['Businesses · Productivity',[s[0] for s in PRODUCTIVITY_SPECS]+['tfp','tfp_util'],'Businesses'],
  ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
