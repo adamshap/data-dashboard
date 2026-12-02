@@ -1340,6 +1340,33 @@ function chartDatasets(items,dates,rate,chartType) {
     };
   });
 }
+function tooltipSeriesName(s) {
+  const names={vacancy_unemployment:"V/U",unrate:"Unemployment",real_pce:"Real PCE",real_retail:"Real retail sales",real_business:"Real business investment",real_intellectual:"Real IP investment",pce_nonhousing_services:"PCE services ex housing/energy",cpi_oer:"CPI owners’ rent",gscpi:"GSCPI",shortage:"Caldara et al. shortages",shortage_labor:"Caldara et al. labor shortages",bbscdi:"Beige Book disruptions",scb_sentiment:"Beige Book bottlenecks",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",ces0500000003:"Hourly pay · Private",wgt_data_overall_overall:"Atlanta wage tracker"};
+  return names[s.id] || displaySeriesName(s)
+    .replace(/Average hourly earnings/gi,"Hourly pay").replace(/Average weekly earnings/gi,"Weekly pay")
+    .replace(/Nonfarm business sector/gi,"Nonfarm business").replace(/Private industry/gi,"Private")
+    .replace(/State & local government/gi,"State/local govt").replace(/Production & nonsupervisory/gi,"Production/nonsup.")
+    .replace(/expenditure share/gi,"weighted share").replace(/-year ahead/gi,"y ahead");
+}
+function chartTooltipLines(c,rate,width=window.innerWidth) {
+  const s=data.series.find(s=>s.id===c.dataset.seriesId);
+  const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
+  let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
+    : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
+    : c.dataset.unit === "share" ? raw==null ? "—" : raw.toFixed(3)+" share"
+    : c.raw==null ? "—" : format(c.raw)+(c.dataset.unit === "pp" ? " pp" : "%");
+  value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
+  const rateName={year:"y/y",monthly:"m/m",annualized:"1m ann.",three:s.frequency === "Quarterly" ? "q/q ann." : "3m ann.",six:s.frequency === "Quarterly" ? "2q ann." : "6m ann."}[selectedSeriesRate(s,rate)];
+  let name=tooltipSeriesName(s);
+  const reading=value+(hasSeriesRates(s) && rateName ? " · "+rateName : "");
+  const limit=width<=640 ? Math.max(24,Math.min(30,Math.floor((width-80)/9))) : 46;
+  if((name+": "+reading).length<=limit) return [name+": "+reading];
+  if(name.length>limit) {
+    const left=Math.floor((limit-1)/2),right=limit-1-left;
+    name=name.slice(0,left).trimEnd()+"…"+name.slice(-right).trimStart();
+  }
+  return [name,reading];
+}
 function draw() {
   updateDateRangeLabel();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
@@ -1517,16 +1544,10 @@ function draw() {
         recessionBands: recessionOptions(),
         legend: { display: false },
         tooltip: {
+          boxWidth:8,boxHeight:8,padding:6,bodySpacing:2,titleMarginBottom:4,
           callbacks: {
             title: (items) => chartDateLabel(items[0].label),
-            label: (c) =>
-              c.dataset.label +
-              ": " +
-              (isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "") + laborDisplay(data.series.find(s=>s.id===c.dataset.seriesId),c.dataset.rawValues[c.dataIndex],rate) : c.dataset.unit === "zscore" ? format(c.raw) + " SD · index " + format(c.dataset.rawValues[c.dataIndex]) : c.dataset.unit === "share"
-                ? c.raw == null
-                  ? "—"
-                  : c.raw.toFixed(3) + " share"
-                : format(c.raw) + (c.dataset.unit === "pp" ? " pp" : "%")),
+            label: (c) => chartTooltipLines(c,rate),
           },
         },
       },

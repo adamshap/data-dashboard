@@ -1,0 +1,21 @@
+"use strict";
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const root=path.join(__dirname,'../..'),source=fs.readFileSync(path.join(root,'app.js'),'utf8');
+for(const [file,laborView,spendingView] of [['data.json',false,false],['spending-data.json',false,true],['labor-data.json',true,false]]){
+ const data=JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
+ const ctx=vm.createContext({data,laborView,spendingView,selected:[],chartRates:{},chartAxes:{},format:v=>v==null?'—':v.toFixed(2),$:()=>({value:'series'})});
+ vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function tooltipSeriesName('),source.indexOf('function draw(')),ctx);
+ for(const s of data.series){
+  ctx.selected=[s.id];const rate=ctx.selectedSeriesRate(s,'series'),raw=ctx.valuesFor(s,rate)?.findLast(Number.isFinite);
+  if(!Number.isFinite(raw))continue;
+  const c={raw,dataIndex:0,dataset:{seriesId:s.id,yAxisID:'y',rawValues:[raw],label:s.name+' (right axis) · a deliberately long definition',unit:s.unit}};
+  for(const width of [320,390,1280]){
+   const lines=ctx.chartTooltipLines(c,'series',width);
+   assert.ok(lines.length<=2,s.id+' tooltip stays within two lines');
+   assert.ok(lines.every(line=>!line.includes('right axis') && !line.includes('deliberately')),s.id+' omits repeated chart metadata');
+   assert.ok(lines[0].length<=(width<=640?30:46),s.id+' label fits');
+   if(s.id==='vacancy_unemployment')assert.equal(lines.join(' '),'V/U: '+raw.toFixed(2));
+  }
+ }
+}
+console.log('All three dashboards use compact tooltip names; V/U stays on one line; longer labels use at most two lines.');
