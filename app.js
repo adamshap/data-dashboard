@@ -2435,13 +2435,13 @@ async function createChartPNG() {
           ticks: {
             maxTicksLimit: 7,
             maxRotation: 0,
-            font: { size: 28, family: "Source Sans" },
+            font: { size: 36, family: "Source Sans" },
             callback: function (v) {
               return chartDateLabel(this.getLabelForValue(v));
             },
           },
         },
-        ...valueScales(28,chart.data.datasets),
+        ...valueScales(36,chart.data.datasets),
       },
     },
   });
