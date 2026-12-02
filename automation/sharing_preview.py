@@ -8,8 +8,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 BASE_URL = 'https://adamshap.github.io/data-dashboard/'
-TITLE = 'Inflation Dashboard'
-DESCRIPTION = 'Compare inflation measures and expectations across consumer, producer, and import prices.'
+TITLE = 'Economic Dashboard'
+DESCRIPTION = 'Explore inflation, real activity, labor markets, and expectations.'
 
 
 def preview_png(content, font_path, *, series_id="headline", title=TITLE, description=DESCRIPTION, rate='year', rate_label='Year-over-year (%)', provider='BEA'):
