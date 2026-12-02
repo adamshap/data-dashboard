@@ -28,6 +28,7 @@ const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS
  await Promise.all(ready.map(fn=>fn()));
  const gradients=[];
  for(const [i,root] of roots.entries()){
+  assert.equal(root.querySelector('.barometer-history').open,i<2,'Only inflation and activity histories stay open on desktop');
   assert.equal(root.querySelector('.barometer-status').hidden,true,kinds[i]+' loads successfully');
   assert.equal(root.querySelector('.barometer-dial').attrs.hidden,undefined);
   const svg=root.querySelector('.barometer-history-chart');

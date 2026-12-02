@@ -13,12 +13,13 @@
   const historyPanel = root.querySelector(".barometer-history");
   const historySummary = historyPanel.querySelector("summary");
   function syncHistoryLayout() {
-    historyPanel.open = desktop.matches;
-    historySummary.tabIndex = desktop.matches ? -1 : 0;
-    historySummary.setAttribute("aria-disabled",String(desktop.matches));
+    const fixedHistory = desktop.matches && !labor;
+    historyPanel.open = fixedHistory;
+    historySummary.tabIndex = fixedHistory ? -1 : 0;
+    historySummary.setAttribute("aria-disabled",String(fixedHistory));
     if (historyData.length) renderHistory(historyData);
   }
-  historySummary.addEventListener("click",event => { if (desktop.matches) event.preventDefault(); });
+  historySummary.addEventListener("click",event => { if (desktop.matches && !labor) event.preventDefault(); });
   desktop.addEventListener("change",syncHistoryLayout);
   syncHistoryLayout();
   const node = (tag, attributes = {}, text) => {

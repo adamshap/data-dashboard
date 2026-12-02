@@ -1596,4 +1596,14 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .chart-style-hint { margin:0 0 5px; color:#60727d; font-size:13px; line-height:1.35; }
 @media (max-width:850px), (pointer:coarse) { .chart-style-hint { display:none; } }
 
-.labor-pressure > .inflation-barometer + .inflation-barometer { margin-top:12px; }
+.labor-barometers > .inflation-barometer { min-width:0; }
+@media (min-width:1024px) {
+  .labor-barometers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; align-items:start; }
+  .labor-barometers .barometer-title { display:block; }
+  .labor-barometers .barometer-period { display:block; margin-top:3px; }
+  .labor-barometers .barometer-pair { display:block; max-width:420px; }
+  .labor-barometers .barometer-history { margin-top:5px; }
+  .labor-barometers .barometer-history summary { margin:0 auto; list-style:revert; cursor:pointer; font-size:13px; font-weight:400; }
+  .labor-barometers .barometer-history summary::-webkit-details-marker { display:revert; }
+  .labor-barometers .barometer-history > .note { text-align:center; }
+}
