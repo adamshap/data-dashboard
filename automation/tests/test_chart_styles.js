@@ -12,6 +12,20 @@ for (const desktop of [false,true]) {
 assert.equal(ctx.chartTitle(),"Headline PCE inflation");
 ctx.selected=["headline","core"];
 assert.equal(ctx.chartTitle(),"Headline and core PCE inflation");
+const originalSeries=ctx.data.series;
+ctx.data.series=JSON.parse(fs.readFileSync(path.join(__dirname,'../../data.json'),'utf8')).series;
+ctx.selected=['pce_breadth_weighted_ge3'];
+assert.equal(ctx.chartTitle(),'Share of PCE categories with inflation >=3%, expenditure weighted');
+for(const selection of [['pce_breadth_weighted_ge3','pce_breadth_raw_ge4'],['pce_breadth_weighted_ge3','cpi_breadth_weighted_ge3'],['pce_breadth_raw_ge3','pce_breadth_raw_ge4','cpi_breadth_raw_lt0']]){
+ ctx.selected=selection;assert.equal(ctx.chartTitle(),'Inflation Breadth');
+}
+for(const selection of [['headline','cpi'],['core','core_cpi'],['headline','core','cpi']]){
+ ctx.selected=selection;assert.equal(ctx.chartTitle(),'PCE and CPI Inflation');
+}
+ctx.selected=['cpi','core_cpi'];assert.equal(ctx.chartTitle(),'CPI Inflation');
+ctx.selected=['core','median_pce'];assert.equal(ctx.chartTitle(),'PCE Inflation');
+ctx.selected=['pce_breadth_weighted_ge3','core'];assert.notEqual(ctx.chartTitle(),'Inflation Breadth','A mixed selection must not be called breadth');
+ctx.data.series=originalSeries;ctx.selected=['headline','core'];
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[0]);
 ctx.chartStyles.headline={color:palette[2],line:"bold"};
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[2]);

@@ -2294,7 +2294,13 @@ $("csv").onclick = () => {
   );
 };
 function chartTitle() {
+  const items=selected.map(id=>data.series.find(s=>s.id===id));
+  if (items.length>1 && items.every(s=>s.measure_type === "breadth")) return "Inflation Breadth";
   if (selected.length === 2 && selected.includes("headline") && selected.includes("core")) return "Headline and core PCE inflation";
+  if (items.length>1 && items.every(s=>["PCE","CPI"].includes(s.family) && !s.measure_type)) {
+    const families=new Set(items.map(s=>s.family));
+    return families.size>1 ? "PCE and CPI Inflation" : items[0].family+" Inflation";
+  }
   function formalChartName(s) {
   if (s.id === "pce_breadth_weighted_ge3") return "Share of PCE categories with inflation >=3%, expenditure weighted";
   const names = {headline:"Headline PCE inflation",core:"Core PCE inflation",trimmed:"Trimmed mean PCE inflation",median_pce:"Median PCE inflation",cpi:"Headline CPI inflation",core_cpi:"Core CPI inflation",real_pce:"Real personal consumption expenditures",real_gdp:"Real gross domestic product",unrate:"Unemployment rate",jtsjor:"Job openings rate"};
