@@ -28,6 +28,7 @@ jobs:
       - name: Stage public files only
         run: |
           node automation/tests/test_data_loader.js
+          node automation/tests/test_view_preferences.js
           node automation/tests/test_fast_startup.js
           node automation/tests/test_cache_release.js
           node automation/tests/test_compact_tooltips.js

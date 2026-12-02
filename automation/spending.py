@@ -24,6 +24,8 @@ from census_constraints import SOURCE as CENSUS_CONSTRAINTS, SPECS as CENSUS_CON
 ROOT=Path(__file__).resolve().parents[1]
 BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
 BEA_GDP='https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'
+from public_activity import IDEA_URL,IDEA_CALENDAR,IDEA_PAGE,HOUSING_URL,ASSEMBLIES_URL,parse_idea,parse_quantity
+
 BEA_INVESTMENT='https://apps.bea.gov/national/Release/XLS/Underlying/Section5All_xls.xlsx'
 PRODUCTION_SPECS=[
  ('industrial_production','Industrial Production: Total Index','INDPRO'),
@@ -90,15 +92,15 @@ M3_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(M3_CODES)
 DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods excluding food and energy','WPSFD41312':'PPI private capital equipment'}
 
 GROUPS=[
- ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap'],'Overview'],
+ ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap','census_idea'],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services']+[s[0] for s in SERVICE_SPECS]+['real_durables','real_nondurables','real_retail'],'Households'],
  ['Households · Income',['real_income','real_disposable_income'],'Households'],
- ['Households · Housing investment',['real_residential'],'Households'],
+ ['Households · Housing investment',['real_residential','housing_starts'],'Households'],
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_data_centers','real_intellectual'],'Businesses'],
  ['Businesses · Inventory investment',['real_inventory_investment'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Shipments & orders (nominal)', ['nominal_'+s[0] for s in M3_SPECS], 'Businesses'],
- ['Businesses · Industrial production',[s[0] for s in PRODUCTION_SPECS[:7]],'Businesses'],
+ ['Businesses · Industrial production',[s[0] for s in PRODUCTION_SPECS[:7]]+['vehicle_assemblies'],'Businesses'],
  ['Businesses · Industrial production by market',[s[0] for s in PRODUCTION_SPECS[7:]],'Businesses'],
  ['Businesses · Capacity utilization',[s[0] for s in CAPACITY_SPECS],'Businesses'],
  ['Businesses · Productivity',[s[0] for s in PRODUCTIVITY_SPECS]+['tfp','tfp_util'],'Businesses'],
@@ -400,12 +402,14 @@ def release_dates(items,previous,downloader=fetch):
                     if pd.Period(end,freq='Q-DEC')<pd.Period(period.replace(' ',''),freq='Q-DEC'):raise ValueError('FRED quarterly vintage mismatch')
                     inputs.append((day(text(match(r'class="series-meta-updated-date">([^<]+)',raw))),url))
                 at,url=max(inputs);candidate=record(at,period,'Inputs updated' if source.startswith('CBO') else 'FRED updated',url,now)
+            elif source=='Census · Economic activity':
+                candidate=record(s['source_as_of'],period,'Provider update',IDEA_PAGE,now)
             elif source=='BEA / FRED · Personal income':
                 at,url=fred_date('RPI',s['through']);candidate=record(at,period,'FRED updated',url,now)
             elif source.startswith('BEA'):
                 dates={s['source_release_date'] for s in members}
                 if len(dates)!=1:raise ValueError('BEA workbook publication dates disagree')
-                url=BEA_GDP if source.endswith('GDP') else BEA_PCE
+                url=BEA_GDP if source.endswith('GDP') else BEA_INVESTMENT if source=='BEA · Fixed investment' else BEA_PCE
                 candidate=record(next(iter(dates)),period,'Released',url,now)
             elif source.startswith('Census / BLS'):
                 inputs=[]
@@ -495,7 +499,7 @@ def run(cache=None):
     def get(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('Census IDEA',lambda:parse_idea(get(IDEA_URL),get(IDEA_CALENDAR))),('Housing starts',lambda:parse_quantity(get(HOUSING_URL),'HOUST')),('Vehicle assemblies',lambda:parse_quantity(get(ASSEMBLIES_URL),'MVATOTASSS')),('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     def task(pair):
         label,fn=pair
         try:

@@ -9,6 +9,10 @@ on:
       timezone: America/New_York
   workflow_dispatch:
     inputs:
+      rebuild_inflation_barometer:
+        description: Rebuild Inflation Barometer history after adding predictors
+        type: boolean
+        default: false
       rebuild_barometer:
         description: Rebuild the complete nowcast history in the production environment
         type: boolean
@@ -45,6 +49,9 @@ jobs:
         id: fetch
         continue-on-error: true
         run: python automation/spending.py
+      - name: Rebuild Inflation Barometer with newly validated predictors
+        if: inputs.rebuild_inflation_barometer == true
+        run: python automation/barometer.py --rebuild
       - name: Refresh Real Activity Barometer
         id: barometer
         continue-on-error: true
@@ -59,7 +66,7 @@ jobs:
       - name: Save validated source updates
         id: commit
         run: |
-          git add spending-data.json spending-manifest.json spending.csv spending.xlsx activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
+          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json spending-data.json spending-manifest.json spending.csv spending.xlsx activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

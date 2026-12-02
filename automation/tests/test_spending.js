@@ -50,12 +50,12 @@ for(const s of data.series){
   assert.ok(Math.abs(baseline.reduce((a,b)=>a+(b-mean)**2,0)/(baseline.length-1)-1)<1e-10);
   assert.ok(!ctx.displayValue(s,2).includes("%"));
   assert.equal(ctx.heatmapSeries(s,data.dates,"monthly").mean,stats.mean);
- } else if(s.measure_type==="real_flow") {
+ } else if(["real_flow","activity_level"].includes(s.measure_type)) {
   assert.equal(ctx.seriesAxis(s),"right","Dollar flows use a separate axis beside growth rates");
   assert.equal(ctx.hasSeriesRates(s),false);
   for(const horizon of ["monthly","annualized","three","six","year"])
    assert.deepEqual(ctx.valuesFor(s,horizon),s.rates.reported,"Signed flows must never become percentage growth");
-  assert.ok(ctx.displayValue(s,-12).includes("bn"));
+  assert.ok(ctx.displayValue(s,-12).includes(s.unit === "billions" ? "bn" : s.unit === "thousands" ? "thousand" : "mn"));
   assert.ok(!ctx.displayValue(s,-12).includes("%"));
   const saved=ctx.selected;ctx.selected=[s.id];assert.equal(ctx.seriesAxis(s),"y");ctx.selected=saved;
  } else assert.equal(ctx.seriesAxis(s),"y");

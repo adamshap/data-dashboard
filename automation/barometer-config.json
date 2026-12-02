@@ -689,6 +689,15 @@
       "rate": "reported",
       "frequency": "Monthly",
       "assumed_publication_lag_months": 1
+    },
+    {
+      "id": "stl_price_pressures",
+      "name": "Price Pressures Measure",
+      "rate": "reported",
+      "assumed_publication_lag_months": 1,
+      "frequency": "Monthly",
+      "training_observations": 443,
+      "available_at_latest_origin": true
     }
   ],
   "forecast_horizon_months": 3,

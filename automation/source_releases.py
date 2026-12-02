@@ -228,8 +228,8 @@ def collect(content, previous=None, fetch=download, now=None):
                     raise ValueError('FRED release is for a different month')
                 at = day(text(match(r'class="series-meta-updated-date">([^<]+)', raw)))
                 kind = 'FRED updated'
-        elif k in ('St. Louis Fed / FRED', 'NBER recession dates / FRED'):
-            code = 'T5YIE' if k.startswith('St.') else 'USREC'
+        elif k in ('St. Louis Fed / FRED', 'NBER recession dates / FRED', 'St. Louis Fed · Price pressures'):
+            code = 'STLPPM' if k == 'St. Louis Fed · Price pressures' else 'T5YIE' if k.startswith('St.') else 'USREC'
             url = 'https://fred.stlouisfed.org/series/' + code
             raw = get(url)
             observed = match(r'id="coed" value="(\d{4}-\d{2}-\d{2})"', raw)
