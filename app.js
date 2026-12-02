@@ -287,8 +287,10 @@ function displaySeriesName(s, grouped = false) {
     bbscdi:"Beige Book · Supply chain disruptions",scb_sentiment:"Beige Book · Bottleneck sentiment",shortage:"Caldara et al. shortage index",gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
     consumer_sentiment:"Consumer sentiment",consumer_conditions:"Consumer current conditions",consumer_expectations:"Consumer expectations",business_conditions:"Business current activity",business_outlook:"Business activity outlook",business_capex_outlook:"Business capex outlook",news_sentiment:"News sentiment"
   };
-  const inflation={zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
+  const inflation={stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
   let name=activity[s.id] || inflation[s.id] || s.name;
+  if(!grouped && ["sticky_cpi","flexible_cpi","core_sticky_cpi","core_flexible_cpi"].includes(s.id)) name+=" (Atlanta Fed)";
+  if(!grouped && /^(supply|demand|ambiguous)_(headline|core)_pce$/.test(s.id)) name+=" (SF Fed)";
   if(grouped && s.measure_type === "utilization") return name.replace(/^Capacity utilization · /,"");
   if(grouped && s.id === "manufacturing_production") return "Manufacturing";
   if(grouped && s.id === "ip_durable") return "Durable goods";
@@ -834,7 +836,7 @@ let seriesGroups = [
     ],
   ],
   [
-    "PCE · Supply & demand (contributions)",
+    "PCE · Supply & demand (SF Fed)",
     [
       "supply_headline_pce",
       "demand_headline_pce",
@@ -852,17 +854,8 @@ let seriesGroups = [
   ["CPI · Main", ["cpi", "core_cpi", "cpi_ex_shelter"]],
   ["CPI · Components", ["cpi_core_goods", "cpi_services_ex_energy", "cpi_food", "cpi_energy"]],
   ["CPI · Housing", ["cpi_shelter", "cpi_rent", "cpi_oer"]],
-  [
-    "CPI · Underlying measures",
-    [
-      "median_cpi",
-      "trimmed_cpi",
-      "sticky_cpi",
-      "flexible_cpi",
-      "core_sticky_cpi",
-      "core_flexible_cpi",
-    ],
-  ],
+  ["CPI · Underlying measures", ["median_cpi", "trimmed_cpi"]],
+  ["CPI · Sticky & flexible (Atlanta Fed)", ["sticky_cpi", "flexible_cpi", "core_sticky_cpi", "core_flexible_cpi"]],
   ["CPI · Breadth — equal weight", ["cpi_breadth_raw_ge3","cpi_breadth_raw_ge4","cpi_breadth_raw_lt0"]],
   ["CPI · Breadth — expenditure weight", ["cpi_breadth_weighted_ge3","cpi_breadth_weighted_ge4","cpi_breadth_weighted_lt0"]],
   [
@@ -1916,6 +1909,7 @@ function heatmapHierarchy(items) {
     real_services_housing:"real_services",real_services_health:"real_services",real_services_transport:"real_services",real_services_recreation:"real_services",real_services_food:"real_services",real_services_finance:"real_services",real_services_other:"real_services",real_services_nonprofit:"real_services",
     real_equipment:"real_business", real_structures:"real_business", real_data_centers:"real_structures", real_intellectual:"real_business",
     real_federal:"real_government", real_state_local:"real_government", real_defense:"real_federal", real_nondefense:"real_federal",
+    real_exports:"real_net_exports", real_imports:"real_net_exports",
     real_exports_goods:"real_exports", real_exports_services:"real_exports",
     real_imports_goods:"real_imports", real_imports_services:"real_imports",
     consumer_conditions:"consumer_sentiment", consumer_expectations:"consumer_sentiment",

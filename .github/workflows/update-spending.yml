@@ -9,6 +9,10 @@ on:
       timezone: America/New_York
   workflow_dispatch:
     inputs:
+      audit_inflation_model:
+        description: Diagnose grouped predictor importance and headline-inflation ablations
+        type: boolean
+        default: false
       rebuild_inflation_barometer:
         description: Rebuild Inflation Barometer history after adding predictors
         type: boolean
@@ -64,6 +68,14 @@ jobs:
           else
             python automation/activity_barometer.py
           fi
+      - name: Audit inflation model in its production environment
+        if: inputs.audit_inflation_model == true
+        run: python automation/audit_inflation.py
+      - uses: actions/upload-artifact@v6
+        if: inputs.audit_inflation_model == true
+        with:
+          name: inflation-model-audit
+          path: scratch/inflation-model-audit/production-report.json
       - name: Save validated source updates
         id: commit
         run: |
