@@ -34,7 +34,15 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     assert.deepEqual(Array.from(rows.slice(1),r=>r[1]),ctx.dates.map(x=>expected[x.i]??""),raw.id+" "+rate+" CSV observations");
     const unit=ctx.seriesRateLabel(item,"series");
     if (laborView) assert.ok(rows[0][1].includes(unit),raw.id+" "+rate+" CSV unit/horizon");
-    assert.ok(plotted[0].label.includes(unit),raw.id+" "+rate+" PNG legend unit/horizon");
+    const legendRate=ctx.legendRateLabel(item,"series");
+    assert.ok(plotted[0].label.includes(legendRate),raw.id+" "+rate+" PNG legend unit/horizon");
+    if(item.measure_type === 'breadth'){
+     assert.ok(plotted[0].label.includes('12-month'));
+     assert.ok(plotted[0].label.includes(item.id.includes('_weighted_') ? 'expenditure weighted' : 'equal weight'));
+     assert.ok(plotted[0].label.includes(({ge3:'≥3%',ge4:'≥4%',lt0:'<0%'})[item.id.split('_').at(-1)]));
+    }
+    if(!ctx.hasSeriesRates(item) && /12-month/.test(item.horizon || '')) assert.ok(plotted[0].label.includes('12-month'),raw.id+' preserves its published horizon');
+    if(raw.id==='vacancy_unemployment') assert.ok(plotted[0].label.startsWith('Job openings / unemployed'),'Ratio name states the denominator once');
     ctx.chart={data:{labels:ctx.dates.map(x=>x.d),datasets:plotted}};painted.length=0;
     await ctx.createChartPNG();
     assert.deepEqual(Array.from(exported.data.datasets[0].data),Array.from(plotted[0].data),raw.id+" "+rate+" PNG values match chart");

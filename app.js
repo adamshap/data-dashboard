@@ -1344,12 +1344,30 @@ function chartValuesFor(s, rate) {
   if (!Number.isFinite(stats.sd) || stats.sd <= 0) return values.map(() => null);
   return values.map(value => Number.isFinite(value) ? (value - stats.mean) / stats.sd : null);
 }
+function legendSeriesName(s) {
+  if (s.measure_type === "breadth") {
+    const threshold={ge3:"≥3%",ge4:"≥4%",lt0:"<0%"}[s.id.split("_").at(-1)];
+    return s.family+" categories "+threshold+" inflation · "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equal weight");
+  }
+  const names={real_pce:"Real PCE",real_income:"Real personal income",real_disposable_income:"Real disposable income",real_business:"Real business investment",real_intellectual:"Real intellectual property investment",vacancy_unemployment:"Job openings / unemployed",unrate:"Unemployment",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",census_labor_shortage:"Labor shortages · Census",shortage_labor:"Labor shortages · Caldara et al."};
+  return (names[s.id] || displaySeriesName(s))
+    .replace(/Hourly earnings/gi,"Hourly pay").replace(/Weekly earnings/gi,"Weekly pay")
+    .replace(/Total Private/g,"Private").replace(/Nonfarm Business/g,"Nonfarm business")
+    .replace(/Real PCE · /g,"Real PCE: ");
+}
+function legendRateLabel(s,rate) {
+  if (s.measure_type === "breadth") return "12-month";
+  if (s.id === "vacancy_unemployment") return ""; // The ratio's denominator is already in its name.
+  const horizon=isLaborView() && !hasSeriesRates(s) && /12-month/.test(s.horizon || "") ? s.horizon : seriesRateLabel(s,rate);
+  return horizon.replace(/Year-over-year/gi,"12-month").replace(/^Percent$/i,"%")
+    .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
+}
 function chartDatasets(items,dates,rate,chartType) {
   return selected.map((id, j) => {
     const s = items.find((x) => x.id === id),
       plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
     return {
-      label: seriesLabel(s)+" · "+seriesRateLabel(s,rate),
+      label: [legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
       yAxisID: seriesAxis(s),
       isBls: s.source === "BLS via FRED",
       unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
@@ -1435,7 +1453,7 @@ function draw() {
       changeSelection(selected.filter((id) => id !== selected[i]));
     const s=items.find(s=>s.id===d.seriesId);
     const name=document.createElement("span");name.className="series-name";
-    name.textContent=seriesLabel(s).replace(" (right axis)","");chip.append(swatch,name);
+    name.textContent=legendSeriesName(s)+(s.measure_type === "breadth" ? " · 12-month" : "")+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");chip.append(swatch,name);
     const controls=document.createElement("div");controls.className="series-controls";
     if (hasSeriesRates(s)) controls.append(seriesRateControl(s));
     controls.append(seriesAxisControl(s));
@@ -1869,7 +1887,9 @@ function heatmapSeriesName(s,parent) {
 }
 function heatmapGroupLabels(group, grouped = false) {
   const parts=group.split(" · ");
-  return grouped && parts.length>1 ? {family:parts.shift(),title:parts.join(" · ")} : {family:"",title:group};
+  if (!grouped || parts.length<2) return {family:"",title:group};
+  const family=parts.shift();
+  return {family:family === "Flows" ? "Job flows" : family,title:parts.join(" · ")};
 }
 function renderHeatmap() {
   if (!data) return;
@@ -1889,11 +1909,11 @@ function renderHeatmap() {
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
   $("heatmap-detail").textContent = "";
   let rowIndex = 0, previousFamily = "";
-  $("heatmap-table").classList.toggle("heatmap-grouped",spendingView);
+  $("heatmap-table").classList.toggle("heatmap-grouped",spendingView || isLaborView());
   for (const [group, ids, , manufacturing] of heatmapGroups(visibleSeriesGroups())) {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean).filter(s=>laborHeatmapVisible(s));
     if (!items.length) continue;
-    const headings=heatmapGroupLabels(group,spendingView);
+    const headings=heatmapGroupLabels(group,spendingView || isLaborView());
     if (headings.family && headings.family!==previousFamily) {
       const familyRow=document.createElement("tr"),familyCell=document.createElement("th"),familyName=document.createElement("span");
       familyRow.className="heatmap-family";familyCell.colSpan=15;familyCell.scope="rowgroup";
