@@ -429,6 +429,11 @@ i.swatch {
 .canvas-wrap {
   height: 345px;
 }
+@media (min-width: 641px) {
+  .canvas-wrap {
+    height: clamp(250px, 42vh, 345px);
+  }
+}
 #chart-note {
   min-height: 0;
   margin: 5px 0 0;
