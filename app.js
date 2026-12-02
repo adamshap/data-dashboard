@@ -217,6 +217,7 @@ function laborSeriesName(s, grouped = false) {
 }
 function displaySeriesName(s, grouped = false) {
   if (isLaborView()) return laborSeriesName(s,grouped);
+  if (s.id === "pce_breadth_weighted_ge3" && !grouped) return "Share of PCE categories with inflation >=3%, expenditure weighted";
   const activity={
     real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
@@ -2295,6 +2296,7 @@ $("csv").onclick = () => {
 function chartTitle() {
   if (selected.length === 2 && selected.includes("headline") && selected.includes("core")) return "Headline and core PCE inflation";
   function formalChartName(s) {
+  if (s.id === "pce_breadth_weighted_ge3") return "Share of PCE categories with inflation >=3%, expenditure weighted";
   const names = {headline:"Headline PCE inflation",core:"Core PCE inflation",trimmed:"Trimmed mean PCE inflation",median_pce:"Median PCE inflation",cpi:"Headline CPI inflation",core_cpi:"Core CPI inflation",real_pce:"Real personal consumption expenditures",real_gdp:"Real gross domestic product",unrate:"Unemployment rate",jtsjor:"Job openings rate"};
   if (names[s.id]) return names[s.id];
   const name=(s.provider_name || s.name).replace(/ · /g," — ");
