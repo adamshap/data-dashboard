@@ -239,7 +239,7 @@ function displaySeriesName(s, grouped = false) {
   if(grouped && s.id === "ip_durable") return "Durable goods";
   if(grouped && s.id === "ip_nondurable") return "Nondurable goods";
   if(grouped && /^ip_(consumer_goods|business_equipment|materials)$/.test(s.id)) return name.replace(/ production$/,"");
-  if(grouped && s.id.startsWith('real_services_')) return name.replace('Real PCE · ','');
+  if(grouped && s.id.startsWith('real_services_')) return ({real_services_housing:'Housing & utilities',real_services_health:'Health care',real_services_transport:'Transportation',real_services_recreation:'Recreation',real_services_food:'Food & accommodations',real_services_finance:'Finance & insurance',real_services_other:'Other',real_services_nonprofit:'Nonprofit institutions'})[s.id] || name.replace('Real PCE · ','');
   if (s.price_basis) {
     const key=s.id.replace(/^(real|nominal)_/,"");
     const manufacturing={manufacturing_shipments:"Shipments · Total manufacturing",manufacturing_orders:"Orders · Total manufacturing",durable_shipments:"Shipments · Durable goods",durable_orders:"Orders · Durable goods",ex_transport_orders:"Orders · Durables ex transportation",core_capital_shipments:"Shipments · Nondefense capital ex aircraft",core_capital_orders:"Orders · Nondefense capital goods"};
@@ -258,7 +258,7 @@ function displaySeriesName(s, grouped = false) {
   return name;
 }
 function briefSeriesDefinition(s) {
-  if(s.id?.startsWith('real_services_')) return s.id === 'real_services_nonprofit' ? 'Real final consumption by nonprofit institutions serving households; net expenses.' : 'Inflation-adjusted consumer spending on '+displaySeriesName(s,true).toLowerCase()+'.';
+  if(s.id?.startsWith('real_services_')) return s.id === 'real_services_nonprofit' ? 'Real final consumption by nonprofit institutions serving households; net expenses.' : 'Inflation-adjusted consumer spending on '+s.name.replace(/^Real Personal Consumption Expenditures: /,'').toLowerCase()+'.';
   if(s.measure_type === "utilization") return "Output as a percent of sustainable capacity; seasonally adjusted.";
   if(s.source === "Federal Reserve · Production") return "Industrial output volume; seasonally adjusted, 2022=100.";
   const code=s.code || "",id=s.id,name=s.name.toLowerCase();
@@ -1105,6 +1105,7 @@ function renderPicker() {
       if (parent) label.dataset.parent=parent;
       label.dataset.definition =
         s.name + " " + seriesLabel(s) + " " + (s.group || "") + " " + s.definition +
+        (parent ? " " + displaySeriesName(data.series.find(item=>item.id===parent)) : "") +
         (id === "pce_nonhousing_services" ? " supercore" : "") +
         (id === "cpi_oer" ? " OER" : "");
       input.type = "checkbox";
