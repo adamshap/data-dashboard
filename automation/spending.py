@@ -19,6 +19,7 @@ from pressure_indicators import GSCPI_URL,SHORTAGE_URL,SHORTAGE_PAGE,EPU_URL,CAT
 from activity_indicators import PRODUCTIVITY_URL,GAP_URL,TFP_URL,TFP_PAGE,PRODUCTIVITY_SPECS,parse_productivity,parse_gap,parse_tfp
 from source_releases import day, text, match, record, collect
 from beige_book import BEIGE_URL,BEIGE_PAGE,BEIGE_SOURCE,parse_beige
+from census_constraints import SOURCE as CENSUS_CONSTRAINTS, SPECS as CENSUS_CONSTRAINT_SPECS, updates as census_constraint_updates
 
 ROOT=Path(__file__).resolve().parents[1]
 BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
@@ -100,6 +101,7 @@ GROUPS=[
  ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
  ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
  ['Conditions · Supply chains',['gscpi','bbscdi','scb_sentiment'],'Conditions'],
+ ['Conditions · Manufacturing constraints (Census)',[s[0] for s in CENSUS_CONSTRAINT_SPECS],'Conditions'],
  ['Conditions · Shortages',[s[0] for s in SHORTAGES],'Conditions'],
  ['Conditions · Policy uncertainty',['epu']+[s[0] for s in CATEGORIES],'Conditions'],
  ['Sentiment · Households',['consumer_sentiment','consumer_conditions','consumer_expectations'],'Sentiment'],
@@ -389,6 +391,12 @@ def release_dates(items,previous,downloader=fetch):
                 latest=max(inputs,key=lambda x:x['date'])
                 candidate=record(latest['date'],period,'Inputs updated',latest['url'],now)
                 candidate['inputs']=list({v['code']:v for v in inputs}.values())
+            elif source==CENSUS_CONSTRAINTS:
+                url=f'https://www.census.gov/data/tables/{s["through"][:4]}/econ/qpc/qpc-quarterly-tables.html'
+                body=text(get(url).decode(errors='replace'))
+                at=day(match(r'Page Last Revised\s*-\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',body))
+                if at[:7]<s['through']:raise ValueError('Census page date predates data vintage')
+                candidate=record(at,period,'Page updated',url,now)
             elif source.startswith('Census ·'):
                 for member in members:fred_date(member['code'],member['through'])
                 at,url=fred_date(s['code'],s['through'])
@@ -445,6 +453,8 @@ def publish(content):
         pd.DataFrame({'date':content['dates'],**content.get('deflators',{})}).to_excel(writer,sheet_name='Manufacturing deflators',index=False)
         pd.DataFrame(definitions).to_excel(writer,sheet_name='Definitions',index=False)
         pd.DataFrame([{'source':k,**v} for k,v in content['source_releases'].items()]).to_excel(writer,sheet_name='Source dates',index=False)
+        census_rows=[{'series':s['name'],**row} for s in content['series'] for row in s.get('observations',[])]
+        if census_rows:pd.DataFrame(census_rows).to_excel(writer,sheet_name='Census QPC observations',index=False)
         for ws in writer.sheets.values():ws.freeze_panes='B2';ws.column_dimensions['A'].width=22
     # Build/validate every artifact before replacing the public snapshot.
     (ROOT/'spending-data.json').write_bytes(raw)
@@ -461,7 +471,7 @@ def run(cache=None):
     def get(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     def task(pair):
         label,fn=pair
         try:

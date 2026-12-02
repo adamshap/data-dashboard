@@ -27,6 +27,7 @@ PARAMETERS=dict(n_estimators=200,learning_rate=.04,min_child_weight=10,
     tree_method='hist',objective='reg:squarederror',n_jobs=2,random_state=20261201,verbosity=0)
 
 def publication_lag(s):
+    if s['source']=='Census · Manufacturing constraints':return 3
     if s['frequency']=='Quarterly':
         return 2 if s['source'].startswith(('BLS','SF Fed')) else 1
     if s['id'].startswith(('real_manufacturing_','nominal_manufacturing_')):return 2

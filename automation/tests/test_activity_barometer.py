@@ -5,8 +5,12 @@ import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from activity_barometer import dataset,training_indices,potential,dial_position,quarter_momentum,fit,predict,PARAMETERS,validate_input_vintage,run
 from unittest.mock import patch
+from activity_barometer import publication_lag
 
 class ActivityBarometerTests(unittest.TestCase):
+    def test_census_quarterly_release_delay(self):
+        self.assertEqual(publication_lag(dict(source='Census · Manufacturing constraints',frequency='Quarterly')),3)
+
     def test_local_research_cannot_overwrite_production_predictions(self):
         with patch('activity_barometer.sys.platform','win32'):
             with self.assertRaisesRegex(RuntimeError,'scratch directory'):

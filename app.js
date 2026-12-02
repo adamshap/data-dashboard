@@ -278,6 +278,8 @@ function briefSeriesDefinition(s) {
     sahmrealtime:"The 3-month average unemployment rate minus its lowest 3-month average over the preceding year.",
     shortage_labor:"News-based labor shortage index; contributes to the overall Shortage Index, not a percentage.",
     census_labor_shortage:"Among manufacturers operating below full capacity, the share citing labor shortages.",
+    census_materials:"Manufacturers citing materials shortages, among those reporting a reason for operating below capacity. Not seasonally adjusted.",
+    census_orders:"Manufacturers citing insufficient orders, among those reporting a reason for operating below capacity. Not seasonally adjusted.",
     real_gdp:"Inflation-adjusted value of U.S. economic output; quarterly.",
     real_private_final:"Inflation-adjusted consumer spending and private fixed investment.",
     real_domestic_final:"Inflation-adjusted purchases by U.S. consumers, businesses and governments.",

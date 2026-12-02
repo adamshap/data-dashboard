@@ -29,6 +29,13 @@ for(const s of data.series.filter(s=>s.id.startsWith('real_services_'))){
  assert.equal(ctx.displaySeriesName(s,true).includes('Real PCE'),false,'Avoid repeating the services parent label');
 }
 assert.ok(data.groups.some(g=>g[0]==='Businesses · Industrial production by market'));
+for(const id of ['census_materials','census_orders']){
+ const s=data.series.find(s=>s.id===id);
+ assert.equal(s.frequency,'Quarterly');assert.equal(ctx.hasSeriesRates(s),false);
+ assert.ok(s.rates.reported.some(Number.isFinite));
+ for(const rate of ['monthly','annualized','three','six','year']) assert.ok(s.rates[rate].every(v=>v===null),'QPC shares must never become growth rates');
+ assert.ok(s.rates.reported.every((v,i)=>v===null || +data.dates[i].slice(5)%3===0),'QPC observations remain at quarter ends');
+}
 for(const s of data.series){
  const stats=ctx.heatmapSeries(s,data.dates,"year");
  assert.equal(stats.n,s.frequency==="Quarterly"?16:s.observation_schedule==="beige_book"?32:48,s.id);
