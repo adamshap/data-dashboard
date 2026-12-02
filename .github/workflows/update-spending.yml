@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -75,5 +75,5 @@ jobs:
           exit 1
   deploy:
     needs: update
-    if: always() && needs.update.outputs.changed == 'true'
+    if: always() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
     uses: ./.github/workflows/publish.yml

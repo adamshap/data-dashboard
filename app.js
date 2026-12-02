@@ -139,7 +139,7 @@ function asQuarterlySeries(s, dates) {
   if (s.frequency === "Quarterly") return s;
   let quarterly = s.quarterly;
   if (!quarterly) {
-    const raw = isIndexMeasure(s) ? s.rates.reported : s.levels,
+    const raw = s.rates.reported || s.levels,
       levels = dates.map(() => null), rates = Object.fromEntries(["monthly","annualized","three","six","year"].map(h => [h, dates.map(() => null)]));
     if (raw) dates.forEach((date, i) => {
       if (+date.slice(5) % 3 !== 0 || i < 2 || s.partial_month && date === s.through) return;
@@ -149,7 +149,7 @@ function asQuarterlySeries(s, dates) {
         if (date<=s.through && releases.length>=2) levels[i]=releases.reduce((a,b)=>a+b,0)/releases.length;
       } else if (values.length === 3 && values.every(Number.isFinite)) levels[i] = values.reduce((a, b) => a + b, 0) / 3;
     });
-    if (isIndexMeasure(s) || s.measure_type === "labor_level") rates.reported = levels;
+    if (s.rates.reported || s.measure_type === "labor_level") rates.reported = levels;
     else for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]])
       rates[h] = levels.map((v,i) => Number.isFinite(v) && Number.isFinite(levels[i-lag]) && levels[i-lag] > 0 ? ((v/levels[i-lag])**power-1)*100 : null);
     const last = levels.findLastIndex(Number.isFinite);
@@ -222,6 +222,9 @@ function displaySeriesName(s, grouped = false) {
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
     real_retail:"Real retail & food services sales",real_residential:"Real residential investment",real_business:"Real business fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
     industrial_production:"Industrial production",manufacturing_production:"Manufacturing production",
+    ip_durable:"Durable manufacturing",ip_nondurable:"Nondurable manufacturing",ip_mining:"Mining",ip_utilities:"Utilities",ip_motor_vehicles:"Motor vehicles & parts",
+    ip_consumer_goods:"Consumer goods production",ip_business_equipment:"Business equipment production",ip_defense:"Defense & space equipment",ip_construction_supplies:"Construction supplies",ip_materials:"Materials production",
+    capacity_utilization:"Capacity utilization · Total",capacity_manufacturing:"Capacity utilization · Manufacturing",capacity_mining:"Capacity utilization · Mining",capacity_utilities:"Capacity utilization · Utilities",
     productivity_nonfarm:"Labor productivity · Nonfarm business",productivity_business:"Labor productivity · Business",productivity_manufacturing:"Labor productivity · Manufacturing",
     tfp:"TFP",tfp_util:"TFP · Utilization-adjusted",real_government:"Real government purchases",real_federal:"Real federal purchases",real_defense:"Real federal purchases · Defense",real_nondefense:"Real federal purchases · Nondefense",real_state_local:"Real state & local purchases",
     real_exports:"Real exports",real_exports_goods:"Real goods exports",real_exports_services:"Real services exports",real_imports:"Real imports",real_imports_goods:"Real goods imports",real_imports_services:"Real services imports",
@@ -248,6 +251,8 @@ function displaySeriesName(s, grouped = false) {
   return name;
 }
 function briefSeriesDefinition(s) {
+  if(s.measure_type === "utilization") return "Output as a percent of sustainable capacity; seasonally adjusted.";
+  if(s.source === "Federal Reserve · Production") return "Industrial output volume; seasonally adjusted, 2022=100.";
   const code=s.code || "",id=s.id,name=s.name.toLowerCase();
   const exact={
     unrate:"Unemployed people divided by the civilian labor force (employed plus unemployed).",
@@ -1776,6 +1781,8 @@ function heatmapHierarchy(items) {
     core_cpi:"cpi", cpi_ex_shelter:"cpi", cpi_rent:"cpi_shelter", cpi_oer:"cpi_shelter",
     core_sticky_cpi:"sticky_cpi", core_flexible_cpi:"flexible_cpi", ppi_core:"ppi", import_nonfuel:"import_prices",
     real_domestic_final:"real_gdp", real_private_final:"real_domestic_final",
+    manufacturing_production:"industrial_production",ip_mining:"industrial_production",ip_utilities:"industrial_production",ip_durable:"manufacturing_production",ip_nondurable:"manufacturing_production",ip_motor_vehicles:"ip_durable",
+    capacity_manufacturing:"capacity_utilization",capacity_mining:"capacity_utilization",capacity_utilities:"capacity_utilization",
     real_goods:"real_pce", real_services:"real_pce", real_durables:"real_goods", real_nondurables:"real_goods",
     real_equipment:"real_business", real_structures:"real_business", real_intellectual:"real_business",
     real_federal:"real_government", real_state_local:"real_government", real_defense:"real_federal", real_nondefense:"real_federal",

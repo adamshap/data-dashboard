@@ -52,6 +52,14 @@ class ActivityBarometerTests(unittest.TestCase):
         self.assertEqual(cbo['updated'],'2026-02-27')
         with self.assertRaises(ValueError):potential(raw.replace(b'101',b'-1'),'<span class="series-meta-updated-date">Feb 27, 2026</span>')
 
+    def test_utilization_predictor_keeps_percent_level(self):
+        data=self.fixture()
+        data['series'].append(dict(id='capacity_utilization',name='Capacity utilization',source='Federal Reserve · Capacity utilization',frequency='Monthly',measure_type='utilization',levels=[75.]*24,rates=dict(reported=[75.]*24)))
+        dates,X,_,_,names,specs=dataset(data,'2026-12-01')
+        self.assertEqual(X[-1,names.index('capacity_utilization:reported:lag0')],75.)
+        self.assertNotIn('capacity_utilization:quarter_to_date',names)
+        self.assertEqual(next(s for s in specs if s['id']=='capacity_utilization')['rates'],['reported'])
+
     def test_midpoint_tracks_potential_not_a_fixed_number(self):
         scale=dict(min_gap=-5,max_gap=8)
         for benchmark in (1.4,2.1,3):

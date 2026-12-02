@@ -14,6 +14,19 @@ import spending as sp
 
 
 class SpendingTests(unittest.TestCase):
+    def test_production_and_utilization_have_distinct_units_and_no_interpolation(self):
+        frame=pd.DataFrame({'observation_date':['2016-01-01','2016-02-01','2016-03-01']})
+        for code in sp.PRODUCTION_CODES:frame[code]=[100,101,102]
+        for _,_,code in sp.CAPACITY_SPECS:frame[code]=[75,np.nan,76]
+        items={s['id']:s for s in sp.parse_production(frame.to_csv(index=False).encode())}
+        self.assertEqual(len(items),len(sp.PRODUCTION_SPECS)+len(sp.CAPACITY_SPECS)+1)
+        for key,_,_ in sp.CAPACITY_SPECS:
+            s=items[key];self.assertEqual(s['unit'],'percent');self.assertEqual(s['measure_type'],'utilization')
+            self.assertEqual(s['_rates']['reported'].iloc[-1],76)
+            self.assertTrue(pd.isna(s['_rates']['reported'].iloc[1]))
+            self.assertTrue(s['_rates']['year'].isna().all())
+        self.assertAlmostEqual(items['ip_business_equipment']['_rates']['monthly'].iloc[-1],100/101)
+
     def test_personal_income_source_units_and_missing_months(self):
         s=sp.parse_income(b'observation_date,RPI\n2016-01-01,100\n2016-02-01,.\n2016-03-01,102\n')[0]
         self.assertEqual(s['code'],'RPI')
@@ -153,7 +166,7 @@ class SpendingTests(unittest.TestCase):
         news['through']=str(next_month)
         news['_rates']={h:pd.Series(v+[.2 if h=='reported' else np.nan],index=pd.period_range(old['dates'][0],next_month,freq='M')) for h,v in news['rates'].items()}
         def fetch(url):
-            if url==sp.FRED:raise OSError('temporary outage')
+            if url in sp.PRODUCTION_URLS:raise OSError('temporary outage')
             return b'fixture'
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);(root/'spending-data.json').write_text(json.dumps(old))

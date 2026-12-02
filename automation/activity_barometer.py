@@ -68,7 +68,7 @@ def dataset(data,as_of):
     bases=[];names=[];specs=[]
     for s in data['series']:
         lag=publication_lag(s);limit=7 if s['frequency']=='Quarterly' else 4
-        choices=['reported'] if s.get('measure_type') in ('index','sentiment','gap') else ['three','year'] if s['frequency']=='Quarterly' else ['monthly','year']
+        choices=['reported'] if 'reported' in s['rates'] else ['three','year'] if s['frequency']=='Quarterly' else ['monthly','year']
         for rate in choices:
             raw=pd.Series(s['rates'][rate],index=source_dates,dtype=float).reindex(dates)
             # A delayed quarterly reading is a released value carried forward,
@@ -80,7 +80,7 @@ def dataset(data,as_of):
             if len(finite) and dates[-1].ordinal-finite.index[-1].ordinal<=limit:
                 released.iloc[-1]=finite.iloc[-1]
             bases.append(released.to_numpy());names.append(s['id']+':'+rate)
-        if s['frequency']=='Monthly' and s.get('levels') is not None and s.get('measure_type') not in ('index','sentiment','gap'):
+        if s['frequency']=='Monthly' and s.get('levels') is not None and 'reported' not in s['rates']:
             levels=pd.Series(s['levels'],index=source_dates,dtype=float).reindex(dates)
             bases.append(quarter_momentum(levels,dates,lag));names.append(s['id']+':quarter_to_date')
         specs.append(dict(id=s['id'],name=s['provider_name'] if s.get('provider_name') else s['name'],rates=choices,publication_lag_months=lag))

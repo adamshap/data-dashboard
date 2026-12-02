@@ -23,7 +23,27 @@ from beige_book import BEIGE_URL,BEIGE_PAGE,BEIGE_SOURCE,parse_beige
 ROOT=Path(__file__).resolve().parents[1]
 BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
 BEA_GDP='https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'
-FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id=INDPRO,IPMAN,RRSFS'
+PRODUCTION_SPECS=[
+ ('industrial_production','Industrial Production: Total Index','INDPRO'),
+ ('manufacturing_production','Industrial Production: Manufacturing (NAICS)','IPMAN'),
+ ('ip_durable','Industrial Production: Durable Manufacturing (NAICS)','IPDMAN'),
+ ('ip_nondurable','Industrial Production: Nondurable Manufacturing (NAICS)','IPNMAN'),
+ ('ip_mining','Industrial Production: Mining: Mining (NAICS = 21)','IPMINE'),
+ ('ip_utilities','Industrial Production: Utilities: Electric and Gas Utilities (NAICS = 2211,2)','IPUTIL'),
+ ('ip_motor_vehicles','Industrial Production: Manufacturing: Durable Goods: Motor Vehicles and Parts (NAICS = 3361-3)','IPG3361T3S'),
+ ('ip_consumer_goods','Industrial Production: Consumer Goods','IPCONGD'),
+ ('ip_business_equipment','Industrial Production: Equipment: Business Equipment','IPBUSEQ'),
+ ('ip_defense','Industrial Production: Equipment: Defense and Space Equipment','IPB52300S'),
+ ('ip_construction_supplies','Industrial Production: Construction Supplies','IPB54100S'),
+ ('ip_materials','Industrial Production: Materials','IPMAT')]
+CAPACITY_SPECS=[
+ ('capacity_utilization','Capacity Utilization: Total Index','TCU'),
+ ('capacity_manufacturing','Capacity Utilization: Manufacturing (NAICS)','MCUMFN'),
+ ('capacity_mining','Capacity Utilization: Mining: Mining (NAICS = 21)','CAPUTLG21S'),
+ ('capacity_utilities','Capacity Utilization: Utilities: Electric and Gas Utilities (NAICS = 2211,2)','CAPUTLG2211A2S')]
+PRODUCTION_CODES=[s[2] for s in PRODUCTION_SPECS+CAPACITY_SPECS]+['RRSFS']
+FRED='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(PRODUCTION_CODES)
+PRODUCTION_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(PRODUCTION_CODES[i:i+8]) for i in range(0,len(PRODUCTION_CODES),8)]
 INCOME_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=RPI'
 MICH='https://www.sca.isr.umich.edu/files/tbmics.csv'
 MICH_COMPONENTS='https://www.sca.isr.umich.edu/files/tbmiccice.csv'
@@ -63,7 +83,9 @@ GROUPS=[
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_intellectual'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Shipments & orders (nominal)', ['nominal_'+s[0] for s in M3_SPECS], 'Businesses'],
- ['Businesses · Production',['industrial_production','manufacturing_production'],'Businesses'],
+ ['Businesses · Industrial production',[s[0] for s in PRODUCTION_SPECS[:7]],'Businesses'],
+ ['Businesses · Production by market',[s[0] for s in PRODUCTION_SPECS[7:]],'Businesses'],
+ ['Businesses · Capacity utilization',[s[0] for s in CAPACITY_SPECS],'Businesses'],
  ['Businesses · Productivity',[s[0] for s in PRODUCTIVITY_SPECS]+['tfp','tfp_util'],'Businesses'],
  ['Government · Purchases',['real_government','real_federal','real_defense','real_nondefense','real_state_local'],'Government'],
  ['Foreign · Exports & imports',['real_exports','real_exports_goods','real_exports_services','real_imports','real_imports_goods','real_imports_services'],'Foreign'],
@@ -177,17 +199,32 @@ def parse_gdp(raw):
     return result
 
 
+def production_updates(get):
+    # FRED graph CSV requests truncate long series lists. Join small batches
+    # by observation date, retaining each series' missing months and history.
+    frames=[pd.read_csv(BytesIO(get(url)),na_values=['.']) for url in PRODUCTION_URLS]
+    frame=frames[0]
+    for other in frames[1:]:frame=frame.merge(other,on='observation_date',how='outer',validate='one_to_one')
+    return parse_production(frame.sort_values('observation_date').to_csv(index=False).encode())
+
 def parse_production(raw):
-    frame=pd.read_csv(BytesIO(raw),parse_dates=[0]).set_index('observation_date').apply(pd.to_numeric,errors='raise')
-    if set(frame.columns)!={'INDPRO','IPMAN','RRSFS'}:raise ValueError('Production/retail CSV schema changed')
+    frame=pd.read_csv(BytesIO(raw),parse_dates=[0],na_values=['.']).set_index('observation_date').apply(pd.to_numeric,errors='raise')
+    if set(frame.columns)!=set(PRODUCTION_CODES):raise ValueError('Production/retail CSV schema changed')
     frame.index=frame.index.to_period('M')
     result=[]
-    for key,name,code,family,source,definition in [
-        ('industrial_production','Industrial Production: Total Index','INDPRO','Businesses','Federal Reserve · Production','Federal Reserve G.17 total industrial production volume index (manufacturing, mining and utilities). Seasonally adjusted. Measures production, not business spending.'),
-        ('manufacturing_production','Industrial Production: Manufacturing (NAICS)','IPMAN','Businesses','Federal Reserve · Production','Federal Reserve G.17 manufacturing output volume index (NAICS). Seasonally adjusted. Measures production, not spending.'),
-        ('real_retail','Advance Real Retail and Food Services Sales','RRSFS','Households','St. Louis Fed · Real retail','FRED real retail and food services sales: Census seasonally adjusted nominal sales deflated by CPI-U. A retail-focused proxy; not BEA real PCE or a retail-specific price deflator. Growth reflects the published FRED real series. Missing October 2025 CPI leaves October 2025 real retail and its October 2026 year-over-year comparison unavailable; no interpolation.')]:
-        s=activity(key,name,source,frame[code].dropna(),family,definition,code)
-        result.append(s)
+    for key,name,code in PRODUCTION_SPECS:
+        result.append(activity(key,name,'Federal Reserve · Production',frame[code].dropna(),'Businesses',
+            'Federal Reserve G.17 seasonally adjusted output volume index, 2022=100. Measures production, not spending. Official aggregate; components are not added together. Source: https://fred.stlouisfed.org/series/'+code,code))
+    for key,name,code in CAPACITY_SPECS:
+        values=ordered(frame[code].dropna());values=values.reindex(pd.period_range(values.index[0],values.index[-1],freq='M'))
+        if not np.isfinite(values.dropna()).all() or (values.dropna()<0).any() or (values.dropna()>150).any():raise ValueError('Invalid capacity utilization: '+code)
+        missing=pd.Series(np.nan,index=values.index)
+        result.append(dict(id=key,name=name,provider_name=name,code=code,source='Federal Reserve · Capacity utilization',family='Businesses',
+            measure_type='utilization',unit='percent',horizon='Percent of capacity',frequency='Monthly',through=str(values.index[-1]),level_unit='Percent of capacity, SA',
+            definition='Federal Reserve G.17. Output divided by sustainable industrial capacity, times 100. Seasonally adjusted. Shown as a utilization rate, never its percentage growth. Source: https://fred.stlouisfed.org/series/'+code,
+            _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values}))
+    result.append(activity('real_retail','Advance Real Retail and Food Services Sales','St. Louis Fed · Real retail',frame.RRSFS.dropna(),'Households',
+        'FRED real retail and food services sales: Census seasonally adjusted nominal sales deflated by CPI-U. A retail-focused proxy; not BEA real PCE or a retail-specific price deflator. Growth reflects the published FRED real series. Missing October 2025 CPI leaves October 2025 real retail and its October 2026 year-over-year comparison unavailable; no interpolation.','RRSFS'))
     return result
 
 
@@ -360,7 +397,7 @@ def release_dates(items,previous,downloader=fetch):
                 if at<s['source_as_of']:raise ValueError('News source date predates the latest daily data')
                 candidate=record(at,period,'Updated',url,now)
             else:
-                code='INDPRO' if source.startswith('Federal Reserve') else 'RRSFS'
+                code=s['code'] if source.startswith('Federal Reserve') else 'RRSFS'
                 url='https://fred.stlouisfed.org/series/'+code;raw=downloader(url).decode('utf8',errors='replace')
                 if match(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)!=s['through']:raise ValueError('FRED metadata month mismatch')
                 at=day(text(match(r'class="series-meta-updated-date">([^<]+)',raw)))
@@ -408,10 +445,11 @@ def run(cache=None):
     previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
     gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS};errors=[]
     cache_names={BEIGE_URL:'beige.csv',INCOME_URL:'income.csv',BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
+    cache_names.update({url:'production-'+str(i)+'.csv' for i,url in enumerate(PRODUCTION_URLS)})
     def get(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:parse_production(get(FRED))),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     def task(pair):
         label,fn=pair
         try:

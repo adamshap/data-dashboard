@@ -231,6 +231,13 @@ Historical readings use revised data and approximate release lags, not archived 
 
 ## Browser loading
 
+Real activity includes the Federal Reserve G.17 industry and market production
+groups and total/manufacturing/mining/utilities capacity utilization. Production
+indexes support growth transformations; utilization remains percent of capacity,
+including quarterly averages. Small FRED batches avoid the graph API's series
+limit. The normal activity update refreshes these series and verified source
+posting dates; all new measures are predictors in the GDP barometer.
+
 Every deployment generates content-addressed browser snapshots and per-series
 histories from the same validated public data. The initial snapshot includes all
 series metadata, exact heat-map summaries and the default chart histories.

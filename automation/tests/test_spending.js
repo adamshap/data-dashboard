@@ -18,6 +18,10 @@ const missingFixture=ctx.asQuarterlySeries({...monthlyFixture,levels:[90,null,11
 assert.equal(missingFixture.levels[2],null);assert.equal(missingFixture.rates.three[5],null);
 const sentimentFixture=ctx.asQuarterlySeries({...monthlyFixture,measure_type:"sentiment",rates:{reported:[1,2,3,4,5,6,7]}},fixtureDates);
 assert.equal(sentimentFixture.rates.reported[2],2);assert.equal(sentimentFixture.rates.reported[5],5);
+const utilization=ctx.asQuarterlySeries({...monthlyFixture,measure_type:'utilization',unit:'percent',rates:{reported:[70,71,72,73,74,75,76]}},fixtureDates);
+assert.equal(utilization.rates.reported[2],71);assert.equal(utilization.rates.reported[5],74);
+assert.ok(utilization.rates.year.every(v=>v===null),'Capacity utilization is never a growth rate');
+assert.equal(ctx.hasSeriesRates(utilization),false);
 const official=data.series.find(s=>s.id==='real_pce');
 assert.equal(ctx.asQuarterlySeries(official,data.dates).aggregation,"BEA published quarterly levels");
 for(const s of data.series){
