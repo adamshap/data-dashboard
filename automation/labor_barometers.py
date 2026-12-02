@@ -90,6 +90,8 @@ def productivity_benchmark(raw,dates):
     q=pd.DatetimeIndex(pd.to_datetime(frame.observation_date)).to_period('Q-DEC')
     levels=pd.Series(pd.to_numeric(frame.OPHNFB,errors='raise').to_numpy(),index=q).dropna()
     if levels.index.has_duplicates or not levels.index.is_monotonic_increasing or (levels<=0).any():raise ValueError('Invalid productivity levels')
+    levels=levels.loc[levels.index < dates[-1].asfreq('Q-DEC')]
+    if levels.empty:raise ValueError('No released productivity quarter')
     levels=levels.reindex(pd.period_range(levels.index[0],levels.index[-1],freq='Q-DEC'))
     # A ten-year annualized trend uses 40 consecutive quarters, not overlapping
     # year-on-year rates or the latest quarter's unusually volatile growth.
@@ -127,6 +129,7 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
     dates,X,features,specs=inputs(data,as_of)
     benchmark,benchmark_source=productivity_benchmark(productivity_raw,dates)
     lookup={s['id']:s for s in data['series']}
+    if any(pd.Period(s['through'],freq='M')>dates[-1] for s in data['series']):raise ValueError('Future labor observation in snapshot')
     for key,limit in [('eciwag',6),('vacancy_unemployment',4),('unrate',3)]:
         if dates[-1].ordinal-pd.Period(lookup[key]['through'],freq='M').ordinal>limit:raise ValueError('Stale labor input: '+key)
     if dates[-1].ordinal-pd.Period(benchmark_source['through'],freq='Q-DEC').asfreq('M','end').ordinal>6:raise ValueError('Stale productivity benchmark')

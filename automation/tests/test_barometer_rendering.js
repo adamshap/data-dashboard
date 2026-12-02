@@ -1,0 +1,42 @@
+"use strict";
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+class Node {
+ constructor(){this.attrs={hidden:''};this.style={};this.children=[];this.offsetWidth=160;this.offsetHeight=45;}
+ setAttribute(k,v){this.attrs[k]=String(v);}
+ removeAttribute(k){delete this.attrs[k];}
+ append(...nodes){this.children.push(...nodes);}
+ replaceChildren(...nodes){this.children=nodes;}
+ addEventListener(){}
+ getBoundingClientRect(){return {left:0,top:80,width:600,height:280};}
+ focus(){}
+ querySelector(key){this.nodes??={};return this.nodes[key]??=new Node();}
+}
+const kinds=['inflation','activity','wage','tightness'];
+const roots=kinds.map(k=>{const n=new Node();n.id=k+'-barometer';return n;});
+const payload=kind=>({version:'v1',model:'xgboost',estimator_method:kind==='activity'?'xgboost-direct-gdp-v3':'xgboost-labor-v1',kind,
+ target_rate:kind==='tightness'?'level':'quarterly_annualized',forecast_horizon_months:3,units:kind==='tightness'?'ratio':'percent',
+ as_of:kind==='inflation'?'2026-11':'2026-12-01',as_of_month:'2026-12',target_period:kind==='tightness'?'2027-03':'2026Q4',target_quarter:'2026Q4',
+ benchmark:kind==='tightness'?1:3.8,benchmark_source:{updated:'2026-11-01'},position:.6,
+ history:[{date:'2010-01',value:.8,position:.2,benchmark:3.8,target_period:kind==='tightness'?'2010-04':'2010Q1'},
+ {date:'2026-12',value:kind==='tightness'?1.12:4.1,position:.6,benchmark:kind==='tightness'?1:3.8,target_period:kind==='tightness'?'2027-03':'2026Q4'}]});
+const ready=[];
+const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS:()=>new Node(),addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready.push(fn);}},
+ window:{matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(){}},setInterval(){},
+ fetch:async url=>({ok:true,json:async()=>payload(url.startsWith('activity')?'activity':url.startsWith('wage')?'wage':url.startsWith('tightness')?'tightness':'inflation')})});
+(async()=>{
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),ctx);
+ await Promise.all(ready.map(fn=>fn()));
+ const gradients=[];
+ for(const [i,root] of roots.entries()){
+  assert.equal(root.querySelector('.barometer-status').hidden,true,kinds[i]+' loads successfully');
+  assert.equal(root.querySelector('.barometer-dial').attrs.hidden,undefined);
+  const svg=root.querySelector('.barometer-history-chart');
+  gradients.push(svg.children.find(n=>n.children?.[0]?.attrs.id)?.children[0].attrs.id);
+  svg.onkeydown({key:'End',preventDefault(){}});
+  const reading=root.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-value').textContent;
+  assert.equal(reading,kinds[i]==='tightness'?'1.12 V/U':'4.10%','History preserves percent versus ratio units');
+  if(kinds[i]==='tightness')assert.equal(root.querySelector('.barometer-reference').textContent,'V/U = 1');
+ }
+ assert.equal(new Set(gradients).size,4,'Each history owns a distinct SVG gradient');
+ console.log('Inflation, activity, wage and tightness dials render independently with correct units and history tooltips.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

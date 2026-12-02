@@ -1,9 +1,12 @@
 /* Compact inflation/activity dials with responsive, accessible history charts. */
 (() => {
   "use strict";
-  const activity = Boolean(document.getElementById("activity-barometer"));
-  const root = document.getElementById(activity ? "activity-barometer" : "inflation-barometer");
-  if (!root) return;
+  for (const root of document.querySelectorAll("#inflation-barometer, #activity-barometer, #wage-barometer, #tightness-barometer")) {
+  const activity = root.id === "activity-barometer";
+  const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness;
+  const barometerName = wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "Real Activity Barometer" : "Inflation Barometer";
+  const displayValue = value => value.toFixed(2) + (tightness ? " V/U" : "%");
+  const referenceText = value => tightness ? "Reference: V/U = 1" : (wage ? "Wage benchmark: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
   const desktop = window.matchMedia("(min-width: 1024px)");
@@ -35,13 +38,13 @@
     const first = time[0], last = time.at(-1);
     const x = value => left + (right - left) * (value - first) / (last - first || 1);
     const y = value => bottom - (bottom - top) * value;
-    const gradient=node("linearGradient",{id:"barometer-history-temperature",gradientUnits:"userSpaceOnUse",x1:0,y1:top,x2:0,y2:bottom});
+    const gradient=node("linearGradient",{id:root.id+"-history-temperature",gradientUnits:"userSpaceOnUse",x1:0,y1:top,x2:0,y2:bottom});
     for (const [offset,color] of [[0,"#9d4540"],[.18,"#ca8d86"],[.32,"#e1c5c0"],[.5,"#e5e9e9"],[.65,"#c9dce3"],[.82,"#8fb6cc"],[1,"#2f6c8d"]])
       gradient.append(node("stop",{offset,"stop-color":color}));
     const defs=node("defs");defs.append(gradient);
     const area=`M${left},${y(.5).toFixed(2)} `+history.map((row,i)=>`L${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" ")+` L${right},${y(.5).toFixed(2)} Z`;
-    const marks = [node("title", {}, activity ? "Historical Real Activity Barometer readings" : "Historical Inflation Barometer readings"),defs,
-      node("path",{d:area,fill:"url(#barometer-history-temperature)","fill-opacity":.92,"pointer-events":"none",class:"barometer-history-area"}),
+    const marks = [node("title", {}, "Historical "+barometerName+" readings"),defs,
+      node("path",{d:area,fill:"url(#"+root.id+"-history-temperature)","fill-opacity":.92,"pointer-events":"none",class:"barometer-history-area"}),
       node("line", {x1:left,y1:y(.5),x2:right,y2:y(.5),class:"barometer-target-line"}),
       node("polyline", {points:history.map((row,i) => `${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" "),class:"barometer-history-line"})];
     const years = [new Date(first).getUTCFullYear(), Math.round((new Date(first).getUTCFullYear() + new Date(last).getUTCFullYear()) / 2), new Date(last).getUTCFullYear()];
@@ -53,10 +56,10 @@
     function show(index) {
       active = Math.max(0,Math.min(history.length-1,index));
       const row = history[active], px = x(time[active]);
-      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (activity ? " · Q"+Math.ceil(Number(row.date.slice(5))/3) : "") + (active === history.length-1 ? " · Current" : "");
+      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (labor ? " · for "+(wage ? row.target_period.replace("Q"," Q") : formatDate(row.target_period)) : activity ? " · Q"+Math.ceil(Number(row.date.slice(5))/3) : "") + (active === history.length-1 ? " · Current" : "");
       const value = Math.abs(row.value) < .005 ? 0 : row.value;
-      tooltip.querySelector(".barometer-tooltip-value").textContent = value.toFixed(2) + "%";
-      if (activity) tooltip.querySelector(".barometer-tooltip-reference").textContent = "CBO potential growth: " + row.benchmark.toFixed(2) + "%";
+      tooltip.querySelector(".barometer-tooltip-value").textContent = displayValue(value);
+      if (activity || labor) tooltip.querySelector(".barometer-tooltip-reference").textContent = referenceText(row.benchmark);
       tooltip.hidden = false;
       const box = svg.getBoundingClientRect(), bounds = host.getBoundingClientRect();
       tooltip.style.left = Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,box.left-bounds.left+px/width*box.width-tooltip.offsetWidth/2)) + "px";
@@ -93,28 +96,30 @@
     expectedVersion=expectedVersion || sourceVersion;
     const current = ++request;
     try {
-      const response = await fetch((activity ? "activity-barometer.json?v=" : "barometer-quarter.json?v=") + (expectedVersion || Date.now()), {cache:"no-store"});
+      const response = await fetch((labor ? (wage ? "wage-barometer.json?v=" : "tightness-barometer.json?v=") : activity ? "activity-barometer.json?v=" : "barometer-quarter.json?v=") + (expectedVersion || Date.now()), {cache:"no-store"});
       if (!response.ok) throw Error("Barometer unavailable");
       const result = await response.json();
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
-      if (activity ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== 3) throw Error("Barometer horizon unavailable");
+      if (wage || activity ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== 3) throw Error("Barometer horizon unavailable");
       if (result.model !== "xgboost") throw Error("Barometer model updating");
+      if (labor && result.units !== (wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
+      if (labor && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== (wage ? "wage" : "tightness"))) throw Error("Labor model updating");
       if (activity && result.estimator_method !== "xgboost-direct-gdp-v3") throw Error("Activity model updating");
-      if (!["percent","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
-      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(activity ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
+      if (!["percent","ratio","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
+      if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(activity || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       const latestValue = result.history.at(-1).value;
-      root.querySelector(".barometer-reading").textContent = latestValue.toFixed(2) + "%";
+      root.querySelector(".barometer-reading").textContent = displayValue(latestValue);
       const angle = Math.PI * (1 - result.position), needle = root.querySelector(".barometer-needle");
       needle.setAttribute("x2",(240 + 166 * Math.cos(angle)).toFixed(3));
       needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));
-      if (activity) {
+      if (activity || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
-        root.querySelector(".barometer-reference").textContent=result.benchmark.toFixed(2)+"% potential growth";
-        root.querySelector(".barometer-reading-label").textContent="GDP nowcast · "+result.target_quarter.replace("Q"," Q")+" (annualized)";
-        root.querySelector(".barometer-dial").setAttribute("aria-label","Current-quarter GDP growth nowcast "+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
+        root.querySelector(".barometer-reference").textContent=tightness ? "V/U = 1" : result.benchmark.toFixed(2)+(wage ? "% wage benchmark" : "% potential growth");
+        root.querySelector(".barometer-reading-label").textContent=wage ? "ECI nowcast · "+result.target_period.replace("Q"," Q")+" (annualized)" : tightness ? "V/U forecast · "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : "GDP nowcast · "+result.target_quarter.replace("Q"," Q")+" (annualized)";
+        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : "Current-quarter GDP growth nowcast "+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
         root.querySelector(".barometer-period").textContent="As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
-        root.querySelector(".barometer-cbo-date").textContent="CBO source updated "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.updated+"T00:00:00Z"))+".";
+        if (activity) root.querySelector(".barometer-cbo-date").textContent="CBO source updated "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.updated+"T00:00:00Z"))+".";
       } else {
         root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied 1-quarter-ahead inflation " + latestValue.toFixed(2) + "%.");
         root.querySelector(".barometer-period").textContent = new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of + "-01T00:00:00Z"));
@@ -132,10 +137,11 @@
       root.querySelector(".barometer-status").hidden = false;
     }
   }
-  if (activity) {
+  if (activity || labor) {
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState === "visible") load(sourceVersion);});
     setInterval(()=>{if(document.visibilityState === "visible") load(sourceVersion);},300000);
   }
-  window.addEventListener(activity ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.version));
+  window.addEventListener(labor ? "labor-data-updated" : activity ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.version));
   document.addEventListener("DOMContentLoaded",() => load(typeof version === "string" ? version : undefined),{once:true});
+  }
 })();

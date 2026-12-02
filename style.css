@@ -1595,3 +1595,5 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 
 .chart-style-hint { margin:0 0 5px; color:#60727d; font-size:13px; line-height:1.35; }
 @media (max-width:850px), (pointer:coarse) { .chart-style-hint { display:none; } }
+
+.labor-pressure > .inflation-barometer + .inflation-barometer { margin-top:12px; }

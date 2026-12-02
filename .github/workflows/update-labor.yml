@@ -20,7 +20,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     steps:
@@ -35,14 +35,19 @@ jobs:
       - run: pip install -r automation/requirements.txt
       - run: python -m unittest discover -s automation/tests -p test_labor.py
       - run: node automation/tests/test_labor.js
+      - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
       - name: Refresh labor market sources
         id: fetch
         continue-on-error: true
         run: python automation/labor.py
+      - name: Refresh wage and tightness barometers
+        id: barometers
+        continue-on-error: true
+        run: python automation/labor_barometers.py
       - name: Save validated source updates
         id: commit
         run: |
-          git add labor-data.json labor-manifest.json labor.csv labor.xlsx
+          git add labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -53,7 +58,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Report source failure for retry
-        if: steps.fetch.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.barometers.outcome == 'failure'
         run: |
           echo '::error::A labor source is unavailable. Existing validated observations are preserved; the next scheduled check retries.'
           exit 1

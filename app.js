@@ -1966,6 +1966,7 @@ async function load(initial = false) {
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
   renderSourceDates();
   renderHeatmap();
+  if (isLaborView()) window.dispatchEvent(new CustomEvent("labor-data-updated", {detail:{version}}));
   if (spendingView) window.dispatchEvent(new CustomEvent("activity-data-updated", {detail:{version}}));
   if (!spendingView && !isLaborView()) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version}}));
   $("excel").href = (isLaborView() ? "labor.xlsx?v=" : spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;

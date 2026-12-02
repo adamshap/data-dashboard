@@ -218,3 +218,13 @@ The midpoint uses CBO GDPPOT's quarterly level ratio compounded to an annual rat
 Production nowcast history is rebuilt in the GitHub Linux environment using the real activity workflow’s `rebuild_barometer` input. This keeps its history and routine refits on the same platform; stochastic tree sampling can differ between Windows and Linux despite identical seeds. Local checks validate logic and layout; published predictions come from the production run.
 
 Non-Linux execution cannot overwrite production nowcasts. For isolated local research, use `python automation/activity_barometer.py --rebuild --output-dir scratch/activity-study`; this writes the artifact and state beneath that scratch directory. Production refits/rebuilds run through GitHub.
+
+
+## Labor barometers
+
+`automation/labor_barometers.py` fits two direct XGBoost models using the labor dashboard's full predictor universe, valid native rates/levels, and lags 0–12. Features need at least 36 available training observations. Hyperparameters are chosen with chronological validation before the first historical reading in 2010, then held fixed. Missing features stay missing; no future outcomes or interpolated quarterly targets enter training.
+
+- Wage pressure targets private-industry ECI wages and salaries (`ECIWAG`), quarterly compounded annualized growth, for the quarter after the latest released ECI. Its center is 2% plus the annualized productivity trend over 40 quarters (`OPHNFB`). Historical centers use a two-month productivity publication mask; the live center uses the actual downloaded vintage.
+- Tightness targets the monthly JOLTS/CPS V/U level three months after the forecast origin. Its center is V/U = 1. JOLTS and V/U labels have a two-month historical publication delay; forecasts cannot become negative.
+
+Historical readings use revised data and approximate release lags, not archived real-time vintages. Each dial spans the minimum and maximum historical prediction-minus-benchmark gaps. Saved states contain validation scores and grouped feature gains. Older source revisions or a changed predictor specification trigger a history rebuild. The normal labor update refreshes both models and the productivity benchmark automatically, and saves the public JSON and model state together. Windows research runs must use a scratch `--output-dir`; production estimation runs on GitHub Linux.
