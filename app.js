@@ -17,12 +17,13 @@ let seriesFamily = "All";
 let manufacturingBasis = "real";
 let activityChartStyle = laborView ? "line" : "bar";
 let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false, pendingSelection=null;
-// Persist view preferences only. Source data and release versions always load afresh.
+// Keep view preferences for this tab session only; source versions always load afresh.
 const viewStorageKey="economic-dashboard:view:"+downloadPrefix+":v1";
+try {localStorage.removeItem(viewStorageKey);} catch {} // Remove the previous persistent preference, leaving analytics and data caches intact.
 let restoringView=true;
 function readViewPreferences() {
   try {
-    const raw=localStorage.getItem(viewStorageKey);
+    const raw=sessionStorage.getItem(viewStorageKey);
     if(!raw || raw.length>20000) return null;
     const saved=JSON.parse(raw);
     if(saved?.schema!==1 || !Array.isArray(saved.selected) || saved.selected.length>5 || saved.selected.some(id=>typeof id!=="string" || !/^[a-z0-9_]+$/.test(id))) return null;
@@ -42,7 +43,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    localStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
