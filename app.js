@@ -16,6 +16,7 @@ let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
 let activityChartStyle = laborView ? "line" : "bar";
+let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false, pendingSelection=null;
 function hasReportedMeasures() {
   return data?.series.some(
     (s) =>
@@ -826,23 +827,24 @@ function visibleDates() {
     .filter((x) => x.d >= $("start").value && x.d <= $("end").value && (!quarterlyChart() || +x.d.slice(5) % 3 === 0));
 }
 function syncPicker() {
+  const choice=pendingSelection || selected;
   $("series-count").textContent = "Choose series";
-  $("series-badge").textContent = selected.length;
+  $("series-badge").textContent = choice.length;
   $("series-picker")
     .querySelector("summary")
     .setAttribute(
       "aria-label",
-      "Choose series, " + selected.length + " selected",
+      "Choose series, " + choice.length + " selected",
     );
   document.querySelectorAll("#series-menu input").forEach((input) => {
-    input.checked = selected.includes(input.value);
-    input.disabled = selected.length === 5 && !input.checked;
+    input.checked = choice.includes(input.value);
+    input.disabled = choice.length === 5 && !input.checked;
   });
   const selectedHost=$("picker-selected-list");
   selectedHost.replaceChildren();
-  $("picker-selected").hidden=selected.length===0;
-  $("picker-selected").querySelector("p").textContent="Selected · "+selected.length+" of 5";
-  selected.forEach((id,index)=>{
+  $("picker-selected").hidden=choice.length===0;
+  $("picker-selected").querySelector("p").textContent="Selected · "+choice.length+" of 5";
+  choice.forEach((id,index)=>{
     const series=data.series.find(s=>s.id===id);
     if (!series) return;
     const button=document.createElement("button"),check=document.createElement("span"),name=document.createElement("span"),remove=document.createElement("span");
@@ -853,14 +855,14 @@ function syncPicker() {
     name.className="picker-selected-name";name.textContent=title;remove.textContent="\u00d7";remove.setAttribute("aria-hidden","true");button.append(check,name,remove);
     button.addEventListener("click",event=>{
       event.stopPropagation();
-      changeSelection(selected.filter(value=>value!==id));
+      changeSelection((pendingSelection || selected).filter(value=>value!==id));
       const buttons=Array.from(selectedHost.querySelectorAll("button"));
       (buttons[Math.min(index,buttons.length-1)] || $("series-search")).focus();
     });
     selectedHost.append(button);
   });
   $("selection-status").textContent =
-    selected.length === 5
+    choice.length === 5
       ? "Remove one to add another"
       : "Up to 5 series";
   positionPicker();
@@ -907,6 +909,28 @@ function filterPicker() {
   $("series-empty").hidden = shown !== 0;
 }
 function changeSelection(next) {
+  const request=++selectionRequest, snapshot=data;
+  if (snapshot?.browser_schema===1 && next.some(id=>snapshot.series.some(s=>s.id===id && !s.historyLoaded))) {
+    pendingSelection=next;
+    syncPicker();
+    $("status").textContent="Loading series…";
+    DashboardData.ensure(snapshot,next).then(()=>{
+      if (data===snapshot && request===selectionRequest) applySelection(next);
+    }).catch(async error=>{
+      if (data===snapshot && request===selectionRequest) {
+        // An open tab may reference an older chunk after a new deployment.
+        // Fetch the current manifest before reporting a missing history.
+        try {await load();if(data!==snapshot) return;} catch {}
+        if (data===snapshot && request===selectionRequest) {pendingSelection=null;syncPicker();$("status").textContent="Unable to load that series. Please try again.";}
+      }
+      console.error("Series load failed",error);
+    });
+    return;
+  }
+  applySelection(next);
+}
+function applySelection(next) {
+  pendingSelection=null;
   const followLatest = $("end").value === latest();
   selected = next;
   syncRateMode();
@@ -1065,12 +1089,13 @@ function renderPicker() {
       label.append(input, document.createTextNode(pickerSeriesName(s)+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "")));
       fieldset.append(label);
       input.addEventListener("change", () => {
-        if (input.checked && selected.length === 5) {
+        const choice=pendingSelection || selected;
+        if (input.checked && choice.length === 5) {
           input.checked = false;
           return;
         }
         changeSelection(
-          input.checked ? [...selected, id] : selected.filter((x) => x !== id),
+          input.checked ? [...choice, id] : choice.filter((x) => x !== id),
         );
       });
     }
@@ -1102,6 +1127,7 @@ function renderPicker() {
   }
   syncPicker();
   filterPicker();
+  pickerVersion=version;
 }
 function selectedSourceVisible(ids, selection) {
   return ids.split(/\s+/).some(id => selection.includes(id));
@@ -1656,6 +1682,12 @@ window.addEventListener("resize", () => {
   else positionDateRange();
 });
 function heatmapSeries(s, dates, rate = "year") {
+  if (rate === "heatmap" && s.heatmap_preview) {
+    const preview=s.heatmap_preview;
+    const values=Array(dates.length);
+    for (const [index,value] of preview.points) values[index]=value;
+    return {...preview,values};
+  }
   if (rate === "heatmap") rate=selectedSeriesRate(s,rate);
   const values = s.rates.reported || s.rates[rate] || [],
     reference = s.benchmark_unavailable ? [] : dates.flatMap((date, i) => date >= "2016-01" && date <= "2019-12" && Number.isFinite(values[i]) ? [values[i]] : []),
@@ -1757,6 +1789,7 @@ function heatmapGroups(groups) {
 }
 function renderHeatmap() {
   if (!data) return;
+  if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = "heatmap";
   $("heatmap-rate-note").textContent = "Year-over-year growth where applicable; published measures keep their units.";
@@ -1937,6 +1970,7 @@ heatmapScroller.addEventListener("wheel", event => {
     event.preventDefault();
 }, {passive: false});
 async function load(initial = false) {
+  const request=++loadRequest;
   const m = await fetch(dataPrefix + "manifest.json?t=" + Date.now(), {
     cache: "no-store",
   }).then((r) => {
@@ -1944,16 +1978,21 @@ async function load(initial = false) {
     return r.json();
   });
   if (version === m.version) return;
-  const next = await fetch(dataPrefix + "data.json?v=" + m.version, {
-    cache: "no-store",
-  }).then((r) => {
-    if (!r.ok) throw Error("Data unavailable");
-    return r.json();
-  });
+  const next = await DashboardData.load(m,dataPrefix,pendingSelection || selected);
+  // A selection can change while the new release is downloading.
+  let selection;
+  do {
+    selection=(pendingSelection || selected).join("\n");
+    await DashboardData.ensure(next,pendingSelection || selected);
+  } while (selection!==(pendingSelection || selected).join("\n"));
+  if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through !== m.bea_through)
     throw Error("Incomplete data snapshot");
   const followLatest = !data || $("end").value === latest();
   data = next;
+  selected=pendingSelection || selected;
+  pendingSelection=null;
+  selectionRequest++;
   const hadSelection = selected.length > 0;
   selected = selected.filter(id => data.series.some(s => s.id === id));
   if (hadSelection && !selected.length)
@@ -1964,11 +2003,6 @@ async function load(initial = false) {
     "PCE through " +
     month(data.bea_through) +
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
-  renderSourceDates();
-  renderHeatmap();
-  if (isLaborView()) window.dispatchEvent(new CustomEvent("labor-data-updated", {detail:{version}}));
-  if (spendingView) window.dispatchEvent(new CustomEvent("activity-data-updated", {detail:{version}}));
-  if (!spendingView && !isLaborView()) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version}}));
   $("excel").href = (isLaborView() ? "labor.xlsx?v=" : spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
@@ -1976,13 +2010,24 @@ async function load(initial = false) {
     $(id).max = data.latest_month || data.bea_through;
   }
   syncRateMode();
-  renderPicker();
+  pickerVersion=null;
+  syncPicker();
   renderTable();
   if (initial) setRange(spendingView || isLaborView() ? "5" : "10");
   else {
     if (followLatest) $("end").value = latest();
     draw();
   }
+  if (isLaborView()) window.dispatchEvent(new CustomEvent("labor-data-updated", {detail:{version}}));
+  if (spendingView) window.dispatchEvent(new CustomEvent("activity-data-updated", {detail:{version}}));
+  if (!spendingView && !isLaborView()) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version}}));
+  // Let the main chart paint before building secondary UI.
+  requestAnimationFrame(()=>setTimeout(()=>{
+    if (data!==next) return;
+    if ($("series-picker").open) renderPicker();
+    if ($("source-dates").open) renderSourceDates();
+    renderHeatmap();
+  },0));
 }
 function save(blob, name) {
   const a = document.createElement("a"),
@@ -2086,8 +2131,18 @@ $("series-picker").addEventListener("toggle", () => {
   if (!$("series-picker").open) {
     $("series-search").value = "";
     filterPicker();
-  } else positionPicker();
+  } else {
+    if (data && pickerVersion!==version) renderPicker();
+    positionPicker();
+  }
 });
+$("source-dates").addEventListener("toggle",()=>{if (data && $("source-dates").open) renderSourceDates();});
+if (typeof IntersectionObserver!=="undefined") {
+  const observer=new IntersectionObserver(entries=>{
+    if (entries.some(entry=>entry.isIntersecting)) {heatmapVisible=true;renderHeatmap();observer.disconnect();}
+  },{rootMargin:"200px"});
+  observer.observe(document.querySelector(".heatmap-section"));
+}
 window.addEventListener("resize", positionPicker);
 window.visualViewport?.addEventListener("resize", positionPicker);
 document.addEventListener("click", (e) => {

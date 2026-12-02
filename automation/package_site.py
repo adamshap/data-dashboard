@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import shutil
 from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
+from browser_data import stage
 
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
@@ -11,6 +12,7 @@ def package(output):
     for name in ('index.html','analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','activity-barometer.json','wage-barometer.json','tightness-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)
+    for prefix in ('','spending-','labor-'):stage(output,prefix)
     image_url=generate(output)
     spending_image=generate_spending(output)
     labor_image=generate_labor(output)
@@ -19,7 +21,7 @@ def package(output):
         if page=='index.html':html=html.replace(BASE_URL+'preview.png',image_url)
         elif page=='spending.html':html=html.replace(BASE_URL+'spending-preview.png',spending_image)
         else:html=html.replace(BASE_URL+'labor-preview.png',labor_image)
-        for name in ('style.css','app.js','assets/analytics.js','assets/barometer.js'):
+        for name in ('style.css','app.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js'):
             version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
         (output/page).write_text(html,encoding='utf-8')

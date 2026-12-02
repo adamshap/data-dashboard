@@ -1,0 +1,55 @@
+"use strict";
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const packed=(id,value)=>({id,rates:{year:{start:1,values:[value,null,value+1]}},levels:{start:0,values:[1,2,3,4]}});
+const series=(id)=>({id,rates:{year:[]},levels:[],history_url:id+'.json'});
+const snapshot=(version,value)=>({browser_schema:1,version,dates:['a','b','c','d'],series:[{...series('default'),history:packed('default',value)},series('extra')]});
+const files={'first.json':snapshot('v1',2),'second.json':snapshot('v2',7),'extra.json':packed('extra',5)};
+const staging=process.argv[2],calls=[],window={};let fail=false;
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader.js'),'utf8'),{window,fetch:async(url,options)=>{
+ calls.push({url,cache:options.cache});if(fail)throw Error('offline');
+ const payload=files[url] || (staging && fs.existsSync(path.join(staging,url)) ? JSON.parse(fs.readFileSync(path.join(staging,url),'utf8')) : null);
+ return {ok:!!payload,json:async()=>structuredClone(payload)};
+}});
+(async()=>{
+ const loader=window.DashboardData,m={browser_schema:1,browser_data:'first.json',version:'v1'};
+ const first=await loader.load(m,'',['default']);
+ assert.deepEqual(JSON.parse(JSON.stringify(first.series[0].rates.year)),[null,2,null,3]);
+ assert.deepEqual(calls.map(c=>c.url),['first.json'],'Initial chart does not fetch unselected histories');
+ await Promise.all([loader.ensure(first,['extra']),loader.ensure(first,['extra'])]);
+ assert.equal(calls.filter(c=>c.url==='extra.json').length,1,'Concurrent selections share one request');
+ await loader.ensure(first,['extra']);assert.equal(calls.length,2,'Loaded histories are reused');
+ const next=await loader.load({...m,browser_data:'second.json',version:'v2'},'',['default']);
+ assert.equal(next.series[0].rates.year[1],7,'A revised release cannot reuse old readings');
+ assert.equal(first.series[0].rates.year[1],2,'Another release is not mutated');
+ await assert.rejects(()=>loader.load({...m,version:'wrong'},'',['default']),/version mismatch/);
+ fail=true;await assert.rejects(()=>loader.ensure(next,['extra']),/offline/);
+ fail=false;await loader.ensure(next,['extra']);assert.equal(next.series[1].rates.year[1],5,'Failed histories can be retried');
+ files['data.json?v=legacy']={dates:['a'],series:[{id:'old',rates:{year:[2]}}]};
+ const legacy=await loader.load({version:'legacy'},'',['old']);
+ assert.equal(legacy.series[0].rates.year[0],2,'Older manifests retain their complete-snapshot fallback');
+ assert.ok(calls.every(c=>c.cache==='force-cache'),'Only content/version-addressed payloads reuse the HTTP cache');
+ if(staging){
+  const app=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
+  for(const [prefix,laborView,spendingView,ids] of [['',false,false,['headline','core']],['spending-',false,true,['real_pce']],['labor-',true,false,['unrate','vacancy_unemployment']]]){
+   const original=JSON.parse(fs.readFileSync(path.join(staging,prefix+'data.json'),'utf8'));
+   const manifest=JSON.parse(fs.readFileSync(path.join(staging,prefix+'manifest.json'),'utf8'));
+   const small=await loader.load(manifest,prefix,ids);
+   const ctx=vm.createContext({data:original,laborView,spendingView,chartRates:{},selected:ids});
+   vm.runInContext(app.slice(app.indexOf('function hasReportedMeasures()'),app.indexOf('function latest()'))+app.slice(app.indexOf('function heatmapSeries('),app.indexOf('function heatmapScore(')),ctx);
+   for(let i=0;i<original.series.length;i++){
+    const full=ctx.heatmapSeries(original.series[i],original.dates,'heatmap'),preview=ctx.heatmapSeries(small.series[i],small.dates,'heatmap');
+    for(const key of ['mean','sd','n','latestIndex']){
+     if(full[key]===null)assert.equal(preview[key],null);
+     else assert.ok(Math.abs(full[key]-preview[key])<1e-10,prefix+original.series[i].id+' '+key);
+    }
+    for(const j of [full.latestIndex,...original.dates.slice(-12).map(d=>original.dates.indexOf(d))]) assert.equal(preview.values[j]??null,full.values[j]??null,'Heat-map cell '+original.series[i].id);
+   }
+   await loader.ensure(small,original.series.map(s=>s.id));
+   for(let i=0;i<original.series.length;i++){
+    for(const key of ['rates','levels','quarterly'])if(original.series[i][key])assert.deepEqual(structuredClone(small.series[i][key]),original.series[i][key],original.series[i].id+' '+key);
+   }
+   console.log(prefix+' browser snapshot: every series, rate, quarterly history and heat-map statistic matches the full source.');
+  }
+ }
+ console.log('Lazy histories, lossless decoding, cache reuse, release changes and retry behavior passed.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

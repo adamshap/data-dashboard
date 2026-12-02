@@ -228,3 +228,14 @@ Non-Linux execution cannot overwrite production nowcasts. For isolated local res
 - Tightness targets the monthly JOLTS/CPS V/U level three months after the forecast origin. Its center is V/U = 1. JOLTS and V/U labels have a two-month historical publication delay; forecasts cannot become negative.
 
 Historical readings use revised data and approximate release lags, not archived real-time vintages. Each dial spans the minimum and maximum historical prediction-minus-benchmark gaps. Saved states contain validation scores and grouped feature gains. Older source revisions or a changed predictor specification trigger a history rebuild. The normal labor update refreshes both models and the productivity benchmark automatically, and saves the public JSON and model state together. Windows research runs must use a scratch `--output-dir`; production estimation runs on GitHub Linux.
+
+## Browser loading
+
+Every deployment generates content-addressed browser snapshots and per-series
+histories from the same validated public data. The initial snapshot includes all
+series metadata, exact heat-map summaries and the default chart histories.
+Additional histories load on selection and are reused from the browser cache.
+The small manifest is always checked without caching, including on return to an
+open tab and every five minutes, so new releases select new content addresses.
+The original complete JSON, CSV and Excel downloads are retained. Lossless
+history decoding and heat-map equivalence are checked during publication.

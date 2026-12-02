@@ -114,6 +114,7 @@ jobs:
           python-version: '3.13'
       - run: pip install -r automation/preview-requirements.txt
       - run: python automation/package_site.py --output _site
+      - run: node automation/tests/test_data_loader.js _site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
