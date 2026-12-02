@@ -42,6 +42,7 @@ jobs:
       - run: pip install -r automation/requirements.txt
       - run: python -m unittest discover -s automation/tests -p test_spending.py
       - run: python -m unittest discover -s automation/tests -p test_census_constraints.py
+      - run: python -m unittest discover -s automation/tests -p test_public_activity.py
       - run: python -m unittest discover -s automation/tests -p test_pressure_indicators.py
       - run: node automation/tests/test_spending.js
       - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py

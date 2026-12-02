@@ -60,6 +60,12 @@ for(const s of data.series){
   const saved=ctx.selected;ctx.selected=[s.id];assert.equal(ctx.seriesAxis(s),"y");ctx.selected=saved;
  } else assert.equal(ctx.seriesAxis(s),"y");
 }
+const kept=ctx.selected;ctx.selected=["real_pce","housing_starts","vehicle_assemblies"];
+const housing=data.series.find(s=>s.id==="housing_starts"),vehicles=data.series.find(s=>s.id==="vehicle_assemblies");
+assert.equal(ctx.seriesAxis(housing),"right");assert.equal(ctx.seriesAxis(vehicles),"right");
+assert.deepEqual(Array.from(ctx.chartValuesFor(housing,"year")),housing.rates.reported.map(v=>v===null?null:v/1000),"Mixed physical counts share a consistent millions scale on the chart");
+assert.deepEqual(ctx.valuesFor(housing,"year"),housing.rates.reported,"The source table and CSV retain original thousands");
+assert.equal(ctx.legendRateLabel(housing,"year"),"mn, SAAR");ctx.selected=kept;
 ctx.syncRateMode();assert.equal(rate.value,"series");assert.equal(ctx.valueScales(12).sentiment.display,true);assert.equal(ctx.valueScales(12).y.display,true);
 for(const basis of ["real","nominal"]){
  const groups=ctx.manufacturingGroups(data.groups,data.series,basis),ids=groups.flatMap(g=>g[1]),manufacturing=groups.filter(g=>g[3]);

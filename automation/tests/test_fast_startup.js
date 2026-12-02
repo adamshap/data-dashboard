@@ -4,9 +4,9 @@ const source=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
 const nodes=Object.fromEntries(['status','excel','recessions','start','end','series-picker','source-dates'].map(id=>[id,{value:'',open:false}]));
 const trace=[],frames=[],events=[];let release='v1',loads=0;
 const make=()=>({dates:Array.from({length:24},(_,i)=>(2025+Math.floor(i/12))+'-'+String(i%12+1).padStart(2,'0')),series:[{id:'headline'},{id:'core'}],bea_through:'2026-10',latest_month:release==='v1'?'2026-10':'2026-11'});
-const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPreferences(){},loadRequest:0,selectionRequest:0,pendingSelection:null,pickerVersion:null,data:undefined,version:undefined,selected:['headline','core'],defaultSeries:['headline','core'],dataPrefix:'',spendingView:false,isLaborView:()=>false,
+const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPreferences(){},loadRequest:0,selectionRequest:0,pendingSelection:null,pickerVersion:null,data:undefined,version:undefined,selected:['headline','core','retired_series'],defaultSeries:['headline','core'],dataPrefix:'',spendingView:false,isLaborView:()=>false,
  $:id=>nodes[id],fetch:async()=>({ok:true,json:async()=>({version:release,bea_through:'2026-10'})}),
- DashboardData:{load:async()=>{loads++;return make();},ensure:async()=>{}},month:v=>v,latest:()=>ctx.data?.latest_month || '',
+ DashboardData:{load:async()=>{loads++;return make();},ensure:async(_,ids)=>assert.ok(!ids.includes('retired_series'),'Removed catalog series must not block fresh-data loading')},month:v=>v,latest:()=>ctx.data?.latest_month || '',
  syncRateMode(){},syncPicker:()=>trace.push('picker'),renderTable:()=>trace.push('table'),renderPicker:()=>trace.push('menu'),renderSourceDates:()=>trace.push('dates'),renderHeatmap:()=>trace.push('heatmap'),
  setRange:()=>{trace.push('chart');nodes.end.value=ctx.data.latest_month;},draw:()=>trace.push('chart'),
  requestAnimationFrame:fn=>frames.push(fn),setTimeout:fn=>fn(),CustomEvent:function(name,options){this.type=name;this.detail=options.detail;},window:{dispatchEvent:event=>events.push(event)}});

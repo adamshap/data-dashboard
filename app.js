@@ -126,6 +126,9 @@ function laborDisplay(s, value, rate) {
 function isIndexMeasure(s) {
   return ["sentiment", "index"].includes(s.measure_type);
 }
+function quantityChartDivisor(s) {
+  return s.measure_type === "activity_level" && s.unit === "thousands" && data.series.some(other=>selected.includes(other.id) && other.measure_type === "activity_level" && other.unit === "millions" && seriesAxis(other) === seriesAxis(s)) ? 1000 : 1;
+}
 function valuesFor(s, rate) {
   if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
   if (rate === "change" && isEmploymentCount(s)) return employmentChangeValues(s);
@@ -500,7 +503,7 @@ function displayValue(s, value) {
   if (isLaborView()) return laborDisplay(s,value,$("rate").value);
   if (value === null || value === undefined) return "—";
   if (s.unit === "billions") return format(value)+" bn";
-  if (s.measure_type === "activity_level") return format(value)+(s.unit === "thousands" ? " thousand" : " mn");
+  if (s.measure_type === "activity_level") return new Intl.NumberFormat("en-US",{maximumFractionDigits:s.unit === "thousands" ? 0 : 2}).format(value)+(s.unit === "thousands" ? " thousand" : " mn");
   if (s.unit === "index") return s.id === "scb_sentiment" ? value.toFixed(3) : format(value);
   return s.unit === "share"
     ? value.toFixed(3) + " share"
@@ -654,7 +657,7 @@ function responsiveTickLimit(width) {
   return width < 380 ? 3 : width < 640 ? 4 : 7;
 }
 function observationLabel(s) {
-  if (s.source_period) return s.source_period;
+  if (s.source_period) return /^\d{4}-\d{2}$/.test(s.source_period) ? new Date(s.source_period+"-15T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}) : s.source_period;
   if (s.source_as_of?.length === 10)
     return new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString("en-US", {
       month: "short",
@@ -903,7 +906,7 @@ function axisLabel(axis = "y") {
   }
   const items=data.series.filter(s=>selected.includes(s.id) && seriesAxis(s) === axis);
   if (items.length && items.every(s=>s.measure_type === "probability")) return "Probability (%)";
-  if (items.length && items.every(s=>s.measure_type === "activity_level") && new Set(items.map(s=>s.unit)).size === 1) return items[0].unit === "thousands" ? "Thousands of housing units (SAAR)" : "Millions of vehicles (SAAR)";
+  if (items.length && items.every(s=>s.measure_type === "activity_level")) return items.some(s=>s.unit === "millions") ? (items.length>1 ? "Millions of units (SAAR)" : "Millions of vehicles (SAAR)") : "Thousands of housing units (SAAR)";
   if (items.some(s=>s.unit === "billions")) return items.every(s=>s.unit === "billions") ? "Billions of chained 2017 dollars" : "Percent / billions of 2017 dollars";
   if (items.length && items.every(s=>s.measure_type === "utilization")) return "Percent of capacity";
   if (items.length && items.every(s=>s.measure_type === "gap")) return "% of potential GDP";
@@ -1399,6 +1402,7 @@ for (const id of ["comparison-a", "comparison-b"])
   });
 function chartValuesFor(s, rate) {
   const values = valuesFor(s, rate);
+  if (quantityChartDivisor(s) !== 1) return values.map(v=>v === null ? null : v/1000);
   if (isLaborView() && laborNormalized(rate,seriesAxis(s))) {
     if (s.benchmark_unavailable) return values.map(()=>null);
     const baseline=values.filter((v,i)=>data.dates[i]>="2016-01" && data.dates[i]<="2019-12" && Number.isFinite(v));
@@ -1424,7 +1428,7 @@ function legendSeriesName(s) {
 function legendRateLabel(s,rate) {
   if (s.measure_type === "breadth") return "12-month";
   if (s.measure_type === "real_flow") return "2017 $bn, SAAR";
-  if (s.measure_type === "activity_level") return s.unit === "thousands" ? "thous., SAAR" : "mn, SAAR";
+  if (s.measure_type === "activity_level") return s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
   if (s.measure_type === "probability") return "probability (%)";
   if (s.id === "vacancy_unemployment") return ""; // The ratio's denominator is already in its name.
   const horizon=isLaborView() && !hasSeriesRates(s) && /12-month/.test(s.horizon || "") ? s.horizon : seriesRateLabel(s,rate);
@@ -1583,6 +1587,7 @@ function draw() {
   if (data.series.some(s => selected.includes(s.id) && s.price_basis === "PPI-adjusted estimate"))
     $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
   if (selected.includes("output_gap")) $("chart-note").textContent += " Output gap: % of CBO potential GDP; not a growth rate.";
+  if (items.some(s=>quantityChartDivisor(s) !== 1)) $("chart-note").textContent += " Housing starts are converted to millions on this chart to match the vehicle-assembly scale.";
   if (items.some(s=>s.measure_type === "real_flow")) $("chart-note").textContent += " Dollar flows are in billions of chained 2017 dollars at annual rates, not percentage growth.";
   if (selected.some(id => ["tfp", "tfp_util"].includes(id))) $("chart-note").textContent += " SF Fed TFP uses log growth rates.";
   if (selected.some(id => id === "epu" || id.startsWith("epu_"))) $("chart-note").textContent += " EPU: latest month may be preliminary; categories are not additive.";
@@ -1615,8 +1620,9 @@ function draw() {
   if (selected.includes("ismi"))
     $("chart-note").textContent +=
       " ISMI uses the right axis (share); it is not an inflation rate.";
-  if (data.series.some(s => selected.includes(s.id) && s.seasonal_adjustment === "NSA" && s.family !== "Market rents"))
-    $("chart-note").textContent += isLaborView() ? " NSA series are not seasonally adjusted." : " Import prices: not seasonally adjusted (NSA); exclude import duties.";
+  if (items.some(s=>s.id.startsWith("import_"))) $("chart-note").textContent += " Import prices: not seasonally adjusted (NSA); exclude import duties.";
+  if (items.some(s=>s.seasonal_adjustment === "NSA" && !s.id.startsWith("import_") && s.family !== "Market rents")) $("chart-note").textContent += " NSA series are not seasonally adjusted.";
+  if (selected.includes("stl_price_pressures")) $("chart-note").textContent += " Price Pressures Measure: probability of PCE inflation exceeding 2.5% over the next 12 months, not an inflation rate.";
   if (isLaborView()) {
     $("chart-note").textContent = (laborNormalized(rate) ? "Mixed units on the same axis: standardized to each series’ 2016–2019 average and standard deviation. Table shows original units. " : "") +
       (items.some(s=>s.measure_type === "labor_level") ? items.some(s=>s.measure_type !== "labor_level") ? "Choose growth rates beside each series; rates and job counts keep published units. " : "Published values; no growth transformation. " : "") +
@@ -2286,6 +2292,7 @@ $("series-done").onclick = () => {
   $("series-picker").querySelector("summary").focus();
 };
 document.querySelectorAll("[data-chart-style]").forEach(button => {
+  button.setAttribute("aria-pressed",String(button.dataset.chartStyle === activityChartStyle));
   button.addEventListener("click", () => {
     activityChartStyle = button.dataset.chartStyle;
     document.querySelectorAll("[data-chart-style]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
