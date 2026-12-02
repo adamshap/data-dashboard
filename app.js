@@ -2358,8 +2358,8 @@ const exportInsetLegend = {
     if (!area) return;
     const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite));
     if (!entries.length) return;
-    ctx.save();ctx.font='28px "Source Sans"';
-    const maxWidth=Math.min(1350,area.width*.76), lineHeight=36, padding=18;
+    ctx.save();ctx.font='34px "Source Sans"';
+    const maxWidth=Math.min(1350,area.width*.76), lineHeight=44, padding=18;
     const rows=entries.map(d=>({d,lines:canvasLines(ctx,d.label.replace(" (right axis)"," · right axis"),maxWidth-100)}));
     const width=Math.min(maxWidth,Math.max(...rows.flatMap(r=>r.lines.map(t=>ctx.measureText(t).width)))+100);
     const height=rows.reduce((n,r)=>n+r.lines.length*lineHeight+8,0)+padding*2-8;
@@ -2370,10 +2370,10 @@ const exportInsetLegend = {
     for (const {d,lines} of rows) {
       ctx.strokeStyle=d.borderColor;ctx.fillStyle=d.backgroundColor;ctx.lineWidth=d.borderWidth || 4;
       ctx.setLineDash(d.borderDash || []);
-      if (instance.config.type === "bar") ctx.fillRect(x+padding,top+8,40,18);
-      else {ctx.beginPath();ctx.moveTo(x+padding,top+18);ctx.lineTo(x+padding+40,top+18);ctx.stroke();}
+      if (instance.config.type === "bar") ctx.fillRect(x+padding,top+lineHeight/2-9,40,18);
+      else {ctx.beginPath();ctx.moveTo(x+padding,top+lineHeight/2);ctx.lineTo(x+padding+40,top+lineHeight/2);ctx.stroke();}
       ctx.fillStyle="#344b58";
-      lines.forEach((line,i)=>ctx.fillText(line,x+padding+58,top+18+i*lineHeight));
+      lines.forEach((line,i)=>ctx.fillText(line,x+padding+58,top+lineHeight/2+i*lineHeight));
       top+=lines.length*lineHeight+8;
     }
     ctx.restore();
@@ -2435,13 +2435,13 @@ async function createChartPNG() {
           ticks: {
             maxTicksLimit: 7,
             maxRotation: 0,
-            font: { size: 36, family: "Source Sans" },
+            font: { size: 40, family: "Source Sans" },
             callback: function (v) {
               return chartDateLabel(this.getLabelForValue(v));
             },
           },
         },
-        ...valueScales(36,chart.data.datasets),
+        ...valueScales(40,chart.data.datasets),
       },
     },
   });
