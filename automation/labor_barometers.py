@@ -1,0 +1,200 @@
+"""Release-aware XGBoost ECI nowcasts and three-month-ahead V/U forecasts.
+
+Historical readings are expanding-window exercises using revised observations
+and approximate publication lags, not archived real-time forecasts.
+"""
+from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from io import BytesIO
+import argparse, hashlib, json, sys
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import TimeSeriesSplit
+from threadpoolctl import threadpool_limits
+from activity_barometer import fit, predict, dial_position, PARAMETERS, GRID
+from barometer import atomic_json
+from spending import fetch
+
+ROOT=Path(__file__).resolve().parents[1]
+METHOD='xgboost-labor-v1'
+PRODUCTIVITY_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=OPHNFB'
+
+
+def publication_lag(s):
+    key=s['id']
+    if key=='eciwag' or s.get('source','').startswith('BLS · Employment cost index'):return 1
+    if key.startswith('jts') or key=='vacancy_unemployment':return 2
+    if s['frequency']=='Quarterly':
+        return 1 if s.get('source','').startswith('BLS · Usual weekly earnings') else 2
+    return 1
+
+
+def inputs(data,as_of):
+    dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
+    source_dates=pd.PeriodIndex(data['dates'],freq='M')
+    bases=[];names=[];specs=[]
+    for s in data['series']:
+        lag=publication_lag(s)
+        choices=['reported'] if 'reported' in s['rates'] else ['three','year'] if s['frequency']=='Quarterly' else ['monthly','year']
+        for rate in choices:
+            raw=pd.Series(s['rates'][rate],index=source_dates,dtype=float).reindex(dates)
+            limit=5 if s['frequency']=='Quarterly' else 2
+            # Shift before carrying released readings forward; never interpolate.
+            released=raw.shift(lag).ffill(limit=limit)
+            # The live row can use every actual observation in the saved snapshot.
+            live=raw.dropna()
+            if len(live) and dates[-1].ordinal-live.index[-1].ordinal<=limit+lag:
+                released.iloc[-1]=live.iloc[-1]
+            bases.append(released.to_numpy());names.append(s['id']+':'+rate)
+        specs.append(dict(id=s['id'],name=s.get('provider_name') or s['name'],source=s['source'],rates=choices,publication_lag_months=lag))
+    base=np.column_stack(bases);blocks=[];features=[]
+    for lag in range(13):
+        block=np.full_like(base,np.nan)
+        if lag:block[lag:]=base[:-lag]
+        else:block[:]=base
+        blocks.append(block);features.extend(name+':lag'+str(lag) for name in names)
+    X=np.column_stack(blocks+[np.array((dates.month-1)%3+1,dtype=float)[:,None]])
+    features.append('month_of_quarter')
+    return dates,X,features,specs
+
+
+def targets(data,dates,kind):
+    lookup={s['id']:s for s in data['series']};source_dates=pd.PeriodIndex(data['dates'],freq='M')
+    if kind=='tightness':
+        raw=pd.Series(lookup['vacancy_unemployment']['rates']['reported'],index=source_dates,dtype=float)
+        periods=dates+3
+        y=raw.reindex(periods).to_numpy()
+        return y,periods+2,[str(x) for x in periods]
+    raw=pd.Series(lookup['eciwag']['rates']['three'],index=source_dates,dtype=float).dropna()
+    if raw.empty or any(raw.index.month%3):raise ValueError('ECI target must be quarterly annualized growth')
+    q=raw.index.asfreq('Q-DEC');available=raw.index+1
+    periods=[]
+    for d in dates:
+        known=q[available<=d]
+        periods.append(known[-1]+1 if len(known) else d.asfreq('Q-DEC'))
+    # In the release month, the actual saved ECI vintage decides the live quarter.
+    periods[-1]=pd.Period(lookup['eciwag']['through'],freq='M').asfreq('Q-DEC')+1
+    periods=pd.PeriodIndex(periods,freq='Q-DEC')
+    outcome=pd.Series(raw.to_numpy(),index=q)
+    return outcome.reindex(periods).to_numpy(),periods.asfreq('M','end')+1,[str(x) for x in periods]
+
+
+def training_indices(dates,y,availability,origin):
+    return np.flatnonzero((dates<dates[origin]) & (availability<=dates[origin]) & np.isfinite(y))
+
+
+def productivity_benchmark(raw,dates):
+    frame=pd.read_csv(BytesIO(raw),na_values=['.'])
+    if list(frame.columns)!=['observation_date','OPHNFB']:raise ValueError('Productivity schema changed')
+    q=pd.DatetimeIndex(pd.to_datetime(frame.observation_date)).to_period('Q-DEC')
+    levels=pd.Series(pd.to_numeric(frame.OPHNFB,errors='raise').to_numpy(),index=q).dropna()
+    if levels.index.has_duplicates or not levels.index.is_monotonic_increasing or (levels<=0).any():raise ValueError('Invalid productivity levels')
+    levels=levels.reindex(pd.period_range(levels.index[0],levels.index[-1],freq='Q-DEC'))
+    # A ten-year annualized trend uses 40 consecutive quarters, not overlapping
+    # year-on-year rates or the latest quarter's unusually volatile growth.
+    trend=100*((levels/levels.shift(40))**.1-1)
+    available=trend.index.asfreq('M','end')+2
+    released=pd.Series(trend.to_numpy(),index=available).dropna()
+    values=released.reindex(dates).ffill(limit=5)
+    if len(trend.dropna()):values.iloc[-1]=trend.dropna().iloc[-1]
+    if not np.isfinite(values.iloc[-1]):raise ValueError('Ten-year productivity benchmark unavailable')
+    return 2+values,dict(series='OPHNFB',url='https://fred.stlouisfed.org/series/OPHNFB',through=str(levels.dropna().index[-1]),
+        formula='2 + 100 * ((productivity[t] / productivity[t-40 quarters]) ** (1/10) - 1)')
+
+
+def tune(X,y,availability,dates,periods):
+    losses=[]
+    for parameters in GRID:
+        errors=[]
+        for train,test in TimeSeriesSplit(n_splits=3,test_size=18,gap=5).split(X):
+            train=train[availability[train]<=dates[test[0]]]
+            model,active=fit(X[train],y[train],parameters)
+            values=predict(model,active,X[test])
+            grouped=pd.DataFrame(dict(pred=values,actual=y[test]),index=np.array(periods)[test]).groupby(level=0).mean()
+            errors.append(float(np.mean((grouped.pred-grouped.actual)**2)))
+        losses.append(dict(parameters=parameters,rmse=float(np.sqrt(np.mean(errors)))))
+    return min(losses,key=lambda r:r['rmse'])['parameters'],losses
+
+
+def stable_digest(data,cutoff):
+    n=sum(d<=cutoff for d in data['dates'])
+    series=[dict(id=s['id'],rates={k:v[:n] for k,v in s['rates'].items()}) for s in data['series']]
+    return hashlib.sha256(json.dumps(series,sort_keys=True).encode()).hexdigest()
+
+
+def build(data,version,as_of,productivity_raw,destination,rebuild=False):
+    dates,X,features,specs=inputs(data,as_of)
+    benchmark,benchmark_source=productivity_benchmark(productivity_raw,dates)
+    lookup={s['id']:s for s in data['series']}
+    for key,limit in [('eciwag',6),('vacancy_unemployment',4),('unrate',3)]:
+        if dates[-1].ordinal-pd.Period(lookup[key]['through'],freq='M').ordinal>limit:raise ValueError('Stale labor input: '+key)
+    if dates[-1].ordinal-pd.Period(benchmark_source['through'],freq='Q-DEC').asfreq('M','end').ordinal>6:raise ValueError('Stale productivity benchmark')
+    fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+productivity_raw+Path(__file__).read_bytes()).hexdigest()
+    reports={}
+    for kind in ('wage','tightness'):
+        state_path=destination/'automation'/f'{kind}-barometer-state.json'
+        output=destination/f'{kind}-barometer.json'
+        old=json.loads(output.read_text(encoding='utf-8')) if output.exists() else {}
+        if not rebuild and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:
+            reports[kind]=old;continue
+        state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() and not rebuild else {}
+        signature=hashlib.sha256(json.dumps(dict(method=METHOD,parameters=PARAMETERS,grid=GRID,features=features,specs=specs),sort_keys=True).encode()).hexdigest()
+        # Refit the historical readings after source revisions to older data or
+        # changes to the predictor universe, not only the newest observation.
+        if state and (state.get('signature')!=signature or stable_digest(data,state['stable_cutoff'])!=state['stable_sha256']):
+            print(kind+': rebuilding after historical revisions or specification change',flush=True);state={}
+        y,availability,periods=targets(data,dates,kind)
+        history={row['date']:row['value'] for row in state.get('history',[])}
+        with threadpool_limits(limits=2):
+            if not state:
+                initial=dates.get_loc('2010-01');ix=training_indices(dates,y,availability,initial)
+                if len(ix)<80:raise ValueError('Insufficient initial labor training sample')
+                parameters,validation=tune(X[ix],y[ix],availability[ix],dates[ix],np.array(periods)[ix])
+                state=dict(parameters=parameters,validation=validation)
+            origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2009-12') or i==len(dates)-1]
+            for origin in origins:
+                ix=training_indices(dates,y,availability,origin)
+                model,active=fit(X[ix],y[ix],state['parameters'])
+                value=float(predict(model,active,X[origin:origin+1])[0])
+                if kind=='tightness':value=max(0.,value)
+                if not np.isfinite(value):raise ValueError('Nonfinite labor prediction')
+                history[str(dates[origin])]=value
+                if len(history)%24==0:print(kind+' history: '+str(dates[origin]),flush=True)
+        rows=[dict(date=k,value=v,benchmark=float(benchmark.loc[k]) if kind=='wage' else 1.,target_period=periods[dates.get_loc(k)]) for k,v in sorted(history.items())]
+        gaps=[r['value']-r['benchmark'] for r in rows]
+        scale=dict(min_gap=min(gaps),max_gap=max(gaps))
+        for r in rows:r['position']=dial_position(r['value'],r['benchmark'],scale)
+        valid=[(r,y[dates.get_loc(r['date'])]) for r in rows if np.isfinite(y[dates.get_loc(r['date'])]) and availability[dates.get_loc(r['date'])]<=dates[-1]]
+        grouped=pd.DataFrame([dict(period=r['target_period'],pred=r['value'],actual=actual) for r,actual in valid]).groupby('period').mean()
+        importance={}
+        for name,gain in zip(np.array(features)[active],model.feature_importances_):
+            key=name.split(':')[0];importance[key]=importance.get(key,0)+float(gain)
+        diagnostic=dict(target_periods=len(grouped),rmse=float(np.sqrt(np.mean((grouped.pred-grouped.actual)**2))),
+            importance=sorted([dict(id=k,gain=v) for k,v in importance.items()],key=lambda r:-r['gain']),predictor_count=len(specs),active_features=int(active.sum()))
+        public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
+            kind=kind,units='percent' if kind=='wage' else 'ratio',target_rate='quarterly_annualized' if kind=='wage' else 'level',
+            as_of=as_of,as_of_month=str(dates[-1]),target_period=periods[-1],forecast_horizon_months=None if kind=='wage' else 3,
+            benchmark=rows[-1]['benchmark'],benchmark_source=benchmark_source if kind=='wage' else dict(value=1),
+            value=rows[-1]['value'],position=rows[-1]['position'],scale=scale,history=rows,
+            methodology='Expanding-window XGBoost with all dashboard labor indicators and 12 monthly lags. Historical readings use revised data and approximate release lags, not real-time vintages.')
+        cutoff=str(dates[-1]-12)
+        state.update(signature=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),diagnostics=diagnostic,predictors=specs)
+        atomic_json(state_path,state);atomic_json(output,public);reports[kind]=public
+        print(json.dumps(dict(kind=kind,value=public['value'],benchmark=public['benchmark'],target=public['target_period'],checks=diagnostic)),flush=True)
+    return reports
+
+
+def run(rebuild=False,output_dir=None):
+    if sys.platform!='linux' and output_dir is None:raise RuntimeError('Production barometers are fitted in GitHub Linux; use a scratch --output-dir locally.')
+    destination=Path(output_dir) if output_dir else ROOT
+    (destination/'automation').mkdir(parents=True,exist_ok=True)
+    as_of=datetime.now(ZoneInfo('America/New_York')).date().isoformat()
+    data=json.loads((ROOT/'labor-data.json').read_text(encoding='utf-8'))
+    version=json.loads((ROOT/'labor-manifest.json').read_text(encoding='utf-8'))['version']
+    return build(data,version,as_of,fetch(PRODUCTIVITY_URL),destination,rebuild)
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('--rebuild',action='store_true');p.add_argument('--output-dir',type=Path)
+    args=p.parse_args();run(args.rebuild,args.output_dir)
