@@ -31,6 +31,7 @@ jobs:
           node automation/tests/test_fast_startup.js
           node automation/tests/test_cache_release.js
           node automation/tests/test_compact_tooltips.js
+          node automation/tests/test_definition_dismiss.js
           python -m unittest discover -s automation/tests -p test_browser_data.py
           node automation/tests/test_barometer_rendering.js
           node automation/tests/test_chart_styles.js

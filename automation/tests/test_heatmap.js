@@ -100,3 +100,14 @@ for(const file of ["data.json","spending-data.json"]){
  assert.equal(rows.length,live.series.length);assert.equal(new Set(rows.map(r=>r.series.id)).size,live.series.length);
  for(const row of rows.filter(r=>r.parent))assert.ok(rows.findIndex(r=>r.series.id===row.parent)<rows.indexOf(row));
 }
+ctx.isLaborView=()=>false;ctx.displaySeriesName=s=>s.name || s.id;
+assert.equal(ctx.heatmapSeriesName({id:'real_equipment'},'real_business'),'Equipment');
+assert.equal(ctx.heatmapSeriesName({id:'productivity_nonfarm'},null),'Nonfarm business');
+assert.equal(ctx.heatmapSeriesName({id:'real_durable_orders',price_basis:'PPI-adjusted estimate'},'real_manufacturing_orders'),'Durable goods');
+assert.equal(ctx.heatmapSeriesName({id:'real_core_capital_shipments',price_basis:'PPI-adjusted estimate'},'real_durable_shipments'),'Nondefense capital ex aircraft');
+assert.equal(ctx.heatmapSeriesName({id:'real_durable_orders',name:'Orders · Durable goods',price_basis:'PPI-adjusted estimate'},null),'Orders · Durable goods','Keep context when the parent is absent');
+const activity=JSON.parse(fs.readFileSync(path.join(__dirname,'../../spending-data.json'),'utf8'));
+const grouped=ctx.heatmapGroups(activity.groups);
+assert.deepEqual(Array.from(grouped.flatMap(g=>g[1])).sort(),activity.groups.flatMap(g=>g[1]).sort(),'Short headings preserve every series exactly once');
+assert.ok(grouped.some(g=>g[0]==='Businesses · Labor productivity (BLS)'));
+assert.ok(grouped.some(g=>g[0]==='Businesses · Total factor productivity (SF Fed)'));

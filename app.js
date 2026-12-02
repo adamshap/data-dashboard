@@ -343,6 +343,17 @@ function briefSeriesDefinition(s) {
   brief=brief.split(/(?<=[.!?])\s/)[0].trim();
   return brief.length <= 180 && brief ? brief : "Published measure for the named category. Full name and source are available below.";
 }
+function closeDefinitions(restoreFocus=false) {
+  const buttons=Array.from(document.querySelectorAll('.measure-name[aria-expanded="true"]'));
+  document.querySelectorAll('.definition-row').forEach(node=>node.remove());
+  buttons.forEach(button=>button.setAttribute('aria-expanded','false'));
+  if(restoreFocus) buttons.at(-1)?.focus({preventScroll:true});
+}
+function dismissDefinitions(event) {
+  if(event.type === 'keydown') {
+    if(event.key === 'Escape') closeDefinitions(true);
+  } else if(!event.target.closest?.('.measure-name, .definition-row')) closeDefinitions();
+}
 function definitionButton(s, text, row, columns, context) {
   const button=document.createElement("button");button.className="measure-name";button.type="button";button.textContent=text;
   button.setAttribute("aria-label",(context === "heatmap" ? "Heat map definition: " : "Definition: ")+seriesLabel(s));
@@ -353,10 +364,8 @@ function definitionButton(s, text, row, columns, context) {
   const detailId="definition-"+context+"-"+s.id;button.setAttribute("aria-controls",detailId);
   button.onclick=()=>{
     const existing=row.nextElementSibling;
-    if (existing?.classList.contains("definition-row")) {existing.remove();button.setAttribute("aria-expanded","false");return;}
-    const body=row.parentElement;
-    body.querySelectorAll(".definition-row").forEach(node=>node.remove());
-    body.querySelectorAll('.measure-name[aria-expanded="true"]').forEach(node=>node.setAttribute("aria-expanded","false"));
+    if (existing?.classList.contains("definition-row")) {closeDefinitions();return;}
+    closeDefinitions();
     const detail=document.createElement("tr"),cell=document.createElement("td");detail.className="definition-row";detail.id=detailId;
     cell.colSpan=columns();cell.className="brief-definition";
     const brief=document.createElement("p");brief.textContent=definition;cell.append(brief);
@@ -1710,6 +1719,8 @@ $("date-range-picker").addEventListener("focusout", (event) => {
 document.addEventListener("pointerdown", (event) => {
   if ($("date-range-picker").open && !$("date-range-picker").contains(event.target)) closeDateRange();
 });
+document.addEventListener("click",dismissDefinitions);
+document.addEventListener("keydown",dismissDefinitions);
 window.addEventListener("resize", () => {
   if (window.innerWidth <= 640) closeDateRange();
   else positionDateRange();
@@ -1814,13 +1825,32 @@ function heatmapHierarchy(items) {
   return rows;
 }
 function heatmapGroups(groups) {
-  if (!isLaborView()) return groups;
+  if (!isLaborView()) return groups.flatMap(group=>group[0] === "Businesses · Productivity"
+    ? [["Businesses · Labor productivity (BLS)",group[1].filter(id=>id.startsWith('productivity_')),group[2]],
+       ["Businesses · Total factor productivity (SF Fed)",group[1].filter(id=>['tfp','tfp_util'].includes(id)),group[2]]]
+    : [group]);
   return groups.flatMap(group=>group[0] === "Compensation & unit labor costs"
     ? [["Labor costs · Nonfarm business (BLS)",["compnfb","comprnfb","ulcnfb"]],
        ["Labor costs · Business (BLS)",["hcompbs","ulcbs"]],
        ["Labor costs · Manufacturing (BLS)",["ulcmfg"]]]
        .map(([title,ids])=>[title,ids.filter(id=>group[1].includes(id)),group[2]])
     : [group]);
+}
+function heatmapSeriesName(s,parent) {
+  const names={real_business:"Total business",real_residential:"Residential",real_equipment:"Equipment",real_structures:"Structures",real_intellectual:"Intellectual property",
+    productivity_nonfarm:"Nonfarm business",productivity_business:"Business",productivity_manufacturing:"Manufacturing",tfp:"Unadjusted",tfp_util:"Utilization-adjusted",
+    real_federal:"Federal",real_state_local:"State & local",real_defense:"Defense",real_nondefense:"Nondefense",
+    real_exports_goods:"Goods",real_exports_services:"Services",real_imports_goods:"Goods",real_imports_services:"Services",
+    consumer_conditions:"Current conditions",consumer_expectations:"Expectations",business_conditions:"Current activity",business_outlook:"Activity outlook",business_capex_outlook:"Capex outlook"};
+  if(names[s.id] && (parent || ['real_business','real_residential','productivity_nonfarm','productivity_business','productivity_manufacturing','tfp','tfp_util','business_conditions','business_outlook','business_capex_outlook'].includes(s.id))) return names[s.id];
+  if(s.price_basis) {
+    const key=s.id.replace(/^(real|nominal)_/,'');
+    if(key==='manufacturing_shipments')return 'Shipments · Total manufacturing';
+    if(key==='manufacturing_orders')return 'Orders · Total manufacturing';
+    const children={durable_shipments:'Durable goods',core_capital_shipments:'Nondefense capital ex aircraft',durable_orders:'Durable goods',ex_transport_orders:'Ex transportation',core_capital_orders:'Nondefense capital goods'};
+    if(parent && children[key])return children[key];
+  }
+  return displaySeriesName(s,true);
 }
 function renderHeatmap() {
   if (!data) return;
@@ -1862,7 +1892,7 @@ function renderHeatmap() {
       label.scope = "row";
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
-      label.textContent = displaySeriesName(s,true) + (isLaborView() ? s.id === "longterm_share" ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? s.id === "gscpi" ? " (std. dev.)" : " (index)" : " (%)");
+      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? s.id === "longterm_share" ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? s.id === "gscpi" ? " (std. dev.)" : " (index)" : " (%)");
       const nameText=label.textContent;label.replaceChildren(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
