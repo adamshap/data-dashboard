@@ -217,7 +217,10 @@ function laborSeriesName(s, grouped = false) {
 }
 function displaySeriesName(s, grouped = false) {
   if (isLaborView()) return laborSeriesName(s,grouped);
-  if (s.id === "pce_breadth_weighted_ge3" && !grouped) return "Share of PCE categories with inflation >=3%, expenditure weighted";
+  if (s.measure_type === "breadth" && !grouped) {
+    const threshold={ge3:">=3%",ge4:">=4%",lt0:"<0%"}[s.id.split("_").at(-1)];
+    return "Share of "+s.family+" categories with inflation "+threshold+", "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equally weighted");
+  }
   const activity={
     real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
@@ -2295,21 +2298,24 @@ $("csv").onclick = () => {
 };
 function chartTitle() {
   const items=selected.map(id=>data.series.find(s=>s.id===id));
-  if (items.length>1 && items.every(s=>s.measure_type === "breadth")) return "Inflation Breadth";
-  if (selected.length === 2 && selected.includes("headline") && selected.includes("core")) return "Headline and core PCE inflation";
-  if (items.length>1 && items.every(s=>["PCE","CPI"].includes(s.family) && !s.measure_type)) {
+  if (isLaborView()) return "Labor Market";
+  if (spendingView) return "Real Activity";
+  if (!items.length) return "Inflation Indicators";
+  if (items.every(s=>s.measure_type === "breadth")) return "Inflation Breadth";
+  if (items.every(s=>s.measure_type === "expectation")) return "Inflation Expectations";
+  if (items.every(s=>s.measure_type === "momentum")) return "Inflation Shock Momentum";
+  if (items.every(s=>s.measure_type === "trend")) return "Underlying Inflation";
+  if (items.every(s=>["PCE","CPI"].includes(s.family) && !s.measure_type)) {
     const families=new Set(items.map(s=>s.family));
     return families.size>1 ? "PCE and CPI Inflation" : items[0].family+" Inflation";
   }
-  function formalChartName(s) {
-  if (s.id === "pce_breadth_weighted_ge3") return "Share of PCE categories with inflation >=3%, expenditure weighted";
-  const names = {headline:"Headline PCE inflation",core:"Core PCE inflation",trimmed:"Trimmed mean PCE inflation",median_pce:"Median PCE inflation",cpi:"Headline CPI inflation",core_cpi:"Core CPI inflation",real_pce:"Real personal consumption expenditures",real_gdp:"Real gross domestic product",unrate:"Unemployment rate",jtsjor:"Job openings rate"};
-  if (names[s.id]) return names[s.id];
-  const name=(s.provider_name || s.name).replace(/ · /g," — ");
-  return name[0].toUpperCase()+name.slice(1);
-}
-  if (selected.length > 2) return isLaborView() ? "Labor market indicators" : spendingView ? "Real activity indicators" : "Inflation indicators";
-  return selected.map(id => formalChartName(data.series.find(s=>s.id === id))).join(" and ");
+  if (items.every(s=>s.family === "Producer & imports")) {
+    const producer=items.some(s=>s.id.startsWith("ppi")),imports=items.some(s=>s.id.startsWith("import_"));
+    return producer && imports ? "Producer and Import Price Inflation" : producer ? "Producer Price Inflation" : "Import Price Inflation";
+  }
+  if (items.every(s=>s.family === "Market rents")) return "Market Rent Inflation";
+  if (items.every(s=>s.family === "Broad economy")) return "Broad Inflation Measures";
+  return "Inflation Indicators";
 }
 function canvasLines(ctx, text, width) {
   const lines = [];

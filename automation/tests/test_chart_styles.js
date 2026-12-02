@@ -3,19 +3,19 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("nod
 const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8");
 const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
 const palette=["#174f7c","#8b4857","#669c99","#a88340","#6974a0"];
-const ctx=vm.createContext({colors:palette,chartStyles:{},spendingView:false,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE"},{id:"core",name:"Core PCE"}]},displaySeriesName:s=>s.name});
+const ctx=vm.createContext({colors:palette,chartStyles:{},spendingView:false,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE",family:"PCE"},{id:"core",name:"Core PCE",family:"PCE"}]},displaySeriesName:s=>s.name});
 vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG()"),ctx);
 for (const desktop of [false,true]) {
   ctx.matchMedia=query=>({matches:query.includes("min-width") ? desktop : !desktop});
   assert.equal(ctx.desktopChartStyling(),desktop,"Style editing follows desktop pointer/viewport capability");
 }
-assert.equal(ctx.chartTitle(),"Headline PCE inflation");
+assert.equal(ctx.chartTitle(),"PCE Inflation");
 ctx.selected=["headline","core"];
-assert.equal(ctx.chartTitle(),"Headline and core PCE inflation");
+assert.equal(ctx.chartTitle(),"PCE Inflation");
 const originalSeries=ctx.data.series;
 ctx.data.series=JSON.parse(fs.readFileSync(path.join(__dirname,'../../data.json'),'utf8')).series;
 ctx.selected=['pce_breadth_weighted_ge3'];
-assert.equal(ctx.chartTitle(),'Share of PCE categories with inflation >=3%, expenditure weighted');
+assert.equal(ctx.chartTitle(),'Inflation Breadth');
 for(const selection of [['pce_breadth_weighted_ge3','pce_breadth_raw_ge4'],['pce_breadth_weighted_ge3','cpi_breadth_weighted_ge3'],['pce_breadth_raw_ge3','pce_breadth_raw_ge4','cpi_breadth_raw_lt0']]){
  ctx.selected=selection;assert.equal(ctx.chartTitle(),'Inflation Breadth');
 }
@@ -25,6 +25,11 @@ for(const selection of [['headline','cpi'],['core','core_cpi'],['headline','core
 ctx.selected=['cpi','core_cpi'];assert.equal(ctx.chartTitle(),'CPI Inflation');
 ctx.selected=['core','median_pce'];assert.equal(ctx.chartTitle(),'PCE Inflation');
 ctx.selected=['pce_breadth_weighted_ge3','core'];assert.notEqual(ctx.chartTitle(),'Inflation Breadth','A mixed selection must not be called breadth');
+ctx.selected=['exp_ny_1','exp_market_10'];assert.equal(ctx.chartTitle(),'Inflation Expectations');
+ctx.selected=['headline','ismi'];assert.equal(ctx.chartTitle(),'Inflation Indicators');
+ctx.selected=['ppi','import_prices'];assert.equal(ctx.chartTitle(),'Producer and Import Price Inflation');
+ctx.spendingView=true;assert.equal(ctx.chartTitle(),'Real Activity');ctx.spendingView=false;
+ctx.isLaborView=()=>true;assert.equal(ctx.chartTitle(),'Labor Market');ctx.isLaborView=()=>false;
 ctx.data.series=originalSeries;ctx.selected=['headline','core'];
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[0]);
 ctx.chartStyles.headline={color:palette[2],line:"bold"};
