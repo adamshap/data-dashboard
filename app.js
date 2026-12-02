@@ -218,7 +218,7 @@ function laborSeriesName(s, grouped = false) {
 function displaySeriesName(s, grouped = false) {
   if (isLaborView()) return laborSeriesName(s,grouped);
   const activity={
-    real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real domestic final sales",
+    real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
     real_retail:"Real retail & food services sales",real_residential:"Real residential investment",real_business:"Real business fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
     industrial_production:"Industrial production",manufacturing_production:"Manufacturing production",
