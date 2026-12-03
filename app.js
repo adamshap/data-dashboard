@@ -290,6 +290,9 @@ function displaySeriesName(s, grouped = false) {
   };
   const inflation={stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
   let name=activity[s.id] || inflation[s.id] || s.name;
+  if (grouped && ["real_gdp","real_private_final","real_domestic_final","real_pce","real_residential"].includes(s.id)) {
+    return (s.id === "real_residential" ? "Residential" : name) + " (NIPA)";
+  }
   if(grouped && /^(supply|demand|ambiguous)_(headline|core)_pce$/.test(s.id)) return ({supply:"Supply-driven",demand:"Demand-driven",ambiguous:"Ambiguous"})[s.id.split("_")[0]];
   if(grouped && s.id === "consumer_conditions") return "Current conditions";
   if(grouped && s.id === "consumer_expectations") return "Expectations";
@@ -1937,7 +1940,7 @@ function heatmapGroups(groups) {
     : [group]);
 }
 function heatmapSeriesName(s,parent) {
-  const names={real_business:"Nonresidential fixed",real_residential:"Residential",real_equipment:"Equipment",real_structures:"Structures",real_intellectual:"Intellectual property",
+  const names={real_business:"Nonresidential fixed",real_residential:"Residential (NIPA)",real_equipment:"Equipment",real_structures:"Structures",real_intellectual:"Intellectual property",
     productivity_nonfarm:"Nonfarm business",productivity_business:"Business",productivity_manufacturing:"Manufacturing",tfp:"Unadjusted",tfp_util:"Utilization-adjusted",
     real_federal:"Federal",real_state_local:"State & local",real_defense:"Defense",real_nondefense:"Nondefense",
     real_exports_goods:"Goods",real_exports_services:"Services",real_imports_goods:"Goods",real_imports_services:"Services",
