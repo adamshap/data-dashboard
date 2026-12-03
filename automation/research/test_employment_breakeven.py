@@ -30,88 +30,26 @@ def fetch_cached(url):
     return path
 
 
-urls=sources['cbo']+[sources['md_archive'],sources['cbo_initial_annual'],
-    sources['cbo_initial_quarterly']]+sources['md_2026']
-with concurrent.futures.ThreadPoolExecutor(8) as pool:
-    downloaded=dict(zip(urls,pool.map(fetch_cached,urls)))
-
-annual=pd.read_csv(downloaded[sources['cbo_initial_annual']])
-annual=annual[annual.variable=='potential_labor_force']
-annual_index=pd.PeriodIndex(annual.date.astype(str)+'-07',freq='M')
-initial_lf=pd.Series(annual.value.to_numpy(),index=annual_index)
-initial_lf=initial_lf.reindex(pd.period_range(initial_lf.index[0],initial_lf.index[-1],freq='M')).interpolate(limit_area='inside')
-quarterly=pd.read_csv(downloaded[sources['cbo_initial_quarterly']])
-quarterly=quarterly[quarterly.variable=='unemployment_rate_long_term']
-qi=pd.PeriodIndex(quarterly.date.str.upper(),freq='Q').asfreq('M','end')
-initial_u=pd.Series(quarterly.value.to_numpy(),index=qi)
-initial_u=initial_u.reindex(initial_lf.index).interpolate(limit_area='inside')
-projections={'2019-08':pd.DataFrame({'potential_lf':initial_lf,
-    'noncyclical_rate_of_unemployment':initial_u})}
-for url in sources['cbo']:
-    vintage=re.search(r'55022-(20\d{2}-\d{2})',url).group(1)
-    archive=zipfile.ZipFile(downloaded[url])
-    name=next(n for n in archive.namelist() if Path(n).name.lower().startswith('quarterly') and n.endswith('.csv'))
-    frame=pd.read_csv(BytesIO(archive.read(name)))
-    if 'noncyclical_rate_of_unemployment' not in frame:
-        frame=frame.rename(columns={'underlying_lt_unemployment_rate':'noncyclical_rate_of_unemployment'})
-    qi=pd.PeriodIndex(frame.date.str.upper(),freq='Q').asfreq('M','end')
-    frame=frame[['potential_lf','noncyclical_rate_of_unemployment']].copy()
-    frame.index=qi
-    frame=frame.apply(pd.to_numeric,errors='raise').dropna()
-    assert frame.index.is_monotonic_increasing and not frame.index.has_duplicates
-    projections[vintage]=frame.reindex(pd.period_range(frame.index[0],frame.index[-1],freq='M')).interpolate(limit_area='inside')
-
-md={}
-archive=zipfile.ZipFile(downloaded[sources['md_archive']])
-for name in archive.namelist():
-    if name.endswith('.csv') and '__MACOSX' not in name:
-        match=re.search(r'(\d{4})[-m](\d{2})$',Path(name).stem)
-        if match:md['-'.join(match.groups())]=archive.read(name)
-for url in sources['md_2026']:
-    vintage=re.search(r'(2026-\d{2})',url).group(1)
-    md[vintage]=downloaded[url].read_bytes()
-
-
-def coverage(vintage):
-    frame=pd.read_csv(BytesIO(md[vintage])).iloc[1:].copy()
-    index=pd.to_datetime(frame.iloc[:,0],format='mixed',errors='coerce').dt.to_period('M')
-    frame.index=index
-    frame=frame.loc[frame.index.notna(),['PAYEMS','CE16OV']].apply(pd.to_numeric,errors='coerce')
-    assert frame.index.is_monotonic_increasing and not frame.index.has_duplicates
-    return (frame.PAYEMS/frame.CE16OV.where(frame.CE16OV>0)).rolling(12,min_periods=9).mean()
-
-
+prepared=ROOT/'automation/research/employment_breakeven_inputs.csv'
+meta=json.loads((ROOT/'automation/research/employment_breakeven_inputs.json').read_text())
+assert hashlib.sha256(prepared.read_bytes()).hexdigest()==meta['input_sha256']
+assert public['source_sha256']==meta['reference_forecast_source_sha256']
+table=pd.read_csv(prepared)
 dates,X,names,specs=e.inputs(data,as_of)
 target=e.first_releases(e.fetch(e.FIRST_URL))
 periods=e.forecast_periods(dates,next(s for s in data['series'] if s['id']=='payems')['through'],str(target.index[-1]))
+assert dates.astype(str).tolist()==table.origin.tolist()
+assert periods.astype(str).tolist()==table.target.tolist()
 y=target.reindex(periods).to_numpy()
 available=periods+2
-vintages=sorted(projections)
-cache={}
-bench=[];provenance=[]
-for origin,period in zip(dates,periods):
-    eligible=[v for v in vintages if pd.Period(v,'M')<origin]
-    vintage=eligible[-1] if eligible else '2019-08'
-    # Pre-2019 training backcasts use information known before testing starts.
-    # Every scored forecast uses a CBO vintage released in an earlier month.
-    md_vintage=str(origin-1) if origin>=pd.Period('2019-09','M') else '2019-08'
-    assert md_vintage in md,md_vintage
-    if md_vintage not in cache:cache[md_vintage]=coverage(md_vintage)
-    ratio=cache[md_vintage].loc[:origin-2].dropna()
-    projection=projections[vintage]
-    flow=projection.potential_lf.diff()*1000*(1-projection.noncyclical_rate_of_unemployment/100)
-    value=float(flow.get(period,np.nan)*ratio.iloc[-1]) if len(ratio) else np.nan
-    if origin>=pd.Period('2020-01','M'):
-        assert pd.Period(vintage,'M')<origin
-        assert pd.Period(md_vintage,'M')<origin
-    bench.append(value)
-    provenance.append(dict(origin=str(origin),target=str(period),cbo_vintage=vintage,
-        coverage_vintage=md_vintage,breakeven_thousands=value))
-bench=np.array(bench)
-# The live point is exactly the estimate displayed on the published needle.
-bench[-1]=public['benchmark']
-provenance[-1]['breakeven_thousands']=public['benchmark']
-provenance[-1]['live_reference']='Published benchmark from the current saved labor snapshot'
+bench=table.breakeven_thousands.to_numpy()
+assert np.isfinite(bench).all()
+for row in table.itertuples():
+    if row.origin>='2020-01':
+        assert pd.Period(row.cbo_vintage,'M')<pd.Period(row.origin,'M')
+        assert pd.Period(row.coverage_vintage,'M')<pd.Period(row.origin,'M')
+provenance=table.to_dict('records')
+vintages=meta['vintages']
 extra=[]
 for lag in range(13):
     values=np.full(len(bench),np.nan)
@@ -166,7 +104,7 @@ report=dict(current=rows[-1],scores=scores,parameters=state['parameters'],
     interpretation='Paired expanding-window test against first-release payroll changes. Archived CBO and payroll/household-coverage vintages are used for the added predictor. Other labor indicators remain revised observations with publication-delay masks, matching the current model.',
     initialization='Pre-September-2019 training backcasts use the August 2019 CBO and FRED-MD vintage, known before the first scored forecast in February 2020.',
     vintages=vintages,
-    source_sha256={url:hashlib.sha256(path.read_bytes()).hexdigest() for url,path in downloaded.items()})
+    source_sha256=meta['source_sha256'])
 (OUT/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
 (OUT/'benchmark-provenance.json').write_text(json.dumps(provenance,indent=2,allow_nan=True))
 print(json.dumps(report,indent=2),flush=True)
