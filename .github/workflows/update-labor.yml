@@ -45,6 +45,7 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_employment_barometer.py
       - run: python -m unittest discover -s automation/tests -p test_payroll_consensus.py
       - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
+      - run: python -m unittest discover -s automation/tests -p test_update_push.py
       - name: Refresh labor market sources
         if: inputs.employment_only != true
         id: fetch
@@ -73,7 +74,7 @@ jobs:
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m 'Update labor market data'
-            git push
+            python automation/push_updates.py
             if git diff HEAD~1 HEAD --quiet -- . ':!automation/payroll-consensus.json'; then
               echo 'changed=false' >> "$GITHUB_OUTPUT"
             else

@@ -90,7 +90,7 @@ jobs:
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m 'Update official PCE inflation data'
-            git push
+            python automation/push_updates.py
             echo "changed=$public_changed" >> "$GITHUB_OUTPUT"
           fi
       - name: Report unavailable data for the next retry

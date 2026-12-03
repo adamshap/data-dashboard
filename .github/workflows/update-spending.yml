@@ -52,6 +52,7 @@ jobs:
       - run: node automation/tests/test_spending.js
       - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py
       - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
+      - run: python -m unittest discover -s automation/tests -p test_update_push.py
       - name: Refresh official spending and sentiment sources
         if: inputs.rebuild_barometer != true
         id: fetch
@@ -91,7 +92,7 @@ jobs:
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m 'Update real activity and sentiment data'
-            git push
+            python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Report unavailable source for next retry
