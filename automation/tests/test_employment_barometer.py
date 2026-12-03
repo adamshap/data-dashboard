@@ -1,10 +1,11 @@
 from io import BytesIO
 from pathlib import Path
-import sys, unittest
+import sys, unittest, zipfile
+from unittest.mock import patch
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from employment_barometer import first_releases, cbo_projection, benchmark, inputs, forecast_periods
+from employment_barometer import first_releases, cbo_projection, benchmark, inputs, forecast_periods, load_cbo, CBO_URL, CBO_PAGE
 
 
 class EmploymentTests(unittest.TestCase):
@@ -20,7 +21,26 @@ class EmploymentTests(unittest.TestCase):
         dates=pd.period_range('2026-01','2026-12',freq='M')
         self.assertEqual(str(forecast_periods(dates,'2026-10')[-1]),'2026-11')
         self.assertEqual(str(forecast_periods(dates,'2026-11')[-1]),'2026-12')
+        self.assertEqual(str(forecast_periods(dates,'2026-10','2026-11')[-1]),'2026-12')
         with self.assertRaises(ValueError):forecast_periods(dates,'2026-12')
+
+    def test_cbo_vintage_refresh_uses_validated_archive(self):
+        buffer=BytesIO()
+        with zipfile.ZipFile(buffer,'w') as archive:
+            archive.writestr('Quarterly_March2026.csv',
+                'date,potential_lf,noncyclical_rate_of_unemployment\n2026q1,170,4\n2026q2,171,4\n')
+        expected='https://www.cbo.gov/system/files/2026-03/55022-2026-03-Historical-Economic-Data.zip'
+        def provider(url):
+            if url==CBO_PAGE:raise RuntimeError('Provider index unavailable')
+            if url.endswith('/series/NROU'):
+                return b'<span class="series-meta-updated-date">Mar 25, 2026</span>'
+            if url==expected:return buffer.getvalue()
+            raise AssertionError('Unexpected source '+url)
+        with patch('employment_barometer.fetch',side_effect=provider):
+            raw,projection,source=load_cbo({'url':CBO_URL})
+        self.assertEqual(source['url'],expected)
+        self.assertEqual(source['vintage'],'2026-03')
+        self.assertAlmostEqual(projection.loc['2026-04','potential_lf'],170+1/3)
 
     def test_first_release_is_monthly_change_not_latest_revision(self):
         output=BytesIO()

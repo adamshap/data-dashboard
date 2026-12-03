@@ -155,8 +155,8 @@ def tune_payroll(X,y,availability,dates):
     return min(losses,key=lambda row:row['mae'])['parameters'],losses
 
 
-def forecast_periods(dates,payroll_through):
-    latest=pd.Period(payroll_through,freq='M')
+def forecast_periods(dates,payroll_through,first_through=None):
+    latest=max(pd.Period(payroll_through,freq='M'),pd.Period(first_through or payroll_through,freq='M'))
     if latest>=dates[-1]:raise ValueError('Payroll target month is already in the saved inputs')
     if dates[-1].ordinal-latest.ordinal>3:raise ValueError('Stale payroll snapshot')
     historical=dates-1
@@ -177,7 +177,7 @@ def run(destination=None):
     dates,X,features,specs=inputs(data,as_of)
     payroll=next(s for s in data['series'] if s['id']=='payems')
     latest=pd.Period(payroll['through'],freq='M')
-    periods=forecast_periods(dates,payroll['through'])
+    periods=forecast_periods(dates,payroll['through'],str(targets.index[-1]))
     if latest.ordinal-targets.index[-1].ordinal>2:raise ValueError('First-release payroll archive is stale')
     y=targets.reindex(periods).to_numpy()
     availability=periods+2

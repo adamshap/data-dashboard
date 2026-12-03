@@ -16,9 +16,9 @@ const roots=kinds.map(k=>{const n=new Node();n.id=k+'-barometer';return n;});
 const payload=kind=>({version:'v1',model:'xgboost',estimator_method:kind==='activity'?'xgboost-direct-gdp-v3':kind==='employment'?'xgboost-payroll-first-v1':'xgboost-labor-v1',kind,
  target_rate:kind==='employment'?'monthly_change':kind==='tightness'?'level':'quarterly_annualized',forecast_horizon_months:3,units:kind==='employment'?'thousands':kind==='tightness'?'ratio':'percent',
  as_of:kind==='inflation'?'2026-11':'2026-12-01',as_of_month:'2026-12',target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':'2026Q4',target_quarter:'2026Q4',
- benchmark:kind==='tightness'?1:3.8,benchmark_source:{updated:'2026-11-01',vintage:'2026-02'},position:.6,
+ benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,benchmark_source:{updated:'2026-11-01',vintage:'2026-02'},position:.6,
  history:[{date:'2010-01',value:.8,position:.2,benchmark:3.8,target_period:kind==='employment'?'2009-12':kind==='tightness'?'2010-04':'2010Q1'},
- {date:'2026-12',value:kind==='tightness'?1.12:4.1,position:.6,benchmark:kind==='tightness'?1:3.8,target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':'2026Q4'}]});
+ {date:'2026-12',value:kind==='employment'?158.4:kind==='tightness'?1.12:4.1,position:.6,benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':'2026Q4'}]});
 const ready=[];
 const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS:()=>new Node(),addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready.push(fn);}},
  window:{matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(){}},setInterval(){},
@@ -35,7 +35,8 @@ const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS
   gradients.push(svg.children.find(n=>n.children?.[0]?.attrs.id)?.children[0].attrs.id);
   svg.onkeydown({key:'End',preventDefault(){}});
   const reading=root.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-value').textContent;
-  assert.equal(reading,kinds[i]==='employment'?'+4k':kinds[i]==='tightness'?'1.12 V/U':'4.10%','History preserves percent versus ratio units');
+  assert.equal(reading,kinds[i]==='employment'?'+158k':kinds[i]==='tightness'?'1.12 V/U':'4.10%','History preserves percent versus ratio units');
+  if(kinds[i]==='employment')assert.equal(root.querySelector('.barometer-reference').textContent,'60k estimated breakeven');
   if(kinds[i]==='tightness')assert.equal(root.querySelector('.barometer-reference').textContent,'V/U = 1');
   if(kinds[i]==='wage')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% nominal wage target');
   if(kinds[i]==='activity')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% potential growth');
