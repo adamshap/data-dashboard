@@ -11,6 +11,10 @@ on:
       timezone: America/New_York
   workflow_dispatch:
     inputs:
+      audit_employment_model:
+        description: Read-only audit of the published employment forecast
+        type: boolean
+        default: false
       employment_only:
         description: Build the employment barometer from the validated labor snapshot
         type: boolean
@@ -43,22 +47,76 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
       - run: python -m unittest discover -s automation/tests -p test_employment_barometer.py
       - name: Refresh labor market sources
-        if: inputs.employment_only != true
+        if: inputs.employment_only != true && inputs.audit_employment_model != true
         id: fetch
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: python automation/labor.py
       - name: Refresh wage and tightness barometers
-        if: inputs.employment_only != true
+        if: inputs.employment_only != true && inputs.audit_employment_model != true
         id: barometers
         continue-on-error: true
         run: python automation/labor_barometers.py
       - name: Refresh employment barometer
+        if: inputs.audit_employment_model != true
         id: employment
         continue-on-error: true
         run: python automation/employment_barometer.py
+      - name: Audit published employment model
+        if: inputs.audit_employment_model == true
+        run: |
+          mkdir -p scratch/employment-barometer
+          cat > employment-audit.py <<'PY'
+          import sys,json
+          from pathlib import Path
+          import numpy as np,pandas as pd
+          from xgboost import DMatrix
+          from threadpoolctl import threadpool_limits
+          sys.path.insert(0,'automation')
+          import employment_barometer as e
+          data=json.loads(Path('labor-data.json').read_text())
+          public=json.loads(Path('employment-barometer.json').read_text())
+          state=json.loads(Path('automation/employment-barometer-state.json').read_text())
+          dates,X,names,specs=e.inputs(data,public['as_of'])
+          target=e.first_releases(e.fetch(e.FIRST_URL))
+          periods=e.forecast_periods(dates,next(s for s in data['series'] if s['id']=='payems')['through'],str(target.index[-1]))
+          y=target.reindex(periods).to_numpy()
+          train=np.flatnonzero((dates<dates[-1])&(periods+2<=dates[-1])&np.isfinite(y))
+          with threadpool_limits(limits=2):
+           model,active=e.payroll_fit(X[train],y[train],state['parameters'])
+           model.save_model('scratch/employment-barometer/audited-model.ubj')
+           value=float(e.predict(model,active,X[-1:])[0])
+           assert abs(value-public['value'])<1e-4,(value,public['value'])
+           contrib=model.get_booster().predict(DMatrix(X[-1:,active]),pred_contribs=True)[0]
+           assert abs(float(contrib.sum())-value)<1e-3
+           lookup={s['id']:s for s in data['series']}
+           totals={}
+           gain_map=model.get_booster().get_score(importance_type='total_gain')
+           gains=np.array([gain_map.get('f'+str(i),0.) for i in range(active.sum())])
+           gains=gains/gains.sum()
+           for name,gain,shap in zip(np.array(names)[active],gains,contrib[:-1]):
+            key=name.split(':')[0]
+            row=totals.setdefault(key,dict(id=key,name=lookup[key]['name'],source=lookup[key]['source'],gain=0.,current_shap_thousands=0.,current_absolute_shap_thousands=0.))
+            row['gain']+=float(gain);row['current_shap_thousands']+=float(shap);row['current_absolute_shap_thousands']+=abs(float(shap))
+           rows=list(totals.values());used=[r for r in rows if r['gain']>0]
+           report=dict(value=value,published=public['value'],base=float(contrib[-1]),predictors=len(specs),used=len(used),
+            top_gain=sorted(used,key=lambda r:-r['gain'])[:15],
+            top_current=sorted(used,key=lambda r:-abs(r['current_shap_thousands']))[:12])
+           report['importance_measure']='Total split gain, summed over each indicator and all lags, normalized to sum to one.'
+           Path('scratch/employment-barometer/importance.json').write_text(json.dumps(report,indent=2))
+           print(json.dumps(report,indent=2))
+          PY
+          python employment-audit.py
+      - uses: actions/upload-artifact@v7
+        if: inputs.audit_employment_model == true
+        with:
+          name: employment-model-importance
+          path: |
+            scratch/employment-barometer/importance.json
+            scratch/employment-barometer/audited-model.ubj
       - name: Save validated source updates
+        if: inputs.audit_employment_model != true
         id: commit
         run: |
           git add employment-barometer.json automation/employment-barometer-state.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
