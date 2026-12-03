@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 import numpy as np
 import pandas as pd
+from update import rates
 from pressure_indicators import index_item
 
 IDEA_URL='https://www.census.gov/econ_index/census_data.json'
@@ -37,6 +38,15 @@ def parse_idea(raw,calendar_raw,now=None):
     item.update(source_as_of=max(r['d'] for r in eligible),source_period=str(dates[-1]))
     return [item]
 
+def housing_growth(item):
+    # Retain physical quantities for downloads and the existing GDP model inputs.
+    item['measure_type']='real_activity'
+    item['unit']='percent'
+    item['horizon']='Year-over-year growth'
+    item['definition']=item['definition'].replace(' Native physical quantities, not percentage growth.','')+' Chart rates are percentage changes in the seasonally adjusted quantity. The heat map uses year-over-year growth; levels in the Excel download retain original units.'
+    item['_rates']=rates(item['_levels'])
+    return item
+
 def parse_quantity(raw,code):
     frame=pd.read_csv(BytesIO(raw),na_values=['.'])
     if list(frame.columns)!=['observation_date',code]:raise ValueError('Activity quantity schema changed: '+code)
@@ -48,7 +58,7 @@ def parse_quantity(raw,code):
     if code in HOUSING_EXTRA:
         key, name, label, adjustment = HOUSING_EXTRA[code]
         missing = pd.Series(np.nan,index=dates)
-        return [dict(id=key,name=name,provider_name=name,source='Census · '+label,
+        return [housing_growth(dict(id=key,name=name,provider_name=name,source='Census · '+label,
             family='Housing investment',code=code,measure_type='activity_level',
             unit='thousands',frequency='Monthly',through=str(dates[-1]),
             horizon='Thousands of housing units, '+adjustment,
@@ -56,14 +66,15 @@ def parse_quantity(raw,code):
             definition='Census / HUD. Thousands of housing units, seasonally adjusted'+
                 (' at an annual rate.' if adjustment=='SAAR' else '; stock of units currently under construction.')+
                 ' Source: https://fred.stlouisfed.org/series/'+code,
-            _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values})]
+            _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values}))]
     if code not in ('HOUST','MVATOTASSS'):raise ValueError('Unknown activity quantity')
     missing=pd.Series(np.nan,index=dates)
-    return [dict(id='housing_starts' if housing else 'vehicle_assemblies',
+    result = dict(id='housing_starts' if housing else 'vehicle_assemblies',
         name='New Privately-Owned Housing Units Started: Total Units' if housing else 'Motor Vehicle Assemblies: Total Motor Vehicle Assemblies',
         source='Census · Housing starts' if housing else 'Federal Reserve · Vehicle assemblies',family='Households' if housing else 'Businesses',
         code=code,measure_type='activity_level',unit='thousands' if housing else 'millions',frequency='Monthly',through=str(dates[-1]),
         horizon=('Thousands of housing units' if housing else 'Millions of vehicles')+', SAAR',
         level_unit=('Thousands of housing units' if housing else 'Millions of vehicles')+', SAAR',
         definition=('Census and HUD total new privately owned housing units started in the United States, seasonally adjusted annual rate, thousands of units. Starts occur when excavation begins for the foundation.' if housing else 'Federal Reserve G.17 total U.S. motor vehicle assemblies, including cars and trucks; millions of vehicles, seasonally adjusted annual rate. U.S. geography, not all of North America; a public alternative to Automotive News production.')+' Native physical quantities, not percentage growth. Source: https://fred.stlouisfed.org/series/'+code,
-        _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values})]
+        _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values})
+    return [housing_growth(result) if housing else result]

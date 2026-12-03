@@ -322,7 +322,7 @@ function displaySeriesName(s, grouped = false) {
 }
 function briefSeriesDefinition(s) {
   if(s.id === 'census_idea') return 'Census composite of 15 seasonally adjusted economic indicators. Published index, not GDP growth.';
-  if(s.id === 'housing_starts') return 'New privately owned U.S. housing units started, in thousands; seasonally adjusted annual rate.';
+  if(['housing_starts','housing_permits','housing_under_construction','housing_completions'].includes(s.id)) return 'Percentage change in the seasonally adjusted housing quantity. Heat map: year-over-year growth.';
   if(s.id === 'vehicle_assemblies') return 'U.S. car and truck assemblies, in millions; seasonally adjusted annual rate. Does not cover all of North America.';
   if(s.id === 'stl_price_pressures') return 'Probability that PCE inflation over the next 12 months exceeds 2.5%. Not an inflation rate.';
   if(s.id === 'real_net_exports') return 'Exports minus imports of goods and services; BEA real dollar flow at an annual rate. May be negative.';

@@ -62,10 +62,13 @@ for(const s of data.series){
 }
 const kept=ctx.selected;ctx.selected=["real_pce","housing_starts","vehicle_assemblies"];
 const housing=data.series.find(s=>s.id==="housing_starts"),vehicles=data.series.find(s=>s.id==="vehicle_assemblies");
-assert.equal(ctx.seriesAxis(housing),"right");assert.equal(ctx.seriesAxis(vehicles),"right");
-assert.deepEqual(Array.from(ctx.chartValuesFor(housing,"year")),housing.rates.reported.map(v=>v===null?null:v/1000),"Mixed physical counts share a consistent millions scale on the chart");
-assert.deepEqual(ctx.valuesFor(housing,"year"),housing.rates.reported,"The source table and CSV retain original thousands");
-assert.equal(ctx.legendRateLabel(housing,"year"),"mn, SAAR");ctx.selected=kept;
+assert.equal(ctx.seriesAxis(housing),"y");assert.equal(ctx.seriesAxis(vehicles),"right");
+for(const horizon of ["year","six","three","annualized","monthly"]) {
+ assert.deepEqual(Array.from(ctx.chartValuesFor(housing,horizon)),housing.rates[horizon]);
+ assert.deepEqual(ctx.valuesFor(housing,horizon),housing.rates[horizon]);
+}
+assert.equal(ctx.hasSeriesRates(housing),true);
+assert.equal(ctx.legendRateLabel(housing,"year"),"12-month");ctx.selected=kept;
 const foreign=data.groups.find(g=>g[0]==="Foreign · Net exports");
 assert.ok(foreign,"One net-exports group replaces the separate trade-balance heading");
 const trade=ctx.heatmapHierarchy(foreign[1].map(id=>data.series.find(s=>s.id===id)));
