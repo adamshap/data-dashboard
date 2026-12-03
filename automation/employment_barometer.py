@@ -161,7 +161,7 @@ def tune_payroll(X,y,availability,dates):
 
 def prediction_sample(X,y,survey,train,origin,residual_parameters):
     """Use observed survey errors only; never substitute zero for a missing survey."""
-    residual=np.isfinite(survey[origin]) and residual_parameters is not None
+    residual=bool(np.isfinite(survey[origin]) and residual_parameters is not None)
     if residual:
         train=train[np.isfinite(survey[train])]
         target=y[train]-survey[train]

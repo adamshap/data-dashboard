@@ -26,7 +26,7 @@ class EmploymentTests(unittest.TestCase):
         X=np.ones((5,4));y=np.array([120.,90.,150.,180.,np.nan])
         survey=np.array([100.,np.nan,140.,160.,np.nan])
         training,target,current,baseline,residual=prediction_sample(X,y,survey,np.arange(4),4,{})
-        self.assertFalse(residual)
+        self.assertIs(residual,False)
         np.testing.assert_equal(target,y[:4])
         self.assertEqual(baseline,0.)
         self.assertTrue(np.isnan(training[:,-1]).all())
