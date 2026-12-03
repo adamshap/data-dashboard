@@ -8,6 +8,15 @@ import public_activity as pa
 import price_pressures as pp
 
 class PublicActivityTests(unittest.TestCase):
+    def test_housing_stock_and_flows(self):
+        for code, spec in pa.HOUSING_EXTRA.items():
+            item=pa.parse_quantity(f'observation_date,{code}\n2026-09-01,1200\n2026-10-01,1250\n'.encode(),code)[0]
+            self.assertEqual(item['id'],spec[0])
+            self.assertEqual(item['family'],'Housing investment')
+            self.assertEqual(item['_rates']['reported'].iloc[-1],1250)
+            self.assertEqual('SAAR' in item['horizon'],code!='UNDCONTSA')
+            self.assertTrue(item['_rates']['year'].isna().all())
+
     def test_native_counts_and_probability_are_not_growth_rates(self):
         for code in ('HOUST','MVATOTASSS'):
             s=pa.parse_quantity(f'observation_date,{code}\n2026-09-01,1200\n2026-10-01,1250\n'.encode(),code)[0]

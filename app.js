@@ -272,7 +272,7 @@ function displaySeriesName(s, grouped = false) {
     return "Share of "+s.family+" categories with inflation "+threshold+", "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equally weighted");
   }
   const activity={
-    census_idea:"Census index of economic activity (IDEA)",housing_starts:"Housing starts",vehicle_assemblies:"U.S. vehicle assemblies",
+    census_idea:"Census index of economic activity (IDEA)",housing_permits:"Housing permits",housing_under_construction:"Units under construction",housing_completions:"Housing completions",housing_starts:"Housing starts",vehicle_assemblies:"U.S. vehicle assemblies",
     real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
     real_retail:"Real retail & food services sales",real_income:"Real Personal Income",real_disposable_income:"Real Disposable Personal Income",real_residential:"Real residential investment",real_business:"Real private nonresidential fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
@@ -1363,7 +1363,7 @@ function legendSeriesName(s) {
 function legendRateLabel(s,rate) {
   if (s.measure_type === "breadth") return "12-month";
   if (s.measure_type === "real_flow") return "2017 $bn, SAAR";
-  if (s.measure_type === "activity_level") return s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
+  if (s.measure_type === "activity_level") return s.id === "housing_under_construction" ? (quantityChartDivisor(s) === 1 ? "thous., SA" : "mn, SA") : s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
   if (s.measure_type === "probability") return "probability (%)";
   if (s.id === "vacancy_unemployment") return ""; // The ratio's denominator is already in its name.
   const horizon=isLaborView() && !hasSeriesRates(s) && /12-month/.test(s.horizon || "") ? s.horizon : seriesRateLabel(s,rate);
@@ -1523,7 +1523,7 @@ function draw() {
   if (data.series.some(s => selected.includes(s.id) && s.price_basis === "PPI-adjusted estimate"))
     $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
   if (selected.includes("output_gap")) $("chart-note").textContent += " Output gap: % of CBO potential GDP; not a growth rate.";
-  if (items.some(s=>quantityChartDivisor(s) !== 1)) $("chart-note").textContent += " Housing starts are converted to millions on this chart to match the vehicle-assembly scale.";
+  if (items.some(s=>quantityChartDivisor(s) !== 1)) $("chart-note").textContent += " Housing quantities are converted to millions on this chart to match the vehicle-assembly scale.";
   if (items.some(s=>s.measure_type === "real_flow")) $("chart-note").textContent += " Dollar flows are in billions of chained 2017 dollars at annual rates, not percentage growth.";
   if (selected.some(id => ["tfp", "tfp_util"].includes(id))) $("chart-note").textContent += " SF Fed TFP uses log growth rates.";
   if (selected.some(id => id === "epu" || id.startsWith("epu_"))) $("chart-note").textContent += " EPU: latest month may be preliminary; categories are not additive.";

@@ -11,7 +11,12 @@ IDEA_CALENDAR='https://www.census.gov/econ_index/calendar.json'
 IDEA_PAGE='https://www.census.gov/economic-indicators/econ_assets/econindex/index.html'
 HOUSING_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=HOUST'
 ASSEMBLIES_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=MVATOTASSS'
-IDS={'census_idea','housing_starts','vehicle_assemblies'}
+HOUSING_EXTRA = {
+    'PERMIT': ('housing_permits', 'New Privately-Owned Housing Units Authorized in Permit-Issuing Places: Total Units', 'Housing permits', 'SAAR'),
+    'UNDCONTSA': ('housing_under_construction', 'New Privately-Owned Housing Units Under Construction: Total Units', 'Housing under construction', 'SA'),
+    'COMPUTSA': ('housing_completions', 'New Privately-Owned Housing Units Completed: Total Units', 'Housing completions', 'SAAR'),
+}
+IDS={'census_idea','housing_starts','vehicle_assemblies'} | {spec[0] for spec in HOUSING_EXTRA.values()}
 
 def parse_idea(raw,calendar_raw,now=None):
     # Use Census's currently displayed monthly history, not an average of daily vintages.
@@ -40,6 +45,18 @@ def parse_quantity(raw,code):
     if not dates.equals(pd.period_range(dates[0],dates[-1],freq='M')) or not np.isfinite(values).all() or (values<0).any():raise ValueError('Invalid activity quantity: '+code)
     if dates[-1]>pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M'):raise ValueError('Future activity quantity')
     housing=code=='HOUST'
+    if code in HOUSING_EXTRA:
+        key, name, label, adjustment = HOUSING_EXTRA[code]
+        missing = pd.Series(np.nan,index=dates)
+        return [dict(id=key,name=name,provider_name=name,source='Census · '+label,
+            family='Housing investment',code=code,measure_type='activity_level',
+            unit='thousands',frequency='Monthly',through=str(dates[-1]),
+            horizon='Thousands of housing units, '+adjustment,
+            level_unit='Thousands of housing units, '+adjustment,
+            definition='Census / HUD. Thousands of housing units, seasonally adjusted'+
+                (' at an annual rate.' if adjustment=='SAAR' else '; stock of units currently under construction.')+
+                ' Source: https://fred.stlouisfed.org/series/'+code,
+            _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values})]
     if code not in ('HOUST','MVATOTASSS'):raise ValueError('Unknown activity quantity')
     missing=pd.Series(np.nan,index=dates)
     return [dict(id='housing_starts' if housing else 'vehicle_assemblies',
