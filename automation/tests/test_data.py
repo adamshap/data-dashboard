@@ -8,6 +8,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from update import rates, parse_dallas, parse_bea, SERIES, ROOT
 from release_calendar import Release, decide
+from update_all import EXTRA_IDS
 
 class DataTests(unittest.TestCase):
     def make_bea(self, missing=False, revised=False):
@@ -59,13 +60,15 @@ class DataTests(unittest.TestCase):
 
     def test_snapshot(self):
         data=json.loads((ROOT/'data.json').read_text())
-        self.assertEqual(len(data['series']),79)
+        expected={s[0] for s in SERIES}|EXTRA_IDS|{'trimmed'}
+        self.assertEqual({s['id'] for s in data['series']},expected)
+        self.assertEqual(len(data['series']),len(expected))
         self.assertEqual(data['dates'][-1], data['latest_month'])
         for s in data['series']:
             for values in s['rates'].values():
                 self.assertEqual(len(values),len(data['dates']))
             i=data['dates'].index(s['through'])
-            self.assertIsNotNone(s['rates']['reported' if s.get('measure_type') in ('expectation','trend','momentum','breadth') else 'year' if s.get('frequency')=='Quarterly' else 'monthly'][i])
+            self.assertIsNotNone(s['rates']['reported' if 'reported' in s['rates'] else 'year' if s.get('frequency')=='Quarterly' else 'monthly'][i],s['id'])
         trimmed=next(s for s in data['series'] if s['id']=='trimmed')
         self.assertTrue(all(v is None for v in trimmed['rates']['three']))
 

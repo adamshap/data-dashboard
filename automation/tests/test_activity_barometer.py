@@ -8,6 +8,16 @@ from unittest.mock import patch
 from activity_barometer import publication_lag
 
 class ActivityBarometerTests(unittest.TestCase):
+    def test_source_reordering_preserves_trained_feature_positions(self):
+        data=self.fixture()
+        order=[s['id'] for s in data['series']]
+        reference=dataset(data,'2026-12-01',order)
+        reordered={**data,'series':list(reversed(data['series']))}
+        result=dataset(reordered,'2026-12-01',order)
+        np.testing.assert_array_equal(reference[1],result[1])
+        self.assertEqual(reference[4],result[4])
+        self.assertEqual(reference[5],result[5])
+
     def test_census_quarterly_release_delay(self):
         self.assertEqual(publication_lag(dict(source='Census · Manufacturing constraints',frequency='Quarterly')),3)
 

@@ -339,6 +339,10 @@ def run(force=False):
         current['source_releases']=previous_releases
     substantive={k:v for k,v in current.items() if k!='updated_at'}
     old={k:v for k,v in previous.items() if k!='updated_at'}
+    # A source-list reorder alone is not a new observation or revision.
+    # Compare by indicator identity; unchanged snapshots retain their exact bytes.
+    substantive['series']=sorted(substantive['series'],key=lambda s:s['id'])
+    old['series']=sorted(old['series'],key=lambda s:s['id'])
     if substantive!=old:
         publish(current,saved_indexes)
     else:

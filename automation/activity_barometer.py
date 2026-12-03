@@ -63,11 +63,18 @@ def quarter_momentum(levels,dates,lag):
             values[i]=100*((current.mean()/previous.mean())**4-1)
     return values
 
-def dataset(data,as_of):
+def dataset(data,as_of,predictor_order=None):
     dates=pd.period_range('1959-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
-    for s in data['series']:
+    series=data['series']
+    # Source refreshes can reorder records without changing any indicator.
+    # Preserve trained feature positions; actual additions/removals still reach
+    # the specification check and require a deliberate history rebuild.
+    if predictor_order and set(predictor_order)=={s['id'] for s in series}:
+        lookup={s['id']:s for s in series}
+        series=[lookup[key] for key in predictor_order]
+    for s in series:
         lag=publication_lag(s);limit=7 if s['frequency']=='Quarterly' else 4
         # Housing quantities enter as year-over-year growth, with twelve monthly lags.
         housing_growth=s['id'] in ('housing_starts','housing_permits','housing_under_construction','housing_completions')
@@ -177,8 +184,8 @@ def run(rebuild=False,output_dir=None):
     output=destination/'activity-barometer.json';state_path=destination/'automation/activity-barometer-state.json'
     old=json.loads(output.read_text(encoding='utf8')) if output.exists() else {}
     if not rebuild and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:return old
-    dates,X,y,availability,features,specs=dataset(data,as_of)
     state=json.loads(state_path.read_text(encoding='utf8')) if state_path.exists() and not rebuild else {}
+    dates,X,y,availability,features,specs=dataset(data,as_of,[s['id'] for s in state.get('predictors',[])])
     if state and state.get('method')!=METHOD:
         raise ValueError('Activity model specification changed; rebuild history before publishing')
     signature=hashlib.sha256(json.dumps(dict(method=METHOD,parameters=PARAMETERS,grid=GRID,features=features,

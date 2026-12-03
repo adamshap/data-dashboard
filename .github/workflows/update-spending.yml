@@ -78,6 +78,7 @@ jobs:
           name: inflation-model-audit
           path: scratch/inflation-model-audit/production-report.json
       - name: Save validated source updates
+        if: steps.barometer.outcome == 'success'
         id: commit
         run: |
           git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json spending-data.json spending-manifest.json spending.csv spending.xlsx activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
