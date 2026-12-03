@@ -1,0 +1,55 @@
+from pathlib import Path
+from datetime import datetime,timedelta
+import sys,json,unittest
+import numpy as np
+import pandas as pd
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from payroll_consensus import feed_forecast,refresh,values,jobs_thousands
+
+
+class ConsensusTests(unittest.TestCase):
+    def setUp(self):
+        self.now=datetime.fromisoformat('2026-12-03T03:00:00-05:00')
+        self.event=dict(title='Non-Farm Employment Change',country='USD',date='2026-12-04T08:30:00-05:00',forecast='92K',previous='165K',actual='999K')
+        self.empty=dict(schema_version=1,units='thousands',forecasts=[])
+
+    def test_uses_forecast_not_actual_previous_or_adp(self):
+        adp={**self.event,'title':'ADP Non-Farm Employment Change','forecast':'80K'}
+        result=feed_forecast(json.dumps([adp,self.event]),'2026-11',self.now)
+        self.assertEqual(result['value'],92)
+        self.assertNotIn('actual',result)
+        self.assertIsNone(feed_forecast(json.dumps([{**self.event,'forecast':''}]),'2026-11',self.now))
+        self.assertIsNone(feed_forecast(json.dumps([self.event]),'2026-12',self.now))
+
+    def test_unit_conversion_and_ambiguous_units(self):
+        self.assertEqual(jobs_thousands('-1.2M'),-1200)
+        self.assertEqual(jobs_thousands('1,250K'),1250)
+        for bad in ['92','3%','NaNK','100M']:
+            with self.assertRaises(ValueError):jobs_thousands(bad)
+
+    def test_no_capture_after_release_or_ambiguous_delayed_period(self):
+        after=datetime.fromisoformat('2026-12-04T08:31:00-05:00')
+        self.assertIsNone(feed_forecast(json.dumps([self.event]),'2026-11',after))
+        self.assertIsNone(feed_forecast(json.dumps([self.event]),'2026-10',self.now))
+
+    def test_cached_live_value_survives_provider_failure_but_not_rollover(self):
+        saved=refresh(self.empty,'2026-11',self.now,lambda _:json.dumps([self.event]))
+        def offline(_):raise RuntimeError('provider offline')
+        retained=refresh(saved,'2026-11',self.now+timedelta(hours=2),offline)
+        dates=pd.period_range('2026-11','2026-12',freq='M')
+        self.assertEqual(values(retained,dates,dates-1,self.now)[-1],92)
+        self.assertTrue(np.isnan(values(retained,dates,pd.PeriodIndex(['2026-10','2026-12'],freq='M'),self.now)[-1]))
+        after=datetime.fromisoformat('2026-12-04T08:31:00-05:00')
+        self.assertTrue(np.isnan(values(retained,dates,dates-1,after)[-1]))
+        self.assertEqual(saved,refresh(saved,'2026-11',self.now,lambda _:json.dumps([self.event])))
+
+    def test_future_capture_and_delayed_historical_release_cannot_leak(self):
+        dates=pd.period_range('2026-10','2026-12',freq='M')
+        row=feed_forecast(json.dumps([self.event]),'2026-11',self.now)
+        row['captured_at']='2026-12-04T09:00:00-05:00'
+        self.assertTrue(np.isnan(values({**self.empty,'forecasts':[row]},dates,dates-1,self.now)[-1]))
+        old=dict(target_period='2026-09',value=80,release_at='2026-11-20T08:30:00-05:00',provenance='historical_calendar_forecast')
+        self.assertTrue(np.isnan(values({**self.empty,'forecasts':[old]},dates,dates-1,self.now)[0]))
+
+
+if __name__=='__main__':unittest.main()

@@ -15,6 +15,7 @@ from labor_barometers import publication_lag, stable_digest
 from spending import fetch
 from source_releases import day, text, match
 from barometer import atomic_json
+from payroll_consensus import refresh as refresh_consensus, values as consensus_values, FEATURE as CONSENSUS_FEATURE, METHOD as CONSENSUS_METHOD
 
 ROOT=Path(__file__).resolve().parents[1]
 CBO_PAGE='https://www.cbo.gov/data'
@@ -167,7 +168,8 @@ def run(destination=None):
     if sys.platform!='linux' and destination is None:raise RuntimeError('Use a scratch destination for local research')
     destination=Path(destination) if destination else ROOT
     (destination/'automation').mkdir(parents=True,exist_ok=True)
-    as_of=datetime.now(ZoneInfo('America/New_York')).date().isoformat()
+    now=datetime.now(ZoneInfo('America/New_York'))
+    as_of=now.date().isoformat()
     data=json.loads((ROOT/'labor-data.json').read_text(encoding='utf8'))
     version=json.loads((ROOT/'labor-manifest.json').read_text())['version']
     old_path=destination/'employment-barometer.json'
@@ -178,6 +180,15 @@ def run(destination=None):
     payroll=next(s for s in data['series'] if s['id']=='payems')
     latest=pd.Period(payroll['through'],freq='M')
     periods=forecast_periods(dates,payroll['through'],str(targets.index[-1]))
+    consensus_path=destination/'automation/payroll-consensus.json'
+    consensus_seed=consensus_path if consensus_path.exists() else ROOT/'automation/payroll-consensus.json'
+    consensus=refresh_consensus(json.loads(consensus_seed.read_text()),str(periods[-1]),now)
+    survey=consensus_values(consensus,dates,periods,now)
+    X=np.column_stack([X,survey]);features.append(CONSENSUS_FEATURE)
+    specs.append(dict(id='payroll_consensus',model_only=True,rates=['monthly_change'],lags=[0],units='thousands'))
+    # New live survey readings only require the live fit. A historical correction
+    # invalidates cached history so every stored forecast uses the same inputs.
+    consensus_history_hash=hashlib.sha256(pd.Series(survey[:-1],index=dates[:-1]).to_json().encode()).hexdigest()
     if latest.ordinal-targets.index[-1].ordinal>2:raise ValueError('First-release payroll archive is stale')
     y=targets.reindex(periods).to_numpy()
     availability=periods+2
@@ -185,9 +196,9 @@ def run(destination=None):
     if not np.isfinite(references.iloc[-1]):raise ValueError('Breakeven estimate unavailable')
     path=destination/'automation/employment-barometer-state.json'
     state=json.loads(path.read_text()) if path.exists() else {}
-    signature=hashlib.sha256(json.dumps(dict(method=METHOD,features=features,specs=specs,parameters=PARAMETERS,grid=GRID,objective="reg:pseudohubererror",huber_scale=HUBER_SCALE),sort_keys=True).encode()).hexdigest()
+    signature=hashlib.sha256(json.dumps(dict(method=METHOD,consensus_method=CONSENSUS_METHOD,features=features,specs=specs,parameters=PARAMETERS,grid=GRID,objective="reg:pseudohubererror",huber_scale=HUBER_SCALE),sort_keys=True).encode()).hexdigest()
     target_hash=hashlib.sha256(targets.to_json().encode()).hexdigest()
-    if state and (state.get('signature')!=signature or state.get('target_sha256')!=target_hash or
+    if state and (state.get('signature')!=signature or state.get('target_sha256')!=target_hash or state.get('consensus_history_sha256')!=consensus_history_hash or
             state.get('stable_sha256')!=stable_digest(data,state['stable_cutoff'])):
         state={}
     history={row['date']:row['value'] for row in state.get('history',[])}
@@ -200,7 +211,11 @@ def run(destination=None):
         origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2009-12') or i==len(dates)-1]
         for origin in origins:
             train=np.flatnonzero((dates<dates[origin])&(availability<=dates[origin])&np.isfinite(y))
-            model,active=payroll_fit(X[train],y[train],state['parameters'])
+            training=X[train].copy()
+            # An unpublished survey means a labor-indicator-only fit, rather
+            # than a stale survey or an uncalibrated missing-value branch.
+            if not np.isfinite(survey[origin]):training[:,-1]=np.nan
+            model,active=payroll_fit(training,y[train],state['parameters'])
             value=float(predict(model,active,X[origin:origin+1])[0])
             if not np.isfinite(value):raise ValueError('Nonfinite payroll nowcast')
             history[str(dates[origin])]=value
@@ -215,16 +230,18 @@ def run(destination=None):
     diagnostics=dict(months=len(valid),mae=float(np.abs(errors).mean()),rmse=float(np.sqrt(np.mean(errors**2))),
         historical_inputs='Revised indicators with approximate release lags; outcome is the first-release payroll change.',
         benchmark='Historical midpoints use the latest available CBO projection vintage.')
-    fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+cbo_raw+targets.to_json().encode()+Path(__file__).read_bytes()).hexdigest()
+    fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+cbo_raw+targets.to_json().encode()+pd.Series(survey,index=dates).to_json().encode()+Path(__file__).read_bytes()).hexdigest()
     public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,objective='reg:pseudohubererror',huber_scale_thousands=HUBER_SCALE,
         kind='employment',units='thousands',target_rate='monthly_change',as_of=as_of,as_of_month=str(dates[-1]),
         target_period=str(periods[-1]),target_source=dict(url=FIRST_URL,through=str(targets.index[-1])),benchmark=rows[-1]['benchmark'],benchmark_source=source,value=rows[-1]['value'],
         position=rows[-1]['position'],scale=scale,history=rows,
-        methodology='Robust-loss XGBoost predicts first-release monthly payroll growth from labor indicators and 12 lags. The midpoint is a dashboard CBO-based breakeven estimate. Historical predictors are revised data with approximate release lags.')
+        methodology='Robust-loss XGBoost predicts first-release monthly payroll growth from labor indicators and 12 lags, plus payroll survey consensus when available. Consensus is a model-only input. The midpoint is a dashboard CBO-based breakeven estimate. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
     cutoff=str(dates[-1]-12)
-    state.update(signature=signature,target_sha256=target_hash,stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),
+    gain=model.get_booster().get_score(importance_type='total_gain')
+    survey_gain=gain.get('f'+str(int(active.sum())-1),0.) if active[-1] else 0.
+    state.update(signature=signature,target_sha256=target_hash,consensus_history_sha256=consensus_history_hash,consensus_used=bool(np.isfinite(survey[-1])),consensus_gain_share=float(survey_gain/max(sum(gain.values()),1e-12)),stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),
         history=[dict(date=k,value=v) for k,v in sorted(history.items())],diagnostics=diagnostics,predictors=specs)
-    atomic_json(path,state);atomic_json(old_path,public)
+    atomic_json(consensus_path,consensus);atomic_json(path,state);atomic_json(old_path,public)
     print(json.dumps(dict(nowcast=public['value'],breakeven=public['benchmark'],target=public['target_period'],diagnostics=diagnostics)),flush=True)
     return public
 

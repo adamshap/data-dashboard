@@ -42,6 +42,7 @@ jobs:
       - run: node automation/tests/test_labor.js
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
       - run: python -m unittest discover -s automation/tests -p test_employment_barometer.py
+      - run: python -m unittest discover -s automation/tests -p test_payroll_consensus.py
       - name: Refresh labor market sources
         if: inputs.employment_only != true
         id: fetch
@@ -61,7 +62,7 @@ jobs:
       - name: Save validated source updates
         id: commit
         run: |
-          git add employment-barometer.json automation/employment-barometer-state.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
+          git add employment-barometer.json automation/employment-barometer-state.json automation/payroll-consensus.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -69,7 +70,11 @@ jobs:
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m 'Update labor market data'
             git push
-            echo 'changed=true' >> "$GITHUB_OUTPUT"
+            if git diff HEAD~1 HEAD --quiet -- . ':!automation/payroll-consensus.json'; then
+              echo 'changed=false' >> "$GITHUB_OUTPUT"
+            else
+              echo 'changed=true' >> "$GITHUB_OUTPUT"
+            fi
           fi
       - name: Report source failure for retry
         if: steps.fetch.outcome == 'failure' || steps.barometers.outcome == 'failure' || steps.employment.outcome == 'failure'
