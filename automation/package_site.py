@@ -2,12 +2,17 @@
 from pathlib import Path
 import argparse
 import hashlib
+import json
 import shutil
 from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import stage
 
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
+    activity = json.loads((ROOT/'activity-barometer.json').read_text(encoding='utf8'))
+    manifest = json.loads((ROOT/'spending-manifest.json').read_text(encoding='utf8'))
+    if activity['version'] != manifest['version']:
+        raise ValueError('Real Activity Barometer must be refreshed for this dataset before publishing')
     output.mkdir(parents=True,exist_ok=True)
     for name in ('index.html','analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','activity-barometer.json','wage-barometer.json','tightness-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
