@@ -50,6 +50,7 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_pressure_indicators.py
       - run: node automation/tests/test_spending.js
       - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py
+      - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
       - name: Refresh official spending and sentiment sources
         if: inputs.rebuild_barometer != true
         id: fetch
@@ -81,6 +82,7 @@ jobs:
         if: steps.barometer.outcome == 'success'
         id: commit
         run: |
+          python automation/validate_barometers.py --group activity
           git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json spending-data.json spending-manifest.json spending.csv spending.xlsx activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"

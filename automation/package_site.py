@@ -6,17 +6,11 @@ import json
 import shutil
 from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import stage
+from validate_barometers import validate
 
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
-    activity = json.loads((ROOT/'activity-barometer.json').read_text(encoding='utf8'))
-    manifest = json.loads((ROOT/'spending-manifest.json').read_text(encoding='utf8'))
-    if activity['version'] != manifest['version']:
-        raise ValueError('Real Activity Barometer must be refreshed for this dataset before publishing')
-    employment = json.loads((ROOT/'employment-barometer.json').read_text(encoding='utf8'))
-    labor_manifest = json.loads((ROOT/'labor-manifest.json').read_text(encoding='utf8'))
-    if employment['version'] != labor_manifest['version']:
-        raise ValueError('Employment Barometer must be refreshed for this labor dataset before publishing')
+    validate(ROOT)
     output.mkdir(parents=True,exist_ok=True)
     for name in ('index.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','activity-barometer.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)

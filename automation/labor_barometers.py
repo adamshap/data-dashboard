@@ -15,6 +15,7 @@ from threadpoolctl import threadpool_limits
 from activity_barometer import fit, predict, dial_position, PARAMETERS, GRID
 from barometer import atomic_json
 from spending import fetch
+from model_input_order import ordered_snapshot
 
 ROOT=Path(__file__).resolve().parents[1]
 METHOD='xgboost-labor-v1'
@@ -30,7 +31,8 @@ def publication_lag(s):
     return 1
 
 
-def inputs(data,as_of):
+def inputs(data,as_of,predictor_order=None):
+    data=ordered_snapshot(data,predictor_order)
     dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
@@ -126,7 +128,7 @@ def stable_digest(data,cutoff):
 
 
 def build(data,version,as_of,productivity_raw,destination,rebuild=False):
-    dates,X,features,specs=inputs(data,as_of)
+    dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
     benchmark,benchmark_source=productivity_benchmark(productivity_raw,dates)
     lookup={s['id']:s for s in data['series']}
     if any(pd.Period(s['through'],freq='M')>dates[-1] for s in data['series']):raise ValueError('Future labor observation in snapshot')
@@ -142,10 +144,12 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
         if not rebuild and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:
             reports[kind]=old;continue
         state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() and not rebuild else {}
+        model_data=ordered_snapshot(data,[s['id'] for s in state.get('predictors',[])])
+        dates,X,features,specs=inputs(model_data,as_of)
         signature=hashlib.sha256(json.dumps(dict(method=METHOD,parameters=PARAMETERS,grid=GRID,features=features,specs=specs),sort_keys=True).encode()).hexdigest()
         # Refit the historical readings after source revisions to older data or
         # changes to the predictor universe, not only the newest observation.
-        if state and (state.get('signature')!=signature or stable_digest(data,state['stable_cutoff'])!=state['stable_sha256']):
+        if state and (state.get('signature')!=signature or stable_digest(model_data,state['stable_cutoff'])!=state['stable_sha256']):
             print(kind+': rebuilding after historical revisions or specification change',flush=True);state={}
         y,availability,periods=targets(data,dates,kind)
         history={row['date']:row['value'] for row in state.get('history',[])}
@@ -182,7 +186,7 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
             value=rows[-1]['value'],position=rows[-1]['position'],scale=scale,history=rows,
             methodology='Expanding-window XGBoost with all dashboard labor indicators and 12 monthly lags. Historical readings use revised data and approximate release lags, not real-time vintages.')
         cutoff=str(dates[-1]-12)
-        state.update(signature=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),diagnostics=diagnostic,predictors=specs)
+        state.update(signature=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],stable_cutoff=cutoff,stable_sha256=stable_digest(model_data,cutoff),diagnostics=diagnostic,predictors=specs)
         atomic_json(state_path,state);atomic_json(output,public);reports[kind]=public
         print(json.dumps(dict(kind=kind,value=public['value'],benchmark=public['benchmark'],target=public['target_period'],checks=diagnostic)),flush=True)
     return reports

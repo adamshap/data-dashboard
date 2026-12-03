@@ -75,8 +75,10 @@ jobs:
         continue-on-error: true
         run: python automation/barometer.py
       - name: Save validated data, including BEA if Dallas is pending
+        if: steps.calendar.outputs.fetch_sources != 'true' || steps.barometer.outcome == 'success'
         id: commit
         run: |
+          python automation/validate_barometers.py --group inflation
           git add data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json automation/barometer-state.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi

@@ -16,6 +16,7 @@ from spending import fetch
 from source_releases import day, text, match
 from barometer import atomic_json
 from payroll_consensus import refresh as refresh_consensus, values as consensus_values, FEATURE as CONSENSUS_FEATURE, METHOD as CONSENSUS_METHOD
+from model_input_order import ordered_snapshot
 
 ROOT=Path(__file__).resolve().parents[1]
 CBO_PAGE='https://www.cbo.gov/data'
@@ -77,7 +78,8 @@ def benchmark(data,dates,periods,projection):
     return pd.Series(values,index=dates)
 
 
-def inputs(data,as_of):
+def inputs(data,as_of,predictor_order=None):
+    data=ordered_snapshot(data,predictor_order)
     dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
@@ -171,6 +173,9 @@ def run(destination=None):
     now=datetime.now(ZoneInfo('America/New_York'))
     as_of=now.date().isoformat()
     data=json.loads((ROOT/'labor-data.json').read_text(encoding='utf8'))
+    path=destination/'automation/employment-barometer-state.json'
+    state=json.loads(path.read_text()) if path.exists() else {}
+    data=ordered_snapshot(data,[s['id'] for s in state.get('predictors',[]) if not s.get('model_only')])
     version=json.loads((ROOT/'labor-manifest.json').read_text())['version']
     old_path=destination/'employment-barometer.json'
     old=json.loads(old_path.read_text()) if old_path.exists() else {}
@@ -194,8 +199,6 @@ def run(destination=None):
     availability=periods+2
     references=benchmark(data,dates,periods,projection)
     if not np.isfinite(references.iloc[-1]):raise ValueError('Breakeven estimate unavailable')
-    path=destination/'automation/employment-barometer-state.json'
-    state=json.loads(path.read_text()) if path.exists() else {}
     signature=hashlib.sha256(json.dumps(dict(method=METHOD,consensus_method=CONSENSUS_METHOD,features=features,specs=specs,parameters=PARAMETERS,grid=GRID,objective="reg:pseudohubererror",huber_scale=HUBER_SCALE),sort_keys=True).encode()).hexdigest()
     target_hash=hashlib.sha256(targets.to_json().encode()).hexdigest()
     if state and (state.get('signature')!=signature or state.get('target_sha256')!=target_hash or state.get('consensus_history_sha256')!=consensus_history_hash or

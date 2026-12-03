@@ -16,6 +16,7 @@ from threadpoolctl import threadpool_limits
 from spending import fetch
 from source_releases import day, text, match
 from barometer import atomic_json
+from model_input_order import ordered_snapshot
 
 ROOT=Path(__file__).resolve().parents[1]
 POTENTIAL_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPPOT'
@@ -67,14 +68,10 @@ def dataset(data,as_of,predictor_order=None):
     dates=pd.period_range('1959-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
-    series=data['series']
     # Source refreshes can reorder records without changing any indicator.
     # Preserve trained feature positions; actual additions/removals still reach
     # the specification check and require a deliberate history rebuild.
-    if predictor_order and set(predictor_order)=={s['id'] for s in series}:
-        lookup={s['id']:s for s in series}
-        series=[lookup[key] for key in predictor_order]
-    for s in series:
+    for s in ordered_snapshot(data,predictor_order)['series']:
         lag=publication_lag(s);limit=7 if s['frequency']=='Quarterly' else 4
         # Housing quantities enter as year-over-year growth, with twelve monthly lags.
         housing_growth=s['id'] in ('housing_starts','housing_permits','housing_under_construction','housing_completions')

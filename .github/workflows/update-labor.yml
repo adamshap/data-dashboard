@@ -43,6 +43,7 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
       - run: python -m unittest discover -s automation/tests -p test_employment_barometer.py
       - run: python -m unittest discover -s automation/tests -p test_payroll_consensus.py
+      - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
       - name: Refresh labor market sources
         if: inputs.employment_only != true
         id: fetch
@@ -60,8 +61,10 @@ jobs:
         continue-on-error: true
         run: python automation/employment_barometer.py
       - name: Save validated source updates
+        if: steps.employment.outcome == 'success' && (inputs.employment_only == true || steps.barometers.outcome == 'success')
         id: commit
         run: |
+          python automation/validate_barometers.py --group labor
           git add employment-barometer.json automation/employment-barometer-state.json automation/payroll-consensus.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
