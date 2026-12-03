@@ -9,15 +9,17 @@ from employment_barometer import first_releases, cbo_projection, benchmark, inpu
 
 
 class EmploymentTests(unittest.TestCase):
-    def test_scale_excludes_pandemic_but_keeps_history_values(self):
+    def test_scale_uses_only_pre_pandemic_readings_and_keeps_all_values(self):
         rows=[dict(target_period=m,value=v,benchmark=50.) for m,v in [
-            ('2019-12',-50.),('2020-01',-22000.),('2021-12',3000.),('2022-01',250.)]]
+            ('2019-11',-50.),('2019-12',250.),('2020-01',-22000.),('2021-12',3000.),('2022-01',1000.)]]
         scale=display_scale(rows)
         self.assertEqual((scale['min_gap'],scale['max_gap']),(-100.,200.))
         positions=[dial_position(r['value'],r['benchmark'],scale) for r in rows]
-        self.assertEqual(positions,[0.,0.,1.,1.])
-        self.assertEqual(len(rows),4)
-        self.assertEqual(rows[1]['value'],-22000.)
+        self.assertEqual(positions,[0.,1.,0.,1.,1.])
+        self.assertEqual(len(rows),5)
+        self.assertEqual(rows[2]['value'],-22000.)
+        self.assertEqual(scale['reference_target_periods'],dict(start='2019-11',end='2019-12'))
+        self.assertEqual(display_scale(rows+[dict(target_period='2027-01',value=-99999.,benchmark=50.)]),scale)
         self.assertEqual(dial_position(50.,50.,scale),.5)
         self.assertEqual(dial_position(150.,50.,scale),.75)
 

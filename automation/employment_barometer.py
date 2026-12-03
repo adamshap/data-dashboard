@@ -25,8 +25,7 @@ FIRST_URL='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/
 METHOD='xgboost-payroll-consensus-residual-v2'
 HUBER_SCALE=100.0
 MIN_SURVEY_TRAIN=108
-SCALE_EXCLUDED_START='2020-01'
-SCALE_EXCLUDED_END='2021-12'
+SCALE_REFERENCE_END='2019-12'
 
 
 def first_releases(raw):
@@ -179,13 +178,13 @@ def prediction_sample(X,y,survey,train,origin,residual_parameters):
 
 
 def display_scale(rows):
-    # Exclude pandemic target months from display bounds, not model training or
-    # history. dial_position clips outlying readings without changing values.
-    gaps=[r['value']-r['benchmark'] for r in rows
-        if not SCALE_EXCLUDED_START<=r['target_period']<=SCALE_EXCLUDED_END]
-    if not gaps or not min(gaps)<0<max(gaps):raise ValueError('Insufficient non-pandemic employment scale')
+    # Only pre-pandemic target months set display bounds. Model training and
+    # history retain all months; dial_position clips without changing values.
+    reference=[r for r in rows if r['target_period']<=SCALE_REFERENCE_END]
+    gaps=[r['value']-r['benchmark'] for r in reference]
+    if not gaps or not min(gaps)<0<max(gaps):raise ValueError('Insufficient pre-pandemic employment scale')
     return dict(min_gap=min(gaps),max_gap=max(gaps),
-        excluded_target_periods=dict(start=SCALE_EXCLUDED_START,end=SCALE_EXCLUDED_END))
+        reference_target_periods=dict(start=min(r['target_period'] for r in reference),end=SCALE_REFERENCE_END))
 
 
 def forecast_periods(dates,payroll_through,first_through=None):
