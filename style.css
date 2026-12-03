@@ -1628,7 +1628,7 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 
 .labor-barometers > .inflation-barometer { min-width:0; }
 @media (min-width:1024px) {
-  .labor-barometers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; align-items:start; }
+  .labor-barometers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:32px; align-items:start; }
   .labor-barometers .barometer-title { display:block; }
   .labor-barometers .barometer-period { display:block; margin-top:3px; }
   .labor-barometers .barometer-pair { display:block; max-width:420px; }

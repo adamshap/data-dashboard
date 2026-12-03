@@ -41,6 +41,7 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_labor.py
       - run: node automation/tests/test_labor.js
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
+      - run: python -m unittest discover -s automation/tests -p test_employment_barometer.py
       - name: Refresh labor market sources
         if: inputs.employment_only != true
         id: fetch

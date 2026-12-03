@@ -1,12 +1,13 @@
 /* Compact inflation/activity dials with responsive, accessible history charts. */
 (() => {
   "use strict";
-  for (const root of document.querySelectorAll("#inflation-barometer, #activity-barometer, #wage-barometer, #tightness-barometer")) {
+  for (const root of document.querySelectorAll("#inflation-barometer, #activity-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {
   const activity = root.id === "activity-barometer";
-  const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness;
-  const barometerName = wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "Real Activity Barometer" : "Inflation Barometer";
-  const displayValue = value => value.toFixed(2) + (tightness ? " V/U" : "%");
-  const referenceText = value => tightness ? "Reference: V/U = 1" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
+  const employment = root.id === "employment-barometer";
+  const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness || employment;
+  const barometerName = employment ? "Employment Barometer" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "Real Activity Barometer" : "Inflation Barometer";
+  const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(2) + (tightness ? " V/U" : "%");
+  const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
   const desktop = window.matchMedia("(min-width: 1024px)");
@@ -97,17 +98,18 @@
     expectedVersion=expectedVersion || sourceVersion;
     const current = ++request;
     try {
-      const response = await fetch((labor ? (wage ? "wage-barometer.json?v=" : "tightness-barometer.json?v=") : activity ? "activity-barometer.json?v=" : "barometer-quarter.json?v=") + (expectedVersion || Date.now()), {cache:"no-store"});
+      const response = await fetch((labor ? (employment ? "employment-barometer.json?v=" : wage ? "wage-barometer.json?v=" : "tightness-barometer.json?v=") : activity ? "activity-barometer.json?v=" : "barometer-quarter.json?v=") + (expectedVersion || Date.now()), {cache:"no-store"});
       if (!response.ok) throw Error("Barometer unavailable");
       const result = await response.json();
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
-      if (wage || activity ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== 3) throw Error("Barometer horizon unavailable");
+      if (employment ? result.target_rate !== "monthly_change" : wage || activity ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== 3) throw Error("Barometer horizon unavailable");
       if (result.model !== "xgboost") throw Error("Barometer model updating");
-      if (labor && result.units !== (wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
-      if (labor && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== (wage ? "wage" : "tightness"))) throw Error("Labor model updating");
+      if (labor && result.units !== (employment ? "thousands" : wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
+      if (employment && (result.estimator_method !== "xgboost-payroll-first-v1" || result.kind !== "employment")) throw Error("Employment model updating");
+      if (labor && !employment && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== (wage ? "wage" : "tightness"))) throw Error("Labor model updating");
       if (activity && result.estimator_method !== "xgboost-direct-gdp-v3") throw Error("Activity model updating");
-      if (!["percent","ratio","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
+      if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(activity || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       const latestValue = result.history.at(-1).value;
       root.querySelector(".barometer-reading").textContent = displayValue(latestValue);
@@ -116,10 +118,11 @@
       needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));
       if (activity || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
-        root.querySelector(".barometer-reference").textContent=tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(wage ? "% nominal wage target" : "% potential growth");
-        root.querySelector(".barometer-reading-label").textContent=wage ? "ECI nowcast · "+result.target_period.replace("Q"," Q")+" (annualized)" : tightness ? "V/U forecast · "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : "GDP nowcast · "+result.target_quarter.replace("Q"," Q")+" (annualized)";
+        root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark / 10) * 10).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(wage ? "% nominal wage target" : "% potential growth");
+        root.querySelector(".barometer-reading-label").textContent=employment ? "Payroll nowcast · "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : wage ? "ECI nowcast · "+result.target_period.replace("Q"," Q")+" (annualized)" : tightness ? "V/U forecast · "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : "GDP nowcast · "+result.target_quarter.replace("Q"," Q")+" (annualized)";
         root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : "Current-quarter GDP growth nowcast "+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
         root.querySelector(".barometer-period").textContent="As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
+        if (employment) root.querySelector(".barometer-benchmark-vintage").textContent="CBO projection vintage: "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.vintage+"-01T00:00:00Z"))+".";
         if (activity) root.querySelector(".barometer-cbo-date").textContent="CBO source updated "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.updated+"T00:00:00Z"))+".";
       } else {
         root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied 3-months-ahead inflation " + latestValue.toFixed(2) + "%.");

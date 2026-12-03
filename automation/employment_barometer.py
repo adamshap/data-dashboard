@@ -8,9 +8,12 @@ import argparse, hashlib, html, json, re, sys, zipfile
 import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
+from sklearn.model_selection import TimeSeriesSplit
+from xgboost import XGBRegressor
 from activity_barometer import fit, predict, dial_position, PARAMETERS, GRID
-from labor_barometers import publication_lag, tune, stable_digest
+from labor_barometers import publication_lag, stable_digest
 from spending import fetch
+from source_releases import day, text, match
 from barometer import atomic_json
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -18,6 +21,7 @@ CBO_PAGE='https://www.cbo.gov/data'
 CBO_URL='https://www.cbo.gov/system/files/2026-02/55022-2026-02-Historical-Economic-Data.zip'
 FIRST_URL='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/real-time-data/data-files/xlsx/employ_level_first_second_third.xlsx'
 METHOD='xgboost-payroll-first-v1'
+HUBER_SCALE=100.0
 
 
 def first_releases(raw):
@@ -101,18 +105,62 @@ def inputs(data,as_of):
 
 def load_cbo(previous):
     url=previous.get('url',CBO_URL)
+    raw=None
     try:
         page=fetch(CBO_PAGE).decode('utf8')
         links=[urljoin(CBO_PAGE,html.unescape(x)) for x in re.findall(r'href=["\']([^"\']+)',page)
             if 'Historical-Economic-Data.zip' in x]
         if links:url=max(links,key=lambda x:re.findall(r'20\d{2}-\d{2}',x)[0])
     except Exception as error:
-        print('CBO index retry: '+str(error)+'; checking last published data URL',flush=True)
-    raw=fetch(url)
+        print('CBO index retry: '+str(error),flush=True)
+        # FRED republishes CBO's noncyclical unemployment series and identifies
+        # its latest update. The current CBO archive uses a dated, stable filename.
+        try:
+            page=fetch('https://fred.stlouisfed.org/series/NROU').decode('utf8')
+            vintage=day(text(match(r'class="series-meta-updated-date">([^<]+)',page)))[:7]
+            if vintage>re.search(r'(20\d{2}-\d{2})',url).group(1):
+                candidate=f'https://www.cbo.gov/system/files/{vintage}/55022-{vintage}-Historical-Economic-Data.zip'
+                candidate_raw=fetch(candidate)
+                cbo_projection(candidate_raw)
+                url,raw=candidate,candidate_raw
+        except Exception as candidate_error:
+            print('CBO new-vintage discovery retry: '+str(candidate_error)+'; checking last published archive',flush=True)
+    raw=raw if raw is not None else fetch(url)
     projection=cbo_projection(raw)
     vintage=re.search(r'(20\d{2}-\d{2})',url).group(1)
     return raw,projection,dict(url=url,vintage=vintage,checked_at=datetime.now(ZoneInfo('America/New_York')).date().isoformat(),
         description='Dashboard estimate based on CBO potential labor force and noncyclical unemployment, adjusted using a trailing 12-month payroll/household employment ratio.')
+
+
+def payroll_fit(X,y,parameters):
+    active=np.isfinite(X).sum(axis=0)>=36
+    if active.sum()<10:raise ValueError('Insufficient payroll predictors')
+    parameters={**PARAMETERS,**parameters,'objective':'reg:pseudohubererror',
+        'huber_slope':HUBER_SCALE,'base_score':float(np.median(y))}
+    model=XGBRegressor(**parameters)
+    model.fit(X[:,active],y)
+    return model,active
+
+
+def tune_payroll(X,y,availability,dates):
+    losses=[]
+    for parameters in GRID:
+        errors=[]
+        for train,test in TimeSeriesSplit(n_splits=3,test_size=18,gap=5).split(X):
+            train=train[availability[train]<=dates[test[0]]]
+            model,active=payroll_fit(X[train],y[train],parameters)
+            values=predict(model,active,X[test])
+            errors.extend(np.abs(values-y[test]).tolist())
+        losses.append(dict(parameters=parameters,mae=float(np.mean(errors))))
+    return min(losses,key=lambda row:row['mae'])['parameters'],losses
+
+
+def forecast_periods(dates,payroll_through):
+    latest=pd.Period(payroll_through,freq='M')
+    if latest>=dates[-1]:raise ValueError('Payroll target month is already in the saved inputs')
+    if dates[-1].ordinal-latest.ordinal>3:raise ValueError('Stale payroll snapshot')
+    historical=dates-1
+    return pd.PeriodIndex([*historical[:-1],latest+1],freq='M')
 
 
 def run(destination=None):
@@ -129,18 +177,15 @@ def run(destination=None):
     dates,X,features,specs=inputs(data,as_of)
     payroll=next(s for s in data['series'] if s['id']=='payems')
     latest=pd.Period(payroll['through'],freq='M')
-    if dates[-1].ordinal-latest.ordinal>3:raise ValueError('Stale payroll snapshot')
-    # After a payroll release, roll the live target to the next unpublished month.
-    periods=dates-1
-    periods=pd.PeriodIndex([*periods[:-1],latest+1],freq='M')
-    if targets.index[-1]<latest:raise ValueError('First-release payroll archive has not caught up')
+    periods=forecast_periods(dates,payroll['through'])
+    if latest.ordinal-targets.index[-1].ordinal>2:raise ValueError('First-release payroll archive is stale')
     y=targets.reindex(periods).to_numpy()
     availability=periods+2
     references=benchmark(data,dates,periods,projection)
     if not np.isfinite(references.iloc[-1]):raise ValueError('Breakeven estimate unavailable')
     path=destination/'automation/employment-barometer-state.json'
     state=json.loads(path.read_text()) if path.exists() else {}
-    signature=hashlib.sha256(json.dumps(dict(method=METHOD,features=features,specs=specs,parameters=PARAMETERS,grid=GRID),sort_keys=True).encode()).hexdigest()
+    signature=hashlib.sha256(json.dumps(dict(method=METHOD,features=features,specs=specs,parameters=PARAMETERS,grid=GRID,objective="reg:pseudohubererror",huber_scale=HUBER_SCALE),sort_keys=True).encode()).hexdigest()
     target_hash=hashlib.sha256(targets.to_json().encode()).hexdigest()
     if state and (state.get('signature')!=signature or state.get('target_sha256')!=target_hash or
             state.get('stable_sha256')!=stable_digest(data,state['stable_cutoff'])):
@@ -150,12 +195,12 @@ def run(destination=None):
         if not state:
             origin=dates.get_loc('2010-01')
             train=np.flatnonzero((dates<dates[origin])&(availability<=dates[origin])&np.isfinite(y))
-            parameters,validation=tune(X[train],y[train],availability[train],dates[train],periods.astype(str).to_numpy()[train])
+            parameters,validation=tune_payroll(X[train],y[train],availability[train],dates[train])
             state=dict(parameters=parameters,validation=validation)
         origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2009-12') or i==len(dates)-1]
         for origin in origins:
             train=np.flatnonzero((dates<dates[origin])&(availability<=dates[origin])&np.isfinite(y))
-            model,active=fit(X[train],y[train],state['parameters'])
+            model,active=payroll_fit(X[train],y[train],state['parameters'])
             value=float(predict(model,active,X[origin:origin+1])[0])
             if not np.isfinite(value):raise ValueError('Nonfinite payroll nowcast')
             history[str(dates[origin])]=value
@@ -171,11 +216,11 @@ def run(destination=None):
         historical_inputs='Revised indicators with approximate release lags; outcome is the first-release payroll change.',
         benchmark='Historical midpoints use the latest available CBO projection vintage.')
     fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+cbo_raw+targets.to_json().encode()+Path(__file__).read_bytes()).hexdigest()
-    public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
+    public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,objective='reg:pseudohubererror',huber_scale_thousands=HUBER_SCALE,
         kind='employment',units='thousands',target_rate='monthly_change',as_of=as_of,as_of_month=str(dates[-1]),
-        target_period=str(periods[-1]),benchmark=rows[-1]['benchmark'],benchmark_source=source,value=rows[-1]['value'],
+        target_period=str(periods[-1]),target_source=dict(url=FIRST_URL,through=str(targets.index[-1])),benchmark=rows[-1]['benchmark'],benchmark_source=source,value=rows[-1]['value'],
         position=rows[-1]['position'],scale=scale,history=rows,
-        methodology='XGBoost predicts first-release monthly payroll growth from labor indicators and 12 lags. The midpoint is a dashboard CBO-based breakeven estimate. Historical predictors are revised data with approximate release lags.')
+        methodology='Robust-loss XGBoost predicts first-release monthly payroll growth from labor indicators and 12 lags. The midpoint is a dashboard CBO-based breakeven estimate. Historical predictors are revised data with approximate release lags.')
     cutoff=str(dates[-1]-12)
     state.update(signature=signature,target_sha256=target_hash,stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),
         history=[dict(date=k,value=v) for k,v in sorted(history.items())],diagnostics=diagnostics,predictors=specs)

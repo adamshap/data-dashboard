@@ -234,6 +234,38 @@
       <section class="heatmap-section inflation-pressure labor-pressure" aria-labelledby="labor-pressure-heading">
         <h2 id="labor-pressure-heading">Current Labor Market Pressure</h2>
         <div class="labor-barometers">
+        <section id="employment-barometer" class="inflation-barometer" aria-labelledby="employment-barometer-heading">
+          <div class="barometer-copy">
+            <div class="barometer-title"><h3 id="employment-barometer-heading">The Employment Barometer</h3><span class="barometer-period"></span></div>
+            <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">Robust-loss XGBoost uses labor-market indicators and 12 monthly lags to nowcast the next first-release monthly change in nonfarm payrolls, in thousands of jobs.</p>
+              <p class="note">The midpoint is our estimated breakeven payroll growth, based on CBO potential labor-force growth and noncyclical unemployment, adjusted for payroll versus household employment coverage. It updates with new source data. Historical readings use revised indicators and approximate release lags.</p>
+              <p class="note barometer-benchmark-vintage"></p>
+              <p class="note">Sources: <a href="https://www.cbo.gov/data">CBO projections</a>, <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/first-second-third">first-release payroll data</a>. Approach adapted from <a href="https://www.federalreserve.gov/econres/notes/feds-notes/labor-force-growth-breakeven-employment-and-potential-gdp-growth-20260402.html">Murray and Vidangos (2026)</a>. Our estimate uses published CBO projections and a trailing coverage ratio. Historical benchmarks use the latest CBO vintage. Model: <a href="https://doi.org/10.1145/2939672.2939785">XGBoost</a>.</p>
+            </details>
+          </div>
+          <div class="barometer-pair">
+            <div class="barometer-visual">
+              <p class="note barometer-status" role="status">Loading barometer…</p>
+              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Employment Barometer" hidden>
+                <defs><linearGradient id="employment-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#employment-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">Estimated breakeven</text>
+                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                <text x="52" y="245" class="barometer-dial-label">Below breakeven</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above breakeven</text>
+                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
+                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Payroll nowcast</text>
+              </svg>
+            </div>
+            <details class="barometer-history" hidden><summary>History</summary>
+              <p class="note">Hover or tap for values · line: estimated breakeven.</p>
+              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Employment Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="employment-history-tooltip"></svg>
+              <div id="employment-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
+            </details>
+          </div>
+        </section>
         <section id="wage-barometer" class="inflation-barometer" aria-labelledby="wage-barometer-heading">
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="wage-barometer-heading">The Wage Pressure Barometer</h3><span class="barometer-period"></span></div>
