@@ -11,6 +11,10 @@ on:
       timezone: America/New_York
   workflow_dispatch:
     inputs:
+      test_payroll_vintages:
+        description: Read-only payroll comparison using archived data vintages
+        type: boolean
+        default: false
       test_breakeven_predictor:
         description: Compare payroll models with and without the breakeven predictor
         type: boolean
@@ -28,7 +32,7 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: inflation-data-update
+  group: payroll-vintage-audit
   cancel-in-progress: false
 jobs:
   update:
@@ -63,7 +67,7 @@ jobs:
         continue-on-error: true
         run: python automation/labor_barometers.py
       - name: Refresh employment barometer
-        if: inputs.audit_employment_model != true && inputs.test_breakeven_predictor != true
+        if: inputs.audit_employment_model != true && inputs.test_breakeven_predictor != true && inputs.test_payroll_vintages != true
         id: employment
         continue-on-error: true
         run: python automation/employment_barometer.py
@@ -133,8 +137,25 @@ jobs:
             scratch/employment-breakeven-test/report.json
             scratch/employment-breakeven-test/predictions.csv
             scratch/employment-breakeven-test/benchmark-provenance.json
+      - name: Compare real-vintage payroll nowcasts
+        if: inputs.test_payroll_vintages == true
+        run: |
+          python -m zipfile -e automation/research/payroll-vintage-inputs.zip .
+          git clone --quiet https://github.com/hiring-lab/indeed-wage-tracker.git scratch/employment-vintage/indeed-repo
+          python automation/research/payroll_vintage_build.py
+          python automation/research/payroll_vintage_fit.py
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.test_payroll_vintages == true
+        with:
+          name: payroll-vintage-comparison
+          path: |
+            scratch/employment-vintage/report.json
+            scratch/employment-vintage/predictions.csv
+            scratch/employment-vintage/predictions.jsonl
+            scratch/employment-vintage/pretest-settings.json
+            scratch/employment-vintage/atlanta-mapping.json
       - name: Save validated source updates
-        if: inputs.audit_employment_model != true && inputs.test_breakeven_predictor != true
+        if: inputs.audit_employment_model != true && inputs.test_breakeven_predictor != true && inputs.test_payroll_vintages != true
         id: commit
         run: |
           git add employment-barometer.json automation/employment-barometer-state.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
