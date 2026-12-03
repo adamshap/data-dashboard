@@ -71,7 +71,7 @@ GDP_SPECS=[
  ('real_structures','Real gross private domestic investment: Fixed investment: Nonresidential: Structures','B009RX','Businesses'),
  ('real_equipment','Real Gross Private Domestic Investment: Fixed Investment: Nonresidential: Equipment','Y033RX','Businesses'),
  ('real_intellectual','Real Gross Private Domestic Investment: Fixed Investment: Nonresidential: Intellectual Property Products','Y001RX','Businesses'),
- ('real_residential','Real Private Residential Fixed Investment','A011RX','Households'),
+ ('real_residential','Real Private Residential Fixed Investment','A011RX','Housing investment'),
  ('real_exports','Real Exports of Goods and Services','A020RX','Foreign'),('real_exports_goods','Real exports of goods','A253RX','Foreign'),('real_exports_services','Real exports of services','A646RX','Foreign'),
  ('real_imports','Real imports of goods and services','A021RX','Foreign'),('real_imports_goods','Real imports of goods','A255RX','Foreign'),('real_imports_services','Real imports of services','B656RX','Foreign'),
  ('real_government','Real Government Consumption Expenditures and Gross Investment','A822RX','Government'),('real_federal','Real Federal Consumption Expenditures and Gross Investment','A823RX','Government'),('real_defense','Real government consumption expenditures and gross investment: Federal: National defense','A824RX','Government'),('real_nondefense','Real government consumption expenditures and gross investment: Federal: Nondefense','A825RX','Government'),('real_state_local','Real State and Local Consumption Expenditures & Gross Investment, 1 Decimal','A829RX','Government')]
@@ -95,7 +95,7 @@ GROUPS=[
  ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap','census_idea'],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services']+[s[0] for s in SERVICE_SPECS]+['real_durables','real_nondurables','real_retail'],'Households'],
  ['Households · Income',['real_income','real_disposable_income'],'Households'],
- ['Households · Housing investment',['real_residential','housing_starts'],'Households'],
+ ['Housing investment',['real_residential','housing_starts'],'Housing investment'],
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_data_centers','real_intellectual'],'Businesses'],
  ['Businesses · Inventory investment',['real_inventory_investment'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
@@ -531,6 +531,7 @@ def run(cache=None):
                 item['quarterly']={**s['quarterly'],'levels':clean(pd.Series(s['quarterly']['levels'],index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates)),
                     'rates':{h:clean(pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates)) for h,v in s['quarterly']['rates'].items()}}
             if '_deflator_levels' in s:deflators[s['deflator_code']]=clean(s['_deflator_levels'].reindex(dates))
+            if key in ('real_residential','housing_starts'):item['family']='Housing investment'
             items.append(item)
     releases,release_errors=release_dates(items,previous.get('source_releases',{}))
     recession_release=inflation.get('source_releases',{}).get('NBER recession dates / FRED')
