@@ -5,10 +5,22 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from employment_barometer import first_releases, cbo_projection, benchmark, inputs, forecast_periods, load_cbo, prediction_sample, CBO_URL, CBO_PAGE
+from employment_barometer import first_releases, cbo_projection, benchmark, inputs, forecast_periods, load_cbo, prediction_sample, display_scale, dial_position, CBO_URL, CBO_PAGE
 
 
 class EmploymentTests(unittest.TestCase):
+    def test_scale_excludes_pandemic_but_keeps_history_values(self):
+        rows=[dict(target_period=m,value=v,benchmark=50.) for m,v in [
+            ('2019-12',-50.),('2020-01',-22000.),('2021-12',3000.),('2022-01',250.)]]
+        scale=display_scale(rows)
+        self.assertEqual((scale['min_gap'],scale['max_gap']),(-100.,200.))
+        positions=[dial_position(r['value'],r['benchmark'],scale) for r in rows]
+        self.assertEqual(positions,[0.,0.,1.,1.])
+        self.assertEqual(len(rows),4)
+        self.assertEqual(rows[1]['value'],-22000.)
+        self.assertEqual(dial_position(50.,50.,scale),.5)
+        self.assertEqual(dial_position(150.,50.,scale),.75)
+
     def test_consensus_is_offset_and_target_is_realized_surprise(self):
         X=np.arange(20,dtype=float).reshape(5,4)
         y=np.array([120.,90.,150.,180.,np.nan])

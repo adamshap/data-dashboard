@@ -25,6 +25,8 @@ FIRST_URL='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/
 METHOD='xgboost-payroll-consensus-residual-v2'
 HUBER_SCALE=100.0
 MIN_SURVEY_TRAIN=108
+SCALE_EXCLUDED_START='2020-01'
+SCALE_EXCLUDED_END='2021-12'
 
 
 def first_releases(raw):
@@ -176,6 +178,16 @@ def prediction_sample(X,y,survey,train,origin,residual_parameters):
     return training,target,current,baseline,residual
 
 
+def display_scale(rows):
+    # Exclude pandemic target months from display bounds, not model training or
+    # history. dial_position clips outlying readings without changing values.
+    gaps=[r['value']-r['benchmark'] for r in rows
+        if not SCALE_EXCLUDED_START<=r['target_period']<=SCALE_EXCLUDED_END]
+    if not gaps or not min(gaps)<0<max(gaps):raise ValueError('Insufficient non-pandemic employment scale')
+    return dict(min_gap=min(gaps),max_gap=max(gaps),
+        excluded_target_periods=dict(start=SCALE_EXCLUDED_START,end=SCALE_EXCLUDED_END))
+
+
 def forecast_periods(dates,payroll_through,first_through=None):
     latest=max(pd.Period(payroll_through,freq='M'),pd.Period(first_through or payroll_through,freq='M'))
     if latest>=dates[-1]:raise ValueError('Payroll target month is already in the saved inputs')
@@ -250,8 +262,7 @@ def run(destination=None):
             if len(history)%24==0:print('Employment history: '+str(dates[origin]),flush=True)
     rows=[dict(**row,benchmark=float(references.loc[k]),target_period=str(periods[dates.get_loc(k)])) for k,row in sorted(history.items())]
     if any(not np.isfinite(r['benchmark']) for r in rows):raise ValueError('Historical breakeven missing')
-    gaps=[r['value']-r['benchmark'] for r in rows]
-    scale=dict(min_gap=min(gaps),max_gap=max(gaps))
+    scale=display_scale(rows)
     for row in rows:row['position']=dial_position(row['value'],row['benchmark'],scale)
     valid=[(r,y[dates.get_loc(r['date'])]) for r in rows if np.isfinite(y[dates.get_loc(r['date'])])]
     errors=np.array([r['value']-actual for r,actual in valid])
