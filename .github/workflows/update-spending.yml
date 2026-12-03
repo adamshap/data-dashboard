@@ -51,6 +51,7 @@ jobs:
       - run: node automation/tests/test_spending.js
       - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py
       - name: Refresh official spending and sentiment sources
+        if: inputs.rebuild_barometer != true
         id: fetch
         continue-on-error: true
         run: python automation/spending.py
