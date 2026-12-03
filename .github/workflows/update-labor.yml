@@ -67,7 +67,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group labor
-          git add employment-barometer.json automation/employment-barometer-state.json automation/payroll-consensus.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
+          git add automation/murray-vidangos.json employment-barometer.json automation/employment-barometer-state.json automation/payroll-consensus.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

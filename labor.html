@@ -240,9 +240,9 @@
             <details class="barometer-method"><summary>How it works</summary>
               <p class="note">The nowcast adds an XGBoost prediction of the payroll surprise to the consensus forecast. The model uses labor-market indicators and 12 monthly lags to predict first-release payroll growth minus consensus, in thousands of jobs.</p>
               <p class="note">The display scale uses pre-2020 readings. Extreme readings stop at the edges; hover or tap history for full values.</p>
-              <p class="note">The midpoint is our estimated breakeven payroll growth, based on CBO potential labor-force growth and noncyclical unemployment, adjusted for payroll versus household employment coverage. It updates with new source data. Historical readings use revised indicators and approximate release lags.</p>
+              <p class="note">The midpoint uses quarterly breakeven payroll growth from Murray and Vidangos. Later quarters use a CBO-based estimate until a published reading is available.</p>
               <p class="note barometer-benchmark-vintage"></p>
-              <p class="note">Sources: <a href="https://www.cbo.gov/data">CBO projections</a>, <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/first-second-third">first-release payroll data</a>. Approach adapted from <a href="https://www.federalreserve.gov/econres/notes/feds-notes/labor-force-growth-breakeven-employment-and-potential-gdp-growth-20260402.html">Murray and Vidangos (2026)</a>. Our estimate uses published CBO projections and a trailing coverage ratio. Historical benchmarks use the latest CBO vintage. Model: <a href="https://doi.org/10.1145/2939672.2939785">XGBoost</a>.</p>
+              <p class="note">Sources: <a href="https://www.cbo.gov/data">CBO projections</a>, <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/first-second-third">first-release payroll data</a>. Breakeven estimates from <a href="https://www.federalreserve.gov/econres/notes/feds-notes/labor-force-growth-breakeven-employment-and-potential-gdp-growth-20260402.html">Murray and Vidangos (2026)</a>. Model: <a href="https://doi.org/10.1145/2939672.2939785">XGBoost</a>.</p>
             </details>
           </div>
           <div class="barometer-pair">

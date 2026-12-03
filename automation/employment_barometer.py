@@ -62,6 +62,42 @@ def cbo_projection(raw):
     return monthly
 
 
+MV_URL='https://www.federalreserve.gov/econres/notes/feds-notes/labor-force-growth-breakeven-employment-and-potential-gdp-growth-accessible-20260402.htm'
+
+
+def refresh_breakeven(cache):
+    previous=json.loads(cache.read_text()) if cache.exists() else {}
+    try:
+        page=fetch(MV_URL).decode('utf8')
+        tables=re.findall(r'<table\b[^>]*>.*?</table>',page,re.S|re.I)
+        table,=[t for t in tables if 'Breakeven employment growth' in t and 'Lower bound' in t]
+        values={}
+        for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',table,re.S|re.I):
+            cells=[html.unescape(re.sub('<[^>]*>','',c)).strip() for c in
+                   re.findall(r'<t[dh]\b[^>]*>(.*?)</t[dh]>',row,re.S|re.I)]
+            if cells and cells[0]=='QDate':
+                if cells[1]!='Breakeven employment growth':raise ValueError('Unexpected breakeven column')
+                continue
+            quarter=cells[0].upper()
+            if not re.fullmatch(r'\d{4}Q[1-4]',quarter) or quarter in values:raise ValueError('Invalid quarter')
+            values[quarter]=float(cells[1])
+        quarters=pd.period_range(min(values),max(values),freq='Q')
+        if set(values)!=set(quarters.astype(str)) or previous.keys()-values.keys() or not np.isfinite(list(values.values())).all():
+            raise ValueError('Incomplete Fed benchmark')
+    except Exception as error:
+        if not previous:raise
+        print(f'Fed benchmark refresh unavailable; using saved quarters: {error}',flush=True)
+        return previous
+    atomic_json(cache,values)
+    return values
+
+
+def apply_published_breakeven(references,periods,published):
+    for i,month in enumerate(periods):
+        quarter=str(month.asfreq('Q'))
+        if quarter in published:references.iloc[i]=published[quarter]
+
+
 def benchmark(data,dates,periods,projection):
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     lookup={s['id']:s for s in data['series']}
@@ -227,6 +263,9 @@ def run(destination=None):
     y=targets.reindex(periods).to_numpy()
     availability=periods+2
     references=benchmark(data,dates,periods,projection)
+    published=refresh_breakeven(destination/'automation/murray-vidangos.json')
+    apply_published_breakeven(references,periods,published)
+    source.update(published_url=MV_URL,published_through=max(published),current='Murray and Vidangos' if str(periods[-1].asfreq('Q')) in published else 'CBO-based estimate')
     if not np.isfinite(references.iloc[-1]):raise ValueError('Breakeven estimate unavailable')
     signature=hashlib.sha256(json.dumps(dict(method=METHOD,consensus_method=CONSENSUS_METHOD,features=features,specs=specs,parameters=PARAMETERS,grid=GRID,objective="reg:pseudohubererror",huber_scale=HUBER_SCALE,min_survey_train=MIN_SURVEY_TRAIN),sort_keys=True).encode()).hexdigest()
     target_hash=hashlib.sha256(targets.to_json().encode()).hexdigest()
@@ -267,7 +306,7 @@ def run(destination=None):
     errors=np.array([r['value']-actual for r,actual in valid])
     diagnostics=dict(months=len(valid),mae=float(np.abs(errors).mean()),rmse=float(np.sqrt(np.mean(errors**2))),
         historical_inputs='Revised indicators with approximate release lags; outcome is the first-release payroll change.',
-        benchmark='Historical midpoints use the latest available CBO projection vintage.')
+        benchmark='Midpoints use published Murray and Vidangos estimates and CBO-based estimates for subsequent quarters.')
     paired=[(r,actual) for r,actual in valid if r['mode']=='consensus_plus_surprise']
     if paired:
         model_errors=np.array([r['value']-actual for r,actual in paired])
@@ -275,13 +314,13 @@ def run(destination=None):
         diagnostics['consensus_comparison']=dict(months=len(paired),
             model_mae=float(np.abs(model_errors).mean()),consensus_mae=float(np.abs(survey_errors).mean()),
             model_rmse=float(np.sqrt(np.mean(model_errors**2))),consensus_rmse=float(np.sqrt(np.mean(survey_errors**2))))
-    fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+cbo_raw+targets.to_json().encode()+pd.Series(survey,index=dates).to_json().encode()+Path(__file__).read_bytes()).hexdigest()
+    fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+json.dumps(published,sort_keys=True).encode()+cbo_raw+targets.to_json().encode()+pd.Series(survey,index=dates).to_json().encode()+Path(__file__).read_bytes()).hexdigest()
     public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,objective='reg:pseudohubererror',huber_scale_thousands=HUBER_SCALE,
         kind='employment',units='thousands',target_rate='monthly_change',as_of=as_of,as_of_month=str(dates[-1]),
         target_period=str(periods[-1]),target_source=dict(url=FIRST_URL,through=str(targets.index[-1])),benchmark=rows[-1]['benchmark'],benchmark_source=source,value=rows[-1]['value'],
         position=rows[-1]['position'],scale=scale,history=rows,
         forecast_mode=rows[-1]['mode'],consensus=rows[-1]['consensus'],predicted_surprise=rows[-1]['predicted_surprise'],
-        methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor indicators and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint is a dashboard CBO-based breakeven estimate. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
+        methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor indicators and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint uses Murray and Vidangos where available, then a CBO-based estimate. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
     cutoff=str(dates[-1]-12)
     state.update(signature=signature,target_sha256=target_hash,consensus_history_sha256=consensus_history_hash,consensus_used=residual,stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),
         history=[row for k,row in sorted(history.items())],diagnostics=diagnostics,predictors=specs)

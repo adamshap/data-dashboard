@@ -36,7 +36,7 @@ const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS
   svg.onkeydown({key:'End',preventDefault(){}});
   const reading=root.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-value').textContent;
   assert.equal(reading,kinds[i]==='employment'?'+158k':kinds[i]==='tightness'?'1.12 V/U':'4.10%','History preserves percent versus ratio units');
-  if(kinds[i]==='employment')assert.equal(root.querySelector('.barometer-reference').textContent,'60k estimated breakeven');
+  if(kinds[i]==='employment')assert.equal(root.querySelector('.barometer-reference').textContent,'56k estimated breakeven');
   if(kinds[i]==='tightness')assert.equal(root.querySelector('.barometer-reference').textContent,'V/U = 1');
   if(kinds[i]==='wage')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% nominal wage target');
   if(kinds[i]==='activity')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% potential growth');
