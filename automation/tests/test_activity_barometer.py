@@ -41,6 +41,22 @@ class ActivityBarometerTests(unittest.TestCase):
         self.assertTrue(all(available[ix]<=dates[j]))
         self.assertNotIn(999999,changed_y[ix])
 
+    def test_housing_uses_year_over_year_growth_and_twelve_lags(self):
+        data=self.fixture()
+        ids=('housing_starts','housing_permits','housing_under_construction','housing_completions')
+        for key in ids:
+            data['series'].append(dict(id=key,name=key,source='Census housing',
+                frequency='Monthly',levels=[1000.]*24,
+                rates=dict(monthly=[99.]*24,year=list(range(24)))))
+        dates,X,_,_,names,specs=dataset(data,'2026-12-01')
+        for key in ids:
+            self.assertEqual(X[-1,names.index(key+':year:lag0')],22)
+            self.assertEqual(X[-1,names.index(key+':year:lag12')],10)
+            self.assertNotIn(key+':reported:lag0',names)
+            self.assertNotIn(key+':monthly:lag0',names)
+            self.assertNotIn(key+':quarter_to_date:lag0',names)
+            self.assertEqual(next(s for s in specs if s['id']==key)['rates'],['year'])
+
     def test_monthly_release_delay_and_twelve_lags(self):
         dates,X,_,_,names,specs=dataset(self.fixture(),'2026-12-01')
         j=dates.get_loc('2026-12')
