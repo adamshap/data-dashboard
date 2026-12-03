@@ -264,6 +264,7 @@ def run(destination=None):
     availability=periods+2
     references=benchmark(data,dates,periods,projection)
     published=refresh_breakeven(destination/'automation/murray-vidangos.json')
+    published={quarter:value for quarter,value in published.items() if quarter<='2026Q1'}
     apply_published_breakeven(references,periods,published)
     source.update(published_url=MV_URL,published_through=max(published),current='Murray and Vidangos' if str(periods[-1].asfreq('Q')) in published else 'CBO-based estimate')
     if not np.isfinite(references.iloc[-1]):raise ValueError('Breakeven estimate unavailable')
@@ -320,7 +321,7 @@ def run(destination=None):
         target_period=str(periods[-1]),target_source=dict(url=FIRST_URL,through=str(targets.index[-1])),benchmark=rows[-1]['benchmark'],benchmark_source=source,value=rows[-1]['value'],
         position=rows[-1]['position'],scale=scale,history=rows,
         forecast_mode=rows[-1]['mode'],consensus=rows[-1]['consensus'],predicted_surprise=rows[-1]['predicted_surprise'],
-        methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor indicators and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint uses Murray and Vidangos where available, then a CBO-based estimate. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
+        methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor indicators and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint uses Murray and Vidangos through 2026 Q1 and a CBO-based estimate from 2026 Q2. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
     cutoff=str(dates[-1]-12)
     state.update(signature=signature,target_sha256=target_hash,consensus_history_sha256=consensus_history_hash,consensus_used=residual,stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),
         history=[row for k,row in sorted(history.items())],diagnostics=diagnostics,predictors=specs)
