@@ -32,9 +32,9 @@ def fetch_cached(url):
 
 prepared=ROOT/'automation/research/employment_breakeven_inputs.csv'
 meta=json.loads((ROOT/'automation/research/employment_breakeven_inputs.json').read_text())
-assert hashlib.sha256(prepared.read_bytes()).hexdigest()==meta['input_sha256']
+assert hashlib.sha256(prepared.read_bytes().replace(b'\r\n',b'\n')).hexdigest()==meta['input_sha256']
 assert public['source_sha256']==meta['reference_forecast_source_sha256']
-table=pd.read_csv(prepared)
+table=pd.read_csv(prepared,float_precision='round_trip')
 dates,X,names,specs=e.inputs(data,as_of)
 target=e.first_releases(e.fetch(e.FIRST_URL))
 periods=e.forecast_periods(dates,next(s for s in data['series'] if s['id']=='payems')['through'],str(target.index[-1]))
