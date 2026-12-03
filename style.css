@@ -1744,7 +1744,7 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .chart-section > .sources { border:0; padding:0; margin:7px 14px 7px 0; font-size:12px; }
 .chart-section > .sources:not([open]) { display:inline-block; vertical-align:top; }
 .chart-section > .sources p { font-size:13px; line-height:1.45; }
-@media (min-width:851px) and (pointer:fine) {
+@media (any-pointer: fine), (hover: hover) {
   .date-slider:not([hidden]) { display:grid; grid-template-columns:76px minmax(0,1fr) 76px; align-items:center; gap:10px; margin:7px 0 2px; min-height:26px; color:#60727d; font-size:12px; }
   .date-slider output:last-child { text-align:right; }
   .date-slider-track { position:relative; height:26px; }
