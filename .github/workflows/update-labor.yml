@@ -10,6 +10,11 @@ on:
     - cron: '1,11 10 * * *'
       timezone: America/New_York
   workflow_dispatch:
+    inputs:
+      employment_only:
+        description: Build the employment barometer from the validated labor snapshot
+        type: boolean
+        default: false
 permissions:
   contents: write
   pages: write
@@ -26,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -37,19 +42,25 @@ jobs:
       - run: node automation/tests/test_labor.js
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
       - name: Refresh labor market sources
+        if: inputs.employment_only != true
         id: fetch
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: python automation/labor.py
       - name: Refresh wage and tightness barometers
+        if: inputs.employment_only != true
         id: barometers
         continue-on-error: true
         run: python automation/labor_barometers.py
+      - name: Refresh employment barometer
+        id: employment
+        continue-on-error: true
+        run: python automation/employment_barometer.py
       - name: Save validated source updates
         id: commit
         run: |
-          git add labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
+          git add employment-barometer.json automation/employment-barometer-state.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -60,11 +71,11 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Report source failure for retry
-        if: steps.fetch.outcome == 'failure' || steps.barometers.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.barometers.outcome == 'failure' || steps.employment.outcome == 'failure'
         run: |
           echo '::error::A labor source is unavailable. Existing validated observations are preserved; the next scheduled check retries.'
           exit 1
   deploy:
     needs: update
-    if: always() && needs.update.outputs.changed == 'true'
+    if: always() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
     uses: ./.github/workflows/publish.yml
