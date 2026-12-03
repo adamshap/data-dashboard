@@ -1,0 +1,31 @@
+{
+  "cbo": [
+    "https://www.cbo.gov/system/files/2026-02/55022-2026-02-Historical-Economic-Data.zip",
+    "https://www.cbo.gov/system/files/2025-04/55022-2025-01-Historical-Economic-Data.zip",
+    "https://www.cbo.gov/system/files/2024-06/55022-2024-06-Historical-Economic-Data.zip",
+    "https://www.cbo.gov/system/files/2024-02/55022-2024-02-Historical-Economic-Data.zip",
+    "https://www.cbo.gov/system/files/2023-07/55022-2023-07-Historical-Economic-Data.zip",
+    "https://www.cbo.gov/system/files/2023-02/55022-2023-02-Historical-Economic-Data.zip",
+    "https://www.cbo.gov/system/files/2022-05/55022-2022-05-Historical-Economic-Data.zip",
+    "https://www.cbo.gov/system/files/2021-07/55022-2021-07-historicaleconomicdata.zip",
+    "https://www.cbo.gov/system/files/2021-02/55022-2021-02-historicaleconomicdata.zip",
+    "https://www.cbo.gov/system/files/2020-07/55022-2020-07-historicaleconomicdata.zip",
+    "https://www.cbo.gov/system/files/2020-01/55022-2020-01-historicaleconomicdata.zip"
+  ],
+  "md_archive": "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/historical-vintages-of-fred-md-2015-01-to-2025-12.zip",
+  "cbo_initial_annual": "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/economic/potential_gdp/annual_2019-08.csv",
+  "cbo_initial_quarterly": "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/economic/potential_gdp/quarterly_2019-08.csv",
+  "md_2026": [
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-01-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-02-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-03-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-04-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-05-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-06-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-07-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-08-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-09-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-10-md.csv",
+    "https://www.stlouisfed.org/-/media/project/frbstl/stlouisfed/research/fred-md/monthly/2026-11-md.csv"
+  ]
+}

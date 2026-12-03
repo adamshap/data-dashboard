@@ -11,6 +11,10 @@ on:
       timezone: America/New_York
   workflow_dispatch:
     inputs:
+      test_breakeven_predictor:
+        description: Compare payroll models with and without the breakeven predictor
+        type: boolean
+        default: false
       audit_employment_model:
         description: Read-only audit of the published employment forecast
         type: boolean
@@ -59,7 +63,7 @@ jobs:
         continue-on-error: true
         run: python automation/labor_barometers.py
       - name: Refresh employment barometer
-        if: inputs.audit_employment_model != true
+        if: inputs.audit_employment_model != true && inputs.test_breakeven_predictor != true
         id: employment
         continue-on-error: true
         run: python automation/employment_barometer.py
@@ -115,8 +119,22 @@ jobs:
           path: |
             scratch/employment-barometer/importance.json
             scratch/employment-barometer/audited-model.ubj
+      - name: Compare breakeven payroll predictors
+        if: inputs.test_breakeven_predictor == true
+        run: |
+          mkdir -p scratch/employment-breakeven-test
+          cp automation/research/employment_breakeven_sources.json scratch/employment-breakeven-test/sources.json
+          python automation/research/test_employment_breakeven.py
+      - uses: actions/upload-artifact@v7
+        if: inputs.test_breakeven_predictor == true
+        with:
+          name: employment-breakeven-comparison
+          path: |
+            scratch/employment-breakeven-test/report.json
+            scratch/employment-breakeven-test/predictions.csv
+            scratch/employment-breakeven-test/benchmark-provenance.json
       - name: Save validated source updates
-        if: inputs.audit_employment_model != true
+        if: inputs.audit_employment_model != true && inputs.test_breakeven_predictor != true
         id: commit
         run: |
           git add employment-barometer.json automation/employment-barometer-state.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
