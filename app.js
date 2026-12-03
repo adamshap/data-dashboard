@@ -1222,22 +1222,49 @@ function renderPicker() {
 function selectedSourceVisible(ids, selection) {
   return ids.split(/\s+/).some(id => selection.includes(id));
 }
+function chartContextNote(text) {
+  // These definitions already appear in the selected source entries. Export notes stay complete.
+  const repeated=[
+    "Supply/demand series are contributions, in percentage points.",
+    "Output gap: % of CBO potential GDP; not a growth rate.",
+    "Dollar flows are in billions of chained 2017 dollars at annual rates, not percentage growth.",
+    "SF Fed TFP uses log growth rates.",
+    "News sentiment: monthly averages; latest month may be partial.",
+    "Market measures are monthly averages and include risk/liquidity premiums.",
+    "SPF: quarterly observations.",
+    "Broad economy prices: quarterly; monthly rates unavailable.",
+    "Cleveland expectations: model estimates, with labeled horizons.",
+    "Business survey: expected own-firm unit-cost growth.",
+    "NY Fed core trend: model estimate.",
+    "ISMI uses the right axis (share); it is not an inflation rate.",
+    "Import prices: not seasonally adjusted (NSA); exclude import duties.",
+    "Price Pressures Measure: probability of PCE inflation exceeding 2.5% over the next 12 months, not an inflation rate.",
+    "Shading: NBER recessions (FRED USREC)."
+  ];
+  return repeated.reduce((value,note)=>value.split(note).join(""),text).replace(/\s+/g," ").trim();
+}
 function renderSources() {
   document.querySelectorAll("[data-source-series]").forEach(entry => {
     entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, selected);
   });
-  const credits = document.querySelector(".source-credits");
-  if (credits) credits.hidden = !Array.from(credits.querySelectorAll("[data-source-series]")).some(entry => !entry.hidden);
   if (isLaborView()) {
     const host=$("labor-source-summary");host.replaceChildren();
-    for (const s of data.series.filter(s=>selected.includes(s.id))) {
-      const p=document.createElement("p"),a=document.createElement("a");
-      p.textContent=laborSeriesName(s)+": "+s.source+". "+(s.measure_type === "labor_level" && selectedSeriesRate(s,"series") !== "change" ? "Published values. " : "Changes calculated from published levels. ");
-      const url=s.definition.match(/https:\/\/[^\s]+/);
-      if (url) { a.href=url[0];a.textContent="Source";a.target="_blank";a.rel="noopener noreferrer";p.append(a); }
-      if (s.id.startsWith('adp_')) p.append(" Data © ADP; noncommercial informational use.");
-      host.append(p);
+    const groups=new Map(),items=data.series.filter(s=>selected.includes(s.id));
+    for(const s of items) {
+      if(!groups.has(s.source)) groups.set(s.source,[]);
+      groups.get(s.source).push(s);
     }
+    for(const [source,members] of groups) {
+      const p=document.createElement("p");
+      members.forEach((s,index)=>{
+        if(index) p.append(", ");
+        const url=s.definition.match(/https:\/\/[^\s]+/)?.[0] || data.series_releases?.[s.id]?.url;
+        if(url) {const link=document.createElement("a");link.href=url;link.textContent=displaySeriesName(s);link.target="_blank";link.rel="noopener noreferrer";p.append(link);}
+        else p.append(displaySeriesName(s));
+      });
+      p.append(": "+source+".");host.append(p);
+    }
+    if(items.some(s=>s.id.startsWith("adp_"))) {const p=document.createElement("p");p.textContent="Data © ADP; noncommercial informational use.";host.append(p);}
   }
   $("recession-source").hidden = !$("recessions").checked;
   $("source-help").textContent = selected.length
@@ -1488,7 +1515,7 @@ function draw() {
       (items.some(s => s.aggregation === "BEA published quarterly levels") ? " PCE uses BEA quarterly data." : "") +
       (items.some(s => s.aggregation === "Quarterly average of monthly levels") ? " Other monthly measures use quarterly averages." : "");
   if (data.series.some(s => selected.includes(s.id) && isIndexMeasure(s)))
-    $("chart-note").textContent += " Indexes use standard deviations from 2016–2019; the table shows published values.";
+    $("chart-note").textContent += " Indexes use standard deviations from 2016–2019; the CSV uses published values.";
   if (selected.includes("real_retail") && ["year", "reported"].includes(selectedSeriesRate(items.find(s=>s.id==="real_retail"),rate)))
     $("chart-note").textContent += " Real retail gaps reflect missing October 2025 CPI used in the deflator.";
   if (data.series.some(s => selected.includes(s.id) && s.price_basis === "Nominal"))
@@ -1533,20 +1560,21 @@ function draw() {
   if (items.some(s=>s.seasonal_adjustment === "NSA" && !s.id.startsWith("import_") && s.family !== "Market rents")) $("chart-note").textContent += " NSA series are not seasonally adjusted.";
   if (selected.includes("stl_price_pressures")) $("chart-note").textContent += " Price Pressures Measure: probability of PCE inflation exceeding 2.5% over the next 12 months, not an inflation rate.";
   if (isLaborView()) {
-    $("chart-note").textContent = (laborNormalized(rate) ? "Mixed units on the same axis: standardized to each series’ 2016–2019 average and standard deviation. Table shows original units. " : "") +
+    $("chart-note").textContent = (laborNormalized(rate) ? "Mixed units on the same axis: standardized to each series’ 2016–2019 average and standard deviation. CSV uses original units. " : "") +
       (items.some(s=>s.measure_type === "labor_level") ? items.some(s=>s.measure_type !== "labor_level") ? "Choose growth rates beside each series; rates and job counts keep published units. " : "Published values; no growth transformation. " : "") +
       (quarterlyChart() ? "Quarterly view; monthly levels are averaged over complete quarters. " : "") +
       (items.some(s=>s.seasonal_adjustment === "NSA") ? "NSA series are not seasonally adjusted. " : "");
     if (items.some(s=>isEmploymentCount(s) && selectedSeriesRate(s,rate) === "change")) $("chart-note").textContent = $("chart-note").textContent.replace("Published values; no growth transformation. ","")+" Employment changes are in thousands, not percent. ";
     if (items.some(s=>/^(LNS|CE16OV|UNRATE|U[1-6]RATE|UEMP)/.test(s.code || "") && dates.some(x=>x.d >= "2025-10" && x.d <= "2026-10" && valuesFor(s,rate)[x.i] == null)))
       $("chart-note").textContent += "Household-survey gaps reflect missing October 2025 observations.";
-    if (items.some(s=>s.benchmark_unavailable && laborNormalized(rate,seriesAxis(s)))) $("chart-note").textContent += " Series without the full pre-pandemic history appear in the table only.";
+    if (items.some(s=>s.benchmark_unavailable && laborNormalized(rate,seriesAxis(s)))) $("chart-note").textContent += " Series without the full pre-pandemic history are available in the CSV only.";
   }
   if (selected.some(id => id.startsWith("import_")) && dates.some(x => x.d >= "2025-10" && x.d <= "2026-10" && selected.some(id => id.startsWith("import_") && valuesFor(data.series.find(s => s.id === id),rate)[x.i] === null)))
     $("chart-note").textContent += " Import-price gaps reflect missing BLS October 2025 data.";
   if ($("recessions").checked)
     $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
-  document.querySelector(".chart-notes").hidden=!$("chart-note").textContent.trim();
+  $("chart-context-note").textContent=chartContextNote($("chart-note").textContent);
+  $("chart-context-note").hidden=!$("chart-context-note").textContent;
   if (chart) {
     const scales = valueScales(12,datasets);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;

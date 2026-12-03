@@ -204,7 +204,9 @@
           <output id="slider-end-label" for="slider-end"></output>
         </div>
         <details class="sources">
-          <summary>Sources</summary>
+          <summary>Sources &amp; notes</summary>
+          <p id="chart-context-note" class="note" hidden></p>
+          <p id="chart-note" hidden></p>
           <p data-source-series="gscpi" hidden><a href="https://www.newyorkfed.org/research/policy/gscpi">New York Fed GSCPI</a>: Global supply-chain pressure, in published standard deviations. Not an official FRBNY or Federal Reserve estimate.</p>
           <p data-source-series="shortage" hidden><a href="https://www.matteoiacoviello.com/shortages.html">Caldara et al. Shortage Index</a>: Overall U.S. news-based shortage index.</p>
           <p data-source-series="epu" hidden><a href="https://www.policyuncertainty.com/us_monthly.html">U.S. Economic Policy Uncertainty</a>: Baker, Bloom and Davis news-based index from ten newspapers; latest month may be preliminary.</p>
@@ -222,22 +224,17 @@
           <p data-source-series="real_gdp real_private_final real_domestic_final real_business real_equipment real_structures real_intellectual real_residential real_government real_federal real_defense real_nondefense real_state_local real_exports real_exports_goods real_exports_services real_imports real_imports_goods real_imports_services" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA real GDP</a>: Quarterly real aggregates. Government excludes transfers. Exports are foreign purchases of U.S. output; imports are domestic purchases from abroad. Chained-dollar components are not additive.</p>
           <p data-source-series="industrial_production manufacturing_production ip_durable ip_nondurable ip_mining ip_utilities ip_motor_vehicles ip_consumer_goods ip_business_equipment ip_defense ip_construction_supplies ip_materials capacity_utilization capacity_manufacturing capacity_mining capacity_utilities" hidden><a href="https://www.federalreserve.gov/releases/g17/current/">Federal Reserve G.17</a>: Industrial output volumes and capacity utilization, via FRED. Utilization is percent of capacity.</p>
           <p data-source-series="real_retail" hidden><a href="https://fred.stlouisfed.org/series/RRSFS">Real retail sales</a>: Census sales deflated by CPI-U, published by FRED.</p>
-          <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden><a href="https://www.sca.isr.umich.edu/tables.html">Michigan household sentiment</a>: Published consumer sentiment, current conditions and expectations indexes.</p>
+          <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden><a href="https://www.sca.isr.umich.edu/tables.html">University of Michigan Surveys of Consumers</a>: Published consumer sentiment, current conditions and expectations indexes.</p>
           <p data-source-series="business_conditions business_outlook business_capex_outlook" hidden><a href="https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/manufacturing-business-outlook-survey">Philly Fed business sentiment</a>: Current conditions and six-month outlook indexes. Regional manufacturing survey; net percent reporting increases.</p>
           <p data-source-series="bbscdi scb_sentiment" hidden><a href="https://www.federalreserve.gov/econres/notes/feds-notes/measurement-and-effects-of-supply-chain-bottlenecks-using-natural-language-processing-20230206.html">Beige Book supply chains (Federal Reserve Board)</a>: Disruptions: Kliesen &amp; Werner (2022). Bottleneck sentiment: Soto (2023). Eight releases per year; higher readings signal more supply-chain pressure.</p>
           <p data-source-series="real_income" hidden><a href="https://fred.stlouisfed.org/series/RPI">Real personal income (BEA/FRED)</a>: Inflation-adjusted income before personal taxes.</p>
           <p data-source-series="real_disposable_income" hidden><a href="https://fred.stlouisfed.org/series/DSPIC96">Real disposable personal income (BEA/FRED)</a>: Income after personal taxes, adjusted for inflation.</p>
-          <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">Daily News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed.</p>
+          <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">Daily News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed. Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020).</p>
           <p data-source-series="nominal_manufacturing_shipments nominal_manufacturing_orders nominal_durable_shipments nominal_durable_orders nominal_ex_transport_orders nominal_core_capital_shipments nominal_core_capital_orders" hidden><a href="https://www.census.gov/manufacturing/m3/">Census shipments and orders</a>: Published nominal dollar values, seasonally adjusted. Core capital goods exclude defense and aircraft.</p>
           <p data-source-series="real_manufacturing_shipments real_manufacturing_orders real_durable_shipments real_durable_orders real_ex_transport_orders real_core_capital_shipments real_core_capital_orders" hidden><a href="https://www.bls.gov/ppi/">PPI-adjusted manufacturing estimates</a>: Census dollar values divided by BLS producer-price indexes. Approximate volume proxies; the Excel download includes deflators and methods.</p>
           <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.</p>
           <p id="source-help" hidden>Select a measure name for a brief definition.</p>
-          <details class="source-credits" hidden><summary>Data credits</summary>
-            <p data-source-series="news_sentiment" hidden>News Sentiment Index: Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020). Source: Federal Reserve Bank of San Francisco.</p>
-            <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden>Source: Surveys of Consumers, University of Michigan.</p>
-          </details>
         </details>
-        <details class="chart-notes"><summary>Notes</summary><p id="chart-note" class="note"></p></details>
         <div class="chart-actions">
           <button id="csv">Chart data <span>CSV ↓</span></button
           ><button id="png">Save chart <span>PNG ↓</span></button>

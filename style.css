@@ -1564,10 +1564,6 @@ body[data-dashboard="labor"] .series-panel label { padding-left:calc(6px + var(-
 .picker-subcategory > fieldset > legend { font-size:12px; font-weight:500; color:#60727d; }
 body[data-dashboard="labor"] .series-categories { display:grid; grid-template-columns:auto 1fr 1fr; }
 .picker-family + .picker-family { padding-top:8px; border-top:1px solid #e5ebee; }
-.chart-notes { margin:7px 0; font-size:12px; color:#60727d; }
-.chart-notes summary { cursor:pointer; width:fit-content; }
-.chart-notes .note { margin:5px 0; }
-.chart-notes[hidden] { display:none; }
 
 .picker-selected { margin:7px 0 2px; }
 .picker-selected > p { margin:0 0 4px; font-size:11px; font-weight:600; color:#426475; }
@@ -1646,8 +1642,7 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .date-slider { display:none; }
 .date-slider[hidden] { display:none; }
 .chart-section > .sources { border:0; padding:0; margin:7px 14px 7px 0; font-size:12px; }
-.chart-section > .sources:not([open]), .chart-section > .chart-notes:not([open]) { display:inline-block; vertical-align:top; }
-.chart-section > .chart-notes[hidden] { display:none; }
+.chart-section > .sources:not([open]) { display:inline-block; vertical-align:top; }
 .chart-section > .sources p { font-size:13px; line-height:1.45; }
 @media (min-width:851px) and (pointer:fine) {
   .date-slider:not([hidden]) { display:grid; grid-template-columns:76px minmax(0,1fr) 76px; align-items:center; gap:10px; margin:7px 0 2px; min-height:26px; color:#60727d; font-size:12px; }

@@ -226,7 +226,9 @@
           <output id="slider-end-label" for="slider-end"></output>
         </div>
         <details class="sources">
-          <summary>Sources</summary>
+          <summary>Sources &amp; notes</summary>
+          <p id="chart-context-note" class="note" hidden></p>
+          <p id="chart-note" hidden></p>
           <p data-source-series="zillow_zori" hidden><a href="https://www.zillow.com/research/data/">Zillow Observed Rent Index</a>: National all-homes asking rents, smoothed and seasonally adjusted. Data provided by Zillow Group.</p>
           <p data-source-series="headline core goods core_goods services core_services durables nondurables food energy housing health market market_core pce_nonhousing_services" hidden>
             <a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx">BEA PCE</a>: Consumer spending price indexes.
@@ -258,24 +260,25 @@
           <p data-source-series="flexible_cpi core_flexible_cpi" hidden>
             <a href="https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi">Atlanta Fed flexible-price CPI</a>: Prices that change relatively frequently.
           </p>
-          <p data-source-series="cyclical_pce" hidden>
-            <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed cyclical core PCE</a>: Inflation in categories sensitive to economic conditions.
+          <p data-source-series="cyclical_pce acyclical_pce" hidden>
+            <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed cyclical/acyclical core PCE</a>: Core inflation in categories more or less sensitive to economic conditions. Mahedy and Shapiro (2017).
           </p>
-          <p data-source-series="acyclical_pce" hidden>
-            <a href="https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/">SF Fed acyclical core PCE</a>: Inflation in categories less sensitive to economic conditions.
-          </p>
-          <p data-source-series="stl_price_pressures" hidden><a href="https://fred.stlouisfed.org/series/STLPPM">St. Louis Fed Price Pressures Measure</a>: Probability that PCE inflation over the next 12 months exceeds 2.5%. Shown as a percentage probability, not an inflation rate.</p>
           <p data-source-series="ismi" hidden>
             <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI</a>: Inflation-shock momentum, expressed as a share on the right axis—not an inflation rate.
-          </p>
+           Lansing and Shapiro (2026), headline PCE baseline (AR(1), k=3).</p>
           <p data-source-series="supply_headline_pce demand_headline_pce ambiguous_headline_pce supply_core_pce demand_core_pce ambiguous_core_pce" hidden>
             <a href="https://adamshap.github.io/supply-demand-webapp/">Supply and demand decomposition</a>: Selected contributions to PCE inflation, in percentage points.
           </p>
           <p data-source-series="exp_ny_1 exp_ny_3 exp_ny_5" hidden>
             <a href="https://www.newyorkfed.org/microeconomics/sce">NY Fed consumer survey</a>: Median inflation expectations at the selected horizons.
-          </p>
+           Survey of Consumer Expectations, © 2013–2026 Federal Reserve
+              Bank of New York (FRBNY). The SCE data are available without charge at
+              <a href="https://www.newyorkfed.org/microeconomics/sce">www.newyorkfed.org</a>
+              and may be used subject to license terms posted there. FRBNY disclaims
+              any responsibility for this analysis and interpretation of Survey of
+              Consumer Expectations data.</p>
           <p data-source-series="exp_mich_1 exp_mich_5_10" hidden>
-            <a href="https://www.sca.isr.umich.edu/tables.html">Michigan consumer survey</a>: Median inflation expectations at the selected horizons.
+            <a href="https://www.sca.isr.umich.edu/tables.html">University of Michigan Surveys of Consumers</a>: Median inflation expectations at the selected horizons.
           </p>
           <p data-source-series="exp_spf_cpi_1 exp_spf_pce_next exp_spf_core_pce_next exp_spf_cpi_10 exp_spf_pce_10" hidden>
             <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/inflation-forecasts">Philadelphia Fed SPF</a>: Median professional forecasts; quarterly observations.
@@ -289,15 +292,10 @@
           <p data-source-series="exp_bie" hidden>
             <a href="https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations">Atlanta Fed business survey</a>: Expected own-firm unit cost growth over the next year.
           </p>
-          <p data-source-series="pce_breadth_raw_ge3 pce_breadth_raw_ge4 pce_breadth_raw_lt0 pce_breadth_weighted_ge3 pce_breadth_weighted_ge4 pce_breadth_weighted_lt0" hidden>
-            <a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx">PCE breadth</a>: shares of 128 ISMI categories with 12-month inflation ≥3%, ≥4%, or below zero. Equal or prior-month expenditure weights; excludes the two negative accounting adjustments.
-          </p>
-          <p data-source-series="cpi_breadth_raw_ge3 cpi_breadth_raw_ge4 cpi_breadth_raw_lt0 cpi_breadth_weighted_ge3 cpi_breadth_weighted_ge4 cpi_breadth_weighted_lt0" hidden>
-            <a href="https://www.bls.gov/cpi/tables/relative-importance/">CPI breadth</a>: shares of 64 non-overlapping CPI-U categories with 12-month inflation ≥3%, ≥4%, or below zero. Equal or price-updated expenditure weights; NSA indexes. Missing BLS months stay blank. Household furnishings and operations is grouped to preserve full coverage.
-          </p>
           <p data-source-series="mct" hidden>
             <a href="https://www.newyorkfed.org/research/policy/mct">NY Fed core trend</a>: Model estimate of persistent core PCE inflation; published annual rate.
-          </p>
+           Multivariate Core Trend estimates are not official estimates of the
+              New York Fed, its President, the Federal Reserve System or the FOMC.</p>
           <p data-source-series="exp_market_5" hidden>
             <a href="https://fred.stlouisfed.org/series/T5YIE">5-year Treasury breakeven</a>: Monthly averages; include risk and liquidity premiums.
           </p>
@@ -311,23 +309,10 @@
             <a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.
           </p>
           <p id="source-help" hidden>Select a measure name for a brief definition.</p>
-          <details class="source-credits" hidden>
-            <summary>Data credits</summary>
             <p data-source-series="stl_price_pressures" hidden><a href="https://fred.stlouisfed.org/series/STLPPM">St. Louis Fed Price Pressures Measure</a>: Probability that PCE inflation over the next 12 months exceeds 2.5%. Shown as a percentage probability, not an inflation rate.</p>
-          <p data-source-series="ismi" hidden>ISMI: Lansing and Shapiro (2026), headline PCE baseline (AR(1), k=3).</p>
-            <p data-source-series="cyclical_pce acyclical_pce" hidden>SF Fed cyclical/acyclical measures: Mahedy and Shapiro (2017).</p>
             <p data-source-series="median_pce median_cpi trimmed_cpi" hidden>
               Cleveland Fed data and derived rates:
               <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-            </p>
-            <p data-source-series="exp_mich_1 exp_mich_5_10" hidden>Michigan data: Surveys of Consumers, University of Michigan.</p>
-            <p data-source-series="exp_ny_1 exp_ny_3 exp_ny_5" hidden>
-              Source: Survey of Consumer Expectations, © 2013–2026 Federal Reserve
-              Bank of New York (FRBNY). The SCE data are available without charge at
-              <a href="https://www.newyorkfed.org/microeconomics/sce">www.newyorkfed.org</a>
-              and may be used subject to license terms posted there. FRBNY disclaims
-              any responsibility for this analysis and interpretation of Survey of
-              Consumer Expectations data.
             </p>
             <p data-source-series="pce_breadth_raw_ge3 pce_breadth_raw_ge4 pce_breadth_raw_lt0 pce_breadth_weighted_ge3 pce_breadth_weighted_ge4 pce_breadth_weighted_lt0" hidden>
             <a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx">PCE breadth</a>: shares of 128 ISMI categories with 12-month inflation ≥3%, ≥4%, or below zero. Equal or prior-month expenditure weights; excludes the two negative accounting adjustments.
@@ -335,13 +320,7 @@
           <p data-source-series="cpi_breadth_raw_ge3 cpi_breadth_raw_ge4 cpi_breadth_raw_lt0 cpi_breadth_weighted_ge3 cpi_breadth_weighted_ge4 cpi_breadth_weighted_lt0" hidden>
             <a href="https://www.bls.gov/cpi/tables/relative-importance/">CPI breadth</a>: shares of 64 non-overlapping CPI-U categories with 12-month inflation ≥3%, ≥4%, or below zero. Equal or price-updated expenditure weights; NSA indexes. Missing BLS months stay blank. Household furnishings and operations is grouped to preserve full coverage.
           </p>
-          <p data-source-series="mct" hidden>
-              Multivariate Core Trend estimates are not official estimates of the
-              New York Fed, its President, the Federal Reserve System or the FOMC.
-            </p>
-          </details>
         </details>
-        <details class="chart-notes"><summary>Notes</summary><p id="chart-note" class="note"></p></details>
         <div class="chart-actions">
           <button id="csv">Chart data <span>CSV ↓</span></button
           ><button id="png">Save chart <span>PNG ↓</span></button>
