@@ -1634,10 +1634,57 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 #heatmap-detail:empty { display:none; }
 
 @media(max-width:640px) {
-  .toolbar .range-group { gap:8px; }
-  .toolbar .range-group label { font-size:11px; line-height:1.2; }
-  .toolbar .range-group input[type="month"] { height:32px; min-height:32px; margin-top:3px; padding:3px 7px; font-size:14px; border-radius:7px; }
-  .toolbar .range-group input[type="month"]:focus { font-size:16px; }
+  .toolbar .range-group {
+    flex: 1 0 100%;
+    align-items: center;
+    gap: 0;
+    border-block: 1px solid #e0e7ea;
+  }
+  .toolbar .range-group label {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: 12px;
+    color: #60727d;
+  }
+  .toolbar .range-group label + label::before {
+    content: "";
+    width: 1px;
+    height: 16px;
+    margin-right: 4px;
+    background: #d8e2e7;
+  }
+  .toolbar .range-group label span {
+    color: #254f6a;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .toolbar .range-group label:focus-within {
+    outline: 2px solid #64859a;
+    outline-offset: -2px;
+    border-radius: 5px;
+  }
+  .toolbar .range-group input[type="month"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .toolbar .range-group input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    cursor: pointer;
+  }
 }
 
 /* Related dashboards stay separate from the three sections of this dashboard. */

@@ -1716,6 +1716,8 @@ function selectRangeMonth(draft, value, target, min, max) {
 let rangeDraft = null, rangeTarget = "start", rangeYear;
 function updateDateRangeLabel() {
   const start = $("start").value, end = $("end").value;
+  $("mobile-start").textContent = start ? month(start) : "Choose month";
+  $("mobile-end").textContent = end ? month(end) : "Choose month";
   $("date-range-label").textContent = start && end ? month(start) + " – " + month(end) : "Choose dates";
 }
 function positionDateRange() {
