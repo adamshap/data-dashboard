@@ -1541,6 +1541,30 @@ label:has(> #rate) { display:none; }
 .labor-definition { white-space:normal; text-align:left; padding:8px 6px; color:#60727d; font-size:12px; line-height:1.45; }
 @media(max-width:640px) {
  .toolbar > .series-control { width:100%; }
+ .series-control > .control-label { display:none; }
+ .series-control #series-picker > summary { padding:0 5px; gap:7px; font-weight:500; }
+ .range-options .presets {
+   display:grid;
+   grid-template-columns:repeat(6,minmax(0,1fr));
+   flex:1 1 190px;
+   max-width:320px;
+   gap:1px;
+   padding:3px;
+   border-radius:9px;
+   background:#edf3f6;
+ }
+ .range-options .presets button {
+   min-width:0;
+   height:34px;
+   border-radius:6px;
+   padding:0 3px;
+   color:#476474;
+ }
+ .range-options .presets button[aria-pressed="true"] {
+   background:#fff;
+   color:#164b70;
+   box-shadow:0 1px 3px #24364026;
+ }
  #legend > .series-choice { display:grid; width:100%; grid-template-columns:15px minmax(0,1fr) 20px; gap:2px 6px; }
  #legend .series-choice > .swatch { grid-row:1; grid-column:1; }
  #legend .series-choice .series-name { grid-row:1; grid-column:2; }
