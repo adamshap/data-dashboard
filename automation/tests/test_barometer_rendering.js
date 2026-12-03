@@ -13,8 +13,8 @@ class Node {
 }
 const kinds=['inflation','activity','wage','tightness','employment'];
 const roots=kinds.map(k=>{const n=new Node();n.id=k+'-barometer';return n;});
-const payload=kind=>({version:'v1',model:'xgboost',estimator_method:kind==='activity'?'xgboost-direct-gdp-v3':kind==='employment'?'xgboost-payroll-consensus-residual-v2':'xgboost-labor-v1',kind,
- target_rate:kind==='employment'?'monthly_change':kind==='tightness'?'level':'quarterly_annualized',forecast_horizon_months:3,units:kind==='employment'?'thousands':kind==='tightness'?'ratio':'percent',
+const payload=kind=>({version:'v1',model:kind==='inflation'?'ridge':'xgboost',target_end:'2027-01',estimator_method:kind==='activity'?'xgboost-direct-gdp-v3':kind==='employment'?'xgboost-payroll-consensus-residual-v2':'xgboost-labor-v1',kind,
+ target_rate:kind==='inflation'?'forward_three_month_annualized':kind==='employment'?'monthly_change':kind==='tightness'?'level':'quarterly_annualized',forecast_horizon_months:3,units:kind==='employment'?'thousands':kind==='tightness'?'ratio':'percent',
  as_of:kind==='inflation'?'2026-11':'2026-12-01',as_of_month:'2026-12',target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':'2026Q4',target_quarter:'2026Q4',
  benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,benchmark_source:{updated:'2026-11-01',vintage:'2026-02'},position:.6,
  history:[{date:'2010-01',value:.8,position:.2,benchmark:3.8,target_period:kind==='employment'?'2009-12':kind==='tightness'?'2010-04':'2010Q1'},

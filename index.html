@@ -351,9 +351,8 @@
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The inflation barometer maps the dashboard’s many inflation indicators into one inflation pressure metric using XGBoost. The model builds small decision trees in sequence, each correcting errors from the earlier trees, to predict headline PCE inflation three months ahead using current readings and 12 monthly lags.</p>
-              <p class="note">The percentage shown is the model’s estimate of year-over-year headline PCE inflation three months ahead. The midpoint of the barometer is set to 2%. The endpoints reflect the lowest and highest historical predictions.</p>
-              <p class="note">Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost: A Scalable Tree Boosting System</a>.</p>
+              <p class="note">The barometer starts with core PCE inflation over the past year. Ridge regression adjusts that pace using 80 indicators, based on their recent momentum and how far they are from their own trends.</p>
+              <p class="note">The reading is forecast headline PCE inflation over the next three months, expressed at an annual rate. The midpoint is 2%.</p>
             </details>
           </div>
           <div class="barometer-pair">
@@ -368,13 +367,13 @@
                 <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
                 <text x="52" y="245" class="barometer-dial-label">Below target</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above target</text>
                 <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Model-implied 3-months-ahead inflation</text>
+                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Next 3 months · annualized</text>
               </svg>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: 2% target.</p>
               <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Inflation Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
-              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Model-implied<br>3-months-ahead inflation</span></div>
+              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 3 months<br>annualized</span></div>
             </details>
           </div>
         </section>

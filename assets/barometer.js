@@ -104,7 +104,7 @@
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
       if (employment ? result.target_rate !== "monthly_change" : wage || activity ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== 3) throw Error("Barometer horizon unavailable");
-      if (result.model !== "xgboost") throw Error("Barometer model updating");
+      if ((activity || labor ? result.model !== "xgboost" : result.model !== "ridge" || result.target_rate !== "forward_three_month_annualized")) throw Error("Barometer model updating");
       if (labor && result.units !== (employment ? "thousands" : wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
       if (employment && (result.estimator_method !== "xgboost-payroll-consensus-residual-v2" || result.kind !== "employment")) throw Error("Employment model updating");
       if (labor && !employment && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== (wage ? "wage" : "tightness"))) throw Error("Labor model updating");
@@ -125,8 +125,9 @@
         if (employment) root.querySelector(".barometer-benchmark-vintage").textContent=result.benchmark_source.current==="Murray and Vidangos" ? "Published estimates through "+result.benchmark_source.published_through.replace("Q"," Q")+"." : "CBO projection vintage: "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.vintage+"-01T00:00:00Z"))+".";
         if (activity) root.querySelector(".barometer-cbo-date").textContent="CBO source updated "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.updated+"T00:00:00Z"))+".";
       } else {
-        root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Model-implied 3-months-ahead inflation " + latestValue.toFixed(2) + "%.");
-        root.querySelector(".barometer-period").textContent = new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of + "-01T00:00:00Z"));
+        root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. Annualized headline PCE inflation over the next three months " + latestValue.toFixed(2) + "%.");
+        const formatMonth = m => new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(m + "-01T00:00:00Z"));
+        root.querySelector(".barometer-period").textContent = formatMonth(result.as_of)+" – "+formatMonth(result.target_end);
       }
       root.querySelector(".barometer-dial").removeAttribute("hidden");
       root.querySelector(".barometer-status").hidden = true;
