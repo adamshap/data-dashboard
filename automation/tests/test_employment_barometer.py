@@ -5,10 +5,35 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from employment_barometer import first_releases, cbo_projection, benchmark, inputs, forecast_periods, load_cbo, CBO_URL, CBO_PAGE
+from employment_barometer import first_releases, cbo_projection, benchmark, inputs, forecast_periods, load_cbo, prediction_sample, CBO_URL, CBO_PAGE
 
 
 class EmploymentTests(unittest.TestCase):
+    def test_consensus_is_offset_and_target_is_realized_surprise(self):
+        X=np.arange(20,dtype=float).reshape(5,4)
+        y=np.array([120.,90.,150.,180.,np.nan])
+        survey=np.array([100.,np.nan,140.,160.,92.])
+        training,target,current,baseline,residual=prediction_sample(X,y,survey,np.arange(4),4,{})
+        self.assertTrue(residual)
+        np.testing.assert_equal(target,[20.,10.,20.])
+        np.testing.assert_equal(training[:,:-1],X[[0,2,3],:-1])
+        self.assertTrue(np.isnan(training[:,-1]).all())
+        self.assertTrue(np.isnan(current[:,-1]).all())
+        self.assertEqual(baseline,92.)
+        self.assertEqual(baseline+15.,107.)
+
+    def test_unavailable_consensus_falls_back_to_direct_target(self):
+        X=np.ones((5,4));y=np.array([120.,90.,150.,180.,np.nan])
+        survey=np.array([100.,np.nan,140.,160.,np.nan])
+        training,target,current,baseline,residual=prediction_sample(X,y,survey,np.arange(4),4,{})
+        self.assertFalse(residual)
+        np.testing.assert_equal(target,y[:4])
+        self.assertEqual(baseline,0.)
+        self.assertTrue(np.isnan(training[:,-1]).all())
+        self.assertTrue(np.isnan(current[:,-1]).all())
+        survey[-1]=92.
+        self.assertFalse(prediction_sample(X,y,survey,np.arange(4),4,None)[-1])
+
     def fixture(self):
         dates=pd.period_range('2024-01','2026-12',freq='M')
         def series(key,values):
