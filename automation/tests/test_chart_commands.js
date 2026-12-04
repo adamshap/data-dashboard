@@ -239,6 +239,21 @@ for (const [request,period] of [
   ["Show 2025-01 to 2025-12",["2025-01","2025-12"]],
   ["Plot the chart from Q1 2024 to Q3 2025",["Q1 2024","Q3 2025"]],
 ]) assert.deepEqual(commands.parse(request),{action:"range",period},request);
+for (const start of ["show 2025","Show January 2025","Display Q2 2025","show 2024-03"]) {
+  const choices=commands.dateOnlySuggestions(start);
+  assert.deepEqual(choices,[{label:"only",value:start+" only"},{label:"to",value:start+" to "}]);
+  assert.equal(commands.inlineSuffix(start,choices.map(choice=>choice.value))," only");
+}
+for (const partial of ["show 2025 t","show 2025  to"]) {
+  const choices=commands.dateOnlySuggestions(partial);
+  assert.deepEqual(choices,[{label:"to",value:partial+(partial.endsWith("to")?" ":"o ")}]);
+}
+for (const complete of ["show 2025 only","show 2025 to ","show 2025 to July 2026"]) {
+  assert.deepEqual(commands.dateOnlySuggestions(complete),[]);
+}
+for (const unrelated of ["show core PCE in 2025","show 10 years","show nonsense 2025"]) {
+  assert.equal(commands.dateOnlySuggestions(unrelated),null);
+}
 for (const prefix of ["include cumulative growth of ","Could you add compounded growth for ",
   "Include cumualtive gorwth of ","Show cumulative change in "]) {
   const request=prefix+"super";
