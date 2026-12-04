@@ -91,7 +91,7 @@ const ChartCommands = (() => {
     "against SERIES","alongside SERIES","relative to its START–END average"];
   const prePandemic = ["2016","2019"];
   const vocabulary = ("please show plot display visualize graph compare compared against relative series average mean median annual monthly " +
-    "percentile standard deviation covariance correlation variance filter detrend trailing smooth rebase " +
+    "percentile standard deviation covariance correlation variance filter detrend detrended detrending removed trailing smooth rebase " +
     "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
     "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
   const shorthand = {
@@ -377,7 +377,8 @@ const ChartCommands = (() => {
       .map(part => part.trim()).filter(Boolean);
     const requests=[];
     for (const part of parts) {
-      if (viewOperand(part) && clearSeriesOnly.test(normalize(requests.at(-1) || "")))
+      if ((viewOperand(part) && clearSeriesOnly.test(normalize(requests.at(-1) || ""))) ||
+          repeatReplacement(normalize((requests.at(-1) || "")+" and "+part)))
         requests[requests.length-1]+=" and "+part;
       else requests.push(part);
     }
@@ -445,6 +446,8 @@ const ChartCommands = (() => {
       new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+"\\b| as (?:an? |the )?"+eventNoun+"\\b","i").test(text);
   }
   const contributionTargets = {
+    supplyDemandHeadline:/^(?:(?:headline|total) )?(?:pce )?(?:supply and demand(?: driven)?|supply demand(?: driven)?|supply driven and demand driven)(?: (?:headline|total))?(?: pce)?$/,
+    supplyDemandCore:/^(?:core(?: pce)? (?:supply and demand(?: driven)?|supply demand(?: driven)?)|(?:supply and demand(?: driven)?|supply demand(?: driven)?) core(?: pce)?)$/,
     gdp:/^(?:real )?(?:gdp|gross domestic product)(?: growth)?$/,
     headline:/^(?:(?:headline|overall|total) (?:pce|inflation)|headline|overall|pce)$/,
     core:/^(?:core(?: pce)?|pce (?:core|(?:ex|excluding|without) food and energy))$/,
@@ -532,7 +535,20 @@ const ChartCommands = (() => {
   const repeatGapLead=new RegExp("^"+gapOpener+"(?:"+existingGap+" "+gapPlacements+" "+equivalentGap+
     "|"+equivalentGap+"|(?:repeat|rerun|reuse|recreate|replicate|mirror|do) "+existingGap+") "+gapBasis+" ","i");
   const gapPlacementTail=new RegExp(" "+gapPlacements+" "+existingGap+"$","i");
+  function repeatReplacementParts(text) {
+    return text.match(/^(?:remove|drop|delete|unselect|deselect|take off) (.+?) (?:and then|and|then) (.+)$/i);
+  }
+  function repeatReplacement(text) {
+    const parts=repeatReplacementParts(text);
+    const followUp=parts && repeatRequest(parts[2]);
+    return followUp ? {...followUp,replace:parts[1]} : null;
+  }
   function repeatOperand(text) {
+    const replacement=repeatReplacementParts(text);
+    if (replacement) {
+      const followUp=repeatOperand(replacement[2]);
+      return followUp && [text.slice(0,-replacement[2].length)+followUp[0],followUp[1]];
+    }
     const view=viewOperand(text);
     const operand=view?.operand ?? text;
     const match=operand.match(repeatGapLead) || operand.match(repeatPrefix);
@@ -575,6 +591,33 @@ const ChartCommands = (() => {
     }
     return [...new Set(templates.filter(choice=>choice.toLowerCase().startsWith(operand.toLowerCase())).map(choice=>prefix+choice))];
   }
+  const detrendMethods=["a linear trend","a quadratic trend","a cubic trend","the HP filter",
+    "a 5-year trailing average","a 10-year trailing average","an exponential trend","a logarithmic trend","a power trend"];
+  function detrendMethod(input) {
+    const method=normalize(input).replace(/^(?:using|with|by|use|subtract) +/i,"").replace(/^(?:the|an?) +/i,"");
+    if (/^(?:linear|quadratic|cubic|exponential|logarithmic|power)(?: trend)?$/i.test(method))
+      return {kind:"detrend",trend:method.split(" ")[0].toLowerCase()};
+    if (/^(?:HP|Hodrick[–-]Prescott)(?: filter| trend| cycle)?$/i.test(method)) return {kind:"hpCycle"};
+    const trailing=method.match(/^(\d+)[ -]years?'? (?:trailing|moving) (?:average|mean)$/i);
+    return trailing ? {kind:"trailingCycle",years:Number(trailing[1])} : null;
+  }
+  function detrendedRequest(text,period,lambda) {
+    const view=viewOperand(text)?.operand || text;
+    const method=view.match(/ (?:using|with|via|by subtracting)(?: (.*))?$/i);
+    const withoutMethod=method && !/^with (?:its|the) trend removed$/i.test(method[0].trim());
+    const subject=withoutMethod ? view.slice(0,method.index) : view;
+    const series=subject.match(/^(?:the )?(?:detrended (?:version|series|values) (?:of|for) |detrended )(.+)$/i)?.[1] ||
+      subject.match(/^(?:what (?:does|would)|how (?:does|would)) (.+?) look(?: like)? (?:after detrending|detrended|without (?:its|the) trend)$/i)?.[1] ||
+      subject.match(/^(?:remove|strip|subtract|take) (?:out )?(?:the |its )?trend (?:from|out of|in) (.+)$/i)?.[1] ||
+      subject.match(/^(?:the )?(.+?) (?:detrended|after detrending|with (?:its|the) trend removed|without (?:its|the) trend)$/i)?.[1] ||
+      subject.match(/^detrend (.+)$/i)?.[1];
+    if (!series) return null;
+    if (!withoutMethod && /^detrend /i.test(subject)) return null;
+    if (!withoutMethod || !method[1]) return {action:"chooseDetrend",series,period};
+    const choice=detrendMethod(method[1]);
+    return choice ? {action:"overlay",series,period,...choice,...(lambda!==undefined ? {lambda} : {})}
+      : {action:"chooseDetrend",series,period};
+  }
   function parse(input) {
     const raw=input.trim();
     const prefix=replacementPrefix(raw);
@@ -594,7 +637,7 @@ const ChartCommands = (() => {
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
     if (event) return {action:"event",date:event[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
     let text=namedEvent ? normalize(raw) : candidate;
-    const repeated=repeatRequest(text);
+    const repeated=repeatReplacement(text) || repeatRequest(text);
     if (repeated) return repeated;
     const anchored=anchoredRequest(text);
     if (anchored) return anchored;
@@ -647,6 +690,8 @@ const ChartCommands = (() => {
       recentMonths=monthCount(recent[1],recent[2]);
       text=text.slice(0,recent.index);
     }
+    const detrended=detrendedRequest(text,period,lambda);
+    if (detrended) return detrended;
     const gapAverage=text.match(new RegExp("^(?:(?:show|plot|compare) )?((?:the |this |current |plotted )?(?:"+gapWords.join("|")+
       ")) (?:with|alongside|together with|overlaid with) (?:its |the )?"+averageReference+"$","i"));
     if (gapAverage) {
@@ -851,7 +896,8 @@ const ChartCommands = (() => {
   function contributionSuggestions(input, scope) {
     const names=scope==="gdp" ? ["GDP","real GDP","GDP growth"] : ["core PCE","headline PCE","services","non-housing services","goods",
       "PCE services","PCE goods","supercore PCE","nonhousing services","non housing services",
-      "services excluding housing","services ex housing","core services ex housing"];
+      "services excluding housing","services ex housing","core services ex housing",
+      "supply and demand driven inflation","supply and demand driven core PCE inflation"];
     const base=input.trimStart();
     const starter=base.match(new RegExp("^("+contributionStart+")\\s+","i"))?.[0] || "";
     if (!starter && !/^(?:contrib|(?:a )?stack|bar|column)/i.test(base)) return [];
@@ -1208,6 +1254,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
