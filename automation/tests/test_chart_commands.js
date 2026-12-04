@@ -195,4 +195,6 @@ assert.ok(commands.starterSuggestions("What’s").includes("What’s the standar
 assert.ok(commands.starterSuggestions("Shade").includes("Shade from START to END and label it LABEL"));
 assert.ok(commands.afterSeries("Show Dallas Fed trimmed mean").includes("Show Dallas Fed trimmed mean relative to its START–END average"));
 assert.ok(commands.afterSeries("Filter Dallas Fed trimmed mean").includes("Filter Dallas Fed trimmed mean using the HP filter"));
+const partialFilter="Filter Dallas Fed trimmed mean us";
+assert.equal(commands.inlineSuffix(partialFilter,commands.predictivePhrases(partialFilter)),"ing ");
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
