@@ -14,6 +14,7 @@ let data,
 const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
 const chartAnalysis = [];
 const chartEvents = [];
+let lastChartPlot;
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
@@ -34,6 +35,7 @@ function readViewPreferences() {
 }
 const savedView=readViewPreferences();
 if(savedView) {
+  lastChartPlot=savedView.lastChartPlot;
   selected=[...new Set(savedView.selected)];
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,5).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
@@ -51,7 +53,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,lastChartPlot,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -2906,7 +2908,7 @@ function commandAliases(series) {
       treasuryHorizon+"-year breakeven",treasuryHorizon+"-year Treasury breakeven"] : []),
     ...(series.id==="vacancy_unemployment" ? ["V/U ratio","VU ratio","VU"] : []),
     series.id==="trimmed"?"trimmed mean":"",
-    ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend"] : []),
+    ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend","New York Fed measure","New York Fed trend measure"] : []),
   ].filter(name=>typeof name==="string" && name.trim()))];
 }
 function commandNames(series) {
@@ -3495,7 +3497,122 @@ async function applyToPlottedSeries(command) {
   if (outcomes.every(result=>result.error)) return {error:outcomes.map(result=>result.error).join(" ")};
   return {message:outcomes.map(result=>result.message || result.error).join(" ")};
 }
+function repeatSource(gap=false) {
+  if (gap) return chartAnalysis[gapIndex()] ||
+    chartAnalysis.findLast(item=>["relative","relativeTrailing"].includes(item.kind));
+  if (lastChartPlot?.kind==="series" && selected.includes(lastChartPlot.ids?.[0]))
+    return {ids:lastChartPlot.ids.filter(id=>selected.includes(id))};
+  const entry=chartAnalysis.findLast(item=>item.label===lastChartPlot?.label && !item.gapBenchmark)
+    || chartAnalysis.findLast(item=>!item.gapBenchmark);
+  return entry || (selected.length ? {ids:[...selected]} : null);
+}
+function repeatedCalculation(source,replacements,items,colorIndex) {
+  const ids=source.ids.map(id=>replacements.get(id) || id);
+  const rate=$("rate").value;
+  const inputs=ids.map(id=>items.find(item=>item.id===id));
+  const rates=inputs.map((item,i)=>{
+    const original=data.series.find(s=>s.id===source.ids[i]);
+    const previous=source.sourceRates?.[i] || selectedSeriesRate(original,rate);
+    return commandRateChoice(item,previous) || selectedSeriesRate(item,rate);
+  });
+  const gapInput=source.gapInput && repeatedCalculation(source.gapInput,replacements,items,colorIndex);
+  const seriesInput=source.seriesInput && repeatedCalculation(source.seriesInput,replacements,items,colorIndex);
+  const units=inputs.map((item,i)=>chartDataset(item,[],rates[i],selectedChartType(),colorIndex).unit);
+  const anchored=["cumulativeGrowth","normalizedIndex"].includes(source.kind);
+  const sourceUnit=anchored ? source.sourceUnit : (gapInput || seriesInput)?.sourceUnit ||
+    (source.selectedGap ? units[0]!==units[1] ? "difference" : units[0]==="percent" ? "pp" : units[0] : units[0]);
+  const names=gapInput ? ["Gap"] : seriesInput ? [seriesInput.label] : inputs.map(legendSeriesName);
+  const base=quarterlyChart() && source.base ? `Q${+source.base.slice(5)/3} ${source.base.slice(0,4)}` : source.base && month(source.base);
+  const label=anchored ? names[0]+(source.kind==="cumulativeGrowth" ? " · Cumulative growth since " : " · 100 in ")+base
+    : analysisLabel(source,names,source.period);
+  return {...source,ids,label,colorIndex,sourceUnit,sourceRates:rates,gapInput,seriesInput,
+    projections:inputs.map((item,i)=>chartValueProjection(item,rates[i])),
+    ...(source.style ? {style:{...source.style,color:undefined}} : {})};
+}
+async function repeatChart(command) {
+  const source=repeatSource(command.gap);
+  if (!source) return {error:command.gap ? "Plot a gap first." : "Plot or calculate a series first, then ask to do the same for another series."};
+  const snapshot=data;
+  const single=findCommandSeries(command.series,snapshot.series);
+  const together=single.error && command.series.split(/\s+(?:and|against|versus|vs\.?|with|alongside)\s+/i);
+  const matches=together?.length>1 ? together.map(name=>findCommandSeries(name,snapshot.series)) : [single];
+  const unknown=matches.find(match=>match.error);
+  if (unknown) return unknown;
+  const ids=[...new Set(matches.map(match=>match.series.id))];
+  const dependencies=[...new Set([...source.ids,...ids])];
+  const range=[$("start").value,$("end").value];
+  if (!source.kind && new Set([...selected,...ids]).size>5) return {error:"The chart supports up to five selected series."};
+  try {await DashboardData.ensure(snapshot,dependencies);}
+  catch {return {error:"Could not load the requested series."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  if (!source.kind) {
+    const before=source.ids.map(id=>({id,rate:chartRates[id],axis:chartAxes[id],style:chartStyles[id]}));
+    const next=[...new Set([...selected,...ids])];
+    if (!await changeSelection(next)) return {error:"Could not add the requested series."};
+    for (const [i,id] of ids.entries()) {
+      if (before.some(item=>item.id===id)) continue;
+      const prior=before[i] || before[0];
+      const item=chartSeries().find(series=>series.id===id);
+      const chosen=prior.rate && commandRateChoice(item,prior.rate);
+      if (chosen) chartRates[id]=chosen;
+      if (prior.axis) chartAxes[id]=prior.axis;
+      if (prior.style) chartStyles[id]={...prior.style,color:undefined};
+    }
+    if ($("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
+    draw();renderSources();
+    return {message:"Added "+matches.map(match=>legendSeriesName(match.series)).join(" and ")+" to the chart."};
+  }
+  const paired=source.ids.length===2;
+  if (paired && ids.length>2) return {error:"Name up to two series for this comparison."};
+  const groups=paired ? [ids] : ids.map(id=>[id]);
+  const items=dependencies.map(id=>snapshot.series.find(s=>s.id===id));
+  const quarterly=quarterlyChart();
+  if ((spendingView || isLaborView()) && !quarterly && items.some(s=>s.frequency==="Quarterly"))
+    return {error:"Switch the chart to quarterly data before combining it with a quarterly series."};
+  const inputs=quarterly ? items.map(s=>asQuarterlySeries(s,snapshot.dates)) : items;
+  const additions=[];
+  for (const targets of groups) {
+    const replacements=new Map(targets.map((id,i)=>[source.ids[i],id]));
+    const candidate=repeatedCalculation(source,replacements,inputs,chartAnalysis.length+additions.length);
+    if (candidate.ids.length===2 && candidate.ids[0]===candidate.ids[1])
+      return {error:"Choose two different series for the calculation."};
+    if (chartAnalysis.some(item=>item.label===candidate.label)) continue;
+    const derived=deriveChartValues(candidate,inputs,$("rate").value);
+    const drawable=derived?.values.some((value,i)=>{
+      const date=derived.input.dates[i];
+      return Number.isFinite(value) && date>=range[0] && date<=range[1] && (!quarterly || +date.slice(5)%3===0);
+    });
+    if (!drawable) return {error:"The requested series has no usable observations for the same calculation and dates."};
+    additions.push(candidate);
+  }
+  if (!additions.length) return {message:"That calculation is already on the chart."};
+  if (chartAnalysis.length+additions.length>5) return {error:"The chart supports up to five analysis series."};
+  chartAnalysis.push(...additions);
+  if (["relative","relativeTrailing"].includes(source.kind) && !source.gapInput && !source.seriesInput)
+    await changeSelection(selected.filter(id=>!source.ids.includes(id) && !ids.includes(id)));
+  if ($("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
+  draw();renderSources();
+  return {message:"Added "+additions.map(item=>item.label).join(" and ")+"."};
+}
 async function runChartCommand(input,prepared) {
+  const command=prepared || ChartCommands.parse(input);
+  const before=new Set(chartAnalysis);
+  const outcome=await executeChartCommand(input,command);
+  if (!outcome.error) {
+    const latest=chartAnalysis.findLast(item=>!before.has(item) && !item.gapBenchmark);
+    if (latest) lastChartPlot={kind:"analysis",label:latest.label};
+    else if (command?.action==="compare" || (command?.action==="range" && command.series) || (!command && selected.length))
+      lastChartPlot={kind:"series",ids:[...selected]};
+    else if (["select","style","rate","axis","color"].includes(command?.action) && command.series && selected.length) {
+      const source=findCommandSeries(command.series,chartSeries());
+      if (source.series) lastChartPlot={kind:"series",ids:[source.series.id]};
+    }
+    else if (["clear","clearSeries"].includes(command?.action)) lastChartPlot=undefined;
+    rememberViewPreferences();
+  }
+  return outcome;
+}
+async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   let command=prepared || ChartCommands.parse(input);
   if (!command) {
@@ -3503,6 +3620,7 @@ async function runChartCommand(input,prepared) {
     if (series.error) return {error:"I didn’t recognize that request.",suggestions:series.suggestions};
     command={action:"range",series:input};
   }
+  if (command.action==="repeatChart") return repeatChart(command);
   if (command.action==="clearSeries") {
     chartAnalysis.length=0;
     await changeSelection([]);
@@ -3858,6 +3976,23 @@ function initChartCommands() {
     const text=ChartCommands.normalize(failed || typed);
     const inline=[];
     const query=normalizeCommandName(text);
+    const followUp=ChartCommands.repeatOperand(typed);
+    const repeatHints=ChartCommands.repeatSuggestions(typed);
+    if (!failed && data && repeatSource() && (followUp || repeatHints.length)) {
+      const choices=followUp ? (() => {
+        const [lead,operand]=followUp;
+        const pair=operand.match(/^(.*? (?:against|versus|vs\.?|with|and) )(.*)$/i);
+        const name=pair?.[2] ?? operand;
+        const stem=lead+(pair?.[1] || "");
+        const key=normalizeCommandName(name);
+        return key ? seriesCompletionChoices(data.series,key,name).slice(0,5).map(({text})=>stem+text)
+          : [stem+"SERIES"];
+      })() : repeatHints;
+      prediction=ChartCommands.inlineSuffix(typed,choices);
+      syncPrediction();
+      suggestions.replaceChildren(...choices.slice(0,5).map(example=>buttonFor(example,prefix)));
+      return;
+    }
     const words=query.split(" ").filter(Boolean);
     let matches=ChartCommands.examples.filter(example=>normalizeCommandName(example).startsWith(query));
     if (!matches.length && words.length) matches=ChartCommands.examples.filter(example=>words.every(word=>normalizeCommandName(example).includes(word)));
