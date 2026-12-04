@@ -3148,10 +3148,20 @@ const joltsFlowLabels={
   jtshir:"Hires rate",jtstsr:"Total separations rate",jtsqur:"Quits rate",jtsldr:"Layoffs rate",jtsosr:"Other separations rate",
   jtshil:"Hires count",jtstsl:"Total separations count",jtsqul:"Quits count",jtsldl:"Layoffs count",jtsosl:"Other separations count",
 };
+const laborTightnessChoices={
+  vacancy_unemployment:{group:"Vacancies",label:"V/U ratio"},
+  jtsjor:{group:"Vacancies",label:"Openings rate"},
+  unrate:{group:"Unemployment",label:"Rate"},
+  unemployment_gap:{group:"Unemployment",label:"Gap"},
+  jtshir:{group:"Hiring & quits",label:"Hires rate"},
+  jtsqur:{group:"Hiring & quits",label:"Quits rate"},
+  census_labor_shortage:{group:"Shortages",label:"Census"},
+  shortage_labor:{group:"Shortages",label:"Caldara et al."},
+};
 const laborTopicIndicators={
   "labor flow rates":["jtshir","jtsqur","jtsldr","jtstsr","jtsosr"],
   "labor flow counts":["jtshil","jtsqul","jtsldl","jtstsl","jtsosl"],
-  "labor market tightness":["vacancy_unemployment","jtsjor","unrate","unemployment_gap","jtshir","jtsqur","census_labor_shortage","shortage_labor"],
+  "labor market tightness":Object.keys(laborTightnessChoices),
   "labor market slack":["unrate","unemployment_gap","u6rate","emratio","nrou"],
   "labor shortages":["census_labor_shortage","shortage_labor"],
 };
@@ -3247,9 +3257,11 @@ function findCommandSeries(text,items) {
         : topic==="labor market slack" ? "labor market slack measure"
         : topic==="labor shortages" ? "labor shortage measure"
         : topic==="worker transitions" ? "worker transition" : "labor flow";
+      const tightness=topic==="labor market tightness";
       return {error:"Which "+subject+"?",candidates,choiceKey:query,
         choiceLabels:candidates.map(laborChoiceLabel),
-        choiceGroups:candidates.map(item=>laborFlowChoiceGroups[item.group])};
+        choiceGroups:candidates.map(item=>tightness ? laborTightnessChoices[item.id].group : laborFlowChoiceGroups[item.group]),
+        compactLabels:tightness ? candidates.map(item=>laborTightnessChoices[item.id].label) : undefined};
     }
   }
   commandCatalog();
@@ -5090,10 +5102,11 @@ function initChartCommands() {
     void submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key,id));
   }
   function showSeriesPrompt(outcome,parts,choices) {
-    const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates,labels:outcome.choiceLabels};
+    const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates,labels:outcome.choiceLabels,compactLabels:outcome.compactLabels};
     pendingSeries=prompt;
     const list=document.createElement("div");
     list.className="command-series-choices";
+    if (prompt.compactLabels) list.classList.add("command-series-choices-grid");
     list.setAttribute("role","group");
     list.setAttribute("aria-label",outcome.error);
     const labels=prompt.labels || prompt.items.map(legendSeriesName);
@@ -5111,8 +5124,10 @@ function initChartCommands() {
         list.append(button);
         continue;
       }
-      if (group==="Rates" || group==="Counts") {
-        button.textContent=label.replace(/ (?:rate|count)$/,"");
+      const compactLabel=prompt.compactLabels?.[index] ||
+        (group==="Rates" || group==="Counts" ? label.replace(/ (?:rate|count)$/,"") : "");
+      if (compactLabel) {
+        button.textContent=compactLabel;
         button.setAttribute("aria-label",label);
       }
       if (!groups.has(group)) {
@@ -5474,9 +5489,11 @@ function initChartCommands() {
       const prompt=pendingSeries;
       const answer=parts[0].replace(/^the /i,"").replace(/ (?:one|please)$/i,"");
       const ordinal=/^(?:option )?(\d+)$/i.exec(answer)?.[1] || ["first","second","third","fourth","fifth"].indexOf(answer.toLowerCase())+1;
-      const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===commandSeriesKey(answer)) ?? -1;
+      const answerKey=commandSeriesKey(answer);
+      const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
+      const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
-        prompt.items[labelIndex] || findCommandSeries(answer,prompt.items).series;
+        prompt.items[labelIndex] || prompt.items[compactIndex] || findCommandSeries(answer,prompt.items).series;
       if (match) {resumeSeries(prompt,match.id);return;}
     }
     pendingSeries=undefined;
