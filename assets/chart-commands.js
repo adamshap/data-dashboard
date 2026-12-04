@@ -693,6 +693,7 @@ const ChartCommands = (() => {
       return {action};
     return null;
   }
+  const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
   const dateOnlyRange=new RegExp("^(?:from |between |over |for )?"+baseDate+"(?: +(?:and|to|through|until|up to) +| *[–—-] *)"+baseDate+"$","i");
   const dateOnlyQualifier="(?:(?:me |just |only |(?:the )?(?:data|chart|history) )+)?";
   const dateOnlyPoint=new RegExp("^(?:in |during |for )?"+baseDate+"$","i");
@@ -701,6 +702,12 @@ const ChartCommands = (() => {
     const request=text.match(new RegExp("^show "+dateOnlyQualifier+"(.+)$","i"));
     if (!request) return null;
     const dates=request[1].replace(/ +(?:only|alone|please)$/i,"");
+    const since=dates.match(/^since (.+)$/i);
+    if (since) {
+      const date=since[1];
+      const start=bounds([date,date]) ? date : eventPeriod(date)?.[0];
+      if (start) return {action:"range",period:[start,null]};
+    }
     const range=dates.match(dateOnlyRange);
     if (range && range.slice(1).every(date=>bounds([date,date]))) return {action:"range",period:range.slice(1)};
     const point=dates.match(dateOnlyPoint)?.[1];
@@ -708,7 +715,18 @@ const ChartCommands = (() => {
   }
   function dateOnlySuggestions(typed) {
     const view=viewOperand(typed);
-    const match=view?.operand.match(dateOnlyCompletion);
+    const operand=view?.operand;
+    if (operand && /^sin(?:ce?)?$/i.test(operand))
+      return [{label:"Start date",value:view.lead+"since DATE"}];
+    const since=operand?.match(/^(since +)(.*)$/i);
+    if (since) {
+      const [,prefix,partial]=since;
+      const lead=view.lead+prefix;
+      if (!partial) return [{label:"Start date",value:lead+"DATE"}];
+      return monthNames.filter(month=>month.toLowerCase().startsWith(partial.toLowerCase()))
+        .map(month=>({label:month,value:lead+month+" "}));
+    }
+    const match=operand?.match(dateOnlyCompletion);
     if (!match) return null;
     const [,start,date,space,tail]=match;
     if (!bounds([date,date]) || (!space && tail)) return null;
@@ -1802,9 +1820,11 @@ const ChartCommands = (() => {
       }
       const named=text.match(/^([a-z]+) (\d{4})$/i);
       if (!named) return null;
-      const months=["january","february","march","april","may","june","july","august","september","october","november","december"];
       const word=named[1].toLowerCase();
-      const index=months.findIndex(month=>month===word || month.slice(0,3)===word || (month==="september" && word==="sept"));
+      const index=monthNames.findIndex(name=>{
+        const month=name.toLowerCase();
+        return month===word || month.slice(0,3)===word || (month==="september" && word==="sept");
+      });
       return index<0 ? null : named[2]+"-"+String(index+1).padStart(2,"0");
     };
     start=parseDate(start,false);end=parseDate(end,true);

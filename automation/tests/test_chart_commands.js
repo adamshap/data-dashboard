@@ -254,6 +254,21 @@ for (const complete of ["show 2025 only","show 2025 to ","show 2025 to July 2026
 for (const unrelated of ["show core PCE in 2025","show 10 years","show nonsense 2025"]) {
   assert.equal(commands.dateOnlySuggestions(unrelated),null);
 }
+for (const [request,start] of [
+  ["Show since 2019","2019"],
+  ["Show since March 2020","March 2020"],
+  ["Show since 2023-05","2023-05"],
+  ["Show since Q1 2024","Q1 2024"],
+  ["Show since 2020-02-29","2020-02"],
+  ["Show since February 29, 2020","2020-02"],
+]) assert.deepEqual(commands.parse(request),{action:"range",period:[start,null]},request);
+assert.deepEqual(commands.dateOnlySuggestions("show since "),[{label:"Start date",value:"show since DATE"}]);
+assert.equal(commands.inlineSuffix("Show sin",commands.dateOnlySuggestions("Show sin").map(choice=>choice.value)),"ce ");
+assert.deepEqual(commands.dateOnlySuggestions("show since Ma"),[
+  {label:"March",value:"show since March "},{label:"May",value:"show since May "},
+]);
+assert.deepEqual(commands.dateOnlySuggestions("show since Q2 2024"),[]);
+assert.equal(commands.dateOnlySuggestions("show core since March"),null);
 for (const start of ["show the last 18","Show me the last 123456","Display the past twelve"]) {
   const choices=commands.recentWindowSuggestions(start);
   assert.deepEqual(choices,["months","quarters","years"].map(label=>({label,value:start+" "+label})));
