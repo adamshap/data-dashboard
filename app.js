@@ -3445,6 +3445,29 @@ function applyAnalysisSeriesCommand(command,index) {
   draw();renderSources();
   return {message:next.label+"."};
 }
+function showPlottedStatistic(command) {
+  const plotted=chart.data.datasets.filter(dataset=>!dataset.isAnalysis || chartAnalysis[dataset.analysisIndex].kind!=="benchmark");
+  if (plotted.length!==2) return {error:"Plot exactly two series or name the two series to compare."};
+  const period=command.period || [$("start").value,$("end").value];
+  const quarterly=quarterlyChart();
+  const points=data.dates.map((date,i)=>({date,i})).filter(({date})=>
+    date>=period[0] && date<=period[1] && (!quarterly || Number(date.slice(5))%3===0));
+  const rate=$("rate").value,items=chartSeries(chartInputIds());
+  const samples=plotted.map(dataset=>{
+    if (!dataset.isAnalysis) {
+      const values=chartValuesFor(items.find(series=>series.id===dataset.seriesId),rate);
+      return points.map(point=>values[point.i]);
+    }
+    const derived=deriveChartValues(chartAnalysis[dataset.analysisIndex],items,rate);
+    const lookup=new Map(derived?.input.dates.map((date,i)=>[date,derived.values[i]]));
+    return points.map(point=>lookup.get(point.date));
+  });
+  const {value,indices}=ChartCommands.statistic(command.kind,...samples);
+  if (!Number.isFinite(value)) return {error:"There are too few overlapping observations or one series is constant."};
+  const [first,last]=[points[indices[0]].date,points[indices.at(-1)].date];
+  const title=command.kind==="correlation" ? "Correlation" : "Covariance";
+  return {message:title+" = "+formatAnalysisValue(value)+" · "+analysisPeriod(first,last)+" · "+analysisObservationCount(indices.length)+"."};
+}
 async function applyToPlottedSeries(command) {
   if (command.other) return {error:"Name the series you want to compare."};
   const ids=[...selected];
@@ -3544,6 +3567,7 @@ async function runChartCommand(input,prepared) {
     return {error:"Choose at least one month."};
   if (command.months && !["range","compare","namedGap"].includes(command.action))
     command.period=recentCommandPeriod(command.months);
+  if (command.action==="plottedStatistic") return showPlottedStatistic(command);
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
   if (["overlay","stat","color","deselect"].includes(command.action) && gapName.test(command.series || ""))
     return applyAnalysisSeriesCommand(command,gapIndex());
@@ -3847,10 +3871,10 @@ function initChartCommands() {
     }
     const view=ChartCommands.viewOperand(typed);
     const companion=ChartCommands.comparisonOperand(typed);
-    const pairPattern=/^((?:what is the |what['’]s the )?correlation between .+? and\s+)(.*)$/i;
+    const pairPattern=/^((?:(?:what is|what['’]s|show|calculate|compute|find) (?:the )?)?(?:pearson )?(?:correlation|covariance) (?:between|of|for|across|among) .+? (?:and|with|versus|vs\.?)\s+)(.*)$/i;
     const pair=companion ? [null,...companion] : typed.match(pairPattern) || text.match(pairPattern);
     if (pair && data) {
-      const candidates=/correlation/i.test(pair[1]) ? chartSeries() : data.series;
+      const candidates=/(?:correlation|covariance)/i.test(pair[1]) ? chartSeries() : data.series;
       const name=ChartCommands.seriesQuery(pair[2]).name;
       const key=normalizeCommandName(name);
       const start=name ? pair[2].toLowerCase().lastIndexOf(name.toLowerCase()) : 0;

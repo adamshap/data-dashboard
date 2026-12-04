@@ -112,6 +112,17 @@ assert.deepEqual(commands.parse("Plot core PCE relative to pre-pandemic").period
 assert.deepEqual(commands.parse("Plot core PCE relative to its pre-pandemic average from 2010 to 2014").period,["2016","2019"]);
 assert.equal(commands.parse("What's the stdev of core PCE?").kind,"standard deviation");
 assert.equal(commands.parse("What's the corr between PCE and CPI?").kind,"correlation");
+for (const [phrase,kind] of [
+  ["What's the correlation between these two series?","correlation"],
+  ["What’s the correlation of these two series?","correlation"],
+  ["Calculate Pearson correlation across both series","correlation"],
+  ["How correlated are these two series?","correlation"],
+  ["Compute covariance of the plotted pair","covariance"],
+]) {
+  assert.deepEqual(commands.parse(phrase),{action:"plottedStatistic",kind,period:undefined},phrase);
+}
+assert.deepEqual(commands.parse("What is the correlation of the two series between 2016 and 2019").period,["2016","2019"]);
+assert.ok(commands.predictivePhrases("What's the correlation of ").includes("What's the correlation of these two series"));
 assert.equal(commands.parse("Add a 12m MA of core PCE").kind,"rolling");
 assert.equal(commands.parse("Add a 5y MA of core PCE").frequency,"year");
 assert.equal(commands.parse("shwo the last 5 yrs").years,"5");
