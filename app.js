@@ -1624,7 +1624,6 @@ function seriesAtChartClick(chart, event) {
 function draw() {
   rememberViewPreferences();
   updateDateRangeLabel();
-  syncDateSlider();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
   if (isLaborView()) $("status").textContent = "Payrolls through " + month(data.bea_through) + " · JOLTS through " + month(data.series.find(s=>s.id==="jtsjor").through);
   const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
@@ -1632,6 +1631,7 @@ function draw() {
   const datasets=chartDatasets(items,dates,rate,chartType);
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
   const hasDatasets=Boolean(datasets.length || overlays.length);
+  syncDateSlider(hasDatasets);
   for (const id of ["csv","png","share"]) $(id).disabled=!hasDatasets;
   renderChartAnalysis(overlays);
   renderChartEvents();
@@ -1867,11 +1867,12 @@ function dateSliderState(dates,min,max,start,end,quarterly) {
   return {months,start:Math.min(first,last),end:last};
 }
 let sliderMonths=[],sliderDrawPending=false;
-function syncDateSlider() {
+function syncDateSlider(hasDatasets) {
   const host=$("date-slider");
   if(!host) return;
   const state=dateSliderState(data.dates,data.dates[12] || data.dates[0],latest(),$("start").value,$("end").value,quarterlyChart());
-  sliderMonths=state.months;host.hidden=!selected.length || state.months.length<2;
+  host.hidden=!hasDatasets || state.months.length<2;
+  sliderMonths=host.hidden ? [] : state.months;
   if (host.hidden) {closeDateRange();return;}
   for(const side of ["start","end"]) {
     const input=$("slider-"+side),label=chartDateLabel(state.months[state[side]]);
@@ -1887,7 +1888,7 @@ function applyDateSlider(side) {
   if(first>last) {if(side==="start")first=last;else last=first;}
   $("start").value=sliderMonths[first];$("end").value=sliderMonths[last];
   document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
-  syncDateSlider();updateDateRangeLabel();
+  syncDateSlider(true);updateDateRangeLabel();
   if(!sliderDrawPending) {sliderDrawPending=true;requestAnimationFrame(()=>{sliderDrawPending=false;draw();});}
 }
 for(const side of ["start","end"]) $("slider-"+side).addEventListener("input",()=>applyDateSlider(side));
