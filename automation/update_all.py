@@ -317,10 +317,15 @@ def run(force=False):
         expectation_state_path.parent.mkdir(parents=True,exist_ok=True)
         expectation_state_path.write_text(json.dumps({**expectation_state,'checked_at':datetime.now(timezone.utc).isoformat()})+'\n',encoding='utf-8')
     dates=pd.period_range(min(current['dates'][0],previous['dates'][0]),max([current['bea_through']]+[s['through'] for s in gathered.values()]),freq='M')
+    price_indexes=saved_indexes['BEA price indexes'].set_index('date')
+    price_indexes.index=pd.PeriodIndex(price_indexes.index,freq='M')
     items=[]
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
-        items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
+        item={**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}}
+        if s['id'] in price_indexes:
+            item['levels']=update.clean(price_indexes[s['id']].reindex(dates))
+        items.append(item)
     for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi','stl_price_pressures',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS,*CONTRIBUTION_IDS]:
         if key not in gathered:continue
         s=gathered[key]
