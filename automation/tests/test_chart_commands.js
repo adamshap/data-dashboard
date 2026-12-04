@@ -397,6 +397,10 @@ for (const [phrase,series] of [
   ["Add headline the same way","headline"],
 ]) assert.deepEqual(commands.parse(phrase),{action:"repeatChart",series},phrase);
 assert.deepEqual(commands.repeatOperand("Plot the same thing for headl"),["Plot the same thing for ","headl"]);
+const repeatWithRate=commands.parse("Do the same for core in 3m annualized");
+assert.equal(repeatWithRate.action,"repeatChart");
+assert.deepEqual(commands.seriesQuery(repeatWithRate.series),{name:"core",rate:"three"});
+assert.deepEqual(commands.seriesQuery(commands.parse("Do the same for core").series),{name:"core"});
 assert.ok(commands.repeatSuggestions("Show me the sa").includes("Show me the same for SERIES"));
 assert.deepEqual(commands.parse("Show me 5yr minus 1yr breakevens"),
   {action:"namedGap",series:"[exp_market_5]",other:"[exp_market_1]",period:undefined});
