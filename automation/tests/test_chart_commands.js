@@ -228,6 +228,22 @@ for (const verb of ["Include","Add","Overlay","Could you please include","Put in
     }
   }
 }
+for (const [request,period] of [
+  ["Show 2025 only",["2025","2025"]],
+  ["Show me just 2025",["2025","2025"]],
+  ["Display only 2025",["2025","2025"]],
+  ["Show just Q2 2025",["Q2 2025","Q2 2025"]],
+  ["Show 2018 to 2021",["2018","2021"]],
+  ["Show 2025–26",["2025","26"]],
+  ["Show January 2025 through March 2026",["January 2025","March 2026"]],
+  ["Show 2025-01 to 2025-12",["2025-01","2025-12"]],
+  ["Plot the chart from Q1 2024 to Q3 2025",["Q1 2024","Q3 2025"]],
+]) assert.deepEqual(commands.parse(request),{action:"range",period},request);
+for (const prefix of ["include cumulative growth of ","Could you add compounded growth for ",
+  "Include cumualtive gorwth of ","Show cumulative change in "]) {
+  const request=prefix+"super";
+  assert.deepEqual(commands.anchoredOperand(request),[request,prefix,"super"]);
+}
 assert.equal(commands.parse("Include cumulative growth of super core since January 2020").base,"January 2020");
 assert.deepEqual(commands.parse("Show core and headline prices"),{
   action:"compare",series:"core PCE",other:"headline PCE",period:undefined,

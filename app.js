@@ -3167,7 +3167,7 @@ function commandRatesFor(name) {
   }).filter(rates=>rates!==null);
   return known.length ? known[0].filter(rate=>known.every(rates=>rates.includes(rate))) : null;
 }
-function seriesCompletionChoices(items,key,typedName) {
+function seriesCompletionChoices(items,key,typedName,preferShort=false) {
   const ids=new Set(items.map(item=>item.id));
   return commandCatalog().flatMap(entry=>{
     if (!ids.has(entry.item.id)) return [];
@@ -3175,8 +3175,9 @@ function seriesCompletionChoices(items,key,typedName) {
     const score=keys.includes(key)?0:keys.some(name=>name.startsWith(key))?1
       : keys.some(name=>name.includes(key))?2:3;
     if (score===3) return [];
-    const preferred=typedName===undefined ? aliases[0]
-      : aliases.find(name=>name.toLowerCase().startsWith(typedName.toLowerCase()));
+    const matching=typedName===undefined ? [] : aliases.filter(name=>name.toLowerCase().startsWith(typedName.toLowerCase()));
+    if (preferShort) matching.sort((a,b)=>a.length-b.length);
+    const preferred=typedName===undefined ? aliases[0] : matching[0];
     if (!preferred) return [];
     const keyName=normalizeCommandName(preferred);
     const parsedName=ChartCommands.seriesQuery(preferred).name;
@@ -5151,6 +5152,19 @@ function initChartCommands() {
     button.onclick=()=>complete(value,prior);
     return button;
   }
+  function cumulativeChoices(typed) {
+    const anchor=ChartCommands.anchoredOperand(typed);
+    if (!anchor) return null;
+    const [,lead,operand]=anchor;
+    if (/\b(?:normali[sz]e|rebase|index)\b/i.test(lead)) return null;
+    const since=operand.match(/^(.*?\S)(?: +(s|si|sin|sinc|since))? *$/i);
+    if (!since || /\b(?:since|from|starting (?:at|in|from)) +\S/i.test(operand)) return [];
+    const key=commandSeriesKey(since[1]);
+    const known=name=>contextualSeries.test(name) || commandCatalog().some(entry=>entry.keys.includes(commandSeriesKey(name)));
+    if (known(since[1])) return [lead+since[1]+" since START"];
+    const query=operand.trimEnd();
+    return seriesCompletionChoices(data.series,key,query,true).slice(0,5).map(choice=>lead+choice.text);
+  }
   function updateSuggestions(failed, alternatives) {
     const fullInput=input.value;
     const stackChain=!failed && data ? fullInput.match(/^.*(?:;|\bthen\b)\s*(?=(?:reorder|rearrange|arrange|order|organize|set|change|stack)\b)/i)?.[0] || "" : "";
@@ -5179,7 +5193,8 @@ function initChartCommands() {
     const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];
     const formatChoices=!failed && data ? ChartCommands.plottedFormatSuggestions(typed,plottedFormatContext) : null;
     const stackChoices=!failed && data ? stackOrderSuggestions(typed) : [];
-    const contextualChoices=componentChoices.length ? componentChoices : stackChoices.length ? stackChoices : formatChoices;
+    const growthChoices=!failed && data ? cumulativeChoices(typed) : null;
+    const contextualChoices=componentChoices.length ? componentChoices : stackChoices.length ? stackChoices : formatChoices ?? growthChoices;
     if (contextualChoices) {
       prediction=ChartCommands.inlineSuffix(typed,contextualChoices);
       syncPrediction();

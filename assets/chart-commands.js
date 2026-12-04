@@ -692,6 +692,17 @@ const ChartCommands = (() => {
       return {action};
     return null;
   }
+  const dateOnlyRange=new RegExp("^(?:from |between |over |for )?"+baseDate+"(?: +(?:and|to|through|until|up to) +| *[–—-] *)"+baseDate+"$","i");
+  const dateOnlyPoint=new RegExp("^(?:in |during |for )?"+baseDate+"$","i");
+  function dateOnlyRequest(text) {
+    const request=text.match(/^show (?:(?:me |just |only |(?:the )?(?:data|chart|history) )+)?(.+)$/i);
+    if (!request) return null;
+    const dates=request[1].replace(/ +(?:only|alone|please)$/i,"");
+    const range=dates.match(dateOnlyRange);
+    if (range && range.slice(1).every(date=>bounds([date,date]))) return {action:"range",period:range.slice(1)};
+    const point=dates.match(dateOnlyPoint)?.[1];
+    return point && bounds([point,point]) ? {action:"range",period:[point,point]} : null;
+  }
   const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const currentRangeGrowth=new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|running total)" +
@@ -1253,6 +1264,8 @@ const ChartCommands = (() => {
     if (averageLine) return {action:"historicalAverage",series:averageLine[1],period:averageLine.slice(2)};
     const removedComponent=removedComponentRequest(text);
     if (removedComponent) return removedComponent;
+    const dateOnly=dateOnlyRequest(text);
+    if (dateOnly) return dateOnly;
     text=text.replace(/ (?:on|onto|in) (?:the |a |this |my )?(?:chart|plot|graph)$/i,"");
     let period, lambda;
     const window = new RegExp("\\s+(?:between|from|over|covering) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i");
@@ -1574,13 +1587,16 @@ const ChartCommands = (() => {
     ].filter(option=>(!hasRate || !option.startsWith("in ")) && (!styled.type || !option.startsWith("as ")) &&
       allowedRateOption(option,available)).map(option=>prefix+" "+option);
   }
+  const cumulativeAddition=new RegExp("^"+politeLead+additiveRequest.source.slice(1)+"\\s+","i");
   function anchoredOperand(text) {
     const view=viewOperand(text);
-    const operand=view?.operand ?? text;
+    const addition=!view && text.match(cumulativeAddition)?.[0];
+    const operand=view?.operand ?? (addition ? text.slice(addition.length) : text);
     const corrected=operand.replace(/^((?:compare |calculate |compute )?(?:the )?)([a-z]+)/i,
-      (original,lead,word)=>isCumulativeWord(word) ? lead+"cumulative" : original);
-    const match=corrected.match(/^((?:compare |calculate |compute )?(?:the )?(?:(?:cumulative|compounded|total) (?:growth|change|inflation) (?:of|in|for) |cumulative )|(?:normali[sz]e|rebase|index) )(.*)$/i);
-    return match && [text,(view?.lead || "")+operand.slice(0,operand.length-match[2].length),match[2]];
+      (original,lead,word)=>isCumulativeWord(word) ? lead+"cumulative" : original)
+      .replace(/\b(?:growht|gorwth|groth|grwoth)\b/gi,"growth");
+    const match=corrected.match(/^((?:compare |calculate |compute )?(?:the )?(?:(?:cumulative|compounded|running total|total)(?: (?:growth|change|inflation|increase|decline|price change))?(?: (?:of|in|for))? )|(?:normali[sz]e|rebase|index) )(.*)$/i);
+    return match && [text,(view?.lead || addition || "")+operand.slice(0,operand.length-match[2].length),match[2]];
   }
   function anchoredSuggestions(text) {
     const lead=anchoredOperand(text);
