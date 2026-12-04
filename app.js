@@ -4496,7 +4496,7 @@ function initChartCommands() {
       </div>
       <button type="submit">Run</button>
     </form>
-    <p id="command-help" class="command-keyboard">Tab to complete</p>
+    <p id="command-help"><span class="command-keyboard">Tab to complete · </span><a href="analytics-preferences.html">Command statistics</a></p>
     <p class="command-result" role="status"></p>
     <div class="command-examples" aria-label="Suggested commands"></div>`;
   const legend=document.createElement("ul");
@@ -4786,6 +4786,15 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
+        if (window.DashboardAnalytics) {
+          const status=outcome.error ? parsed ? "failed" : "unmatched" : outcome.completion ? "needs-detail" : "applied";
+          const queries=parsed ? [parsed.series,parsed.other] : status==="applied" ? [full] : [];
+          const ids=queries.filter(query=>typeof query==="string").flatMap(query=>{
+            const matches=commandCatalogMatches(query);
+            return matches.length===1 ? [matches[0].item.id] : [];
+          });
+          window.DashboardAnalytics.chartCommand(ChartCommands.commandIntent(parsed,full,status),status,ids);
+        }
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;

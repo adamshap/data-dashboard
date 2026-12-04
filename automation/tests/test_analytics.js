@@ -3,8 +3,9 @@ const assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("nod
 const source=fs.readFileSync(path.join(__dirname,"../../assets/analytics.js"),"utf8");
 function run(host,excluded){
  const scripts=[],window={};
- vm.runInNewContext(source,{location:{hostname:host},localStorage:{getItem:()=>excluded?"t":null},window,document:{createElement:()=>({dataset:{}}),head:{append:s=>scripts.push(s)}}});
- return {scripts,window};
+ let blocked=excluded;
+ vm.runInNewContext(source,{location:{hostname:host},localStorage:{getItem:()=>blocked?"t":null},window,document:{createElement:()=>({dataset:{}}),head:{append:s=>scripts.push(s)}}});
+ return {scripts,window,exclude:()=>{blocked=true;}};
 }
 assert.equal(run("localhost",false).scripts.length,0);
 assert.equal(run("adamshap.github.io",true).scripts.length,0);
@@ -12,4 +13,19 @@ const regular=run("adamshap.github.io",false);
 assert.equal(regular.scripts.length,1);
 assert.equal(regular.scripts[0].dataset.goatcounter,"https://inflation-dashboard.goatcounter.com/count");
 assert.equal(regular.window.goatcounter.path,"/");
-console.log("Analytics respects the shared browser exclusion and skips local previews.");
+const events=[];
+const analytics=regular.window.DashboardAnalytics;
+analytics.chartCommand("compare-along-with","applied",["core","headline"]);
+regular.window.goatcounter.count=event=>events.push(event);
+regular.scripts[0].onload();
+analytics.chartCommand("annotation","unmatched",["someone@example.com"]);
+analytics.chartCommand("user's text","failed");
+regular.exclude();
+analytics.chartCommand("compare","applied");
+assert.equal(events.length,2);
+assert.equal(events[0].path,"chart-command-inflation-applied-compare-along-with-core-headline");
+assert.equal(events[1].path,"chart-command-inflation-unmatched-annotation");
+assert.equal(events[0].event,true);
+assert.equal(events[0].no_session,true);
+assert.equal(events[0].referrer,"");
+console.log("Analytics sends aggregate command events and honors the shared browser exclusion.");

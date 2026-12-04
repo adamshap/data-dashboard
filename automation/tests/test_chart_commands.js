@@ -300,6 +300,9 @@ for (const connector of ["alongside","along with","with","paired with","compared
   assert.equal(commands.parse(phrase).other,"real PCE",phrase);
   assert.equal(commands.comparisonOperand(phrase)[1],"real PCE",phrase);
 }
+assert.equal(commands.commandIntent(commands.parse("Show core PCE along with headline"),"Show core PCE along with headline","applied"),"compare-along-with");
+assert.equal(commands.commandIntent(null,"shade a private event email@example.com","unmatched"),"annotation");
+assert.equal(commands.commandIntent(null,"personal text email@example.com","unmatched"),"other");
 assert.deepEqual(commands.parse("include the 2% goal"),{action:"referenceLine",level:2,target:true,label:null});
 assert.deepEqual(commands.parse("Show core PCE along with the 2% goal").analysis,{kind:"reference",level:2,target:true});
 assert.deepEqual(commands.parse("put a horizontal like at -3.5%"),{action:"referenceLine",level:-3.5,target:false,label:null});
