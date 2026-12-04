@@ -1,7 +1,7 @@
 "use strict";
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
-const nodes=Object.fromEntries(['status','excel','recessions','start','end','series-picker','source-dates'].map(id=>[id,{value:'',open:false}]));
+const nodes=Object.fromEntries(['status','chart-feedback','excel','recessions','start','end','series-picker','source-dates'].map(id=>[id,{value:'',open:false}]));
 const trace=[],frames=[],events=[];let release='v1',loads=0;
 const make=()=>({dates:Array.from({length:24},(_,i)=>(2025+Math.floor(i/12))+'-'+String(i%12+1).padStart(2,'0')),series:[{id:'headline'},{id:'core'}],bea_through:'2026-10',latest_month:release==='v1'?'2026-10':'2026-11'});
 const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPreferences(){},loadRequest:0,selectionRequest:0,pendingSelection:null,pickerVersion:null,data:undefined,version:undefined,selected:['headline','core','retired_series'],defaultSeries:['headline','core'],dataPrefix:'',spendingView:false,isLaborView:()=>false,

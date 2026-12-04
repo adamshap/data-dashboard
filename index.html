@@ -50,27 +50,6 @@
       <div class="heading">
         <div>
           <h1>Inflation dashboard</h1>
-          <div class="status-row">
-            <p id="status" role="status">Loading official data…</p>
-            <details id="source-dates" class="source-dates">
-              <summary>Source dates</summary>
-              <div class="source-date-panel">
-                <p>
-                  Latest data period, with the provider’s release or update date below.
-                </p>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Source</th>
-                      <th scope="col">Data · Release</th>
-                    </tr>
-                  </thead>
-                  <tbody id="source-date-rows"></tbody>
-                </table>
-                <p id="recorded-release"></p>
-              </div>
-            </details>
-          </div>
         </div>
         <a id="excel" href="inflation.xlsx">All data <span>Excel ↗</span></a>
       </div>
@@ -158,34 +137,6 @@
               <option value="monthly">Monthly change</option>
             </select></label
           >
-          <div class="range-group">
-            <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
-            ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>
-          </div>
-          <div class="desktop-date-range">
-            <details id="date-range-picker">
-              <summary aria-label="Choose chart date range">
-                <span id="date-range-label">Choose dates</span><span aria-hidden="true">⌄</span>
-              </summary>
-              <div class="date-range-panel" role="dialog" aria-label="Choose date range">
-                <div class="date-range-targets" role="group" aria-label="Choose start or end month">
-                  <button type="button" id="range-start-target" aria-pressed="true">Start month<span id="range-start-label"></span></button>
-                  <button type="button" id="range-end-target" aria-pressed="false">End month<span id="range-end-label"></span></button>
-                </div>
-                <p id="range-hint" role="status">Choose the start month.</p>
-                <div class="range-year-controls">
-                  <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
-                  <select id="range-year" aria-label="Year"></select>
-                  <button type="button" id="range-year-next" aria-label="Next year">›</button>
-                </div>
-                <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
-                <div class="date-range-actions">
-                  <button type="button" id="range-cancel">Cancel</button>
-                  <button type="button" id="range-apply">Apply</button>
-                </div>
-              </div>
-            </details>
-          </div>
           <div class="range-options">
             <div class="presets" aria-label="Chart date range">
               <button data-years="1" aria-pressed="false">1Y</button
@@ -205,6 +156,7 @@
           </div>
         </div>
         <div id="legend" aria-label="Selected indicators"></div>
+        <p class="chart-feedback" id="chart-feedback" role="status"></p>
         <div class="canvas-wrap">
           <p id="empty-chart" hidden>
             Choose a series above to start comparing inflation.
@@ -216,13 +168,35 @@
           ></canvas>
         </div>
         <div class="date-slider" id="date-slider" role="group" aria-label="Chart date range slider" hidden>
-          <output id="slider-start-label" for="slider-start"></output>
+          <button type="button" id="slider-start-button" class="date-endpoint" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-range-picker"><span>From</span><span id="slider-start-label"></span></button>
           <div class="date-slider-track">
             <span class="date-slider-rail" aria-hidden="true"></span>
             <input id="slider-start" type="range" min="0" max="1" step="1" value="0" aria-label="Chart start date" />
             <input id="slider-end" type="range" min="0" max="1" step="1" value="1" aria-label="Chart end date" />
           </div>
-          <output id="slider-end-label" for="slider-end"></output>
+          <button type="button" id="slider-end-button" class="date-endpoint" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-range-picker"><span>To</span><span id="slider-end-label"></span></button>
+
+          <div class="date-range-panel" id="date-range-picker" hidden role="dialog" aria-label="Choose date range">
+            <div class="date-range-targets" role="group" aria-label="Choose start or end month">
+              <button type="button" id="range-start-target" aria-pressed="true">From<span id="range-start-label"></span></button>
+              <button type="button" id="range-end-target" aria-pressed="false">To<span id="range-end-label"></span></button>
+            </div>
+            <p id="range-hint" role="status">Choose the start month.</p>
+            <div class="range-year-controls">
+              <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
+              <select id="range-year" aria-label="Year"></select>
+              <button type="button" id="range-year-next" aria-label="Next year">›</button>
+            </div>
+            <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
+            <div class="date-range-actions">
+              <button type="button" id="range-cancel">Cancel</button>
+              <button type="button" id="range-apply">Apply</button>
+            </div>
+          </div>
+        </div>
+        <div class="range-group">
+          <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
+          ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>
         </div>
         <details class="sources">
           <summary>Sources &amp; notes</summary>
@@ -433,6 +407,27 @@
         This dashboard does not represent the views of the Federal Reserve Bank
         of San Francisco or the Federal Reserve System.
       </p>
+      <div class="status-row">
+        <p id="status" role="status">Loading official data…</p>
+        <details id="source-dates" class="source-dates">
+          <summary>Source dates</summary>
+          <div class="source-date-panel">
+            <p>
+              Latest data period, with the provider’s release or update date below.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Source</th>
+                  <th scope="col">Data · Release</th>
+                </tr>
+              </thead>
+              <tbody id="source-date-rows"></tbody>
+            </table>
+            <p id="recorded-release"></p>
+          </div>
+        </details>
+      </div>
     </footer>
   </body>
 </html>

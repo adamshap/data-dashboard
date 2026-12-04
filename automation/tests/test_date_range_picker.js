@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm"), path = require("node:path");
 const source = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
 const context = vm.createContext({});
-vm.runInContext(source.slice(source.indexOf("function validRangeMonth("), source.indexOf("let rangeDraft =")), context);
+vm.runInContext(source.slice(source.indexOf("function validRangeMonth("), source.indexOf("const rangePanel=")), context);
 const min = "1960-01", max = "2026-11", initial = {start:"2016-10",end:"2026-10"};
 assert.equal(context.validRangeMonth("2020-02",min,max),true);
 for (const value of ["2020-00","2020-13","2020-2","1959-12","2026-12",""])

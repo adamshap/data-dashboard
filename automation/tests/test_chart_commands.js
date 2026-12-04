@@ -54,6 +54,48 @@ for (const [text,style,name,rate] of [
 assert.ok(commands.starterSuggestions("Give me a bar chart of ").includes("Give me a bar chart of monthly SERIES"));
 assert.equal(commands.parse("Plot for me core CPI").series,"core CPI");
 assert.equal(commands.parse("I want to see headline CPI").series,"headline CPI");
+for (const [input,series,other,rates,sharedRate] of [
+  ["I want core monthly against headline monthly","core","headline",["monthly","monthly"]],
+  ["I want see core monthly against headline monthly","core","headline",["monthly","monthly"]],
+  ["Plot me monthly core against headline","core PCE","headline PCE",[undefined,undefined],"monthly"],
+  ["I want to see trimmed mean against core","trimmed mean","core",[undefined,undefined]],
+  ["I want to see monthly trimmed mean against core","trimmed mean","core",["monthly",undefined]],
+]) {
+  const command=commands.parse(input);
+  const operands=[command.series,command.other].map(commands.seriesQuery);
+  assert.equal(command.action,"compare",input);
+  assert.deepEqual(operands.map(item=>item.name),[series,other],input);
+  assert.deepEqual(operands.map(item=>item.rate),rates,input);
+  assert.equal(command.rate,sharedRate,input);
+}
+assert.equal(commands.parse("I want the core series green").action,"color");
+for (const input of [
+  "Change color of the line to green", "Set the line’s colour to green",
+  "Make the line green", "Can you paint the line green?", "Use green for the line",
+  "Turn the line green", "Recolor the line in green", "Color it green",
+  "I'd like the line in green", "Switch the line to green", "Give the line a green color",
+]) {
+  const color=commands.parse(input);
+  assert.equal(color.action,"color",input);
+  assert.equal(color.color,"#447457",input);
+}
+assert.deepEqual(commands.parse("Change color of the line..."),{action:"color",series:"the line"});
+assert.deepEqual(commands.parse("Use blue for core CPI"),{
+  action:"color",series:"core CPI",colorName:"blue",color:"#174f7c"
+});
+for (const input of [
+  "Remove the 2% line", "Take the horizontal line at 2 percent off the chart",
+  "Get rid of the line set at 2.0 percent", "Could you delete the 2 per cent line from the graph?",
+]) assert.deepEqual(commands.parse(input),{action:"removeReference",level:2,targetOnly:false},input);
+assert.deepEqual(commands.parse("Drop the 2% dashed inflation target line"),{action:"removeReference",level:2,targetOnly:true});
+assert.deepEqual(commands.parse("Hide the Fed’s goal line"),{action:"removeReference",targetOnly:true});
+assert.deepEqual(commands.parse("Hide all reference lines"),{action:"removeReference",all:true});
+for (const input of [
+  "Remove the core CPI plot", "Take core CPI off the chart", "Delete the line for core CPI",
+  "Drop core CPI from the plot", "Stop plotting core CPI", "I don’t want to see core CPI anymore",
+]) assert.deepEqual(commands.parse(input),{action:"deselect",series:"core CPI"},input);
+assert.deepEqual(commands.parse("Remove the core plot"),{action:"deselect",series:"core"});
+assert.deepEqual(commands.parse("Drop core plot and headline line"),{action:"deselect",series:"core and headline"});
 const run = (command,values,sample=values,other,dates=[])=>commands.transform(command,values,sample,other,dates);
 assert.deepEqual(run({kind:"benchmark"},[1,2,5],[1,null,5]), [3,3,3]);
 assert.deepEqual(run({kind:"rolling",window:2},[1,3,null,4,6]), [null,2,null,null,5]);
