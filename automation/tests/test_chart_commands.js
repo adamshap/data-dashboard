@@ -295,6 +295,15 @@ for (const [text,series,rate,months,type,period] of [
   assert.deepEqual(result.period,period,text);
 }
 assert.equal(commands.parse("Could you plot real GDP alongside real PCE since 2019").other,"real PCE");
+for (const connector of ["alongside","along with","with","paired with","compared to","together with","side by side with","next to","versus","plus"]) {
+  const phrase="Plot real GDP "+connector+" real PCE";
+  assert.equal(commands.parse(phrase).other,"real PCE",phrase);
+  assert.equal(commands.comparisonOperand(phrase)[1],"real PCE",phrase);
+}
+assert.deepEqual(commands.parse("include the 2% goal"),{action:"referenceLine",level:2,target:true,label:null});
+assert.deepEqual(commands.parse("Show core PCE along with the 2% goal").analysis,{kind:"reference",level:2,target:true});
+assert.deepEqual(commands.parse("put a horizontal like at -3.5%"),{action:"referenceLine",level:-3.5,target:false,label:null});
+assert.deepEqual(commands.parse("draw a horizontal line at 2% labeled 2%"),{action:"referenceLine",level:2,target:false,label:"2%"});
 assert.equal(commands.inlineSuffix("Could I g",commands.seriesRequestSuggestions("Could I g",()=>false)),"et ");
 const isCore=name=>name.toLowerCase()==="core pce";
 assert.equal(commands.inlineSuffix("Could I get Core PCE over the past 13 m",
