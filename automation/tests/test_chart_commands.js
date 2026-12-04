@@ -293,6 +293,29 @@ assert.deepEqual(commands.dateOnlySuggestions("show up").map(choice=>choice.labe
 assert.deepEqual(commands.dateOnlySuggestions("show through Q2 2024"),[]);
 assert.equal(commands.dateOnlySuggestions("show unemployment"),null);
 assert.equal(commands.dateOnlySuggestions("show core through March"),null);
+for (const [request,period] of [
+  ["Show between March 2020 and June 2022",["March 2020","June 2022"]],
+  ["Show from 2024-01 to 2025-03",["2024-01","2025-03"]],
+  ["Display the chart between Q2 2020 and Q4 2022",["Q2 2020","Q4 2022"]],
+  ["Show from 2020-02-29 to March 15, 2025",["2020-02","2025-03"]],
+]) assert.deepEqual(commands.parse(request),{action:"range",period},request);
+assert.deepEqual(commands.dateOnlySuggestions("show bet"),[{label:"Start date",value:"show between DATE"}]);
+assert.deepEqual(commands.dateOnlySuggestions("show between "),[{label:"Start date",value:"show between DATE"}]);
+assert.deepEqual(commands.dateOnlySuggestions("show from Ma"),[
+  {label:"March",value:"show from March "},{label:"May",value:"show from May "},
+]);
+assert.deepEqual(commands.dateOnlySuggestions("show between March 2020"),[
+  {label:"and",value:"show between March 2020 and "},
+]);
+assert.deepEqual(commands.dateOnlySuggestions("show from 2024-01 t"),[{label:"to",value:"show from 2024-01 to "}]);
+assert.deepEqual(commands.dateOnlySuggestions("show from 2024-01 to "),[
+  {label:"End date",value:"show from 2024-01 to DATE"},
+]);
+assert.deepEqual(commands.dateOnlySuggestions("show between Q1 2024 and Oct"),[
+  {label:"October",value:"show between Q1 2024 and October "},
+]);
+assert.deepEqual(commands.dateOnlySuggestions("show between 2024 and 2025"),[]);
+assert.equal(commands.dateOnlySuggestions("show GDP between 2020 and 2024"),null);
 for (const start of ["show the last 18","Show me the last 123456","Display the past twelve"]) {
   const choices=commands.recentWindowSuggestions(start);
   assert.deepEqual(choices,["months","quarters","years"].map(label=>({label,value:start+" "+label})));
