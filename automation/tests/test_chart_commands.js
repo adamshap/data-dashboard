@@ -401,6 +401,31 @@ const repeatWithRate=commands.parse("Do the same for core in 3m annualized");
 assert.equal(repeatWithRate.action,"repeatChart");
 assert.deepEqual(commands.seriesQuery(repeatWithRate.series),{name:"core",rate:"three"});
 assert.deepEqual(commands.seriesQuery(commands.parse("Do the same for core").series),{name:"core"});
+for (const [phrase,replace,series] of [
+  ["Remove New York and do the same for headline","New York","headline"],
+  ["Drop GDP then plot the same for Real PCE","GDP","Real PCE"],
+  ["Take off core PCE and then do the same for core CPI in 3m annualized","core PCE","core CPI in 3m annualized"],
+]) {
+  assert.deepEqual(commands.split(phrase).map(commands.parse),[{action:"repeatChart",series:commands.normalize(series),replace}],phrase);
+  assert.deepEqual(commands.parse(phrase),{action:"repeatChart",series:commands.normalize(series),replace},phrase);
+}
+assert.deepEqual(commands.repeatOperand("Remove New York and do the same for headl"),
+  ["Remove New York and do the same for ","headl"]);
+assert.equal(commands.split("Remove New York then show headline").length,2);
+for (const phrase of [
+  "Show me detrended employment", "Plot detrended employment", "I'd like to see detrended employment",
+  "What does employment look like after detrending?", "Show employment with its trend removed",
+  "Show the detrended version of employment", "Remove the trend from employment",
+]) assert.deepEqual(commands.parse(phrase),{action:"chooseDetrend",series:"employment",period:undefined},phrase);
+assert.deepEqual(commands.parse("Plot detrended employment using the HP filter"),
+  {action:"overlay",series:"employment",period:undefined,kind:"hpCycle"});
+assert.deepEqual(commands.detrendMethod("a 5-year trailing average"),{kind:"trailingCycle",years:5});
+assert.deepEqual(commands.detrendMethod("use quadratic"),{kind:"detrend",trend:"quadratic"});
+assert.deepEqual(commands.parse("Plot a stacked bar chart of the contributions to supply and demand driven inflation"),
+  {action:"contributions",target:"supplyDemandHeadline",component:undefined,rate:undefined,period:undefined,barsOnly:true});
+assert.equal(commands.parse("Show stacked contributions to supply & demand-driven core PCE inflation").target,"supplyDemandCore");
+assert.ok(commands.contributionSuggestions("Plot a stacked bar chart of contributions to supply","headline")
+  .some(phrase=>phrase.endsWith("supply and demand driven inflation")));
 assert.ok(commands.repeatSuggestions("Show me the sa").includes("Show me the same for SERIES"));
 assert.deepEqual(commands.parse("Show me 5yr minus 1yr breakevens"),
   {action:"namedGap",series:"[exp_market_5]",other:"[exp_market_1]",period:undefined});
