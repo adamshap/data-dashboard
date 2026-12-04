@@ -17,6 +17,9 @@ class SpendingTests(unittest.TestCase):
     def test_signed_bea_flows_and_data_center_history(self):
         dates=pd.period_range('2020Q1','2023Q4',freq='Q').asfreq('M','end')
         def table(raw,sheet,codes):
+            if sheet=='T10102-Q':
+                values={'A191RL':2.3,'DPCERY':2.0,'A006RY':0.5,'A822RY':0.2,'A019RY':-0.4}
+                return {code:pd.Series(values[code],index=dates) for code in codes},'2024-01-25'
             return {code:pd.Series(np.arange(len(dates))+100000.,index=dates) if code not in {'A019RX','A014RX'} else pd.Series(np.linspace(-20000,10000,len(dates)),index=dates) for code in codes},'2024-01-25'
         with patch.object(sp,'bea_table',side_effect=table):
             items={s['id']:s for s in sp.parse_gdp(b'fixture')}
@@ -28,6 +31,11 @@ class SpendingTests(unittest.TestCase):
             self.assertEqual(item['_rates']['reported'].iloc[-1],10)
             for rate in ('monthly','annualized','three','six','year'):
                 self.assertTrue(item['_rates'][rate].isna().all())
+        net_exports=items['gdp_contrib_net_exports']
+        self.assertEqual(net_exports['_rates']['reported'].iloc[-1],-0.4)
+        self.assertEqual(net_exports['unit'],'pp')
+        self.assertEqual(net_exports['frequency'],'Quarterly')
+        self.assertTrue(net_exports['dashboard_only'])
         self.assertTrue(centers['benchmark_unavailable'])
         self.assertEqual(str(centers['_levels'].index[0]),'2020-03')
         self.assertEqual(centers['code'],'LB001282')
@@ -160,13 +168,14 @@ class SpendingTests(unittest.TestCase):
         for s in d['series']:
             with self.subTest(series=s['id']):
                 for values in s['rates'].values():self.assertEqual(len(values),len(d['dates']))
-                values=s['rates'].get('reported',s['rates']['year'])
-                latest=s['rates']['reported'] if s['measure_type']=='sentiment' else s['levels']
+                values=s['rates'].get('reported') or s['rates']['year']
+                latest=s.get('levels',values)
                 self.assertIsNotNone(latest[d['dates'].index(s['through'])])
                 baseline=[v for date,v in zip(d['dates'],values) if '2016-01'<=date<='2019-12' and v is not None]
                 self.assertEqual(len(baseline),0 if s.get('benchmark_unavailable') else 16 if s['frequency']=='Quarterly' else 32 if s.get('observation_schedule')=='beige_book' else 48)
                 if not s.get('benchmark_unavailable'):self.assertGreater(np.std(baseline,ddof=1),0)
                 if s['measure_type']=='sentiment':self.assertEqual(s['unit'],'index')
+                elif s['measure_type']=='gdp_contribution':self.assertEqual(s['unit'],'pp')
                 else:self.assertEqual(len(s['levels']),len(d['dates']))
                 if s['frequency']=='Quarterly':
                     self.assertTrue(all(v is None for date,v in zip(d['dates'],values) if int(date[-2:])%3))

@@ -24,6 +24,8 @@ def build(data, version):
     trend = 100 * ((pce / pce.shift(120)) ** 0.1 - 1)
     features = []
     for series in sorted(data["series"], key=lambda s: s["id"]):
+        if series.get("dashboard_only"):
+            continue
         rates = series["rates"]
         # Restrict observations to the base month or earlier, allowing one
         # month for PCE publication and additional delays for slower releases.

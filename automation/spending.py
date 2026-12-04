@@ -89,10 +89,18 @@ M3_SPECS=[
  ('core_capital_orders','Manufacturers’ New Orders: Nondefense Capital Goods','ANDENO','WPSFD41312','Census · Durable goods')]
 M3_CODES=[s[2] for s in M3_SPECS]+['WPSFD49207','WPSFD4131','WPSFD41312']
 M3_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(M3_CODES)
+GDP_CONTRIBUTION_SPECS=(
+ ('consumption','Personal consumption expenditures','DPCERY','Consumer spending'),
+ ('investment','Gross private domestic investment','A006RY','Private investment'),
+ ('government','Government consumption expenditures and gross investment','A822RY','Government'),
+ ('net_exports','Net exports of goods and services','A019RY','Net exports'),
+)
+
 DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods excluding food and energy','WPSFD41312':'PPI private capital equipment'}
 
 GROUPS=[
  ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap','census_idea'],'Overview'],
+ ['Overview · Contributions to GDP',['gdp_contrib_'+s[0] for s in GDP_CONTRIBUTION_SPECS],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services']+[s[0] for s in SERVICE_SPECS]+['real_durables','real_nondurables','real_retail'],'Households'],
  ['Households · Income',['real_income','real_disposable_income'],'Households'],
  ['Housing investment',['real_residential','housing_starts']+[spec[0] for spec in HOUSING_EXTRA.values()],'Housing investment'],
@@ -200,6 +208,27 @@ def parse_pce(raw):
     return result
 
 
+def parse_gdp_contributions(raw):
+    codes=[spec[2] for spec in GDP_CONTRIBUTION_SPECS]
+    panel,published=bea_table(raw,'T10102-Q',['A191RL',*codes])
+    gdp=panel['A191RL']
+    parts=pd.concat([panel[code] for code in codes],axis=1).reindex(gdp.index)
+    # GDP growth is published to 0.1 pp, components to 0.01 pp.
+    if not np.isfinite(parts).all().all() or ((parts.sum(axis=1)-gdp).abs()>.071).any():
+        raise ValueError('BEA GDP contributions do not reconcile with Table 1.1.2 GDP growth')
+    latest=gdp.index[-1]
+    return [
+        dict(id='gdp_contrib_'+key,name=label+' contribution to GDP growth',provider_name=name,
+            code=code,source='BEA · Real GDP',family='Overview',frequency='Quarterly',
+            through=str(latest),source_period=f'{latest.year} Q{latest.quarter}',source_release_date=published,
+            measure_type='gdp_contribution',unit='pp',horizon='Quarterly annualized',
+            contribution_scope='gdp',contribution_group=key,picker_only=True,dashboard_only=True,
+            definition='BEA NIPA Table 1.1.2. Contribution to quarterly real GDP growth in percentage points at a seasonally adjusted annual rate.',
+            _rates={'reported':panel[code]})
+        for key,name,code,label in GDP_CONTRIBUTION_SPECS
+    ]
+
+
 def parse_gdp(raw):
     result=[]
     for sheet,specs in [('T10106-Q',GDP_SPECS),('T10406-Q',OVERVIEW_SPECS)]:
@@ -225,7 +254,11 @@ def parse_gdp(raw):
             horizon='Billions of chained 2017 dollars, SAAR',level_unit='Billions of chained 2017 dollars, SAAR',source_release_date=published,
             definition='BEA NIPA Table 1.1.6. '+detail+' Seasonally adjusted annual rate in billions of chained 2017 dollars. May be negative; shown as a dollar flow, never percentage growth.',
             _levels=values,_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values}))
-    return result
+    contributions=parse_gdp_contributions(raw)
+    gdp=next(item for item in result if item['id']=='real_gdp')
+    if contributions[0]['through']!=gdp['through'] or contributions[0]['source_release_date']!=gdp['source_release_date']:
+        raise ValueError('BEA GDP and contributions vintages differ')
+    return result+contributions
 
 
 def parse_data_centers(raw):

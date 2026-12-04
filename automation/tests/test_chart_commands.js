@@ -220,7 +220,7 @@ for (const [input,target,rate,component,barsOnly] of [
   ["Chart PCE goods as stacked bars","goods",undefined,undefined,true],
 ]) {
   const actual=commands.parse(input);
-  assert.deepEqual(actual,{action:"pceContributions",target,rate,component,period:undefined,...(barsOnly ? {barsOnly} : {})},input);
+  assert.deepEqual(actual,{action:"contributions",target,rate,component,period:undefined,...(barsOnly ? {barsOnly} : {})},input);
 }
 assert.ok(commands.contributionSuggestions("Show services wi").includes("Show services with its contributions"));
 for (const [prefix,completion,target] of [
@@ -268,6 +268,16 @@ for (const [text,types] of [
   assert.equal(commands.seriesQuery(result.series).name,"unemployment rate",text);
   assert.equal(commands.seriesQuery(result.other).name,"VU ratio",text);
 }
+const gdpComparison=commands.parse("show me GDP against Real PCE  Goods in y/y as bars");
+assert.equal(gdpComparison.series,"GDP");
+assert.equal(commands.seriesQuery(gdpComparison.other).name,"Real PCE Goods");
+assert.equal(gdpComparison.rate,"year");
+assert.deepEqual(gdpComparison.types,["bar","bar"]);
+const gdpStack=commands.parse("Show me a stacked bar chart of the contributions to GDP");
+assert.equal(gdpStack.target,"gdp");
+assert.equal(gdpStack.barsOnly,true);
+assert.equal(commands.parse("What drove GDP growth?").target,"gdp");
+assert.ok(commands.contributionSuggestions("Stack contributions to G","gdp").includes("Stack contributions to GDP"));
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");
