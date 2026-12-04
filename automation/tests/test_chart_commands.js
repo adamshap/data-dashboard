@@ -371,6 +371,11 @@ for (const [phrase,names] of [
 assert.deepEqual(commands.predictivePhrases("Show cumulative Core PCE in y"),[]);
 assert.deepEqual(commands.predictivePhrases("Plot cumulative Core PCE against Headline PCE in mo"),[]);
 assert.ok(commands.predictivePhrases("Show cumulative Core PCE since Mar").includes("Show cumulative Core PCE since March "));
+const gapRelative=commands.parse("show me the gap relative to its 2016-19 avg");
+assert.equal(gapRelative.series,"the gap");
+assert.equal(gapRelative.kind,"relative");
+assert.deepEqual(commands.bounds(gapRelative.period),["2016-01","2019-12"]);
+assert.ok(commands.selectedGapSuggestions("Show me the gap rel",true).includes("Show me the gap relative to its START–END average"));
 assert.deepEqual(commands.anchoredPath([8,10,11,12],null,1,false).map(v=>v===null ? null : Math.round(v)),[null,100,110,120]);
 const growth=commands.anchoredPath(null,[null,10,20,null,4],0,true);
 assert.ok(Math.abs(growth[2]-32)<1e-9);

@@ -1698,6 +1698,8 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .style-lines[hidden] { display:none; }
 .style-lines > button { flex:1; min-height:34px; padding:5px 7px; border:0; border-radius:6px; font-size:14px; color:#526773; background:transparent; }
 .style-lines > button[aria-pressed="true"] { color:#174f7c; background:#fff; box-shadow:0 1px 4px #24364014; }
+.style-remove { display:block; margin:12px 0 0 auto; padding:4px 8px; min-height:30px; border:0; border-radius:5px; background:transparent; color:#8b4857; font-size:14px; }
+.style-remove:hover { background:#f7eeee; }
 .chart-style-menu button:focus-visible { outline:2px solid #174f7c; outline-offset:2px; }
 @media(max-width:640px) { #legend .series-choice > .series-style-trigger { grid-row:1; grid-column:1; width:20px; min-width:20px; margin-left:-3px; } }
 
