@@ -282,3 +282,30 @@ assert.deepEqual(commands.parse("Remove all series and show New York"),
   {action:"range",series:"New York",period:undefined,replaceSelection:true});
 assert.deepEqual(commands.parse("Clear all series"),{action:"clearSeries"});
 assert.equal(commands.replacementPrefix("Remove all series and Pl"),"Remove all series and ");
+
+for (const [phrase,size,period] of [
+  ["Show me these two series against their 2016 - 19 avgs.",2,["2016","19"]],
+  ["Compare these 3 series versus their avgs between March 2016 and May 2020",3,["March 2016","May 2020"]],
+  ["Show these four series alongside historical avergs",4,undefined],
+  ["Show these five series against their pre-pandemic avrg",5,["2016","2019"]],
+  ["Compare all selected series with their avges",undefined,undefined],
+  ["Historical avgs.",undefined,undefined],
+]) {
+  assert.deepEqual(commands.parse(phrase),{action:"selectedAverages",size,period},phrase);
+}
+assert.equal(commands.inlineSuffix("Show me these two series against their histor",
+  commands.selectedAverageSuggestions("Show me these two series against their histor")),"ical averages");
+assert.equal(commands.inlineSuffix("Show these series against their 2016–2019 av",
+  commands.selectedAverageSuggestions("Show these series against their 2016–2019 av")),"erage");
+assert.ok(commands.afterSeries("Show me y/y Core PCE").every(choice=>!choice.includes(" in ")));
+const coreOnly=name=>commands.seriesQuery(name).name.toLowerCase()==="core pce";
+assert.ok(commands.seriesRequestSuggestions("Show me y/y Core PCE ",coreOnly).length);
+assert.ok(commands.seriesRequestSuggestions("Show me y/y Core PCE ",coreOnly).every(choice=>!choice.includes(" in ")));
+assert.ok(commands.seriesRequestSuggestions("Show Core PCE ",coreOnly,true).some(choice=>choice.endsWith("in y/y")));
+assert.deepEqual(commands.seriesQuery(commands.parse("Show me y/y Core PCE in 6m annualized").series),
+  {name:"Core PCE",rate:"year",conflictingRates:true});
+assert.deepEqual(commands.predictivePhrases("Show me y/y Core PCE in "),[]);
+assert.ok(commands.predictivePhrases("Show y/y Core PCE against Dallas Fed trimmed mean in ").length);
+const invalidPair=commands.parse("Show me y/y core PCE against the trimmed mean in y/y in monthly terms");
+assert.deepEqual(commands.seriesQuery(invalidPair.other),{name:"trimmed mean",rate:"monthly",conflictingRates:true});
+assert.deepEqual(commands.predictivePhrases("Show y/y Core PCE against trimmed mean in y/y in "),[]);
