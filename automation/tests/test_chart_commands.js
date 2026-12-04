@@ -146,4 +146,15 @@ assert.deepEqual(commands.parse("headline minus its 10-year trailing avg"),
   {action:"overlay",kind:"relativeTrailing",series:"headline",years:10,period:undefined});
 assert.deepEqual(commands.parse("headline PCE inflation minus its 2015–2019 average"),
   {action:"overlay",kind:"relative",series:"headline PCE inflation",period:["2015","2019"]});
+assert.deepEqual(commands.parse("Can you add recession bars"),{action:"recessions",enabled:true});
+assert.deepEqual(commands.parse("Remove recession shading"),{action:"recessions",enabled:false});
+assert.deepEqual(commands.parse("I want an event bar on September 2001"),
+  {action:"event",date:"September 2001",label:""});
+assert.deepEqual(commands.parse("Add an event on September 2001 labeled Sept 11th 2001"),
+  {action:"event",date:"September 2001",label:"Sept 11th 2001"});
+assert.deepEqual(commands.eventPeriod("September 11, 2001"),["2001-09","2001-09"]);
+assert.deepEqual(commands.eventPeriod("2016"),["2016-01","2016-12"]);
+assert.equal(commands.eventPeriod("February 30, 2016"),null);
+assert.deepEqual(commands.split('Add an event in 2016 labeled "First and then second" then add recession bars'),
+  ['Add an event in 2016 labeled "First and then second"', "add recession bars"]);
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
