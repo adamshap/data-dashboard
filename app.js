@@ -1376,6 +1376,38 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   }
   return [name,reading];
 }
+function seriesAtChartClick(chart, event) {
+  let closestLine;
+  let distance = 7;
+  for (const meta of chart.getSortedVisibleDatasetMetas()) {
+    if (meta.type !== "line") continue;
+    const dataset = chart.data.datasets[meta.index];
+    let previous;
+    for (const point of meta.data) {
+      if (point.skip || !Number.isFinite(point.y)) {
+        if (!dataset.spanGaps) previous = undefined;
+        continue;
+      }
+      const start = previous || point;
+      previous = point;
+      if (event.x < start.x - distance || event.x > point.x + distance) continue;
+      const dx = point.x - start.x, dy = point.y - start.y;
+      const lengthSquared = dx * dx + dy * dy;
+      const fraction = lengthSquared ? Math.max(0, Math.min(1,
+        ((event.x - start.x) * dx + (event.y - start.y) * dy) / lengthSquared)) : 0;
+      const gap = Math.hypot(event.x - start.x - fraction * dx, event.y - start.y - fraction * dy);
+      if (gap < distance) {
+        distance = gap;
+        closestLine = dataset.seriesId;
+      }
+    }
+  }
+  if (closestLine) return closestLine;
+
+  const hit = chart.getElementsAtEventForMode(event, "nearest", {intersect: true}, false)[0]
+    || chart.getElementsAtEventForMode(event, "nearest", {intersect: false}, false)[0];
+  return hit && chart.data.datasets[hit.datasetIndex].seriesId;
+}
 function draw() {
   rememberViewPreferences();
   updateDateRangeLabel();
@@ -1549,10 +1581,10 @@ function draw() {
       },
       onClick: (event, elements, instance) => {
         if (!desktopChartStyling() || event.native?.pointerType === "touch") return;
-        const nearest = instance.getElementsAtEventForMode(event,"nearest",{intersect:false},false)[0];
-        if (!nearest) return;
+        const seriesId = seriesAtChartClick(instance, event);
+        if (!seriesId) return;
         const box = instance.canvas.getBoundingClientRect();
-        openChartStyle(instance.data.datasets[nearest.datasetIndex].seriesId,
+        openChartStyle(seriesId,
           {left:box.left+event.x,top:box.top+event.y,bottom:box.top+event.y});
       },
       interaction: { intersect: false, mode: "index" },

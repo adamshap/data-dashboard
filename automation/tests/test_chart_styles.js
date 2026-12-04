@@ -12,6 +12,17 @@ for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]
   };
   assert.equal(ctx.desktopChartStyling(),fine && hover,"Style editing requires a fine pointer with hover");
 }
+vm.runInContext(slice("function seriesAtChartClick(", "function draw("), ctx);
+const mixedChart = {
+  data: {datasets:[{seriesId:"headline"},{seriesId:"core"}]},
+  getSortedVisibleDatasetMetas:()=>[
+    {index:0,type:"bar",data:[]},
+    {index:1,type:"line",data:[{x:0,y:40},{x:60,y:20}]},
+  ],
+  getElementsAtEventForMode:()=>[{datasetIndex:0}],
+};
+assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:30}),"core","Clicking a line segment over bars selects the line");
+assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:52}),"headline","Clicking away from the line selects the bar");
 assert.equal(ctx.chartTitle(),"PCE Inflation");
 ctx.selected=["headline","core"];
 assert.equal(ctx.chartTitle(),"PCE Inflation");
