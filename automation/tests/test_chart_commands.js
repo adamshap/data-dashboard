@@ -219,6 +219,16 @@ assert.deepEqual(commands.parse("Use m/m on all the plotted series"),{action:"ra
 assert.deepEqual(commands.parse("Turn both from lines to monthly bars"),{action:"rateAll",rate:"monthly",type:"bar",count:2});
 assert.deepEqual(commands.parse("Convert the three plotted series to y/y"),{action:"rateAll",rate:"year",count:3});
 assert.deepEqual(commands.parse("Switch to a line chart"),{action:"styleAll",type:"line"});
+assert.deepEqual(commands.parse("Show core and headline prices"),{
+  action:"compare",series:"core PCE",other:"headline PCE",period:undefined,
+});
+assert.deepEqual(commands.parse("Show headline and core CPI prices"),{
+  action:"compare",series:"headline CPI",other:"core CPI",period:undefined,
+});
+assert.equal(commands.chartRequestIntent(commands.parse("Show filtered Core PCE using the HP filter"),"Show filtered Core PCE using the HP filter"),"transform");
+assert.deepEqual(commands.parse("Include the filtered Core PCE using the HP filter"),{
+  action:"overlay",kind:"hpTrend",series:"Core PCE",period:undefined,lambda:undefined,filter:true,addToChart:true,
+});
 const twoPlotted=()=>({total:2,rates:["monthly","year"]});
 for (const lead of ["make both","could you change both","turn both of them","switch both",
   "convert the two plotted series","set both charts","put both series","apply the format for both series",

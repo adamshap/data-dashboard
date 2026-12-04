@@ -78,6 +78,9 @@ const dir=process.argv[3] ? path.resolve(process.argv[3]) : root;
 const views=Object.fromEntries(Object.keys(datasets).map(tab=>[tab,createView(tab,dir)]));
 for (const [tab,query,expect] of [
   ["inflation","inflation","headline"],["inflation","inflaion","headline"],["labor","employment","payems_change"],
+  ["inflation","prices","headline"],["inflation","price growth","headline"],["inflation","core prices","core"],
+  ["inflation","CPI prices","cpi"],["inflation","core CPI prices","core_cpi"],["inflation","price breadth",12],
+  ["inflation","price expectations",18],
   ["labor","emploment","payems_change"],["inflation","breadth",12],["inflation","braedth",12],
   ["inflation","PCE breadth",6],["inflation","CPI equal weighted breadth",3],
   ["inflation","inflation expectations",18],["inflation","treasury breakeven",4],
