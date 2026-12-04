@@ -348,23 +348,21 @@
       <section class="heatmap-section inflation-pressure" aria-labelledby="inflation-pressure-heading">
         <h2 id="inflation-pressure-heading">Current Inflation Pressure</h2>
         <section id="inflation-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
-          <div class="barometer-copy">
-            <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
-            <div class="presets inflation-horizons" role="group" aria-label="Inflation forecast horizon">
-              <button type="button" data-horizon="3" aria-pressed="true">3 months</button>
-              <button type="button" data-horizon="12" aria-pressed="false">12 months</button>
-            </div>
-            <details class="barometer-method"><summary>How it works</summary>
+          <h3 id="barometer-heading">The Inflation Barometer</h3>
+          <details class="barometer-method"><summary>How it works</summary>
               <p class="note">The barometer starts with core PCE inflation over the past year. Ridge regression adjusts that pace using 80 indicators, based on their recent momentum and how far they are from their own trends.</p>
-              <p class="note">Each horizon has its own model and history. The reading is forecast headline PCE inflation over the selected period, expressed at an annual rate. The midpoint is 2%.</p>
+              <p class="note">Each horizon has its own model and history. The reading is forecast headline PCE inflation over the forecast period, expressed at an annual rate. The midpoint is 2%.</p>
             </details>
-          </div>
+          <div class="inflation-forecasts">
+          <section id="inflation-3-barometer" aria-labelledby="inflation-3-heading">
+            <h4 id="inflation-3-heading">3-month forecast</h4>
+            <span class="barometer-period"></span>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
               <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Current inflation pressure relative to the 2% target" hidden>
-                <defs><linearGradient id="barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+                <defs><linearGradient id="inflation-3-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#inflation-3-temperature)" stroke-width="12" stroke-linecap="round"/>
                 <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
                 <text x="240" y="8" text-anchor="middle" class="barometer-dial-label">2% target</text>
                 <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
@@ -376,9 +374,36 @@
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: 2% target.</p>
-              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Inflation Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
-              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 3 months<br>annualized</span></div>
+              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical 3-month inflation forecasts. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="inflation-3-tooltip"></svg>
+              <div id="inflation-3-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 3 months<br>annualized</span></div>
             </details>
+          </div>
+          </section>
+          <section id="inflation-12-barometer" aria-labelledby="inflation-12-heading">
+            <h4 id="inflation-12-heading">12-month forecast</h4>
+            <span class="barometer-period"></span>
+          <div class="barometer-pair">
+            <div class="barometer-visual">
+              <p class="note barometer-status" role="status">Loading barometer…</p>
+              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Current inflation pressure relative to the 2% target" hidden>
+                <defs><linearGradient id="inflation-12-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#inflation-12-temperature)" stroke-width="12" stroke-linecap="round"/>
+                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label">2% target</text>
+                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                <text x="52" y="245" class="barometer-dial-label">Below target</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above target</text>
+                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
+                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Next 12 months · annualized</text>
+              </svg>
+            </div>
+            <details class="barometer-history" hidden><summary>History</summary>
+              <p class="note">Hover or tap for values · line: 2% target.</p>
+              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical 12-month inflation forecasts. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="inflation-12-tooltip"></svg>
+              <div id="inflation-12-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 12 months<br>annualized</span></div>
+            </details>
+          </div>
+          </section>
           </div>
         </section>
         <div class="table-heading"><h3 id="heatmap-heading">Inflation heat map</h3><span id="heatmap-period"></span></div>

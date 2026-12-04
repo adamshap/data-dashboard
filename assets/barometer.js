@@ -1,8 +1,8 @@
 /* Compact inflation/activity dials with responsive, accessible history charts. */
 (() => {
   "use strict";
-  for (const root of document.querySelectorAll("#inflation-barometer, #activity-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {
-  let horizon = 3;
+  for (const root of document.querySelectorAll("#inflation-3-barometer, #inflation-12-barometer, #activity-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {
+  const horizon = root.id === "inflation-12-barometer" ? 12 : 3;
   const activity = root.id === "activity-barometer";
   const employment = root.id === "employment-barometer";
   const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness || employment;
@@ -149,19 +149,6 @@
   if (activity || labor) {
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState === "visible") load(sourceVersion);});
     setInterval(()=>{if(document.visibilityState === "visible") load(sourceVersion);},300000);
-  }
-  if (root.id === "inflation-barometer") {
-    const buttons = root.querySelectorAll("[data-horizon]");
-    for (const button of buttons) button.addEventListener("click", () => {
-      horizon = Number(button.dataset.horizon);
-      for (const option of buttons) option.setAttribute("aria-pressed", String(option === button));
-      root.querySelector(".barometer-dial").setAttribute("hidden","");
-      historyPanel.hidden = true;
-      root.querySelector(".barometer-period").textContent="";
-      root.querySelector(".barometer-status").hidden=false;
-      root.querySelector(".barometer-status").textContent="Loading forecast…";
-      load(sourceVersion);
-    });
   }
   window.addEventListener(labor ? "labor-data-updated" : activity ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.version));
   document.addEventListener("DOMContentLoaded",() => load(typeof version === "string" ? version : undefined),{once:true});
