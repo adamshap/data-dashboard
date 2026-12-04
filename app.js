@@ -872,7 +872,7 @@ const chartEventPlugin = {
     const dates=instance.data.labels;
     const x=scales.x;
     const pixel=index=>x.getPixelForValue(index);
-    const halfStep=dates.length>1 ? Math.abs(pixel(1)-pixel(0))/2 : 0;
+    const halfStep=dates.length>1 ? Math.abs(pixel(1)-pixel(0))/2 : area.width/2;
     const fontSize=options.fontSize;
     const rows=[-Infinity,-Infinity,-Infinity];
     ctx.save();
@@ -881,7 +881,7 @@ const chartEventPlugin = {
     ctx.textBaseline="middle";
     for (const event of [...options.events].sort((a,b)=>a.period[0].localeCompare(b.period[0]))) {
       const [start,end]=event.period;
-      const marker=start===end;
+      const marker=start===end && !event.shaded;
       const anchor=date=>options.quarterly
         ? date.slice(0,5)+String(Math.ceil(Number(date.slice(5))/3)*3).padStart(2,"0") : date;
       const firstDate=anchor(start),lastDate=anchor(end);
@@ -896,7 +896,9 @@ const chartEventPlugin = {
         ctx.beginPath();ctx.moveTo(px,area.top);ctx.lineTo(px,area.bottom);ctx.stroke();
       } else {
         const left=Math.max(area.left,px-halfStep);
-        ctx.fillStyle="rgba(150,112,65,.11)";
+        const color=/^#[0-9a-f]{6}$/i.test(event.color) ? event.color : "#967041";
+        const opacity={light:"16",dark:"4a"}[event.shadeTone] || (event.color ? "29" : "1c");
+        ctx.fillStyle=color+opacity;
         ctx.fillRect(left,area.top,Math.min(area.right,pixel(last)+halfStep)-left,area.height);
       }
       const maxWidth=Math.min(area.width-12,options.fontSize>20 ? 420 : 165);
@@ -3518,7 +3520,7 @@ async function runChartCommand(input,prepared) {
     if (!period) return {error:shade?"Give a start and end date, such as March 2020 to June 2020.":"Use a year, month, or date, such as 2016, May 2016, or 2001-09-11."};
     if (!command.label || command.label==="LABEL") return {
       message:shade?"What should the shaded range be called?":"What should the event be called?",
-      completion:shade?"Shade from "+command.dates+" and label it "
+      completion:shade?"Shade from "+command.dates+(command.shadeStyle?" in "+command.shadeStyle:"")+" and label it "
         :"Add an event "+(/^\d{2,4}$/.test(command.date)?"in ":"on ")+command.date+" labeled ",
     };
     if (command.label.length>80) return {error:"Use an event label of 80 characters or fewer."};
@@ -3528,7 +3530,7 @@ async function runChartCommand(input,prepared) {
     if (to<$("start").value || from>$("end").value) {
       setCommandDateRange([from<$("start").value?from:$("start").value,to>$("end").value?to:$("end").value]);
     }
-    chartEvents.push({period,label:command.label});
+    chartEvents.push({period,label:command.label,...(shade ? {shaded:true,color:command.color,shadeTone:command.shadeTone} : {})});
     draw();
     return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+"."};
   }

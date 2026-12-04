@@ -170,6 +170,23 @@ assert.deepEqual(commands.parse("shade from March 2020 to June 2020 and label it
 assert.deepEqual(commands.shadePeriod("March 2020 to June 2020"),["2020-03","2020-06"]);
 assert.deepEqual(commands.shadePeriod("2019–22"),["2019-01","2022-12"]);
 assert.equal(commands.shadePeriod("June 2020 to March 2020"),null);
+for (const [phrase,color,shadeTone] of [
+  ["Shade the area from March 2020 to June 2020 in light blue and label it COVID","#174f7c","light"],
+  ["Highlight the period between March 2020 and June 2020 labeled COVID in dark red","#ad4a48","dark"],
+  ["Fill in the region from March 2020 through June 2020 in light named COVID",undefined,"light"],
+  ["Tint March 2020 to June 2020 with green named COVID","#447457",undefined],
+]) {
+  const result=commands.parse(phrase);
+  assert.equal(result.action,"shade",phrase);
+  assert.deepEqual(commands.shadePeriod(result.dates),["2020-03","2020-06"],phrase);
+  assert.equal(result.color,color,phrase);
+  assert.equal(result.shadeTone,shadeTone,phrase);
+  assert.equal(result.label,"COVID",phrase);
+}
+assert.ok(commands.predictivePhrases("Shade the area from March 2020 to June 2020 in dark gr").includes(
+  "Shade the area from March 2020 to June 2020 in dark green"));
+assert.equal(commands.parse("Show this serise relative to its historical avg").series,"this series");
+assert.equal(commands.parse("Show these seres as bars").series,"these series");
 assert.equal(commands.parse("filter the series using the HP filter").kind,"hpTrend");
 for (const method of commands.filterOptions) assert.ok(commands.parse("Filter core PCE using "+method)?.filter,method);
 assert.deepEqual(run({kind:"centered",window:3},[1,2,3,4,5]).map(v=>v===null?null:Math.round(v)),[null,2,3,4,null]);

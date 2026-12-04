@@ -90,12 +90,13 @@ const ChartCommands = (() => {
     "over the past N months","for the last N years","between START and END","since START","through END",
     "against SERIES","alongside SERIES","relative to its START–END average"];
   const prePandemic = ["2016","2019"];
-  const vocabulary = ("please show plot display visualize graph compare compared against relative average mean median annual monthly " +
+  const vocabulary = ("please show plot display visualize graph compare compared against relative series average mean median annual monthly " +
     "percentile standard deviation covariance correlation variance filter detrend trailing smooth rebase " +
     "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
     "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
   const shorthand = {
     realitve:"relative",realtive:"relative",relaitve:"relative",
+    serise:"series",sereis:"series",sreis:"series",serries:"series",
     ...Object.fromEntries(averageAliases.slice(2,-2).map(alias=>[alias,alias.endsWith("s")?"averages":"average"])),
     stddev:"standard deviation", stdev:"standard deviation",
     sdev:"standard deviation", sd:"standard deviation", corr:"correlation", cov:"covariance",
@@ -396,12 +397,39 @@ const ChartCommands = (() => {
       : shape==="exponential" ? "ema" : ["centered","centred"].includes(shape) ? "centered" : "rolling";
     return {kind,frequency,window:Number(size || (kind==="gaussian"?2:kind==="centered"?5:12))};
   }
-  const dateRangePattern=/^([^;]+?) (?:and|to|through) (.+)$/i;
+  const dateRangePattern=/^([^;]+?) (?:and|to|through|until) (.+)$/i;
   function shadePeriod(text) {
     const endpoints=text.match(dateRangePattern);
     if (endpoints) return bounds(endpoints.slice(1));
-    const abbreviated=text.match(/^(\d{2}|\d{4})\s*[–—-]\s*(\d{2}|\d{4})$/);
+    const abbreviated=text.match(new RegExp("^"+baseDate+"\\s*[–—-]\\s*"+baseDate+"$","i"));
     return abbreviated ? bounds(abbreviated.slice(1)) : null;
+  }
+  const shadeColors={...commandColors,yellow:"#b58a24",pink:"#b65b83"};
+  const shadeVerb="(?:shade|highlight|mark|color|colour|fill(?: in)?|tint|add (?:a |an )?(?:shaded (?:area|region|band|range)|shading|highlight(?:ing)?))";
+  const shadeArea="(?:(?:the |a |this )?(?:area|region|range|period|time window|time period|window|interval|span|band|dates?|months?|section) )?";
+  const shadeLead=new RegExp("^("+shadeVerb+" "+shadeArea+")(?:from|between) ","i");
+  const shadeDirect=new RegExp("^"+shadeVerb+" "+shadeArea,"i");
+  const shadeHeading=new RegExp("^"+shadeVerb+" "+shadeArea+"$","i");
+  const shadeColorPattern=new RegExp(" (?:in|using|with) (?:the colou?r )?(?:(light|dark)(?:ly)?(?: ("+
+    Object.keys(shadeColors).join("|")+")| shading)?|("+Object.keys(shadeColors).join("|")+
+    "|#[a-f0-9]{6})(?: shading)?)(?= (?:from|between) |$)","i");
+  function extractShadeColor(text) {
+    const match=text.match(shadeColorPattern);
+    if (!match) return {text};
+    const shadeTone=match[1]?.toLowerCase();
+    const name=(match[2] || match[3])?.toLowerCase();
+    const color=shadeColors[name] || name;
+    const shadeStyle=[shadeTone,name].filter(Boolean).join(" ");
+    return {text:text.slice(0,match.index)+text.slice(match.index+match[0].length),shadeTone,color,shadeStyle};
+  }
+  function shadingRequest(text,label) {
+    const colored=extractShadeColor(text), named=extractShadeColor(label);
+    const prefix=colored.text.match(shadeLead)?.[0] ||
+      (shadeDirect.test(colored.text) && shadePeriod(colored.text.replace(shadeDirect,"")) ? colored.text.match(shadeDirect)[0] : "");
+    if (!prefix) return null;
+    const style=named.shadeStyle ? named : colored;
+    return {action:"shade",dates:colored.text.slice(prefix.length),label:cleanLabel(named.text),
+      ...(style.shadeStyle ? {shadeStyle:style.shadeStyle,color:style.color,shadeTone:style.shadeTone} : {})};
   }
   const eventVerb = "(?:add|put|place|insert|set|position|draw|drop|pin|flag|mark|highlight|annotate|make|create|show(?: me)?|i want|i would like)";
   const eventNoun = "(?:event(?: (?:bar|line|date|marker|annotation|band|flag|highlight))?|(?:vertical|reference|event|date|timeline) (?:line|marker|bar|band|annotation|flag)|marker|annotation|highlight|flag|tick)";
@@ -410,7 +438,8 @@ const ChartCommands = (() => {
   const eventReverse = new RegExp("^"+eventVerb+" (.+?) as (?:an? |the )?"+eventNoun+"$","i");
   function dateAnnotationIntent(input) {
     const text=normalize(input);
-    return /\bevents?\b|^(?:annotate|shade)\b|\brecession (?:bars?|shading|bands?)\b/i.test(text) ||
+    return /\bevents?\b|^(?:annotate|shade|highlight)\b|\brecession (?:bars?|shading|bands?)\b/i.test(text) ||
+      shadeLead.test(extractShadeColor(text).text) ||
       new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+"\\b| as (?:an? |the )?"+eventNoun+"\\b","i").test(text);
   }
   const contributionTargets = {
@@ -499,8 +528,8 @@ const ChartCommands = (() => {
     }
     const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label (?:it |this )?(?:as )?)\b\s*(.*)$/i);
     const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
-    const shading=candidate.match(/^(?:shade|highlight|mark) (?:the )?(?:dates? |range |period )?(?:from|between) (.+)$/i);
-    if (shading) return {action:"shade",dates:shading[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
+    const shading=shadingRequest(candidate,namedEvent?.[1] || "");
+    if (shading) return shading;
     const fullEvent=candidate.match(eventPattern) || candidate.match(eventReverse);
     const directEvent=candidate.match(/^(?:annotate|mark|pin|flag|highlight) (?:(?:on|at|in) )?(.+)$/i);
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
@@ -716,7 +745,7 @@ const ChartCommands = (() => {
     detrend:["SERIES", "SERIES using the HP filter", "SERIES using the 5-year trailing average",
       "SERIES using the 10-year trailing average", "SERIES using a linear trend",
       "SERIES using a quadratic trend", "SERIES using an exponential trend"],
-    shade:["from START to END and label it LABEL", "between START and END", "recessions"],
+    shade:["the area from START to END", "from START to END and label it LABEL", "from START to END in light blue", "between START and END", "recessions"],
     remove:["SERIES", "all series and show SERIES", "all series and plot SERIES", "a trend line for SERIES", "recession shading", "event LABEL", "all events"],
   };
   function starterSuggestions(typed) {
@@ -836,14 +865,23 @@ const ChartCommands = (() => {
       for (const value of ["m/m","monthly","month-over-month","3m annualized","6m annualized","y/y","year-over-year","an annual rate"])
         if (available==null || available.includes(rateToken(value))) choices.push(rate[1]+" "+value);
     }
-    const shade=text.match(/^(shade\s+(?:from|between)\s+.+)$/i);
-    if (shade) {
-      const date=shade[1].replace(/^shade\s+(?:from|between)\s+/i,"");
-      if (eventPeriod(date.trim())) choices.push(shade[1]+(/^shade between/i.test(shade[1])?" and ":" to "));
+    if (shadeHeading.test(text.trimEnd()+" ")) choices.push(text.trimEnd()+" from START to END",text.trimEnd()+" between START and END");
+    const shadePrefix=text.match(shadeLead)?.[0];
+    if (shadePrefix && eventPeriod(text.slice(shadePrefix.length).trim()))
+      choices.push(text+(/between $/i.test(shadePrefix)?" and ":" to "));
+    if (shadeDirect.test(text)) {
+      const complete=parse(text);
+      const prefix=(complete?.action==="shade" && shadePeriod(complete.dates) ? text : text.match(/^(.*) in(?: (.*))?$/i)?.[1])?.trimEnd();
+      const full=prefix && parse(prefix);
+      if (full?.action==="shade" && shadePeriod(full.dates) && !full.shadeStyle) {
+        const colors=Object.keys(shadeColors);
+        const options=["light blue","dark blue",...colors,"light","dark",...colors.flatMap(name=>["light "+name,"dark "+name])];
+        choices.push(...new Set(options.map(name=>prefix+" in "+name)));
+      }
     }
     // Even a partially typed label phrase should be suggested after a valid date.
     const fragments=text.trimEnd().split(/\s+/);
-    if (/^(?:shade|highlight|add|put|place|mark|pin|draw|insert|i want|annotate|flag)\b/i.test(text)) {
+    if (shadeDirect.test(text) || /^(?:shade|highlight|add|put|place|mark|pin|draw|insert|i want|annotate|flag)\b/i.test(text)) {
       for (let n=0;n<Math.min(5,fragments.length);n++) {
         const clause=fragments.slice(0,fragments.length-n).join(" ");
         const parsed=parse(clause);
