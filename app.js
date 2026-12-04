@@ -89,6 +89,17 @@ function selectedSeriesRate(s, rate) {
   if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
   return ["year","three","six","annualized","monthly"].find(h=>s.rates[h]?.some(Number.isFinite)) || "year";
 }
+function compactSeriesSelect(select, text) {
+  const control = document.createElement("label");
+  control.className = "series-select";
+  control.title = select.selectedOptions[0]?.textContent || select.title;
+  if (select.disabled) control.title = select.title;
+  const value = document.createElement("span");
+  value.setAttribute("aria-hidden", "true");
+  value.textContent = text;
+  control.append(value, select);
+  return control;
+}
 function seriesRateControl(s) {
   const select=document.createElement("select");select.className="series-rate";
   select.dataset.rateSeries=s.id;select.dataset.rateContext="series";
@@ -96,15 +107,22 @@ function seriesRateControl(s) {
   const item=quarterlyChart() ? {...s,frequency:"Quarterly"} : s;
   const choices=rateChoices(null,[item]).filter(([value])=>value === "change" ? employmentChangeValues(item).some(Number.isFinite) : value === "level" ? item.levels?.some(Number.isFinite) : item.rates[value]?.some(Number.isFinite));
   for (const [value,label] of choices) {
-    const option=document.createElement("option");option.value=value;option.textContent=label.replace(/ growth/g, "").replace(/ annualized/g," (ann.)");select.append(option);
+    const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);
   }
   select.value=selectedSeriesRate(item,"series");
-  select.style.width=(Math.max(6,select.selectedOptions[0].text.length*.55+2))+"em";
+
   select.addEventListener("change",()=>{
     chartRates[s.id]=select.value;renderSources();draw();
     document.querySelector(`select[data-rate-series="${CSS.escape(s.id)}"]`)?.focus({preventScroll:true});
   });
-  return select;
+  const quarterly = item.frequency === "Quarterly";
+  const labels = {
+    year: "YoY", monthly: "MoM", annualized: "1 mo. ann.",
+    three: quarterly ? "QoQ ann." : "3 mo. ann.",
+    six: quarterly ? "2 qtr. ann." : "6 mo. ann.",
+    change: quarterly ? "Qtr. change" : "Mo. change", level: "Level",
+  };
+  return compactSeriesSelect(select, labels[select.value] || select.selectedOptions[0]?.textContent || "Rate");
 }
 function laborUnit(s, rate) {
   rate=selectedSeriesRate(s,rate);
@@ -161,7 +179,7 @@ function seriesAxisControl(s) {
     chartAxes[s.id]=select.value;renderSources();draw();
     document.querySelector(`select[data-axis-series="${CSS.escape(s.id)}"]`)?.focus({preventScroll:true});
   });
-  return select;
+  return compactSeriesSelect(select, select.value === "right" ? "Right axis" : "Left axis");
 }
 function selectedChartType() {
   return (typeof spendingView !== "undefined" && spendingView) || isLaborView()
