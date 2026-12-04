@@ -1,8 +1,8 @@
 /* Local command grammar and statistical calculations for the economic dashboards. */
 const ChartCommands = (() => {
   const examples = [
-    "Add SERIES", "Remove SERIES", "Show SERIES against SERIES", "Show the last 5 years", "Show the last 18 months",
-    "Show data since 2020", "Show dates from START to END",
+    "Add SERIES", "Remove SERIES", "Show SERIES against SERIES", "Show the last N years", "Show the last N months",
+    "Show data since 2020", "Show dates from START to END", "Show me the series between START and END", "Show SERIES between START and END",
     "Set SERIES to year-over-year", "Change to monthly", "Make SERIES m/m",
     "Change the color to green", "I want the SERIES series green", "Show SERIES as bars", "Put SERIES on the right axis",
     "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average",
@@ -48,10 +48,10 @@ const ChartCommands = (() => {
     }
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
-    if (period && /^show (?:dates|data|history)$/i.test(text)) return {action:"range", period};
+    if (period && /^show(?: me)? (?:the |selected )?(?:dates|data|history|series|chart)$/i.test(text)) return {action:"range", period};
     const patterns = [
-      [/^show (?:the )?last (\d{1,3}) years?$/i, m=>({action:"range", years:String(Number(m[1]))})],
-      [/^show (?:the )?last (\d{1,3}) months?$/i,m=>({action:"range",months:Number(m[1])})],
+      [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) years?$/i, m=>({action:"range", years:String(Number(m[1]))})],
+      [/^show(?: me)? (?:the )?last (\d+) months?$/i,m=>({action:"range",months:Number(m[1])})],
       [/^show(?: data| history| dates)? since (\d{4}(?:-\d{2})?|[a-z]+ \d{4})$/i,m=>({action:"range",since:m[1]})],
       [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre[- ]pandemic) )?(?:average|mean)(?: level)?$/i,
         m=>({action:"overlay",kind:"benchmark",series:m[1],period:period || (m[2] ? ["2016","2019"] : undefined)})],
@@ -114,7 +114,8 @@ const ChartCommands = (() => {
         return lambda!==undefined && !["hpTrend","hpCycle"].includes(command?.kind) ? null : command;
       }
     }
-    return null;
+    const namedRange=period && text.match(/^show(?: me)? (.+)$/i);
+    return namedRange ? {action:"range",series:namedRange[1],period} : null;
   }
   function rateToken(text) {
     return ({"year-over-year":"year","y/y":"year",yoy:"year",monthly:"monthly","month-over-month":"monthly","m/m":"monthly",mom:"monthly",

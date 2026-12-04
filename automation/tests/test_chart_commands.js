@@ -20,7 +20,7 @@ assert.deepEqual(commands.parse("Compare core PCE against its pre-pandemic avera
 assert.deepEqual(commands.parse("Show the average of core PCE between Mar 2018 and Jun 2022").period,["Mar 2018","Jun 2022"]);
 assert.equal(commands.bounds(["2020-13","2021"]), null);
 assert.equal(commands.bounds(["2021","2019"]), null);
-for (const example of commands.examples) assert.ok(commands.parse(example.replace(/START/g,"2018-03").replace(/END/g,"2022-06")),example);
+for (const example of commands.examples) assert.ok(commands.parse(example.replace(/START/g,"2018-03").replace(/END/g,"2022-06").replace(/\bN\b/g,"3")),example);
 const run = (command,values,sample=values,other,dates=[])=>commands.transform(command,values,sample,other,dates);
 assert.deepEqual(run({kind:"benchmark"},[1,2,5],[1,null,5]), [3,3,3]);
 assert.deepEqual(run({kind:"rolling",window:2},[1,3,null,4,6]), [null,2,null,null,5]);
@@ -74,4 +74,10 @@ assert.deepEqual(commands.parse("make Core PCE m/m"),{action:"rate",series:"Core
 assert.deepEqual(commands.parse("change the color to green"),{action:"color",colorName:"green",color:"#447457"});
 assert.deepEqual(commands.parse("i want the core series green"),
   {action:"color",series:"the core series",colorName:"green",color:"#447457"});
+assert.equal(commands.parse("show the last 123456 months").months,123456);
+assert.equal(commands.parse("show the last 1.5 years").years,"1.5");
+assert.deepEqual(commands.parse("show me the series between March 2018 and March 2018"),
+ {action:"range",period:["March 2018","March 2018"]});
+assert.deepEqual(commands.parse("show me core PCE between 2015 and 2025"),
+ {action:"range",series:"core PCE",period:["2015","2025"]});
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
