@@ -29,6 +29,10 @@ const ChartCommands = (() => {
     "Add an event on DATE", "Put an event line at DATE", "Draw a vertical marker at DATE",
     "Remove event LABEL", "Clear events", "Shade from START to END and label it LABEL",
     "Filter SERIES using the HP filter", "Filter SERIES using a moving median",
+    "Compare job openings and job seekers", "Show payroll gains as bars with a 3-month moving average",
+    "Show headline and core PCE with a dashed 2% target line",
+    "Show core goods, housing services, and supercore inflation year over year",
+    "Show unemployment against the CBO natural rate",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -36,7 +40,7 @@ const ChartCommands = (() => {
     orange:"#b56f4d", gray:"#647783", grey:"#647783", black:"#243640",
   };
   const commandColor = name => Object.hasOwn(commandColors,name) ? commandColors[name] : undefined;
-  const yearOverYear = "(?:y/y|yo/y|yoy|y[ -]o[ -]y|y over y|yr/yr|yr(?:[ -]over[ -]|[ -]on[ -])yr|year(?:[ -]over[ -]|[ -]on[ -])year|yearly|annual|12[ -]?(?:months?|mos?|m)|(?:1|one)[ -]year)(?: (?:percent )?(?:change|growth|rate|inflation)(?: rate)?)?";
+  const yearOverYear = "(?:(?:4|four)[ -]quarter(?:s)?|y/y|yo/y|yoy|y[ -]o[ -]y|y over y|yr/yr|yr(?:[ -]over[ -]|[ -]on[ -])yr|year(?:[ -]over[ -]|[ -]on[ -])year|yearly|annual|12[ -]?(?:months?|mos?|m)|(?:1|one)[ -]year)(?: (?:percent )?(?:change|growth|rate|inflation)(?: rate)?)?";
   const annualSuffix = "(?:ann\\.?|annualized|annualised|at an annual rate)";
   const monthUnit = "(?:months?|mos?\\.?|m)";
   const interval = number => "(?:"+number[0]+"|"+number[1]+")[ -]?"+monthUnit;
@@ -479,7 +483,8 @@ const ChartCommands = (() => {
     const bars=leadingBars.test(text) || trailingBars.test(text) || stack.test(text);
     text=text.replace(leadingBars,"").replace(trailingBars,"").replace(/^(?:show(?: me)? )?stack /i,"")
       .replace(/^(?:show(?: me)? )?(?:the )?stacked (contributions?)\b/i,"$1")
-      .replace(/ (?:by category|by component|by sector)$/i," breakdown");
+      .replace(/ (?:by (?:spending )?categor(?:y|ies)|by component|by sector)$/i,
+        /^(?:break down|decompose)\b/i.test(text) ? "" : " breakdown");
     const rateQuery=seriesQuery(text);
     const lead=rateQuery.rate ? rateQuery.name.replace(/\s+(?:in|at|as)$/i,"") : rateQuery.name;
     const leading=lead.replace(/^show(?: me)? /i,"");
@@ -488,7 +493,9 @@ const ChartCommands = (() => {
     const together=input.match(new RegExp("^(.+?) "+contributionLink+" (?:all )?(?:its |the |a )?(?:(?:category|component) )?(?:contributions?|breakdown)$","i"));
     const totals=input.match(/^(?:(?:the )?(?:(?:category|component|sector) )?contributions? (?:to|for|in|of)|(?:the |a )?(?:contribution )?breakdown (?:of|for)|break down|decompose|what (?:drove|drives|is driving|contributes to|is contributing to|makes up)) (.+)$/i)
       || input.match(/^(.+?) (?:contributions|breakdown)$/i);
-    const component=input.match(/^(?:what is )?(?:the )?(.+?) contributions? to (.+)$/i)
+    const contributionQuestion=input.match(/^(?:how much )?of (.+?) (?:came from|was due to|was driven by|can be attributed to) (.+)$/i);
+    const component=(contributionQuestion && [input,contributionQuestion[2],contributionQuestion[1]])
+      || input.match(/^(?:what is )?(?:the )?(.+?) contributions? to (.+)$/i)
       || input.match(/^(?:what is )?(?:the )?contribution of (.+?) to (.+)$/i)
       || input.match(/^(?:what |how much )?(.+?) (?:contributed|added) to (.+)$/i);
     const aggregateQuery=seriesQuery(together?.[1] || totals?.[1] || (bars ? input : ""));
@@ -653,8 +660,33 @@ const ChartCommands = (() => {
     const type=styled.type || (format ? typeFor(format[1]) : nameType ? typeFor(nameType[2]) : "line");
     return {action:"addChartSeries",series,type,period};
   }
+  function briefingRequest(text,period,months) {
+    const chart=text.match(/^(?:show|compare) (.+?) (?:with|alongside|against|versus|plus) (.+)$/i);
+    if (!chart) return null;
+    const style=analyzeStyle(chart[1]);
+    const detail=chart[2].replace(/^(?:an? |the |its |their )/i,"");
+    const average=detail.match(/^(\d+)[ -]?(months?|mos?|quarters?|qtrs?|years?|periods?) (?:trailing |rolling )?(?:(?:moving|rolling|trailing) )?(?:average|mean)(?: (?:as (?:a )?line|line|overlaid))?$/i);
+    if (average) {
+      const unit=average[2].toLowerCase();
+      const frequency=unit.startsWith("mo") ? "month" : unit.startsWith("q") ? "quarter" : unit.startsWith("y") ? "year" : "period";
+      return {action:"briefingChart",series:style.name,type:style.type,period,months,
+        analysis:{kind:"rolling",window:Number(average[1]),frequency}};
+    }
+    const reference=detail.match(/^(?:(?:a )?dashed )?(?:horizontal (?:line )?at )?(?:the )?(?:(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) )?(-?\d+(?:\.\d+)?)\s*(?:%|percent)(?: (?:inflation )?(?:target|goal|benchmark|reference)(?: line)?| line)?$/i);
+    const fedTarget=/^(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) (?:long(?:er)?[- ]run )?inflation (?:target|goal)$/i.test(detail);
+    if (!reference && !fedTarget) return null;
+    const level=fedTarget ? 2 : Number(reference[1]);
+    const target=fedTarget || /\b(?:target|goal)\b/i.test(detail);
+    return {action:"briefingChart",series:style.name,type:style.type,period,months,
+      analysis:{kind:"reference",level,target}};
+  }
   function parse(input) {
     const raw=input.trim();
+    const recessionOverlay=raw.match(/ (?:with|plus|including) (?:the )?(?:NBER )?(?:recession (?:bars|shading|bands)|recessions shaded)$/i);
+    if (recessionOverlay) {
+      const chart=parse(raw.slice(0,recessionOverlay.index));
+      if (chart?.action) return {...chart,recessionOverlay:true};
+    }
     const prefix=replacementPrefix(raw);
     if (prefix) {
       const requested=raw.slice(prefix.length);
@@ -713,7 +745,7 @@ const ChartCommands = (() => {
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
     const plotOverlay=overlayRequest(text,period);
     if (plotOverlay) return plotOverlay;
-    if (/\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by category|by component|by sector|stacked|stack)\b/i.test(text)) {
+    if (/^(?:how much|show) of /i.test(text) || /\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by (?:spending )?categor(?:y|ies)|by component|by sector|stacked|stack)\b/i.test(text)) {
       const contributions=contributionRequest(text,period);
       if (contributions) return contributions;
     }
@@ -727,6 +759,14 @@ const ChartCommands = (() => {
       recentMonths=monthCount(recent[1],recent[2]);
       text=text.slice(0,recent.index);
     }
+    if (/^how many (?:job )?(?:openings|vacancies) (?:per|for every|for each) (?:a )?(?:job seeker|unemployed (?:person|worker))$/i.test(text))
+      text="show vacancy unemployment ratio";
+    const question=text.match(/^how (?:does|do) (.+?) (?:compare|stack up|measure up) (?:against|to|with|versus) (.+)$/i);
+    if (question) text="show "+question[1]+" against "+question[2];
+    const counts=text.match(/^are there more (.+?) than (.+)$/i);
+    if (counts) text="show "+counts[1]+" against "+counts[2];
+    const briefing=briefingRequest(text,period,recentMonths);
+    if (briefing) return briefing;
     const detrended=detrendedRequest(text,period,lambda);
     if (detrended) return detrended;
     const gapAverage=text.match(new RegExp("^(?:(?:show|plot|compare) )?((?:the |this |current |plotted )?(?:"+gapWords.join("|")+
@@ -849,6 +889,8 @@ const ChartCommands = (() => {
         return command;
       }
     }
+    const comparisonList=text.match(/^compare (.+(?:,| and ).+)$/i);
+    if (comparisonList) return {action:"briefingChart",series:comparisonList[1],period,months:recentMonths};
     const namedRange=text.match(/^show(?: me)? (.+)$/i);
     if (namedRange) return {action:"range",series:namedRange[1],period,...(recentMonths===undefined?{}:{months:recentMonths})};
     const bareRate=text.match(new RegExp("^(.+?) (?:in|at) "+ratePhrase+"(?: terms| basis| rates)?$", "i"));
@@ -1226,6 +1268,7 @@ const ChartCommands = (() => {
   }
   function transform(command, values, sample, other, dates) {
     const {kind,trend,window}=command;
+    if (kind==="reference") return values.map(()=>command.level);
     if (["centered","gaussian","bandpass"].includes(kind)) {
       const weights=filterWeights(kind,window,command.quarterly,sample.length);
       return weights.length?symmetricFilter(sample,weights):[];
