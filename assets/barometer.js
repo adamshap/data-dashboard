@@ -60,7 +60,7 @@
     function show(index) {
       active = Math.max(0,Math.min(history.length-1,index));
       const row = history[active], px = x(time[active]);
-      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (labor ? " Ã‚Â· for "+(wage ? row.target_period.replace("Q"," Q") : formatDate(row.target_period)) : activity ? " Ã‚Â· Q"+Math.ceil(Number(row.date.slice(5))/3) : "") + (active === history.length-1 ? " Ã‚Â· Current" : "");
+      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (labor ? " Â· for "+(wage ? row.target_period.replace("Q"," Q") : formatDate(row.target_period)) : activity ? " Â· Q"+Math.ceil(Number(row.date.slice(5))/3) : "") + (active === history.length-1 ? " Â· Current" : "");
       const value = Math.abs(row.value) < .005 ? 0 : row.value;
       tooltip.querySelector(".barometer-tooltip-value").textContent = displayValue(value);
       if (activity || labor || consumption) tooltip.querySelector(".barometer-tooltip-reference").textContent = referenceText(row.benchmark);
@@ -124,13 +124,13 @@
       if (activity || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
         root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(wage ? "% nominal wage target" : "% potential growth");
-        root.querySelector(".barometer-reading-label").textContent=employment ? "Payroll nowcast Ã‚Â· "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : wage ? "ECI nowcast Ã‚Â· "+result.target_period.replace("Q"," Q")+" (annualized)" : tightness ? "V/U forecast Ã‚Â· "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : "GDP nowcast Ã‚Â· "+result.target_quarter.replace("Q"," Q")+" (annualized)";
+        root.querySelector(".barometer-reading-label").textContent=employment ? "Payroll nowcast Â· "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : wage ? "ECI nowcast Â· "+result.target_period.replace("Q"," Q")+" (annualized)" : tightness ? "V/U forecast Â· "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : "GDP nowcast Â· "+result.target_quarter.replace("Q"," Q")+" (annualized)";
         root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : "Current-quarter GDP growth nowcast "+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
         root.querySelector(".barometer-period").textContent="As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
         if (employment) root.querySelector(".barometer-benchmark-vintage").textContent=result.benchmark_source.current==="Murray and Vidangos" ? "Published estimates through "+result.benchmark_source.published_through.replace("Q"," Q")+"." : "CBO projection vintage: "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.vintage+"-01T00:00:00Z"))+".";
         if (activity) root.querySelector(".barometer-cbo-date").textContent="CBO source updated "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.benchmark_source.updated+"T00:00:00Z"))+".";
       } else {
-        const horizonLabel = horizon === 12 ? "Next 12 months" : "Next 3 months Ã‚Â· annualized";
+        const horizonLabel = horizon === 12 ? "Next 12 months" : "Next 3 months Â· annualized";
         const inflationLabel = horizon === 12 ? "Headline PCE inflation" : "Annualized headline PCE inflation";
         root.querySelector(".barometer-reading-label").textContent=horizonLabel;
         if (consumption) {
@@ -141,7 +141,7 @@
           root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. " + inflationLabel + " over the next "+horizon+" months " + latestValue.toFixed(2) + "%.");
         }
         const formatMonth = m => new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(m + "-01T00:00:00Z"));
-        root.querySelector(".barometer-period").textContent = formatMonth(result.as_of)+" Ã¢â‚¬â€œ "+formatMonth(result.target_end);
+        root.querySelector(".barometer-period").textContent = formatMonth(result.as_of)+" â€“ "+formatMonth(result.target_end);
       }
       root.querySelector(".barometer-dial").removeAttribute("hidden");
       root.querySelector(".barometer-status").hidden = true;
