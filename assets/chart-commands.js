@@ -646,6 +646,8 @@ const ChartCommands = (() => {
       .replace(/ (?:too|also|back|on top|as well)$/i,"")
       .replace(/ as (?:a |an |the )?(?:dashed |horizontal |reference |separate )*line$/i,"")
       .replace(/ (?:dashed )?line$/i,"");
+    const subtractedSeries=part.match(/^subtracted series \((.+)\)$/i)?.[1];
+    if (subtractedSeries) return {action,subtractedSeries};
     const dated=part.match(new RegExp("^"+averageReference+"$","i")) ||
       part.match(new RegExp("^(?:historical )?(?:average|mean|benchmark|baseline)(?: line)? (?:from|between|over|for|of) "+baseDate+
         "\\s*(?:and|to|through|until|[–—-])\\s*"+baseDate+"$","i"));
