@@ -27,7 +27,8 @@ const ChartCommands = (() => {
     "Add an event on May 2016 labeled LABEL", "Add an event in 2016 labeled LABEL",
     "I want an event bar on September 2001 labeled LABEL", "Put an event line at March 2016 labeled LABEL",
     "Draw a vertical marker at May 2016 labeled LABEL", "Mark September 2001 as an event labeled LABEL",
-    "Remove event LABEL", "Clear events",
+    "Remove event LABEL", "Clear events", "Shade from START to END and label it LABEL",
+    "Filter SERIES using the HP filter", "Filter SERIES using a moving median",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -133,6 +134,29 @@ const ChartCommands = (() => {
     return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
   }
+  const filterOptions=[
+    "the HP filter", "the HP cycle", "a moving average", "a centered moving average",
+    "an exponential moving average", "a moving median", "a Gaussian filter", "the Baxter–King band-pass filter",
+  ];
+  function parseFilter(method) {
+    const text=method.replace(/^(?:the |an? )/i,"").toLowerCase();
+    if (/^(?:hp|hodrick[–-]prescott)(?: filter| trend)?$/.test(text)) return {kind:"hpTrend"};
+    if (/^(?:hp|hodrick[–-]prescott) cycle$/.test(text)) return {kind:"hpCycle"};
+    if (/^(?:(?:baxter[–-]king|bk)(?: band[ -]pass)?|band[ -]pass)(?: filter)?$/.test(text)) return {kind:"bandpass"};
+    const match=text.match(/^(?:(\d+)[ -]?(month|quarter|year|period)s? )?(?:(simple|trailing|centered|centred|exponential) )?(moving average|moving median|gaussian)(?: filter)?$/);
+    if (!match) return null;
+    const [,size,frequency="period",shape,methodName]=match;
+    const kind=methodName==="gaussian" ? "gaussian" : methodName==="moving median" ? "rollingMedian"
+      : shape==="exponential" ? "ema" : ["centered","centred"].includes(shape) ? "centered" : "rolling";
+    return {kind,frequency,window:Number(size || (kind==="gaussian"?2:kind==="centered"?5:12))};
+  }
+  const dateRangePattern=/^([^;]+?) (?:and|to|through) (.+)$/i;
+  function shadePeriod(text) {
+    const endpoints=text.match(dateRangePattern);
+    if (endpoints) return bounds(endpoints.slice(1));
+    const abbreviated=text.match(/^(\d{2}|\d{4})\s*[–—-]\s*(\d{2}|\d{4})$/);
+    return abbreviated ? bounds(abbreviated.slice(1)) : null;
+  }
   const eventVerb = "(?:add|put|place|insert|set|position|draw|drop|pin|flag|mark|highlight|annotate|make|create|show(?: me)?|i want|i would like)";
   const eventNoun = "(?:event(?: (?:bar|line|date|marker|annotation|band|flag|highlight))?|(?:vertical|reference|event|date|timeline) (?:line|marker|bar|band|annotation|flag)|marker|annotation|highlight|flag|tick)";
   const eventAnchor = "(?:on the date of|at the date of|for the date of|dated|as of|starting in|starting on|at|on|in|during|around|for)";
@@ -140,8 +164,10 @@ const ChartCommands = (() => {
   const eventReverse = new RegExp("^"+eventVerb+" (.+?) as (?:an? |the )?"+eventNoun+"$","i");
   function parse(input) {
     const raw=input.trim();
-    const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled)\b\s*(.*)$/i);
+    const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label (?:it |this )?(?:as )?)\b\s*(.*)$/i);
     const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
+    const shading=candidate.match(/^(?:shade|highlight|mark) (?:the )?(?:dates? |range |period )?(?:from|between) (.+)$/i);
+    if (shading) return {action:"shade",dates:shading[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
     const fullEvent=candidate.match(eventPattern) || candidate.match(eventReverse);
     const directEvent=candidate.match(/^(?:annotate|mark|pin|flag|highlight) (?:(?:on|at|in) )?(.+)$/i);
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
@@ -180,6 +206,13 @@ const ChartCommands = (() => {
       return {action:"range",period:prePandemic};
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
+    const filtering=text.match(/^filter (.+?) (?:using|with|via) (.+)$/i);
+    if (filtering) {
+      const method=parseFilter(filtering[2]);
+      if (!method || (lambda!==undefined && !["hpTrend","hpCycle"].includes(method.kind))) return null;
+      const series=/^(?:(?:the|this|selected|current) )?series$/i.test(filtering[1]) ? undefined : filtering[1];
+      return {action:"overlay",...method,series,period,lambda,filter:true};
+    }
     const standaloneRate=rateToken(text);
     if (standaloneRate) return {action:"rateAll",rate:standaloneRate};
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
@@ -421,8 +454,44 @@ const ChartCommands = (() => {
       return i-first>=length-1 && count>=2 && Number.isFinite(value) ? (cycle?value-sum/count:sum/count) : null;
     });
   }
+  function symmetricFilter(values, weights) {
+    const radius=(weights.length-1)/2;
+    return values.map((_,i)=>{
+      if (i<radius || i+radius>=values.length) return null;
+      let total=0;
+      for (let j=0;j<weights.length;j++) {
+        const value=values[i-radius+j];
+        if (!Number.isFinite(value)) return null;
+        total+=weights[j]*value;
+      }
+      return total;
+    });
+  }
+  function filterWeights(kind, window, quarterly, sampleLength) {
+    let radius, weight;
+    if (kind==="bandpass") {
+      const scale=quarterly?1:3;
+      radius=12*scale;
+      const low=2*Math.PI/(32*scale),high=2*Math.PI/(6*scale);
+      weight=k=>k===0?(high-low)/Math.PI:(Math.sin(high*k)-Math.sin(low*k))/(Math.PI*k);
+    } else if (kind==="gaussian") {
+      radius=Math.ceil(window*3);
+      weight=k=>Math.exp(-.5*(k/window)**2);
+    } else {
+      radius=Math.floor(window/2);
+      weight=k=>window%2===0 && Math.abs(k)===radius ? .5 : 1;
+    }
+    if (2*radius+1>sampleLength) return [];
+    const weights=Array.from({length:2*radius+1},(_,i)=>weight(i-radius));
+    const sum=weights.reduce((total,value)=>total+value,0);
+    return weights.map(value=>kind==="bandpass"?value-sum/weights.length:value/sum);
+  }
   function transform(command, values, sample, other, dates) {
     const {kind,trend,window}=command;
+    if (["centered","gaussian","bandpass"].includes(kind)) {
+      const weights=filterWeights(kind,window,command.quarterly,sample.length);
+      return weights.length?symmetricFilter(sample,weights):[];
+    }
     if (kind==="hpCycle" || kind==="hpTrend")
       return hpFilter(sample,command.lambda ?? (command.quarterly?1600:129600),kind==="hpCycle");
     if (["trailingCycle","trailingTrend","relativeTrailing"].includes(kind))
@@ -469,6 +538,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,statistic,transform};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
