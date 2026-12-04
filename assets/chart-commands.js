@@ -418,7 +418,8 @@ const ChartCommands = (() => {
   const shadeLead=new RegExp("^("+shadeVerb+" "+shadeArea+")(?:from|between) ","i");
   const shadeDirect=new RegExp("^"+shadeVerb+" "+shadeArea,"i");
   const shadeHeading=new RegExp("^"+shadeVerb+" "+shadeArea+"$","i");
-  const shadeColorPattern=new RegExp(" (?:in|using|with) (?:the colou?r )?(?:(light|dark)(?:ly)?(?: ("+
+  const shadeColorIntroducer="(?:in|as|using|with)";
+  const shadeColorPattern=new RegExp(" "+shadeColorIntroducer+" (?:(?:the colou?r|an?) )?(?:(light|dark)(?:ly)?(?: ("+
     Object.keys(shadeColors).join("|")+")| shading)?|("+Object.keys(shadeColors).join("|")+
     "|#[a-f0-9]{6})(?: shading)?)(?= (?:from|between) |$)","i");
   function extractShadeColor(text) {
@@ -1064,12 +1065,16 @@ const ChartCommands = (() => {
       choices.push(text+(/between $/i.test(shadePrefix)?" and ":" to "));
     if (shadeDirect.test(text)) {
       const complete=parse(text);
-      const prefix=(complete?.action==="shade" && shadePeriod(complete.dates) ? text : text.match(/^(.*) in(?: (.*))?$/i)?.[1])?.trimEnd();
+      const colorLead=text.match(new RegExp("^(.*) ("+shadeColorIntroducer+")(?: (.*))?$","i"));
+      const hasDates=complete?.action==="shade" && !complete.shadeStyle && shadePeriod(complete.dates);
+      const prefix=(hasDates ? text : colorLead?.[1])?.trimEnd();
       const full=prefix && parse(prefix);
       if (full?.action==="shade" && shadePeriod(full.dates) && !full.shadeStyle) {
         const colors=Object.keys(shadeColors);
         const options=["light blue","dark blue",...colors,"light","dark",...colors.flatMap(name=>["light "+name,"dark "+name])];
-        choices.push(...new Set(options.map(name=>prefix+" in "+name)));
+        const connectors=hasDates ? ["in","as"] : [colorLead[2]];
+        const article=hasDates ? "" : colorLead[3]?.match(/^(?:the colou?r|an?) /i)?.[0] || "";
+        choices.push(...new Set(connectors.flatMap(connector=>options.map(name=>prefix+" "+connector+" "+article+name))));
       }
     }
     // Even a partially typed label phrase should be suggested after a valid date.

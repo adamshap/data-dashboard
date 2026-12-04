@@ -186,6 +186,9 @@ for (const [phrase,color,shadeTone] of [
   ["Highlight the period between March 2020 and June 2020 labeled COVID in dark red","#ad4a48","dark"],
   ["Fill in the region from March 2020 through June 2020 in light named COVID",undefined,"light"],
   ["Tint March 2020 to June 2020 with green named COVID","#447457",undefined],
+  ["Shade March 2020 to June 2020 as light blue and label it COVID","#174f7c","light"],
+  ["Shade the area as light blue from March 2020 to June 2020 and label it COVID","#174f7c","light"],
+  ["Highlight March 2020 to June 2020 as a dark green and label it COVID","#447457","dark"],
 ]) {
   const result=commands.parse(phrase);
   assert.equal(result.action,"shade",phrase);
@@ -196,6 +199,12 @@ for (const [phrase,color,shadeTone] of [
 }
 assert.ok(commands.predictivePhrases("Shade the area from March 2020 to June 2020 in dark gr").includes(
   "Shade the area from March 2020 to June 2020 in dark green"));
+assert.ok(commands.predictivePhrases("Shade from March 2020 to June 2020 as light bl").includes(
+  "Shade from March 2020 to June 2020 as light blue"));
+assert.ok(commands.predictivePhrases("Shade March 2020 to June 2020 as light ").includes(
+  "Shade March 2020 to June 2020 as light blue"));
+assert.ok(commands.predictivePhrases("Tint March 2020 to June 2020 using dark gr").includes(
+  "Tint March 2020 to June 2020 using dark green"));
 assert.equal(commands.parse("Show this serise relative to its historical avg").series,"this series");
 assert.equal(commands.parse("Show these seres as bars").series,"these series");
 assert.equal(commands.parse("filter the series using the HP filter").kind,"hpTrend");
