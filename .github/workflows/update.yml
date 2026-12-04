@@ -52,7 +52,7 @@ jobs:
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_mobile_table_note.js
         if: steps.calendar.outputs.fetch_sources == 'true'
-      - run: node automation/tests/test_series_comparison.js
+      - run: node automation/tests/test_chart_commands.js
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_heatmap.js
         if: steps.calendar.outputs.fetch_sources == 'true'
