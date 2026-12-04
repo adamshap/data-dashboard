@@ -2984,6 +2984,17 @@ const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
 const dallasCommandNames=["Trimmed mean","Trimmed mean inflation","Trimmed PCE inflation","PCE trimmed mean",
   "Dallas inflation","Dallas Fed inflation","Dallas Fed","Dallas trimmed mean","Dallas Fed trimmed mean inflation"];
+const categoryPriceTerms={
+  services:["service","services","PCE service","PCE services"],
+  core_services:["core service","core services","core PCE service","core PCE services","core services PCE"],
+  goods:["goods","PCE goods"],core_goods:["core goods","core PCE goods","core goods PCE"],
+  durables:["durable goods","PCE durable goods"],nondurables:["nondurable goods","PCE nondurable goods","non-durable goods"],
+  food:["food","PCE food"],energy:["energy","PCE energy"],health:["health care","healthcare","PCE health care"],
+  housing:["housing services","PCE housing services"],
+  pce_nonhousing_services:["nonhousing core services","core services excluding housing","supercore","non-housing core services"],
+  cpi_services_ex_energy:["CPI services excluding energy","CPI services ex energy"],
+  cpi_core_goods:["CPI core goods","core goods CPI"],cpi_food:["CPI food"],cpi_energy:["CPI energy"],cpi_shelter:["CPI shelter"],
+};
 const priceCommandAliases={
   headline:["price","prices","price inflation","price growth","price changes","price change","price increases",
     "price increases overall","inflation rate","consumer prices","consumer price inflation","growth in prices",
@@ -2993,7 +3004,10 @@ const priceCommandAliases={
   cpi:["cpi prices","cpi price growth","headline cpi prices","headline cpi price growth","consumer price index"],
   core_cpi:["core cpi prices","core cpi price growth","core cpi price inflation"],
   sticky_cpi:["sticky prices","sticky price inflation"],flexible_cpi:["flexible prices","flexible price inflation"],
-  housing:["housing services prices"],core_goods:["core goods prices"],core_services:["core services prices"],
+  ...Object.fromEntries(Object.entries(categoryPriceTerms).map(([id,terms])=>[
+    id,terms.flatMap(term=>[term+" price",term+" prices",term+" price inflation",term+" price growth",
+      term+" price changes","prices for "+term,"prices of "+term].map(normalizeCommandName)),
+  ])),
 };
 const preferredCommandSeries=new Map([
   ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
