@@ -199,17 +199,38 @@ const partialFilter="Filter Dallas Fed trimmed mean us";
 assert.equal(commands.inlineSuffix(partialFilter,commands.predictivePhrases(partialFilter)),"ing ");
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
 
-for (const [input,target,rate,component] of [
+for (const [input,target,rate,component,barsOnly] of [
   ["Show core PCE alongside its contributions","core",undefined,undefined],
   ["Plot services with its contributions","services",undefined,undefined],
-  ["Break down PCE goods as stacked bars","goods",undefined,undefined],
+  ["Break down PCE goods as stacked bars","goods",undefined,undefined,true],
   ["Show m/m contributions to headline PCE","headline","monthly",undefined],
   ["Show core PCE with contributions in 3m annualized","core","three",undefined],
   ["What drove supercore inflation?","supercore",undefined,undefined],
   ["Show how much housing contributed to headline PCE","headline",undefined,"housing"],
   ["Show the contribution of food and energy to headline PCE","headline",undefined,"food and energy"],
+  ["Show me a stacked bar chart of the contributions to Core PCE","core",undefined,undefined,true],
+  ["Can you make me a stacked column chart showing contributions to services?","services",undefined,undefined,true],
+  ["I want a stacked bar chart of monthly contributions to non-housing services","supercore","monthly",undefined,true],
+  ["Stack the contributions to nonhousing services in 3m annualized","supercore","three",undefined,true],
+  ["Contributions to non housing services as stacked bars","supercore",undefined,undefined,true],
+  ["Plot contributions to services excluding housing and energy","supercore",undefined,undefined],
+  ["Show stacked contributions to core PCE with the total as a line","core",undefined,undefined],
+  ["What makes up services inflation?","services",undefined,undefined],
+  ["Show core PCE with its contributions as a stacked bar chart","core",undefined,undefined],
+  ["Chart PCE goods as stacked bars","goods",undefined,undefined,true],
 ]) {
   const actual=commands.parse(input);
-  assert.deepEqual(actual,{action:"pceContributions",target,rate,component,period:undefined},input);
+  assert.deepEqual(actual,{action:"pceContributions",target,rate,component,period:undefined,...(barsOnly ? {barsOnly} : {})},input);
 }
 assert.ok(commands.contributionSuggestions("Show services wi").includes("Show services with its contributions"));
+for (const [prefix,completion,target] of [
+  ["Show me a stacked bar chart of the contributions to Co","Show me a stacked bar chart of the contributions to core PCE","core"],
+  ["Stack the contributions to ser","Stack the contributions to services","services"],
+  ["Contributions to non-h","Contributions to non-housing services","supercore"],
+]) {
+  const choices=commands.contributionSuggestions(prefix);
+  assert.ok(choices.some(choice=>choice.toLowerCase()===completion.toLowerCase()),prefix);
+  assert.ok(commands.inlineSuffix(prefix,choices),prefix);
+  assert.equal(commands.parse(completion).target,target);
+}
+assert.deepEqual(commands.parse("Show me a stacked bar chart of monthly contributions to services between 2019 and 2022").period,["2019","2022"]);
