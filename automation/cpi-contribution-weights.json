@@ -1,0 +1,234 @@
+{
+  "1997": {
+    "food": 15.326,
+    "energy": 7.013,
+    "core_goods": 24.053,
+    "services": 53.608,
+    "housing": 29.788,
+    "cpiCore": 77.661
+  },
+  "1998": {
+    "food": 15.422,
+    "energy": 6.294,
+    "core_goods": 23.967,
+    "services": 54.316,
+    "housing": 30.283,
+    "cpiCore": 78.284
+  },
+  "1999": {
+    "food": 15.315,
+    "energy": 6.954,
+    "core_goods": 23.393,
+    "services": 54.338,
+    "housing": 30.235,
+    "cpiCore": 77.731
+  },
+  "2000": {
+    "food": 15.217,
+    "energy": 7.681,
+    "core_goods": 22.768,
+    "services": 54.334,
+    "housing": 30.251,
+    "cpiCore": 77.102
+  },
+  "2001": {
+    "food": 14.688,
+    "energy": 6.218,
+    "core_goods": 23.86,
+    "services": 55.234,
+    "housing": 31.522,
+    "cpiCore": 79.094
+  },
+  "2002": {
+    "food": 14.554,
+    "energy": 6.723,
+    "core_goods": 22.945,
+    "services": 55.779,
+    "housing": 31.728,
+    "cpiCore": 78.724
+  },
+  "2003": {
+    "food": 14.383,
+    "energy": 7.08,
+    "core_goods": 22.254,
+    "services": 56.283,
+    "housing": 32.878,
+    "cpiCore": 78.537
+  },
+  "2004": {
+    "food": 14.295,
+    "energy": 7.991,
+    "core_goods": 21.674,
+    "services": 56.04,
+    "housing": 32.686,
+    "cpiCore": 77.714
+  },
+  "2005": {
+    "food": 13.942,
+    "energy": 8.685,
+    "core_goods": 22.319,
+    "services": 55.055,
+    "housing": 32.26,
+    "cpiCore": 77.373
+  },
+  "2006": {
+    "food": 13.885,
+    "energy": 8.715,
+    "core_goods": 21.735,
+    "services": 55.666,
+    "housing": 32.776,
+    "cpiCore": 77.401
+  },
+  "2007": {
+    "food": 13.833,
+    "energy": 9.698,
+    "core_goods": 21.602,
+    "services": 54.867,
+    "housing": 32.596,
+    "cpiCore": 76.469
+  },
+  "2008": {
+    "food": 14.629,
+    "energy": 7.624,
+    "core_goods": 21.461,
+    "services": 56.285,
+    "housing": 33.2,
+    "cpiCore": 77.746
+  },
+  "2009": {
+    "food": 13.738,
+    "energy": 8.553,
+    "core_goods": 21.276,
+    "services": 56.432,
+    "housing": 32.289,
+    "cpiCore": 77.708
+  },
+  "2010": {
+    "food": 13.742,
+    "energy": 9.079,
+    "core_goods": 20.882,
+    "services": 56.297,
+    "housing": 31.955,
+    "cpiCore": 77.179
+  },
+  "2011": {
+    "food": 14.308,
+    "energy": 9.679,
+    "core_goods": 19.852,
+    "services": 56.161,
+    "housing": 31.539,
+    "cpiCore": 76.013
+  },
+  "2012": {
+    "food": 14.312,
+    "energy": 9.561,
+    "core_goods": 19.574,
+    "services": 56.553,
+    "housing": 31.681,
+    "cpiCore": 76.127
+  },
+  "2013": {
+    "food": 13.891,
+    "energy": 9.046,
+    "core_goods": 19.71,
+    "services": 57.353,
+    "housing": 32.029,
+    "cpiCore": 77.063
+  },
+  "2014": {
+    "food": 14.257,
+    "energy": 8.03,
+    "core_goods": 19.408,
+    "services": 58.305,
+    "housing": 32.711,
+    "cpiCore": 77.713
+  },
+  "2015": {
+    "food": 14.015,
+    "energy": 6.816,
+    "core_goods": 19.613,
+    "services": 59.556,
+    "housing": 33.15,
+    "cpiCore": 79.169
+  },
+  "2016": {
+    "food": 13.698,
+    "energy": 7.039,
+    "core_goods": 19.101,
+    "services": 60.162,
+    "housing": 33.652,
+    "cpiCore": 79.263
+  },
+  "2017": {
+    "food": 13.384,
+    "energy": 7.513,
+    "core_goods": 19.849,
+    "services": 59.254,
+    "housing": 32.843,
+    "cpiCore": 79.103
+  },
+  "2018": {
+    "food": 13.341,
+    "energy": 7.347,
+    "core_goods": 19.503,
+    "services": 59.809,
+    "housing": 33.259,
+    "cpiCore": 79.312
+  },
+  "2019": {
+    "food": 13.771,
+    "energy": 6.706,
+    "core_goods": 20.137,
+    "services": 59.387,
+    "housing": 33.158,
+    "cpiCore": 79.524
+  },
+  "2020": {
+    "food": 14.119,
+    "housing": 33.316,
+    "energy": 6.155,
+    "cpiCore": 79.726,
+    "core_goods": 20.2,
+    "services": 59.526
+  },
+  "2021": {
+    "food": 13.37,
+    "housing": 32.946,
+    "energy": 7.348,
+    "cpiCore": 79.282,
+    "core_goods": 21.699,
+    "services": 57.583
+  },
+  "2022": {
+    "food": 13.531,
+    "housing": 34.413,
+    "energy": 6.921,
+    "cpiCore": 79.548,
+    "core_goods": 21.361,
+    "services": 58.187
+  },
+  "2023": {
+    "food": 13.555,
+    "housing": 36.191,
+    "energy": 6.655,
+    "cpiCore": 79.79,
+    "core_goods": 18.891,
+    "services": 60.899
+  },
+  "2024": {
+    "food": 13.691,
+    "housing": 35.483,
+    "energy": 6.216,
+    "cpiCore": 80.094,
+    "core_goods": 19.388,
+    "services": 60.705
+  },
+  "2025": {
+    "food": 13.698,
+    "housing": 35.625,
+    "energy": 6.383,
+    "cpiCore": 79.919,
+    "core_goods": 19.176,
+    "services": 60.744
+  }
+}
