@@ -128,6 +128,7 @@ def stable_digest(data,cutoff):
 
 
 def build(data,version,as_of,productivity_raw,destination,rebuild=False):
+    data={**data,'series':[s for s in data['series'] if not s.get('dashboard_only')]}
     dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
     benchmark,benchmark_source=productivity_benchmark(productivity_raw,dates)
     lookup={s['id']:s for s in data['series']}

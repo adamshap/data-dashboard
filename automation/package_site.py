@@ -5,7 +5,7 @@ import hashlib
 import json
 import shutil
 from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
-from browser_data import stage
+from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -15,6 +15,9 @@ def package(output):
     for name in ('index.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','barometer-year.json','activity-barometer.json','consumption-barometer.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)
+    labor=output/'labor-data.json'
+    snapshot=public_labor_snapshot(json.loads(labor.read_text(encoding='utf-8')))
+    labor.write_text(json.dumps(snapshot,separators=(',',':'))+'\n',encoding='utf-8')
     for prefix in ('','spending-','labor-'):stage(output,prefix)
     image_url=generate(output)
     spending_image=generate_spending(output)

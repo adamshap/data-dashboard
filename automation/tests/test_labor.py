@@ -85,6 +85,22 @@ class LaborTests(unittest.TestCase):
         columns=pd.read_csv(labor.ROOT/'labor.csv',nrows=0).columns
         self.assertNotIn('payems_year',columns)
         self.assertIn('payems_change_reported',columns)
+        self.assertNotIn('payems_reported',columns)
+        public={s['id']:s for s in labor.public_labor_snapshot(d)['series']}
+        self.assertFalse({'payems','ce16ov','uspriv'} & public.keys())
+        self.assertTrue({'payems_change','ce16ov_change','uspriv_change','sf_fed_weather_payrolls'} <= public.keys())
+
+    def test_weather_adjustment_uses_regional_model_and_published_values(self):
+        workbook=pd.DataFrame({'Time':['May 2026 ','Jun. 2026'],
+                               'Official BLS':[63,31],
+                               'Weather effect on employment change (thousands; Regional-Heterogeneity Model)':[-168.58,-29.01]})
+        page=b'Updated 7/2/2026 Weather-Adjusted Change in Total Nonfarm Employment Jun 2026 31 83 60 Sources'
+        with patch.object(labor.pd,'read_excel',return_value=workbook):
+            item=labor.weather_adjusted_payrolls(lambda _:page)
+        self.assertEqual(item['_rates']['reported'].tolist(),[232,60])
+        self.assertEqual(item['_release']['date'],'2026-07-02')
+        self.assertEqual(item['unit'],'thousands')
+        self.assertTrue(item['dashboard_only'])
 
     def test_claims_and_percentage_denominators(self):
         d=json.loads((labor.ROOT/'labor-data.json').read_text());series={s['id']:s for s in d['series']}
