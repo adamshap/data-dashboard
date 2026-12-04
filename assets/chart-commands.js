@@ -694,7 +694,13 @@ const ChartCommands = (() => {
     return null;
   }
   const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const dateOnlyRange=new RegExp("^(?:from |between |over |for )?"+baseDate+"(?: +(?:and|to|through|until|up to) +| *[–—-] *)"+baseDate+"$","i");
+  const rangeDate="(\\d{4}-\\d{2}-\\d{2}|[a-z]+ \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}|"+baseDate.slice(1,-1)+")";
+  const rangeConnector="(?:and|to|through|until|up to)";
+  const dateOnlyRange=new RegExp("^(?:from |between |over |for )?"+rangeDate+"(?: +"+rangeConnector+" +| *[–—-] *)"+rangeDate+"$","i");
+  const rangeOpeners={between:"and",from:"to"};
+  const rangeOpener=new RegExp("^("+Object.keys(rangeOpeners).join("|")+")(?: +(.*))?$","i");
+  const rangeStart=new RegExp("^"+rangeDate+"( *)(.*)$","i");
+  const rangeEnd=new RegExp("^("+rangeConnector+")(?: +(.*))?$","i");
   const dateOnlyQualifier="(?:(?:me |just |only |everything |(?:all |the )?(?:(?:historical |available )?data|chart|history) )+)?";
   const dateOnlyEdges=["since","through","until","up to","up through","up until","to",
     "ending in","ending at","ending on","no later than"];
@@ -702,6 +708,9 @@ const ChartCommands = (() => {
   const endOf=/^(?:the )?end of +/i;
   const dateOnlyPoint=new RegExp("^(?:in |during |for )?"+baseDate+"$","i");
   const dateOnlyCompletion=new RegExp("^("+dateOnlyQualifier+"(?:in |during |for )?"+baseDate+")( *)(.*)$","i");
+  function dateOnlyEndpoint(date) {
+    return bounds([date,date]) ? date : eventPeriod(date)?.[0];
+  }
   function dateOnlyRequest(text) {
     const request=text.match(new RegExp("^show "+dateOnlyQualifier+"(.+)$","i"));
     if (!request) return null;
@@ -710,13 +719,34 @@ const ChartCommands = (() => {
     if (edge?.[2]) {
       const starts=/^since$/i.test(edge[1]);
       const date=starts ? edge[2] : edge[2].replace(endOf,"");
-      const endpoint=bounds([date,date]) ? date : eventPeriod(date)?.[0];
+      const endpoint=dateOnlyEndpoint(date);
       if (endpoint) return {action:"range",period:starts ? [endpoint,null] : [null,endpoint]};
     }
     const range=dates.match(dateOnlyRange);
-    if (range && range.slice(1).every(date=>bounds([date,date]))) return {action:"range",period:range.slice(1)};
+    const period=range?.slice(1).map(dateOnlyEndpoint);
+    if (period?.every(Boolean)) return {action:"range",period};
     const point=dates.match(dateOnlyPoint)?.[1];
     return point && bounds([point,point]) ? {action:"range",period:[point,point]} : null;
+  }
+  function dateInputSuggestions(lead,partial,label) {
+    if (!partial) return [{label,value:lead+(lead.endsWith(" ") ? "" : " ")+"DATE"}];
+    return monthNames.filter(month=>month.toLowerCase().startsWith(partial.toLowerCase()))
+      .map(month=>({label:month,value:lead+month+" "}));
+  }
+  function rangeDateSuggestions(window,prefix,opener) {
+    const text=opener[2] || "";
+    const start=text.match(rangeStart);
+    if (!start || !dateOnlyEndpoint(start[1]) || (!start[2] && start[3]))
+      return dateInputSuggestions(prefix+window.slice(0,window.length-text.length),text,"Start date");
+    const [,date,space,tail]=start;
+    const connector=rangeOpeners[opener[1].toLowerCase()];
+    const lead=prefix+window.slice(0,window.length-text.length)+date+(space || " ");
+    if (connector.startsWith(tail.toLowerCase()))
+      return [{label:connector,value:lead+connector+" "}];
+    const end=tail.match(rangeEnd);
+    if (!end) return [];
+    const partial=end[2] || "";
+    return dateInputSuggestions(lead+tail.slice(0,tail.length-partial.length),partial,"End date");
   }
   function dateOnlySuggestions(typed) {
     const view=viewOperand(typed);
@@ -725,20 +755,20 @@ const ChartCommands = (() => {
       const qualifier=operand.match(new RegExp("^"+dateOnlyQualifier,"i"))[0];
       const window=operand.slice(qualifier.length);
       const prefix=view.lead+qualifier;
+      const opener=window.match(rangeOpener);
+      if (opener) return rangeDateSuggestions(window,prefix,opener);
       const edge=window.match(dateOnlyEdge);
       if (edge) {
         const label=/^since$/i.test(edge[1]) ? "Start date" : "End date";
         const tail=edge[2] || "";
         const partial=label==="End date" ? tail.replace(endOf,"") : tail;
         const lead=prefix+window.slice(0,window.length-partial.length);
-        if (!partial) return [{label,value:lead+(lead.endsWith(" ") ? "" : " ")+"DATE"}];
-        return monthNames.filter(month=>month.toLowerCase().startsWith(partial.toLowerCase()))
-          .map(month=>({label:month,value:lead+month+" "}));
+        return dateInputSuggestions(lead,partial,label);
       }
       if (window.length>=3 || /^up$/i.test(window)) {
-        const aliases=dateOnlyEdges.filter(phrase=>phrase.startsWith(window.toLowerCase()));
+        const aliases=[...dateOnlyEdges,...Object.keys(rangeOpeners)].filter(phrase=>phrase.startsWith(window.toLowerCase()));
         if (aliases.length) return aliases.map(phrase=>({
-          label:aliases.length>1 ? phrase : phrase==="since" ? "Start date" : "End date",
+          label:aliases.length>1 ? phrase : phrase==="since" || Object.hasOwn(rangeOpeners,phrase) ? "Start date" : "End date",
           value:prefix+phrase+" DATE",
         }));
       }
