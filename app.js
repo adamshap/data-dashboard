@@ -2843,7 +2843,9 @@ function seriesCompletionChoices(items,key,typedName) {
     if (!preferred) return [];
     const keyName=normalizeCommandName(preferred);
     const parsedName=ChartCommands.seriesQuery(preferred).name;
-    const suffix=commandAliasCounts.get(keyName)>1 || normalizeCommandName(parsedName)!==keyName
+    // A trailing age band such as 25–54 would otherwise parse as a two-digit year range.
+    const endsInAgeBand=/\s\d{2}\s*[–—-]\s*\d{2}$/.test(preferred);
+    const suffix=commandAliasCounts.get(keyName)>1 || normalizeCommandName(parsedName)!==keyName || endsInAgeBand
       ? " ["+item.id+"]" : "";
     return [{item,score,text:preferred+suffix}];
   }).sort((a,b)=>a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)));
@@ -3369,8 +3371,8 @@ function initChartCommands() {
     const seriesSuggestions=(items,key,prefix,tail="",typedName)=>
       seriesCompletionChoices(items,key,typedName).map(({text})=>prefix+text+tail);
     if (!pair && !detrend && seriesPosition && !seriesPosition[3] && data) {
-      const [,verb,typed]=seriesPosition;
-      const key=normalizeCommandName(ChartCommands.seriesQuery(typed).name);
+      const [,verb,operand]=seriesPosition;
+      const key=normalizeCommandName(ChartCommands.seriesQuery(operand).name);
       if (key) {
         const action=verb.toLowerCase();
         const items=/^(?:add|hp filter|filter|smooth|detrend|show(?: me)?)$/.test(action)?data.series:chartSeries();
