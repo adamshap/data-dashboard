@@ -75,7 +75,25 @@ GDP_SPECS=[
  ('real_exports','Real Exports of Goods and Services','A020RX','Foreign'),('real_exports_goods','Real exports of goods','A253RX','Foreign'),('real_exports_services','Real exports of services','A646RX','Foreign'),
  ('real_imports','Real imports of goods and services','A021RX','Foreign'),('real_imports_goods','Real imports of goods','A255RX','Foreign'),('real_imports_services','Real imports of services','B656RX','Foreign'),
  ('real_government','Real Government Consumption Expenditures and Gross Investment','A822RX','Government'),('real_federal','Real Federal Consumption Expenditures and Gross Investment','A823RX','Government'),('real_defense','Real government consumption expenditures and gross investment: Federal: National defense','A824RX','Government'),('real_nondefense','Real government consumption expenditures and gross investment: Federal: Nondefense','A825RX','Government'),('real_state_local','Real State and Local Consumption Expenditures & Gross Investment, 1 Decimal','A829RX','Government')]
-OVERVIEW_SPECS=[('real_domestic_final','Real final sales to domestic purchasers','A713RX','Overview'),('real_private_final','Real Final Sales to Private Domestic Purchasers','LB000003','Overview')]
+OVERVIEW_SPECS=[('real_domestic_final','Real final sales to domestic purchasers','A713RX','Overview'),
+ ('real_private_final','Real Final Sales to Private Domestic Purchasers','LB000003','Overview'),
+ ('real_final_sales','Real Final Sales of Domestic Product','A190RX','Overview')]
+INCOME_OUTPUT_SPECS=[
+ ('real_gdi','Real Gross Domestic Income','A261RX','Overview'),
+ ('real_gdp_gdi_average','Real Average of GDP and GDI','LB000009','Overview')]
+PUBLIC_ACTIVITY_SPECS=[
+ ('real_gdp_per_capita','Real Gross Domestic Product Per Capita','A939RX0Q048SBEA','Overview','BEA via FRED · GDP per capita','quarterly','Chained 2017 dollars per person, SAAR'),
+ ('real_income_ex_transfers','Real Personal Income Excluding Current Transfer Receipts','W875RX1','Households','BEA via FRED · Income excluding transfers','growth','Billions of chained 2017 dollars, SAAR'),
+ ('real_manufacturing_trade_sales','Real Manufacturing and Trade Industries Sales','CMRMTSPL','Businesses','St. Louis Fed · Manufacturing and trade sales','growth','Millions of chained 2017 dollars, SA'),
+ ('personal_saving_rate','Personal Saving Rate','PSAVERT','Households','BEA via FRED · Personal saving rate','percent','Percent of disposable personal income'),
+ ('new_home_sales','New One Family Houses Sold: United States','HSN1F','Housing investment','Census via FRED · New residential sales','growth','Thousands of houses, SAAR'),
+ ('fhfa_house_prices','Purchase Only House Price Index for the United States','HPIPONM226S','Housing investment','FHFA via FRED · House prices','growth','Index January 1991=100, SA'),
+ ('mortgage_rate_30y','30-Year Fixed Rate Mortgage Average in the United States','MORTGAGE30US','Housing investment','Freddie Mac via FRED · Mortgage rates','weekly','Percent'),
+ ('gdpnow_atlanta','GDPNow','GDPNOW','Overview','Atlanta Fed via FRED · GDPNow','forecast','Percent change at annual rate')]
+
+NY_NOWCAST_PAGE='https://www.newyorkfed.org/research/policy/nowcast/'
+NY_NOWCAST_BOOK='https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/NowCast/downloads/New-York-Fed-Staff-Nowcast_download_data.xlsx'
+
 FLOW_SPECS=[('real_net_exports','Real Net Exports of Goods and Services','A019RX','Foreign'),
  ('real_inventory_investment','Real Change in Private Inventories','A014RX','Businesses')]
 
@@ -99,13 +117,16 @@ GDP_CONTRIBUTION_SPECS=(
 DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods excluding food and energy','WPSFD41312':'PPI private capital equipment'}
 
 GROUPS=[
- ['Overview · Total activity',['real_gdp','real_private_final','real_domestic_final','output_gap','census_idea'],'Overview'],
+ ['Overview · Total activity',['real_gdp','real_gdp_per_capita','real_gdi','real_gdp_gdi_average','real_private_final','real_domestic_final','real_final_sales','output_gap','census_idea'],'Overview'],
+ ['Overview · GDP nowcasts',['gdpnow_atlanta','gdpnow_ny'],'Overview'],
  ['Overview · Contributions to GDP',['gdp_contrib_'+s[0] for s in GDP_CONTRIBUTION_SPECS],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services']+[s[0] for s in SERVICE_SPECS]+['real_durables','real_nondurables','real_retail'],'Households'],
- ['Households · Income',['real_income','real_disposable_income'],'Households'],
- ['Housing investment',['real_residential','housing_starts']+[spec[0] for spec in HOUSING_EXTRA.values()],'Housing investment'],
+ ['Households · Income & saving',['real_income','real_disposable_income','real_income_ex_transfers','personal_saving_rate'],'Households'],
+ ['Housing investment',['real_residential','housing_starts']+[spec[0] for spec in HOUSING_EXTRA.values()]+['new_home_sales'],'Housing investment'],
+ ['Housing investment · Prices & financing',['fhfa_house_prices','mortgage_rate_30y'],'Housing investment'],
  ['Businesses · Investment',['real_business','real_equipment','real_structures','real_data_centers','real_intellectual'],'Businesses'],
  ['Businesses · Inventory investment',['real_inventory_investment'],'Businesses'],
+ ['Businesses · Sales',['real_manufacturing_trade_sales'],'Businesses'],
  ['Businesses · Shipments & orders (PPI-adjusted)', ['real_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Shipments & orders (nominal)', ['nominal_'+s[0] for s in M3_SPECS], 'Businesses'],
  ['Businesses · Industrial production',[s[0] for s in PRODUCTION_SPECS[:7]]+['vehicle_assemblies'],'Businesses'],
@@ -154,6 +175,59 @@ def activity(key,name,source,values,family,definition,code='',quarterly=False,pu
     if quarterly:item.update(source_period=f'{latest.year} Q{(latest.month-1)//3+1}',unavailable_horizons=['monthly','annualized'])
     if published:item['source_release_date']=published
     return item
+
+
+def public_activity_item(raw,spec):
+    key,name,code,family,source,mode,level_unit=spec
+    frame=pd.read_csv(BytesIO(raw),parse_dates=[0],na_values=['.'])
+    if list(frame.columns)!=['observation_date',code]:raise ValueError('FRED series schema changed: '+code)
+    values=pd.Series(pd.to_numeric(frame[code],errors='raise').to_numpy(),index=pd.DatetimeIndex(frame.observation_date)).dropna()
+    ordered(values)
+    if mode in ('quarterly','forecast'):values.index=values.index.to_period('Q').asfreq('M','end')
+    elif mode=='weekly':values=values.groupby(values.index.to_period('M')).mean()
+    else:values.index=values.index.to_period('M')
+    latest=values.last_valid_index()
+    source_url='https://fred.stlouisfed.org/series/'+code
+    details={
+        'real_income_ex_transfers':'BEA personal income excluding government current transfer receipts, adjusted for inflation.',
+        'real_manufacturing_trade_sales':'St. Louis Fed spliced real manufacturing, wholesale and retail sales series. Uses the published historical splice.',
+        'mortgage_rate_30y':'Monthly average of the Freddie Mac weekly 30-year fixed mortgage rate. The latest month can be partial.',
+        'gdpnow_atlanta':'One nowcast per target quarter. Historical quarters use the final estimate before the advance GDP release.',
+    }
+    definition=details.get(key,name+'. '+level_unit+'.')+' Source: '+source_url
+    if mode in ('growth','quarterly'):
+        item=activity(key,name,source,values,family,definition,code,quarterly=mode=='quarterly')
+        item['level_unit']=level_unit
+    else:
+        item=dict(id=key,name=name,provider_name=name,source=source,family=family,code=code,unit='percent',
+            measure_type='reported',frequency='Quarterly' if mode=='forecast' else 'Monthly',
+            horizon='Quarterly annualized' if mode=='forecast' else level_unit,level_unit=level_unit,
+            through=str(latest),definition=definition,_rates={'reported':values})
+        if mode=='forecast':item['source_period']=f'{latest.year} Q{latest.quarter}'
+        if mode=='weekly':item['partial_month']=True
+    item['source_url']=source_url
+    return [item]
+
+
+def ny_nowcast(raw,now):
+    frame=pd.read_excel(BytesIO(raw),sheet_name='Forecasts By Horizon',header=5)
+    current='Nowcast (current quarter)'
+    dates=pd.to_datetime(frame['Forecast date'],errors='coerce')
+    quarters=frame['Reference quarter'].astype(str).str.replace(':','',regex=False)
+    values=pd.to_numeric(frame[current],errors='coerce')
+    mask=dates.notna() & (dates.dt.date<=now.date()) & quarters.str.fullmatch(r'\d{4}Q[1-4]') & values.notna()
+    rows=pd.DataFrame({'date':dates[mask],'quarter':quarters[mask],'value':values[mask]}).sort_values('date')
+    if rows.empty or rows.duplicated(['date','quarter']).any():raise ValueError('Invalid New York Fed nowcast history')
+    rows=rows.drop_duplicates('quarter',keep='last')
+    months=pd.PeriodIndex(rows.quarter,freq='Q-DEC').asfreq('M','end')
+    values=pd.Series(rows.value.to_numpy(),index=months).sort_index()
+    latest=values.last_valid_index()
+    published=rows.loc[rows.quarter==str(latest.asfreq('Q')),'date'].iloc[0].date().isoformat()
+    return [dict(id='gdpnow_ny',name='New York Fed Staff Nowcast',source='New York Fed · Staff Nowcast',family='Overview',
+        unit='percent',measure_type='reported',frequency='Quarterly',horizon='Quarterly annualized',
+        level_unit='Percent change at annual rate',through=str(latest),source_period=f'{latest.year} Q{latest.quarter}',
+        source_release_date=published,definition='New York Fed Staff Nowcast of quarterly real GDP growth. Uses the last current-quarter estimate in each reference quarter. Source: '+NY_NOWCAST_PAGE,
+        benchmark_unavailable=True,_rates={'reported':values})]
 
 
 def sentiment(key,name,source,values,definition,horizon='Sentiment index'):
@@ -231,7 +305,7 @@ def parse_gdp_contributions(raw):
 
 def parse_gdp(raw):
     result=[]
-    for sheet,specs in [('T10106-Q',GDP_SPECS),('T10406-Q',OVERVIEW_SPECS)]:
+    for sheet,specs in [('T10106-Q',GDP_SPECS),('T10406-Q',OVERVIEW_SPECS),('T10706-Q',INCOME_OUTPUT_SPECS)]:
         panel,published=bea_table(raw,sheet,[s[2] for s in specs])
         for key,name,code,family in specs:
             extra=''
@@ -242,7 +316,7 @@ def parse_gdp(raw):
             if key=='real_private_final':extra=' Consumer spending plus private fixed investment; excludes government, inventories and net exports.'
             if key=='real_domestic_final':extra=' Final purchases by U.S. households, businesses and government; excludes inventory changes.'
             result.append(activity(key,name,'BEA · Real GDP',panel[code],family,
-                'BEA NIPA '+('Table 1.1.6' if sheet=='T10106-Q' else 'Table 1.4.6')+', official real chained-dollar aggregate, seasonally adjusted at annual rates. Quarter-end observations only; no monthly interpolation. Three-month = quarterly annualized, six-month = two-quarter annualized, 12-month = four-quarter growth. Monthly rates unavailable; chained-dollar components are not additive.'+extra,code,True,published))
+                'BEA NIPA '+{'T10106-Q':'Table 1.1.6','T10406-Q':'Table 1.4.6','T10706-Q':'Table 1.7.6'}[sheet]+', official real chained-dollar aggregate, seasonally adjusted at annual rates. Quarter-end observations only; no monthly interpolation. Three-month = quarterly annualized, six-month = two-quarter annualized, 12-month = four-quarter growth. Monthly rates unavailable; chained-dollar components are not additive.'+extra,code,True,published))
     panel,published=bea_table(raw,'T10106-Q',[s[2] for s in FLOW_SPECS])
     for key,name,code,family in FLOW_SPECS:
         values=ordered(panel[code])/1000
@@ -436,6 +510,12 @@ def release_dates(items,previous,downloader=fetch):
                 at,url=max(inputs);candidate=record(at,period,'Inputs updated' if source.startswith('CBO') else 'FRED updated',url,now)
             elif source=='Census · Economic activity':
                 candidate=record(s['source_as_of'],period,'Provider update',IDEA_PAGE,now)
+            elif source=='New York Fed · Staff Nowcast':
+                candidate=record(s['source_release_date'],period,'Published',NY_NOWCAST_PAGE,now)
+            elif s.get('source_url','').startswith('https://fred.stlouisfed.org/series/'):
+                expected=str(pd.Period(s['through'],freq='M').asfreq('Q').asfreq('M','start')) if s['frequency']=='Quarterly' else s['through']
+                at,url=fred_date(s['code'],expected)
+                candidate=record(at,period,'FRED updated',url,now)
             elif source=='BEA / FRED · Personal income':
                 at,url=fred_date('RPI',s['through']);candidate=record(at,period,'FRED updated',url,now)
             elif source.startswith('BEA'):
@@ -532,6 +612,9 @@ def run(cache=None):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
         return path.read_bytes() if path and path.exists() else fetch(url)
     tasks=[('Census IDEA',lambda:parse_idea(get(IDEA_URL),get(IDEA_CALENDAR))),('Housing starts',lambda:parse_quantity(get(HOUSING_URL),'HOUST')),('Vehicle assemblies',lambda:parse_quantity(get(ASSEMBLIES_URL),'MVATOTASSS')),('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks.append(('New York Fed Staff Nowcast',lambda:ny_nowcast(get(NY_NOWCAST_BOOK),datetime.now(timezone.utc))))
+    tasks += [(spec[1], lambda spec=spec:public_activity_item(
+        get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+spec[2]),spec)) for spec in PUBLIC_ACTIVITY_SPECS]
     tasks += [(spec[2], lambda code=code:parse_quantity(get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+code),code)) for code,spec in HOUSING_EXTRA.items()]
     def task(pair):
         label,fn=pair

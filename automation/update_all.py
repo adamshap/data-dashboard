@@ -43,7 +43,8 @@ BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_COD
 BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
-PCE_EXTRA_IDS=set(PCE_BREADTH_IDS)|set(CONTRIBUTION_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi','stl_price_pressures'}|set(SD_IDS)
+PCE_EXCLUSION_IDS=('pce_ex_food_energy_housing','pce_ex_food_energy_housing_used_vehicles')
+PCE_EXTRA_IDS=set(PCE_EXCLUSION_IDS)|set(PCE_BREADTH_IDS)|set(CONTRIBUTION_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi','stl_price_pressures'}|set(SD_IDS)
 EXTRA_IDS=set(CPI_BREADTH_IDS)|RENT_IDS|PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
 
 def fetch(url,timeout=90):
@@ -117,6 +118,40 @@ def parse_nonhousing_pce(raw):
     s=item('pce_nonhousing_services','PCE services ex energy & housing','BEA',
         'BEA PCE services excluding energy and housing, official chain-type price index IA001260 in NIPA Table 2.8.4. Rates compound the published aggregate index; housing and energy are not subtracted from other chain-type indexes.',update.rates(index),'IA001260')
     return s,pd.DataFrame({'date':dates.astype(str),'IA001260':index.values})
+
+def parse_pce_exclusions(survey,detail,through,released):
+    from spending import bea_table
+
+    prices,date=bea_table(survey,'T20804-M',['IA001176'])
+    spending,spending_date=bea_table(survey,'T20805-M',['LA001176'])
+    used,used_date=bea_table(detail,'U20404-M',['DNPVRG'])
+    used_spending,used_spending_date=bea_table(detail,'U20405-M',['DNPVRC'])
+    if {date,spending_date,used_date,used_spending_date}!={released}:
+        raise ValueError('PCE exclusion workbooks and headline publication dates differ')
+    inputs=pd.concat([prices['IA001176'],spending['LA001176'],used['DNPVRG'],used_spending['DNPVRC']],
+        axis=1,join='inner',keys=['official','spending','used','used_spending']).dropna()
+    dates=inputs.index
+    if len(dates)<24 or str(dates[-1])!=through or not dates.equals(pd.period_range(dates[0],dates[-1],freq='M')):
+        raise ValueError('PCE exclusion inputs have incomplete dates')
+    if (inputs<=0).any().any() or (inputs.used_spending>=inputs.spending).any():
+        raise ValueError('Invalid inputs to PCE exclusion index')
+    weights=inputs.used_spending/inputs.spending
+    midpoint=(weights+weights.shift())/2
+    growth=(np.log(inputs.official).diff()-midpoint*np.log(inputs.used).diff())/(1-midpoint)
+    growth.iloc[0]=0
+    reconstructed=100*np.exp(growth.cumsum())
+    specs=[
+        (PCE_EXCLUSION_IDS[0],'PCE excluding food, energy & housing','BEA Table 2.8.4 official chain-type price index.','IA001176',prices['IA001176']),
+        (PCE_EXCLUSION_IDS[1],'PCE excluding food, energy, housing & used vehicles','Dashboard estimate. Uses adjacent-month BEA expenditure shares to remove used vehicles from the official index using the EconVitals method.','',reconstructed),
+    ]
+    items=[]
+    for key,name,definition,code,values in specs:
+        series=item(key,name,'BEA',definition,update.rates(values),code)
+        series['_levels']=values
+        series['source_release_date']=released
+        items.append(series)
+    return items
+
 
 def parse_median_pce(raw):
     f=csv(raw)
@@ -296,10 +331,12 @@ def run(force=False):
         if bea_detail is None:bea_detail=fetch(update.BEA)
         return bea_detail
     for label, ids, through, task in [
+        ('PCE exclusions',PCE_EXCLUSION_IDS,current['bea_through'],lambda:parse_pce_exclusions(
+            fetch(BEA_SURVEY),detailed_workbook(),current['bea_through'],current['bea_release_date'])),
         ('PCE breadth', PCE_BREADTH_IDS, current['bea_through'], lambda:pce_items(detailed_workbook())),
         ('PCE contributions', CONTRIBUTION_IDS, current['bea_through'], lambda:pce_contributions(detailed_workbook(),current)),
         ('CPI breadth', CPI_BREADTH_IDS, gathered.get('cpi', {}).get('through'), lambda:cpi_items(fetch, gathered['cpi']['through']))]:
-        stale_contributions=label=='PCE contributions' and any(
+        stale_contributions=label in ('PCE contributions','PCE exclusions') and any(
             gathered.get(key,{}).get('source_release_date')!=current['bea_release_date'] for key in ids)
         if through and (force or check_expectations or stale_contributions or any(key not in gathered or gathered[key].get('source_as_of', gathered[key]['through']) < through for key in ids)):
             try:
@@ -326,11 +363,13 @@ def run(force=False):
         if s['id'] in price_indexes:
             item['levels']=update.clean(price_indexes[s['id']].reindex(dates))
         items.append(item)
-    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi','stl_price_pressures',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS,*CONTRIBUTION_IDS]:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*PCE_EXCLUSION_IDS,*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi','stl_price_pressures',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS,*CONTRIBUTION_IDS]:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
-        new={k:v for k,v in s.items() if k not in ('_rates','rates')}
+        new={k:v for k,v in s.items() if k not in ('_rates','rates','_levels')}
+        if '_levels' in s:new['levels']=update.clean(s['_levels'].reindex(dates))
+        elif 'levels' in s:new['levels']=update.clean(pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates))
         new['rates']={h:update.clean(v.reindex(dates)) for h,v in values.items()}
         if key=='median_pce':items.insert(3,new)
         elif key=='cyclical_pce':items.insert(4,new)

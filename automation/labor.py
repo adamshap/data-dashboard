@@ -290,10 +290,13 @@ def qpc_updates(previous,get):
 def derived(items):
     by={s['id']:s for s in items};output=[]
     def make(key,name,values,group,unit,definition,quarterly=False):
-        spec=dict(id=key,name=name,group=group,frequency='Quarterly' if quarterly else 'Monthly',level_unit={'percent':'Percent','pp':'Percentage points','ratio':'Vacancies per unemployed person','thousands':'Thousands of persons'}[unit],seasonal_adjustment='SA')
+        spec=dict(id=key,name=name,group=group,frequency='Quarterly' if quarterly else 'Monthly',level_unit={'percent':'Percent','pp':'Percentage points','ratio':'Vacancies per unemployed person','per_1000':'Claims per 1,000 payroll jobs','thousands':'Thousands of persons'}[unit],seasonal_adjustment='SA')
         output.append(measure(spec,values,'Dashboard calculations · BLS'+(' / CBO' if 'gap' in key else ''),reported=True,unit=unit,definition=definition))
     if {'jtsjol','unemploy'}<=by.keys():
         make('vacancy_unemployment','Job openings per unemployed person',by['jtsjol']['_levels']/by['unemploy']['_levels'],'Vacancies · Tightness','ratio','BLS JOLTS total nonfarm job openings divided by CPS unemployment; both in thousands, same month only. No forward filling. JOLTS and household survey populations differ.')
+    if {'icsa','payems'}<=by.keys():
+        make('initial_claims_per_1000','Initial claims per 1,000 payroll jobs',by['icsa']['_levels']/by['payems']['_levels']*1000,
+             'Unemployment · Claims','per_1000','Monthly average of weekly initial claims divided by total nonfarm payroll jobs in the same month, times 1,000.')
     if {'unrate','nrou'}<=by.keys():
         u=by['unrate']['_levels'];q=u.groupby(u.index.asfreq('Q'));means=q.mean();counts=q.count();means[counts!=3]=np.nan;means.index=means.index.asfreq('M')
         make('unemployment_gap','Unemployment gap (U − CBO noncyclical rate)',means-by['nrou']['_levels'],'Unemployment · Gap','pp','Quarterly average of BLS unemployment rate minus CBO noncyclical unemployment rate, in percentage points. Positive means more unemployment than the CBO benchmark. Only complete three-month quarters; missing months are not interpolated. CBO benchmark is estimated, not observed.',True)
@@ -550,6 +553,7 @@ def run(cache=None):
     def calculation_inputs(s):
         key=s['id']
         if key=='vacancy_unemployment':return ['jtsjol','unemploy']
+        if key=='initial_claims_per_1000':return ['icsa','payems']
         if key=='unemployment_gap':return ['unrate','nrou']
         if key.endswith('_change'):return [key.removesuffix('_change')]
         if key.startswith('real_'):
