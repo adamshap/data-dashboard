@@ -1759,14 +1759,17 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
   .date-slider input:focus-visible::-moz-range-thumb { outline:2px solid #174f7c; outline-offset:3px; }
 }
 
-.inflation-forecasts { display:grid; gap:20px; margin:14px auto 0; max-width:920px; }
-.inflation-forecasts > section { min-width:0; text-align:center; }
-.inflation-forecasts h4 { margin:0; font-size:16px; font-weight:500; }
-.inflation-forecasts .barometer-pair { display:block; margin:8px auto 0; max-width:400px; }
-.inflation-forecasts .barometer-history { margin:6px auto 0; }
-.inflation-forecasts .barometer-history summary { margin-inline:auto; list-style:revert; cursor:pointer; font-size:13px; font-weight:400; }
-.inflation-forecasts .barometer-history summary::-webkit-details-marker { display:revert; }
-.inflation-forecasts .barometer-history > .note { text-align:center; }
+.barometer-grid { display:grid; gap:20px; margin:14px auto 0; max-width:920px; }
+.barometer-grid > section { min-width:0; text-align:center; }
+.barometer-grid > section > :is(h3, h4) { margin:0; font-size:16px; font-weight:500; }
+.barometer-grid .barometer-pair { display:block; margin:8px auto 0; max-width:400px; }
+.barometer-grid .barometer-history { margin:6px auto 0; }
+.barometer-grid .barometer-history summary { margin-inline:auto; list-style:revert; cursor:pointer; font-size:13px; font-weight:400; }
+.barometer-grid .barometer-history summary::-webkit-details-marker { display:revert; }
+.barometer-grid .barometer-history > .note { text-align:center; }
 @media (min-width:641px) {
-  .inflation-forecasts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .barometer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+.barometer-grid .barometer-method { margin: 6px auto 0; max-width: 400px; }
+.barometer-grid .barometer-method summary { margin-inline: auto; }

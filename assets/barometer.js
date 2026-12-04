@@ -13,18 +13,9 @@
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
   const desktop = window.matchMedia("(min-width: 1024px)");
-  const historyPanel = root.querySelector(".barometer-history");
-  const historySummary = historyPanel.querySelector("summary");
-  function syncHistoryLayout() {
-    const fixedHistory = desktop.matches && (activity || consumption);
-    historyPanel.open = fixedHistory;
-    historySummary.tabIndex = fixedHistory ? -1 : 0;
-    historySummary.setAttribute("aria-disabled",String(fixedHistory));
+  desktop.addEventListener("change", () => {
     if (historyData.length) renderHistory(historyData);
-  }
-  historySummary.addEventListener("click",event => { if (desktop.matches && (activity || consumption)) event.preventDefault(); });
-  desktop.addEventListener("change",syncHistoryLayout);
-  syncHistoryLayout();
+  });
   const node = (tag, attributes = {}, text) => {
     const el = document.createElementNS(ns, tag);
     for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);

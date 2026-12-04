@@ -1,7 +1,7 @@
 "use strict";
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 class Node {
- constructor(){this.attrs={hidden:''};this.style={};this.children=[];this.offsetWidth=160;this.offsetHeight=45;}
+ constructor(){this.open=false;this.attrs={hidden:''};this.style={};this.children=[];this.offsetWidth=160;this.offsetHeight=45;}
  setAttribute(k,v){this.attrs[k]=String(v);}
  removeAttribute(k){delete this.attrs[k];}
  append(...nodes){this.children.push(...nodes);}
@@ -29,7 +29,7 @@ const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS
  await Promise.all(ready.map(fn=>fn()));
  const gradients=[];
  for(const [i,root] of roots.entries()){
-  assert.equal(root.querySelector('.barometer-history').open,kinds[i]==='activity','Only activity history stays open on desktop');
+  assert.equal(root.querySelector('.barometer-history').open,false,'History is collapsed by default');
   assert.equal(root.querySelector('.barometer-status').hidden,true,kinds[i]+' loads successfully');
   assert.equal(root.querySelector('.barometer-dial').attrs.hidden,undefined);
   const svg=root.querySelector('.barometer-history-chart');

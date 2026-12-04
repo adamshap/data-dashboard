@@ -263,69 +263,69 @@
 
       <section class="heatmap-section inflation-pressure" aria-labelledby="activity-pressure-heading">
         <h2 id="activity-pressure-heading">Current Real Activity</h2>
-        <section id="activity-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
-          <div class="barometer-copy">
-            <div class="barometer-title"><h3 id="barometer-heading">The Real Activity Barometer</h3><span class="barometer-period"></span></div>
+        <div class="barometer-grid">
+          <section id="activity-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
+            <h3 id="barometer-heading">The Real Activity Barometer</h3>
+            <span class="barometer-period"></span>
+            <div class="barometer-pair">
+              <div class="barometer-visual">
+                <p class="note barometer-status" role="status">Loading barometer…</p>
+                <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="GDP nowcast relative to CBO potential growth" hidden>
+                  <defs><linearGradient id="barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">CBO potential growth</text>
+                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                  <text x="52" y="245" class="barometer-dial-label">Below potential</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above potential</text>
+                  <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
+                  <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Current-quarter GDP nowcast</text>
+                </svg>
+              </div>
+              <details class="barometer-history" hidden><summary>History</summary>
+                <p class="note">Hover or tap for values · line: CBO potential growth.</p>
+                <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Activity Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
+                <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
+              </details>
+            </div>
             <details class="barometer-method"><summary>How it works</summary>
               <p class="note">The real activity barometer uses XGBoost and all of the dashboard’s indicators, with 12 monthly lags, to nowcast current-quarter real GDP growth.</p>
               <p class="note">Growth is quarterly annualized. The midpoint is CBO potential GDP growth; endpoints reflect historical nowcasts relative to potential growth.</p>
               <p class="note">History uses revised data and approximate release lags.</p>
               <p class="note">Sources: <a href="https://fred.stlouisfed.org/series/GDPPOT" target="_blank" rel="noopener noreferrer">CBO potential GDP via FRED</a>. <span class="barometer-cbo-date"></span> Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
             </details>
-          </div>
-          <div class="barometer-pair">
-            <div class="barometer-visual">
-              <p class="note barometer-status" role="status">Loading barometer…</p>
-              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="GDP nowcast relative to CBO potential growth" hidden>
-                <defs><linearGradient id="barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">CBO potential growth</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="245" class="barometer-dial-label">Below potential</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above potential</text>
-                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Current-quarter GDP nowcast</text>
-              </svg>
-            </div>
-            <details class="barometer-history" hidden><summary>History</summary>
-              <p class="note">Hover or tap for values · line: CBO potential growth.</p>
-              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Activity Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
-              <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
-            </details>
-          </div>
-        </section>
+          </section>
 
-        <section id="consumption-barometer" class="inflation-barometer" aria-labelledby="consumption-heading">
-          <div class="barometer-copy">
-            <div class="barometer-title"><h3 id="consumption-heading">The Real Consumption Barometer</h3><span class="barometer-period"></span></div>
+          <section id="consumption-barometer" class="inflation-barometer" aria-labelledby="consumption-heading">
+            <h3 id="consumption-heading">The Real Consumption Barometer</h3>
+            <span class="barometer-period"></span>
+            <div class="barometer-pair">
+              <div class="barometer-visual">
+                <p class="note barometer-status" role="status">Loading barometer…</p>
+                <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Real PCE growth forecast relative to 10-year real PCE growth" hidden>
+                  <defs><linearGradient id="consumption-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#consumption-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">10-year real PCE growth</text>
+                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                  <text x="52" y="245" class="barometer-dial-label">Below trend</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above trend</text>
+                  <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
+                  <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Next 3 months · annualized</text>
+                </svg>
+              </div>
+              <details class="barometer-history" hidden><summary>History</summary>
+                <p class="note">Hover or tap for values · line: 10-year real PCE growth.</p>
+                <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Consumption Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="consumption-history-tooltip"></svg>
+                <div id="consumption-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
+              </details>
+            </div>
             <details class="barometer-method"><summary>How it works</summary>
               <p class="note">XGBoost uses real activity indicators to forecast real consumer spending growth over the next three months, expressed at an annual rate. The midpoint is the annual growth rate of real PCE over the preceding ten years.</p>
               <p class="note">History uses revised data and approximate release lags.</p>
             </details>
-          </div>
-          <div class="barometer-pair">
-            <div class="barometer-visual">
-              <p class="note barometer-status" role="status">Loading barometer…</p>
-              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Real PCE growth forecast relative to 10-year real PCE growth" hidden>
-                <defs><linearGradient id="consumption-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#consumption-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">10-year real PCE growth</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="245" class="barometer-dial-label">Below trend</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above trend</text>
-                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Next 3 months · annualized</text>
-              </svg>
-            </div>
-            <details class="barometer-history" hidden><summary>History</summary>
-              <p class="note">Hover or tap for values · line: 10-year real PCE growth.</p>
-              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Consumption Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="consumption-history-tooltip"></svg>
-              <div id="consumption-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
-            </details>
-          </div>
-        </section>
+          </section>
+        </div>
 
         <div class="table-heading"><h3 id="heatmap-heading">Real activity heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
