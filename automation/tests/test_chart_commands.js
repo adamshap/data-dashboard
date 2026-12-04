@@ -38,6 +38,9 @@ assert.deepEqual(commands.parse("Add the quadratic fitted trend as a dashed line
 });
 assert.deepEqual(commands.parse("Show core relative to its pre-pandmeic avg").period,["2016","2019"]);
 assert.deepEqual(commands.parse("Add the 2019 average").period,["2019","2019"]);
+assert.deepEqual(commands.parse("Add the subtracted series (Core PCE)"), {
+  action:"showRemovedComponent",subtractedSeries:"Core PCE",
+});
 assert.equal(commands.parse("Show core relative to headline").action,"namedGap");
 assert.deepEqual(commands.seriesQuery("y/y core PCE inflation"), {name:"core PCE inflation",rate:"year"});
 assert.deepEqual(commands.parse("I'd love to see monthly core against monthly headline"), {

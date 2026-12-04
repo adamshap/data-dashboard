@@ -3248,6 +3248,44 @@ const removedComponentKinds={
   relative:"benchmark",relativeTrailing:"trailingTrend",trailingCycle:"trailingTrend",
   detrend:"trend",hpCycle:"hpTrend",subtract:"alternateRate",
 };
+function removedComponentSuggestions(typed) {
+  const lead=typed.match(/^(?:(?:please|(?:can|could|would|will) you) +)*(?:add(?: back| in)?|show(?: me)?|overlay|plot|include|draw|put(?: in| back)?) +/i)?.[0];
+  if (!lead) return [];
+  const stem=typed.toLowerCase();
+  const choices=new Set();
+  for (let index=chartAnalysis.length-1;index>=0;index--) {
+    const source=chartAnalysis[index];
+    const kind=removedComponentKinds[source.kind];
+    let names=[];
+    if (kind==="benchmark" && source.period) {
+      const [start,end]=source.period;
+      const wholeYears=start.endsWith("-01") && end.endsWith("-12");
+      const window=wholeYears ? (start.slice(0,4)===end.slice(0,4) ? start.slice(0,4) : start.slice(0,4)+"–"+end.slice(0,4))
+        : month(start)+" to "+month(end);
+      if (start==="2016-01" && end==="2019-12") names.push("pre-pandemic average");
+      names.push(window+" average");
+    } else if (kind==="trailingTrend") {
+      names=[source.years+"-year trailing average"];
+    } else if (kind==="trend" && source.trend) {
+      names=[source.trend+" trend"];
+    } else if (kind==="hpTrend") {
+      names=["HP trend"];
+    } else if (kind==="alternateRate") {
+      const item=data.series.find(series=>series.id===source.ids[1]);
+      if (item) names=["subtracted series ("+legendSeriesName(item)+")"];
+    }
+    for (const name of names) {
+      for (const article of ["the ",""]) {
+        const choice=lead+article+name;
+        if (choice.toLowerCase().startsWith(stem)) {
+          choices.add(choice);
+          break;
+        }
+      }
+    }
+  }
+  return [...choices].slice(0,5);
+}
 function preserveAdjustmentFit(command,input,items,rate) {
   if (!removedComponentKinds[command.kind]) return;
   command.period ||= input.period;
@@ -3266,6 +3304,10 @@ function showRemovedComponent(command) {
     if (command.component==="average" && !(kind==="benchmark" || (!period && kind==="trailingTrend"))) return false;
     if (command.component==="trend" && !(kind==="trend" || (!command.trend && ["hpTrend","trailingTrend"].includes(kind)))) return false;
     if (["hpTrend","trailingTrend"].includes(command.component) && kind!==command.component) return false;
+    if (command.subtractedSeries) {
+      const operand=kind==="alternateRate" && items.find(item=>item.id===source.ids[1]);
+      if (!operand || commandSeriesKey(ChartCommands.normalize(legendSeriesName(operand)))!==commandSeriesKey(command.subtractedSeries)) return false;
+    }
     if (command.years!==undefined && command.years!==source.years) return false;
     if (command.trend && command.trend!==source.trend) return false;
     if (!period) return true;
@@ -4842,6 +4884,13 @@ function initChartCommands() {
       prediction="";
       syncPrediction();
       suggestions.replaceChildren();
+      return;
+    }
+    const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];
+    if (componentChoices.length) {
+      prediction=ChartCommands.inlineSuffix(typed,componentChoices);
+      syncPrediction();
+      suggestions.replaceChildren(...componentChoices.map(choice=>buttonFor(choice,prefix)));
       return;
     }
     const text=ChartCommands.normalize(failed || typed);
