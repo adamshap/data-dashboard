@@ -3244,6 +3244,61 @@ function deriveChartValues(command, items, rate) {
     (!command.displayEnd || input.dates[i]<=command.displayEnd) ? value : null);
   return {input,values};
 }
+const removedComponentKinds={
+  relative:"benchmark",relativeTrailing:"trailingTrend",trailingCycle:"trailingTrend",
+  detrend:"trend",hpCycle:"hpTrend",subtract:"alternateRate",
+};
+function preserveAdjustmentFit(command,input,items,rate) {
+  if (!removedComponentKinds[command.kind]) return;
+  command.period ||= input.period;
+  command.quarterly ??= quarterlyChart();
+  command.sourceRates ||= command.ids.map(id=>selectedSeriesRate(items.find(item=>item.id===id),rate));
+  command.projections ||= command.ids.map(id=>chartValueProjection(items.find(item=>item.id===id),rate));
+}
+function showRemovedComponent(command) {
+  const rate=$("rate").value;
+  const items=chartSeries(chartInputIds());
+  const period=command.period && ChartCommands.bounds(command.period);
+  if (command.period && !period) return {error:"Choose a valid benchmark date range."};
+  const adjustment=chartAnalysis.findLast(source=>{
+    const kind=removedComponentKinds[source.kind];
+    if (!kind || (kind==="alternateRate" && source.ids.length!==2)) return false;
+    if (command.component==="average" && !(kind==="benchmark" || (!period && kind==="trailingTrend"))) return false;
+    if (command.component==="trend" && !(kind==="trend" || (!command.trend && ["hpTrend","trailingTrend"].includes(kind)))) return false;
+    if (["hpTrend","trailingTrend"].includes(command.component) && kind!==command.component) return false;
+    if (command.years!==undefined && command.years!==source.years) return false;
+    if (command.trend && command.trend!==source.trend) return false;
+    if (!period) return true;
+    const fittedPeriod=source.period || analysisInput(source,items,rate)?.period;
+    return fittedPeriod?.[0]===period[0] && fittedPeriod?.[1]===period[1];
+  });
+  if (!adjustment)
+    return {error:period ? "No plotted series uses that benchmark window." : "Plot a series relative to an average or detrend a series first."};
+  const kind=removedComponentKinds[adjustment.kind];
+  const input=analysisInput(adjustment,items,rate);
+  if (!input) return {error:"The benchmark inputs are unavailable."};
+  preserveAdjustmentFit(adjustment,input,items,rate);
+  const key=JSON.stringify([adjustment.label,adjustment.ids,kind,input.period,adjustment.sourceRates]);
+  if (chartAnalysis.some(line=>line.removedComponentFor===key))
+    return {message:"That benchmark is already on the chart."};
+  if (chartAnalysis.length>=5) return {error:"Remove an analysis line to make room for the benchmark."};
+  const fit={...adjustment,kind,style:{line:"dashed"},removedComponentFor:key};
+  if (kind==="alternateRate") {
+    fit.ids=adjustment.ids.slice(1);
+    fit.sourceRates=fit.sourceRates.slice(1);
+    fit.projections=fit.projections.slice(1);
+    delete fit.sourceUnit;
+  }
+  const sourceName=fit.gapInput ? "Gap" : fit.seriesInput?.label || legendSeriesName(items.find(item=>item.id===fit.ids[0]));
+  fit.label=kind==="trailingTrend" ? sourceName+" · "+fit.years+"-year trailing average" :
+    kind==="alternateRate" ? sourceName+" · subtracted series" : analysisLabel(fit,[sourceName],fit.period);
+  fit.selectedGap=false;
+  const derived=deriveChartValues(fit,items,rate);
+  if (!derived?.values.some(Number.isFinite)) return {error:"The benchmark has no usable values."};
+  chartAnalysis.push(fit);
+  draw();renderSources();
+  return {message:"Added "+fit.label+"."};
+}
 function chartAnalysisDatasets(datasets, visible, items, rate) {
   const colorsByOperation=["#526b79","#856746","#5d6598","#5b7864","#856271"];
   return chartAnalysis.flatMap((command,i)=>{
@@ -3906,6 +3961,7 @@ function applyAnalysisSeriesCommand(command,index) {
     return {error:"Use an HP smoothing parameter greater than zero and at most 100,000,000."};
   const next={...command,ids:series.ids,quarterly:series.quarterly,sourceUnit:series.sourceUnit,style:series.style,
     ...(gap ? {gapInput:series} : {seriesInput:series})};
+  delete next.removedComponentFor;
   if (next.kind==="benchmark") {
     next.period ||= [data.dates[0],data.dates.at(-1)];
     if (gap) next.gapBenchmark=true;
@@ -3929,6 +3985,7 @@ function applyAnalysisSeriesCommand(command,index) {
   }
   const derived=deriveChartValues(next,items,"series");
   if (!derived?.values.some(Number.isFinite)) return {error:"The series has no usable values for that calculation."};
+  preserveAdjustmentFit(next,derived.input,items,"series");
   const benchmark=chartAnalysis.findIndex(overlay=>overlay.gapBenchmark);
   if (next.gapBenchmark) {
     next.label="Gap · "+(command.period ? analysisPeriod(...next.period) : "Historical")+" average";
@@ -4202,7 +4259,7 @@ async function runChartCommand(input,prepared) {
   if (!outcome.error && !outcome.completion) {
     recentEventLine=outcome.eventLine;
     const latest=chartAnalysis.findLast(item=>!before.has(item) && !item.gapBenchmark);
-    if (latest && command?.action!=="repeatChart") lastChartPlot={kind:"analysis",label:latest.label};
+    if (latest && !["repeatChart","showRemovedComponent"].includes(command?.action)) lastChartPlot={kind:"analysis",label:latest.label};
     else if (command?.action==="compare" || (command?.action==="range" && command.series) || (!command && selected.length))
       lastChartPlot={kind:"series",ids:[...selected]};
     else if (["select","style","rate","axis","color"].includes(command?.action) && command.series && selected.length) {
@@ -4265,6 +4322,12 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="repeatChart") return repeatChart(command,input);
   if (command.action==="recessionCompare") return showRecessionComparison(command,input);
   if (command.action==="historicalAverage") return showHistoricalAverage(command);
+  if (command.action==="showRemovedComponent") {
+    if (command.component==="trend" && /^\s*add\b/i.test(input) &&
+        !chartAnalysis.some(line=>removedComponentKinds[line.kind]))
+      return executeChartCommand(input,{action:"overlay",kind:"trend",trend:command.trend || "linear"});
+    return showRemovedComponent(command);
+  }
   if (command.action==="editLineDate") return editChartLineDate(command);
   if (command.action==="recolorShading") {
     const matches=chartEvents.filter(event=>event.shaded && event.label.toLowerCase()===command.label.toLowerCase());
@@ -4571,6 +4634,7 @@ async function executeChartCommand(input,prepared) {
     if (!derived?.values.some(Number.isFinite)) {
       restoreRates();return {error:"The calculation has no usable values. Check the dates, window, or input values."};
     }
+    preserveAdjustmentFit(command,derived.input,items,rate);
     command.colorIndex=selected.indexOf(id);
     command.projections=command.ids.map(key=>chartValueProjection(items.find(item=>item.id===key),rate));
     if (command.replaceSource) command.sourceRates=[selectedSeriesRate(primary.series,rate)];

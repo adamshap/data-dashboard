@@ -11,6 +11,34 @@ assert.deepEqual(commands.split("What is the correlation between CPI and PCE and
 assert.deepEqual(commands.parse("Compare y/y core PCE inflation against the average level between 2016 and 2019"), {
   action:"overlay", kind:"benchmark", series:"y/y core PCE inflation", period:["2016","2019"],
 });
+for (const lead of ["Add","Add back","Plot","Overlay","Draw","Put in","Could you show","I'd like to see","Include"]) {
+  for (const name of ["pre-pandemic","pre-pandmeic","pre pandemic","prepandamic","pre-pendemic","pre-COVID"]) {
+    for (const average of ["avg","mean","average line"]) {
+      assert.deepEqual(commands.parse(lead+" the "+name+" "+average), {
+        action:"showRemovedComponent",component:"average",period:["2016","2019"],
+      },lead+" "+name+" "+average);
+    }
+  }
+  for (const [label,period] of [
+    ["2017–19 avg",["2017","19"]],
+    ["average from March 2018 to June 2022",["March 2018","June 2022"]],
+    ["historical mean between 1990 and 2000",["1990","2000"]],
+  ]) assert.deepEqual(commands.parse(lead+" the "+label),{action:"showRemovedComponent",component:"average",period});
+}
+for (const phrase of ["What did you subtract?", "Show what you detrended by", "Show what was subtracted",
+  "Plot the trend you used to detrend it", "Put what you took out on the chart", "Overlay the removed component",
+  "Show both the detrended series and what you removed", "Show what the model subtracted"]) {
+  assert.equal(commands.parse(phrase)?.action,"showRemovedComponent",phrase);
+}
+assert.deepEqual(commands.parse("Add back the 5-year trailing average"), {
+  action:"showRemovedComponent",component:"trailingTrend",years:5,
+});
+assert.deepEqual(commands.parse("Add the quadratic fitted trend as a dashed line"), {
+  action:"showRemovedComponent",component:"trend",trend:"quadratic",
+});
+assert.deepEqual(commands.parse("Show core relative to its pre-pandmeic avg").period,["2016","2019"]);
+assert.deepEqual(commands.parse("Add the 2019 average").period,["2019","2019"]);
+assert.equal(commands.parse("Show core relative to headline").action,"namedGap");
 assert.deepEqual(commands.seriesQuery("y/y core PCE inflation"), {name:"core PCE inflation",rate:"year"});
 assert.deepEqual(commands.parse("I'd love to see monthly core against monthly headline"), {
   action:"compare", series:"monthly core", other:"monthly headline", period:undefined,
