@@ -3487,10 +3487,14 @@ async function applyToPlottedSeries(command) {
   if (command.action==="select") return {message:"The plotted series are already selected."};
   const outcomes=[];
   if (ids.length) {
+    const replaceSource=command.action==="overlay" && ["relative","relativeTrailing"].includes(command.kind);
+    const replaced=new Set();
     for (const id of ids) {
-      const result=await runChartCommand("",{...command,series:"["+id+"]",keepPlottedRate:true});
+      const result=await runChartCommand("",{...command,series:"["+id+"]",keepPlottedRate:true,replaceSource});
       outcomes.push(result);
+      if (replaceSource && !result.error) replaced.add(id);
     }
+    if (replaced.size) await changeSelection(selected.filter(id=>!replaced.has(id)));
   } else {
     if (!["overlay","stat","color","style","deselect"].includes(command.action))
       return {error:"That operation requires an original data series."};
@@ -3875,6 +3879,7 @@ async function executeChartCommand(input,prepared) {
     }
     command.colorIndex=selected.indexOf(id);
     command.projections=command.ids.map(key=>chartValueProjection(items.find(item=>item.id===key),rate));
+    if (command.replaceSource) command.sourceRates=[selectedSeriesRate(primary.series,rate)];
     command.sourceUnit=chartDataset(primary.series,[],rate,selectedChartType(),command.colorIndex).unit;
     command.label=analysisLabel(command,other?[name,legendSeriesName(other.series)]:[name],command.period);
     const existing=chartAnalysis.findIndex(item=>item.label===command.label);
