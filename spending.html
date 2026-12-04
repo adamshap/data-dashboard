@@ -246,7 +246,7 @@
         <h2 id="activity-pressure-heading">Current Real Activity</h2>
         <div class="barometer-grid">
           <section id="activity-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
-            <h3 id="barometer-heading">The Real Activity Barometer</h3>
+            <h3 id="barometer-heading">GDP Barometer</h3>
             <span class="barometer-period"></span>
             <div class="barometer-pair">
               <div class="barometer-visual">
@@ -265,12 +265,12 @@
               </div>
               <details class="barometer-history" hidden><summary>History</summary>
                 <p class="note">Hover or tap for values · line: CBO potential growth.</p>
-                <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Activity Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
+                <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical GDP Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
                 <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
               </details>
             </div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The real activity barometer uses XGBoost and all of the dashboard’s indicators, with 12 monthly lags, to nowcast current-quarter real GDP growth.</p>
+              <p class="note">The GDP barometer uses XGBoost and all of the dashboard’s indicators, with 12 monthly lags, to nowcast current-quarter real GDP growth.</p>
               <p class="note">Growth is quarterly annualized. The midpoint is CBO potential GDP growth; endpoints reflect historical nowcasts relative to potential growth.</p>
               <p class="note">History uses revised data and approximate release lags.</p>
               <p class="note">Sources: <a href="https://fred.stlouisfed.org/series/GDPPOT" target="_blank" rel="noopener noreferrer">CBO potential GDP via FRED</a>. <span class="barometer-cbo-date"></span> Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
