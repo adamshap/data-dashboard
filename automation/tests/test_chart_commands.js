@@ -63,4 +63,10 @@ assert.equal(commands.parse("What's the variance of core PCE?").kind,"variance")
 assert.equal(commands.parse("How volatile is core PCE?").kind,"standard deviation");
 assert.equal(commands.parse("Show the last 18 months").months,18);
 assert.equal(commands.parse("Show data since 2020").since,"2020");
+assert.deepEqual(commands.parse("make the series m/m"),{action:"rateAll",rate:"monthly"});
+assert.deepEqual(commands.parse("change to monthly"),{action:"rateAll",rate:"monthly"});
+assert.deepEqual(commands.parse("make Core PCE m/m"),{action:"rate",series:"Core PCE",rate:"monthly"});
+assert.deepEqual(commands.parse("change the color to green"),{action:"color",colorName:"green",color:"#447457"});
+assert.deepEqual(commands.parse("i want the core series green"),
+  {action:"color",series:"the core series",colorName:"green",color:"#447457"});
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
