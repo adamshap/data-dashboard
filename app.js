@@ -2780,9 +2780,9 @@ function analysisInput(command, items, rate) {
   const period=command.period || (fullHistory ? [dates[0],dates.at(-1)] : [$("start").value,$("end").value]);
   const selectPeriod = dataValues => dataValues.map((v,i)=>dates[i]>=period[0] && dates[i]<=period[1]?v:null);
   const sample=selectPeriod(values);
-  // An explicitly dated base can be earlier than the displayed range.
   if (command.kind==="rebase" && command.base) {
-    sample.forEach((_,i)=>{if(dates[i].startsWith(command.base)) sample[i]=values[i];});
+    const index=dates.indexOf(command.base);
+    if (index>=0) sample[index]=values[index];
   }
   return {dates,values,sample,other:other && selectPeriod(other),period};
 }
@@ -2847,12 +2847,22 @@ function commandRateChoice(series, rate) {
   if (desired==="level") return series.levels?.some(Number.isFinite)?desired:undefined;
   return series.rates[desired]?.some(Number.isFinite)?desired:undefined;
 }
+function setCommandDateRange(period) {
+  const start=period[0]<$("start").min?$("start").min:period[0];
+  const end=period[1]>latest()?latest():period[1];
+  if (start>end) return null;
+  $("start").value=start;
+  $("end").value=end;
+  document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
+  return [start,end];
+}
 async function runChartCommand(input) {
   const command=ChartCommands.parse(input);
   if (!command) return {error:"I didn’t recognize that request."};
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   if (command.period) {
-    command.period=ChartCommands.bounds(command.period);
+    const [first,last]=command.period;
+    command.period=ChartCommands.bounds([first || data.dates[0],last || latest()]);
     if (!command.period) return {error:"Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
   }
   if (command.action==="range") {
@@ -2870,11 +2880,6 @@ async function runChartCommand(input) {
         return {message:"Showing "+legendSeriesName(match.series)+"."};
       }
     }
-    if (command.since) {
-      const period=ChartCommands.bounds([command.since,latest()]);
-      if (!period) return {error:"Enter a valid year or month within the available data."};
-      command.period=period;
-    }
     if (command.years && command.years!=="all" && !["1","2","5","10","20"].includes(command.years)) {
       const years=Number(command.years);
       if (!(years>0)) return {error:"Choose a positive number of years."};
@@ -2890,14 +2895,10 @@ async function runChartCommand(input) {
       command.period=[dates.at(-Math.min(command.months,dates.length)) || dates[0],latest()];
     }
     if (command.period) {
-      const start=command.period[0]<$("start").min?$("start").min:command.period[0];
-      const end=command.period[1]>latest()?latest():command.period[1];
-      if (start>end) return {error:"That range is outside the available chart dates."};
-      $("start").value=start;
-      $("end").value=end;
-      document.querySelectorAll("[data-years]").forEach(b=>b.setAttribute("aria-pressed","false"));
+      const displayed=setCommandDateRange(command.period);
+      if (!displayed) return {error:"That range is outside the available chart dates."};
       draw();
-      return {message:"Showing "+analysisPeriod(start,end)+"."};
+      return {message:"Showing "+analysisPeriod(...displayed)+"."};
     }
     setRange(command.years);
     return {message:command.years==="all"?"Showing all available history.":"Updated the date range."};
@@ -2920,15 +2921,7 @@ async function runChartCommand(input) {
       const desired=results[i].rate || first.rate;
       if (desired && hasSeriesRates(item) && rateChoices(null,[item]).some(([value])=>value===desired)) chartRates[item.id]=desired;
     }
-    if (command.period) {
-      const start=command.period[0]<$("start").min?$("start").min:command.period[0];
-      const end=command.period[1]>latest()?latest():command.period[1];
-      if (start<=end) {
-        $("start").value=start;
-        $("end").value=end;
-        document.querySelectorAll("[data-years]").forEach(b=>b.setAttribute("aria-pressed","false"));
-      }
-    }
+    if (command.period) setCommandDateRange(command.period);
     draw();renderSources();
     return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."};
   }
@@ -2936,6 +2929,7 @@ async function runChartCommand(input) {
   if (command.action==="rateAll") {
     const supported=items.map(series=>[series,commandRateChoice(series,command.rate)]).filter(([,rate])=>rate);
     if (!supported.length) return {error:"The selected series have no observations at that rate."};
+    if (command.period && !setCommandDateRange(command.period)) return {error:"That range is outside the available chart dates."};
     for (const [series,rate] of supported) chartRates[series.id]=rate;
     draw();renderSources();
     const skipped=items.length-supported.length;
@@ -2984,6 +2978,9 @@ async function runChartCommand(input) {
   }};
   for (const [id,value] of changes) chartRates[id]=value;
 
+  if (["rate","style","axis","color"].includes(command.action) && command.period && !setCommandDateRange(command.period)) {
+    restoreRates();return {error:"That range is outside the available chart dates."};
+  }
   if (command.action==="color") chartStyles[id]={...chartStyles[id],color:command.color};
   if (command.action==="style") chartStyles[id]={...chartStyles[id],type:command.type};
   if (command.action==="axis") {
@@ -2998,12 +2995,11 @@ async function runChartCommand(input) {
   }
   if (["overlay","stat"].includes(command.action)) {
     command.ids=other?[id,other.series.id]:[id];
-    if (command.window!==undefined &&
-        (command.window<(command.frequency==="year"?1:2) || command.window>(command.frequency==="year"?30:120))) {
-      restoreRates();return {error:command.frequency==="year"?"Choose a window from 1 to 30 years.":"Choose a window from 2 to 120 observations."};
+    if (command.window!==undefined && (!Number.isSafeInteger(command.window) || command.window<(command.frequency==="year"?1:2))) {
+      restoreRates();return {error:command.frequency==="year"?"Choose a positive number of years.":"Choose a window of at least two observations."};
     }
-    if (command.years!==undefined && (command.years<1 || command.years>30)) {
-      restoreRates();return {error:"Choose a trailing average between 1 and 30 years."};
+    if (command.years!==undefined && (!Number.isSafeInteger(command.years) || command.years<1)) {
+      restoreRates();return {error:"Choose a positive number of trailing years."};
     }
     const inputs=analysisInput(command,items,rate);
     if (!inputs) {
@@ -3020,10 +3016,13 @@ async function runChartCommand(input) {
     }
     if (["benchmark","relative","standardize"].includes(command.kind)) command.period ||= inputs.period;
     if (command.kind==="rebase") {
-      if (command.base && !ChartCommands.bounds([command.base,command.base])) {
+      const basePeriod=command.base ? ChartCommands.bounds([command.base,command.base]) : null;
+      if (command.base && !basePeriod) {
         restoreRates();return {error:"Use a valid base date, such as 2019 or 2019-01."};
       }
-      command.base=inputs.dates[inputs.dates.findIndex((date,i)=>(!command.base || date.startsWith(command.base)) && Number.isFinite(inputs.sample[i]))];
+      command.base=inputs.dates[inputs.dates.findIndex((date,i)=>basePeriod
+        ? date>=basePeriod[0] && date<=basePeriod[1] && Number.isFinite(inputs.values[i])
+        : Number.isFinite(inputs.sample[i]))];
       if (!command.base) {restoreRates();return {error:"There is no observation at the requested base date."};}
     }
     const derived=deriveChartValues(command,items,rate);

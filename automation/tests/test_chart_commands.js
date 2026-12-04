@@ -67,7 +67,7 @@ assert.equal(commands.statistic("interquartile range",[1,2,3,4,5]).value,2);
 assert.equal(commands.parse("What's the variance of core PCE?").kind,"variance");
 assert.equal(commands.parse("How volatile is core PCE?").kind,"standard deviation");
 assert.equal(commands.parse("Show the last 18 months").months,18);
-assert.equal(commands.parse("Show data since 2020").since,"2020");
+assert.equal(commands.parse("Show data since 2020").period[0],"2020");
 assert.deepEqual(commands.parse("make the series m/m"),{action:"rateAll",rate:"monthly"});
 assert.deepEqual(commands.parse("change to monthly"),{action:"rateAll",rate:"monthly"});
 assert.deepEqual(commands.parse("make Core PCE m/m"),{action:"rate",series:"Core PCE",rate:"monthly"});
@@ -131,4 +131,11 @@ for (const [rate, phrases] of [
 }
 assert.deepEqual(commands.parse("m/m"),{action:"rateAll",rate:"monthly"});
 assert.deepEqual(commands.parse("View the series at an annual rate"),{action:"rateAll",rate:"annualized"});
+assert.deepEqual(commands.parse("What is the corr between core PCE and CPI in 1981").period,["1981","1981"]);
+assert.deepEqual(commands.parse("HP filter core PCE since Feb 1986").period,["Feb 1986",null]);
+assert.deepEqual(commands.parse("What is the average of core PCE through 1972").period,[null,"1972"]);
+assert.equal(commands.parse("Rebase core PCE to 100 in 1972-03").base,"1972-03");
+assert.equal(commands.parse("Rebase core PCE to 100 in Mar 1972").base,"Mar 1972");
+assert.equal(commands.parse("Smooth core PCE with a 40-year trailing average").years,40);
+assert.deepEqual(commands.parse("Show these series in m/m from 1970 to 72").period,["1970","72"]);
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
