@@ -1,7 +1,8 @@
 /* Local command grammar and statistical calculations for the economic dashboards. */
 const ChartCommands = (() => {
   const examples = [
-    "Add SERIES", "Remove SERIES", "Show y/y SERIES", "Show SERIES against SERIES", "Show the last N years", "Show the last N months",
+    "Add SERIES", "Remove SERIES", "Remove all series and show SERIES", "Remove all series and plot SERIES",
+    "Show y/y SERIES", "Show SERIES against SERIES", "Show the last N years", "Show the last N months",
     "Show data since 2020", "Show dates from START to END", "Show me the series between START and END", "Show SERIES between START and END",
     "Set SERIES to year-over-year", "Change to monthly", "Make SERIES m/m",
     "Show me these series in m/m", "Show these series in 3m annualized", "Show these series in 6m annualized",
@@ -67,6 +68,13 @@ const ChartCommands = (() => {
   ];
   const showLead = new RegExp("^(?:(?:please|(?:can|could|would|will) you|kindly)\\s+)*(?:"+showOpeners
     .slice().sort((a,b)=>b.length-a.length).join("|")+")(?=\\s|$)\\s*", "i");
+  const clearSeries = "(?:remove|clear|drop|unselect|deselect) (?:all|every)(?: (?:the|current|selected|plotted))? (?:series|selections)";
+  const clearSeriesOnly = new RegExp("^"+clearSeries+"$","i");
+  const replaceSeriesLead = new RegExp("^(?:(?:please|(?:can|could|would|will) you|kindly)\\s+)*"+clearSeries+
+    "\\s+(?:and(?: then)?|then)\\s+","i");
+  function replacementPrefix(text) {
+    return text.match(replaceSeriesLead)?.[0] || "";
+  }
   const recentPeriod = "((?:\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\\s*(months?|mos?|m|quarters?|qtrs?|q|years?|yrs?|y)";
   const past = "(?:last|past|previous|most recent|trailing)";
   const recentSuffix = new RegExp(" (?:for |over |during |in )?(?:the )?"+past+" "+recentPeriod+"$","i");
@@ -208,8 +216,15 @@ const ChartCommands = (() => {
     }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
   }
   function split(text) {
-    return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
+    const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
+    const requests=[];
+    for (const part of parts) {
+      if (viewOperand(part) && clearSeriesOnly.test(normalize(requests.at(-1) || "")))
+        requests[requests.length-1]+=" and "+part;
+      else requests.push(part);
+    }
+    return requests;
   }
   const filterOptions=[
     "the HP filter", "the HP cycle", "a moving average", "a centered moving average",
@@ -288,6 +303,14 @@ const ChartCommands = (() => {
   }
   function parse(input) {
     const raw=input.trim();
+    const prefix=replacementPrefix(raw);
+    if (prefix) {
+      const requested=raw.slice(prefix.length);
+      const command=viewOperand(requested) && parse(requested);
+      if (!command || !["range","style","compare","pceContributions"].includes(command.action) ||
+          (["range","style"].includes(command.action) && !command.series)) return null;
+      return {...command,action:command.action==="style" ? "range" : command.action,replaceSelection:true};
+    }
     const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label (?:it |this )?(?:as )?)\b\s*(.*)$/i);
     const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
     const shading=candidate.match(/^(?:shade|highlight|mark) (?:the )?(?:dates? |range |period )?(?:from|between) (.+)$/i);
@@ -297,6 +320,7 @@ const ChartCommands = (() => {
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
     if (event) return {action:"event",date:event[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
     let text=namedEvent ? normalize(raw) : candidate;
+    if (clearSeriesOnly.test(text)) return {action:"clearSeries"};
     if (/^(?:clear|remove) (?:all )?(?:events|event (?:bars|markers|annotations))$/i.test(text))
       return {action:"clearEvents"};
     const removeEvent=raw.match(/^(?:please |(?:could|can|would) you )?remove (?:the )?event(?: (?:bar|line|marker))? (.+)$/i);
@@ -473,7 +497,7 @@ const ChartCommands = (() => {
       "SERIES using the 10-year trailing average", "SERIES using a linear trend",
       "SERIES using a quadratic trend", "SERIES using an exponential trend"],
     shade:["from START to END and label it LABEL", "between START and END", "recessions"],
-    remove:["SERIES", "a trend line for SERIES", "recession shading", "event LABEL", "all events"],
+    remove:["SERIES", "all series and show SERIES", "all series and plot SERIES", "a trend line for SERIES", "recession shading", "event LABEL", "all events"],
   };
   function starterSuggestions(typed) {
     const word=typed.trim().toLowerCase().replace(/[’‘ʼ]/g,"'");
@@ -808,6 +832,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,seriesRequestSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,replacementPrefix,seriesRequestSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

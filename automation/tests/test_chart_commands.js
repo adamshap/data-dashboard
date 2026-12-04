@@ -271,3 +271,14 @@ for (const [text,types] of [
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");
+
+assert.deepEqual(commands.split("Remove all series and show New York then change the color to green"),
+  ["Remove all series and show New York","change the color to green"]);
+assert.deepEqual(commands.split("Clear all selections and then plot unemployment as bars"),
+  ["Clear all selections and plot unemployment as bars"]);
+assert.deepEqual(commands.parse("Remove all series and plot unemployment as bars"),
+  {action:"range",series:"unemployment",type:"bar",replaceSelection:true});
+assert.deepEqual(commands.parse("Remove all series and show New York"),
+  {action:"range",series:"New York",period:undefined,replaceSelection:true});
+assert.deepEqual(commands.parse("Clear all series"),{action:"clearSeries"});
+assert.equal(commands.replacementPrefix("Remove all series and Pl"),"Remove all series and ");
