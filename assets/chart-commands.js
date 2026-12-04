@@ -1,11 +1,11 @@
 /* Local command grammar and statistical calculations for the economic dashboards. */
 const ChartCommands = (() => {
   const examples = [
-    "Add SERIES", "Remove SERIES", "Show SERIES against SERIES", "Show the last N years", "Show the last N months",
+    "Add SERIES", "Remove SERIES", "Show y/y SERIES", "Show SERIES against SERIES", "Show the last N years", "Show the last N months",
     "Show data since 2020", "Show dates from START to END", "Show me the series between START and END", "Show SERIES between START and END",
     "Set SERIES to year-over-year", "Change to monthly", "Make SERIES m/m",
     "Change the color to green", "I want the SERIES series green", "Show SERIES as bars", "Put SERIES on the right axis",
-    "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average",
+    "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average", "Show SERIES relative to its START–END average",
     "Add a linear trend for SERIES", "Add a quadratic trend for SERIES", "Add a cubic trend for SERIES",
     "Add an exponential trend for SERIES", "Add a logarithmic trend for SERIES", "Add a power trend for SERIES",
     "Add a 12-month moving average of SERIES", "Add a 4-quarter moving median of SERIES",
@@ -29,7 +29,9 @@ const ChartCommands = (() => {
     orange:"#b56f4d", gray:"#647783", grey:"#647783", black:"#243640",
   };
   const commandColor = name => Object.hasOwn(commandColors,name) ? commandColors[name] : undefined;
-  const ratePhrase = "(year[ -]over[ -]year|y/y|yoy|monthly(?: change)?|month[ -]over[ -]month|m/m|mom|1-month annualized|3-month annualized|6-month annualized|levels?)";
+  const yearOverYear = "(?:y/y|yo/y|yoy|y[ -]o[ -]y|y over y|yr/yr|yr(?:[ -]over[ -]|[ -]on[ -])yr|year(?:[ -]over[ -]|[ -]on[ -])year|yearly|annual|12[ -]?(?:months?|mos?|m)|(?:1|one)[ -]year)(?: (?:percent )?(?:change|growth|rate|inflation)(?: rate)?)?";
+  const monthly = "(?:monthly|month(?:[ -]over[ -]|[ -]on[ -])month|m/m|mom|m[ -]o[ -]m)";
+  const ratePhrase = "(1-month annualized|3-month annualized|6-month annualized|monthly change|"+yearOverYear+"|"+monthly+"|levels?)";
   function split(text) {
     return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))\s*/i)
       .map(part => part.trim()).filter(Boolean);
@@ -53,6 +55,8 @@ const ChartCommands = (() => {
       [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) years?$/i, m=>({action:"range", years:String(Number(m[1]))})],
       [/^show(?: me)? (?:the )?last (\d+) months?$/i,m=>({action:"range",months:Number(m[1])})],
       [/^show(?: data| history| dates)? since (\d{4}(?:-\d{2})?|[a-z]+ \d{4})$/i,m=>({action:"range",since:m[1]})],
+      [/^(?:show(?: me)?|plot|compare) (.+?) relative to (?:its |the )?(?:(pre[- ]pandemic|(\d{4}(?:-\d{2})?)\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?)) )?(?:average|mean)(?: level)?$/i,
+        m=>({action:"overlay",kind:"relative",series:m[1],period:period || (m[3]?[m[3],m[4]]:m[2]?["2016","2019"]:undefined)})],
       [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre[- ]pandemic) )?(?:average|mean)(?: level)?$/i,
         m=>({action:"overlay",kind:"benchmark",series:m[1],period:period || (m[2] ? ["2016","2019"] : undefined)})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
@@ -114,18 +118,21 @@ const ChartCommands = (() => {
         return lambda!==undefined && !["hpTrend","hpCycle"].includes(command?.kind) ? null : command;
       }
     }
-    const namedRange=period && text.match(/^show(?: me)? (.+)$/i);
+    const namedRange=text.match(/^show(?: me)? (.+)$/i);
     return namedRange ? {action:"range",series:namedRange[1],period} : null;
   }
   function rateToken(text) {
-    return ({"year-over-year":"year","y/y":"year",yoy:"year",monthly:"monthly","month-over-month":"monthly","m/m":"monthly",mom:"monthly",
-      "1-month annualized":"annualized","3-month annualized":"three","6-month annualized":"six",
-      level:"level",levels:"level","monthly-change":"change"})[text.toLowerCase().replace(/ /g,"-")];
+    if (new RegExp("^"+yearOverYear+"$","i").test(text)) return "year";
+    if (new RegExp("^"+monthly+"$","i").test(text)) return "monthly";
+    return ({"1-month annualized":"annualized","3-month annualized":"three","6-month annualized":"six",
+      level:"level",levels:"level","monthly change":"change"})[text.toLowerCase()];
   }
   function seriesQuery(text="") {
     text=text.replace(/^the\s+/i,"").replace(/\s+series$/i,"");
-    const prefix = text.match(/^(y\/y|year-over-year|m\/m|month-over-month|3-month annualized|6-month annualized)\s+(.+)$/i);
-    return prefix ? {name:prefix[2],rate:rateToken(prefix[1])} : {name:text};
+    const prefix=text.match(new RegExp("^"+ratePhrase+"\\s+(.+)$","i"));
+    if (prefix) return {name:prefix[2],rate:rateToken(prefix[1])};
+    const suffix=text.match(new RegExp("^(.+?)\\s+\\(?"+ratePhrase+"\\)?$","i"));
+    return suffix ? {name:suffix[1],rate:rateToken(suffix[2])} : {name:text};
   }
   function bounds([start,end]) {
     const parseDate = text => {
@@ -252,9 +259,10 @@ const ChartCommands = (() => {
     if (kind==="trailingCycle" || kind==="trailingTrend")
       return trailingAverage(sample,command.years*(command.quarterly?4:12),kind==="trailingCycle");
     const baseline=sample.filter(Number.isFinite);
-    if (kind==="benchmark") {
+    if (kind==="benchmark" || kind==="relative") {
+      if (!baseline.length) return [];
       const level=mean(baseline);
-      return baseline.length ? values.map(()=>level) : [];
+      return kind==="benchmark" ? values.map(()=>level) : values.map(v=>Number.isFinite(v)?v-level:null);
     }
     if (kind==="trend" || kind==="detrend") {
       const fitted=fitTrend(sample,trend);

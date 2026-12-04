@@ -80,4 +80,14 @@ assert.deepEqual(commands.parse("show me the series between March 2018 and March
  {action:"range",period:["March 2018","March 2018"]});
 assert.deepEqual(commands.parse("show me core PCE between 2015 and 2025"),
  {action:"range",series:"core PCE",period:["2015","2025"]});
+for(const rate of ["y/y","YoY","y-o-y","year-over-year","year on year","year-over-year growth",
+  "yr/yr","annual","annual growth rate","yearly","12-month","12 month","12m","1-year","one-year"]) {
+  assert.deepEqual(commands.seriesQuery(rate+" core PCE inflation"),{name:"core PCE inflation",rate:"year"},rate);
+  assert.deepEqual(commands.seriesQuery("core PCE inflation ("+rate+")"),{name:"core PCE inflation",rate:"year"},rate);
+}
+assert.deepEqual(commands.seriesQuery("3-month annualized core PCE"),{name:"core PCE",rate:"three"});
+assert.deepEqual(commands.parse("show me annual core PCE inflation relative to its 2016-2019 average"),
+ {action:"overlay",kind:"relative",series:"annual core PCE inflation",period:["2016","2019"]});
+assert.deepEqual(commands.parse("show core PCE relative to its 2018-01–2022-06 average").period,["2018-01","2022-06"]);
+assert.deepEqual(run({kind:"relative"},[1,2,5,null],[1,null,5,null]),[-2,-1,2,null]);
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
