@@ -36,7 +36,7 @@ if(savedView) {
   selected=[...new Set(savedView.selected)];
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:colors.includes(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular",type:["bar","line"].includes(style.type)?style.type:undefined};
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular",type:["bar","line"].includes(style.type)?style.type:undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
@@ -189,7 +189,7 @@ function selectedChartType() {
 }
 function seriesColor(s, index) {
   const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
-  if (colors.includes(custom)) return custom;
+  if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
   if (spendingView && s.id === "real_gdp") return "#174f7c";
   if (spendingView && s.id === "real_pce") return "#b56f4d";
   return colors[index];
@@ -2654,8 +2654,8 @@ function initChartStyleMenu() {
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button => {
     button.onclick = () => setChartStyle({type:button.dataset.chartStyle});
   });
-  const colorNames=["Blue","Burgundy","Teal","Ochre","Violet"];
-  colors.forEach((color,i)=>{
+  const colorNames=["Blue","Burgundy","Teal","Ochre","Violet","Green"];
+  [...colors,"#447457"].forEach((color,i)=>{
     const button=document.createElement("button");button.type="button";
     button.setAttribute("aria-label",colorNames[i]);button.dataset.color=color;
     button.style.setProperty("--option-color",color);
@@ -2820,6 +2820,14 @@ function renderChartAnalysis(overlays) {
     legend.append(item);
   }
 }
+function commandRateChoice(series, rate) {
+  if (!hasSeriesRates(series)) return undefined;
+  const desired=rate==="monthly" && isEmploymentCount(series) && !quarterlyChart() ? "change" : rate;
+  if (!rateChoices(null,[series]).some(([value])=>value===desired)) return undefined;
+  if (desired==="change") return employmentChangeValues(series).some(Number.isFinite)?desired:undefined;
+  if (desired==="level") return series.levels?.some(Number.isFinite)?desired:undefined;
+  return series.rates[desired]?.some(Number.isFinite)?desired:undefined;
+}
 async function runChartCommand(input) {
   const command=ChartCommands.parse(input);
   if (!command) return {error:"Try a suggested command or separate requests with “then”."};
@@ -2889,6 +2897,16 @@ async function runChartCommand(input) {
     return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."};
   }
   let items=chartSeries();
+  if (command.action==="rateAll") {
+    const supported=items.map(series=>[series,commandRateChoice(series,command.rate)]).filter(([,rate])=>rate);
+    if (!supported.length) return {error:"The selected series have no observations at that rate."};
+    for (const [series,rate] of supported) chartRates[series.id]=rate;
+    draw();renderSources();
+    const skipped=items.length-supported.length;
+    return {message:"Updated "+supported.map(([series])=>legendSeriesName(series)).join(", ")+"."
+      +(skipped?" The other selected series do not offer that rate.":"")};
+  }
+  if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
   const canAdd=command.action==="select" || ["hpTrend","hpCycle","trailingTrend","trailingCycle"].includes(command.kind);
   const available=canAdd ? data.series.filter(s=>!isLaborView()||!s.id.endsWith("_change")) : items;
   let primary=findCommandSeries(command.series,items);
@@ -2919,9 +2937,9 @@ async function runChartCommand(input) {
   const changes=[];
   for(const [source,desired] of [[primary, command.rate || primary.rate],[other, other?.rate]]) {
     if(!source || !desired) continue;
-    if (!hasSeriesRates(source.series) || !rateChoices(null,[source.series]).some(([value])=>value===desired))
-      return {error:legendSeriesName(source.series)+" does not offer that rate in this view."};
-    changes.push([source.series.id,desired]);
+    const availableRate=commandRateChoice(source.series,desired);
+    if (!availableRate) return {error:legendSeriesName(source.series)+" does not offer that rate in this view."};
+    changes.push([source.series.id,availableRate]);
   }
   const previous=changes.map(([id])=>[id,chartRates[id]]);
   const restoreRates=()=>{for (const [id,value] of previous) {
@@ -2929,6 +2947,7 @@ async function runChartCommand(input) {
   }};
   for (const [id,value] of changes) chartRates[id]=value;
 
+  if (command.action==="color") chartStyles[id]={...chartStyles[id],color:command.color};
   if (command.action==="style") chartStyles[id]={...chartStyles[id],type:command.type};
   if (command.action==="axis") {
     if (primary.series.measure_type==="momentum") {restoreRates();return {error:"ISMI uses its own right axis."};}
@@ -2998,7 +3017,7 @@ async function runChartCommand(input) {
     return {message:command.label+value+"."+method};
   }
   draw();renderSources();
-  return {message:"Updated "+name+"."};
+  return {message:command.action==="color"?"Changed "+name+" to "+command.colorName+".":"Updated "+name+"."};
 }
 
 function initChartCommands() {
@@ -3060,13 +3079,13 @@ function initChartCommands() {
       matches=candidates.filter(item=>commandNames(item).some(name=>name.includes(key)))
         .map(item=>pair[1]+legendSeriesName(item));
     }
-    const seriesPosition=text.match(/^(add|remove|show|set|put|rebase|detrend|HP filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
+    const seriesPosition=text.match(/^(add|remove|show|set|put|make|change|i want|rebase|detrend|HP filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
     if (!pair && !detrend && seriesPosition && !seriesPosition[3] && data) {
       const [,verb,typed]=seriesPosition;
       const key=normalizeCommandName(ChartCommands.seriesQuery(typed).name);
       if (key) {
         const items=["add","hp filter","smooth","detrend"].includes(verb.toLowerCase())?data.series:chartSeries();
-        const tail=({show:" as lines",set:" to year-over-year",put:" on the right axis",rebase:" to 100",smooth:" with a 5-year trailing average"})[verb.toLowerCase()] || "";
+        const tail=({show:" as lines",set:" to year-over-year",put:" on the right axis",rebase:" to 100",make:" m/m",change:" to monthly","i want":" green",smooth:" with a 5-year trailing average"})[verb.toLowerCase()] || "";
         const completions=items.filter(item=>commandNames(item).some(name=>name.includes(key)))
           .map(item=>verb+" "+legendSeriesName(item)+tail);
         matches=[...new Set([...completions,...matches])];
