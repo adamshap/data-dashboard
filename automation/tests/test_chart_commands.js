@@ -42,6 +42,12 @@ assert.deepEqual(commands.parse("Add the subtracted series (Core PCE)"), {
   action:"showRemovedComponent",subtractedSeries:"Core PCE",
 });
 assert.equal(commands.parse("Show core relative to headline").action,"namedGap");
+assert.deepEqual(commands.parse("Add the pre-pandemic average (Core PCE)"), {
+  action:"showRemovedComponent",component:"average",period:["2016","2019"],adjustedSeries:"Core PCE",
+});
+assert.deepEqual(commands.parse("Add the HP trend (Unemployment)"), {
+  action:"showRemovedComponent",component:"hpTrend",adjustedSeries:"Unemployment",
+});
 assert.deepEqual(commands.seriesQuery("y/y core PCE inflation"), {name:"core PCE inflation",rate:"year"});
 assert.deepEqual(commands.parse("I'd love to see monthly core against monthly headline"), {
   action:"compare", series:"monthly core", other:"monthly headline", period:undefined,

@@ -634,6 +634,13 @@ const ChartCommands = (() => {
       : period || (reference ? [null,null] : undefined);
   }
   function removedComponentRequest(text) {
+    const direct=parseRemovedComponent(text);
+    if (direct) return direct;
+    const named=text.match(/^(.+?) \((.+)\)$/);
+    const component=named && parseRemovedComponent(named[1]);
+    return component ? {...component,adjustedSeries:named[2]} : null;
+  }
+  function parseRemovedComponent(text) {
     const action="showRemovedComponent";
     if (/^(?:what did you|what was (?:it |that )?)(?:\s+)(?:subtract|remove|take out|filter out|detrend(?: it| this| the series)? (?:by|with|against|using)|use (?:to detrend|as (?:the )?(?:baseline|benchmark)))(?: (?:from|out of) (?:it|this|the series))?$/i.test(text))
       return {action};

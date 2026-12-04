@@ -3248,6 +3248,10 @@ const removedComponentKinds={
   relative:"benchmark",relativeTrailing:"trailingTrend",trailingCycle:"trailingTrend",
   detrend:"trend",hpCycle:"hpTrend",subtract:"alternateRate",
 };
+function adjustedSeriesName(source) {
+  const series=data.series.find(item=>item.id===source.ids[0]);
+  return source.gapInput?.label || source.seriesInput?.label || (series ? legendSeriesName(series) : "");
+}
 function removedComponentSuggestions(typed) {
   const lead=typed.match(/^(?:(?:please|(?:can|could|would|will) you) +)*(?:add(?: back| in)?|show(?: me)?|overlay|plot|include|draw|put(?: in| back)?) +/i)?.[0];
   if (!lead) return [];
@@ -3274,15 +3278,11 @@ function removedComponentSuggestions(typed) {
       const item=data.series.find(series=>series.id===source.ids[1]);
       if (item) names=["subtracted series ("+legendSeriesName(item)+")"];
     }
-    for (const name of names) {
-      for (const article of ["the ",""]) {
-        const choice=lead+article+name;
-        if (choice.toLowerCase().startsWith(stem)) {
-          choices.add(choice);
-          break;
-        }
-      }
-    }
+    const seriesName=kind==="alternateRate" ? "" : adjustedSeriesName(source);
+    const choice=names.flatMap(name=>["the ",""].map(article=>
+      lead+article+name+(seriesName ? " ("+seriesName+")" : "")))
+      .find(option=>option.toLowerCase().startsWith(stem));
+    if (choice) choices.add(choice);
   }
   return [...choices].slice(0,5);
 }
@@ -3308,6 +3308,8 @@ function showRemovedComponent(command) {
       const operand=kind==="alternateRate" && items.find(item=>item.id===source.ids[1]);
       if (!operand || commandSeriesKey(ChartCommands.normalize(legendSeriesName(operand)))!==commandSeriesKey(command.subtractedSeries)) return false;
     }
+    if (command.adjustedSeries &&
+        commandSeriesKey(ChartCommands.normalize(adjustedSeriesName(source)))!==commandSeriesKey(command.adjustedSeries)) return false;
     if (command.years!==undefined && command.years!==source.years) return false;
     if (command.trend && command.trend!==source.trend) return false;
     if (!period) return true;
@@ -4870,6 +4872,10 @@ function initChartCommands() {
     const button=document.createElement("button");
     button.type="button";
     button.textContent=/(?: labeled| and label it) $/.test(value) ? value+"…" : value;
+    // Keep the completion hint in place until the click selects a suggestion.
+    button.addEventListener("pointerdown",event=>{
+      if (document.activeElement===input) event.preventDefault();
+    });
     button.onclick=()=>complete(value,prior);
     return button;
   }
