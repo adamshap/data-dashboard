@@ -2732,8 +2732,10 @@ function analysisLabel(command, names, period) {
   switch (command.kind) {
     case "benchmark": return name+" average"+suffix;
     case "trend": return name+" · "+command.trend+" trend"+suffix;
-    case "hpCycle": return name+" · HP cycle"+suffix;
+    case "hpTrend": case "hpCycle": return name+" · HP "+(command.kind==="hpTrend"?"trend":"cycle")+
+      (command.lambda===undefined?"":" (λ = "+formatAnalysisValue(command.lambda)+")")+suffix;
     case "trailingCycle": return name+" minus "+command.years+"-year trailing average"+suffix;
+    case "trailingTrend": return name+" · "+command.years+"-year trailing average"+suffix;
     case "detrend": return name+" · detrended ("+command.trend+")"+suffix;
     case "rolling": return name+" · "+window+" moving average";
     case "rollingMedian": return name+" · "+window+" moving median";
@@ -2757,7 +2759,7 @@ function analysisInput(command, items, rate) {
   const secondary=series[1] && chartValuesFor(series[1],rate);
   const values=points.map(point=>primary[point.i]);
   const other=secondary && points.map(point=>secondary[point.i]);
-  const fullHistory=["rolling","rollingMedian","ema","difference","log","add","subtract","multiply","divide","hpCycle","trailingCycle"].includes(command.kind);
+  const fullHistory=["rolling","rollingMedian","ema","difference","log","add","subtract","multiply","divide","hpCycle","hpTrend","trailingCycle","trailingTrend"].includes(command.kind);
   const period=command.period || (fullHistory ? [dates[0],dates.at(-1)] : [$("start").value,$("end").value]);
   const selectPeriod = dataValues => dataValues.map((v,i)=>dates[i]>=period[0] && dates[i]<=period[1]?v:null);
   const sample=selectPeriod(values);
@@ -2783,7 +2785,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=["benchmark","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","trailingCycle"].includes(command.kind);
+    const sameUnits=["benchmark","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend"].includes(command.kind);
     const color=sameUnits ? original.borderColor : colorsByOperation[i];
     return [{
       ...original,label:command.label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,
@@ -2827,6 +2829,22 @@ async function runChartCommand(input) {
     if (!command.period) return {error:"Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
   }
   if (command.action==="range") {
+    if (command.since) {
+      const period=ChartCommands.bounds([command.since,latest()]);
+      if (!period) return {error:"Enter a valid year or month within the available data."};
+      command.period=period;
+    }
+    if (command.months!==undefined) {
+      if (command.months<1) return {error:"Choose at least one month."};
+      const dates=data.dates.filter(date=>date<=latest());
+      command.period=[dates.at(-command.months) || dates[0],latest()];
+    }
+    if (command.years && command.years!=="all" && !["1","2","5","10","20"].includes(command.years)) {
+      if (Number(command.years)<1) return {error:"Choose at least one year."};
+      const end=latest();
+      const startYear=Number(end.slice(0,4))-Number(command.years);
+      command.period=[String(Math.max(0,startYear)).padStart(4,"0")+end.slice(4),end];
+    }
     if (command.period) {
       const start=command.period[0]<$("start").min?$("start").min:command.period[0];
       const end=command.period[1]>latest()?latest():command.period[1];
@@ -2837,7 +2855,6 @@ async function runChartCommand(input) {
       draw();
       return {message:"Showing "+analysisPeriod(start,end)+"."};
     }
-    if (!["1","2","5","10","20","all"].includes(command.years)) return {error:"Choose 1, 2, 5, 10 or 20 years, or show all history."};
     setRange(command.years);
     return {message:command.years==="all"?"Showing all available history.":"Updated the date range."};
   }
@@ -2871,13 +2888,25 @@ async function runChartCommand(input) {
     draw();renderSources();
     return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."};
   }
-  const items=chartSeries();
-  const available=command.action==="select"?data.series.filter(s=>!isLaborView()||!s.id.endsWith("_change")):items;
-  const primary=findCommandSeries(command.series,available);
+  let items=chartSeries();
+  const canAdd=command.action==="select" || ["hpTrend","hpCycle","trailingTrend","trailingCycle"].includes(command.kind);
+  const available=canAdd ? data.series.filter(s=>!isLaborView()||!s.id.endsWith("_change")) : items;
+  let primary=findCommandSeries(command.series,items);
+  if (primary.error && canAdd && command.series) primary=findCommandSeries(command.series,available);
   if (primary.error) return primary;
   const other=command.other && findCommandSeries(command.other,items);
   if (other?.error) return other;
   const id=primary.series.id, name=legendSeriesName(primary.series);
+  if (command.lambda!==undefined && (!Number.isFinite(command.lambda) || command.lambda<=0 || command.lambda>1e8))
+    return {error:"Use an HP smoothing parameter greater than zero and at most 100,000,000."};
+  if (command.percentile!==undefined && command.percentile>100)
+    return {error:"Choose a percentile from 0 to 100."};
+  if (canAdd && command.action==="overlay" && !selected.includes(id)) {
+    if (selected.length>=5) return {error:"The chart is full. Remove a series before adding another."};
+    if (!await changeSelection([...selected,id])) return {error:"Could not load "+name+"."};
+    items=chartSeries();
+    primary.series=items.find(item=>item.id===id);
+  }
   if (["select","deselect"].includes(command.action)) {
     if (command.action==="select" && selected.includes(id)) return {message:name+" is already selected."};
     if (command.action==="select" && selected.length>=5) return {error:"The chart is full. Remove a series before adding another."};
@@ -2924,12 +2953,12 @@ async function runChartCommand(input) {
       restoreRates();return {error:"This chart uses "+(quarterlyChart()?"quarters":"months")+". Choose a matching window or use periods."};
     }
     if (command.action==="stat") {
-      const stats=ChartCommands.statistic(command.kind,inputs.sample,inputs.other);
+      const stats=ChartCommands.statistic(command.kind,inputs.sample,inputs.other,command.percentile);
       restoreRates();
       if (stats.value===null) return {error:"There are too few usable observations or one series is constant."};
       const [first,last]=[inputs.dates[stats.indices[0]],inputs.dates[stats.indices.at(-1)]];
-      const label=command.kind==="correlation"?"Correlation between "+name+" and "+legendSeriesName(other.series)
-        : command.kind+" of "+name;
+      const measure=command.kind==="percentile"?"Percentile "+command.percentile:command.kind[0].toUpperCase()+command.kind.slice(1);
+      const label=other?measure+" between "+name+" and "+legendSeriesName(other.series):measure+" of "+name;
       return {message:label+" = "+formatAnalysisValue(stats.value)+" · "+analysisPeriod(first,last)+" · "+stats.indices.length+" observations."};
     }
     if (command.kind==="benchmark" || command.kind==="standardize") command.period ||= inputs.period;
@@ -2950,10 +2979,22 @@ async function runChartCommand(input) {
     else if (chartAnalysis.length>=5) {
       restoreRates();return {error:"Remove an analysis line before adding another. The chart supports five overlays."};
     } else chartAnalysis.push(command);
+    if (command.period && command.kind!=="benchmark") {
+      const {dates}=derived.input;
+      const first=dates[derived.values.findIndex(Number.isFinite)];
+      const last=dates[derived.values.findLastIndex(Number.isFinite)];
+      if (first>$("end").value || last<$("start").value) {
+        $("start").value=first;
+        $("end").value=last;
+        document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
+      }
+    }
     draw();renderSources();
     const value=command.kind==="benchmark" ? " = "+formatAnalysisValue(derived.values.find(Number.isFinite))+
       " · "+derived.input.sample.filter(Number.isFinite).length+" observations" : "";
-    const method=command.kind==="hpCycle" ? " Two-sided HP filter, λ = "+(quarterlyChart()?"1,600.":"129,600.") : "";
+    const lambda=command.lambda ?? (quarterlyChart()?1600:129600);
+    const method=["hpCycle","hpTrend"].includes(command.kind)
+      ? " Two-sided HP filter, λ = "+formatAnalysisValue(lambda)+"." : "";
     return {message:command.label+value+"."+method};
   }
   draw();renderSources();
@@ -3019,19 +3060,19 @@ function initChartCommands() {
       matches=candidates.filter(item=>commandNames(item).some(name=>name.includes(key)))
         .map(item=>pair[1]+legendSeriesName(item));
     }
-    const seriesPosition=text.match(/^(add|remove|show|set|put|rebase|detrend|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
+    const seriesPosition=text.match(/^(add|remove|show|set|put|rebase|detrend|HP filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
     if (!pair && !detrend && seriesPosition && !seriesPosition[3] && data) {
       const [,verb,typed]=seriesPosition;
-      const key=normalizeCommandName(typed);
+      const key=normalizeCommandName(ChartCommands.seriesQuery(typed).name);
       if (key) {
-        const items=verb.toLowerCase()==="add"?data.series:chartSeries();
-        const tail=({show:" as lines",set:" to year-over-year",put:" on the right axis",rebase:" to 100"})[verb.toLowerCase()] || "";
+        const items=["add","hp filter","smooth","detrend"].includes(verb.toLowerCase())?data.series:chartSeries();
+        const tail=({show:" as lines",set:" to year-over-year",put:" on the right axis",rebase:" to 100",smooth:" with a 5-year trailing average"})[verb.toLowerCase()] || "";
         const completions=items.filter(item=>commandNames(item).some(name=>name.includes(key)))
           .map(item=>verb+" "+legendSeriesName(item)+tail);
         matches=[...new Set([...completions,...matches])];
       }
     }
-    if(!query) matches=["Add a trend line","Show the last 5 years","Show the average of SERIES between 2016 and 2019","What is the correlation between SERIES and SERIES?"];
+    if(!query) matches=["HP filter the SERIES series","Add a trend line","Show the last 5 years","Show the average of SERIES between 2016 and 2019","What is the correlation between SERIES and SERIES?"];
     suggestions.replaceChildren(...matches.slice(0,5).map(example=>buttonFor(example,prefix)));
   }
   panel.querySelector(".command-reference div").replaceChildren(...ChartCommands.examples.map(example=>buttonFor(example)));

@@ -1,7 +1,8 @@
 /* Local command grammar and statistical calculations for the economic dashboards. */
 const ChartCommands = (() => {
   const examples = [
-    "Add SERIES", "Remove SERIES", "Show SERIES against SERIES", "Show the last 5 years", "Show dates from 2016 to 2024",
+    "Add SERIES", "Remove SERIES", "Show SERIES against SERIES", "Show the last 5 years", "Show the last 18 months",
+    "Show data since 2020", "Show dates from 2016 to 2024",
     "Set SERIES to year-over-year", "Show SERIES as bars", "Put SERIES on the right axis",
     "Show the average of SERIES between 2016 and 2019", "Compare SERIES against its pre-pandemic average",
     "Add a linear trend for SERIES", "Add a quadratic trend for SERIES", "Add a cubic trend for SERIES",
@@ -9,31 +10,40 @@ const ChartCommands = (() => {
     "Add a 12-month moving average of SERIES", "Add a 4-quarter moving median of SERIES",
     "Add a 12-period exponential moving average of SERIES", "Rebase SERIES to 100 in 2019",
     "Take the log of SERIES", "Detrend SERIES", "Detrend SERIES using the HP filter",
+    "HP filter the SERIES series", "Show the HP trend for SERIES with lambda 14400",
+    "Plot the HP cycle of SERIES", "Smooth SERIES with a 5-year trailing average",
     "Detrend SERIES using the 5-year trailing average", "Detrend SERIES using the 10-year trailing average",
     "Standardize SERIES", "Difference SERIES",
     "Multiply SERIES by SERIES", "Divide SERIES by SERIES", "Add SERIES to SERIES", "Subtract SERIES from SERIES",
     "What is the correlation between SERIES and SERIES?",
     "What is the standard deviation of SERIES?", "What is the average of SERIES?",
+    "What is the variance of SERIES?", "What is the interquartile range of SERIES?",
+    "What is the 90th percentile of SERIES?", "What is the covariance between SERIES and SERIES?",
     "What is the median of SERIES?", "What is the minimum of SERIES?", "What is the maximum of SERIES?",
     "Remove a trend line for SERIES", "Clear analysis",
   ];
   function split(text) {
-    return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|rebase|detrend|multiply|divide|subtract|standardize|difference|take|clear)\b))\s*/i)
+    return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))\s*/i)
       .map(part => part.trim()).filter(Boolean);
   }
   function parse(input) {
-    let text = input.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ");
+    let text = input.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^what[’']s\b/i, "What is");
     let period;
     const dates = text.match(/\s+(?:between|from) (\d{4}(?:-\d{2})?) (?:and|to|through) (\d{4}(?:-\d{2})?)$/i);
     if (dates) {
       period = dates.slice(1);
       text = text.slice(0, dates.index);
     }
+    const hpLambda = text.match(/\s+(?:with|using) (?:lambda|λ)\s*=?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i);
+    const lambda = hpLambda ? Number(hpLambda[1]) : undefined;
+    if (hpLambda) text = text.slice(0,hpLambda.index);
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
     if (period && /^show (?:dates|data|history)$/i.test(text)) return {action:"range", period};
     const patterns = [
       [/^show (?:the )?last (\d{1,3}) years?$/i, m=>({action:"range", years:String(Number(m[1]))})],
+      [/^show (?:the )?last (\d{1,3}) months?$/i,m=>({action:"range",months:Number(m[1])})],
+      [/^show(?: data| history| dates)? since (\d{4}(?:-\d{2})?)$/i,m=>({action:"range",since:m[1]})],
       [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:2016[–-]2019 |pre[- ]pandemic )?(?:average|mean)(?: level)?(?: (?:between|from) (\d{4}) (?:and|to) (\d{4}))?$/i,
         m=>({action:"overlay", kind:"benchmark", series:m[1], period:period || (m[2] ? m.slice(2) : ["2016","2019"])})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
@@ -47,8 +57,14 @@ const ChartCommands = (() => {
         m=>({action:"overlay",kind:{"moving average":"rolling","moving median":"rollingMedian","exponential moving average":"ema"}[m[3].toLowerCase()],window:Number(m[1]),frequency:m[2].toLowerCase(),series:m[4],period})],
       [/^rebase (.+?) to 100(?: (?:in|at|on) (\d{4}(?:-\d{2})?))?$/i, m=>({action:"overlay",kind:"rebase",series:m[1],base:m[2],period})],
       [/^(?:take (?:the )?(?:natural )?log of|log) (.+)$/i, m=>({action:"overlay",kind:"log",series:m[1],period})],
+      [/^(?:apply (?:the )?)?(?:HP|Hodrick[–-]Prescott) filter (?:to )?(.+)$/i,
+        m=>({action:"overlay",kind:"hpTrend",series:m[1],lambda,period})],
+      [/^(?:show|plot|add) (?:the )?(?:HP|Hodrick[–-]Prescott) (trend|cycle) (?:for|of) (.+)$/i,
+        m=>({action:"overlay",kind:m[1].toLowerCase()==="trend"?"hpTrend":"hpCycle",series:m[2],lambda,period})],
+      [/^smooth (.+?) (?:using|with) (?:the |an? )?(\d{1,2})[ -]year trailing (?:average|mean)$/i,
+        m=>({action:"overlay",kind:"trailingTrend",years:Number(m[2]),series:m[1],period})],
       [/^detrend (.+?) (?:using|with) (?:the |an? )?(?:HP|Hodrick[–-]Prescott) filter$/i,
-        m=>({action:"overlay",kind:"hpCycle",series:m[1],period})],
+        m=>({action:"overlay",kind:"hpCycle",series:m[1],lambda,period})],
       [/^detrend (.+?) (?:using|with) (?:the |an? )?(\d{1,2})[ -]year trailing (?:average|mean)$/i,
         m=>({action:"overlay",kind:"trailingCycle",years:Number(m[2]),series:m[1],period})],
       [/^detrend (.+?)(?: using (?:a )?(linear|quadratic|cubic|exponential|logarithmic|power) trend)?$/i,
@@ -59,9 +75,13 @@ const ChartCommands = (() => {
         if ({multiply:"by",divide:"by",add:"to",subtract:"from"}[kind] !== m[3].toLowerCase()) return null;
         return {action:"overlay",kind,series:kind==="subtract"?m[4]:m[2],other:kind==="subtract"?m[2]:m[4],period};
       }],
-      [/^(?:(?:what is|show|calculate) )?(?:the )?correlation (?:between|of) (.+?) (?:and|with) (.+)$/i,
-        m=>({action:"stat",kind:"correlation",series:m[1],other:m[2],period})],
-      [/^(?:(?:what is|calculate) )?(?:the )?(standard deviation|std dev|average|mean|median|minimum|maximum|count) (?:of|for) (.+)$/i,
+      [/^(?:(?:what is|show|calculate) )?(?:the )?(correlation|covariance) (?:between|of) (.+?) (?:and|with) (.+)$/i,
+        m=>({action:"stat",kind:m[1].toLowerCase(),series:m[2],other:m[3],period})],
+      [/^correlate (.+?) with (.+)$/i,m=>({action:"stat",kind:"correlation",series:m[1],other:m[2],period})],
+      [/^how volatile is (.+)$/i,m=>({action:"stat",kind:"standard deviation",series:m[1],period})],
+      [/^(?:(?:what is|calculate) )?(?:the )?(\d{1,3})(?:st|nd|rd|th) percentile (?:of|for) (.+)$/i,
+        m=>({action:"stat",kind:"percentile",percentile:Number(m[1]),series:m[2],period})],
+      [/^(?:(?:what is|calculate) )?(?:the )?(standard deviation|std dev|variance|interquartile range|average|mean|median|minimum|maximum|count) (?:of|for) (.+)$/i,
         m=>({action:"stat",kind:m[1].toLowerCase(),series:m[2],period})],
       [/^show (.+?) as (bars?|lines?)$/i,m=>({action:"style",series:m[1],type:m[2].toLowerCase().replace(/s$/,"")})],
       [/^put (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
@@ -71,7 +91,10 @@ const ChartCommands = (() => {
     ];
     for (const [pattern, read] of patterns) {
       const match = text.match(pattern);
-      if (match) return read(match);
+      if (match) {
+        const command=read(match);
+        return hpLambda && !["hpTrend","hpCycle"].includes(command?.kind) ? null : command;
+      }
     }
     return null;
   }
@@ -81,6 +104,7 @@ const ChartCommands = (() => {
       level:"level","monthly change":"change"})[text.toLowerCase()];
   }
   function seriesQuery(text="") {
+    text=text.replace(/^the\s+/i,"").replace(/\s+series$/i,"");
     const prefix = text.match(/^(y\/y|year-over-year|m\/m|month-over-month|3-month annualized|6-month annualized)\s+(.+)$/i);
     return prefix ? {name:prefix[2],rate:rateToken(prefix[1])} : {name:text};
   }
@@ -92,26 +116,32 @@ const ChartCommands = (() => {
     return first <= last ? [first,last] : null;
   }
   const mean = values => values.reduce((sum,v)=>sum+v,0)/values.length;
-  function median(values) {
-    const sorted = [...values].sort((a,b)=>a-b), middle = Math.floor(sorted.length/2);
-    return sorted.length % 2 ? sorted[middle] : (sorted[middle-1]+sorted[middle])/2;
+  function quantile(values, fraction) {
+    const sorted=[...values].sort((a,b)=>a-b);
+    const position=(sorted.length-1)*fraction, index=Math.floor(position);
+    return sorted[index]+(position-index)*(sorted[Math.min(index+1,sorted.length-1)]-sorted[index]);
   }
-  function statistic(kind, values, other=[]) {
-    const indices = values.flatMap((v,i)=>Number.isFinite(v) && (kind!=="correlation" || Number.isFinite(other[i])) ? [i] : []);
+  const median = values => quantile(values,.5);
+  function statistic(kind, values, other=[], percentile) {
+    const paired=kind==="correlation" || kind==="covariance";
+    const indices = values.flatMap((v,i)=>Number.isFinite(v) && (!paired || Number.isFinite(other[i])) ? [i] : []);
     const a = indices.map(i=>values[i]), n = a.length;
-    if (!n || (n < 2 && ["standard deviation","std dev","correlation"].includes(kind))) return {value:null,indices};
+    if (!n || (n < 2 && ["standard deviation","std dev","variance","correlation","covariance"].includes(kind))) return {value:null,indices};
     const avg = mean(a);
     const variance = a.reduce((sum,v)=>sum+(v-avg)**2,0);
     let value;
     switch(kind) {
-      case "correlation": {
+      case "correlation": case "covariance": {
         const b = indices.map(i=>other[i]), bMean = mean(b);
         const bVar = b.reduce((sum,v)=>sum+(v-bMean)**2,0);
         const cross = a.reduce((sum,v,i)=>sum+(v-avg)*(b[i]-bMean),0);
-        value = variance && bVar ? Math.max(-1,Math.min(1,cross/Math.sqrt(variance*bVar))) : null;
+        value = kind==="covariance" ? cross/(n-1) : variance && bVar ? Math.max(-1,Math.min(1,cross/Math.sqrt(variance*bVar))) : null;
         break;
       }
       case "standard deviation": case "std dev": value=Math.sqrt(variance/(n-1)); break;
+      case "variance": value=variance/(n-1); break;
+      case "percentile": value=quantile(a,percentile/100); break;
+      case "interquartile range": value=quantile(a,.75)-quantile(a,.25); break;
       case "median": value=median(a); break;
       case "minimum": value=Math.min(...a); break;
       case "maximum": value=Math.max(...a); break;
@@ -154,7 +184,7 @@ const ChartCommands = (() => {
       return Number.isFinite(value)?value:null;
     });
   }
-  function hpCycle(values, lambda) {
+  function hpFilter(values, lambda, cycle) {
     const start=values.findIndex(Number.isFinite), end=values.findLastIndex(Number.isFinite);
     if (start<0 || values.filter(Number.isFinite).length<3) return [];
     const y=values.slice(start,end+1), n=y.length;
@@ -175,22 +205,24 @@ const ChartCommands = (() => {
     for (let i=n-1;i>=0;i--) {
       trend[i]=(trend[i]-(i+1<n?a[i+1]*trend[i+1]:0)-(i+2<n?b[i+2]*trend[i+2]:0))/d[i];
     }
-    return values.map((v,i)=>Number.isFinite(v)?v-trend[i-start]:null);
+    return values.map((v,i)=>Number.isFinite(v)?(cycle?v-trend[i-start]:trend[i-start]):null);
   }
-  function trailingCycle(values, length) {
+  function trailingAverage(values, length, cycle) {
     const first=values.findIndex(Number.isFinite);
     let sum=0,count=0;
     return values.map((value,i)=>{
       if (Number.isFinite(value)) {sum+=value;count++;}
       const expired=values[i-length];
       if (Number.isFinite(expired)) {sum-=expired;count--;}
-      return i-first>=length-1 && count>=2 && Number.isFinite(value) ? value-sum/count : null;
+      return i-first>=length-1 && count>=2 && Number.isFinite(value) ? (cycle?value-sum/count:sum/count) : null;
     });
   }
   function transform(command, values, sample, other, dates) {
     const {kind,trend,window}=command;
-    if (kind==="hpCycle") return hpCycle(sample,command.quarterly?1600:129600);
-    if (kind==="trailingCycle") return trailingCycle(sample,command.years*(command.quarterly?4:12));
+    if (kind==="hpCycle" || kind==="hpTrend")
+      return hpFilter(sample,command.lambda ?? (command.quarterly?1600:129600),kind==="hpCycle");
+    if (kind==="trailingCycle" || kind==="trailingTrend")
+      return trailingAverage(sample,command.years*(command.quarterly?4:12),kind==="trailingCycle");
     const baseline=sample.filter(Number.isFinite);
     if (kind==="benchmark") {
       const level=mean(baseline);
