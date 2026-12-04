@@ -39,6 +39,10 @@ ctx.chartStyles.headline={color:palette[2],line:"bold"};
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[2]);
 assert.equal(ctx.seriesLineStyle({id:"headline"}).width,4);
 assert.equal(ctx.seriesColor({id:"core"},1),palette[1],"Styling one series must not change another");
+ctx.chartStyles.headline.type="bar";
+assert.equal(ctx.seriesChartType("headline","line"),"bar");
+assert.equal(ctx.seriesChartType("core","line"),"line","Chart type overrides apply to individual series");
+
 ctx.chartStyles.headline.line="dashed";
 assert.deepEqual(Array.from(ctx.seriesLineStyle({id:"headline"}).dash),[8,5]);
 ctx.chartStyles.headline.line="regular";

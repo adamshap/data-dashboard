@@ -5,9 +5,7 @@ const rate={value:"year",options:[],closest:()=>({}),replaceChildren(...v){this.
 vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
 assert.equal(ctx.selectedChartType(),"bar","Real activity defaults to bars");
 ctx.activityChartStyle="line";assert.equal(ctx.selectedChartType(),"line");
-ctx.spendingView=false;delete ctx.activityChartStyle;
-assert.equal(ctx.selectedChartType(),"line","Inflation defaults to lines");
-ctx.activityChartStyle="bar";assert.equal(ctx.selectedChartType(),"bar","Inflation can switch to bars");
+ctx.activityChartStyle="bar";ctx.spendingView=false;assert.equal(ctx.selectedChartType(),"line","Inflation must remain a line chart");
 ctx.spendingView=true;
 const fixtureDates=["2026-01","2026-02","2026-03","2026-04","2026-05","2026-06","2026-07"];
 const monthlyFixture={id:"fixture",frequency:"Monthly",through:"2026-07",levels:[90,100,110,110,130,150,200],rates:{}};

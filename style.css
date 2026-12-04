@@ -1699,6 +1699,7 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 #legend .series-style-trigger { position:relative; display:inline-block; flex:none; width:22px; min-width:22px; height:28px; min-height:28px; padding:0; border:0; border-radius:5px; background:transparent; cursor:pointer; }
 #legend .series-style-trigger::after { content:""; position:absolute; left:2px; right:2px; top:50%; border-top:var(--series-weight,2.4px) solid var(--series-color); }
 #legend .series-style-trigger[data-line="dashed"]::after { border-top-style:dashed; }
+#legend .series-style-trigger[data-type="bar"]::after { top:calc(50% - 4px); height:8px; border:0; background:var(--series-color); }
 #legend .series-style-trigger:hover { background:#edf3f6; }
 #legend .series-style-trigger:focus-visible { outline:2px solid #174f7c; outline-offset:2px; }
 .chart-style-menu { position:fixed; width:300px; box-sizing:border-box; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; margin:0; padding:16px; border:1px solid #dce4e8; border-radius:14px; color:#243640; background:#fff; box-shadow:0 8px 30px #24364024; }

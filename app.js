@@ -15,7 +15,7 @@ const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : 
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
-let activityChartStyle = spendingView ? "bar" : "line";
+let activityChartStyle = laborView ? "line" : "bar";
 let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false, pendingSelection=null;
 // Keep view preferences for this tab session only; source versions always load afresh.
 const viewStorageKey="economic-dashboard:view:"+downloadPrefix+":v1";
@@ -35,16 +35,15 @@ if(savedView) {
   selected=[...new Set(savedView.selected)];
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:colors.includes(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular"};
-  const savedChartType = spendingView || laborView ? savedView.chartType : savedView.inflationChartType;
-  if(["bar","line"].includes(savedChartType)) activityChartStyle=savedChartType;
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:colors.includes(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular",type:["bar","line"].includes(style.type)?style.type:undefined};
+  if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
 function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,[spendingView || laborView ? "chartType" : "inflationChartType"]:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -165,7 +164,9 @@ function seriesAxisControl(s) {
   return select;
 }
 function selectedChartType() {
-  return typeof activityChartStyle === "undefined" ? (spendingView ? "bar" : "line") : activityChartStyle;
+  return (typeof spendingView !== "undefined" && spendingView) || isLaborView()
+    ? typeof activityChartStyle === "undefined" ? "bar" : activityChartStyle
+    : "line";
 }
 function seriesColor(s, index) {
   const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
@@ -177,6 +178,9 @@ function seriesColor(s, index) {
 const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
 function desktopChartStyling() {
   return typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
+}
+function seriesChartType(id, defaultType = selectedChartType()) {
+  return typeof chartStyles === "undefined" ? defaultType : chartStyles[id]?.type || defaultType;
 }
 function seriesLineStyle(s) {
   const style = typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : "regular";
@@ -539,13 +543,15 @@ function barAxisBounds(datasets) {
 function valueScales(size, datasets = []) {
   const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
   const scales={
-    y:{beginAtZero:selectedChartType() === "bar",display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},grid:{color:c=>c.tick.value === 0 ? "#b1bdc4" : "#edf0f2"},ticks:{font}},
+    y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},grid:{color:c=>c.tick.value === 0 ? "#b1bdc4" : "#edf0f2"},ticks:{font}},
     sentiment:{axis:"y",display:items.some(s=>seriesAxis(s)==="sentiment"),position:"right",title:{display:true,text:items.some(s=>s.measure_type === "index") ? "Indexes (std. dev.)" : "Sentiment (std. dev.)",font},grid:{drawOnChartArea:false},ticks:{font}},
     ismi:{axis:"y",display:items.some(s=>seriesAxis(s)==="ismi"),position:"right",title:{display:true,text:"ISMI (share)",font},grid:{drawOnChartArea:false},ticks:{font}}
   };
   scales.right={...scales.y,axis:"y",display:items.some(s=>seriesAxis(s)==="right"),position:"right",title:{display:true,text:axisLabel("right"),font},grid:{drawOnChartArea:false}};
   scales.sentimentLeft={...scales.sentiment,display:items.some(s=>seriesAxis(s)==="sentimentLeft"),position:"left"};
-  if (selectedChartType() === "bar") for (const [id,bounds] of Object.entries(barAxisBounds(datasets))) {
+  const barAxes = new Set(datasets.filter(d => (d.type || selectedChartType()) === "bar").map(d => d.yAxisID));
+  for (const [id, scale] of Object.entries(scales)) scale.beginAtZero = barAxes.has(id);
+  for (const [id,bounds] of Object.entries(barAxisBounds(datasets.filter(d => barAxes.has(d.yAxisID))))) {
     const ticks={...scales[id].ticks,...bounds.ticks};Object.assign(scales[id],bounds);scales[id].ticks=ticks;
   }
   return scales;
@@ -1377,18 +1383,21 @@ function chartDatasets(items,dates,rate,chartType) {
   return selected.map((id, j) => {
     const s = items.find((x) => x.id === id),
       plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
+    const type = seriesChartType(id, chartType);
     return {
       label: [legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
       yAxisID: seriesAxis(s),
       isBls: s.source === "BLS via FRED",
       unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
       seriesId:s.id,
+      type,
+      order: type === "bar" ? 1 : 0,
       rawValues: dates.map(x => rawValues[x.i]),
       data: dates.map((x) => plottedValues[x.i]),
       borderColor: seriesColor(s, j),
       backgroundColor: seriesColor(s, j),
-      borderWidth: chartType === "bar" ? 0 : seriesLineStyle(s).width,
-      borderDash: chartType === "bar" ? [] : seriesLineStyle(s).dash,
+      borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
+      borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
       pointRadius: 0,
       pointHoverRadius: 0,
       skipNull: false,
@@ -1444,6 +1453,7 @@ function draw() {
   const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
     rate = $("rate").value;
   const datasets=chartDatasets(items,dates,rate,chartType);
+  const hasBars = datasets.some(d => d.type === "bar");
   $("legend").replaceChildren();
   datasets.forEach((d, i) => {
     const chip = document.createElement("span"),
@@ -1455,9 +1465,10 @@ function draw() {
       swatch.type = "button";
       swatch.style.setProperty("--series-color",d.borderColor);
       swatch.style.setProperty("--series-weight",d.borderWidth+"px");
+      swatch.dataset.type = d.type;
       swatch.dataset.line = seriesLineStyle({id:d.seriesId}).dash.length ? "dashed" : "regular";
       swatch.setAttribute("aria-label","Style: "+displaySeriesName(items.find(s=>s.id===d.seriesId)));
-      swatch.title = "Change color"+(chartType === "line" ? " or line style" : "");
+      swatch.title = "Change series style";
       swatch.onclick = () => openChartStyle(d.seriesId,swatch.getBoundingClientRect());
     } else swatch.style.background = d.borderColor;
     remove.className = "remove-series";
@@ -1476,7 +1487,7 @@ function draw() {
     chip.append(remove);
     $("legend").append(chip);
   });
-  $("chart-style-hint").hidden = !desktopChartStyling() || chartType !== "line" || !selected.length;
+  $("chart-style-hint").hidden = !desktopChartStyling() || !selected.length;
   $("empty-chart").hidden = selected.length !== 0;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
@@ -1581,7 +1592,7 @@ function draw() {
   if (chart) {
     const scales = valueScales(12,datasets);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
-    chart.options.scales.x.offset = chartType === "bar";
+    chart.options.scales.x.offset = hasBars;
     chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.data = cfg;
@@ -1623,7 +1634,7 @@ function draw() {
       },
       scales: {
         x: {
-          offset: chartType === "bar",
+          offset: hasBars,
           grid: { display: false },
           ticks: {
             maxTicksLimit: responsiveTickLimit(window.innerWidth),
@@ -2284,20 +2295,13 @@ $("series-done").onclick = () => {
   $("series-picker").removeAttribute("open");
   $("series-picker").querySelector("summary").focus();
 };
-function setChartType(type) {
-  activityChartStyle = type;
-  document.querySelectorAll("[data-chart-style]").forEach(button =>
-    button.setAttribute("aria-pressed", String(button.dataset.chartStyle === type)));
-  draw();
-  if (chartStyleMenu?.open) {
-    refreshChartStyleMenu();
-    const top = chartStyleMenu.getBoundingClientRect().top;
-    chartStyleMenu.style.top = Math.max(12, Math.min(top, innerHeight - chartStyleMenu.offsetHeight - 12)) + "px";
-  }
-}
 document.querySelectorAll("[data-chart-style]").forEach(button => {
-  button.setAttribute("aria-pressed", String(button.dataset.chartStyle === activityChartStyle));
-  button.addEventListener("click", () => setChartType(button.dataset.chartStyle));
+  button.setAttribute("aria-pressed",String(button.dataset.chartStyle === activityChartStyle));
+  button.addEventListener("click", () => {
+    activityChartStyle = button.dataset.chartStyle;
+    document.querySelectorAll("[data-chart-style]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+    draw();
+  });
 });
 function positionPicker() {
   if (!$("series-picker").open) return;
@@ -2456,7 +2460,7 @@ const exportInsetLegend = {
     for (const {d,lines} of rows) {
       ctx.strokeStyle=d.borderColor;ctx.fillStyle=d.backgroundColor;ctx.lineWidth=d.borderWidth || 4;
       ctx.setLineDash(d.borderDash || []);
-      if (instance.config.type === "bar") ctx.fillRect(x+padding,top+lineHeight/2-9,40,18);
+      if ((d.type || instance.config.type) === "bar") ctx.fillRect(x+padding,top+lineHeight/2-9,40,18);
       else {ctx.beginPath();ctx.moveTo(x+padding,top+lineHeight/2);ctx.lineTo(x+padding+40,top+lineHeight/2);ctx.stroke();}
       ctx.fillStyle="#344b58";
       lines.forEach((line,i)=>ctx.fillText(line,x+padding+58,top+lineHeight/2+i*lineHeight));
@@ -2503,7 +2507,7 @@ async function createChartPNG() {
       labels: [...chart.data.labels],
       datasets: chart.data.datasets
         .filter((d) => d.data.some((v) => v !== null))
-        .map((d) => ({ ...d, data: [...d.data], borderWidth: selectedChartType() === "bar" ? 0 : d.borderWidth * 1.75, borderDash: d.borderDash?.map(v=>v*1.75) || [] })),
+        .map((d) => ({ ...d, data: [...d.data], borderWidth: d.borderWidth * 1.75, borderDash: d.borderDash?.map(v=>v*1.75) || [] })),
     },
     options: {
       responsive: false,
@@ -2516,7 +2520,7 @@ async function createChartPNG() {
       },
       scales: {
         x: {
-          offset: selectedChartType() === "bar",
+          offset: chart.data.datasets.some(d => d.type === "bar"),
           grid: { display: false },
           ticks: {
             maxTicksLimit: 7,
@@ -2597,7 +2601,7 @@ setInterval(() => {
 let chartStyleMenu, styledSeries;
 function initChartStyleMenu() {
   const hint=document.createElement("p");hint.id="chart-style-hint";hint.className="chart-style-hint";hint.hidden=true;
-  hint.textContent="Click a line to open chart styling.";
+  hint.textContent="Click a series to change its style.";
   $("chart").parentElement.before(hint);
   const onStyleCapabilityChange=()=>{
     if (chartStyleMenu.open) chartStyleMenu.close();
@@ -2607,10 +2611,10 @@ function initChartStyleMenu() {
   chartStyleMenu=document.createElement("dialog");
   chartStyleMenu.className="chart-style-menu";
   chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");
-  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Series color"></div><div class="style-lines" role="group" aria-label="Line style"></div>';
+  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Series color"></div><div class="style-lines" role="group" aria-label="Line style"></div>';
   chartStyleMenu.querySelector("button").onclick=()=>chartStyleMenu.close();
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button => {
-    button.onclick = () => setChartType(button.dataset.chartStyle);
+    button.onclick = () => setChartStyle({type:button.dataset.chartStyle});
   });
   const colorNames=["Blue","Burgundy","Teal","Ochre","Violet"];
   colors.forEach((color,i)=>{
@@ -2639,7 +2643,7 @@ function refreshChartStyleMenu() {
   chartStyleMenu.querySelectorAll("[data-color]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.color===color)));
   const line=chartStyles[styledSeries]?.line || "regular";
   chartStyleMenu.querySelectorAll("[data-line]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.line===line)));
-  const type = selectedChartType();
+  const type = seriesChartType(styledSeries);
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button =>
     button.setAttribute("aria-pressed", String(button.dataset.chartStyle === type)));
   chartStyleMenu.querySelector(".style-lines").hidden=type!=="line";
@@ -2654,6 +2658,8 @@ function openChartStyle(id,box) {
 function setChartStyle(change) {
   chartStyles[styledSeries]={...chartStyles[styledSeries],...change};
   draw();renderSources();refreshChartStyleMenu();
+  const top = chartStyleMenu.getBoundingClientRect().top;
+  chartStyleMenu.style.top = Math.max(12, Math.min(top, innerHeight - chartStyleMenu.offsetHeight - 12)) + "px";
 }
 
 initChartStyleMenu();
