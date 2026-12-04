@@ -107,6 +107,7 @@ for (const phrase of [
 assert.deepEqual(commands.bounds(commands.parse("plot core PCE 19-22").period),["2019-01","2022-12"]);
 assert.deepEqual(commands.bounds(commands.parse("plot core PCE 1998–02").period),["1998-01","2002-12"]);
 assert.deepEqual(commands.parse("Plot the pre-COVID data").period,["2016","2019"]);
+assert.deepEqual(commands.parse("Show me the pre-pandemic years").period,["2016","2019"]);
 assert.deepEqual(commands.parse("Plot core PCE relative to pre-pandemic").period,["2016","2019"]);
 assert.deepEqual(commands.parse("Plot core PCE relative to its pre-pandemic average from 2010 to 2014").period,["2016","2019"]);
 assert.equal(commands.parse("What's the stdev of core PCE?").kind,"standard deviation");

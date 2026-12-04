@@ -127,7 +127,7 @@ const ChartCommands = (() => {
       else if (hpLambda) {lambda=Number(hpLambda[1]);text=text.slice(0,hpLambda.index);}
       else break;
     }
-    if (/^show (?:the )?pre-pandemic(?: (?:data|period|history))?$/i.test(text))
+    if (/^show(?: me)? (?:the )?pre-pandemic(?: (?:data|period|history))?$/i.test(text))
       return {action:"range",period:prePandemic};
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
