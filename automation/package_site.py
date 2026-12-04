@@ -24,7 +24,7 @@ def package(output):
         if page=='index.html':html=html.replace(BASE_URL+'preview.png',image_url)
         elif page=='spending.html':html=html.replace(BASE_URL+'spending-preview.png',spending_image)
         else:html=html.replace(BASE_URL+'labor-preview.png',labor_image)
-        for name in ('style.css','app.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js'):
+        for name in ('style.css','app.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js'):
             version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
         (output/page).write_text(html,encoding='utf-8')
