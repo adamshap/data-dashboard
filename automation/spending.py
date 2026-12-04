@@ -91,6 +91,8 @@ PUBLIC_ACTIVITY_SPECS=[
  ('mortgage_rate_30y','30-Year Fixed Rate Mortgage Average in the United States','MORTGAGE30US','Housing investment','Freddie Mac via FRED · Mortgage rates','weekly','Percent'),
  ('gdpnow_atlanta','GDPNow','GDPNOW','Overview','Atlanta Fed via FRED · GDPNow','forecast','Percent change at annual rate')]
 
+DASHBOARD_ADDITIONS={spec[0] for spec in PUBLIC_ACTIVITY_SPECS+INCOME_OUTPUT_SPECS}|{'real_final_sales','gdpnow_ny'}
+
 NY_NOWCAST_PAGE='https://www.newyorkfed.org/research/policy/nowcast/'
 NY_NOWCAST_BOOK='https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/NowCast/downloads/New-York-Fed-Staff-Nowcast_download_data.xlsx'
 
@@ -638,6 +640,7 @@ def run(cache=None):
             s=gathered[key];rr=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
             item={k:v for k,v in s.items() if k not in ('_rates','_levels','_quarterly_levels','_deflator_levels','rates')}
             item['rates']={h:clean(v.reindex(dates)) for h,v in rr.items()}
+            if key in DASHBOARD_ADDITIONS:item['dashboard_only']=True
             if '_levels' in s:item['levels']=clean(s['_levels'].reindex(dates))
             elif 'levels' in s:item['levels']=clean(pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates))
             if '_quarterly_levels' in s:

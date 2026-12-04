@@ -167,6 +167,7 @@ def fred_item(spec,values):
         desc='Broad unemployment (U-6): unemployed people, marginally attached workers, and involuntary part-time workers, as a share of the labor force plus marginally attached workers. Seasonally adjusted. Source: https://fred.stlouisfed.org/series/U6RATE'
     item=measure(spec,values,source_for(spec),reported=reported,unit=native_unit(spec) if reported else 'percent',definition=desc)
     if spec['code']=='U6RATE':item['name']='Broad unemployment (U-6)'
+    if spec['id']=='awhi':item['dashboard_only']=True
     if spec['code'] in ('ICSA','CCSA'):item['partial_month']=True;item['frequency']='Monthly'
     return item
 
@@ -291,7 +292,9 @@ def derived(items):
     by={s['id']:s for s in items};output=[]
     def make(key,name,values,group,unit,definition,quarterly=False):
         spec=dict(id=key,name=name,group=group,frequency='Quarterly' if quarterly else 'Monthly',level_unit={'percent':'Percent','pp':'Percentage points','ratio':'Vacancies per unemployed person','per_1000':'Claims per 1,000 payroll jobs','thousands':'Thousands of persons'}[unit],seasonal_adjustment='SA')
-        output.append(measure(spec,values,'Dashboard calculations · BLS'+(' / CBO' if 'gap' in key else ''),reported=True,unit=unit,definition=definition))
+        item=measure(spec,values,'Dashboard calculations · BLS'+(' / CBO' if 'gap' in key else ''),reported=True,unit=unit,definition=definition)
+        if key=='initial_claims_per_1000':item['dashboard_only']=True
+        output.append(item)
     if {'jtsjol','unemploy'}<=by.keys():
         make('vacancy_unemployment','Job openings per unemployed person',by['jtsjol']['_levels']/by['unemploy']['_levels'],'Vacancies · Tightness','ratio','BLS JOLTS total nonfarm job openings divided by CPS unemployment; both in thousands, same month only. No forward filling. JOLTS and household survey populations differ.')
     if {'icsa','payems'}<=by.keys():
