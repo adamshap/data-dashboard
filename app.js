@@ -3535,7 +3535,7 @@ function initChartCommands() {
     }
     if (!failed) matches=[...new Set(starter.length
       ? [...matches.slice(0,6),...contributions.slice(0,2),...matches.slice(6)]
-      : [...contributions,...requests,...continuations,...nextSteps,...matches])];
+      : [...contributions,...continuations,...nextSteps,...requests,...matches])];
     const limit=!query || filter || /^filter$/i.test(text) || starter.length || nextSteps.length ? 8 : 5;
     prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...contributions,...requests,...continuations,...nextSteps,...matches]);
     syncPrediction();
