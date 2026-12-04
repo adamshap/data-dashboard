@@ -372,8 +372,12 @@ const ChartCommands = (() => {
     if (style) choices.push(style[1]+" bars",style[1]+" lines");
     const color=text.match(/^((?:change|set) (?:the )?colou?r(?: of .+?)? to)(?: .*?)?$/i);
     if (color) choices.push(...Object.keys(commandColors).map(name=>color[1]+" "+name));
-    const relative=text.match(/^(.+?) (r(?:e(?:l(?:a(?:t(?:i(?:v(?:e(?: to?)?)?)?)?)?)?)?)?)$/i);
-    if (relative) choices.push(relative[1]+" relative to its ");
+    const relative=text.match(/^(.+?) (re[a-z]*(?: [a-z]*)?)$/i);
+    if (relative && "relative to".startsWith(relative[2].toLowerCase()))
+      choices.push(relative[1]+" relative to its ");
+    const filterConnector=text.match(/^(filter .+?) (u[a-z]*)$/i);
+    if (filterConnector && "using".startsWith(filterConnector[2].toLowerCase()))
+      choices.push(filterConnector[1]+" using ");
     const month=text.match(/^(.+\b(?:from|between|to|through|on|at|during)) ([a-z]+)$/i);
     if (month) {
       for (const value of ["January","February","March","April","May","June","July","August","September","October","November","December"])
