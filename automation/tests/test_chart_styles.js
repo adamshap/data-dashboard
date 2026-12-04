@@ -5,9 +5,12 @@ const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
 const palette=["#174f7c","#8b4857","#669c99","#a88340","#6974a0"];
 const ctx=vm.createContext({colors:palette,chartStyles:{},spendingView:false,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE",family:"PCE"},{id:"core",name:"Core PCE",family:"PCE"}]},displaySeriesName:s=>s.name});
 vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG()"),ctx);
-for (const desktop of [false,true]) {
-  ctx.matchMedia=query=>({matches:query.includes("min-width") ? desktop : !desktop});
-  assert.equal(ctx.desktopChartStyling(),desktop,"Style editing follows desktop pointer/viewport capability");
+for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]]) {
+  ctx.matchMedia=query=>{
+    assert.equal(query,"(any-pointer: fine) and (any-hover: hover)");
+    return {matches:fine && hover};
+  };
+  assert.equal(ctx.desktopChartStyling(),fine && hover,"Style editing requires a fine pointer with hover");
 }
 assert.equal(ctx.chartTitle(),"PCE Inflation");
 ctx.selected=["headline","core"];
