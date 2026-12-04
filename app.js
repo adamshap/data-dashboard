@@ -2893,13 +2893,16 @@ const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSign
 const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
-const pceCommandAliases=new Map([["headline","headline"],["core","core"],["trimmed mean","trimmed"]]);
+const pceCommandAliases=new Map([["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
+  ["trimmed mean","trimmed"],["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
-    ...(series.id==="headline" ? ["headline inflation","PCE"] : []),
+    ...(series.id==="headline" ? ["headline inflation","headline measure","PCE"] : []),
+    ...(series.id==="core" ? ["core measure"] : []),
+    ...(series.id==="sticky_cpi" ? ["Atlanta Fed sticky measure","Atlanta Fed sticky CPI","Atlanta sticky measure","sticky measure","sticky price measure"] : []),
     ...(series.id==="real_gdp" ? ["GDP","GDP growth","real GDP growth"] : []),
     ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","consumption"] : []),
     ...(series.id==="real_goods" ? ["PCE goods","real goods","real goods spending"] : []),
@@ -2908,7 +2911,7 @@ function commandAliases(series) {
       treasuryHorizon+"-year breakeven",treasuryHorizon+"-year Treasury breakeven"] : []),
     ...(series.id==="vacancy_unemployment" ? ["V/U ratio","VU ratio","VU"] : []),
     series.id==="trimmed"?"trimmed mean":"",
-    ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend","New York Fed measure","New York Fed trend measure"] : []),
+    ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend","New York Fed measure","New York Fed trend measure","NY Fed measure"] : []),
   ].filter(name=>typeof name==="string" && name.trim()))];
 }
 function commandNames(series) {
@@ -3977,13 +3980,15 @@ function initChartCommands() {
     const inline=[];
     const query=normalizeCommandName(text);
     const followUp=ChartCommands.repeatOperand(typed);
-    const repeatHints=ChartCommands.repeatSuggestions(typed);
+    const repeatHints=ChartCommands.repeatSuggestions(typed,Boolean(repeatSource(true)));
     if (!failed && data && repeatSource() && (followUp || repeatHints.length)) {
       const choices=followUp ? (() => {
         const [lead,operand]=followUp;
         const pair=operand.match(/^(.*? (?:against|versus|vs\.?|with|and) )(.*)$/i);
-        const name=pair?.[2] ?? operand;
-        const stem=lead+(pair?.[1] || "");
+        const operandName=pair?.[2] ?? operand;
+        const article=operandName.match(/^(?:the|teh|hte) +/i)?.[0] || "";
+        const name=operandName.slice(article.length);
+        const stem=lead+(pair?.[1] || "")+article;
         const key=normalizeCommandName(name);
         return key ? seriesCompletionChoices(data.series,key,name).slice(0,5).map(({text})=>stem+text)
           : [stem+"SERIES"];
