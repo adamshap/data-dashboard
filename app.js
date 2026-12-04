@@ -2914,7 +2914,16 @@ const preferredCommandSeries=new Map([["headline","headline"],["headline measure
   ["pce","headline"],["headline pce","headline"],["headline pce inflation","headline"],
   ["core pce","core"],["core pce inflation","core"],["core cpi","core_cpi"],
   ["employment","payems_change"],["nonfarm payrolls","payems_change"],
-  ["non farm payrolls","payems_change"],["payrolls","payems_change"],
+  ["non farm payrolls","payems_change"],["payrolls","payems_change"],["payroll gains","payems_change"],
+  ["job gains","payems_change"],["job growth","payems_change"],["monthly job gains","payems_change"],
+  ["monthly payroll changes","payems_change"],["monthly payroll growth","payems_change"],["payroll change","payems_change"],
+  ["job seekers","unemploy"],["number of job seekers","unemploy"],["unemployed workers","unemploy"],
+  ["number of unemployed people","unemploy"],["people looking for work","unemploy"],["job openings","jtsjol"],
+  ["vacancy unemployment ratio","vacancy_unemployment"],["vacancies","jtsjol"],["number of job openings","jtsjol"],["job openings rate","jtsjor"],["vacancy rate","jtsjor"],
+  ["cbo natural rate","nrou"],["natural rate of unemployment","nrou"],["cbo natural rate of unemployment","nrou"],
+  ["cbo noncyclical unemployment rate","nrou"],["supercore inflation","pce_nonhousing_services"],
+  ["supercore","pce_nonhousing_services"],["housing services inflation","housing"],["housing services","housing"],
+  ["core goods inflation","core_goods"],["core goods","core_goods"],
   ["trimmed mean","trimmed"],["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
@@ -2931,7 +2940,14 @@ function commandAliases(series) {
     ...(treasuryHorizon ? [treasuryHorizon+"yr breakeven",treasuryHorizon+"yr breakevens",
       treasuryHorizon+"-year breakeven",treasuryHorizon+"-year Treasury breakeven"] : []),
     ...(series.id==="vacancy_unemployment" ? ["V/U ratio","VU ratio","VU"] : []),
-    ...(series.id==="payems_change" ? ["Employment","Nonfarm payrolls","Non-farm payrolls","Payrolls"] : []),
+    ...(series.id==="payems_change" ? ["Employment","Nonfarm payrolls","Non-farm payrolls","Payrolls","Payroll gains","Job gains","Job growth","Monthly job gains"] : []),
+    ...(series.id==="jtsjol" ? ["Job openings","Vacancies","Number of job openings"] : []),
+    ...(series.id==="jtsjor" ? ["Job openings rate","Vacancy rate"] : []),
+    ...(series.id==="unemploy" ? ["Job seekers","Number of job seekers","Unemployed workers","People looking for work"] : []),
+    ...(series.id==="nrou" ? ["CBO natural rate","Natural rate of unemployment","CBO noncyclical unemployment rate"] : []),
+    ...(series.id==="pce_nonhousing_services" ? ["Supercore","Supercore inflation","Nonhousing core services inflation"] : []),
+    ...(series.id==="housing" ? ["Housing services inflation"] : []),
+    ...(series.id==="core_goods" ? ["Core goods inflation"] : []),
     series.id==="trimmed"?"trimmed mean":"",
     ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend","New York Fed measure","New York Fed trend measure","NY Fed measure"] : []),
   ].filter(name=>typeof name==="string" && name.trim()))];
@@ -3048,6 +3064,7 @@ function analysisLabel(command, names, period) {
   const window = command.window+"-"+command.frequency;
   switch (command.kind) {
     case "benchmark": return name+" average"+suffix;
+    case "reference": return formatAnalysisValue(command.level)+"% "+(command.target ? "target" : "reference");
     case "relative": return name+" minus its "+analysisPeriod(...period)+" average";
     case "trend": return name+" · "+command.trend+" trend"+suffix;
     case "hpTrend": case "hpCycle": return name+" · HP "+(command.kind==="hpTrend"?"trend":"cycle")+
@@ -3121,7 +3138,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=!command.gapInput && !command.seriesInput && ["benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
+    const sameUnits=!command.gapInput && !command.seriesInput && ["reference","benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
     const style=command.style;
     const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
@@ -3380,6 +3397,49 @@ async function addChartSeries(command,input) {
   draw();renderSources();
   const names=requested.map(({series})=>legendSeriesName(series));
   return {message:"Overlaid "+names.join(", ")+(command.type==="line" ? names.length===1 ? " as a line." : " as lines." : " as bars.")};
+}
+async function showBriefingChart(command) {
+  const snapshot=data;
+  const combined=ChartCommands.seriesQuery(command.series);
+  const requested=chartOverlayList(command.series,snapshot.series);
+  const unknown=requested.find(match=>match.error);
+  if (unknown) return unknown;
+  const ids=[...new Set(requested.map(match=>match.series.id))];
+  if (ids.length>5) return {error:"Choose up to five series."};
+  const analysis=command.analysis;
+  const quarterly=(spendingView || isLaborView()) && requested.some(({series})=>series.frequency==="Quarterly");
+  if (analysis?.kind==="rolling" && (ids.length!==1 || analysis.window<2 ||
+      (analysis.frequency==="month" && quarterly) || (analysis.frequency==="quarter" && !quarterly)))
+    return {error:"Choose one series and a moving average that matches its chart frequency."};
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load those series."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const targetRate=analysis?.target && !spendingView && !isLaborView() ? "year" : undefined;
+  const rates=requested.map(match=>chartOverlayRate(match,combined.rate || targetRate,quarterly,snapshot));
+  const unsupported=rates.find(choice=>choice.error);
+  if (unsupported) return unsupported;
+  const percentIndex=requested.findIndex(({series})=>(series.unit || "percent")==="percent" && !isIndexMeasure(series));
+  if (analysis?.kind==="reference" && percentIndex<0) return {error:"Choose a percentage series for a percent reference line."};
+  const last=requested.map(({series})=>series.through).sort().at(-1);
+  if (command.period && (command.period[0]>last || command.period[1]<$("start").min))
+    return {error:"That range is outside the available chart dates."};
+  if (!await changeSelection(ids)) return {error:"Could not load those series."};
+  chartAnalysis.length=0;
+  for (const [i,{series}] of requested.entries()) {
+    if (rates[i].resolved) chartRates[series.id]=rates[i].resolved;
+    if (command.type) chartStyles[series.id]={...chartStyles[series.id],type:command.type};
+  }
+  if (analysis) {
+    const primary=chartSeries()[analysis.kind==="reference" ? ids.indexOf(requested[percentIndex].series.id) : 0];
+    chartAnalysis.push({...analysis,ids:[primary.id],label:analysisLabel(analysis,[legendSeriesName(primary)]),
+      colorIndex:ids.indexOf(primary.id),style:analysis.kind==="reference" ? {line:"dashed",color:"#687987"} : undefined});
+  }
+  if (command.months) command.period=recentCommandPeriod(command.months);
+  if (command.period) setCommandDateRange(command.period);
+  draw();renderSources();
+  lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids};
+  return {message:"Showing "+requested.map(({series})=>legendSeriesName(series)).join(", ")+
+    (analysis ? " with "+chartAnalysis[0].label+"." : ".")};
 }
 async function showContributions(command) {
   const snapshot=data, scope=command.target, config=contributionBreakdowns[scope];
@@ -3833,6 +3893,10 @@ async function runChartCommand(input,prepared) {
       if (source.series) lastChartPlot={kind:"series",ids:[source.series.id]};
     }
     else if (["clear","clearSeries"].includes(command?.action)) lastChartPlot=undefined;
+    if (command?.recessionOverlay) {
+      const recession=await executeChartCommand("",{action:"recessions",enabled:true});
+      outcome.message+=" "+(recession.error || recession.message);
+    }
     rememberViewPreferences();
   }
   return outcome;
@@ -3928,11 +3992,13 @@ async function executeChartCommand(input,prepared) {
       return applyToPlottedSeries({...command,rate:command.rate || operand.rate});
   }
   if (command.action==="contributions") return showContributions(command);
+  if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
   if (command.action==="selectedAverages") return showSelectedAverages(command);
   if (command.action==="range") {
     if (command.series) {
       const match=findCommandSeries(command.series,data.series);
+      if (match.error && /,| (?:and|plus) /i.test(command.series)) return showBriefingChart(command);
       if (match.error) return match;
       if (command.period && (command.period[0]>match.series.through || command.period[1]<$("start").min))
         return {error:"That range is outside the available chart dates."};

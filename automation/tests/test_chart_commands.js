@@ -448,6 +448,27 @@ for (const [phrase,target,overlaySeries,period] of [
   assert.equal(part,phrase);
   assert.deepEqual(commands.parse(part),{action:"contributions",target,component:undefined,rate:undefined,period,overlaySeries,barsOnly:true});
 }
+const targetChart=commands.parse("Show headline and core PCE against the Fed's 2% goal");
+assert.deepEqual(targetChart.analysis,{kind:"reference",level:2,target:true});
+assert.deepEqual(commands.transform(targetChart.analysis,[1,null,3],[1,null,3]),[2,2,2]);
+for (const input of [
+  "Show payroll gains as bars with a 3-month moving average", "Plot payroll gains as bars alongside its 3-month rolling average",
+]) {
+  const command=commands.parse(input);
+  assert.equal(command.type,"bar",input);
+  assert.deepEqual(command.analysis,{kind:"rolling",window:3,frequency:"month"},input);
+}
+assert.equal(commands.parse("Are there more job openings than job seekers?").other,"job seekers");
+const shaded=commands.parse("Compare job openings and job seekers with recessions shaded");
+assert.equal(shaded.action,"briefingChart");
+assert.equal(shaded.recessionOverlay,true);
+const investment=commands.parse("How much of GDP growth came from investment?");
+assert.equal(investment.target,"gdp");
+assert.equal(investment.component,"investment");
+assert.equal(commands.parse("Break down headline PCE inflation by spending category").target,"headline");
+assert.equal(commands.parse("How does unemployment compare with the CBO natural rate?").other,"the CBO natural rate");
+assert.equal(commands.parse("How many openings per job seeker?").series,"vacancy unemployment ratio");
+assert.equal(commands.seriesQuery("real GDP 4-quarter growth").rate,"year");
 assert.ok(commands.repeatSuggestions("Show me the sa").includes("Show me the same for SERIES"));
 assert.deepEqual(commands.parse("Show me 5yr minus 1yr breakevens"),
   {action:"namedGap",series:"[exp_market_5]",other:"[exp_market_1]",period:undefined});
