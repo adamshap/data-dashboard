@@ -387,6 +387,23 @@ assert.deepEqual(commands.parse("core and headline PCE"),
   {action:"compare",series:"core PCE",other:"headline PCE",period:undefined});
 assert.deepEqual(commands.parse("Normalize core and headline PCE to 2020-03").names,["core PCE","headline PCE"]);
 assert.equal(commands.parse("Index real GDP to 2019 Q4").base,"2019 Q4");
+for (const [phrase,series] of [
+  ["Show me the same for headline","headline"],
+  ["Plot the same thing for headline","headline"],
+  ["Can you do the same calculation for CPI?","CPI"],
+  ["Do that for headline too","headline"],
+  ["Repeat for GDP","GDP"],
+  ["Likewise for real PCE","real PCE"],
+  ["Add headline the same way","headline"],
+]) assert.deepEqual(commands.parse(phrase),{action:"repeatChart",series},phrase);
+assert.deepEqual(commands.repeatOperand("Plot the same thing for headl"),["Plot the same thing for ","headl"]);
+assert.ok(commands.repeatSuggestions("Show me the sa").includes("Show me the same for SERIES"));
+assert.deepEqual(commands.parse("Show me 5yr minus 1yr breakevens"),
+  {action:"namedGap",series:"[exp_market_5]",other:"[exp_market_1]",period:undefined});
+assert.deepEqual(commands.parse("Show me core minus headline"),
+  {action:"namedGap",series:"core",other:"headline",period:undefined});
+assert.deepEqual(commands.parse("Plot this gap against the same gap for the New York Fed measure"),
+  {action:"repeatChart",series:"the New York Fed measure",gap:true});
 for (const [phrase,names] of [
   ["show me cumulative core PCE against Headline PCE since march 2022",["core PCE","Headline PCE"]],
   ["Compare cumulative core PCE and cumulative headline PCE since 2022-03",["core PCE","headline PCE"]],

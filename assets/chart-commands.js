@@ -518,6 +518,33 @@ const ChartCommands = (() => {
     return {action:"anchoredPath",kind:growth ? "cumulativeGrowth" : "normalizedIndex",series,base:match[2],end:match[3],
       ...(names ? {names} : {})};
   }
+  const repeatSubject="(?:(?:the |that )?same(?: (?:thing|calculation|analysis|chart|plot|method|transformation|comparison|gap|operation|request|measure|process|one|treatment|adjustment))?|(?:it|that|this)(?: again)?|(?:the )?(?:previous|last) (?:calculation|analysis|chart|plot|comparison|gap|operation|request))";
+  const repeatPrefix=new RegExp("^((?:(?:and|now|then|also) )?(?:(?:show|plot|add|do|repeat|apply|run|calculate|compute|use|try|make|overlay|give|rerun) )?"+repeatSubject+
+    " (?:but )?(?:for|with|on|using|to|of) |(?:(?:and|now|then|also) )?(?:repeat|rerun|again|likewise) (?:for|with|on|using) |(?:and|also) for )","i");
+  const repeatGapLead=/^(?:(?:compare|overlay) )?(?:the |this |current |plotted )?(?:gap|difference|spread) (?:against|versus|vs\.?|with|alongside|next to) (?:the )?same (?:gap|difference|spread) (?:for|with|using|on|of) /i;
+  function repeatOperand(text) {
+    const view=viewOperand(text);
+    const operand=view?.operand ?? text;
+    const match=operand.match(repeatGapLead) || operand.match(repeatPrefix);
+    return match ? [(view?.lead || "")+match[0],operand.slice(match[0].length)] : null;
+  }
+  function repeatRequest(text) {
+    const direct=repeatOperand(text)?.[1];
+    const suffix=text.match(/^(?:show|plot|add|do|calculate|compute|apply) (.+?) (?:too|as well|also|the same way|like (?:that|before|the last one))$/i);
+    const series=direct || suffix?.[1];
+    const gap=repeatGapLead.test(viewOperand(text)?.operand ?? text);
+    return series ? {action:"repeatChart",series:series.replace(/ (?:too|as well|also)$/i,""),...(gap ? {gap:true} : {})} : null;
+  }
+  function repeatSuggestions(typed) {
+    const view=viewOperand(typed);
+    const prefix=view?.lead || "";
+    const operand=view?.operand ?? typed;
+    if (!operand.trim()) return [];
+    const templates=["the same for SERIES","the same thing for SERIES","the same calculation for SERIES","the same gap for SERIES against SERIES",
+      "same for SERIES","do the same for SERIES","do that for SERIES","repeat for SERIES","apply it to SERIES","likewise for SERIES","add SERIES the same way",
+      "this gap against the same gap for SERIES","the gap alongside the same gap for SERIES"];
+    return templates.filter(choice=>choice.toLowerCase().startsWith(operand.toLowerCase())).map(choice=>prefix+choice);
+  }
   function parse(input) {
     const raw=input.trim();
     const prefix=replacementPrefix(raw);
@@ -537,6 +564,8 @@ const ChartCommands = (() => {
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
     if (event) return {action:"event",date:event[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
     let text=namedEvent ? normalize(raw) : candidate;
+    const repeated=repeatRequest(text);
+    if (repeated) return repeated;
     const anchored=anchoredRequest(text);
     if (anchored) return anchored;
     if (reverseGap.test(text)) return {action:"flipGap"};
@@ -639,6 +668,8 @@ const ChartCommands = (() => {
       [new RegExp("^(?:show|plot) (.+?) (?:against|versus|vs\\.?) (?:its |the )?"+averageReference+"$","i"),
         m=>({action:"overlay",kind:"relative",series:m[1],period:averagePeriod(m[2],m[3],m[4],period)})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
+      [/^(?:(?:show|plot|calculate|compute) )?(.+?) (?:minus|less) (.+)$/i,
+        m=>namedGapCommand(m,period)],
       [/^(?:show(?: me)?|compare) (.+?) (?:against|versus|vs\.?|with|alongside|side by side with|next to|together with) (.+)$/i,
         m=>comparisonCommand(m,period)],
       [/^add (?:a |an |the )?(?:(linear|quadratic|cubic|exponential|logarithmic|power) )?trend(?: ?line)?(?: (?:for|of|to) (.+))?$/i,
@@ -1147,6 +1178,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
