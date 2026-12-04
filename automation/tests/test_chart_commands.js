@@ -42,6 +42,14 @@ assert.deepEqual(commands.parse("Add the subtracted series (Core PCE)"), {
   action:"showRemovedComponent",subtractedSeries:"Core PCE",
 });
 assert.equal(commands.parse("Show core relative to headline").action,"namedGap");
+for (const request of ["Add the 2016-19 avg core PCE to the chart",
+  "Overlay the 2016 to 19 average of core PCE on the same graph",
+  "Could you please include the 2016–19 mean for core PCE"]) {
+  assert.deepEqual(commands.parse(request),{
+    action:"showRemovedComponent",component:"average",adjustedSeries:"core PCE",
+    period:["2016","19"],namedAverage:true,
+  },request);
+}
 assert.deepEqual(commands.parse("Add the pre-pandemic average (Core PCE)"), {
   action:"showRemovedComponent",component:"average",period:["2016","2019"],adjustedSeries:"Core PCE",
 });
@@ -211,6 +219,24 @@ assert.deepEqual(commands.parse("Use m/m on all the plotted series"),{action:"ra
 assert.deepEqual(commands.parse("Turn both from lines to monthly bars"),{action:"rateAll",rate:"monthly",type:"bar",count:2});
 assert.deepEqual(commands.parse("Convert the three plotted series to y/y"),{action:"rateAll",rate:"year",count:3});
 assert.deepEqual(commands.parse("Switch to a line chart"),{action:"styleAll",type:"line"});
+const twoPlotted=()=>({total:2,rates:["monthly","year"]});
+for (const lead of ["make both","could you change both","turn both of them","switch both",
+  "convert the two plotted series","set both charts","put both series","apply the format for both series",
+  "format both","adjust both","reformat both","modify both"]) {
+  const predictions=commands.plottedFormatSuggestions(lead,twoPlotted);
+  assert.equal(predictions.length,4,lead);
+  assert.ok(predictions.every(text=>text.startsWith(lead+" ")),lead);
+  assert.deepEqual(predictions.map(text=>commands.parse(text)),[
+    {action:"styleAll",type:"line",count:2},{action:"styleAll",type:"bar",count:2},
+    {action:"rateAll",rate:"monthly",count:2},{action:"rateAll",rate:"year",count:2},
+  ],lead);
+}
+assert.deepEqual(commands.plottedFormatSuggestions("make both",()=>({total:2,rates:[]})),["make both lines","make both bars"]);
+assert.deepEqual(commands.plottedFormatSuggestions("make both",()=>({total:3,rates:["monthly"]})),[]);
+assert.deepEqual(commands.plottedFormatSuggestions("make both to 3",twoPlotted),[]);
+assert.deepEqual(commands.plottedFormatSuggestions("make both lines",twoPlotted),[]);
+assert.equal(commands.plottedFormatSuggestions("show Core PCE",twoPlotted),null);
+assert.equal(commands.parse("Could you please show Hiring rate as bars compared with Average hourly earnings as lines from January 2000 to January 2010").action,"compare");
 assert.deepEqual(commands.parse("change to monthly"),{action:"rateAll",rate:"monthly"});
 assert.deepEqual(commands.parse("make Core PCE m/m"),{action:"rate",series:"Core PCE",rate:"monthly"});
 assert.deepEqual(commands.parse("change the color to green"),{action:"color",colorName:"green",color:"#447457"});
