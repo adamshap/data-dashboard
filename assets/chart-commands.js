@@ -273,7 +273,7 @@ const ChartCommands = (() => {
       [new RegExp("^show(?: me)? (.+?) (?:in|at|on) "+ratePhrase+"(?: terms| basis| rates)?$", "i"),
         m=>({action:"range",series:m[1]+" "+m[2],period})],
       [/^show (.+?) as (bars?|lines?)$/i,m=>({action:"style",series:m[1],type:m[2].toLowerCase().replace(/s$/,"")})],
-      [/^put (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
+      [/^(?:put|move) (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
       [/^(?:change|set|make) (?:the )?colou?r (?:to )?([a-z]+)$/i,
         m=>({action:"color",colorName:m[1].toLowerCase(),color:commandColor(m[1].toLowerCase())})],
       [/^(?:change|set) (?:the )?colou?r of (.+?) to ([a-z]+)$/i,
@@ -297,7 +297,12 @@ const ChartCommands = (() => {
       }
     }
     const namedRange=text.match(/^show(?: me)? (.+)$/i);
-    return namedRange ? {action:"range",series:namedRange[1],period} : null;
+    if (namedRange) return {action:"range",series:namedRange[1],period};
+    const bareRate=text.match(new RegExp("^(.+?) (?:in|at) "+ratePhrase+"(?: terms| basis| rates)?$", "i"));
+    if (bareRate) return {action:"range",series:bareRate[1]+" "+bareRate[2],period};
+    const bareStyle=text.match(/^(.+?) as (bars?|lines?)$/i);
+    if (bareStyle) return {action:"style",series:bareStyle[1],type:bareStyle[2].toLowerCase().replace(/s$/,""),period};
+    return period ? {action:"range",series:text,period} : null;
   }
   function rateToken(text) {
     return rates.find(([,pattern])=>new RegExp("^(?:"+pattern+")$","i").test(text))?.[0];
@@ -308,6 +313,60 @@ const ChartCommands = (() => {
     if (prefix) return {name:prefix[2],rate:rateToken(prefix[1])};
     const suffix=text.match(new RegExp("^(.+?)\\s+\\(?"+ratePhrase+"\\)?$","i"));
     return suffix ? {name:suffix[1],rate:rateToken(suffix[2])} : {name:text};
+  }
+  function inlineSuffix(input, choices) {
+    if (!input.trim()) return "";
+    const prefix=input.toLowerCase();
+    for (const option of choices) {
+      // Tab completes text up to a variable the user needs to supply.
+      const placeholder=option.search(/\b(?:SERIES|START|END|LABEL|N)\b/);
+      const target=placeholder<0 ? option : option.slice(0,placeholder);
+      if (target.toLowerCase().startsWith(prefix) && target.length>input.length)
+        return target.slice(input.length);
+    }
+    return "";
+  }
+  function predictivePhrases(text) {
+    const choices=[];
+    const question=text.match(/^what['’]s\b/i);
+    if (question) choices.push(...examples.filter(example=>example.startsWith("What is "))
+      .map(example=>question[0]+example.slice(7)));
+    const axes=text.match(/^((?:put|move) .+? on)(?: .*?)?$/i);
+    if (axes) choices.push(axes[1]+" the right axis",axes[1]+" the left axis");
+    const style=text.match(/^((?:show(?: me)?|plot) .+? as)(?: .*?)?$/i);
+    if (style) choices.push(style[1]+" bars",style[1]+" lines");
+    const color=text.match(/^((?:change|set) (?:the )?colou?r(?: of .+?)? to)(?: .*?)?$/i);
+    if (color) choices.push(...Object.keys(commandColors).map(name=>color[1]+" "+name));
+    const relative=text.match(/^(.+?) (r(?:e(?:l(?:a(?:t(?:i(?:v(?:e(?: to?)?)?)?)?)?)?)?)?)$/i);
+    if (relative) choices.push(relative[1]+" relative to its ");
+    const month=text.match(/^(.+\b(?:from|between|to|through|on|at|during)) ([a-z]+)$/i);
+    if (month) {
+      for (const value of ["January","February","March","April","May","June","July","August","September","October","November","December"])
+        choices.push(month[1]+" "+value+" ");
+    }
+    const last=text.match(/^((?:show(?: me)?|plot|display|i want to see) (?:the )?last \d+(?:\.\d+)?)(?: ?[a-z-]*)?$/i);
+    if (last) choices.push(last[1]+" years", last[1]+" months");
+    const rate=text.match(/^(.*?\b(?:in|at|to))\s+([a-z0-9/ .-]*)$/i);
+    if (rate) {
+      for (const value of ["m/m","monthly","month-over-month","3m annualized","6m annualized","y/y","year-over-year","an annual rate"])
+        choices.push(rate[1]+" "+value);
+    }
+    const shade=text.match(/^(shade\s+(?:from|between)\s+.+)$/i);
+    if (shade) {
+      const date=shade[1].replace(/^shade\s+(?:from|between)\s+/i,"");
+      if (eventPeriod(date.trim())) choices.push(shade[1]+(/^shade between/i.test(shade[1])?" and ":" to "));
+    }
+    // Even a partially typed label phrase should be suggested after a valid date.
+    const fragments=text.trimEnd().split(/\s+/);
+    if (/^(?:shade|highlight|add|put|place|mark|pin|draw|insert|i want|annotate|flag)\b/i.test(text)) {
+      for (let n=0;n<Math.min(5,fragments.length);n++) {
+        const clause=fragments.slice(0,fragments.length-n).join(" ");
+        const parsed=parse(clause);
+        if (parsed?.action==="shade" && !parsed.label && shadePeriod(parsed.dates)) choices.push(clause+" and label it ");
+        if (parsed?.action==="event" && !parsed.label && eventPeriod(parsed.date)) choices.push(clause+" labeled ");
+      }
+    }
+    return choices.filter(choice=>choice.toLowerCase().startsWith(text.toLowerCase()));
   }
   function cleanLabel(text) {
     return text.trim().replace(/^["“]|["”]$/g,"").trim();
@@ -538,6 +597,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,statistic,transform};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
