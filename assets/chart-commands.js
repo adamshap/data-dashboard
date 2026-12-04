@@ -2,10 +2,10 @@
 const ChartCommands = (() => {
   const examples = [
     "Add SERIES", "Remove SERIES", "Show SERIES against SERIES", "Show the last 5 years", "Show the last 18 months",
-    "Show data since 2020", "Show dates from 2016 to 2024",
+    "Show data since 2020", "Show dates from START to END",
     "Set SERIES to year-over-year", "Change to monthly", "Make SERIES m/m",
     "Change the color to green", "I want the SERIES series green", "Show SERIES as bars", "Put SERIES on the right axis",
-    "Show the average of SERIES between 2016 and 2019", "Compare SERIES against its pre-pandemic average",
+    "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average",
     "Add a linear trend for SERIES", "Add a quadratic trend for SERIES", "Add a cubic trend for SERIES",
     "Add an exponential trend for SERIES", "Add a logarithmic trend for SERIES", "Add a power trend for SERIES",
     "Add a 12-month moving average of SERIES", "Add a 4-quarter moving median of SERIES",
@@ -36,24 +36,25 @@ const ChartCommands = (() => {
   }
   function parse(input) {
     let text = input.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^what[’']s\b/i, "What is");
-    let period;
-    const dates = text.match(/\s+(?:between|from) (\d{4}(?:-\d{2})?) (?:and|to|through) (\d{4}(?:-\d{2})?)$/i);
-    if (dates) {
-      period = dates.slice(1);
-      text = text.slice(0, dates.index);
+    let period, lambda;
+    const window = /\s+(?:between|from) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}) (?:and|to|through) (\d{4}(?:-\d{2})?|[a-z]+ \d{4})$/i;
+    const smoothing = /\s+(?:with|using) (?:lambda|λ)\s*=?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i;
+    for (let i=0;i<2;i++) {
+      const dates = !period && text.match(window);
+      const hpLambda = lambda===undefined && text.match(smoothing);
+      if (dates) {period=dates.slice(1);text=text.slice(0,dates.index);}
+      else if (hpLambda) {lambda=Number(hpLambda[1]);text=text.slice(0,hpLambda.index);}
+      else break;
     }
-    const hpLambda = text.match(/\s+(?:with|using) (?:lambda|λ)\s*=?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i);
-    const lambda = hpLambda ? Number(hpLambda[1]) : undefined;
-    if (hpLambda) text = text.slice(0,hpLambda.index);
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
     if (period && /^show (?:dates|data|history)$/i.test(text)) return {action:"range", period};
     const patterns = [
       [/^show (?:the )?last (\d{1,3}) years?$/i, m=>({action:"range", years:String(Number(m[1]))})],
       [/^show (?:the )?last (\d{1,3}) months?$/i,m=>({action:"range",months:Number(m[1])})],
-      [/^show(?: data| history| dates)? since (\d{4}(?:-\d{2})?)$/i,m=>({action:"range",since:m[1]})],
-      [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:2016[–-]2019 |pre[- ]pandemic )?(?:average|mean)(?: level)?(?: (?:between|from) (\d{4}) (?:and|to) (\d{4}))?$/i,
-        m=>({action:"overlay", kind:"benchmark", series:m[1], period:period || (m[2] ? m.slice(2) : ["2016","2019"])})],
+      [/^show(?: data| history| dates)? since (\d{4}(?:-\d{2})?|[a-z]+ \d{4})$/i,m=>({action:"range",since:m[1]})],
+      [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre[- ]pandemic) )?(?:average|mean)(?: level)?$/i,
+        m=>({action:"overlay",kind:"benchmark",series:m[1],period:period || (m[2] ? ["2016","2019"] : undefined)})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
       [/^(?:show(?: me)?|compare) (.+?) (?:against|versus|vs\.?|with) (.+)$/i,
         m=>({action:"compare",series:m[1],other:m[2],period})],
@@ -110,7 +111,7 @@ const ChartCommands = (() => {
       const match = text.match(pattern);
       if (match) {
         const command=read(match);
-        return hpLambda && !["hpTrend","hpCycle"].includes(command?.kind) ? null : command;
+        return lambda!==undefined && !["hpTrend","hpCycle"].includes(command?.kind) ? null : command;
       }
     }
     return null;
@@ -126,8 +127,17 @@ const ChartCommands = (() => {
     return prefix ? {name:prefix[2],rate:rateToken(prefix[1])} : {name:text};
   }
   function bounds([start,end]) {
-    const valid = text => /^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(text);
-    if (!valid(start) || !valid(end)) return null;
+    const parseDate = text => {
+      if (/^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(text)) return text;
+      const named=text.match(/^([a-z]+) (\d{4})$/i);
+      if (!named) return null;
+      const months=["january","february","march","april","may","june","july","august","september","october","november","december"];
+      const word=named[1].toLowerCase();
+      const index=months.findIndex(month=>month===word || month.slice(0,3)===word || (month==="september" && word==="sept"));
+      return index<0 ? null : named[2]+"-"+String(index+1).padStart(2,"0");
+    };
+    start=parseDate(start);end=parseDate(end);
+    if (!start || !end) return null;
     const first = start.length===4 ? start+"-01" : start;
     const last = end.length===4 ? end+"-12" : end;
     return first <= last ? [first,last] : null;
