@@ -15,6 +15,8 @@ const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : 
 const chartAnalysis = [];
 const chartEvents = [];
 let lastChartPlot;
+let recessionChart, recessionQuery;
+let recessionComparisonSequence=0;
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
@@ -35,6 +37,8 @@ function readViewPreferences() {
 }
 const savedView=readViewPreferences();
 if(savedView) {
+  if (typeof savedView.recessionQuery==="string" && savedView.recessionQuery.length<=600)
+    recessionQuery=savedView.recessionQuery;
   lastChartPlot=savedView.lastChartPlot;
   selected=[...new Set(savedView.selected)];
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,5).filter(entry=>
@@ -53,7 +57,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,lastChartPlot,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,lastChartPlot,recessionQuery,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -2937,7 +2941,7 @@ function commandAliases(series) {
     ...(series.id==="core" ? ["core measure"] : []),
     ...(series.id==="sticky_cpi" ? ["Atlanta Fed sticky measure","Atlanta Fed sticky CPI","Atlanta sticky measure","sticky measure","sticky price measure"] : []),
     ...(series.id==="real_gdp" ? ["GDP","GDP growth","real GDP growth"] : []),
-    ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","real consumer spending","consumption","real consumption"] : []),
+    ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","real consumer spending","real spending","consumption","real consumption"] : []),
     ...(series.id==="real_goods" ? ["PCE goods","real goods","real goods spending"] : []),
     ...(series.id==="real_services" ? ["PCE services","real services","real services spending"] : []),
     ...(treasuryHorizon ? [treasuryHorizon+"yr breakeven",treasuryHorizon+"yr breakevens",
@@ -3130,7 +3134,9 @@ function deriveChartValues(command, items, rate) {
   const quarterly=command.quarterly ?? quarterlyChart();
   const fitted=ChartCommands.transform({...command,quarterly,
     window:command.frequency==="year" ? command.window*(quarterly?4:12) : command.window},input.values,input.sample,input.other,input.dates);
-  const values=fitted.map(value=>Number.isFinite(value)?value:null);
+  const values=fitted.map((value,i)=>Number.isFinite(value) &&
+    (!command.displayStart || input.dates[i]>=command.displayStart) &&
+    (!command.displayEnd || input.dates[i]<=command.displayEnd) ? value : null);
   return {input,values};
 }
 function chartAnalysisDatasets(datasets, visible, items, rate) {
@@ -3304,6 +3310,48 @@ async function showAnchoredPath(command) {
   draw();renderSources();
   return {message:growth ? "Showing cumulative growth since "+label+"." : "Normalized to 100 in "+label+"."};
 }
+async function showHistoricalAverage(command) {
+  const snapshot=data;
+  const match=findCommandSeries(command.series,snapshot.series);
+  if (match.error) return match;
+  const {series}=match;
+  const [first,last]=command.period.map(date=>ChartCommands.bounds([date,date])?.[0]);
+  if (!first || !last || first>last) return {error:"Choose a valid start and end date for the historical average."};
+  const next=selected.includes(series.id) ? [...selected] : [...selected,series.id];
+  if (next.length>Math.max(5,selected.length)) return {error:"Remove a series before adding the historical average."};
+  try {await DashboardData.ensure(snapshot,[series.id]);}
+  catch {return {error:"Could not load that series."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const quarterly=(spendingView || isLaborView()) &&
+    chartInputIds(next).some(id=>snapshot.series.find(item=>item.id===id)?.frequency==="Quarterly");
+  const item=quarterly ? asQuarterlySeries(series,snapshot.dates) : series;
+  const rate=match.rate ? commandRateChoice(item,match.rate) : selectedSeriesRate(item,"series");
+  if (!rate) return {error:legendSeriesName(series)+" does not offer the requested rate."};
+  const label=legendSeriesName(series)+" · "+month(first)+"–"+month(last)+" average";
+  const index=chartAnalysis.findIndex(entry=>entry.historicalAverage && entry.label===label);
+  if (index<0 && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  const benchmark={kind:"benchmark",historicalAverage:true,ids:[series.id],period:[first,last],
+    displayStart:first,sourceRates:[rate],quarterly,label,colorIndex:next.indexOf(series.id),
+    sourceUnit:chartDataset(item,[],rate,selectedChartType(),next.indexOf(series.id)).unit};
+  if (!deriveChartValues(benchmark,[item],rate)?.values.some(Number.isFinite))
+    return {error:"There are no usable observations in that historical window."};
+  if (!await changeSelection(next)) return {error:"Could not select the requested series."};
+  if (match.rate) chartRates[series.id]=rate;
+  if (index>=0) chartAnalysis.splice(index,1);
+  chartAnalysis.push(benchmark);
+  setCommandDateRange([first,latest()]);
+  draw();renderSources();
+  return {message:"Showing "+label+" through the latest observation."};
+}
+function endHistoricalAverage(command) {
+  const average=chartAnalysis.findLast(entry=>entry.historicalAverage);
+  if (!average) return {error:"Add a historical average line first."};
+  const end=ChartCommands.bounds([command.end,command.end])?.[0];
+  if (!end || end<average.displayStart) return {error:"Choose an end date on or after the line starts."};
+  average.displayEnd=end;
+  draw();renderSources();
+  return {message:"The historical average line now ends in "+month(end)+"."};
+}
 function showSelectedAverages(command) {
   const items=chartSeries();
   if (!items.length) return {error:"Select at least one series to compare with its average."};
@@ -3404,6 +3452,124 @@ async function addChartSeries(command,input) {
   draw();renderSources();
   const names=requested.map(({series})=>legendSeriesName(series));
   return {message:"Overlaid "+names.join(", ")+(command.type==="line" ? names.length===1 ? " as a line." : " as lines." : " as bars.")};
+}
+function recessionWindow(value,quarterly,fallback) {
+  const step=quarterly ? 3 : 1;
+  if (!value) return fallback/step;
+  const [count,unit]=value;
+  const months=unit.startsWith("year") ? 12 : unit.startsWith("quarter") ? 3 : 1;
+  return Math.floor(count*months/step);
+}
+function recessionPeakLabel(date,quarterly) {
+  return quarterly ? date.slice(0,4)+" Q"+(+date.slice(5)/3) : month(date);
+}
+function recessionUnit(series,rate) {
+  if (rate==="level") return series.level_unit || "Index level";
+  if (hasSeriesRates(series)) return seriesRateLabel(series,rate)+(series.unit==="pp" ? " · pp" : "");
+  return ({percent:"Percent",pp:"Percentage points",share:"Share",thousands:"Thousands",index:"Index"})[series.unit] ||
+    series.level_unit || "Published values";
+}
+function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
+  let panel=$("recession-comparison");
+  if (!panel) {
+    panel=document.createElement("section");
+    panel.id="recession-comparison";
+    panel.className="recession-comparison";
+    panel.setAttribute("aria-labelledby","recession-comparison-title");
+    panel.innerHTML='<div class="recession-comparison-header"><h3 id="recession-comparison-title"></h3><div><button type="button" id="recession-csv">Chart CSV</button><button type="button" id="recession-close">Close comparison</button></div></div>'+
+      '<div class="recession-plot"><canvas id="recession-canvas" role="img" aria-describedby="recession-caption"></canvas></div>'+
+      '<p class="note" id="recession-caption"><span></span> <a href="https://www.nber.org/research/data/us-business-cycle-expansions-and-contractions">NBER recession dates</a></p>';
+    document.querySelector(".chart-commands").after(panel);
+    $("recession-close").onclick=()=>{
+      recessionComparisonSequence++;
+      recessionChart?.destroy();
+      recessionChart=undefined;
+      recessionQuery=undefined;
+      panel.hidden=true;
+      rememberViewPreferences();
+      document.querySelector(".chart-commands input")?.focus();
+    };
+  }
+  panel.hidden=false;
+  const title=name+" across recessions";
+  $("recession-comparison-title").textContent=title;
+  $("recession-canvas").setAttribute("aria-label",title);
+  $("recession-caption").querySelector("span").textContent=source ? "Series source: "+source+"." : "";
+  const interval=quarterly ? "Quarter" : "Month";
+  const datasets=paths.map((path,i)=>({
+    label:recessionPeakLabel(path.anchor,quarterly),data:path.points,
+    borderColor:colors[i],backgroundColor:colors[i],borderWidth:2.4,borderDash:i ? [6,3] : [],
+    pointRadius:0,pointHoverRadius:0,spanGaps:false,
+  }));
+  const peakLine={
+    id:"recessionComparisonPeak",
+    beforeDatasetsDraw(instance) {
+      const {ctx,chartArea,scales}=instance;
+      const x=scales.x.getPixelForValue(offsets.indexOf(0));
+      ctx.save();
+      ctx.strokeStyle="#a6b3ba";
+      ctx.setLineDash([3,3]);
+      ctx.beginPath();ctx.moveTo(x,chartArea.top);ctx.lineTo(x,chartArea.bottom);ctx.stroke();
+      ctx.restore();
+    },
+  };
+  recessionChart?.destroy();
+  recessionChart=new Chart($("recession-canvas"),{
+    type:"line",data:{labels:offsets,datasets},plugins:[peakLine],
+    options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
+      plugins:{legend:{position:"top",align:"start",labels:{boxWidth:20,usePointStyle:true,pointStyle:"line"}},
+        tooltip:{callbacks:{title:([point])=>point.label==="0" ? "Recession peak" : interval+" "+point.label+" from peak",
+          label:point=>recessionPeakLabel(paths[point.datasetIndex].calendar[point.dataIndex],quarterly)+" · "+formatAnalysisValue(point.raw)}}},
+      scales:{x:{title:{display:true,text:interval+"s from peak"},grid:{display:false},
+        ticks:{maxRotation:0,maxTicksLimit:9,callback:function(value){
+          const offset=Number(this.getLabelForValue(value));
+          return offset===0 ? "Peak" : offset>0 ? "+"+offset : String(offset);
+        }}},y:{title:{display:true,text:unit},grid:{color:"#edf0f2"}}}},
+  });
+  $("recession-csv").onclick=()=>{
+    const rows=[[interval+"s from peak",...datasets.flatMap(({label})=>[label+" date",label+" ("+unit+")"])],
+      ...offsets.map((offset,i)=>[offset,...paths.flatMap(path=>[path.calendar[i],path.points[i] ?? ""])])];
+    const csv=rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(",")).join("\r\n");
+    save(new Blob([csv],{type:"text/csv;charset=utf-8"}),downloadPrefix+"-recession-comparison.csv");
+  };
+}
+async function showRecessionComparison(command,input) {
+  const snapshot=data, request=++recessionComparisonSequence;
+  if (!snapshot.recessions?.periods?.length) return {error:"Recession dates are temporarily unavailable."};
+  const query=ChartCommands.seriesQuery(command.series);
+  const current=contextualSeries.test(query.name);
+  if (current && selected.length!==1) return {error:"Name one series for this recession comparison."};
+  const match=findCommandSeries(current ? "["+selected[0]+"]" : command.series,snapshot.series);
+  if (match.error) return match;
+  const {series}=match;
+  const requestedRate=current ? query.rate : match.rate;
+  const quarterly=series.frequency==="Quarterly";
+  const episodes=command.episodes.map(year=>ChartCommands.findRecession(year,snapshot.recessions.periods,quarterly));
+  const missing=episodes.findIndex(episode=>!episode?.anchor);
+  if (missing>=0) return {error:"No dated "+(quarterly ? "quarterly " : "")+"recession peak found for "+command.episodes[missing]+"."};
+  if (episodes[0].peak===episodes[1].peak) return {error:"Choose two different recessions."};
+  const before=recessionWindow(command.before,quarterly,12),after=recessionWindow(command.after,quarterly,24);
+  if (!Number.isSafeInteger(before+after) || before+after<1 || before+after>snapshot.dates.length)
+    return {error:"Choose a window around the peaks within the available history."};
+  try {await DashboardData.ensure(snapshot,[series.id]);}
+  catch {return {error:"Could not load that series."};}
+  if (data!==snapshot || request!==recessionComparisonSequence) return {error:"The chart changed while loading. Run the command again."};
+  const useLevels=requestedRate==="level" || (!requestedRate && ["index","percent"].includes(command.mode) && hasSeriesRates(series));
+  const rate=useLevels ? "level" : requestedRate ? commandRateChoice(series,requestedRate) : selectedSeriesRate(series,"series");
+  const values=rate && (useLevels ? series.levels || series.rates.reported : valuesFor(series,rate));
+  if (!values?.some(Number.isFinite)) return {error:"That series does not offer the requested rate or levels."};
+  const {offsets,paths}=ChartCommands.alignRecessionPaths(snapshot.dates,values,episodes,{before,after,quarterly,mode:command.mode});
+  const unavailable=paths.findIndex(path=>!path || !path.points.some(Number.isFinite));
+  if (unavailable>=0) return {error:legendSeriesName(series)+" has no usable "+(command.mode==="values" ? "data near" : "baseline at")+" the "+
+    recessionPeakLabel(episodes[unavailable].anchor,quarterly)+" peak for this request."};
+  const unit=command.mode==="index" ? "Peak = 100" : command.mode==="percent" ? "Percent change from peak"
+    : recessionUnit(series,rate);
+  renderRecessionComparison({name:legendSeriesName(series),source:series.source,
+    unit:command.mode==="change" ? "Change from peak · "+unit : unit,quarterly,offsets,paths});
+  recessionQuery=input;
+  rememberViewPreferences();
+  return {message:"Showing "+legendSeriesName(series)+" aligned at the "+
+    paths.map(path=>recessionPeakLabel(path.anchor,quarterly)).join(" and ")+" peaks."};
 }
 async function showBriefingChart(command) {
   const snapshot=data;
@@ -3926,6 +4092,9 @@ async function executeChartCommand(input,prepared) {
     command={action:"range",series:input};
   }
   if (command.action==="repeatChart") return repeatChart(command,input);
+  if (command.action==="recessionCompare") return showRecessionComparison(command,input);
+  if (command.action==="historicalAverage") return showHistoricalAverage(command);
+  if (command.action==="endHistoricalLine") return endHistoricalAverage(command);
   if (command.action==="recolorShading") {
     const matches=chartEvents.filter(event=>event.shaded && event.label.toLowerCase()===command.label.toLowerCase());
     if (!matches.length) return {error:"No shaded area is labeled "+command.label+"."};
@@ -4534,3 +4703,14 @@ function initChartCommands() {
   updateSuggestions();
 }
 initChartCommands();
+for (const event of ["inflation-data-updated","activity-data-updated","labor-data-updated"]) {
+  window.addEventListener(event,()=>{
+    const query=recessionQuery;
+    if (!query) return;
+    requestAnimationFrame(()=>{
+      if (query!==recessionQuery) return;
+      const command=ChartCommands.parse(query);
+      if (command?.action==="recessionCompare") void showRecessionComparison(command,query);
+    });
+  });
+}

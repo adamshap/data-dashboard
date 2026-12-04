@@ -473,6 +473,39 @@ for (const [phrase,series,barRate,lineRate] of [
   assert.equal(plotted.rate,barRate,phrase);
   assert.deepEqual(plotted.analysis,{kind:"alternateRate",rate:lineRate,type:"line"},phrase);
 }
+for (const [phrase,series,episodes] of [
+  ["Compare real spending in 2007 and 2020","real spending",["2007","2020"]],
+  ["Compare how much real spending fell in 2007 versus in 2020","real spending",["2007","2020"]],
+  ["How did real spending fare during the Great Recession compared with COVID?","real spending",["2007","2020"]],
+  ["Compare the 2007 and 2020 recessions for real spending","real spending",["2007","2020"]],
+  ["Overlay real GDP around the 2001 and 2007 recession peaks","real GDP",["2001","2007"]],
+  ["Line up unemployment in the 2008 and pandemic downturns with time zero at each peak","unemployment",["2008","2020"]],
+  ["Graph payrolls in December 2007 vs. February 2020, lined up at each peak","payrolls",["2007","2020"]],
+]) assert.deepEqual(commands.parse(phrase),{action:"recessionCompare",series,episodes,mode:"values"},phrase);
+const recessionWindow=commands.parse("Compare real spending in 2007 and 2020, rebased to 100 at each peak, 6 months before and 18 months after each peak");
+assert.equal(recessionWindow.mode,"index");
+assert.deepEqual(recessionWindow.before,[6,"months"]);
+assert.deepEqual(recessionWindow.after,[18,"months"]);
+const recessions=[{start:"2008-01",end:"2009-07"},{start:"2020-03",end:"2020-05"}];
+assert.equal(commands.findRecession("2008",recessions,false).anchor,"2007-12");
+assert.equal(commands.findRecession("2020",recessions,false).anchor,"2020-02");
+assert.equal(commands.findRecession("2020",recessions,true).anchor,"2019-12");
+const paths=commands.alignRecessionPaths(["2007-12","2008-03","2019-12","2020-03"],[10,9,20,null],
+  ["2007","2020"].map(year=>commands.findRecession(year,recessions,true)),
+  {before:0,after:1,quarterly:true,mode:"index"});
+assert.deepEqual(paths.offsets,[0,1]);
+assert.deepEqual(paths.paths.map(path=>path.points),[[100,90],[100,null]]);
+for (const phrase of [
+  "I'd like to see the historical average of core between 1990 and 2000",
+  "Plot the historic mean for core from 1990 through 2000",
+  "Show the historical average of core 1990–2000",
+  "Show core's historical average between 1990 and 2000",
+]) assert.deepEqual(commands.parse(phrase),{action:"historicalAverage",series:"core",period:["1990","2000"]},phrase);
+for (const [phrase,end] of [
+  ["End the line at 2000","2000"],["End the historical avg line at 2000","2000"],
+  ["Shorten the historical average line to March 2003","March 2003"],
+  ["Extend the benchmark line through 2021-07","2021-07"],["Stop it at 2001","2001"],
+]) assert.deepEqual(commands.parse(phrase),{action:"endHistoricalLine",end},phrase);
 const targetChart=commands.parse("Show headline and core PCE against the Fed's 2% goal");
 assert.deepEqual(targetChart.analysis,{kind:"reference",level:2,target:true});
 assert.deepEqual(commands.transform(targetChart.analysis,[1,null,3],[1,null,3]),[2,2,2]);
