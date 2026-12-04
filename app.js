@@ -2436,7 +2436,7 @@ const exportInsetLegend = {
     ctx.restore();
   }
 };
-async function createChartPNG() {
+async function createChartPNG(title = chartTitle()) {
   await document.fonts.ready;
   const canvas = document.createElement("canvas");
   canvas.width = 2400;
@@ -2446,8 +2446,8 @@ async function createChartPNG() {
   ctx.fillRect(0, 0, 2400, 1400);
   ctx.fillStyle = "#243640";
   ctx.font = '500 44px "Source Sans"';
-  const titleLines = canvasLines(ctx, chartTitle(), 2200);
-  titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52));
+  const titleLines = canvasLines(ctx, title, 2200);
+  titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52, 2200));
   ctx.font = '22px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts keep published units; growth rates are labeled in the legend."), 2180);
   const sourceText =
@@ -2462,7 +2462,7 @@ async function createChartPNG() {
   const sourceLines = canvasLines(ctx, sourceText, 2180);
   const sourceY = 1345 - (sourceLines.length - 1) * 28;
   const noteY = sourceY - 40 - Math.max(0, noteLines.length - 1) * 26;
-  const plotTop = 120 + (titleLines.length - 1) * 52;
+  const plotTop = titleLines.length ? 120 + (titleLines.length - 1) * 52 : 64;
   const plotHeight = (noteLines.length ? noteY - 35 : sourceY - 45) - plotTop;
   const plot = document.createElement("canvas");
   plot.width = 2200;
@@ -2517,7 +2517,7 @@ async function createChartPNG() {
     }, "image/png"),
   );
 }
-async function exportChart(mode) {
+async function exportChart(mode, title) {
   const button = $(mode === "share" ? "share" : "png"),
     status = $("share-status");
   if (button.disabled) return;
@@ -2525,7 +2525,7 @@ async function exportChart(mode) {
   status.hidden = true;
   const filename = downloadPrefix + "-" + $("end").value + ".png";
   try {
-    const blob = await createChartPNG();
+    const blob = await createChartPNG(title);
     if (mode === "share") {
       const file = new File([blob], filename, { type: "image/png" });
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
@@ -2550,7 +2550,44 @@ async function exportChart(mode) {
     button.disabled = false;
   }
 }
-$("png").onclick = () => exportChart("download");
+function createPngTitleDialog() {
+  const dialog = document.createElement("dialog");
+  dialog.className = "png-title-dialog";
+  dialog.setAttribute("aria-labelledby", "png-title-heading");
+  dialog.innerHTML = `
+    <form>
+      <h2 id="png-title-heading">Save chart as PNG</h2>
+      <label for="png-title">Chart title <span>(optional)</span></label>
+      <input id="png-title" type="text" maxlength="140" aria-describedby="png-title-help" autofocus>
+      <p id="png-title-help">Leave blank to save without a title.</p>
+      <div class="png-title-actions">
+        <button type="button">Cancel</button>
+        <button type="submit">Save PNG</button>
+      </div>
+    </form>`;
+  const input = dialog.querySelector("input");
+  dialog.querySelector('[type="button"]').onclick = () => dialog.close();
+  dialog.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    const title = input.value.trim();
+    dialog.close();
+    exportChart("download", title);
+  };
+  document.body.append(dialog);
+  return dialog;
+}
+let pngTitleDialog;
+$("png").onclick = event => {
+  if (!desktopChartStyling() || event.pointerType === "touch") {
+    exportChart("download");
+    return;
+  }
+  pngTitleDialog ||= createPngTitleDialog();
+  const input = pngTitleDialog.querySelector("input");
+  input.value = chartTitle();
+  pngTitleDialog.showModal();
+  input.select();
+};
 $("share").onclick = () => exportChart("share");
 load(true).catch((error) => {
   console.error("Dashboard load failed",error);

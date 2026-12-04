@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8");
 const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
 const palette=["#174f7c","#8b4857","#669c99","#a88340","#6974a0"];
 const ctx=vm.createContext({colors:palette,chartStyles:{},spendingView:false,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE",family:"PCE"},{id:"core",name:"Core PCE",family:"PCE"}]},displaySeriesName:s=>s.name});
-vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG()"),ctx);
+vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG("),ctx);
 for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]]) {
   ctx.matchMedia=query=>{
     assert.equal(query,"(any-pointer: fine) and (any-hover: hover)");
@@ -67,3 +67,4 @@ assert.ok(boxes[0][0]+boxes[0][2]<1900 && boxes[0][1]+boxes[0][3]<1080,"Legend r
 assert.equal(texts.join(" "),labels.join(" "),"Wrapped legend retains every word");
 assert.deepEqual(strokes[0],[14,8],"Legend shows the exported line style");
 console.log("Chart styles stay independent; formal titles and inset legends preserve labels and dash styles.");
+

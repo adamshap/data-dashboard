@@ -1726,3 +1726,24 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 
 .barometer-grid .barometer-method { margin: 6px auto 0; max-width: 400px; }
 .barometer-grid .barometer-method summary { margin-inline: auto; }
+
+.png-title-dialog {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 22px;
+  border: 1px solid #dce4e8;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px #24364024;
+  color: #243640;
+  background: #fff;
+}
+.png-title-dialog::backdrop { background: #24364038; }
+.png-title-dialog h2 { margin: 0 0 16px; font-size: 20px; font-weight: 600; }
+.png-title-dialog label { font-weight: 550; }
+.png-title-dialog label span, #png-title-help { color: #60727d; font-size: 13px; font-weight: 400; }
+.png-title-dialog input { width: 100%; height: 40px; }
+#png-title-help { margin: 5px 0 0; }
+.png-title-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.png-title-actions button { min-height: 36px; padding: 4px 12px; border-color: transparent; }
+.png-title-actions button[type="submit"] { color: #fff; background: #174f7c; }
+.png-title-actions button[type="submit"]:hover { background: #123c5c; }
