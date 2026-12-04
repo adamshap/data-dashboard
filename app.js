@@ -4496,7 +4496,10 @@ function initChartCommands() {
       </div>
       <button type="submit">Run</button>
     </form>
-    <p id="command-help"><span class="command-keyboard">Tab to complete · </span><a href="analytics-preferences.html">Command statistics</a></p>
+    <div class="command-assist">
+      <button type="button" class="command-complete" hidden>Complete suggestion</button>
+      <p id="command-help"><span class="command-keyboard">Tab to complete · </span><a href="analytics-preferences.html">Command statistics</a></p>
+    </div>
     <p class="command-result" role="status"></p>
     <div class="command-examples" aria-label="Suggested commands"></div>`;
   const legend=document.createElement("ul");
@@ -4512,6 +4515,7 @@ function initChartCommands() {
   const form=panel.querySelector("form");
   const result=panel.querySelector(".command-result");
   const suggestions=panel.querySelector(".command-examples");
+  const completeButton=panel.querySelector(".command-complete");
   const ghost=panel.querySelector(".command-ghost");
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
@@ -4545,13 +4549,24 @@ function initChartCommands() {
     return input.selectionStart===input.value.length && input.selectionEnd===input.value.length;
   }
   function syncPrediction() {
-    const visible=prediction && atEnd() && !input.readOnly && document.activeElement===input;
-    ghost.hidden=!visible;
-    if (!visible) return;
+    const available=Boolean(prediction) && atEnd() && !input.readOnly;
+    completeButton.hidden=!available;
+    ghost.hidden=!(available && document.activeElement===input);
+    if (ghost.hidden) return;
     ghostPrefix.textContent=input.value;
     ghostSuffix.textContent=prediction;
     ghostText.style.transform="translateX("+(-input.scrollLeft)+"px)";
   }
+  function acceptPrediction() {
+    if (!prediction || !atEnd() || input.readOnly) return false;
+    input.value+=prediction;
+    if (!/\s$/.test(input.value)) input.value+=" ";
+    input.focus();
+    input.setSelectionRange(input.value.length,input.value.length);
+    updateSuggestions();
+    return true;
+  }
+  completeButton.addEventListener("click",acceptPrediction);
   function complete(value, prior="") {
     input.value=prior+value;
     input.focus();
@@ -4740,12 +4755,8 @@ function initChartCommands() {
       return;
     }
     if (!event.isComposing && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
-        (event.key==="Tab" || event.key==="ArrowRight") && prediction && atEnd() && !input.readOnly) {
+        (event.key==="Tab" || event.key==="ArrowRight") && acceptPrediction()) {
       event.preventDefault();
-      input.value+=prediction;
-      if (!/\s$/.test(input.value)) input.value+=" ";
-      input.setSelectionRange(input.value.length,input.value.length);
-      updateSuggestions();
       return;
     }
     if (event.key==="ArrowDown" && suggestions.firstElementChild) {
