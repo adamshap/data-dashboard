@@ -684,6 +684,7 @@ const ChartCommands = (() => {
     return rates.find(([,pattern])=>new RegExp("^(?:"+pattern+")$","i").test(text))?.[0];
   }
   function seriesQuery(text="") {
+    if (treasuryBreakeven.test(text) && treasuryBreakevenHorizon(text)) return {name:text};
     let name=text.replace(/^(?:the|teh|hte|thhe|tge|thw|tne)\s+/i,"").replace(/\s+series$/i,"");
     const suffixPattern=new RegExp("^(.+?)\\s+(?:(?:in|as|at|on) )?\\(?"+ratePhrase+"\\)?(?: terms| basis| rates)?$","i");
     const chosen=new Set();
