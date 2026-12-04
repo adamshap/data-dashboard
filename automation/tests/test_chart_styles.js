@@ -16,13 +16,15 @@ vm.runInContext(slice("function seriesAtChartClick(", "function draw("), ctx);
 const mixedChart = {
   data: {datasets:[{seriesId:"headline"},{seriesId:"core"}]},
   getSortedVisibleDatasetMetas:()=>[
-    {index:0,type:"bar",data:[]},
+    {index:0,type:"bar",data:[{y:20,base:60,inRange:(x,y)=>x>=24 && x<=36 && y>=20 && y<=60}]},
     {index:1,type:"line",data:[{x:0,y:40},{x:60,y:20}]},
   ],
-  getElementsAtEventForMode:()=>[{datasetIndex:0}],
 };
 assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:30}),"core","Clicking a line segment over bars selects the line");
-assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:52}),"headline","Clicking away from the line selects the bar");
+assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:52}),"headline","Clicking within the bar chooses its own style");
+assert.equal(ctx.seriesAtChartClick(mixedChart,{x:80,y:52}),undefined,"Clicking empty space keeps the style menu closed");
+mixedChart.data.datasets[1]={seriesId:"core",isAnalysis:true,analysisIndex:0};
+assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:30}),0,"The first analysis overlay can be styled independently");
 assert.equal(ctx.chartTitle(),"PCE Inflation");
 ctx.selected=["headline","core"];
 assert.equal(ctx.chartTitle(),"PCE Inflation");

@@ -187,6 +187,13 @@ assert.equal(commands.inlineSuffix("What's the corr",commands.predictivePhrases(
 assert.equal(commands.inlineSuffix("Shade from March 2020 to June 2020 and la",
   commands.predictivePhrases("Shade from March 2020 to June 2020 and la")),"bel it ");
 assert.equal(commands.inlineSuffix("Put an event on Sept",commands.predictivePhrases("Put an event on Sept")),"ember ");
+for (const phrase of ["Put an event marker in m", "Place a vertical line at y", "Shade a period from March 2020 to m"]) {
+  assert.equal(commands.dateAnnotationIntent(phrase),true,phrase);
+  assert.ok(!commands.predictivePhrases(phrase).some(choice=>/m\/m|y\/y|monthly|annualized/.test(choice)),phrase);
+}
+assert.equal(commands.dateAnnotationIntent("Put real GDP on the right axis"),false);
+assert.ok(commands.starterSuggestions("Add").includes("Add an event on DATE"));
+assert.equal(commands.inlineSuffix("Add an event ",commands.predictivePhrases("Add an event ")),"on ");
 assert.equal(commands.parse("Dallas Fed trimmed mean in m/m").series,"Dallas Fed trimmed mean m/m");
 assert.equal(commands.parse("Dallas Fed trimmed mean as bars").type,"bar");
 assert.ok(commands.starterSuggestions("Show").includes("Show SERIES relative to its START–END average"));
@@ -352,6 +359,18 @@ assert.deepEqual(commands.parse("core and headline PCE"),
   {action:"compare",series:"core PCE",other:"headline PCE",period:undefined});
 assert.deepEqual(commands.parse("Normalize core and headline PCE to 2020-03").names,["core PCE","headline PCE"]);
 assert.equal(commands.parse("Index real GDP to 2019 Q4").base,"2019 Q4");
+for (const [phrase,names] of [
+  ["show me cumulative core PCE against Headline PCE since march 2022",["core PCE","Headline PCE"]],
+  ["Compare cumulative core PCE and cumulative headline PCE since 2022-03",["core PCE","headline PCE"]],
+  ["Plot cumulative real GDP versus real PCE from Q1 2019",["real GDP","real PCE"]],
+]) {
+  const result=commands.parse(phrase);
+  assert.equal(result.kind,"cumulativeGrowth",phrase);
+  assert.deepEqual(result.names,names,phrase);
+}
+assert.deepEqual(commands.predictivePhrases("Show cumulative Core PCE in y"),[]);
+assert.deepEqual(commands.predictivePhrases("Plot cumulative Core PCE against Headline PCE in mo"),[]);
+assert.ok(commands.predictivePhrases("Show cumulative Core PCE since Mar").includes("Show cumulative Core PCE since March "));
 assert.deepEqual(commands.anchoredPath([8,10,11,12],null,1,false).map(v=>v===null ? null : Math.round(v)),[null,100,110,120]);
 const growth=commands.anchoredPath(null,[null,10,20,null,4],0,true);
 assert.ok(Math.abs(growth[2]-32)<1e-9);

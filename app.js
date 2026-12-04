@@ -215,7 +215,9 @@ function seriesChartType(id, defaultType = selectedChartType()) {
   return typeof chartStyles === "undefined" ? preferred : chartStyles[id]?.type || preferred;
 }
 function seriesLineStyle(s) {
-  const style = typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : "regular";
+  return lineStyleFor(typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : undefined);
+}
+function lineStyleFor(style) {
   return { width: style === "bold" ? 4 : 2.4, dash: style === "dashed" ? [8, 5] : [] };
 }
 function chartInputIds(ids=selected, catalog) {
@@ -1525,15 +1527,13 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   return [name,reading];
 }
 function seriesAtChartClick(chart, event) {
-  const stackedBar=chart.getElementsAtEventForMode(event,"point",{intersect:true},false)
-    .find(hit=>chart.data.datasets[hit.datasetIndex].stack==="contributions");
-  if (stackedBar) return chart.data.datasets[stackedBar.datasetIndex].seriesId;
+  const target=dataset=>dataset.isAnalysis ? dataset.analysisIndex : dataset.seriesId;
+  const visible=chart.getSortedVisibleDatasetMetas();
   let closestLine;
-  let distance = 7;
-  for (const meta of chart.getSortedVisibleDatasetMetas()) {
+  let distance=8;
+  for (const meta of visible) {
     if (meta.type !== "line") continue;
     const dataset = chart.data.datasets[meta.index];
-    if (dataset.isAnalysis) continue;
     let previous;
     for (const point of meta.data) {
       if (point.skip || !Number.isFinite(point.y)) {
@@ -1550,16 +1550,21 @@ function seriesAtChartClick(chart, event) {
       const gap = Math.hypot(event.x - start.x - fraction * dx, event.y - start.y - fraction * dy);
       if (gap < distance) {
         distance = gap;
-        closestLine = dataset.seriesId;
+        closestLine = target(dataset);
       }
     }
   }
-  if (closestLine) return closestLine;
+  if (distance<=4) return closestLine;
 
-  const isSource = hit => !chart.data.datasets[hit.datasetIndex].isAnalysis;
-  const hit = chart.getElementsAtEventForMode(event, "nearest", {intersect: true}, false).find(isSource)
-    || chart.getElementsAtEventForMode(event, "nearest", {intersect: false}, false).find(isSource);
-  return hit && chart.data.datasets[hit.datasetIndex].seriesId;
+  for (const meta of visible) {
+    if (meta.type!=="bar") continue;
+    // Use the drawn rectangle so a click inside a stacked or narrow bar
+    // resolves to that dataset instead of a nearby tooltip point.
+    const bar=meta.data.find(element=>Number.isFinite(element.y) && element.y!==element.base &&
+      element.inRange(event.x,event.y,false));
+    if (bar) return target(chart.data.datasets[meta.index]);
+  }
+  return closestLine;
 }
 function draw() {
   rememberViewPreferences();
@@ -1583,15 +1588,7 @@ function draw() {
       remove = document.createElement("button");
     swatch.className = "swatch";
     if (desktopChartStyling()) {
-      swatch.classList.add("series-style-trigger");
-      swatch.type = "button";
-      swatch.style.setProperty("--series-color",d.borderColor);
-      swatch.style.setProperty("--series-weight",d.borderWidth+"px");
-      swatch.dataset.type = d.type;
-      swatch.dataset.line = seriesLineStyle({id:d.seriesId}).dash.length ? "dashed" : "regular";
-      swatch.setAttribute("aria-label","Style: "+displaySeriesName(items.find(s=>s.id===d.seriesId)));
-      swatch.title = "Change series style";
-      swatch.onclick = () => openChartStyle(d.seriesId,swatch.getBoundingClientRect());
+      configureStyleTrigger(swatch,d,d.seriesId,displaySeriesName(items.find(s=>s.id===d.seriesId)));
     } else swatch.style.background = d.borderColor;
     remove.className = "remove-series";
     remove.textContent = "×";
@@ -1611,9 +1608,7 @@ function draw() {
     $("legend").append(chip);
   });
   const styleHint=$("chart-style-hint");
-  styleHint.hidden = !desktopChartStyling() || !selected.length;
-  styleHint.textContent=datasets.some(d=>d.stack==="contributions")
-    ? "Click a bar to change its color." : "Click a series to change its style.";
+  styleHint.hidden = !desktopChartStyling() || !hasDatasets;
   $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
@@ -1748,10 +1743,10 @@ function draw() {
       },
       onClick: (event, elements, instance) => {
         if (!desktopChartStyling() || event.native?.pointerType === "touch") return;
-        const seriesId = seriesAtChartClick(instance, event);
-        if (!seriesId) return;
+        const target = seriesAtChartClick(instance, event);
+        if (target === undefined) return;
         const box = instance.canvas.getBoundingClientRect();
-        openChartStyle(seriesId,
+        openChartStyle(target,
           {left:box.left+event.x,top:box.top+event.y,bottom:box.top+event.y});
       },
       interaction: { intersect: false, mode: "index" },
@@ -2824,27 +2819,48 @@ function initChartStyleMenu() {
   });
   document.body.append(chartStyleMenu);
 }
-function refreshChartStyleMenu() {
-  const s=data.series.find(s=>s.id===styledSeries);
-  chartStyleMenu.querySelector("h3").textContent=displaySeriesName(s);
-  const color=seriesColor(s,selected.indexOf(styledSeries));
-  chartStyleMenu.querySelectorAll("[data-color]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.color===color)));
-  const line=chartStyles[styledSeries]?.line || "regular";
-  chartStyleMenu.querySelectorAll("[data-line]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.line===line)));
-  const type = seriesChartType(styledSeries);
-  chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button =>
-    button.setAttribute("aria-pressed", String(button.dataset.chartStyle === type)));
-  chartStyleMenu.querySelector(".style-lines").hidden=type!=="line";
+function configureStyleTrigger(button,dataset,target,label) {
+  button.classList.add("series-style-trigger");
+  button.type="button";
+  button.style.setProperty("--series-color",dataset.borderColor);
+  button.style.setProperty("--series-weight",dataset.borderWidth+"px");
+  button.dataset.type=dataset.type;
+  button.dataset.line=dataset.borderDash?.length ? "dashed" : "regular";
+  button.setAttribute("aria-label","Style: "+label);
+  button.title="Change series style";
+  button.onclick=()=>openChartStyle(target,button.getBoundingClientRect());
 }
-function openChartStyle(id,box) {
+function refreshChartStyleMenu() {
+  const analysis=typeof styledSeries==="number";
+  const dataset=chart.data.datasets.find(d=>analysis ? d.analysisIndex===styledSeries : !d.isAnalysis && d.seriesId===styledSeries);
+  if (!dataset) return false;
+  const label=analysis ? dataset.label : displaySeriesName(data.series.find(s=>s.id===styledSeries));
+  chartStyleMenu.querySelector("h3").textContent=label;
+  chartStyleMenu.querySelectorAll("[data-color]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.color===dataset.borderColor)));
+  const style=analysis ? chartAnalysis[styledSeries].style : chartStyles[styledSeries];
+  const line=style?.line || (dataset.borderDash?.length ? "dashed" : "regular");
+  chartStyleMenu.querySelectorAll("[data-line]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.line===line)));
+  chartStyleMenu.querySelector(".style-chart-types").hidden=analysis;
+  chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button =>
+    button.setAttribute("aria-pressed",String(button.dataset.chartStyle===dataset.type)));
+  chartStyleMenu.querySelector(".style-lines").hidden=dataset.type!=="line";
+  return true;
+}
+function openChartStyle(target,box) {
   if (!desktopChartStyling()) return;
-  styledSeries=id;refreshChartStyleMenu();
+  styledSeries=target;
+  if (!refreshChartStyleMenu()) return;
   chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
   chartStyleMenu.showModal();
   chartStyleMenu.style.top=Math.max(12,Math.min(box.bottom+8,innerHeight-chartStyleMenu.offsetHeight-12))+"px";
 }
 function setChartStyle(change) {
-  chartStyles[styledSeries]={...chartStyles[styledSeries],...change};
+  if (typeof styledSeries==="number") {
+    const command=chartAnalysis[styledSeries];
+    command.style={...command.style,...change};
+  } else {
+    chartStyles[styledSeries]={...chartStyles[styledSeries],...change};
+  }
   draw();renderSources();refreshChartStyleMenu();
   const top = chartStyleMenu.getBoundingClientRect().top;
   chartStyleMenu.style.top = Math.max(12, Math.min(top, innerHeight - chartStyleMenu.offsetHeight - 12)) + "px";
@@ -3035,7 +3051,9 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
     const sameUnits=["benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
-    const color=sameUnits ? original.borderColor : colorsByOperation[i];
+    const style=command.style;
+    const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
+    const line=["regular","bold","dashed"].includes(style?.line) ? lineStyleFor(style.line) : {width:1.8,dash:[5,4]};
     const unit=command.sourceUnit || original.unit;
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
     const label=command.label+(relativePercent?" (pp)":"");
@@ -3043,7 +3061,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       ...original,label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       stack:undefined,
       yAxisID:sameUnits?original.yAxisID:"analysis",data:values,rawValues:values,spanGaps:false,
-      borderColor:color,backgroundColor:color,borderWidth:1.8,borderDash:[5,4],
+      borderColor:color,backgroundColor:color,borderWidth:line.width,borderDash:line.dash,
     }];
   });
 }
@@ -3054,10 +3072,16 @@ function renderChartAnalysis(overlays) {
   legend.hidden=!chartAnalysis.length;
   for (const [i,command] of chartAnalysis.entries()) {
     const item=document.createElement("li");
-    const line=document.createElement("span");
-    line.className="analysis-swatch";
     const overlay=overlays.find(d=>d.analysisIndex===i);
-    line.style.color=overlay?.borderColor || "#647783";
+    const editable=overlay && desktopChartStyling();
+    const line=document.createElement(editable ? "button" : "span");
+    if (editable) {
+      configureStyleTrigger(line,overlay,i,overlay.label);
+    } else {
+      line.className="analysis-swatch";
+      line.style.color=overlay?.borderColor || "#647783";
+      if (overlay) line.style.borderBottomStyle=overlay.borderDash.length ? "dashed" : "solid";
+    }
     const label=document.createElement("span");
     label.textContent=overlay?.label || command.label+" · outside view or unavailable";
     const remove=document.createElement("button");
@@ -3068,7 +3092,7 @@ function renderChartAnalysis(overlays) {
       chartAnalysis.splice(i,1);
       renderSources();
       draw();
-      (legend.querySelector("button") || document.querySelector(".chart-commands > summary")).focus({preventScroll:true});
+      (legend.querySelector("button[aria-label^=Remove]") || document.querySelector(".chart-commands > summary")).focus({preventScroll:true});
     };
     item.append(line,label,remove);
     legend.append(item);
@@ -3589,7 +3613,7 @@ function initChartCommands() {
   function complete(value, prior="") {
     input.value=prior+value;
     input.focus();
-    const blank=/\b(?:SERIES|START|END|LABEL|N)\b/.exec(value);
+    const blank=/\b(?:SERIES|START|END|DATE|LABEL|N)\b/.exec(value);
     if(blank) input.setSelectionRange(prior.length+blank.index,prior.length+blank.index+blank[0].length);
     updateSuggestions();
   }
@@ -3675,10 +3699,12 @@ function initChartCommands() {
       matches=ChartCommands.filterOptions.map(method=>"Filter "+current+" using "+method);
     }
     const event=ChartCommands.parse(text);
-    if (event?.action==="event" && !event.label && ChartCommands.eventPeriod(event.date))
-      matches=[text+" labeled ",...matches.filter(value=>value!==text)];
-    if (event?.action==="shade" && !event.label && ChartCommands.shadePeriod(event.dates))
-      matches=[text+" and label it ",...matches.filter(value=>value!==text)];
+    const annotation=ChartCommands.dateAnnotationIntent(typed);
+    const labelChoices=[];
+    if (!failed && event?.action==="event" && !event.label && ChartCommands.eventPeriod(event.date))
+      labelChoices.push(text+" labeled ");
+    if (!failed && event?.action==="shade" && !event.label && ChartCommands.shadePeriod(event.dates))
+      labelChoices.push(text+" and label it ");
     if (failed) matches=[...new Set([...(alternatives || []),...matches,...ChartCommands.suggest(text)])];
     else if (query && !matches.length) matches=ChartCommands.suggest(text);
     if (!query) matches=["Show ","Add ","What’s ","Plot ","Detrend ","Filter ","Shade ","Remove "];
@@ -3696,16 +3722,18 @@ function initChartCommands() {
       const key=normalizeCommandName(name);
       const setter=/^(?:normali[sz]e|rebase|index)/i.test(lead);
       if (key && !/\b(?:since|from|to|using)\b/i.test(name)) {
-        const operand=name.trimEnd();
+        const operand=(pair?.[2] || name).trimEnd();
+        const stem=pair?.[1] || lead;
         const suffix=setter ? " to START" : " since START";
-        if (/^(?:the |these |selected )?series$/i.test(operand) || commandCatalogMatches(operand).length===1)
-          anchoredChoices.unshift(lead+operand+suffix);
-        else for (const {text} of seriesCompletionChoices(data.series,key,operand).slice(0,5))
-          anchoredChoices.push(lead+text+suffix);
+        if (/^(?:the |these |selected )?series$/i.test(operand) || commandCatalogMatches(operand).length===1) {
+          anchoredChoices.unshift(stem+operand+suffix);
+          if (!setter && !pair) anchoredChoices.push(stem+operand+" against SERIES since START");
+        } else for (const {text} of seriesCompletionChoices(data.series,normalizeCommandName(operand),operand).slice(0,5))
+          anchoredChoices.push(stem+text+suffix);
       }
     }
     const catalogMatches=name=>commandCatalogMatches(name).length===1;
-    const requests=failed || !data ? [] : pair
+    const requests=failed || !data || anchored ? [] : pair
       ? ChartCommands.seriesRequestSuggestions("Show "+pair[2],catalogMatches,true,commandRatesFor)
         .map(choice=>pair[1]+choice.slice(5))
       : ChartCommands.seriesRequestSuggestions(typed,catalogMatches,false,commandRatesFor);
@@ -3725,11 +3753,15 @@ function initChartCommands() {
         }
       }
     }
-    if (!failed) matches=[...new Set(starter.length
+    if (anchored) matches=[...new Set([...anchoredChoices,...continuations,...inline])];
+    else if (annotation) matches=[...new Set([...labelChoices,...continuations,...starter])];
+    else if (!failed) matches=[...new Set(starter.length
       ? [...matches.slice(0,6),...contributions.slice(0,2),...matches.slice(6)]
       : [...contributions,...averageChoices,...gapChoices,...anchoredChoices,...continuations,...nextSteps,...requests,...matches])];
     const limit=!query || filter || /^filter$/i.test(text) || starter.length || nextSteps.length ? 8 : 5;
-    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...contributions,...averageChoices,...gapChoices,...anchoredChoices,...requests,...continuations,...nextSteps,...matches]);
+    const predictions=annotation ? matches : anchored ? [...inline,...matches]
+      : [...inline,...contributions,...averageChoices,...gapChoices,...requests,...continuations,...nextSteps,...matches];
+    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,predictions);
     syncPrediction();
     suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
   }
