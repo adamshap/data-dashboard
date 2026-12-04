@@ -3513,19 +3513,34 @@ function repeatSource(gap=false) {
     || chartAnalysis.findLast(item=>!item.gapBenchmark);
   return entry || (selected.length ? {ids:[...selected]} : null);
 }
+function repeatRate(source,target,rate) {
+  if (source.id===target.id || (rate==="reported" && !hasSeriesRates(target))) return {rate};
+  // Keep the published NY Fed trend intact and compare it with year-over-year observed inflation.
+  if (rate==="year" && target.id==="mct") return {rate:"reported"};
+  const requested=source.id==="mct" && rate==="reported" ? "year" : rate;
+  const matched=commandRateChoice(target,requested);
+  if (matched) return {rate:matched};
+  const label=rateChoices(null,[source]).find(([value])=>value===requested)?.[1] || seriesRateLabel(source,rate);
+  return {error:legendSeriesName(target)+" does not offer the original rate ("+label+")."};
+}
 function repeatedCalculation(source,replacements,items,colorIndex) {
   const ids=source.ids.map(id=>replacements.get(id) || id);
   const rate=$("rate").value;
   const inputs=ids.map(id=>items.find(item=>item.id===id));
-  const rates=inputs.map((item,i)=>{
-    const original=data.series.find(s=>s.id===source.ids[i]);
-    const previous=source.sourceRates?.[i] || selectedSeriesRate(original,rate);
-    return commandRateChoice(item,previous) || selectedSeriesRate(item,rate);
-  });
-  const gapInput=source.gapInput && repeatedCalculation(source.gapInput,replacements,items,colorIndex);
-  const seriesInput=source.seriesInput && repeatedCalculation(source.seriesInput,replacements,items,colorIndex);
-  const units=inputs.map((item,i)=>chartDataset(item,[],rates[i],selectedChartType(),colorIndex).unit);
   const anchored=["cumulativeGrowth","normalizedIndex"].includes(source.kind);
+  const gapInput=source.gapInput && repeatedCalculation(source.gapInput,replacements,items,colorIndex);
+  if (gapInput?.error) return gapInput;
+  const seriesInput=source.seriesInput && repeatedCalculation(source.seriesInput,replacements,items,colorIndex);
+  if (seriesInput?.error) return seriesInput;
+  const choices=inputs.map((item,i)=>{
+    if (anchored || gapInput || seriesInput) return {rate:selectedSeriesRate(item,rate)};
+    const original=items.find(s=>s.id===source.ids[i]);
+    return repeatRate(original,item,source.sourceRates?.[i] || selectedSeriesRate(original,rate));
+  });
+  const unavailable=choices.find(choice=>choice.error);
+  if (unavailable) return unavailable;
+  const rates=choices.map(choice=>choice.rate);
+  const units=inputs.map((item,i)=>chartDataset(item,[],rates[i],selectedChartType(),colorIndex).unit);
   const sourceUnit=anchored ? source.sourceUnit : (gapInput || seriesInput)?.sourceUnit ||
     (source.selectedGap ? units[0]!==units[1] ? "difference" : units[0]==="percent" ? "pp" : units[0] : units[0]);
   const names=gapInput ? ["Gap"] : seriesInput ? [seriesInput.label] : inputs.map(legendSeriesName);
@@ -3553,17 +3568,24 @@ async function repeatChart(command) {
   catch {return {error:"Could not load the requested series."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   if (!source.kind) {
-    const before=source.ids.map(id=>({id,rate:chartRates[id],axis:chartAxes[id],style:chartStyles[id]}));
+    const originals=chartSeries(source.ids);
     const next=[...new Set([...selected,...ids])];
+    const quarterly=(spendingView || isLaborView()) &&
+      chartInputIds(next).some(id=>snapshot.series.find(s=>s.id===id).frequency==="Quarterly");
+    const edits=ids.flatMap((id,i)=>{
+      const original=originals[i] || originals[0];
+      if (original.id===id) return [];
+      const target=snapshot.series.find(s=>s.id===id);
+      const item=quarterly ? asQuarterlySeries(target,snapshot.dates) : target;
+      return [{id,original,...repeatRate(original,item,selectedSeriesRate(original,"series"))}];
+    });
+    const unavailable=edits.find(edit=>edit.error);
+    if (unavailable) return unavailable;
     if (!await changeSelection(next)) return {error:"Could not add the requested series."};
-    for (const [i,id] of ids.entries()) {
-      if (before.some(item=>item.id===id)) continue;
-      const prior=before[i] || before[0];
-      const item=chartSeries().find(series=>series.id===id);
-      const chosen=prior.rate && commandRateChoice(item,prior.rate);
-      if (chosen) chartRates[id]=chosen;
-      if (prior.axis) chartAxes[id]=prior.axis;
-      if (prior.style) chartStyles[id]={...prior.style,color:undefined};
+    for (const {id,original,rate} of edits) {
+      if (rate!=="reported") chartRates[id]=rate;
+      if (chartAxes[original.id]) chartAxes[id]=chartAxes[original.id];
+      if (chartStyles[original.id]) chartStyles[id]={...chartStyles[original.id],color:undefined};
     }
     if ($("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
     draw();renderSources();
@@ -3581,6 +3603,7 @@ async function repeatChart(command) {
   for (const targets of groups) {
     const replacements=new Map(targets.map((id,i)=>[source.ids[i],id]));
     const candidate=repeatedCalculation(source,replacements,inputs,chartAnalysis.length+additions.length);
+    if (candidate.error) return candidate;
     if (candidate.ids.length===2 && candidate.ids[0]===candidate.ids[1])
       return {error:"Choose two different series for the calculation."};
     if (chartAnalysis.some(item=>item.label===candidate.label)) continue;
