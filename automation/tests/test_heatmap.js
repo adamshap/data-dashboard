@@ -1,7 +1,14 @@
 "use strict";
 const assert=require("node:assert/strict"), fs=require("node:fs"), vm=require("node:vm"), path=require("node:path");
-const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8"), ctx=vm.createContext({});
-vm.runInContext(source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap(")),ctx);
+const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8"), ctx=vm.createContext({selectedSeriesRate:()=>"year"});
+vm.runInContext(source.slice(source.indexOf("function heatmapEligible("),source.indexOf("function renderHeatmap(")),ctx);
+for (const unit of ["billions","millions","thousands","index","index_level","hours","weeks"])
+  assert.equal(ctx.heatmapEligible({id:"raw_level",unit,rates:{reported:[]}}),false,unit);
+for (const unit of ["percent","pp","share","ratio","per_1000"])
+  assert.equal(ctx.heatmapEligible({id:"rate",unit,rates:{reported:[]}}),true,unit);
+assert.equal(ctx.heatmapEligible({id:"reported_forecast",measure_type:"expectation",rates:{reported:[]}}),true);
+assert.equal(ctx.heatmapEligible({id:"jobs_change",unit:"thousands",rates:{reported:[]}}),true);
+assert.equal(ctx.heatmapEligible({id:"growth",rates:{year:[]}}),true);
 assert.equal(ctx.heatmapAtVerticalEdge(0,1000,480,-10),true);
 assert.equal(ctx.heatmapAtVerticalEdge(0,1000,480,10),false);
 assert.equal(ctx.heatmapAtVerticalEdge(520,1000,480,10),true);

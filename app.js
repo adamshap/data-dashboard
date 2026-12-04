@@ -155,7 +155,7 @@ function laborDisplay(s, value, rate) {
   rate=selectedSeriesRate(s,rate);
   if (["icsa","ccsa"].includes(s.id)) return value.toFixed(1)+" thousand";
   if (rate === "level" && s.measure_type !== "labor_level") return format(value) + " " + s.level_unit;
-  const suffix = {percent:"%",pp:" pp",thousands:" thousand",persons:" persons",weeks:" weeks",hours:" hours",ratio:"",index_level:" index"};
+  const suffix = {percent:"%",pp:" pp",thousands:" thousand",persons:" persons",weeks:" weeks",hours:" hours",ratio:"",per_1000:" per 1,000",index_level:" index"};
   return format(value) + (suffix[s.unit] ?? "");
 }
 function isIndexMeasure(s) {
@@ -272,6 +272,7 @@ function chartDateLabel(date) {
 function laborSeriesName(s, grouped = false) {
   const exact = {
     sf_fed_weather_payrolls:"Weather-adjusted payrolls (SF Fed)",
+    awhi:"Aggregate weekly hours · Production & nonsupervisory",
     jtshir:"Hiring rate",ce16ov:"Household employment",lns12500000:"Household employment · Full-time",lns12600000:"Household employment · Part-time",
     ce16ov_change:"Household employment · Monthly change",lns12500000_change:"Household employment · Full-time · Monthly change",lns12600000_change:"Household employment · Part-time · Monthly change",
     eciwag:"Wages & salaries · Private industry",ecicom:"Total compensation · Private industry",
@@ -327,6 +328,11 @@ function displaySeriesName(s, grouped = false) {
   }
   const activity={
     census_idea:"Census index of economic activity (IDEA)",housing_permits:"Housing permits",housing_under_construction:"Units under construction",housing_completions:"Housing completions",housing_starts:"Housing starts",vehicle_assemblies:"U.S. vehicle assemblies",
+    real_gdp_per_capita:"Real GDP per capita",real_gdi:"Real GDI",real_gdp_gdi_average:"Real GDP & GDI average",
+    real_final_sales:"Real final sales of domestic product",real_income_ex_transfers:"Real personal income ex transfers",
+    real_manufacturing_trade_sales:"Real manufacturing & trade sales",personal_saving_rate:"Personal saving rate",
+    new_home_sales:"New single-family home sales",fhfa_house_prices:"Purchase-only house prices (FHFA)",
+    mortgage_rate_30y:"30-year mortgage rate (Freddie Mac)",gdpnow_atlanta:"GDPNow (Atlanta Fed)",
     real_gdp:"Real GDP",real_private_final:"Real private domestic final sales",real_domestic_final:"Real final sales to domestic purchasers",
     output_gap:"Output gap (CBO)",real_pce:"Real consumer spending (PCE)",real_goods:"Real PCE · Goods",real_services:"Real PCE · Services",real_durables:"Real PCE · Durables",real_nondurables:"Real PCE · Nondurables",
     real_retail:"Real retail & food services sales",real_income:"Real Personal Income",real_disposable_income:"Real Disposable Personal Income",real_residential:"Real residential investment",real_business:"Real private nonresidential fixed investment",real_equipment:"Real equipment investment",real_structures:"Real business structures investment",real_intellectual:"Real intellectual property investment",
@@ -344,7 +350,7 @@ function displaySeriesName(s, grouped = false) {
   };
   const inflation={stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
   let name=activity[s.id] || inflation[s.id] || s.name;
-  if (grouped && ["real_gdp","real_private_final","real_domestic_final","real_pce","real_residential"].includes(s.id)) {
+  if (grouped && ["real_gdp","real_gdi","real_gdp_gdi_average","real_gdp_per_capita","real_final_sales","real_private_final","real_domestic_final","real_pce","real_residential"].includes(s.id)) {
     return (s.id === "real_residential" ? "Residential" : name) + " (NIPA)";
   }
   if(grouped && /^(supply|demand|ambiguous)_(headline|core)_pce$/.test(s.id)) return ({supply:"Supply-driven",demand:"Demand-driven",ambiguous:"Ambiguous"})[s.id.split("_")[0]];
@@ -871,6 +877,35 @@ const recessionPlugin = {
     ctx.restore();
   },
 };
+const chartReferencePlugin = {
+  id:"chartReferenceLabels",
+  afterDatasetsDraw(instance, _args, options) {
+    const {ctx,chartArea}=instance;
+    if (!chartArea) return;
+    ctx.save();
+    const size=options.fontSize || 13;
+    ctx.font="600 "+size+"px Source Sans, sans-serif";
+    ctx.textAlign="right";
+    ctx.textBaseline="bottom";
+    for (const [index,dataset] of instance.data.datasets.entries()) {
+      const value=dataset.data.find(Number.isFinite);
+      if (!dataset.referenceLabel || !Number.isFinite(value) || !instance.isDatasetVisible(index)) continue;
+      const axis=instance.scales[dataset.yAxisID];
+      if (!axis) continue;
+      const y=axis.getPixelForValue(value);
+      if (y<chartArea.top || y>chartArea.bottom) continue;
+      const baseline=y-size-4>=chartArea.top ? y-4 : y+size+4;
+      const x=chartArea.right-7;
+      ctx.lineWidth=3;
+      ctx.strokeStyle="#fff";
+      ctx.fillStyle=dataset.borderColor;
+      const maxWidth=Math.max(1,chartArea.width-14);
+      ctx.strokeText(dataset.referenceLabel,x,baseline,maxWidth);
+      ctx.fillText(dataset.referenceLabel,x,baseline,maxWidth);
+    }
+    ctx.restore();
+  },
+};
 const chartEventPlugin = {
   id: "chartEvents",
   afterDatasetsDraw(instance, _args, options) {
@@ -966,6 +1001,7 @@ let seriesGroups = [
       "services",
       "core_services",
       "pce_nonhousing_services",
+      "pce_ex_food_energy_housing","pce_ex_food_energy_housing_used_vehicles",
       "durables",
       "nondurables",
       "food",
@@ -1754,7 +1790,7 @@ function draw() {
     return;
   }
   chart = new Chart($("chart"), {
-    plugins: [recessionPlugin,chartEventPlugin],
+    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin],
     type: chartType,
     data: cfg,
     options: {
@@ -1995,6 +2031,12 @@ window.addEventListener("resize", () => {
   if (window.innerWidth <= 640) closeDateRange();
   else positionDateRange();
 });
+function heatmapEligible(s) {
+  if (!s.rates.reported) return Boolean(s.rates[selectedSeriesRate(s, "heatmap")]);
+  return ["percent","pp","ratio","share","per_1000"].includes(s.unit)
+    || ["expectation","trend"].includes(s.measure_type)
+    || s.id.endsWith("_change") || s.id === "sf_fed_weather_payrolls";
+}
 function heatmapSeries(s, dates, rate = "year") {
   if (rate === "heatmap" && s.heatmap_preview) {
     const preview=s.heatmap_preview;
@@ -2135,7 +2177,7 @@ function renderHeatmap() {
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = data.dates.slice(-12), head = document.createElement("tr"), rate = "heatmap";
-  $("heatmap-rate-note").textContent = "Year-over-year growth where applicable; published measures keep their units.";
+  $("heatmap-rate-note").textContent = "Year-over-year growth where applicable. Rates, shares and ratios keep their published units.";
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -2150,7 +2192,7 @@ function renderHeatmap() {
   let rowIndex = 0, previousFamily = "";
   $("heatmap-table").classList.toggle("heatmap-grouped",spendingView || isLaborView());
   for (const [group, ids, , manufacturing] of heatmapGroups(visibleSeriesGroups())) {
-    const items = ids.map(id => data.series.find(s => s.id === id)).filter(s=>s && !s.picker_only && laborHeatmapVisible(s));
+    const items = ids.map(id => data.series.find(s => s.id === id)).filter(s=>s && !s.picker_only && heatmapEligible(s) && laborHeatmapVisible(s));
     if (!items.length) continue;
     const headings=heatmapGroupLabels(group,spendingView || isLaborView());
     if (headings.family && headings.family!==previousFamily) {
@@ -2180,7 +2222,7 @@ function renderHeatmap() {
       label.scope = "row";
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
-      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? s.id === "longterm_share" ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.measure_type === "activity_level" ? (s.unit === "thousands" ? " (thous., SAAR)" : " (mn, SAAR)") : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? s.id === "gscpi" ? " (std. dev.)" : " (index)" : " (%)");
+      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? ["longterm_share","initial_claims_per_1000"].includes(s.id) ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.measure_type === "activity_level" ? (s.unit === "thousands" ? " (thous., SAAR)" : " (mn, SAAR)") : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? s.id === "gscpi" ? " (std. dev.)" : " (index)" : " (%)");
       const nameText=label.textContent;label.replaceChildren(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
@@ -2293,7 +2335,7 @@ function laborHeatmapVisible(s) {
   if (family === "All") return true;
   if (family !== "Overview") return s.family === family;
   if (s.id === "sf_fed_weather_payrolls") return true;
-  return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","uempmed","icsa","ccsa","unemployment_gap","census_labor_shortage","shortage_labor"]).has(s.id);
+  return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","awhi","initial_claims_per_1000","unemployment_gap","census_labor_shortage","shortage_labor"]).has(s.id);
 }
 if (isLaborView()) $("labor-heatmap-family").addEventListener("change",()=>{renderHeatmap();syncHeatmapView();});
 // Keep native momentum scrolling inside the table. The edge guard backs up
@@ -2674,7 +2716,7 @@ async function createChartPNG(title = chartTitle()) {
   plot.width = 2200;
   plot.height = plotHeight;
   const c = new Chart(plot, {
-    plugins: [recessionPlugin,exportInsetLegend,chartEventPlugin],
+    plugins: [recessionPlugin,exportInsetLegend,chartEventPlugin,chartReferencePlugin],
     type: selectedChartType(),
     data: {
       labels: [...chart.data.labels],
@@ -2689,6 +2731,7 @@ async function createChartPNG(title = chartTitle()) {
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(30),
+        chartReferenceLabels: {fontSize:30},
         legend: { display: false },
         tooltip: { enabled: false },
       },
@@ -3167,7 +3210,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const label=command.label+(relativePercent?" (pp)":"");
     return [{
       ...original,label,type,order:type==="bar" ? 1 : 0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
-      stack:undefined,
+      stack:undefined,referenceLabel:command.referenceLabel,
       yAxisID:sameUnits?original.yAxisID:"analysis",data:values,rawValues:values,spanGaps:false,
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
@@ -3640,7 +3683,8 @@ async function showBriefingChart(command) {
   draw();renderSources();
   lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids};
   return {message:"Showing "+requested.map(({series})=>legendSeriesName(series)).join(", ")+
-    (analysis ? " with "+chartAnalysis[0].label+"." : ".")};
+    (analysis ? " with "+chartAnalysis[0].label+"." : "."),
+    ...(analysis?.kind==="reference" ? {referencePrompt:{line:chartAnalysis[0],label:String(analysis.level)+"%"}} : {})};
 }
 async function showContributions(command) {
   const snapshot=data, scope=command.target, config=contributionBreakdowns[scope];
@@ -4210,6 +4254,20 @@ async function executeChartCommand(input,prepared) {
       return applyToPlottedSeries({...command,rate:command.rate || operand.rate});
   }
   if (command.action==="contributions") return showContributions(command);
+  if (command.action==="referenceLine") {
+    const rate=$("rate").value;
+    const source=chartSeries().find(s=>(s.unit || "percent")==="percent" && !isIndexMeasure(s)
+      && (!isLaborView() || (laborUnit(s,rate)==="percent" && !laborNormalized(rate,seriesAxis(s)))));
+    if (!source) return {error:"Select a series plotted in percent before adding a percent reference line."};
+    const label=String(command.level)+"%";
+    const line={kind:"reference",level:command.level,target:command.target,ids:[source.id],
+      label:label+(command.target ? " target" : " reference"),referenceLabel:command.label,
+      style:{line:"dashed",color:"#687987"}};
+    chartAnalysis.push(line);
+    draw();renderSources();
+    return {message:"Added a "+label+" line.",
+      ...(command.label ? {} : {referencePrompt:{line,label}})};
+  }
   if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
   if (command.action==="selectedAverages") return showSelectedAverages(command);
@@ -4438,7 +4496,10 @@ function initChartCommands() {
       </div>
       <button type="submit">Run</button>
     </form>
-    <p id="command-help" class="command-keyboard">Tab to complete</p>
+    <div class="command-assist">
+      <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
+      <p id="command-help" class="command-keyboard">Tab to complete</p>
+    </div>
     <p class="command-result" role="status"></p>
     <div class="command-examples" aria-label="Suggested commands"></div>`;
   const legend=document.createElement("ul");
@@ -4454,22 +4515,58 @@ function initChartCommands() {
   const form=panel.querySelector("form");
   const result=panel.querySelector(".command-result");
   const suggestions=panel.querySelector(".command-examples");
+  const completeButton=panel.querySelector(".command-complete");
   const ghost=panel.querySelector(".command-ghost");
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
-  let prediction="",pendingDetrend;
+  let prediction="",pendingDetrend,pendingReference;
+  const labelReference=(prompt,show)=>{
+    pendingReference=undefined;
+    if (!chartAnalysis.includes(prompt.line)) {
+      result.textContent="That line is no longer on the chart.";
+      return;
+    }
+    if (show) {
+      prompt.line.referenceLabel=prompt.label;
+      draw();
+    }
+    result.textContent=show ? "Added the "+prompt.label+" label." : "Kept the line without a label.";
+  };
+  const askReferenceLabel=prompt=>{
+    pendingReference=prompt;
+    result.append(" Add a "+prompt.label+" label next to the line? ");
+    for (const show of [true,false]) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=show ? "Yes" : "No";
+      button.className="command-reference-answer";
+      button.addEventListener("click",()=>labelReference(prompt,show));
+      result.append(button);
+    }
+  };
   function atEnd() {
     return input.selectionStart===input.value.length && input.selectionEnd===input.value.length;
   }
   function syncPrediction() {
-    const visible=prediction && atEnd() && !input.readOnly && document.activeElement===input;
-    ghost.hidden=!visible;
-    if (!visible) return;
+    const available=Boolean(prediction) && atEnd() && !input.readOnly;
+    completeButton.hidden=!available;
+    ghost.hidden=!(available && document.activeElement===input);
+    if (ghost.hidden) return;
     ghostPrefix.textContent=input.value;
     ghostSuffix.textContent=prediction;
     ghostText.style.transform="translateX("+(-input.scrollLeft)+"px)";
   }
+  function acceptPrediction() {
+    if (!prediction || !atEnd() || input.readOnly) return false;
+    input.value+=prediction;
+    if (!/\s$/.test(input.value)) input.value+=" ";
+    input.focus();
+    input.setSelectionRange(input.value.length,input.value.length);
+    updateSuggestions();
+    return true;
+  }
+  completeButton.addEventListener("click",acceptPrediction);
   function complete(value, prior="") {
     input.value=prior+value;
     input.focus();
@@ -4658,12 +4755,8 @@ function initChartCommands() {
       return;
     }
     if (!event.isComposing && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
-        (event.key==="Tab" || event.key==="ArrowRight") && prediction && atEnd() && !input.readOnly) {
+        (event.key==="Tab" || event.key==="ArrowRight") && acceptPrediction()) {
       event.preventDefault();
-      input.value+=prediction;
-      if (!/\s$/.test(input.value)) input.value+=" ";
-      input.setSelectionRange(input.value.length,input.value.length);
-      updateSuggestions();
       return;
     }
     if (event.key==="ArrowDown" && suggestions.firstElementChild) {
@@ -4675,6 +4768,11 @@ function initChartCommands() {
     event.preventDefault();
     const parts=ChartCommands.split(input.value);
     if (!parts.length) return;
+    if (pendingReference && parts.length===1 && /^(?:yes|no)[.!]?$/i.test(parts[0])) {
+      labelReference(pendingReference,/^yes/i.test(parts[0]));
+      return;
+    }
+    pendingReference=undefined;
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
     const submit=form.querySelector("button");
     if (submit.disabled) return;
@@ -4683,7 +4781,7 @@ function initChartCommands() {
     submit.disabled=true;
     result.textContent="";
     const messages=[];
-    let completion;
+    let completion,referencePrompt;
     try {
       let lastDetrendedSeries;
       for (const part of parts) {
@@ -4701,6 +4799,7 @@ function initChartCommands() {
         const outcome=await runChartCommand(full,parsed);
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
+        if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
         if (outcome.completion) {
           completion=outcome.completion;
           pendingDetrend=outcome.detrend;
@@ -4713,6 +4812,7 @@ function initChartCommands() {
         }
       }
       result.textContent=messages.join(" ");
+      if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
     } catch (error) {
       console.error("Chart command failed",error);
       result.textContent=[...messages,"Unable to run that command."].join(" ");

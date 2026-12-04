@@ -176,6 +176,9 @@ class SpendingTests(unittest.TestCase):
                 if not s.get('benchmark_unavailable'):self.assertGreater(np.std(baseline,ddof=1),0)
                 if s['measure_type']=='sentiment':self.assertEqual(s['unit'],'index')
                 elif s['measure_type']=='gdp_contribution':self.assertEqual(s['unit'],'pp')
+                elif s['measure_type']=='reported':
+                    self.assertEqual(s['unit'],'percent')
+                    self.assertEqual(set(s['rates']),{'reported'})
                 else:self.assertEqual(len(s['levels']),len(d['dates']))
                 if s['frequency']=='Quarterly':
                     self.assertTrue(all(v is None for date,v in zip(d['dates'],values) if int(date[-2:])%3))
