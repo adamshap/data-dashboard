@@ -486,6 +486,9 @@ const ChartCommands = (() => {
     }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
   }
   function split(text) {
+    const stack=!/;\n/.test(text) && stackOrderRequest(normalize(text));
+    if (["list","positions"].includes(stack?.operation) && !/\bthen (?:show|plot|add|include|overlay|remove|change|set|make|switch|reorder|reverse|filter|detrend)\b/i.test(text))
+      return [text.trim()];
     const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|normalize|normalise|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear|over ?lay|super ?impose|superpose|layer|end|stop|shorten|trim|truncate|extend|clip|cap|start|begin|move|shift)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
     const requests=[];
@@ -1092,6 +1095,65 @@ const ChartCommands = (() => {
       (label,subject)=>/^(?:(?:the|this|that|my|current|selected|plotted) ?)+$/i.test(subject) ? label : subject);
     return {action:"color",...(series ? {series} : {}),...(name ? {colorName:name,color} : {})};
   }
+  const stackObject="(?:stack(?:ed)?(?: bar(?:s| chart| graph| plot))?|bar stacks?|stack order|stacked contributions?|contributions?|components?|segments?|layers?|bars?)";
+  const stackPlacement="(?:(?:in|of) (?:the )?stack|(?:on|of) (?:the |this )?(?:stacked )?(?:bar )?(?:chart|graph|plot))";
+  const stackDirection="(?:(?:from )?(top|bottom)[ -](?:to|up to)[ -](top|bottom))";
+  const stackReverse=new RegExp("^(?:(?:reverse|invert|flip|switch around) (?:the )?(?:order (?:of|in) (?:the )?)?"+stackObject+
+    "(?: order)?|(?:put|show|sort|display|reorder) (?:the )?"+stackObject+" in reverse(?: order)?)$","i");
+  const stackArrange=new RegExp("^(?:reorder|rearrange|arrange|order|organize|sort|set|change|use|put|stack) (?:the )?(?:order (?:of|in) (?:the )?)?"+
+    stackObject+"(?: order)?(?: (?:as follows|like this|in (?:this|the following) order|to read|with|as|to|in))?(?: *[:=] *| )(.+)$","i");
+  const stackListOnly=new RegExp("^(?:stack|(?:use|set|change to) (?:this|the following) (?:stack )?order(?: *:)?|"+
+    stackObject+" (?:order|in (?:this|the following) order|from bottom to top|from top to bottom)(?: *:)?)(?: | *: *)(.+)$","i");
+  const stackSort=new RegExp("^(?:sort|rank|order|arrange|reorder|show) (?:the )?"+stackObject+
+    "(?: (?:in|by|from))? (alphabetically|alphabetical(?: order)?|a[- ]?z|z[- ]?a|largest to smallest|smallest to largest|largest first|smallest first|biggest first|"+
+    "descending(?: order)?|ascending(?: order)?|by magnitude|by (?:absolute|absolute contribution)(?: size| value)?)$","i");
+  function stackOrderRequest(text) {
+    const action="reorderStack";
+    if (stackReverse.test(text)) return {action,operation:"reverse"};
+    const sort=text.match(stackSort);
+    if (sort) {
+      const key=sort[1].toLowerCase();
+      const by=key.startsWith("alphabet") || /^a[- ]?z$/.test(key) ? "alphabetical" :
+        /^z[- ]?a$/.test(key) ? "reverseAlphabetical" : /magnitude|absolute/.test(key) ? "magnitude" :
+        /^(?:smallest|ascending)/.test(key) ? "ascending" : "descending";
+      return {action,operation:"sort",by};
+    }
+    const body=text.replace(new RegExp(" "+stackPlacement+"$","i"),"");
+    const swap=body.match(/^(?:swap|switch|exchange|trade places for) (?:(?:the )?order of |(?:the )?positions? of )?(.+ (?:and|with|for) .+)$/i);
+    if (swap) return {action,operation:"swap",names:swap[1]};
+    const positions={first:0,bottom:0,base:0,front:0,second:1,third:2,fourth:3,fifth:4,last:-1,top:-1,back:-1};
+    const positionList=body.match(/^(?:put|place|move|set|position) (.+)$/i)?.[1];
+    if (positionList) {
+      const marks=[...positionList.matchAll(/(.+?) (first|second|third|fourth|fifth|last|top|bottom)(?:\s*(?:,\s*(?:(?:and |then )+)?| and (?:then )?| then )|$)/gi)];
+      if (marks.length>1 && marks.map(mark=>mark[0]).join("")===positionList) {
+        return {action,operation:"positions",moves:marks.map(mark=>({
+          series:mark[1].replace(/^(?:put|move|place) /i,""),position:positions[mark[2].toLowerCase()],
+        }))};
+      }
+    }
+    const move=body.match(/^(?:put|place|move|shift|bring|send|set|stack|position) (.+?) (?:(?:to|at|on|in) (?:the )?)?(first|last|bottom|top|base|front|back|second|third|fourth|fifth)$/i);
+    if (move) {
+      return {action,operation:"position",series:move[1],position:positions[move[2].toLowerCase()]};
+    }
+    const end=body.match(/^(?:start|begin|end|finish) (?:the stack )?with (.+)$/i);
+    if (end) return {action,operation:"position",series:end[1],position:/^(?:start|begin)/i.test(body)?0:-1};
+    const relative=body.match(/^(?:put|place|move|shift|bring|set|stack|position) (.+?) (?:directly |right |just )?(above|over|on top of|after|below|under|beneath|before|ahead of) (.+)$/i);
+    if (relative && !overlayPosition.test(body)) {
+      const after=/^(?:above|over|on top of|after)$/i.test(relative[2]);
+      return {action,operation:"move",series:relative[1],other:relative[3],after};
+    }
+    const qualified=body.match(new RegExp(" "+stackDirection+"$","i"));
+    const ordered=qualified ? body.slice(0,qualified.index) : body;
+    const prefix=ordered.match(stackArrange) || ordered.match(stackListOnly) ||
+      ordered.match(/^(?:top[- ]to[- ]bottom|bottom[- ]to[- ]top)\s*:\s*(.+)$/i);
+    if (!prefix) return null;
+    let names=prefix[1].replace(/^order\s*[:=]\s*/i,"");
+    const leading=names.match(new RegExp("^"+stackDirection+"(?: *[:,] *)? ","i"));
+    if (leading) names=names.slice(leading[0].length);
+    if (!/(?:,|>|→|\b(?:and|then)\b)/i.test(names)) return null;
+    const topFirst=/top[- ]to[- ]bottom/i.test(text);
+    return {action,operation:"list",names,topFirst};
+  }
   function parse(input) {
     const raw=input.trim();
     const timed=leadingChartWindow(raw);
@@ -1131,6 +1193,8 @@ const ChartCommands = (() => {
     }
     const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label (?:it |this )?(?:as )?)\b\s*(.*)$/i);
     const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
+    const order=stackOrderRequest(candidate);
+    if (order) return order;
     const reference=candidate.match(/^(?:add|include|put|show|draw|plot|insert|overlay|place|mark)(?: me)? (?:(?:an?|the) )?(?:dashed )?(?:(?:horizontal |flat )?(?:line|like|reference line|benchmark line) (?:at|on|of) )?(?:(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) )?([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent)(?:(?: inflation)? (?:goal|target|benchmark|reference)(?: line)?| line)?$/i);
     if (reference) {
       const level=Number(reference[1]);

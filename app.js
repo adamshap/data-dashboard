@@ -3963,6 +3963,123 @@ function removeChartAnalysis(index) {
     if (benchmark>=0) chartAnalysis.splice(benchmark,1);
   }
 }
+const stackCategoryAliases={
+  consumption:["consumer spending","real consumer spending","household spending","PCE","C"],
+  investment:["business investment","gross private domestic investment","I"],government:["government spending","government purchases","G"],
+  net_exports:["net trade","NX"],housing:["housing services","shelter"],
+  supercore:["nonhousing services","non-housing services","core services excluding housing","nonhousing core services"],
+  core_goods:["goods excluding food and energy"],food_energy:["food and energy","food energy"],
+  durables:["durable goods"],nondurables:["nondurable goods","non-durable goods"],
+  health:["healthcare","health care"],hospitality:["food services","food services and accommodations"],
+  transport:["transportation","transportation services"],finance:["financial services","finance and insurance"],
+  supply:["supply","supply driven inflation"],demand:["demand","demand driven inflation"],
+};
+function stackedChartDatasets() {
+  return (chart?.data.datasets || []).filter(dataset=>dataset.stack==="contributions");
+}
+function stackOrderSuggestions(typed) {
+  if (!/^(?:reorder|rearrange|arrange|order|reverse|flip|sort|move|put|swap|stack)\b/i.test(typed)) return [];
+  const datasets=stackedChartDatasets();
+  if (datasets.length<2) return [];
+  const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
+  const starters=["Reverse the stack","Flip the stack","Sort the stack alphabetically","Sort the stack largest first"];
+  const verb=typed.match(/^(?:reorder|rearrange|arrange|order|stack)\b/i)?.[0];
+  if (verb) starters.unshift(verb+" the stack: "+[...labels].reverse().join(", "));
+  for (const name of labels) starters.push("Move "+name+" to the top","Put "+name+" first");
+  starters.push("Swap "+labels[0]+" and "+labels[1]);
+  return starters.filter(option=>option.length>typed.length && option.toLowerCase().startsWith(typed.toLowerCase())).slice(0,5);
+}
+function stackCategoryResolver(datasets) {
+  const items=datasets.map(dataset=>data.series.find(series=>series.id===dataset.seriesId));
+  const aliases=items.map(item=>[contributionGroup(item),contributionLabel(item),legendSeriesName(item),
+    ...(stackCategoryAliases[contributionGroup(item)] || [])].map(commandSeriesKey));
+  return name=>{
+    const key=commandSeriesKey(name.replace(/ (?:first|second|third|fourth|fifth|last)$/i,"").trim());
+    const ordinal=key.match(/^(first|second|third|fourth|fifth|last|[1-9])(?: (?:bar|segment|component|layer))?$/)?.[1];
+    if (ordinal) {
+      const index=({first:0,second:1,third:2,fourth:3,fifth:4,last:items.length-1})[ordinal] ?? Number(ordinal)-1;
+      return datasets[index]?.seriesId;
+    }
+    const index=aliases.findIndex(keys=>keys.includes(key));
+    if (index>=0) return datasets[index].seriesId;
+    const nearby=aliases.flatMap((keys,i)=>keys.some(alias=>key.length>=4 && ChartCommands.distance(key,alias)===1) ? [i] : []);
+    return nearby.length===1 ? datasets[nearby[0]].seriesId : undefined;
+  };
+}
+function stackOrderList(text,resolve,swapping=false) {
+  function resolvePart(part) {
+    const id=resolve(part);
+    if (id) return [id];
+    const separators=part.matchAll(swapping ? / (?:and|with|for) /gi : / and /gi);
+    for (const separator of separators) {
+      const first=resolve(part.slice(0,separator.index));
+      if (!first) continue;
+      const rest=resolvePart(part.slice(separator.index+separator[0].length));
+      if (rest.length) return [first,...rest];
+    }
+    return [];
+  }
+  const parts=text.split(/\s*(?:,\s*(?:(?:and )?then |and )?|->|→|>)\s*|\s+(?:and then|then)\s+/i).filter(Boolean);
+  const groups=parts.map(resolvePart);
+  return groups.every(group=>group.length) ? groups.flat() : [];
+}
+function reorderStack(command) {
+  const datasets=stackedChartDatasets();
+  if (datasets.length<2) return {error:"Plot a stacked bar chart first."};
+  const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
+  const invalid=()=>({error:"Choose components from the stack: "+labels.join(", ")+". Use each name once."});
+  const resolve=stackCategoryResolver(datasets);
+  const current=datasets.map(dataset=>dataset.seriesId);
+  let next=[...current];
+  if (command.operation==="reverse") next.reverse();
+  else if (command.operation==="sort") {
+    const alphabetic=["alphabetical","reverseAlphabetical"].includes(command.by);
+    const index=chart.data.labels.findLastIndex((_,i)=>datasets.every(dataset=>Number.isFinite(dataset.data[i])));
+    if (!alphabetic && index<0) return {error:"The visible dates have no period with values for every component."};
+    const ordered=datasets.map((d,i)=>({id:d.seriesId,label:labels[i],value:d.data[index]}));
+    const magnitude=command.by==="magnitude";
+    const sign=["ascending","alphabetical"].includes(command.by) ? 1 : -1;
+    ordered.sort((a,b)=>sign*(alphabetic ? a.label.localeCompare(b.label) :
+      (magnitude ? Math.abs(a.value)-Math.abs(b.value) : a.value-b.value)));
+    next=ordered.map(item=>item.id);
+  } else if (command.operation==="list") {
+    const listed=stackOrderList(command.names,resolve);
+    if (!listed.length || new Set(listed).size!==listed.length) return invalid();
+    const rest=current.filter(id=>!listed.includes(id));
+    next=command.topFirst ? [...rest,...listed.reverse()] : [...listed,...rest];
+  } else if (command.operation==="positions") {
+    const moves=command.moves.map(move=>({id:resolve(move.series),index:move.position<0 ? current.length-1 : move.position}));
+    const ids=new Set(moves.map(move=>move.id));
+    const positions=new Set(moves.map(move=>move.index));
+    if (moves.some(move=>!move.id || move.index>=current.length) || ids.size!==moves.length || positions.size!==moves.length)
+      return invalid();
+    const rest=current.filter(id=>!ids.has(id));
+    const slots=new Map(moves.map(move=>[move.index,move.id]));
+    next=current.map((_,index)=>slots.get(index) || rest.shift());
+  } else if (command.operation==="swap") {
+    const pair=stackOrderList(command.names,resolve,true);
+    if (pair.length!==2 || pair[0]===pair[1]) return invalid();
+    const [first,second]=pair.map(id=>next.indexOf(id));
+    [next[first],next[second]]=[next[second],next[first]];
+  } else {
+    const id=resolve(command.series), other=command.other && resolve(command.other);
+    if (!id || (command.other && (!other || id===other))) return invalid();
+    next=next.filter(item=>item!==id);
+    const index=command.operation==="move" ? next.indexOf(other)+Number(command.after) :
+      command.position<0 ? next.length : Math.min(command.position,next.length);
+    next.splice(index,0,id);
+  }
+  if (next.every((id,index)=>id===current[index])) return {message:"The stack already uses that order."};
+  for (const dataset of datasets)
+    if (!chartStyles[dataset.seriesId]?.color)
+      chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
+  const stacked=new Set(current);
+  let cursor=0;
+  applySelection(selected.map(id=>stacked.has(id) ? next[cursor++] : id));
+  const names=next.map(id=>labels[current.indexOf(id)]);
+  return {message:"Stack order from the base: "+names.join(", ")+
+    (["ascending","descending","magnitude"].includes(command.by) ? " (latest visible values)." : ".")};
+}
 function gapIndex() {
   return chartAnalysis.findLastIndex(overlay=>!overlay.gapBenchmark && (overlay.selectedGap || overlay.gapInput));
 }
@@ -4451,6 +4568,7 @@ async function executeChartCommand(input,prepared) {
     command={action:"range",series:input};
   }
   const intent=ChartCommands.chartRequestIntent(command,input);
+  if (command.action==="reorderStack") return reorderStack(command);
   if (command.action==="repeatChart") return repeatChart(command,input);
   if (command.action==="recessionCompare") return showRecessionComparison(command,input);
   if (command.action==="historicalAverage") return showHistoricalAverage(command,intent);
@@ -4997,7 +5115,8 @@ function initChartCommands() {
     }
     const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];
     const formatChoices=!failed && data ? ChartCommands.plottedFormatSuggestions(typed,plottedFormatContext) : null;
-    const contextualChoices=componentChoices.length ? componentChoices : formatChoices;
+    const stackChoices=!failed && data ? stackOrderSuggestions(typed) : [];
+    const contextualChoices=componentChoices.length ? componentChoices : stackChoices.length ? stackChoices : formatChoices;
     if (contextualChoices) {
       prediction=ChartCommands.inlineSuffix(typed,contextualChoices);
       syncPrediction();
