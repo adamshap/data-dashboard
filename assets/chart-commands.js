@@ -236,8 +236,19 @@ const ChartCommands = (() => {
     if (/^(?:one|1)[ -]?(?:y|yr|year)s?$/.test(horizon)) return "exp_mich_1";
     if (/^(?:five|5)(?:\s*(?:to|-)\s*(?:ten|10))?[ -]?(?:y|yr|year)s?$/.test(horizon)) return "exp_mich_5_10";
   }
+  const treasuryBreakeven=/\bbreak[ -]?evens?\b/i;
+  function treasuryBreakevenHorizon(text) {
+    const name=text.toLowerCase().replace(/[–—]/g,"-")
+      .replace(/\b(?:the|treasury|break[ -]?evens?|inflation|rates?)\b/g," ").replace(/\s+/g," ").trim();
+    const match=name.match(/^(1|5|10|one|five|ten)[ -]?(?:y|yr|yrs|year|years)$/);
+    if (match) return ({one:1,five:5,ten:10})[match[1]] || Number(match[1]);
+  }
   function namedGapCommand(match,period) {
     const [,left,right]=match;
+    if (treasuryBreakeven.test(left) || treasuryBreakeven.test(right)) {
+      const pair=[left,right].map(treasuryBreakevenHorizon);
+      if (pair.every(Boolean)) return {action:"namedGap",series:"[exp_market_"+pair[0]+"]",other:"[exp_market_"+pair[1]+"]",period};
+    }
     const first=michiganHorizon(left),second=michiganHorizon(right);
     if (first && second && (michiganSource.test(left) || michiganSource.test(right)))
       return {action:"namedGap",series:"["+first+"]",other:"["+second+"]",period};
@@ -254,6 +265,11 @@ const ChartCommands = (() => {
       name+" relative to its START–END average",name+" with its START–END average",name+" with its pre-pandemic average",
     ]));
     const named=operand.match(/^((?:the )?\w+ between (.+?) (?:and|versus|vs\.?)\s+)(.*)$/i);
+    if (named && treasuryBreakeven.test(named[2])) {
+      const left=treasuryBreakevenHorizon(named[2]);
+      if (left) matches.unshift(...[1,5,10].filter(year=>year!==left)
+        .flatMap(year=>[year+"yr breakeven",year+"-year breakeven"]).map(name=>named[1]+name));
+    }
     if (named && michiganSource.test(named[2])) {
       const horizon=michiganHorizon(named[2]);
       if (horizon) {
@@ -447,7 +463,7 @@ const ChartCommands = (() => {
   }
   const baseDate = "(\\d{4}(?:-\\d{2})?|[a-z]+ \\d{4}|\\d{4}[ -]?q[1-4]|q[1-4] \\d{4}|\\d{2})";
   const averageReference="(?:(?:from )?"+baseDate+"\\s*(?:[–—-]|to|through|until)\\s*"+baseDate+
-    " |(pre-pandemic|historical|historic|long[- ]run|full[- ]history) )?(?:average|mean)(?: level)?";
+    " |(pre-pandemic|historical|historic|long[- ]run|full[- ]history) )?(?:averages?|means?)(?: level)?";
   function averagePeriod(first,last,reference,period) {
     return first ? [first,last] : reference?.toLowerCase()==="pre-pandemic" ? prePandemic
       : period || (reference ? [null,null] : undefined);
@@ -548,6 +564,11 @@ const ChartCommands = (() => {
       return {action:"overlay",kind:"benchmark",series,period:averagePeriod(first,last,reference,period),
         ...(recentMonths===undefined ? {} : {months:recentMonths})};
     }
+    const plottedAverage=text.match(new RegExp("^(?:show|plot) ((?:this |the |current |selected |plotted )?series) with (?:its |their |the )?"+averageReference+"$","i"));
+    if (plottedAverage) {
+      const [,series,first,last,reference]=plottedAverage;
+      return {action:"overlay",kind:"benchmark",series,period:averagePeriod(first,last,reference,period)};
+    }
     const averages=selectedAverages(text,period);
     if (averages) return {...averages,...(recentMonths===undefined ? {} : {months:recentMonths})};
     if (selectedGap.test(text)) return {action:"selectedGap",period,...(recentMonths===undefined ? {} : {months:recentMonths})};
@@ -563,7 +584,7 @@ const ChartCommands = (() => {
     if (filtering) {
       const method=parseFilter(filtering[2]);
       if (!method || (lambda!==undefined && !["hpTrend","hpCycle"].includes(method.kind))) return null;
-      const series=/^(?:(?:the|this|selected|current) )?series$/i.test(filtering[1]) ? undefined : filtering[1];
+      const series=filtering[1];
       return {action:"overlay",...method,series,period,lambda,filter:true};
     }
     const standaloneRate=rateToken(text);
@@ -577,7 +598,7 @@ const ChartCommands = (() => {
       [recentOnly,m=>({action:"range",months:monthCount(m[1],m[2])})],
       [/^(?:(?:show(?: me)?|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?(\d+)[ -]year trailing (?:average|mean)$/i,
         m=>({action:"overlay",kind:"relativeTrailing",series:m[1],years:Number(m[2]),period})],
-      [new RegExp("^(?:(?:show|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?"+averageReference+"$","i"),
+      [new RegExp("^(?:(?:show|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |their own |their |the )?"+averageReference+"$","i"),
         m=>({action:"overlay",kind:"relative",series:m[1],period:averagePeriod(m[2],m[3],m[4],period)})],
       [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre-pandemic) )?(?:average|mean)(?: level)?$/i,
         m=>({action:"overlay",kind:"benchmark",series:m[1],period:m[2] ? prePandemic : period})],
@@ -590,7 +611,7 @@ const ChartCommands = (() => {
         m=>({action:"overlay",kind:"trend",trend:m[1]?.toLowerCase() || "linear",series:m[2],period})],
       [/^remove (?:a |an |the )?(?:(linear|quadratic|cubic|exponential|logarithmic|power) )?trend(?: ?line)?(?: (?:for|of|from) (.+))?$/i,
         m=>({action:"removeTrend",trend:m[1]?.toLowerCase(),series:m[2]})],
-      [/^(?:(?:show|plot|add) (?:a |an |the )?)?(\d+)[ -]?(month|quarter|year|period)s? (exponential moving average|moving average|moving median)(?: (?:of|for) (.+))?$/i,
+      [/^(?:(?:show|plot|add) (?:a |an |the )?)?(\d+)[ -]?(month|quarter|year|period)s? (exponential moving average|moving average|moving median)(?: (?:of|for|to) (.+))?$/i,
         m=>({action:"overlay",kind:{"moving average":"rolling","moving median":"rollingMedian","exponential moving average":"ema"}[m[3].toLowerCase()],window:Number(m[1]),frequency:m[2].toLowerCase(),series:m[4],period})],
       [/^rebase (.+?) to 100(?: (?:in|at|on) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}))?$/i, m=>({action:"overlay",kind:"rebase",series:m[1],base:m[2],period})],
       [/^(?:take (?:the )?(?:natural )?log of|log) (.+)$/i, m=>({action:"overlay",kind:"log",series:m[1],period})],
@@ -1080,6 +1101,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

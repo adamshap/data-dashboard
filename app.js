@@ -1002,7 +1002,7 @@ let seriesGroups = [
   ["Expectations · Business survey", ["exp_bie"]],
   [
     "Expectations · Markets",
-    ["exp_market_5", "exp_market_10", "exp_market_5_5"],
+    ["exp_market_1", "exp_market_5", "exp_market_10", "exp_market_5_5"],
   ],
 ];
 const month = (s) =>
@@ -1582,7 +1582,7 @@ function draw() {
   renderChartEvents();
   const hasBars = [...datasets,...overlays].some(d => d.type === "bar");
   $("legend").replaceChildren();
-  datasets.forEach((d, i) => {
+  datasets.forEach(d => {
     const chip = document.createElement("span"),
       swatch = document.createElement(desktopChartStyling() ? "button" : "i"),
       remove = document.createElement("button");
@@ -1595,16 +1595,19 @@ function draw() {
     remove.setAttribute("aria-label", "Remove " + d.label);
     remove.title = "Remove " + d.label;
     remove.onclick = () =>
-      changeSelection(selected.filter((id) => id !== selected[i]));
+      changeSelection(selected.filter(id=>id!==d.seriesId));
     const s=items.find(s=>s.id===d.seriesId);
     const name=document.createElement("span");name.className="series-name";
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
-      (s.measure_type === "breadth" ? " · 12-month" : "")+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");chip.append(swatch,name);
+      (s.measure_type === "breadth" ? " · 12-month" : "")+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+    const heading=document.createElement("span");
+    heading.className="series-heading";
+    heading.append(name,remove);
     const controls=document.createElement("div");controls.className="series-controls";
     if (hasSeriesRates(s)) controls.append(seriesRateControl(s));
     controls.append(seriesAxisControl(s));
-    chip.className="series-choice";chip.append(controls);
-    chip.append(remove);
+    chip.className="series-choice";
+    chip.append(swatch,heading,controls);
     $("legend").append(chip);
   });
   const styleHint=$("chart-style-hint");
@@ -2888,6 +2891,7 @@ const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
 const pceCommandAliases=new Map([["headline","headline"],["core","core"],["trimmed mean","trimmed"]]);
 function commandAliases(series) {
+  const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
@@ -2896,6 +2900,8 @@ function commandAliases(series) {
     ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","consumption"] : []),
     ...(series.id==="real_goods" ? ["PCE goods","real goods","real goods spending"] : []),
     ...(series.id==="real_services" ? ["PCE services","real services","real services spending"] : []),
+    ...(treasuryHorizon ? [treasuryHorizon+"yr breakeven",treasuryHorizon+"yr breakevens",
+      treasuryHorizon+"-year breakeven",treasuryHorizon+"-year Treasury breakeven"] : []),
     ...(series.id==="vacancy_unemployment" ? ["V/U ratio","VU ratio","VU"] : []),
     series.id==="trimmed"?"trimmed mean":"",
     ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend"] : []),
@@ -2925,7 +2931,8 @@ function commandCatalogMatches(name,allowPartial=false) {
   if (uid) return commandCatalog().filter(entry=>entry.item.id===uid.toLowerCase());
   const key=normalizeCommandName(parsed.name);
   const entries=commandCatalog();
-  const preferred=entries.find(entry=>entry.item.id===pceCommandAliases.get(key));
+  const horizon=ChartCommands.treasuryBreakeven.test(parsed.name) && ChartCommands.treasuryBreakevenHorizon(parsed.name);
+  const preferred=entries.find(entry=>entry.item.id===(horizon ? "exp_market_"+horizon : pceCommandAliases.get(key)));
   if (preferred) return [preferred];
   const exact=entries.filter(entry=>entry.keys.includes(key));
   return !exact.length && allowPartial && key.length>=3
@@ -2971,6 +2978,14 @@ function findCommandSeries(text, items) {
   const query = normalizeCommandName(name).replace(/^the /,"");
   const preferred=items.find(item=>item.id===pceCommandAliases.get(query));
   if (preferred) return {series:preferred,rate};
+  if (ChartCommands.treasuryBreakeven.test(name)) {
+    const horizon=ChartCommands.treasuryBreakevenHorizon(name);
+    const market=items.filter(item=>/^exp_market_(?:1|5|10)$/.test(item.id));
+    const series=horizon ? market.find(item=>item.id==="exp_market_"+horizon) :
+      /^(?:treasury )?break ?evens?(?: inflation)?(?: rates?)?$/.test(query) &&
+        (market.length===1 ? market[0] : market.find(item=>item.id==="exp_market_5"));
+    if (series) return {series,rate};
+  }
   const exact = query ? items.filter(s=>commandNames(s).includes(query)) : items;
   const matches = exact.length || !query ? exact : items.filter(s=>commandNames(s).some(n=>n.includes(query)));
   if (matches.length===1) return {series:matches[0],rate};
@@ -3027,11 +3042,13 @@ function analysisInput(command, items, rate) {
     return null;
   const points=data.dates.map((d,i)=>({d,i})).filter(point=>!quarter || +point.d.slice(5)%3===0);
   const dates=points.map(point=>point.d);
-  const gap=command.gapInput && deriveChartValues(command.gapInput,items,rate);
-  if (command.gapInput && !gap) return null;
-  const primary=gap ? null : chartValuesFor(series[0],command.sourceRates?.[0] || rate,command.projections?.[0]);
-  const secondary=!gap && series[1] && chartValuesFor(series[1],command.sourceRates?.[1] || rate,command.projections?.[1]);
-  const values=gap ? gap.values : points.map(point=>primary[point.i]);
+  const inputSeries=command.gapInput || command.seriesInput;
+  const derived=inputSeries && deriveChartValues(inputSeries,items,rate);
+  if (inputSeries && !derived) return null;
+  const primary=derived ? null : chartValuesFor(series[0],command.sourceRates?.[0] || rate,command.projections?.[0]);
+  const secondary=!derived && series[1] && chartValuesFor(series[1],command.sourceRates?.[1] || rate,command.projections?.[1]);
+  const inputValues=derived && new Map(derived.input.dates.map((date,i)=>[date,derived.values[i]]));
+  const values=inputValues ? dates.map(date=>inputValues.get(date) ?? null) : points.map(point=>primary[point.i]);
   const other=secondary && points.map(point=>secondary[point.i]);
   const fullHistory=["rolling","rollingMedian","ema","centered","gaussian","bandpass","difference","log","add","subtract","multiply","divide","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
   const period=command.period || (fullHistory ? [dates[0],dates.at(-1)] : [$("start").value,$("end").value]);
@@ -3070,7 +3087,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=!command.gapInput && ["benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
+    const sameUnits=!command.gapInput && !command.seriesInput && ["benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
     const style=command.style;
     const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
@@ -3291,7 +3308,7 @@ async function showContributions(command) {
   return {message:command.component ? "Showing "+parts[0].name+"." : "Showing "+config.label+" contributions."};
 }
 const gapName=/^(?:(?:the|this|plotted|current) )?(?:gap|difference|spread|differential|wedge|divergence|delta|distance)$/i;
-const contextualSeries=/^(?:(?:the|this|selected|plotted|current) )?series$/i;
+const contextualSeries=/^(?:(?:the|this|these|those|selected|plotted|current|all|all (?:the|selected|plotted)) )?series$/i;
 function removeChartAnalysis(index) {
   const isGap=index===gapIndex();
   chartAnalysis.splice(index,1);
@@ -3359,51 +3376,54 @@ function flipGap(overlay) {
   next.label=analysisLabel(next,names,next.period);
   return next;
 }
-function applyGapCommand(command,index) {
-  const gap=chartAnalysis[index];
-  if (!gap) return {error:"Show a gap first."};
+function applyAnalysisSeriesCommand(command,index) {
+  const series=chartAnalysis[index];
+  if (!series) return {error:"Show a gap first."};
+  const gap=series.selectedGap || series.gapInput;
+  const name=gap ? "Gap" : series.label;
   if (command.action==="deselect") {
     removeChartAnalysis(index);
     draw();renderSources();
-    return {message:"Removed the gap."};
+    return {message:gap ? "Removed the gap." : "Removed "+name+"."};
   }
-  if (command.action==="color") {
-    if (!command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
-    gap.style={...gap.style,color:command.color};
+  if (command.action==="color" || command.action==="style") {
+    if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
+    series.style={...series.style,...(command.action==="color" ? {color:command.color} : {type:command.type})};
     draw();
-    return {message:"Changed the gap to "+command.colorName+"."};
+    return {message:"Updated "+name+"."};
   }
-  if (command.other) return {error:"This command needs a single gap series."};
+  if (command.other) return {error:"This command needs a single chart series."};
   if (command.window!==undefined && (!Number.isSafeInteger(command.window) || command.window<1))
     return {error:"Choose a positive window."};
   if (command.years!==undefined && (!Number.isSafeInteger(command.years) || command.years<1))
     return {error:"Choose a positive number of trailing years."};
   if (command.lambda!==undefined && (!Number.isFinite(command.lambda) || command.lambda<=0 || command.lambda>1e8))
     return {error:"Use an HP smoothing parameter greater than zero and at most 100,000,000."};
-  const next={...command,ids:gap.ids,quarterly:gap.quarterly,gapInput:gap,sourceUnit:gap.sourceUnit,style:gap.style};
+  const next={...command,ids:series.ids,quarterly:series.quarterly,sourceUnit:series.sourceUnit,style:series.style,
+    ...(gap ? {gapInput:series} : {seriesInput:series})};
   if (next.kind==="benchmark") {
     next.period ||= [data.dates[0],data.dates.at(-1)];
-    next.gapBenchmark=true;
+    if (gap) next.gapBenchmark=true;
     delete next.style;
   }
-  const items=chartSeries(gap.ids);
+  const items=chartSeries(series.ids);
   const input=analysisInput(next,items,"series");
-  if (!input) return {error:"Choose a window that matches the gap’s observation frequency."};
+  if (!input) return {error:"Choose a window that matches the series’ observation frequency."};
   if (command.action==="stat") {
     const {value,indices}=ChartCommands.statistic(next.kind,input.sample,undefined,next.percentile);
-    if (!Number.isFinite(value)) return {error:"The gap has too few usable observations in that period."};
+    if (!Number.isFinite(value)) return {error:"The series has too few usable observations in that period."};
     const measure=next.kind==="percentile" ? "Percentile "+next.percentile : next.kind[0].toUpperCase()+next.kind.slice(1);
-    return {message:measure+" of the gap = "+formatAnalysisValue(value)+" · "+analysisObservationCount(indices.length)+"."};
+    return {message:measure+" of "+(gap ? "the gap" : name)+" = "+formatAnalysisValue(value)+" · "+analysisObservationCount(indices.length)+"."};
   }
   if (["benchmark","relative","standardize"].includes(next.kind)) next.period ||= input.period;
   if (next.kind==="rebase") {
     const basePeriod=next.base ? ChartCommands.bounds([next.base,next.base]) : input.period;
     const base=basePeriod && input.dates.find((date,i)=>date>=basePeriod[0] && date<=basePeriod[1] && Number.isFinite(input.values[i]));
-    if (!base) return {error:"There is no gap observation at the requested base date."};
+    if (!base) return {error:"There is no observation at the requested base date."};
     next.base=base;
   }
   const derived=deriveChartValues(next,items,"series");
-  if (!derived?.values.some(Number.isFinite)) return {error:"The gap has no usable values for that calculation."};
+  if (!derived?.values.some(Number.isFinite)) return {error:"The series has no usable values for that calculation."};
   const benchmark=chartAnalysis.findIndex(overlay=>overlay.gapBenchmark);
   if (next.gapBenchmark) {
     next.label="Gap · "+(command.period ? analysisPeriod(...next.period) : "Historical")+" average";
@@ -3411,16 +3431,48 @@ function applyGapCommand(command,index) {
     else if (chartAnalysis.length>=5) return {error:"Remove an analysis line to make room for the gap average."};
     else chartAnalysis.push(next);
   } else {
-    next.label=analysisLabel(next,["Gap"],next.period);
-    chartAnalysis[index]=next;
-    if (benchmark>=0) chartAnalysis.splice(benchmark,1);
+    next.label=analysisLabel(next,[name],next.period);
+    if (next.kind==="benchmark") {
+      if (chartAnalysis.length>=5) return {error:"Remove an analysis line to make room for the average."};
+      chartAnalysis.push(next);
+    } else {
+      chartAnalysis[index]=next;
+      if (gap && benchmark>=0) chartAnalysis.splice(benchmark,1);
+    }
   }
   draw();renderSources();
   return {message:next.label+"."};
 }
-async function runChartCommand(input) {
+async function applyToPlottedSeries(command) {
+  if (command.other) return {error:"Name the series you want to compare."};
+  const ids=[...selected];
+  const analysis=chart.data.datasets.filter(d=>d.isAnalysis && chartAnalysis[d.analysisIndex].kind!=="benchmark");
+  if (!ids.length && !analysis.length) return {error:"Plot at least one series first."};
+  if (command.action==="range") {
+    if (command.rate) return applyToPlottedSeries({...command,action:"rate"});
+    if (command.type) return applyToPlottedSeries({...command,action:"style"});
+    if (command.period || command.months || command.years) return runChartCommand("",{...command,series:undefined});
+    return {message:"Showing "+(ids.length || analysis.length)+" plotted series."};
+  }
+  if (command.action==="select") return {message:"The plotted series are already selected."};
+  const outcomes=[];
+  if (ids.length) {
+    for (const id of ids) {
+      const result=await runChartCommand("",{...command,series:"["+id+"]",keepPlottedRate:true});
+      outcomes.push(result);
+    }
+  } else {
+    if (!["overlay","stat","color","style","deselect"].includes(command.action))
+      return {error:"That operation requires an original data series."};
+    const indexes=analysis.map(d=>d.analysisIndex).sort((a,b)=>b-a);
+    for (const index of indexes) outcomes.push(applyAnalysisSeriesCommand(command,index));
+  }
+  if (outcomes.every(result=>result.error)) return {error:outcomes.map(result=>result.error).join(" ")};
+  return {message:outcomes.map(result=>result.message || result.error).join(" ")};
+}
+async function runChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
-  let command=ChartCommands.parse(input);
+  let command=prepared || ChartCommands.parse(input);
   if (!command) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return {error:"I didn’t recognize that request.",suggestions:series.suggestions};
@@ -3492,13 +3544,11 @@ async function runChartCommand(input) {
     command.period=recentCommandPeriod(command.months);
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
   if (["overlay","stat","color","deselect"].includes(command.action) && gapName.test(command.series || ""))
-    return applyGapCommand(command,gapIndex());
-  const usePlottedRate=command.action==="overlay" && contextualSeries.test(command.series || "") &&
-    ["relative","relativeTrailing","benchmark"].includes(command.kind);
-  if (usePlottedRate) {
-    if (!selected.length && gapIndex()>=0) return applyGapCommand(command,gapIndex());
-    if (selected.length!==1) return {error:"Choose one series or name the series you want to use."};
-    command.series="["+selected[0]+"]";
+    return applyAnalysisSeriesCommand(command,gapIndex());
+  if (command.series) {
+    const operand=ChartCommands.seriesQuery(command.series);
+    if (contextualSeries.test(command.series) || contextualSeries.test(operand.name))
+      return applyToPlottedSeries({...command,rate:command.rate || operand.rate});
   }
   if (command.action==="contributions") return showContributions(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
@@ -3612,7 +3662,7 @@ async function runChartCommand(input) {
 
   const rate=$("rate").value;
   const changes=[];
-  const defaultRate=!usePlottedRate && ["relative","relativeTrailing"].includes(command.kind) && commandRateChoice(primary.series,"year") ? "year" : undefined;
+  const defaultRate=!command.keepPlottedRate && ["relative","relativeTrailing"].includes(command.kind) && commandRateChoice(primary.series,"year") ? "year" : undefined;
   for(const [source,desired] of [[primary, command.rate || primary.rate || defaultRate],[other, other?.rate]]) {
     if(!source || !desired) continue;
     const availableRate=commandRateChoice(source.series,desired);

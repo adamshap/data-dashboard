@@ -116,22 +116,53 @@ def benchmark(data,dates,periods,projection):
     return pd.Series(values,index=dates)
 
 
-def inputs(data,as_of,predictor_order=None):
-    data=ordered_snapshot(data,predictor_order)
+WEATHER_PAYROLLS_ID='sf_fed_weather_payrolls'
+
+
+def payroll_predictors(data,predictor_order=None):
+    series=[s for s in data['series'] if not s.get('dashboard_only') or s['id']==WEATHER_PAYROLLS_ID]
+    ids={s['id'] for s in series}
+    # The dashboard already publishes month-to-month changes for these stocks.
+    # Keep the original counts in the data for benchmark construction only.
+    series=[s for s in series if s['id']+'_change' not in ids]
+    return ordered_snapshot({**data,'series':series},predictor_order)['series']
+
+
+def reported_payroll_feature(series):
+    group=series.get('group','')
+    unit=series.get('unit')
+    if unit in ('hours','weeks','index_level') or series['id']=='ccsa':
+        return 'change'
+    if unit=='thousands' and not series['id'].endswith('_change') and (
+            group.startswith(('Employment · Payroll levels','Employment · Household survey','Unemployment · Levels',
+                              'Unemployment · Duration','Vacancies · Job openings'))):
+        return 'change'
+    return 'reported'
+
+
+def inputs(data,as_of,predictor_order=None,live_target=None):
     dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
-    for series in data['series']:
+    for series in payroll_predictors(data,predictor_order):
         # Historical origins are just before the next month's payroll release.
         # A two-month minimum prevents the target month's payroll release leaking in.
         lag=max(2,publication_lag(series))
-        rates=['reported'] if 'reported' in series['rates'] else ['three','year'] if series['frequency']=='Quarterly' else ['monthly','year']
+        rates=[reported_payroll_feature(series)] if 'reported' in series['rates'] else ['three','year'] if series['frequency']=='Quarterly' else ['monthly','year']
         for rate in rates:
-            raw=pd.Series(series['rates'][rate],index=source_dates,dtype=float).reindex(dates)
+            source_rate='reported' if rate=='change' else rate
+            raw=pd.Series(series['rates'][source_rate],index=source_dates,dtype=float).reindex(dates)
+            if rate=='change':raw=raw.diff(3 if series['frequency']=='Quarterly' else 1)
             limit=5 if series['frequency']=='Quarterly' else 2
             released=raw.shift(lag).ffill(limit=limit)
             # Only actual published observations in the saved snapshot enter the live row.
-            live=raw.dropna()
+            if series['id']==WEATHER_PAYROLLS_ID and live_target is not None:
+                # An adjusted change for the target month contains its BLS
+                # payroll release. Discard it if the source snapshots disagree.
+                live=raw.loc[:live_target-1].dropna()
+                released.iloc[-1]=np.nan
+            else:
+                live=raw.dropna()
             if len(live) and dates[-1].ordinal-live.index[-1].ordinal<=limit+lag:released.iloc[-1]=live.iloc[-1]
             bases.append(released.to_numpy());names.append(series['id']+':'+rate)
         specs.append(dict(id=series['id'],rates=rates,publication_lag_months=lag))
@@ -238,18 +269,18 @@ def run(destination=None):
     now=datetime.now(ZoneInfo('America/New_York'))
     as_of=now.date().isoformat()
     data=json.loads((ROOT/'labor-data.json').read_text(encoding='utf8'))
-    data={**data,'series':[s for s in data['series'] if not s.get('dashboard_only')]}
     path=destination/'automation/employment-barometer-state.json'
     state=json.loads(path.read_text()) if path.exists() else {}
-    data=ordered_snapshot(data,[s['id'] for s in state.get('predictors',[]) if not s.get('model_only')])
+    predictor_order=[s['id'] for s in state.get('predictors',[]) if not s.get('model_only')]
     version=json.loads((ROOT/'labor-manifest.json').read_text())['version']
     old_path=destination/'employment-barometer.json'
     old=json.loads(old_path.read_text()) if old_path.exists() else {}
     cbo_raw,projection,source=load_cbo(old.get('benchmark_source',{}))
     targets=first_releases(fetch(FIRST_URL))
-    dates,X,features,specs=inputs(data,as_of)
     payroll=next(s for s in data['series'] if s['id']=='payems')
     latest=pd.Period(payroll['through'],freq='M')
+    live_target=max(latest,targets.index[-1])+1
+    dates,X,features,specs=inputs(data,as_of,predictor_order,live_target)
     periods=forecast_periods(dates,payroll['through'],str(targets.index[-1]))
     consensus_path=destination/'automation/payroll-consensus.json'
     consensus_seed=consensus_path if consensus_path.exists() else ROOT/'automation/payroll-consensus.json'
@@ -322,7 +353,7 @@ def run(destination=None):
         target_period=str(periods[-1]),target_source=dict(url=FIRST_URL,through=str(targets.index[-1])),benchmark=rows[-1]['benchmark'],benchmark_source=source,value=rows[-1]['value'],
         position=rows[-1]['position'],scale=scale,history=rows,
         forecast_mode=rows[-1]['mode'],consensus=rows[-1]['consensus'],predicted_surprise=rows[-1]['predicted_surprise'],
-        methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor indicators and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint uses Murray and Vidangos through 2026 Q1 and a CBO-based estimate from 2026 Q2. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
+        methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor rates, changes and flows (including SF Fed weather-adjusted payroll change) and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint uses Murray and Vidangos through 2026 Q1 and a CBO-based estimate from 2026 Q2. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
     cutoff=str(dates[-1]-12)
     state.update(signature=signature,target_sha256=target_hash,consensus_history_sha256=consensus_history_hash,consensus_used=residual,stable_cutoff=cutoff,stable_sha256=stable_digest(data,cutoff),
         history=[row for k,row in sorted(history.items())],diagnostics=diagnostics,predictors=specs)

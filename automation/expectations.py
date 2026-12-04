@@ -1,11 +1,16 @@
 """Reported survey expectations and market inflation compensation."""
 from io import BytesIO
+import re
+from urllib.parse import urljoin
 import pandas as pd
+from openpyxl import load_workbook
 
 NY_URL='https://www.newyorkfed.org/medialibrary/interactives/sce/sce/downloads/data/frbny-sce-data.xlsx'
 MICH_URL='https://www.sca.isr.umich.edu/files/tbmpx1px5.csv'
 MARKET_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=T5YIE,T10YIE,T5YIFR'
-EXPECTATION_IDS=('exp_ny_1','exp_ny_3','exp_ny_5','exp_mich_1','exp_mich_5_10','exp_market_5','exp_market_10','exp_market_5_5','exp_spf_cpi_1','exp_spf_cpi_10','exp_spf_pce_10','exp_bie','exp_spf_pce_next','exp_spf_core_pce_next','exp_cleveland_1','exp_cleveland_5','exp_cleveland_10')
+TREASURY_PAGE='https://home.treasury.gov/data/treasury-coupon-issues-and-corporate-bond-yield-curves/treasury-coupon-issues'
+TREASURY_SOURCE='U.S. Treasury · Breakeven inflation curve'
+EXPECTATION_IDS=('exp_ny_1','exp_ny_3','exp_ny_5','exp_mich_1','exp_mich_5_10','exp_market_1','exp_market_5','exp_market_10','exp_market_5_5','exp_spf_cpi_1','exp_spf_cpi_10','exp_spf_pce_10','exp_bie','exp_spf_pce_next','exp_spf_core_pce_next','exp_cleveland_1','exp_cleveland_5','exp_cleveland_10')
 
 def expectation(key,name,source,horizon,values,definition,as_of=None):
     valid=values.dropna()
@@ -47,6 +52,49 @@ def parse_michigan(raw):
         result.append(expectation(key,name,'Michigan Surveys of Consumers',horizon,values,
             'University of Michigan Surveys of Consumers: median expected price change, '+horizon.lower()+'. Reported annual percent; not seasonally adjusted. Historical gaps are preserved. Source: Surveys of Consumers, University of Michigan.'))
     return result
+
+def fetch_treasury_breakeven(fetch):
+    page=fetch(TREASURY_PAGE).decode('utf-8')
+    paths=set(re.findall(r'/system/files/226/tbi_\d{2}_\d{2}\.xlsx?(?!\w)',page))
+    if not paths:raise ValueError('Treasury monthly-average breakeven workbook links are missing')
+    urls=sorted(urljoin(TREASURY_PAGE,path) for path in paths)
+    return parse_treasury_breakeven([(url,fetch(url)) for url in urls])
+
+
+def parse_treasury_breakeven(books):
+    months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
+    series=[]
+    latest=None
+    for url,raw in books:
+        frame=pd.read_excel(BytesIO(raw),header=None)
+        if 'Treasury Breakeven Inflation (TBI)' not in str(frame.iat[0,0]) or frame.iat[1,0]!='Monthly Average Rates, Percent':
+            raise ValueError('Treasury monthly-average workbook layout changed')
+        row=frame.loc[pd.to_numeric(frame[0],errors='coerce')==1]
+        labels=frame.iloc[4,2:]
+        years=frame.iloc[3,2:].ffill()
+        if len(row)!=1 or labels.isna().any() or not set(labels).issubset(months) or years.isna().any():
+            raise ValueError('Treasury breakeven dates or one-year row are missing')
+        dates=pd.PeriodIndex([f'{int(year)}-{months.index(label)+1:02d}' for year,label in zip(years,labels)],freq='M')
+        values=pd.Series(pd.to_numeric(row.iloc[0,2:],errors='coerce').to_numpy(),index=dates,dtype=float).dropna()
+        if values.empty:raise ValueError('Treasury one-year workbook has no observations')
+        series.append(values)
+        if latest is None or values.index[-1]>latest[0]:
+            latest=(values.index[-1],url,raw)
+    values=pd.concat(series).sort_index()
+    if not values.index.equals(pd.period_range('2003-01',values.index[-1],freq='M')):
+        raise ValueError('Treasury one-year breakevens contain gaps or overlapping months')
+    item=expectation('exp_market_1','Treasury breakeven · 1 year',TREASURY_SOURCE,
+        'Average inflation over next 1 year',values,
+        'One-year spot rate from the U.S. Treasury Breakeven Inflation curve. Monthly average, percent. Includes inflation risk and liquidity premiums.')
+    item.update(code='TBI 1-year spot',aggregation='Treasury monthly average',frequency='Monthly',source_url=latest[1])
+    if latest[1].endswith('.xlsx'):
+        workbook=load_workbook(BytesIO(latest[2]),read_only=True)
+        modified=workbook.properties.modified
+        workbook.close()
+        if modified and modified.date()>latest[0].end_time.date():
+            item['source_release_date']=modified.date().isoformat()
+    return [item]
+
 
 def parse_market(raw):
     f=pd.read_csv(BytesIO(raw),parse_dates=[0]).set_index('observation_date').apply(pd.to_numeric,errors='coerce')
