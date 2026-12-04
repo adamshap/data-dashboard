@@ -2804,16 +2804,57 @@ const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSign
 const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
-function commandNames(series) {
-  return [series.id, series.name, legendSeriesName(series), tooltipSeriesName(series),
+function commandAliases(series) {
+  return [...new Set([legendSeriesName(series),displaySeriesName(series),pickerSeriesName(series),
+    series.name,series.provider_name,series.code,series.id,
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
     series.id==="headline"?"headline inflation":"",
     series.id==="vacancy_unemployment"?"V/U ratio":"",
-    series.id==="trimmed"?"Dallas Fed trimmed mean":"",series.id==="trimmed"?"the Dallas Fed trimmed mean":"",
-    series.id==="trimmed"?"the trimmed mean":""].map(normalizeCommandName);
+    series.id==="trimmed"?"trimmed mean":""
+  ].filter(name=>typeof name==="string" && name.trim()))];
+}
+function commandNames(series) {
+  return commandAliases(series).map(normalizeCommandName);
+}
+let commandCatalogSource, commandCatalogEntries, commandAliasCounts;
+function commandCatalog() {
+  if (commandCatalogSource!==data.series) {
+    commandCatalogSource=data.series;
+    commandAliasCounts=new Map();
+    commandCatalogEntries=data.series.map(item=>{
+      const aliases=commandAliases(item);
+      const keys=[...new Set(aliases.map(normalizeCommandName))];
+      for (const key of keys) commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
+      return {item,aliases,keys};
+    });
+  }
+  return commandCatalogEntries;
+}
+function seriesCompletionChoices(items,key,typedName) {
+  const ids=new Set(items.map(item=>item.id));
+  return commandCatalog().flatMap(entry=>{
+    if (!ids.has(entry.item.id)) return [];
+    const {item,aliases,keys}=entry;
+    const score=keys.includes(key)?0:keys.some(name=>name.startsWith(key))?1
+      : keys.some(name=>name.includes(key))?2:3;
+    if (score===3) return [];
+    const preferred=typedName===undefined ? aliases[0]
+      : aliases.find(name=>name.toLowerCase().startsWith(typedName.toLowerCase()));
+    if (!preferred) return [];
+    const keyName=normalizeCommandName(preferred);
+    const parsedName=ChartCommands.seriesQuery(preferred).name;
+    const suffix=commandAliasCounts.get(keyName)>1 || normalizeCommandName(parsedName)!==keyName
+      ? " ["+item.id+"]" : "";
+    return [{item,score,text:preferred+suffix}];
+  }).sort((a,b)=>a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)));
 }
 function findCommandSeries(text, items) {
   const {name,rate} = ChartCommands.seriesQuery(text);
+  const uid=name.match(/\[([a-z0-9_]+)\]$/i)?.[1];
+  if (uid) {
+    const series=items.find(item=>item.id===uid.toLowerCase());
+    return series ? {series,rate} : {error:"That series is unavailable in this view."};
+  }
   const query = normalizeCommandName(name).replace(/^the /,"");
   const exact = query ? items.filter(s=>commandNames(s).includes(query)) : items;
   const matches = exact.length || !query ? exact : items.filter(s=>commandNames(s).some(n=>n.includes(query)));
@@ -3316,23 +3357,17 @@ function initChartCommands() {
       matches=methods.filter(method=>methodWords.every(word=>normalizeCommandName(method).includes(word)))
         .map(method=>detrend[1]+method);
     }
-    const pair=text.match(/^((?:(?:show(?: me)?|compare) .+? (?:against|versus|with)|(?:what is the )?correlation between .+? and)\s+)(.*)$/i);
+    const pairPattern=/^((?:(?:show(?: me)?|plot|compare) .+? (?:against|versus|with)|(?:what is the |what['’]s the )?correlation between .+? and)\s+)(.*)$/i;
+    const pair=typed.match(pairPattern) || text.match(pairPattern);
     if (pair && data) {
       const candidates=/correlation/i.test(pair[1]) ? chartSeries() : data.series;
       const key=normalizeCommandName(pair[2]);
-      matches=candidates.filter(item=>commandNames(item).some(name=>name.includes(key)))
-        .map(item=>pair[1]+legendSeriesName(item));
+      matches=seriesCompletionChoices(candidates,key).map(({text})=>pair[1]+text);
+      inline.push(...seriesCompletionChoices(candidates,key,pair[2]).map(({text})=>pair[1]+text));
     }
     const seriesPosition=text.match(/^(add|remove|show(?: me)?|set|put|make|change|i want|rebase|detrend|HP filter|filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
-    function seriesSuggestions(items,key,prefix,tail="") {
-      return items.map(item=>{
-        const aliases=commandNames(item);
-        const score=aliases.includes(key)?0:aliases.some(name=>name.startsWith(key))?1
-          : aliases.some(name=>name.includes(key))?2:3;
-        return {item,score};
-      }).filter(match=>match.score<3).sort((a,b)=>a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)))
-        .map(({item})=>prefix+legendSeriesName(item)+tail);
-    }
+    const seriesSuggestions=(items,key,prefix,tail="",typedName)=>
+      seriesCompletionChoices(items,key,typedName).map(({text})=>prefix+text+tail);
     if (!pair && !detrend && seriesPosition && !seriesPosition[3] && data) {
       const [,verb,typed]=seriesPosition;
       const key=normalizeCommandName(ChartCommands.seriesQuery(typed).name);
@@ -3343,12 +3378,14 @@ function initChartCommands() {
           "i want":" green",smooth:" with a 5-year trailing average",filter:" using "})[action] || "";
         const suggestions=seriesSuggestions(items,key,verb+" ",tail);
         // Preserve an alias such as “plot” or “I want to see” in the actual input.
-        const rawLead=typed.match(/^(?:show me|show|plot|display|graph|view|i want to see|let me see|pull up|draw)\b/i)?.[0];
-        inline.push(...seriesSuggestions(items,key,(rawLead || verb)+" "));
+        const rawLead=typed.match(/^(?:show me|show|plot|display|graph|view|i want to see|let me see|pull up|draw)\b/i)?.[0] || verb;
+        const rawName=ChartCommands.seriesQuery(typed.slice(rawLead.length).trimStart()).name;
+        const nameStart=rawName ? typed.toLowerCase().lastIndexOf(rawName.toLowerCase()) : -1;
+        if (nameStart>=0) inline.push(...seriesSuggestions(items,key,typed.slice(0,nameStart),"",rawName));
         matches=[...new Set([...suggestions,...matches])];
       }
     } else if (data && query && !pair && !detrend && !seriesPosition && words.length<=5) {
-      inline.push(...seriesSuggestions(data.series,query,""));
+      inline.push(...seriesSuggestions(data.series,query,"","",typed.trimEnd()));
       matches=[...new Set([...seriesSuggestions(data.series,query,"Plot "),...matches])];
     }
     const filter=text.match(/^(filter .+? (?:using|with|via))(?: (.*))?$/i);
@@ -3375,8 +3412,11 @@ function initChartCommands() {
     if (!failed && data) {
       const operand=typed.match(/^(?:(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) )?(.+)$/i)?.[1];
       if (operand) {
-        const key=normalizeCommandName(ChartCommands.seriesQuery(operand).name);
-        const exact=data.series.filter(item=>commandNames(item).includes(key));
+        const query=ChartCommands.seriesQuery(operand).name;
+        const key=normalizeCommandName(query);
+        const uid=query.match(/\[([a-z0-9_]+)\]$/i)?.[1];
+        const exact=uid ? data.series.filter(item=>item.id===uid.toLowerCase())
+          : commandCatalog().filter(entry=>entry.keys.includes(key));
         if (exact.length===1 && (/^(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) /i.test(typed) || /\s$/.test(typed))) {
           const base=typed.trimEnd();
           nextSteps.push(...ChartCommands.afterSeries(base));

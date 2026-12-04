@@ -85,7 +85,8 @@ const ChartCommands = (() => {
       .replace(/\bpre[ -]?(?:pandemic|covid(?:-19)?)\b|\bbefore (?:covid|the pandemic)\b/gi,"pre-pandemic")
       .replace(/\b(?:(\d{1,3})[ -]?)(m|y|q)\s+(?:ma|moving avg)\b/gi,(_,size,unit)=>
         size+"-"+({m:"month",y:"year",q:"quarter"})[unit.toLowerCase()]+" moving average")
-      .replace(/\b([a-z]+)\b/gi,(token,word,offset,source)=>{
+      .replace(/(\[[a-z0-9_]+\])|\b([a-z]+)\b/gi,(token,id,word,offset,source)=>{
+        if (id) return token;
         const lower=word.toLowerCase();
         if (Object.hasOwn(shorthand,lower)) {
           // Leave rate aliases such as yr/yr and yr-over-yr intact.
