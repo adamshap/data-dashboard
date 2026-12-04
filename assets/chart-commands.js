@@ -132,16 +132,27 @@ const ChartCommands = (() => {
     let text = normalize(input);
     let period, lambda;
     const window = /\s+(?:between|from) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}) (?:and|to|through) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i;
+    const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
+    const sinceWindow = /\s+since (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
+    const throughWindow = /\s+(?:through|up to) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
     const shortWindow = /\s+(?:between |from |for )?(\d{4}|\d{2})\s*[–—-]\s*(\d{4}|\d{2})$/;
     const smoothing = /\s+(?:with|using) (?:lambda|λ)\s*=?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i;
     for (let i=0;i<2;i++) {
-      const dates = !period && (text.match(window) || text.match(shortWindow));
+      const rebase=/^rebase\b/i.test(text);
+      const isBaseDate=rebase && /\b(?:in|at|on) (?:\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i.test(text);
+      const dates=!period && (text.match(window) || (!isBaseDate && text.match(shortWindow)));
+      const single=!period && !isBaseDate && text.match(singleWindow);
+      const since=!period && text.match(sinceWindow);
+      const through=!period && text.match(throughWindow);
       const hpLambda = lambda===undefined && text.match(smoothing);
-      if (dates) {period=dates.slice(1);text=text.slice(0,dates.index);}
+      if (single) {period=[single[1],single[1]];text=text.slice(0,single.index);}
+      else if (since) {period=[since[1],null];text=text.slice(0,since.index);}
+      else if (through) {period=[null,through[1]];text=text.slice(0,through.index);}
+      else if (dates) {period=dates.slice(1);text=text.slice(0,dates.index);}
       else if (hpLambda) {lambda=Number(hpLambda[1]);text=text.slice(0,hpLambda.index);}
       else break;
     }
-    if (/^show(?: me)? (?:the )?pre-pandemic(?: (?:data|period|history))?$/i.test(text))
+    if (/^show(?: me)? (?:the )?pre-pandemic(?: (?:data|period|history|years))?$/i.test(text))
       return {action:"range",period:prePandemic};
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
@@ -149,11 +160,10 @@ const ChartCommands = (() => {
     if (standaloneRate) return {action:"rateAll",rate:standaloneRate};
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
-    if (period && /^show(?: me)? (?:the |selected )?(?:dates|data|history|series|chart)$/i.test(text)) return {action:"range", period};
+    if (period && /^show(?: me)?(?: (?:the |selected )?(?:dates|data|history|series|chart))?$/i.test(text)) return {action:"range", period};
     const patterns = [
       [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) ?(?:years?|y|-year)$/i, m=>({action:"range", years:String(Number(m[1]))})],
       [/^show(?: me)? (?:the )?last (\d+) ?(?:months?|m)$/i,m=>({action:"range",months:Number(m[1])})],
-      [/^show(?: data| history| dates)? since (\d{4}(?:-\d{2})?|[a-z]+ \d{4})$/i,m=>({action:"range",since:m[1]})],
       [/^(?:show(?: me)?|plot|compare) (.+?) (?:relative to|less|minus) (?:its |the )?(?:(pre-pandemic|(\d{4}(?:-\d{2})?|\d{2})\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?|\d{2})) )?(?:average|mean)(?: level)?$/i,
         m=>({action:"overlay",kind:"relative",series:m[1],period:m[2]?.toLowerCase()==="pre-pandemic"?prePandemic:
           m[3]?[m[3],m[4]]:period})],
@@ -169,19 +179,19 @@ const ChartCommands = (() => {
         m=>({action:"overlay",kind:"trend",trend:m[1]?.toLowerCase() || "linear",series:m[2],period})],
       [/^remove (?:a |an |the )?(?:(linear|quadratic|cubic|exponential|logarithmic|power) )?trend(?: ?line)?(?: (?:for|of|from) (.+))?$/i,
         m=>({action:"removeTrend",trend:m[1]?.toLowerCase(),series:m[2]})],
-      [/^(?:(?:show|plot|add) (?:a |an |the )?)?(\d{1,3})[ -]?(month|quarter|year|period)s? (exponential moving average|moving average|moving median)(?: (?:of|for) (.+))?$/i,
+      [/^(?:(?:show|plot|add) (?:a |an |the )?)?(\d+)[ -]?(month|quarter|year|period)s? (exponential moving average|moving average|moving median)(?: (?:of|for) (.+))?$/i,
         m=>({action:"overlay",kind:{"moving average":"rolling","moving median":"rollingMedian","exponential moving average":"ema"}[m[3].toLowerCase()],window:Number(m[1]),frequency:m[2].toLowerCase(),series:m[4],period})],
-      [/^rebase (.+?) to 100(?: (?:in|at|on) (\d{4}(?:-\d{2})?))?$/i, m=>({action:"overlay",kind:"rebase",series:m[1],base:m[2],period})],
+      [/^rebase (.+?) to 100(?: (?:in|at|on) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}))?$/i, m=>({action:"overlay",kind:"rebase",series:m[1],base:m[2],period})],
       [/^(?:take (?:the )?(?:natural )?log of|log) (.+)$/i, m=>({action:"overlay",kind:"log",series:m[1],period})],
       [/^(?:apply (?:the )?)?(?:HP|Hodrick[–-]Prescott) filter (?:to )?(.+)$/i,
         m=>({action:"overlay",kind:"hpTrend",series:m[1],lambda,period})],
       [/^(?:show|plot|add) (?:the )?(?:HP|Hodrick[–-]Prescott) (trend|cycle) (?:for|of) (.+)$/i,
         m=>({action:"overlay",kind:m[1].toLowerCase()==="trend"?"hpTrend":"hpCycle",series:m[2],lambda,period})],
-      [/^smooth (.+?) (?:using|with) (?:the |an? )?(\d{1,2})[ -]year trailing (?:average|mean)$/i,
+      [/^smooth (.+?) (?:using|with) (?:the |an? )?(\d+)[ -]year trailing (?:average|mean)$/i,
         m=>({action:"overlay",kind:"trailingTrend",years:Number(m[2]),series:m[1],period})],
       [/^detrend (.+?) (?:using|with) (?:the |an? )?(?:HP|Hodrick[–-]Prescott) filter$/i,
         m=>({action:"overlay",kind:"hpCycle",series:m[1],lambda,period})],
-      [/^detrend (.+?) (?:using|with) (?:the |an? )?(\d{1,2})[ -]year trailing (?:average|mean)$/i,
+      [/^detrend (.+?) (?:using|with) (?:the |an? )?(\d+)[ -]year trailing (?:average|mean)$/i,
         m=>({action:"overlay",kind:"trailingCycle",years:Number(m[2]),series:m[1],period})],
       [/^detrend (.+?)(?: using (?:a )?(linear|quadratic|cubic|exponential|logarithmic|power) trend)?$/i,
         m=>({action:"overlay",kind:"detrend",series:m[1],trend:m[2]?.toLowerCase() || "linear",period})],
@@ -222,7 +232,9 @@ const ChartCommands = (() => {
       const match = text.match(pattern);
       if (match) {
         const command=read(match);
-        return lambda!==undefined && !["hpTrend","hpCycle"].includes(command?.kind) ? null : command;
+        if (!command || (lambda!==undefined && !["hpTrend","hpCycle"].includes(command.kind))) return null;
+        if (period && !command.period) command.period=period;
+        return command;
       }
     }
     const namedRange=text.match(/^show(?: me)? (.+)$/i);
