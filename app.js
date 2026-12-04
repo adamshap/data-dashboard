@@ -5190,6 +5190,13 @@ function initChartCommands() {
       suggestions.replaceChildren();
       return;
     }
+    const dateChoices=!failed && data ? ChartCommands.dateOnlySuggestions(typed) : null;
+    if (dateChoices) {
+      prediction=ChartCommands.inlineSuffix(typed,dateChoices.map(choice=>choice.value));
+      syncPrediction();
+      suggestions.replaceChildren(...dateChoices.map(choice=>buttonFor(choice.value,prefix,choice.label)));
+      return;
+    }
     const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];
     const formatChoices=!failed && data ? ChartCommands.plottedFormatSuggestions(typed,plottedFormatContext) : null;
     const stackChoices=!failed && data ? stackOrderSuggestions(typed) : [];

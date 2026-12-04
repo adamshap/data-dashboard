@@ -693,15 +693,29 @@ const ChartCommands = (() => {
     return null;
   }
   const dateOnlyRange=new RegExp("^(?:from |between |over |for )?"+baseDate+"(?: +(?:and|to|through|until|up to) +| *[–—-] *)"+baseDate+"$","i");
+  const dateOnlyQualifier="(?:(?:me |just |only |(?:the )?(?:data|chart|history) )+)?";
   const dateOnlyPoint=new RegExp("^(?:in |during |for )?"+baseDate+"$","i");
+  const dateOnlyCompletion=new RegExp("^("+dateOnlyQualifier+"(?:in |during |for )?"+baseDate+")( *)(.*)$","i");
   function dateOnlyRequest(text) {
-    const request=text.match(/^show (?:(?:me |just |only |(?:the )?(?:data|chart|history) )+)?(.+)$/i);
+    const request=text.match(new RegExp("^show "+dateOnlyQualifier+"(.+)$","i"));
     if (!request) return null;
     const dates=request[1].replace(/ +(?:only|alone|please)$/i,"");
     const range=dates.match(dateOnlyRange);
     if (range && range.slice(1).every(date=>bounds([date,date]))) return {action:"range",period:range.slice(1)};
     const point=dates.match(dateOnlyPoint)?.[1];
     return point && bounds([point,point]) ? {action:"range",period:[point,point]} : null;
+  }
+  function dateOnlySuggestions(typed) {
+    const view=viewOperand(typed);
+    const match=view?.operand.match(dateOnlyCompletion);
+    if (!match) return null;
+    const [,start,date,space,tail]=match;
+    if (!bounds([date,date]) || (!space && tail)) return null;
+    if (/^(?:only|to)(?: |$)/i.test(tail) && tail.toLowerCase()!=="to") return [];
+    const lead=view.lead+start+(space || " ");
+    const partial=tail.toLowerCase();
+    const choices=["only","to"].filter(label=>label.startsWith(partial));
+    return choices.length ? choices.map(label=>({label,value:lead+label+(label==="to" ? " " : "")})) : null;
   }
   const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
@@ -1985,6 +1999,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
