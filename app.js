@@ -2789,8 +2789,9 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     if (!values.some(Number.isFinite)) return [];
     const sameUnits=["benchmark","relative","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend"].includes(command.kind);
     const color=sameUnits ? original.borderColor : colorsByOperation[i];
+    const label=command.label+(command.kind==="relative" && original.unit==="percent"?" (pp)":"");
     return [{
-      ...original,label:command.label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,
+      ...original,label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,
       yAxisID:sameUnits?original.yAxisID:"analysis",data:values,rawValues:values,spanGaps:false,
       borderColor:color,backgroundColor:color,borderWidth:1.8,borderDash:[5,4],
     }];
@@ -2805,10 +2806,10 @@ function renderChartAnalysis(overlays) {
     const item=document.createElement("li");
     const line=document.createElement("span");
     line.className="analysis-swatch";
-    line.style.color=overlays.find(d=>d.analysisIndex===i)?.borderColor || "#647783";
+    const overlay=overlays.find(d=>d.analysisIndex===i);
+    line.style.color=overlay?.borderColor || "#647783";
     const label=document.createElement("span");
-    const hidden=!overlays.some(d=>d.analysisIndex===i);
-    label.textContent=command.label+(hidden?" · outside view or unavailable":"");
+    label.textContent=overlay?.label || command.label+" · outside view or unavailable";
     const remove=document.createElement("button");
     remove.type="button";
     remove.textContent="×";
