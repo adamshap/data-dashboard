@@ -23,6 +23,9 @@ const ChartCommands = (() => {
     "What is the 90th percentile of SERIES?", "What is the covariance between SERIES and SERIES?",
     "What is the median of SERIES?", "What is the minimum of SERIES?", "What is the maximum of SERIES?",
     "Remove a trend line for SERIES", "Clear analysis",
+    "Add recession bars", "Remove recession shading",
+    "Add an event on May 2016 labeled LABEL", "Add an event in 2016 labeled LABEL",
+    "I want an event bar on September 2001 labeled LABEL", "Remove event LABEL", "Clear events",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -125,11 +128,23 @@ const ChartCommands = (() => {
     }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
   }
   function split(text) {
-    return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))\s*/i)
+    return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
   }
   function parse(input) {
-    let text = normalize(input);
+    const raw=input.trim();
+    const namedEvent=/\b(?:event|marker|annotation)\b/i.test(raw) &&
+      raw.match(/\s+(?:label(?:l)?ed|called|named|titled)\b\s*(.*)$/i);
+    let text = normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
+    if (/^(?:clear|remove) (?:all )?(?:events|event (?:bars|markers|annotations))$/i.test(text))
+      return {action:"clearEvents"};
+    const removeEvent=raw.match(/^(?:please |(?:could|can|would) you )?remove (?:the )?event(?: (?:bar|line|marker))? (.+)$/i);
+    if (removeEvent) return {action:"removeEvent",label:cleanLabel(removeEvent[1])};
+    const event=text.match(/^(?:add|mark|show(?: me)?|draw|place|put|i want|i would like) (?:an? |the )?(?:event(?: (?:bar|line|marker|annotation))?|marker|annotation|vertical line) (?:on|in|at|for) (.+)$/i);
+    if (event) return {action:"event",date:event[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
+    const recessions=text.match(/^(add|show|enable|turn on|hide|remove|disable|turn off) (?:the )?(?:(?:nber|u\.s\.) )?(?:recession(?:s| (?:bars|shading|bands))|shading for recessions)$/i);
+    if (recessions) return {action:"recessions",enabled:/^(?:add|show|enable|turn on)$/i.test(recessions[1])};
+    if (/^shade (?:the )?(?:nber )?recessions$/i.test(text)) return {action:"recessions",enabled:true};
     let period, lambda;
     const window = /\s+(?:between|from) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}) (?:and|to|through) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i;
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
@@ -251,6 +266,22 @@ const ChartCommands = (() => {
     if (prefix) return {name:prefix[2],rate:rateToken(prefix[1])};
     const suffix=text.match(new RegExp("^(.+?)\\s+\\(?"+ratePhrase+"\\)?$","i"));
     return suffix ? {name:suffix[1],rate:rateToken(suffix[2])} : {name:text};
+  }
+  function cleanLabel(text) {
+    return text.trim().replace(/^["“]|["”]$/g,"").trim();
+  }
+  function eventPeriod(text) {
+    const isoDay=text.match(/^(\d{4}-\d{2})-(\d{2})$/);
+    const namedDay=text.match(/^([a-z]+) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/i);
+    const date=isoDay ? isoDay[1] : namedDay ? namedDay[1]+" "+namedDay[3] : text;
+    const period=bounds([date,date]);
+    if (!period) return null;
+    const day=isoDay ? Number(isoDay[2]) : namedDay ? Number(namedDay[2]) : null;
+    if (day!==null) {
+      const year=Number(period[0].slice(0,4)), month=Number(period[0].slice(5));
+      if (day<1 || day>new Date(Date.UTC(year,month,0)).getUTCDate()) return null;
+    }
+    return period;
   }
   function bounds([start,end]) {
     // Two-digit starts use a 1950–2049 pivot. A two-digit end rolls
@@ -429,6 +460,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,split,parse,normalize,suggest,distance,seriesQuery,bounds,statistic,transform};
+  return {examples,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

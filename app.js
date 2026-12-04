@@ -13,6 +13,7 @@ let data,
   selected = [...defaultSeries];
 const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
 const chartAnalysis = [];
+const chartEvents = [];
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
@@ -37,6 +38,9 @@ if(savedView) {
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,5).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
     entry.ids.length>=1 && entry.ids.length<=2 && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
+  if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
+    event && typeof event.label==="string" && event.label.length<=80 && Array.isArray(event.period) &&
+    event.period.length===2 && event.period.every(date=>typeof date==="string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date))));
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular",type:["bar","line"].includes(style.type)?style.type:undefined};
@@ -47,7 +51,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -134,7 +138,8 @@ function laborUnit(s, rate) {
 }
 function laborNormalized(rate = $("rate").value, axis = null) {
   if (!isLaborView()) return false;
-  const items=data.series.filter(s=>chartInputIds().includes(s.id));
+  const ids=chartInputIds();
+  const items=data.series.filter(s=>ids.includes(s.id));
   const mixed=side=>new Set(items.filter(s=>seriesAxis(s) === side).map(s=>laborUnit(s,rate))).size > 1;
   return axis ? mixed(axis) : Array.from(new Set(items.map(seriesAxis))).some(mixed);
 }
@@ -150,7 +155,10 @@ function isIndexMeasure(s) {
   return ["sentiment", "index"].includes(s.measure_type);
 }
 function quantityChartDivisor(s) {
-  return s.measure_type === "activity_level" && s.unit === "thousands" && data.series.some(other=>chartInputIds().includes(other.id) && other.measure_type === "activity_level" && other.unit === "millions" && seriesAxis(other) === seriesAxis(s)) ? 1000 : 1;
+  if (s.measure_type!=="activity_level" || s.unit!=="thousands") return 1;
+  const ids=chartInputIds();
+  return data.series.some(other=>ids.includes(other.id) && other.measure_type==="activity_level" &&
+    other.unit==="millions" && seriesAxis(other)===seriesAxis(s)) ? 1000 : 1;
 }
 function valuesFor(s, rate) {
   if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
@@ -165,7 +173,8 @@ function seriesAxis(s) {
   const choice=typeof chartAxes !== "undefined" ? chartAxes[s.id] : null;
   if (isIndexMeasure(s)) return choice === "left" ? "sentimentLeft" : "sentiment";
   if (!choice && ["real_flow","activity_level","probability"].includes(s.measure_type)) {
-    const primary=data.series.find(other=>chartInputIds().includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum");
+    const ids=chartInputIds();
+    const primary=data.series.find(other=>ids.includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum");
     if (primary && ((primary.unit || "percent") !== s.unit || (s.measure_type === "probability" && primary.measure_type !== "probability"))) return "right";
   }
   return choice === "right" ? "right" : "y";
@@ -209,11 +218,15 @@ function seriesLineStyle(s) {
   return { width: style === "bold" ? 4 : 2.4, dash: style === "dashed" ? [8, 5] : [] };
 }
 function chartInputIds(ids=selected, catalog) {
-  const dependencies=typeof chartAnalysis==="undefined" ? [] : chartAnalysis.flatMap(item=>item.ids);
+  const hasAnalysis=typeof chartAnalysis!=="undefined" && chartAnalysis.length;
+  if (!catalog && !hasAnalysis) return ids;
+  const dependencies=hasAnalysis ? chartAnalysis.flatMap(item=>item.ids) : [];
   return [...new Set([...ids,...dependencies])].filter(id=>!catalog || catalog.some(series=>series.id===id));
 }
 function quarterlyChart() {
-  return ((typeof spendingView !== "undefined" && spendingView) || isLaborView()) && data.series.some(s => chartInputIds().includes(s.id) && s.frequency === "Quarterly");
+  if (!((typeof spendingView !== "undefined" && spendingView) || isLaborView())) return false;
+  const ids=chartInputIds();
+  return data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly");
 }
 function asQuarterlySeries(s, dates) {
   if (s.frequency === "Quarterly") return s;
@@ -838,6 +851,59 @@ const recessionPlugin = {
     ctx.restore();
   },
 };
+const chartEventPlugin = {
+  id: "chartEvents",
+  afterDatasetsDraw(instance, _args, options) {
+    const {ctx,chartArea:area,scales}=instance;
+    if (!area || !scales.x || !options.events?.length) return;
+    const dates=instance.data.labels;
+    const x=scales.x;
+    const pixel=index=>x.getPixelForValue(index);
+    const halfStep=dates.length>1 ? Math.abs(pixel(1)-pixel(0))/2 : 0;
+    const fontSize=options.fontSize;
+    const rows=[-Infinity,-Infinity,-Infinity];
+    ctx.save();
+    ctx.beginPath();ctx.rect(area.left,area.top,area.width,area.height);ctx.clip();
+    ctx.font="600 "+fontSize+"px Source Sans, sans-serif";
+    ctx.textBaseline="middle";
+    for (const event of [...options.events].sort((a,b)=>a.period[0].localeCompare(b.period[0]))) {
+      const [start,end]=event.period;
+      const marker=start===end;
+      const month=Number(start.slice(5));
+      const point=options.quarterly ? start.slice(0,5)+String(Math.ceil(month/3)*3).padStart(2,"0") : start;
+      const first=marker ? dates.indexOf(point) : dates.findIndex(date=>date>=start && date<=end);
+      if (first<0) continue;
+      const last=marker ? first : dates.findLastIndex(date=>date>=start && date<=end);
+      const px=pixel(first);
+      if (marker) {
+        ctx.strokeStyle="#866b48";
+        ctx.lineWidth=options.fontSize>20 ? 2 : 1;
+        ctx.setLineDash([4,4]);
+        ctx.beginPath();ctx.moveTo(px,area.top);ctx.lineTo(px,area.bottom);ctx.stroke();
+      } else {
+        const left=Math.max(area.left,px-halfStep);
+        ctx.fillStyle="rgba(150,112,65,.11)";
+        ctx.fillRect(left,area.top,Math.min(area.right,pixel(last)+halfStep)-left,area.height);
+      }
+      const maxWidth=Math.min(area.width-12,options.fontSize>20 ? 420 : 165);
+      if(maxWidth<=8) continue;
+      let label=event.label;
+      while(label.length>1 && ctx.measureText(label).width>maxWidth-8) label=label.slice(0,-2)+"…";
+      const w=Math.min(maxWidth,ctx.measureText(label).width+8);
+      const left=Math.max(area.left+2,Math.min(px+4,area.right-w-2));
+      const row=rows.findIndex(right=>right+4<=left);
+      if(row<0) continue;
+      rows[row]=left+w;
+      const top=fontSize>20 ? area.bottom-fontSize-9-(fontSize+7)*row : area.top+4+(fontSize+7)*row;
+      ctx.fillStyle="rgba(255,255,255,.94)";ctx.fillRect(left,top,w,fontSize+5);
+      ctx.fillStyle="#624d34";ctx.fillText(label,left+4,top+(fontSize+5)/2);
+    }
+    ctx.restore();
+  },
+};
+function chartEventOptions(fontSize) {
+  return {events:chartEvents,quarterly:quarterlyChart(),fontSize};
+}
 function recessionOptions() {
   return {
     enabled: $("recessions").checked,
@@ -932,20 +998,21 @@ const month = (s) =>
     timeZone: "UTC",
   });
 function axisLabel(axis = "y") {
+  const ids=chartInputIds();
   if (isLaborView()) {
     if (laborNormalized($("rate").value,axis)) return "Std. dev. (2016–2019)";
-    const items=data.series.filter(s=>chartInputIds().includes(s.id) && seriesAxis(s) === axis),s=items[0];
+    const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis),s=items[0];
     if (items.some(s=>selectedSeriesRate(s,$("rate").value) !== "level") && items.some(s=>s.measure_type === "labor_level") && items.some(s=>s.measure_type !== "labor_level")) return "Percent / percent change";
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
-  const items=data.series.filter(s=>chartInputIds().includes(s.id) && seriesAxis(s) === axis);
+  const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
   if (items.length && items.every(s=>s.measure_type === "probability")) return "Probability (%)";
   if (items.length && items.every(s=>s.measure_type === "activity_level")) return items.some(s=>s.unit === "millions") ? (items.length>1 ? "Millions of units (SAAR)" : "Millions of vehicles (SAAR)") : "Thousands of housing units (SAAR)";
   if (items.some(s=>s.unit === "billions")) return items.every(s=>s.unit === "billions") ? "Billions of chained 2017 dollars" : "Percent / billions of 2017 dollars";
   if (items.length && items.every(s=>s.measure_type === "utilization")) return "Percent of capacity";
   if (items.length && items.every(s=>s.measure_type === "gap")) return "% of potential GDP";
   const units = data.series
-    .filter((s) => chartInputIds().includes(s.id) && seriesAxis(s) === axis)
+    .filter((s) => ids.includes(s.id) && seriesAxis(s) === axis)
     .map((s) => s.unit === "pp");
   return units.length && units.every(Boolean)
     ? "Percentage points"
@@ -1467,6 +1534,7 @@ function draw() {
   const hasDatasets=Boolean(datasets.length || overlays.length);
   for (const id of ["csv","png","share"]) $(id).disabled=!hasDatasets;
   renderChartAnalysis(overlays);
+  renderChartEvents();
   const hasBars = datasets.some(d => d.type === "bar");
   $("legend").replaceChildren();
   datasets.forEach((d, i) => {
@@ -1610,12 +1678,13 @@ function draw() {
     chart.options.scales.x.offset = hasBars;
     chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
+    chart.options.plugins.chartEvents = chartEventOptions(12);
     chart.data = cfg;
     chart.update("none");
     return;
   }
   chart = new Chart($("chart"), {
-    plugins: [recessionPlugin],
+    plugins: [recessionPlugin,chartEventPlugin],
     type: chartType,
     data: cfg,
     options: {
@@ -1638,6 +1707,7 @@ function draw() {
       interaction: { intersect: false, mode: "index" },
       plugins: {
         recessionBands: recessionOptions(),
+        chartEvents: chartEventOptions(12),
         legend: { display: false },
         tooltip: {
           boxWidth:8,boxHeight:8,padding:6,bodySpacing:2,titleMarginBottom:4,
@@ -2525,7 +2595,7 @@ async function createChartPNG(title = chartTitle()) {
   plot.width = 2200;
   plot.height = plotHeight;
   const c = new Chart(plot, {
-    plugins: [recessionPlugin,exportInsetLegend],
+    plugins: [recessionPlugin,exportInsetLegend,chartEventPlugin],
     type: selectedChartType(),
     data: {
       labels: [...chart.data.labels],
@@ -2539,6 +2609,7 @@ async function createChartPNG(title = chartTitle()) {
       devicePixelRatio: 1,
       plugins: {
         recessionBands: recessionOptions(),
+        chartEvents: chartEventOptions(30),
         legend: { display: false },
         tooltip: { enabled: false },
       },
@@ -2869,6 +2940,29 @@ function renderChartAnalysis(overlays) {
     legend.append(item);
   }
 }
+const eventPeriodLabel = ([first,last]) => first===last ? month(first) : first.slice(0,4);
+function renderChartEvents() {
+  const list=$("chart-event-legend");
+  if (!list) return;
+  list.replaceChildren();
+  list.hidden=!chartEvents.length;
+  for (const [i,event] of chartEvents.entries()) {
+    const item=document.createElement("li");
+    const label=document.createElement("span");
+    label.textContent=event.label+" · "+eventPeriodLabel(event.period);
+    const remove=document.createElement("button");
+    remove.type="button";
+    remove.textContent="×";
+    remove.setAttribute("aria-label","Remove event "+event.label);
+    remove.onclick=()=>{
+      chartEvents.splice(i,1);
+      draw();
+      (list.querySelector("button") || document.querySelector(".chart-commands > summary")).focus({preventScroll:true});
+    };
+    item.append(label,remove);
+    list.append(item);
+  }
+}
 function commandRateChoice(series, rate) {
   if (!hasSeriesRates(series)) return undefined;
   const desired=rate==="monthly" && isEmploymentCount(series) && !quarterlyChart() ? "change" : rate;
@@ -2890,6 +2984,40 @@ async function runChartCommand(input) {
   const command=ChartCommands.parse(input);
   if (!command) return {error:"I didn’t recognize that request."};
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
+  if (command.action==="recessions") {
+    const option=$("recessions");
+    if (option.disabled) return {error:"Recession dates are temporarily unavailable."};
+    option.checked=command.enabled;
+    renderSources();draw();
+    return {message:command.enabled?"Added NBER recession shading.":"Removed recession shading."};
+  }
+  if (command.action==="clearEvents") {
+    chartEvents.length=0;
+    draw();
+    return {message:"Cleared event markers."};
+  }
+  if (command.action==="removeEvent") {
+    const index=chartEvents.findIndex(event=>event.label.toLowerCase()===command.label.toLowerCase());
+    if(index<0) return {error:"No event has that label."};
+    chartEvents.splice(index,1);
+    draw();
+    return {message:"Removed event "+command.label+"."};
+  }
+  if (command.action==="event") {
+    const period=ChartCommands.eventPeriod(command.date);
+    if (!period) return {error:"Use a year, month, or date, such as 2016, May 2016, or 2001-09-11."};
+    if (!command.label || command.label==="LABEL") return {message:"What should the event be called?",completion:"Add an event "+(/^\d{2,4}$/.test(command.date)?"in ":"on ")+command.date+" labeled "};
+    if (command.label.length>80) return {error:"Use an event label of 80 characters or fewer."};
+    if (chartEvents.length>=12) return {error:"Remove an event before adding another. The chart supports 12 events."};
+    const [from,to]=period;
+    if (to<$("start").min || from>latest()) return {error:"That event is outside the available chart dates."};
+    if (to<$("start").value || from>$("end").value) {
+      setCommandDateRange([from<$("start").value?from:$("start").value,to>$("end").value?to:$("end").value]);
+    }
+    chartEvents.push({period,label:command.label});
+    draw();
+    return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+"."};
+  }
   if (command.period) {
     const [first,last]=command.period;
     command.period=ChartCommands.bounds([first || data.dates[0],last || latest()]);
@@ -3100,17 +3228,21 @@ function initChartCommands() {
     <summary>Chart commands</summary>
     <form>
       <label for="chart-command" class="sr-only">Chart command</label>
-      <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Try “add a trend line”" aria-describedby="command-help">
+      <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Type a command" aria-describedby="command-help">
       <button type="submit">Run</button>
     </form>
-    <p id="command-help">Use any date window, such as Mar 2018 to Jun 2022. Chain commands with “then.”</p>
+    <p id="command-help">Chain commands with “then.”</p>
     <p class="command-result" role="status"></p>
     <div class="command-examples" aria-label="Suggested commands"></div>`;
   const legend=document.createElement("ul");
   legend.id="chart-analysis-legend";
   legend.setAttribute("aria-label","Analysis overlays");
   legend.hidden=true;
-  $("chart").parentElement.before(legend);
+  const eventLegend=document.createElement("ul");
+  eventLegend.id="chart-event-legend";
+  eventLegend.setAttribute("aria-label","Chart events");
+  eventLegend.hidden=true;
+  $("chart").parentElement.before(legend,eventLegend);
   const input=panel.querySelector("input");
   const form=panel.querySelector("form");
   const result=panel.querySelector(".command-result");
@@ -3118,14 +3250,14 @@ function initChartCommands() {
   function complete(value, prior="") {
     input.value=prior+value;
     input.focus();
-    const blank=/\b(?:SERIES|START|END|N)\b/.exec(value);
+    const blank=/\b(?:SERIES|START|END|LABEL|N)\b/.exec(value);
     if(blank) input.setSelectionRange(prior.length+blank.index,prior.length+blank.index+blank[0].length);
     updateSuggestions();
   }
   function buttonFor(value,prior) {
     const button=document.createElement("button");
     button.type="button";
-    button.textContent=value;
+    button.textContent=value.endsWith(" labeled ") ? value+"…" : value;
     button.onclick=()=>complete(value,prior);
     return button;
   }
@@ -3163,9 +3295,12 @@ function initChartCommands() {
         matches=[...new Set([...completions,...matches])];
       }
     }
+    const event=ChartCommands.parse(text);
+    if (event?.action==="event" && !event.label && ChartCommands.eventPeriod(event.date))
+      matches=[text+" labeled ",...matches.filter(value=>value!==text)];
     if (failed) matches=[...new Set([...(alternatives || []),...matches,...ChartCommands.suggest(text)])];
     else if (query && !matches.length) matches=ChartCommands.suggest(text);
-    if(!query) matches=["HP filter the SERIES series","Add a trend line","Show the last N years","Show the average of SERIES between START and END","What is the correlation between SERIES and SERIES?"];
+    if (!query) matches=["Show ","Add ","What’s ","Plot ","Remove "];
     suggestions.replaceChildren(...matches.slice(0,5).map(example=>buttonFor(example,prefix)));
   }
   input.addEventListener("input",()=>updateSuggestions());
@@ -3186,6 +3321,7 @@ function initChartCommands() {
     submit.disabled=true;
     result.textContent="";
     const messages=[];
+    let completion;
     try {
       let lastDetrendedSeries;
       for (const part of parts) {
@@ -3195,6 +3331,7 @@ function initChartCommands() {
         const parsed=ChartCommands.parse(full);
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
+        if (outcome.completion) {completion=outcome.completion;break;}
         if (outcome.error) {
           messages.push("Closest suggestions below.");
           updateSuggestions(full,outcome.suggestions);
@@ -3208,6 +3345,7 @@ function initChartCommands() {
     } finally {
       input.readOnly=false;
       submit.disabled=false;
+      if (completion) complete(completion);
     }
   };
   document.querySelector(".toolbar").before(panel);
