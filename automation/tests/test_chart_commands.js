@@ -189,4 +189,10 @@ assert.equal(commands.inlineSuffix("Shade from March 2020 to June 2020 and la",
 assert.equal(commands.inlineSuffix("Put an event on Sept",commands.predictivePhrases("Put an event on Sept")),"ember ");
 assert.equal(commands.parse("Dallas Fed trimmed mean in m/m").series,"Dallas Fed trimmed mean m/m");
 assert.equal(commands.parse("Dallas Fed trimmed mean as bars").type,"bar");
+assert.ok(commands.starterSuggestions("Show").includes("Show SERIES relative to its START–END average"));
+assert.ok(commands.starterSuggestions("Plot").includes("Plot SERIES between START and END"));
+assert.ok(commands.starterSuggestions("What’s").includes("What’s the standard deviation of SERIES"));
+assert.ok(commands.starterSuggestions("Shade").includes("Shade from START to END and label it LABEL"));
+assert.ok(commands.afterSeries("Show Dallas Fed trimmed mean").includes("Show Dallas Fed trimmed mean relative to its START–END average"));
+assert.ok(commands.afterSeries("Filter Dallas Fed trimmed mean").includes("Filter Dallas Fed trimmed mean using the HP filter"));
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
