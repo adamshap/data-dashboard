@@ -32,33 +32,120 @@ const ChartCommands = (() => {
   const yearOverYear = "(?:y/y|yo/y|yoy|y[ -]o[ -]y|y over y|yr/yr|yr(?:[ -]over[ -]|[ -]on[ -])yr|year(?:[ -]over[ -]|[ -]on[ -])year|yearly|annual|12[ -]?(?:months?|mos?|m)|(?:1|one)[ -]year)(?: (?:percent )?(?:change|growth|rate|inflation)(?: rate)?)?";
   const monthly = "(?:monthly|month(?:[ -]over[ -]|[ -]on[ -])month|m/m|mom|m[ -]o[ -]m)";
   const ratePhrase = "(1-month annualized|3-month annualized|6-month annualized|monthly change|"+yearOverYear+"|"+monthly+"|levels?)";
+  const prePandemic = ["2016","2019"];
+  const vocabulary = ("please show plot display visualize graph compare relative average mean median annual monthly " +
+    "percentile standard deviation covariance correlation variance filter detrend trailing smooth rebase " +
+    "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
+    "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
+  const shorthand = {
+    avg:"average", avrg:"average", stddev:"standard deviation", stdev:"standard deviation",
+    sdev:"standard deviation", sd:"standard deviation", corr:"correlation", cov:"covariance",
+    pctile:"percentile", yr:"year", yrs:"years", mo:"month", mos:"months", qtr:"quarter", qtrs:"quarters",
+    ann:"annualized", rel:"relative", prepan:"pre-pandemic",
+    shwo:"show", infaltoin:"inflation", infaltion:"inflation",
+  };
+  function distance(a, b) {
+    const rows=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0));
+    for (let i=0;i<=a.length;i++) rows[i][0]=i;
+    for (let j=0;j<=b.length;j++) rows[0][j]=j;
+    for (let i=1;i<=a.length;i++) {
+      for (let j=1;j<=b.length;j++) {
+        rows[i][j]=Math.min(rows[i-1][j]+1, rows[i][j-1]+1, rows[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+        if (i>1 && j>1 && a[i-1]===b[j-2] && a[i-2]===b[j-1]) rows[i][j]=Math.min(rows[i][j],rows[i-2][j-2]+1);
+      }
+    }
+    return rows[a.length][b.length];
+  }
+  function normalize(input) {
+    const corrected=input.trim().replace(/[.!?]+$/,"").replace(/\s+/g," ").replace(/[’‘ʼ]/g,"'")
+      .replace(/\b(\d{1,2})[ -]?(?:mo\.?|m) (?:ann\.?|annualized)\b/gi,"$1-month annualized")
+      .replace(/\b(\d{1,3})[ -]?(?:yr|yrs)(?=\b)/gi,"$1-year")
+      .replace(/^what'?s\b/i,"What is")
+      .replace(/\bstd\.?\s*dev\b\.?/gi,"standard deviation")
+      .replace(/\bpre[ -]?(?:pandemic|covid(?:-19)?)\b|\bbefore (?:covid|the pandemic)\b/gi,"pre-pandemic")
+      .replace(/\b(?:(\d{1,3})[ -]?)(m|y|q)\s+(?:ma|moving avg)\b/gi,(_,size,unit)=>
+        size+"-"+({m:"month",y:"year",q:"quarter"})[unit.toLowerCase()]+" moving average")
+      .replace(/\b([a-z]+)\b/gi,(token,word,offset,source)=>{
+        const lower=word.toLowerCase();
+        if (Object.hasOwn(shorthand,lower)) {
+          // Leave rate aliases such as yr/yr and yr-over-yr intact.
+          if (lower==="yr" && (source[offset-1]==="/" || source[offset+token.length]==="/" ||
+              source.slice(offset-6,offset).match(/(?:over|on)[ -]$/i) ||
+              /^[ -](?:over|on)[ -]/i.test(source.slice(offset+token.length)))) return token;
+          return shorthand[lower];
+        }
+        if (word.length<4 || vocabulary.includes(lower)) return token;
+        const matches=vocabulary.filter(candidate=>Math.abs(candidate.length-lower.length)<=1 &&
+          candidate[0]===lower[0] && distance(lower,candidate)===1);
+        return matches.length===1 ? matches[0] : token;
+      });
+    return corrected.replace(/^(?:please\s+|could you\s+|can you\s+|would you\s+)+/i,"")
+      .replace(/^(?:(?:i (?:want|would like) to(?: see| view| look at| get)?|i'd like to(?: see| view| look at| get)?|let me see|i wanna see|pull up|bring up|display|chart|graph|draw|visualize|show us|give me|view|plot)(?: (?:to )?(?:show|plot|display|graph))?)\s+/i,"show ")
+      .replace(/^(?:show(?: me)? )?how (?:far|much) (?:above|below) ((?:its |the )?.+? (?:average|mean)) is (.+)$/i,
+        "show $2 relative to $1")
+      .replace(/^(?:where is|what is) (.+?) (?:relative to|against|versus|vs\.?) (.+?(?:average|mean)(?: .*)?)$/i,
+        "show $1 relative to $2")
+      .replace(/^(?:show(?: me)? )?how (?:far|high|low|much)\s+/i,"show ")
+      .replace(/\b(?:is|sits|stands)\s+(?=(?:relative to|compared (?:with|to)|above|below|against|from)\b)/i,"")
+      .replace(/\b(?:compared (?:with|to)|in relation to|with respect to|as a deviation from)\b/gi,"relative to")
+      .replace(/^(?:what is |show (?:me )?)?(?:the )?(?:gap|difference|deviation) (?:of |for |between )?(.+?) (?:and|from|versus|vs\.?|against) (?=(?:its |the )?(?:pre-pandemic|\d{4}|average|mean)\b)/i,
+        "show $1 relative to ")
+      .replace(/^(show(?: me)? .+?) (?:above|below|off|from) (?=(?:its |the )?(?:pre-pandemic|\d{4}|average|mean)\b.*\b(?:average|mean)\b|(?:its |the )?(?:average|mean)\b)/i,
+        "$1 relative to ")
+      .replace(/(relative to (?:its |the )?pre-pandemic)(?: levels?)?$/i,"$1 average")
+      .replace(/[.!?]+$/,"");
+  }
+  function suggest(input) {
+    const words=normalize(input).toLowerCase().match(/[a-z0-9]+/g) || [];
+    const informative=words.filter(word=>!["what","is","the","a","of","for","to","its","me","and","from"].includes(word));
+    if (!informative.length) return examples.slice(0,3);
+    return examples.map(example=>{
+      const target=example.toLowerCase().match(/[a-z0-9]+/g);
+      const score=informative.reduce((sum,word)=>{
+        if (target.includes(word)) return sum+2;
+        if (word.length>=3 && target.some(token=>token.startsWith(word))) return sum+1;
+        if (word.length>=4 && target.some(token=>Math.abs(word.length-token.length)<=1 && distance(word,token)===1)) return sum+1;
+        return sum;
+      },0);
+      return {example,score:score-.012*target.length};
+    }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
+  }
   function split(text) {
     return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))\s*/i)
       .map(part => part.trim()).filter(Boolean);
   }
   function parse(input) {
-    let text = input.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^what[’']s\b/i, "What is");
+    let text = normalize(input);
     let period, lambda;
-    const window = /\s+(?:between|from) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}) (?:and|to|through) (\d{4}(?:-\d{2})?|[a-z]+ \d{4})$/i;
+    const window = /\s+(?:between|from) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}) (?:and|to|through) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i;
+    const shortWindow = /\s+(?:between |from |for )?(\d{4}|\d{2})\s*[–—-]\s*(\d{4}|\d{2})$/;
     const smoothing = /\s+(?:with|using) (?:lambda|λ)\s*=?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i;
     for (let i=0;i<2;i++) {
-      const dates = !period && text.match(window);
+      const dates = !period && (text.match(window) || text.match(shortWindow));
       const hpLambda = lambda===undefined && text.match(smoothing);
       if (dates) {period=dates.slice(1);text=text.slice(0,dates.index);}
       else if (hpLambda) {lambda=Number(hpLambda[1]);text=text.slice(0,hpLambda.index);}
       else break;
     }
+    if (/^show (?:the )?pre-pandemic(?: (?:data|period|history))?$/i.test(text))
+      return {action:"range",period:prePandemic};
+    const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
+    if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
     if (period && /^show(?: me)? (?:the |selected )?(?:dates|data|history|series|chart)$/i.test(text)) return {action:"range", period};
     const patterns = [
-      [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) years?$/i, m=>({action:"range", years:String(Number(m[1]))})],
-      [/^show(?: me)? (?:the )?last (\d+) months?$/i,m=>({action:"range",months:Number(m[1])})],
+      [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) ?(?:years?|y|-year)$/i, m=>({action:"range", years:String(Number(m[1]))})],
+      [/^show(?: me)? (?:the )?last (\d+) ?(?:months?|m)$/i,m=>({action:"range",months:Number(m[1])})],
       [/^show(?: data| history| dates)? since (\d{4}(?:-\d{2})?|[a-z]+ \d{4})$/i,m=>({action:"range",since:m[1]})],
-      [/^(?:show(?: me)?|plot|compare) (.+?) relative to (?:its |the )?(?:(pre[- ]pandemic|(\d{4}(?:-\d{2})?)\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?)) )?(?:average|mean)(?: level)?$/i,
-        m=>({action:"overlay",kind:"relative",series:m[1],period:period || (m[3]?[m[3],m[4]]:m[2]?["2016","2019"]:undefined)})],
-      [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre[- ]pandemic) )?(?:average|mean)(?: level)?$/i,
-        m=>({action:"overlay",kind:"benchmark",series:m[1],period:period || (m[2] ? ["2016","2019"] : undefined)})],
+      [/^(?:show(?: me)?|plot|compare) (.+?) (?:relative to|less|minus) (?:its |the )?(?:(pre-pandemic|(\d{4}(?:-\d{2})?|\d{2})\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?|\d{2})) )?(?:average|mean)(?: level)?$/i,
+        m=>({action:"overlay",kind:"relative",series:m[1],period:m[2]?.toLowerCase()==="pre-pandemic"?prePandemic:
+          m[3]?[m[3],m[4]]:period})],
+      [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre-pandemic) )?(?:average|mean)(?: level)?$/i,
+        m=>({action:"overlay",kind:"benchmark",series:m[1],period:m[2] ? prePandemic : period})],
+      [/^(?:show(?: me)?|plot) (.+?) (?:against|versus|vs\.?) (?:its |the )?(?:(pre-pandemic|(\d{4}|\d{2})[–—-](\d{2}|\d{4})) )?(?:average|mean)(?: level)?$/i,
+        m=>({action:"overlay",kind:"relative",series:m[1],period:m[2]?.toLowerCase()==="pre-pandemic"?prePandemic:
+          m[3]?[m[3],m[4]]:period})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
       [/^(?:show(?: me)?|compare) (.+?) (?:against|versus|vs\.?|with) (.+)$/i,
         m=>({action:"compare",series:m[1],other:m[2],period})],
@@ -66,7 +153,7 @@ const ChartCommands = (() => {
         m=>({action:"overlay",kind:"trend",trend:m[1]?.toLowerCase() || "linear",series:m[2],period})],
       [/^remove (?:a |an |the )?(?:(linear|quadratic|cubic|exponential|logarithmic|power) )?trend(?: ?line)?(?: (?:for|of|from) (.+))?$/i,
         m=>({action:"removeTrend",trend:m[1]?.toLowerCase(),series:m[2]})],
-      [/^(?:(?:show|plot|add) (?:a |an |the )?)?(\d{1,3})[ -]?(month|quarter|period)s? (exponential moving average|moving average|moving median)(?: (?:of|for) (.+))?$/i,
+      [/^(?:(?:show|plot|add) (?:a |an |the )?)?(\d{1,3})[ -]?(month|quarter|year|period)s? (exponential moving average|moving average|moving median)(?: (?:of|for) (.+))?$/i,
         m=>({action:"overlay",kind:{"moving average":"rolling","moving median":"rollingMedian","exponential moving average":"ema"}[m[3].toLowerCase()],window:Number(m[1]),frequency:m[2].toLowerCase(),series:m[4],period})],
       [/^rebase (.+?) to 100(?: (?:in|at|on) (\d{4}(?:-\d{2})?))?$/i, m=>({action:"overlay",kind:"rebase",series:m[1],base:m[2],period})],
       [/^(?:take (?:the )?(?:natural )?log of|log) (.+)$/i, m=>({action:"overlay",kind:"log",series:m[1],period})],
@@ -135,6 +222,17 @@ const ChartCommands = (() => {
     return suffix ? {name:suffix[1],rate:rateToken(suffix[2])} : {name:text};
   }
   function bounds([start,end]) {
+    // Two-digit starts use a 1950–2049 pivot. A two-digit end rolls
+    // forward from the start's century, e.g. 1998–02 means 1998–2002.
+    if (/^\d{2}$/.test(start)) start=String(Number(start)+(Number(start)>=50?1900:2000));
+    if (/^\d{2}$/.test(end)) {
+      const year=start.match(/\d{4}/)?.[0];
+      if (!year) return null;
+      const first=Number(year);
+      let last=Math.floor(first/100)*100+Number(end);
+      if (last<first) last+=100;
+      end=String(last);
+    }
     const parseDate = text => {
       if (/^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(text)) return text;
       const named=text.match(/^([a-z]+) (\d{4})$/i);
@@ -300,6 +398,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,split,parse,seriesQuery,bounds,statistic,transform};
+  return {examples,split,parse,normalize,suggest,distance,seriesQuery,bounds,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
