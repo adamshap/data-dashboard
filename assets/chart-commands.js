@@ -1,12 +1,14 @@
 /* Local command grammar and statistical calculations for the economic dashboards. */
 const ChartCommands = (() => {
   const examples = [
-    "Add SERIES", "Remove SERIES", "Remove all series and show SERIES", "Remove all series and plot SERIES",
+    "Add SERIES", "Remove SERIES", "Remove the SERIES plot", "Take SERIES off the chart",
+    "Remove the 2% target line", "Remove all series and show SERIES", "Remove all series and plot SERIES",
     "Show y/y SERIES", "Show SERIES against SERIES", "Show the last N years", "Show the last N months",
     "Show data since 2020", "Show dates from START to END", "Show me the series between START and END", "Show SERIES between START and END",
     "Set SERIES to year-over-year", "Change to monthly", "Make SERIES m/m",
     "Show me these series in m/m", "Show these series in 3m annualized", "Show these series in 6m annualized",
-    "Change the color to green", "I want the SERIES series green", "Show SERIES as bars", "Put SERIES on the right axis",
+    "Change the color to green", "Change the color of the line to green", "Paint SERIES green",
+    "Use blue for SERIES", "I want the SERIES series green", "Show SERIES as bars", "Put SERIES on the right axis",
     "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average", "Show SERIES relative to its START–END average", "Show SERIES relative to its 10-year trailing avg", "Show SERIES minus its 10-year trailing avg",
     "Add a linear trend for SERIES", "Add a quadratic trend for SERIES", "Add a cubic trend for SERIES",
     "Add an exponential trend for SERIES", "Add a logarithmic trend for SERIES", "Add a power trend for SERIES",
@@ -70,10 +72,10 @@ const ChartCommands = (() => {
   ];
   const ratePhrase = "("+rates.map(([,pattern])=>"(?:"+pattern+")").join("|")+")";
   const showOpeners = [
-    "show me", "show", "show us", "plot", "plot for me", "plot for us", "chart", "graph", "draw", "display", "view", "visualize", "visualise",
+    "show me", "show", "show us", "plot", "plot me", "plot us", "plot for me", "plot for us", "chart", "graph", "draw", "display", "view", "visualize", "visualise",
     "pull up", "bring up", "give me", "get me", "find me", "look at", "take a look at",
     "let me see", "let me look at", "let's look at", "let's see", "let's plot",
-    "i want to see", "i want to view", "i want to look at", "i want to plot", "i want to get",
+    "i want to see", "i want see", "i want to view", "i want view", "i want to look at", "i want to plot", "i want plot", "i want to get",
     "i would like to see", "i would like to view", "i would like to look at", "i would like to get",
     "i'd like to see", "i'd like to view", "i'd like to plot", "i'd like to look at", "i'd like to get",
     "i wanna see", "can i see", "could i see", "may i see", "could i get", "can i get",
@@ -98,7 +100,8 @@ const ChartCommands = (() => {
   const firstRequestWord = new RegExp("^("+politeLead+")([a-z]+)(?=\\s|$)","i");
   const showLead = new RegExp("^"+politeLead+"(?:"+showOpeners
     .slice().sort((a,b)=>b.length-a.length).join("|")+")(?=\\s|$)\\s*", "i");
-  const clearSeries = "(?:remove|clear|drop|unselect|deselect) (?:all|every)(?: (?:the|current|selected|plotted))? (?:series|selections)";
+  const removalVerb="(?:remove|delete|drop|hide|erase|clear|unselect|deselect|unplot|omit|exclude|take (?:off|out)|get rid of|leave out)";
+  const clearSeries = removalVerb+" (?:all|every)(?: (?:the|current|selected|plotted))? (?:series|selections)";
   const clearSeriesOnly = new RegExp("^"+clearSeries+"$","i");
   const replaceSeriesLead = new RegExp("^(?:(?:please|(?:can|could|would|will) you|kindly)\\s+)*"+clearSeries+
     "\\s+(?:and(?: then)?|then)\\s+","i");
@@ -172,6 +175,7 @@ const ChartCommands = (() => {
   const companionPattern="(?:"+companionConnectors.map(value=>value.replace(".","\\.")).join("|")+")";
   const companionSeparator=new RegExp("\\s+"+companionPattern+"\\s+","i");
   const comparisonPattern=new RegExp("^(?:show(?: me)?|compare) (.+?) "+companionPattern+" (.+)$","i");
+  const wantComparisonLead=new RegExp("^"+politeLead+"i want\\s+(?=.+? "+companionPattern+" )","i");
   function comparisonOperand(text) {
     const view=viewOperand(text);
     const corrected=correctRequestVerb(text);
@@ -224,6 +228,7 @@ const ChartCommands = (() => {
       .replace(/^how (?:has|have|did) (.+?) (?:change(?:d)?|evolve(?:d)?|move(?:d)?|behave(?:d)?|trend(?:ed)?)(?= |$)/i,"show $1")
       .replace(/^compare (?:the )?(?:paths?|trends?|trajectories|history|time series|evolution) of /i,"compare ")
       .replace(showLead, "show ")
+      .replace(wantComparisonLead, "show ")
       .replace(/^(?:show(?: me)? )?how (?:far|much) (?:above|below) ((?:its |the )?.+? (?:average|mean)) is (.+)$/i,
         "show $2 relative to $1")
       .replace(/^(?:where is|what is) (.+?) (?:relative to|against|versus|vs\.?) (.+?(?:average|mean)(?: .*)?)$/i,
@@ -245,7 +250,7 @@ const ChartCommands = (() => {
       const view=viewOperand(timed.body);
       if (view) return {...view,lead:timed.prefix+view.lead};
     }
-    const lead=(corrected.match(chartFrame) || corrected.match(showLead))?.[0];
+    const lead=(corrected.match(chartFrame) || corrected.match(showLead) || corrected.match(wantComparisonLead))?.[0];
     const offset=lead ? lead.length+text.length-corrected.length : 0;
     return lead ? {lead:text.slice(0,offset),operand:text.slice(offset)} : null;
   }
@@ -881,6 +886,61 @@ const ChartCommands = (() => {
       : sinceFirst ? " "+match[1]+" "+match[2] : " over the last "+match[1]+" "+match[2];
     return {body,prefix:text.slice(0,-body.length),suffix};
   }
+  const directRemoval=new RegExp("^"+removalVerb+" (.+)$","i");
+  const referenceValue="([+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+))\\s*(?:%|percent|per cent)";
+  const referenceNoun="(?:(?:horizontal|flat|dashed) )*(?:(?:inflation )?(?:target|goal|benchmark|reference)(?: (?:line|marker))?|line|marker)";
+  const referenceAfterValue=new RegExp("^(?:(?:fed(?:eral reserve)?|fomc)(?:'s)? )?(?:(?:horizontal|flat|dashed) )*"+referenceValue+"(?: (?:"
+    +referenceNoun+"))?$","i");
+  const referenceBeforeValue=new RegExp("^(?:(?:dashed|horizontal) )?(?:"+referenceNoun+") (?:at|of|for|on|set at|drawn at) "+referenceValue+"$","i");
+  const referenceLabel=/^(?:(?:the )?(?:fed(?:eral reserve)?|fomc)(?:'s)? )?(?:inflation )?(?:target|goal)(?: (?:line|marker))?$/i;
+  const chartPositionTail=/ (?:off|from|out of) (?:(?:of )?(?:the |this |my |current |plotted )*)(?:chart|plot|graph|display|view)$/i;
+  const plotNoun="(?:plot|graph|line|bars?|columns?|series|curve|trace)";
+  const plotHead=new RegExp("^(?:"+plotNoun+") (?:of|for|showing|representing|tracking) (?:the )?","i");
+  const plotTail=new RegExp(" "+plotNoun+"$","i");
+  function removalTarget(text) {
+    const request=text.match(directRemoval)
+      || text.match(/^(?:take|pull|knock) (.+?) (?:off|out)(?: (?:of |from )?(?:(?:the|this|current|my) )?(?:chart|graph|plot|view))?$/i)
+      || text.match(/^(?:leave|keep) (.+?) (?:out|off)(?: (?:of |from )?(?:(?:the|this|current|my) )?(?:chart|graph|plot|view))?$/i)
+      || text.match(/^(?:stop (?:showing|plotting|displaying)|don't (?:show|plot|display)|i (?:don't|do not) want to see) (.+?)(?: anymore)?$/i);
+    return request?.[1].replace(chartPositionTail,"").replace(/^(?:the |this |that |my )+/i,"").trim();
+  }
+  function referenceRemoval(target) {
+    const value=target.match(referenceAfterValue) || target.match(referenceBeforeValue);
+    if (value && Number.isFinite(Number(value[1])))
+      return {action:"removeReference",level:Number(value[1]),targetOnly:/\b(?:goal|target)\b/i.test(target)};
+    if (referenceLabel.test(target)) return {action:"removeReference",targetOnly:true};
+    if (/^(?:(?:all |every )?)(?:horizontal|reference|benchmark) lines?$/i.test(target))
+      return {action:"removeReference",all:/^(?:all |every )/i.test(target)};
+    return null;
+  }
+  const plotBeforeNext=new RegExp(" "+plotNoun+"(?= (?:and|plus) |\\s*,)","gi");
+  function plottedRemoval(target) {
+    return target.replace(plotHead,"").replace(plotBeforeNext,"").replace(plotTail,"").trim() || target;
+  }
+  const colorChange= /^(?:change|set|make|switch|update|adjust) (?:the )?(?:(?:plot|line|bar|series) )?colou?r(?: (?:of|for|on) (.+?))?(?: (?:to|as) (?:the colou?r )?([a-z]+))?$/i;
+  const colorPossessive=/^(?:change|set|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) ([a-z]+))?$/i;
+  const paintColor=/^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|i want|i'd like|i would like) (.+?) (?:to (?:be )?|in |as |with )?([a-z]+)$/i;
+  const useColor=/^(?:use|apply|give) (?:the colou?r )?([a-z]+) (?:for|to|on) (.+)$/i;
+  function colorRequest(text) {
+    const explicit=text.match(colorChange) || text.match(colorPossessive);
+    const reversed=text.match(useColor);
+    const give=text.match(/^give (.+?) (?:an? )?([a-z]+) (?:line|bars?|colou?r)$/i);
+    const paint=text.match(paintColor);
+    const matched=explicit || (reversed && [reversed[0],reversed[2],reversed[1]]) || give || paint;
+    if (!matched) return null;
+    let [,series,name]=matched;
+    if (explicit && series && !name) {
+      const tail=series.match(/^(.+?) ([a-z]+)$/i);
+      if (tail && commandColor(tail[2].toLowerCase())) [,series,name]=tail;
+    }
+    name=name?.toLowerCase();
+    const color=name && commandColor(name);
+    if (!explicit && !color) return null;
+    if (series && /^(?:the )?(?:(?:plot|line|bar|series) )?colou?r$/i.test(series)) series=undefined;
+    series=series?.replace(/^(.+)'s$/i,"$1").replace(/^(.+?) (?:plot|graph|line|curve|bars?|columns?)$/i,
+      (label,subject)=>/^(?:(?:the|this|that|my|current|selected|plotted) ?)+$/i.test(subject) ? label : subject);
+    return {action:"color",...(series ? {series} : {}),...(name ? {colorName:name,color} : {})};
+  }
   function parse(input) {
     const raw=input.trim();
     const timed=leadingChartWindow(raw);
@@ -942,6 +1002,9 @@ const ChartCommands = (() => {
     const recessions=text.match(/^(add|show|enable|turn on|hide|remove|disable|turn off) (?:the )?(?:(?:nber|u\.s\.) )?(?:recession(?:s| (?:bars|shading|bands))|shading for recessions)$/i);
     if (recessions) return {action:"recessions",enabled:/^(?:add|show|enable|turn on)$/i.test(recessions[1])};
     if (/^shade (?:the )?(?:nber )?recessions$/i.test(text)) return {action:"recessions",enabled:true};
+    const removing=removalTarget(text);
+    const removeReference=removing && referenceRemoval(removing);
+    if (removeReference) return removeReference;
     const lineDate=lineDateRequest(text);
     if (lineDate) return lineDate;
     const historicalAverage=text.match(new RegExp("^(?:(?:show|add|plot|calculate|draw) )?(?:the )?(?:historical|historic|long[- ]run) (?:average|mean)(?: line)? (?:of|for|on) (.+?) (?:(?:between|from|over|during|for|in) )?"+baseDate+"\\s*(?:and|to|through|until|[–—-])\\s*"+baseDate+"$","i"));
@@ -1040,6 +1103,8 @@ const ChartCommands = (() => {
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
     if (period && /^show(?: me)?(?: (?:the |selected )?(?:dates|data|history|series|chart))?$/i.test(text)) return {action:"range", period};
+    const recolorLine=colorRequest(text);
+    if (recolorLine) return recolorLine;
     const patterns = [
       [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) ?(?:years?|y|-year)$/i, m=>({action:"range", years:String(Number(m[1]))})],
       [/^show(?: me)? (?:the )?last (\d+) ?(?:months?|m)$/i,m=>({action:"range",months:Number(m[1])})],
@@ -1099,18 +1164,11 @@ const ChartCommands = (() => {
       [/^show (.+?) (?:as|using|on|in) (?:a |an )?(line|bar|column)[ -](?:chart|plot|graph)$/i,
         m=>({action:"range",series:m[1],type:typeFor(m[2]),period})],
       [/^(?:put|move) (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
-      [/^(?:change|set|make) (?:the )?colou?r (?:to )?([a-z]+)$/i,
-        m=>({action:"color",colorName:m[1].toLowerCase(),color:commandColor(m[1].toLowerCase())})],
-      [/^(?:change|set) (?:the )?colou?r of (.+?) to ([a-z]+)$/i,
-        m=>({action:"color",series:m[1],colorName:m[2].toLowerCase(),color:commandColor(m[2].toLowerCase())})],
       [new RegExp("^(?:change|set|make) (?:(?:all |the )?(?:selected )?series )?(?:to )?"+ratePhrase+"$", "i"),
         m=>({action:"rateAll",rate:rateToken(m[1])})],
       [new RegExp("^(?:set|make|change|i want) (.+?) (?:to (?:be )?)?"+ratePhrase+"$", "i"),
         m=>({action:"rate",series:m[1],rate:rateToken(m[2])})],
-      [/^(?:i want|make|set|change) (.+?) (?:to (?:be )?)?([a-z]+)$/i,
-        m=>Object.hasOwn(commandColors,m[2].toLowerCase())?
-          {action:"color",series:m[1],colorName:m[2].toLowerCase(),color:commandColor(m[2].toLowerCase())}:null],
-      [/^(add|remove) (?:series )?(.+)$/i,m=>({action:m[1].toLowerCase()==="add"?"select":"deselect",series:m[2]})],
+      [/^add (?:series )?(.+)$/i,m=>({action:"select",series:m[1]})],
     ];
     for (const [pattern, read] of patterns) {
       const match = text.match(pattern);
@@ -1122,6 +1180,7 @@ const ChartCommands = (() => {
         return command;
       }
     }
+    if (removing) return {action:"deselect",series:plottedRemoval(removing)};
     const comparisonList=text.match(/^compare (.+(?:,| and ).+)$/i);
     if (comparisonList) return {action:"briefingChart",series:comparisonList[1],period,months:recentMonths};
     const namedRange=text.match(/^show(?: me)? (.+)$/i);
@@ -1169,7 +1228,7 @@ const ChartCommands = (() => {
       "SERIES using the 10-year trailing average", "SERIES using a linear trend",
       "SERIES using a quadratic trend", "SERIES using an exponential trend"],
     shade:["the area from START to END", "from START to END and label it LABEL", "from START to END in light blue", "between START and END", "recessions"],
-    remove:["SERIES", "all series and show SERIES", "all series and plot SERIES", "a trend line for SERIES", "recession shading", "event LABEL", "all events"],
+    remove:["SERIES", "the SERIES plot", "the N% target line", "all series and show SERIES", "all series and plot SERIES", "a trend line for SERIES", "recession shading", "event LABEL", "all events"],
   };
   function starterSuggestions(typed) {
     const word=typed.trim().toLowerCase().replace(/[’‘ʼ]/g,"'");
@@ -1590,6 +1649,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

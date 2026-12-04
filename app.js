@@ -1172,7 +1172,7 @@ function changeSelection(next) {
   if (snapshot?.browser_schema===1 && next.some(id=>snapshot.series.some(s=>s.id===id && !s.historyLoaded))) {
     pendingSelection=next;
     syncPicker();
-    $("status").textContent="Loading series…";
+    $("chart-feedback").textContent="Loading series…";
     return DashboardData.ensure(snapshot,next).then(()=>{
       if (data===snapshot && request===selectionRequest) applySelection(next);
       return selected.join() === next.join();
@@ -1181,7 +1181,7 @@ function changeSelection(next) {
         // An open tab may reference an older chunk after a new deployment.
         // Fetch the current manifest before reporting a missing history.
         try {await load();if(data!==snapshot) return selected.join() === next.join();} catch {}
-        if (data===snapshot && request===selectionRequest) {pendingSelection=null;syncPicker();$("status").textContent="Unable to load that series. Please try again.";}
+        if (data===snapshot && request===selectionRequest) {pendingSelection=null;syncPicker();$("chart-feedback").textContent="Unable to load that series. Please try again.";}
       }
       console.error("Series load failed",error);
       return false;
@@ -1192,6 +1192,7 @@ function changeSelection(next) {
 }
 function applySelection(next) {
   pendingSelection=null;
+  $("chart-feedback").textContent="";
   const followLatest = $("end").value === latest();
   selected = next;
   syncRateMode();
@@ -1871,7 +1872,7 @@ function syncDateSlider() {
   if(!host) return;
   const state=dateSliderState(data.dates,data.dates[12] || data.dates[0],latest(),$("start").value,$("end").value,quarterlyChart());
   sliderMonths=state.months;host.hidden=!selected.length || state.months.length<2;
-  if(host.hidden) return;
+  if (host.hidden) {closeDateRange();return;}
   for(const side of ["start","end"]) {
     const input=$("slider-"+side),label=chartDateLabel(state.months[state[side]]);
     input.max=String(state.months.length-1);input.value=String(state[side]);
@@ -1916,24 +1917,31 @@ function selectRangeMonth(draft, value, target, min, max) {
     ? { start: value, end: value > draft.end ? value : draft.end }
     : { start: draft.start, end: value };
 }
-let rangeDraft = null, rangeTarget = "start", rangeYear;
+const rangePanel=$("date-range-picker"),
+  rangeButtons={start:$("slider-start-button"),end:$("slider-end-button")};
+let rangeDraft = null, rangeTarget = "start", rangeYear, rangeAnchor;
+function dateRangeContains(target) {
+  return rangePanel.contains(target) || Object.values(rangeButtons).some(button=>button.contains(target));
+}
 function updateDateRangeLabel() {
   const start = $("start").value, end = $("end").value;
   $("mobile-start").textContent = start ? month(start) : "Choose month";
   $("mobile-end").textContent = end ? month(end) : "Choose month";
-  $("date-range-label").textContent = start && end ? month(start) + " – " + month(end) : "Choose dates";
 }
 function positionDateRange() {
-  if (!$("date-range-picker").open) return;
-  const box = $("date-range-picker").getBoundingClientRect(),
-    panel = document.querySelector(".date-range-panel"),
-    below = window.innerHeight - box.bottom - 16,
-    above = box.top - 16,
-    upward = below < 340 && above > below;
-  panel.style.top = upward ? "auto" : "calc(100% + 6px)";
-  panel.style.bottom = upward ? "calc(100% + 6px)" : "auto";
-  panel.style.left = Math.max(16 - box.left, Math.min(0, window.innerWidth - 16 - box.left - panel.offsetWidth)) + "px";
-  panel.style.maxHeight = Math.max(100, Math.min(420, upward ? above : below)) + "px";
+  if (rangePanel.hidden) return;
+  if (!rangeAnchor?.offsetWidth) {closeDateRange();return;}
+  const row=$("date-slider").getBoundingClientRect(),
+    box=rangeAnchor.getBoundingClientRect(),
+    below=window.innerHeight-row.bottom-16,
+    above=row.top-16,
+    upward=below<340 && above>below;
+  rangePanel.style.top=upward ? "auto" : "calc(100% + 6px)";
+  rangePanel.style.bottom=upward ? "calc(100% + 6px)" : "auto";
+  const start=rangeAnchor===rangeButtons.start ? box.left : box.right-rangePanel.offsetWidth;
+  const left=Math.max(12,Math.min(start,window.innerWidth-12-rangePanel.offsetWidth));
+  rangePanel.style.left=left-row.left+"px";
+  rangePanel.style.maxHeight=Math.max(100,Math.min(420,upward ? above : below))+"px";
 }
 function renderDateRange() {
   if (!rangeDraft) return;
@@ -1973,19 +1981,29 @@ function renderDateRange() {
   positionDateRange();
 }
 function closeDateRange(restoreFocus = false) {
-  $("date-range-picker").open = false;
-  rangeDraft = null;
-  if (restoreFocus) $("date-range-picker").querySelector("summary").focus();
+  const button=rangeAnchor;
+  rangePanel.hidden=true;
+  rangeDraft=null;
+  rangeAnchor=null;
+  if (button) {
+    button.setAttribute("aria-expanded","false");
+    if (restoreFocus) button.focus();
+  }
 }
-$("date-range-picker").addEventListener("toggle", () => {
-  if (!$("date-range-picker").open) { rangeDraft = null; return; }
-  if (!data) { closeDateRange(); return; }
+for (const [side,button] of Object.entries(rangeButtons)) button.addEventListener("click",()=>{
+  if (!data) return;
+  if (rangeAnchor===button) {closeDateRange(true);return;}
+  if (!rangeDraft) rangeDraft={start:$("start").value,end:$("end").value};
   $("source-dates").open=false;
   $("series-picker").open=false;
-  rangeDraft = { start: $("start").value, end: $("end").value };
-  rangeTarget = "start";
-  rangeYear = Number(rangeDraft.start.slice(0, 4));
+  rangeAnchor?.setAttribute("aria-expanded","false");
+  rangeAnchor=button;
+  button.setAttribute("aria-expanded","true");
+  rangeTarget=side;
+  rangeYear=Number(rangeDraft[side].slice(0,4));
+  rangePanel.hidden=false;
   renderDateRange();
+  $("range-"+side+"-target").focus({preventScroll:true});
 });
 for (const target of ["start", "end"])
   $("range-" + target + "-target").onclick = () => {
@@ -2016,21 +2034,21 @@ $("range-apply").onclick = () => {
   closeDateRange(true);
   $("end").dispatchEvent(new Event("change", { bubbles: true }));
 };
-$("date-range-picker").addEventListener("keydown", (event) => {
-  if (event.key === "Escape") { event.preventDefault(); closeDateRange(true); }
-});
-$("date-range-picker").addEventListener("focusout", (event) => {
-  if (event.relatedTarget && !$("date-range-picker").contains(event.relatedTarget)) closeDateRange();
-});
-document.addEventListener("pointerdown", (event) => {
-  if ($("date-range-picker").open && !$("date-range-picker").contains(event.target)) closeDateRange();
+function dismissDateRange(event) {
+  if (event.key==="Escape" && rangeDraft) {event.preventDefault();closeDateRange(true);}
+}
+for (const control of [rangePanel,...Object.values(rangeButtons)]) {
+  control.addEventListener("keydown",dismissDateRange);
+  control.addEventListener("focusout",event=>{
+    if (rangeDraft && event.relatedTarget && !dateRangeContains(event.relatedTarget)) closeDateRange();
+  });
+}
+document.addEventListener("pointerdown",event=>{
+  if (rangeDraft && !dateRangeContains(event.target)) closeDateRange();
 });
 document.addEventListener("click",dismissDefinitions);
 document.addEventListener("keydown",dismissDefinitions);
-window.addEventListener("resize", () => {
-  if (window.innerWidth <= 640) closeDateRange();
-  else positionDateRange();
-});
+window.addEventListener("resize",positionDateRange);
 function heatmapEligible(s) {
   if (!s.rates.reported) return Boolean(s.rates[selectedSeriesRate(s, "heatmap")]);
   return ["percent","pp","ratio","share","per_1000"].includes(s.unit)
@@ -2404,6 +2422,7 @@ async function load(initial = false) {
   }
   if (spendingView || isLaborView()) seriesGroups = data.groups;
   version = m.version;
+  $("chart-feedback").textContent="";
   $("status").textContent =
     "PCE through " +
     month(data.bea_through) +
@@ -2842,8 +2861,8 @@ $("png").onclick = event => {
 $("share").onclick = () => exportChart("share");
 load(true).catch((error) => {
   console.error("Dashboard load failed",error);
-  $("status").textContent =
-    "Unable to load the data. Please refresh to try again.";
+  $("chart-feedback").textContent="Unable to load the data. Please refresh to try again.";
+  $("status").textContent="Data unavailable";
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") load().catch(() => {});
@@ -4159,6 +4178,42 @@ async function runChartCommand(input,prepared) {
   }
   return outcome;
 }
+const genericColorTarget=/^(?:(?:the|this|that|my|current|selected|plotted) )*(?:it|series|line|plot|graph|curve|bars?|columns?|chart)$/i;
+function plottedColorTargets() {
+  const targets=new Map();
+  for (const dataset of chart?.data.datasets || []) {
+    if (dataset.isAnalysis) {
+      const analysis=chartAnalysis[dataset.analysisIndex];
+      if (analysis && analysis.kind!=="reference") targets.set(analysis,{analysis,label:dataset.label});
+    } else if (dataset.seriesId) {
+      const id=dataset.seriesId;
+      targets.set(id,{id,label:displaySeriesName(data.series.find(series=>series.id===id))});
+    }
+  }
+  return [...targets.values()];
+}
+function requestPlotColor(command,target) {
+  if (command.colorName && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
+  const targets=plottedColorTargets();
+  if (!targets.length) return {error:"Plot a series before changing its color."};
+  if (!target && command.series && !genericColorTarget.test(command.series)) {
+    const match=findCommandSeries(command.series,chartSeries());
+    if (match.error) return match;
+    target=targets.find(option=>option.id===match.series.id);
+  }
+  if (target) {
+    target=targets.find(option=>target.id ? option.id===target.id : option.analysis===target.analysis);
+    if (!target) return {error:"That series is no longer on the chart."};
+  } else if (targets.length>1) {
+    return {message:"Which series should I change?",colorPrompt:{command,targets}};
+  } else target=targets[0];
+  if (!command.color)
+    return {message:"What color should "+target.label+" be?",colorPrompt:{command,target}};
+  if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
+  chartStyles[target.id]={...chartStyles[target.id],color:command.color};
+  draw();
+  return {message:"Changed "+target.label+" to "+command.colorName+"."};
+}
 async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   let command=prepared || ChartCommands.parse(input);
@@ -4260,6 +4315,21 @@ async function executeChartCommand(input,prepared) {
       return applyToPlottedSeries({...command,rate:command.rate || operand.rate});
   }
   if (command.action==="contributions") return showContributions(command);
+  if (command.action==="color" && (!command.color || !command.series || genericColorTarget.test(command.series)))
+    return requestPlotColor(command);
+  if (command.action==="removeReference") {
+    let references=chartAnalysis.filter(line=>line.kind==="reference" &&
+      (command.level===undefined || line.level===command.level) && (!command.targetOnly || line.target));
+    if (!command.targetOnly && command.level===2 && references.some(line=>line.target))
+      references=references.filter(line=>line.target);
+    if (!references.length) return {error:"No matching reference line is on the chart."};
+    if (command.level===undefined && !command.all && new Set(references.map(line=>line.level)).size>1)
+      return {error:"Which reference line? Include its percentage in the command."};
+    const kept=chartAnalysis.filter(line=>!references.includes(line));
+    chartAnalysis.splice(0,chartAnalysis.length,...kept);
+    draw();renderSources();
+    return {message:references.length===1 ? "Removed the "+references[0].label+" line." : "Removed "+references.length+" reference lines."};
+  }
   if (command.action==="referenceLine") {
     const rate=$("rate").value;
     const source=chartSeries().find(s=>(s.unit || "percent")==="percent" && !isIndexMeasure(s)
@@ -4331,8 +4401,9 @@ async function executeChartCommand(input,prepared) {
     if (!await changeSelection(next)) return {error:"Could not load both series. Try again."};
     if (command.replaceSelection) chartAnalysis.length=0;
     const items=chartSeries();
+    const sharedRate=command.rate || first.rate || second.rate || "year";
     for (const [i,item] of items.entries()) {
-      const desired=results[i].rate || command.rate || first.rate;
+      const desired=results[i].rate || sharedRate;
       if (desired && hasSeriesRates(item) && rateChoices(null,[item]).some(([value])=>value===desired)) chartRates[item.id]=desired;
       const type=command.types?.[i];
       if (type) chartStyles[item.id]={...chartStyles[item.id],type};
@@ -4356,6 +4427,14 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
   const canAdd=["select","style"].includes(command.action) || command.filter || ["detrend","hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series : items;
+  if (command.action==="deselect" && /,| (?:and|plus) /i.test(command.series)) {
+    const matches=chartOverlayList(command.series,items);
+    const missing=matches.find(item=>item.error);
+    if (missing) return missing;
+    const ids=new Set(matches.map(item=>item.series.id));
+    if (!await changeSelection(selected.filter(id=>!ids.has(id)))) return {error:"Could not update the selected series."};
+    return {message:"Removed "+matches.map(item=>legendSeriesName(item.series)).join(", ")+"."};
+  }
   let primary=findCommandSeries(command.series,items);
   if (primary.error && canAdd && command.series) primary=findCommandSeries(command.series,available);
   if (primary.error) return primary;
@@ -4488,14 +4567,14 @@ async function executeChartCommand(input,prepared) {
 }
 
 function initChartCommands() {
-  const panel=document.createElement("details");
+  const panel=document.createElement("section");
   panel.className="chart-commands";
+  panel.setAttribute("aria-label","Chart commands");
   panel.innerHTML=`
-    <summary>Chart commands</summary>
+    <label class="command-label" for="chart-command">Chart command</label>
     <form>
-      <label for="chart-command" class="sr-only">Chart command</label>
       <div class="command-field">
-        <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Type a command" aria-describedby="command-help">
+        <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Describe the chart you want…" aria-describedby="command-help">
         <div class="command-ghost" aria-hidden="true" hidden>
           <span class="command-ghost-text"><span class="command-ghost-prefix"></span><span class="command-ghost-suffix"></span></span>
         </div>
@@ -4504,7 +4583,7 @@ function initChartCommands() {
     </form>
     <div class="command-assist">
       <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
-      <p id="command-help" class="command-keyboard">Tab to complete</p>
+      <p id="command-help" class="command-keyboard" hidden>Tab to complete</p>
     </div>
     <p class="command-result" role="status"></p>
     <div class="command-examples" aria-label="Suggested commands"></div>`;
@@ -4522,11 +4601,43 @@ function initChartCommands() {
   const result=panel.querySelector(".command-result");
   const suggestions=panel.querySelector(".command-examples");
   const completeButton=panel.querySelector(".command-complete");
+  const keyboardHint=panel.querySelector("#command-help");
   const ghost=panel.querySelector(".command-ghost");
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
-  let prediction="",pendingDetrend,pendingReference;
+  let prediction="",pendingDetrend,pendingReference,pendingColor;
+  function showColorPrompt(outcome) {
+    pendingColor=outcome.colorPrompt;
+    result.textContent=outcome.message || outcome.error;
+    for (const target of pendingColor?.targets || []) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=target.label;
+      button.className="command-choice";
+      button.onclick=()=>{
+        const response=requestPlotColor(pendingColor.command,target);
+        showColorPrompt(response);
+        if (!response.error && !response.colorPrompt) rememberViewPreferences();
+      };
+      result.append(" ",button);
+    }
+  }
+  function answerColorPrompt(text) {
+    const prompt=pendingColor;
+    if (prompt.targets) {
+      const key=normalizeCommandName(text).replace(/^the /,"").replace(/ (?:one|series|line)$/,"");
+      const order=["first","second","third","fourth","fifth"].indexOf(key)+1 || Number(key);
+      const byLabel=prompt.targets.find(item=>normalizeCommandName(item.label)===key);
+      const ids=prompt.targets.map(item=>item.id).filter(Boolean);
+      const series=!byLabel && !order && findCommandSeries(key,chartSeries(ids)).series;
+      const target=byLabel || (order>0 ? prompt.targets[order-1] : prompt.targets.find(item=>item.id===series?.id));
+      return target && requestPlotColor(prompt.command,target);
+    }
+    const colorName=text.trim().toLowerCase().replace(/^(?:to|as|in|make it) /,"").replace(/[.!?]+$/,"");
+    const color=ChartCommands.commandColor(colorName);
+    return color && requestPlotColor({...prompt.command,colorName,color},prompt.target);
+  }
   const labelReference=(prompt,show)=>{
     pendingReference=undefined;
     if (!chartAnalysis.includes(prompt.line)) {
@@ -4546,7 +4657,7 @@ function initChartCommands() {
       const button=document.createElement("button");
       button.type="button";
       button.textContent=show ? "Yes" : "No";
-      button.className="command-reference-answer";
+      button.className="command-choice";
       button.addEventListener("click",()=>labelReference(prompt,show));
       result.append(button);
     }
@@ -4558,6 +4669,7 @@ function initChartCommands() {
     const available=Boolean(prediction) && atEnd() && !input.readOnly;
     completeButton.hidden=!available;
     ghost.hidden=!(available && document.activeElement===input);
+    keyboardHint.hidden=ghost.hidden;
     if (ghost.hidden) return;
     ghostPrefix.textContent=input.value;
     ghostSuffix.textContent=prediction;
@@ -4594,6 +4706,12 @@ function initChartCommands() {
     const replacement=failed?"":ChartCommands.replacementPrefix(ready);
     const prefix=chain+(replacement ? remainder.slice(0,remainder.length-ready.length)+replacement : "");
     const typed=input.value.slice(prefix.length).trimStart();
+    if (!typed.trim() && !failed) {
+      prediction="";
+      syncPrediction();
+      suggestions.replaceChildren();
+      return;
+    }
     const text=ChartCommands.normalize(failed || typed);
     const inline=[];
     const query=normalizeCommandName(text);
@@ -4696,7 +4814,7 @@ function initChartCommands() {
       labelChoices.push(text+" and label it ");
     if (failed) matches=[...new Set([...(alternatives || []),...matches,...ChartCommands.suggest(text)])];
     else if (query && !matches.length) matches=ChartCommands.suggest(text);
-    if (!query) matches=["Show ","Add ","What’s ","Plot ","Detrend ","Filter ","Shade ","Remove "];
+    if (!query && !failed) matches=[];
     const starter=ChartCommands.starterSuggestions(typed);
     if (!failed && starter.length) matches=starter;
     const contributions=!isLaborView() && data?.series.some(s=>s.contribution_scope)
@@ -4783,15 +4901,31 @@ function initChartCommands() {
       return;
     }
     pendingReference=undefined;
+    if (pendingColor && parts.length===1) {
+      const outcome=answerColorPrompt(parts[0]);
+      if (outcome) {
+        showColorPrompt(outcome);
+        if (!outcome.error && !outcome.colorPrompt) rememberViewPreferences();
+        return;
+      }
+      if (!ChartCommands.parse(parts[0])) {
+        showColorPrompt({message:pendingColor.targets ? "Which plotted series should I change?" : "Choose a color such as blue, green, or red.",
+          colorPrompt:pendingColor});
+        return;
+      }
+    }
+    pendingColor=undefined;
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
     const submit=form.querySelector("button");
     if (submit.disabled) return;
     input.readOnly=true;
     syncPrediction();
     submit.disabled=true;
+    suggestions.replaceChildren();
+    prediction="";
     result.textContent="";
     const messages=[];
-    let completion,referencePrompt;
+    let completion,referencePrompt,colorOutcome;
     try {
       let lastDetrendedSeries;
       for (const part of parts) {
@@ -4810,6 +4944,7 @@ function initChartCommands() {
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
+        if (outcome.colorPrompt) {colorOutcome=outcome;break;}
         if (outcome.completion) {
           completion=outcome.completion;
           pendingDetrend=outcome.detrend;
@@ -4822,7 +4957,8 @@ function initChartCommands() {
         }
       }
       result.textContent=messages.join(" ");
-      if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
+      if (colorOutcome) showColorPrompt(colorOutcome);
+      else if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
     } catch (error) {
       console.error("Chart command failed",error);
       result.textContent=[...messages,"Unable to run that command."].join(" ");

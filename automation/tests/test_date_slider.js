@@ -20,6 +20,14 @@ for(const page of ['index.html','spending.html','labor.html']) {
  const html=fs.readFileSync(path.join(root,page),'utf8');
  assert.ok(!html.includes('selected-table-section'),'Removed table is absent from '+page);
  assert.ok(html.indexOf('class="sources"')>html.indexOf('id="chart"') && html.indexOf('class="sources"')<html.indexOf('class="chart-actions"'),'Sources follow the chart in '+page);
- for(const id of ['slider-start','slider-end']) assert.ok(html.includes('id="'+id+'"'),'Both range handles exist in '+page);
+ const chart=html.indexOf('id="chart"'), slider=html.indexOf('id="date-slider"'), notes=html.indexOf('class="sources"');
+ const footer=html.indexOf('<footer>');
+ assert.ok(chart<slider && slider<notes,'Date controls follow the chart and precede notes in '+page);
+ for (const id of ['slider-start-button','slider-start','slider-end','slider-end-button','date-range-picker','start','end']) {
+  const position=html.indexOf('id="'+id+'"');
+  assert.ok(position>slider && position<notes,id+' is below the chart in '+page);
+ }
+ for (const id of ['status','source-dates'])
+  assert.ok(html.indexOf('id="'+id+'"')>footer,id+' is in the footer of '+page);
 }
-console.log('Desktop date sliders preserve monthly/quarterly bounds, accept new release months, and all three charts place Sources beneath the plot.');
+console.log('Date sliders preserve monthly/quarterly bounds. Date controls follow the chart and release details sit in the footer.');
