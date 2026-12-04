@@ -2704,7 +2704,7 @@ initChartStyleMenu();
 
 
 // Browser-only analysis uses the chart's selected rates, units and frequency.
-const normalizeCommandName = value => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const normalizeCommandName = value => value.toLowerCase().replace(/\b(?:infaltoin|infaltion)\b/g,"inflation").replace(/[^a-z0-9]+/g, " ").trim();
 const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSignificantDigits:5}).format(value);
 const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
@@ -2732,6 +2732,7 @@ function analysisLabel(command, names, period) {
   const window = command.window+"-"+command.frequency;
   switch (command.kind) {
     case "benchmark": return name+" average"+suffix;
+    case "relative": return name+" minus its "+analysisPeriod(...period)+" average";
     case "trend": return name+" · "+command.trend+" trend"+suffix;
     case "hpTrend": case "hpCycle": return name+" · HP "+(command.kind==="hpTrend"?"trend":"cycle")+
       (command.lambda===undefined?"":" (λ = "+formatAnalysisValue(command.lambda)+")")+suffix;
@@ -2786,7 +2787,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=["benchmark","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend"].includes(command.kind);
+    const sameUnits=["benchmark","relative","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend"].includes(command.kind);
     const color=sameUnits ? original.borderColor : colorsByOperation[i];
     return [{
       ...original,label:command.label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,
@@ -2841,11 +2842,16 @@ async function runChartCommand(input) {
     if (command.series) {
       const match=findCommandSeries(command.series,data.series);
       if (match.error) return match;
-      if (command.period[0]>match.series.through || command.period[1]<$("start").min)
+      if (command.period && (command.period[0]>match.series.through || command.period[1]<$("start").min))
         return {error:"That range is outside the available chart dates."};
       if (!await changeSelection([match.series.id])) return {error:"Could not load the requested series."};
-      const rate=match.rate && commandRateChoice(chartSeries()[0],match.rate);
+      const requestedRate=match.rate || (match.series.id==="core"?"year":undefined);
+      const rate=requestedRate && commandRateChoice(chartSeries()[0],requestedRate);
       if (rate) chartRates[match.series.id]=rate;
+      if (!command.period) {
+        draw();renderSources();
+        return {message:"Showing "+legendSeriesName(match.series)+"."};
+      }
     }
     if (command.since) {
       const period=ChartCommands.bounds([command.since,latest()]);
@@ -2920,7 +2926,7 @@ async function runChartCommand(input) {
       +(skipped?" The other selected series do not offer that rate.":"")};
   }
   if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
-  const canAdd=command.action==="select" || ["hpTrend","hpCycle","trailingTrend","trailingCycle"].includes(command.kind);
+  const canAdd=command.action==="select" || ["hpTrend","hpCycle","trailingTrend","trailingCycle","relative"].includes(command.kind);
   const available=canAdd ? data.series.filter(s=>!isLaborView()||!s.id.endsWith("_change")) : items;
   let primary=findCommandSeries(command.series,items);
   if (primary.error && canAdd && command.series) primary=findCommandSeries(command.series,available);
@@ -2948,7 +2954,8 @@ async function runChartCommand(input) {
 
   const rate=$("rate").value;
   const changes=[];
-  for(const [source,desired] of [[primary, command.rate || primary.rate],[other, other?.rate]]) {
+  const defaultRate=command.kind==="relative" && commandRateChoice(primary.series,"year") ? "year" : undefined;
+  for(const [source,desired] of [[primary, command.rate || primary.rate || defaultRate],[other, other?.rate]]) {
     if(!source || !desired) continue;
     const availableRate=commandRateChoice(source.series,desired);
     if (!availableRate) return {error:legendSeriesName(source.series)+" does not offer that rate in this view."};
@@ -2993,7 +3000,7 @@ async function runChartCommand(input) {
       const label=other?measure+" between "+name+" and "+legendSeriesName(other.series):measure+" of "+name;
       return {message:label+" = "+formatAnalysisValue(stats.value)+" · "+analysisPeriod(first,last)+" · "+analysisObservationCount(stats.indices.length)+"."};
     }
-    if (command.kind==="benchmark" || command.kind==="standardize") command.period ||= inputs.period;
+    if (["benchmark","relative","standardize"].includes(command.kind)) command.period ||= inputs.period;
     if (command.kind==="rebase") {
       if (command.base && !ChartCommands.bounds([command.base,command.base])) {
         restoreRates();return {error:"Use a valid base date, such as 2019 or 2019-01."};
@@ -3011,7 +3018,7 @@ async function runChartCommand(input) {
     else if (chartAnalysis.length>=5) {
       restoreRates();return {error:"Remove an analysis line before adding another. The chart supports five overlays."};
     } else chartAnalysis.push(command);
-    if (command.period && command.kind!=="benchmark") {
+    if (command.period && !["benchmark","relative"].includes(command.kind)) {
       const {dates}=derived.input;
       const first=dates[derived.values.findIndex(Number.isFinite)];
       const last=dates[derived.values.findLastIndex(Number.isFinite)];
@@ -3025,9 +3032,11 @@ async function runChartCommand(input) {
     const value=command.kind==="benchmark" ? " = "+formatAnalysisValue(derived.values.find(Number.isFinite))+
       " · "+analysisObservationCount(derived.input.sample.filter(Number.isFinite).length) : "";
     const lambda=command.lambda ?? (quarterlyChart()?1600:129600);
+    const basis=command.kind==="relative" ? " Subtracted "+formatAnalysisValue(ChartCommands.statistic("average",derived.input.sample).value)+
+      " ("+legendRateLabel(primary.series,rate)+")." : "";
     const method=["hpCycle","hpTrend"].includes(command.kind)
       ? " Two-sided HP filter, λ = "+formatAnalysisValue(lambda)+"." : "";
-    return {message:command.label+value+"."+method};
+    return {message:command.label+value+"."+basis+method};
   }
   draw();renderSources();
   return {message:command.action==="color"?"Changed "+name+" to "+command.colorName+".":"Updated "+name+"."};
