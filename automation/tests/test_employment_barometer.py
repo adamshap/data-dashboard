@@ -1,6 +1,6 @@
 from io import BytesIO
 from pathlib import Path
-import sys, unittest, zipfile
+import json, sys, unittest, zipfile
 from unittest.mock import patch
 import numpy as np
 import pandas as pd
@@ -117,6 +117,25 @@ class EmploymentTests(unittest.TestCase):
         self.assertEqual(changed[june,index],100.)
         self.assertEqual(next(s for s in specs if s['id']=='payems')['publication_lag_months'],2)
         self.assertIn('payems:reported:lag12',names)
+
+
+    def test_weather_payrolls_use_prior_released_changes_and_stock_levels_are_excluded(self):
+        root=Path(__file__).resolve().parents[2]
+        data=json.loads((root/'labor-data.json').read_bytes())
+        weather=next(s for s in data['series'] if s['id']=='sf_fed_weather_payrolls')
+        october=data['dates'].index('2026-10')
+        september=data['dates'].index('2026-09')
+        weather['rates']['reported'][october]=99999.
+        _,X,names,specs=inputs(data,'2026-12-03',live_target=pd.Period('2026-10',freq='M'))
+        self.assertEqual(X[-1,names.index('sf_fed_weather_payrolls:reported:lag0')],
+                         weather['rates']['reported'][september])
+        self.assertIn('sf_fed_weather_payrolls:reported:lag12',names)
+        self.assertIn('payems_change:reported:lag0',names)
+        self.assertNotIn('payems:reported:lag0',names)
+        self.assertIn('unemploy:change:lag0',names)
+        self.assertNotIn('unemploy:reported:lag0',names)
+        self.assertIn('unrate:reported:lag0',names)
+        self.assertTrue(next(s for s in specs if s['id']=='sf_fed_weather_payrolls')['publication_lag_months']>=2)
 
 
 if __name__=='__main__':unittest.main()

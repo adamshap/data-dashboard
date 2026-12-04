@@ -384,6 +384,12 @@ for (const [phrase,period] of [
   assert.equal(parsed.kind,"benchmark",phrase);
   assert.deepEqual(commands.bounds(parsed.period),period,phrase);
 }
+assert.deepEqual(commands.parse("Show me the gap between the 5yr and 1yr breakeven"),
+  {action:"namedGap",series:"[exp_market_5]",other:"[exp_market_1]",period:undefined});
+assert.equal(commands.treasuryBreakevenHorizon("5yr breakevens"),5);
+assert.equal(commands.treasuryBreakevenHorizon("one-year Treasury breakeven"),1);
+assert.equal(commands.parse("Show these series relative to their own historical averages").kind,"relative");
+assert.equal(commands.parse("Show this series with its 2016-19 average").kind,"benchmark");
 const plottedRelative=commands.parse("Show me the series relative to its 2016-19 avg");
 assert.equal(plottedRelative.series,"the series");
 assert.deepEqual(commands.bounds(plottedRelative.period),["2016-01","2019-12"]);

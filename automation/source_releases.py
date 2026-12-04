@@ -117,6 +117,10 @@ def collect(content, previous=None, fetch=download, now=None):
             url = 'https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'
             at = s['source_release_date']
             kind = 'Released'
+        elif k == 'U.S. Treasury · Breakeven inflation curve':
+            url = s['source_url']
+            at = s['source_release_date']
+            kind = 'Workbook modified'
         elif k == 'Cleveland Fed expectations':
             url = 'https://www.clevelandfed.org/our-research/indicators-and-data/inflation-expectations'
             body = text(get(url))
