@@ -4497,7 +4497,7 @@ function initChartCommands() {
       <button type="submit">Run</button>
     </form>
     <div class="command-assist">
-      <button type="button" class="command-complete" hidden>Complete suggestion</button>
+      <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
       <p id="command-help"><span class="command-keyboard">Tab to complete · </span><a href="analytics-preferences.html">Command statistics</a></p>
     </div>
     <p class="command-result" role="status"></p>
