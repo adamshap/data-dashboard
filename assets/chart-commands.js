@@ -52,6 +52,33 @@ const ChartCommands = (() => {
     ["level","levels?"],
   ];
   const ratePhrase = "("+rates.map(([,pattern])=>"(?:"+pattern+")").join("|")+")";
+  const showOpeners = [
+    "show me", "show", "show us", "plot", "chart", "graph", "draw", "display", "view", "visualize", "visualise",
+    "pull up", "bring up", "give me", "get me", "find me", "look at", "take a look at",
+    "let me see", "let me look at", "let's look at", "let's see", "let's plot",
+    "i want to see", "i want to view", "i want to look at", "i want to plot", "i want to get",
+    "i would like to see", "i would like to view", "i would like to look at", "i would like to get",
+    "i'd like to see", "i'd like to view", "i'd like to plot", "i'd like to look at", "i'd like to get",
+    "i wanna see", "can i see", "could i see", "may i see", "could i get", "can i get",
+    "make a chart of", "make a chart for", "create a chart of", "draw a chart of", "plot the history of",
+    "show a chart of", "show me a chart of", "show a graph of", "show me a graph of", "give me a chart of",
+    "can i see a chart of", "draw a graph of",
+    "look up", "give me the history of", "how has",
+  ];
+  const showLead = new RegExp("^(?:(?:please|(?:can|could|would|will) you|kindly)\\s+)*(?:"+showOpeners
+    .slice().sort((a,b)=>b.length-a.length).join("|")+")(?=\\s|$)\\s*", "i");
+  const recentPeriod = "((?:\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\\s*(months?|mos?|m|quarters?|qtrs?|q|years?|yrs?|y)";
+  const past = "(?:last|past|previous|most recent|trailing)";
+  const recentSuffix = new RegExp(" (?:for |over |during |in )?(?:the )?"+past+" "+recentPeriod+"$","i");
+  const recentOnly = new RegExp("^show (?:the )?"+past+" "+recentPeriod+"$","i");
+  const recentFirst = new RegExp("^(?:show )?(?:the )?"+past+" "+recentPeriod+" (?:of|for) (.+)$","i");
+  const countWords=["one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
+  const monthCount = (count, unit) => Math.round((Number(count) || (countWords.indexOf(count.toLowerCase())+1)) *
+    (/^y/i.test(unit) ? 12 : /^q/i.test(unit) ? 3 : 1));
+  const seriesContinuations = ["in y/y","in year-over-year","in m/m","in monthly terms","in 3m annualized",
+    "in 6m annualized","as bars","as lines","as a line chart","as a bar chart","as a column chart",
+    "over the past N months","for the last N years","between START and END","since START","through END",
+    "against SERIES","alongside SERIES","relative to its START–END average"];
   const prePandemic = ["2016","2019"];
   const vocabulary = ("please show plot display visualize graph compare relative average mean median annual monthly " +
     "percentile standard deviation covariance correlation variance filter detrend trailing smooth rebase " +
@@ -100,8 +127,9 @@ const ChartCommands = (() => {
           candidate[0]===lower[0] && distance(lower,candidate)===1);
         return matches.length===1 ? matches[0] : token;
       });
-    return corrected.replace(/^(?:please\s+|could you\s+|can you\s+|would you\s+)+/i,"")
-      .replace(/^(?:(?:i (?:want|would like) to(?: see| view| look at| get)?|i'd like to(?: see| view| look at| get)?|let me (?:see|view|look at)|i wanna (?:see|view)|pull up|bring up|look at|take a look at|display|chart|graph|draw|visualize|visualise|show us|give me|view|plot)(?: (?:to )?(?:show|plot|display|graph))?)\s+/i,"show ")
+    return corrected.replace(/^(?:please\s+|(?:could|can|would|will) you\s+|kindly\s+)+/i,"")
+      .replace(/^how has (.+?) (?:changed?|evolved|moved|behaved|trended)(?= |$)/i,"show $1")
+      .replace(showLead, "show ")
       .replace(/^(?:show(?: me)? )?how (?:far|much) (?:above|below) ((?:its |the )?.+? (?:average|mean)) is (.+)$/i,
         "show $2 relative to $1")
       .replace(/^(?:where is|what is) (.+?) (?:relative to|against|versus|vs\.?) (.+?(?:average|mean)(?: .*)?)$/i,
@@ -115,6 +143,54 @@ const ChartCommands = (() => {
         "$1 relative to ")
       .replace(/(relative to (?:its |the )?pre-pandemic)(?: levels?)?$/i,"$1 average")
       .replace(/[.!?]+$/,"");
+  }
+  function viewOperand(text) {
+    const lead=text.replace(/[’‘ʼ]/g,"'").match(showLead)?.[0];
+    return lead ? {lead:text.slice(0,lead.length),operand:text.slice(lead.length)} : null;
+  }
+  const displayFormat = "(?:as(?: as)?|using|on|in) (?:an? )?(bars?|columns?|lines?)(?:[ -](?:chart|plot|graph))?";
+  const styleSuffix = new RegExp("^(.+?) "+displayFormat+"$","i");
+  const sharedStyleSuffix = new RegExp(",?\\s+(?:both|all) "+displayFormat+"$","i");
+  const typeFor = value => /^line/i.test(value) ? "line" : "bar";
+  function analyzeStyle(operand) {
+    const styled=operand.match(styleSuffix);
+    return styled ? {name:styled[1],type:typeFor(styled[2])} : {name:operand};
+  }
+  function comparisonCommand(match,period) {
+    const shared=match[2].match(sharedStyleSuffix);
+    const first=analyzeStyle(match[1]);
+    const second=analyzeStyle(shared ? match[2].slice(0,shared.index) : match[2]);
+    const fallback=shared ? typeFor(shared[1]) : undefined;
+    const types=[first.type || fallback,second.type || fallback];
+    return {action:"compare",series:first.name,other:second.name,period,...(types.some(Boolean)?{types}:{})};
+  }
+  function seriesRequestSuggestions(text, hasSeries, companion=false) {
+    const view=viewOperand(text);
+    if (!view) {
+      const prefix=text.replace(/[’‘ʼ]/g,"'").toLowerCase();
+      return prefix ? showOpeners.filter(lead=>lead.startsWith(prefix))
+        .map(lead=>text+lead.slice(text.length)+" SERIES") : [];
+    }
+    const {lead,operand}=view;
+    const windows=operand.match(/^(.*?) ((?:for |over |during |in )?(?:the )?(?:last|past|previous|most recent|trailing) \d+(?:\.\d+)?)(?: (.*))?$/i);
+    if (windows && hasSeries(windows[1])) return ["months","quarters","years"]
+      .map(unit=>lead+windows[1]+" "+windows[2]+" "+unit)
+      .filter(choice=>choice.toLowerCase().startsWith(text.toLowerCase()));
+    const endings=new Set();
+    const words=operand.trimEnd().split(" ");
+    // Find the longest name that actually exists on the current dashboard.
+    for (let i=words.length;i>0;i--) {
+      const name=words.slice(0,i).join(" ");
+      if (!hasSeries(analyzeStyle(name).name.replace(/,$/,""))) continue;
+      const options=companion ? [...seriesContinuations,"both as bars","both as lines"]
+        : seriesContinuations;
+      for (const option of options) {
+        const choice=lead+name+" "+option;
+        if (choice.toLowerCase().startsWith(text.toLowerCase())) endings.add(choice);
+      }
+      if (endings.size) break;
+    }
+    return [...endings];
   }
   function suggest(input) {
     const words=normalize(input).toLowerCase().match(/[a-z0-9]+/g) || [];
@@ -229,11 +305,11 @@ const ChartCommands = (() => {
     if (recessions) return {action:"recessions",enabled:/^(?:add|show|enable|turn on)$/i.test(recessions[1])};
     if (/^shade (?:the )?(?:nber )?recessions$/i.test(text)) return {action:"recessions",enabled:true};
     let period, lambda;
-    const window = /\s+(?:between|from) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}) (?:and|to|through) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i;
+    const window = /\s+(?:between|from|over|covering) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}) (?:and|to|through|until) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i;
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
-    const sinceWindow = /\s+since (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
-    const throughWindow = /\s+(?:through|up to) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
-    const shortWindow = /\s+(?:between |from |for )?(\d{4}|\d{2})\s*[–—-]\s*(\d{4}|\d{2})$/;
+    const sinceWindow = /\s+(?:since|starting (?:in|from|at)|from) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
+    const throughWindow = /\s+(?:through|up to|ending (?:in|at)|until) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
+    const shortWindow = /\s+(?:between |from |for |over |covering )?(\d{4}|\d{2})\s*[–—-]\s*(\d{4}|\d{2})$/;
     const smoothing = /\s+(?:with|using) (?:lambda|λ)\s*=?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i;
     for (let i=0;i<2;i++) {
       const rebase=/^rebase\b/i.test(text);
@@ -243,10 +319,10 @@ const ChartCommands = (() => {
       const since=!period && text.match(sinceWindow);
       const through=!period && text.match(throughWindow);
       const hpLambda = lambda===undefined && text.match(smoothing);
-      if (single) {period=[single[1],single[1]];text=text.slice(0,single.index);}
+      if (dates) {period=dates.slice(1);text=text.slice(0,dates.index);}
       else if (since) {period=[since[1],null];text=text.slice(0,since.index);}
       else if (through) {period=[null,through[1]];text=text.slice(0,through.index);}
-      else if (dates) {period=dates.slice(1);text=text.slice(0,dates.index);}
+      else if (single) {period=[single[1],single[1]];text=text.slice(0,single.index);}
       else if (hpLambda) {lambda=Number(hpLambda[1]);text=text.slice(0,hpLambda.index);}
       else break;
     }
@@ -257,6 +333,16 @@ const ChartCommands = (() => {
     if (/\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by category|by component|by sector|stacked|stack)\b/i.test(text)) {
       const contributions=pceContribution(text,period);
       if (contributions) return contributions;
+    }
+    const first=!period && text.match(recentFirst);
+    const recent=!period && !first && text.match(recentSuffix);
+    let recentMonths;
+    if (first) {
+      recentMonths=monthCount(first[1],first[2]);
+      text="show "+first[3];
+    } else if (recent && recent.index > 5) {
+      recentMonths=monthCount(recent[1],recent[2]);
+      text=text.slice(0,recent.index);
     }
     const filtering=text.match(/^filter (.+?) (?:using|with|via) (.+)$/i);
     if (filtering) {
@@ -273,6 +359,7 @@ const ChartCommands = (() => {
     const patterns = [
       [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) ?(?:years?|y|-year)$/i, m=>({action:"range", years:String(Number(m[1]))})],
       [/^show(?: me)? (?:the )?last (\d+) ?(?:months?|m)$/i,m=>({action:"range",months:Number(m[1])})],
+      [recentOnly,m=>({action:"range",months:monthCount(m[1],m[2])})],
       [/^(?:(?:show(?: me)?|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?(\d+)[ -]year trailing (?:average|mean)$/i,
         m=>({action:"overlay",kind:"relativeTrailing",series:m[1],years:Number(m[2]),period})],
       [/^(?:(?:show(?: me)?|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?(?:(pre-pandemic|(\d{4}(?:-\d{2})?|\d{2})\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?|\d{2})) )?(?:average|mean)(?: level)?$/i,
@@ -284,8 +371,8 @@ const ChartCommands = (() => {
         m=>({action:"overlay",kind:"relative",series:m[1],period:m[2]?.toLowerCase()==="pre-pandemic"?prePandemic:
           m[3]?[m[3],m[4]]:period})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
-      [/^(?:show(?: me)?|compare) (.+?) (?:against|versus|vs\.?|with) (.+)$/i,
-        m=>({action:"compare",series:m[1],other:m[2],period})],
+      [/^(?:show(?: me)?|compare) (.+?) (?:against|versus|vs\.?|with|alongside|side by side with|next to|together with) (.+)$/i,
+        m=>comparisonCommand(m,period)],
       [/^add (?:a |an |the )?(?:(linear|quadratic|cubic|exponential|logarithmic|power) )?trend(?: ?line)?(?: (?:for|of|to) (.+))?$/i,
         m=>({action:"overlay",kind:"trend",trend:m[1]?.toLowerCase() || "linear",series:m[2],period})],
       [/^remove (?:a |an |the )?(?:(linear|quadratic|cubic|exponential|logarithmic|power) )?trend(?: ?line)?(?: (?:for|of|from) (.+))?$/i,
@@ -325,6 +412,8 @@ const ChartCommands = (() => {
       [new RegExp("^show(?: me)? (.+?) (?:in|at|on) "+ratePhrase+"(?: terms| basis| rates)?$", "i"),
         m=>({action:"range",series:m[1]+" "+m[2],period})],
       [/^show (.+?) as (bars?|lines?)$/i,m=>({action:"style",series:m[1],type:m[2].toLowerCase().replace(/s$/,"")})],
+      [/^show (.+?) (?:as|using|on|in) (?:a |an )?(line|bar|column)[ -](?:chart|plot|graph)$/i,
+        m=>({action:"range",series:m[1],type:typeFor(m[2]),period})],
       [/^(?:put|move) (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
       [/^(?:change|set|make) (?:the )?colou?r (?:to )?([a-z]+)$/i,
         m=>({action:"color",colorName:m[1].toLowerCase(),color:commandColor(m[1].toLowerCase())})],
@@ -345,11 +434,12 @@ const ChartCommands = (() => {
         const command=read(match);
         if (!command || (lambda!==undefined && !["hpTrend","hpCycle"].includes(command.kind))) return null;
         if (period && !command.period) command.period=period;
+        if (recentMonths!==undefined && command.months===undefined) command.months=recentMonths;
         return command;
       }
     }
     const namedRange=text.match(/^show(?: me)? (.+)$/i);
-    if (namedRange) return {action:"range",series:namedRange[1],period};
+    if (namedRange) return {action:"range",series:namedRange[1],period,...(recentMonths===undefined?{}:{months:recentMonths})};
     const bareRate=text.match(new RegExp("^(.+?) (?:in|at) "+ratePhrase+"(?: terms| basis| rates)?$", "i"));
     if (bareRate) return {action:"range",series:bareRate[1]+" "+bareRate[2],period};
     const bareStyle=text.match(/^(.+?) as (bars?|lines?)$/i);
@@ -363,7 +453,7 @@ const ChartCommands = (() => {
     text=text.replace(/^the\s+/i,"").replace(/\s+series$/i,"");
     const prefix=text.match(new RegExp("^"+ratePhrase+"\\s+(.+)$","i"));
     if (prefix) return {name:prefix[2],rate:rateToken(prefix[1])};
-    const suffix=text.match(new RegExp("^(.+?)\\s+\\(?"+ratePhrase+"\\)?$","i"));
+    const suffix=text.match(new RegExp("^(.+?)\\s+(?:(?:in|as|at|on) )?\\(?"+ratePhrase+"\\)?(?: terms| basis| rates)?$","i"));
     return suffix ? {name:suffix[1],rate:rateToken(suffix[2])} : {name:text};
   }
   const showTargets=[
@@ -388,7 +478,7 @@ const ChartCommands = (() => {
   function starterSuggestions(typed) {
     const word=typed.trim().toLowerCase().replace(/[’‘ʼ]/g,"'");
     const key=word==="what is"?"what's":word;
-    return (starterOptions[key] || []).map(option=>typed.trimEnd()+" "+option);
+    return (starterOptions[key] || (viewOperand(typed)?.operand==="" ? showTargets : [])).map(option=>typed.trimEnd()+" "+option);
   }
   function afterSeries(prefix) {
     if (/^detrend /i.test(prefix)) return [
@@ -399,6 +489,7 @@ const ChartCommands = (() => {
     return [
       "relative to its START–END average", "relative to its 10-year trailing average",
       "against SERIES", "between START and END", "in m/m", "in 3m annualized", "as bars", "as lines",
+      ...seriesContinuations,
     ].map(option=>prefix+" "+option);
   }
   function contributionSuggestions(input) {
@@ -717,6 +808,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,seriesRequestSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
