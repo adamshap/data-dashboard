@@ -3163,6 +3163,11 @@ function broadLaborChoices(topic,items) {
     : topic==="worker transitions" ? transitions : laborTopicIndicators[topic];
   return ids?.map(id=>items.find(item=>item.id===id)).filter(Boolean) || [];
 }
+const laborFlowChoiceGroups={
+  "Flows · JOLTS rates":"Rates",
+  "Flows · JOLTS levels":"Counts",
+  "Flows · CPS transitions":"Worker transitions",
+};
 function laborChoiceLabel(item) {
   return joltsFlowLabels[item.id] || ({
     vacancy_unemployment:"Job openings per unemployed (V/U)",jtsjor:"Job openings rate",
@@ -3242,7 +3247,9 @@ function findCommandSeries(text,items) {
         : topic==="labor market slack" ? "labor market slack measure"
         : topic==="labor shortages" ? "labor shortage measure"
         : topic==="worker transitions" ? "worker transition" : "labor flow";
-      return {error:"Which "+subject+"?",candidates,choiceKey:query,choiceLabels:candidates.map(laborChoiceLabel)};
+      return {error:"Which "+subject+"?",candidates,choiceKey:query,
+        choiceLabels:candidates.map(laborChoiceLabel),
+        choiceGroups:candidates.map(item=>laborFlowChoiceGroups[item.group])};
     }
   }
   commandCatalog();
@@ -5090,6 +5097,7 @@ function initChartCommands() {
     list.setAttribute("role","group");
     list.setAttribute("aria-label",outcome.error);
     const labels=prompt.labels || prompt.items.map(legendSeriesName);
+    const groups=new Map();
     for (const [index,item] of prompt.items.entries()) {
       const button=document.createElement("button");
       button.type="button";
@@ -5098,10 +5106,30 @@ function initChartCommands() {
       button.textContent=labels.indexOf(label)===labels.lastIndexOf(label) ? label :
         (item.provider_name || item.name)+ " ("+(item.code || item.id)+")";
       button.onclick=()=>resumeSeries(prompt,item.id);
-      list.append(button);
+      const group=outcome.choiceGroups?.[index];
+      if (!group) {
+        list.append(button);
+        continue;
+      }
+      if (group==="Rates" || group==="Counts") {
+        button.textContent=label.replace(/ (?:rate|count)$/,"");
+        button.setAttribute("aria-label",label);
+      }
+      if (!groups.has(group)) {
+        const section=document.createElement("div"), heading=document.createElement("div");
+        section.className="command-series-choice-group";
+        section.setAttribute("role","group");
+        section.setAttribute("aria-label",group);
+        heading.className="command-series-choice-heading";
+        heading.textContent=group;
+        section.append(heading);
+        list.append(section);
+        groups.set(group,section);
+      }
+      groups.get(group).append(button);
     }
     suggestions.replaceChildren(list);
-    list.firstElementChild?.focus();
+    list.querySelector("button")?.focus();
   }
   function showColorPrompt(outcome) {
     pendingColor=outcome.colorPrompt;
