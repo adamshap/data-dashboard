@@ -412,6 +412,8 @@ for (const [phrase,replace,series] of [
 assert.deepEqual(commands.repeatOperand("Remove New York and do the same for headl"),
   ["Remove New York and do the same for ","headl"]);
 assert.equal(commands.split("Remove New York then show headline").length,2);
+assert.deepEqual(commands.split("Remove New York and do the same for headline then add recession bars"),
+  ["Remove New York and do the same for headline","add recession bars"]);
 for (const phrase of [
   "Show me detrended employment", "Plot detrended employment", "I'd like to see detrended employment",
   "What does employment look like after detrending?", "Show employment with its trend removed",
