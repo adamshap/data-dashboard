@@ -438,6 +438,16 @@ for (const [phrase,series,type] of [
 assert.deepEqual(commands.split("Plot a stacked bar chart of GDP and overlay a line chart of GDP").map(text=>commands.parse(text).action),
   ["contributions","addChartSeries"]);
 assert.deepEqual(commands.overlayOperand("Overlay a line chart of real cons"),["Overlay a line chart of ","real cons"]);
+for (const [phrase,target,overlaySeries,period] of [
+  ["Show me a stacked bar chart of GDP with GDP and real consumer spending overlaid as lines","gdp","GDP and real consumer spending"],
+  ["Plot a stacked bar chart of GDP with GDP, real consumer spending, and real PCE goods as line charts","gdp","GDP, real consumer spending, and real PCE goods"],
+  ["Stacked bars of headline PCE with lines for core PCE and headline CPI","headline","core PCE and headline CPI"],
+  ["Plot a stacked bar chart of GDP with GDP as a line between 2016 and 2024","gdp","GDP",["2016","2024"]],
+]) {
+  const [part]=commands.split(phrase);
+  assert.equal(part,phrase);
+  assert.deepEqual(commands.parse(part),{action:"contributions",target,component:undefined,rate:undefined,period,overlaySeries,barsOnly:true});
+}
 assert.ok(commands.repeatSuggestions("Show me the sa").includes("Show me the same for SERIES"));
 assert.deepEqual(commands.parse("Show me 5yr minus 1yr breakevens"),
   {action:"namedGap",series:"[exp_market_5]",other:"[exp_market_1]",period:undefined});

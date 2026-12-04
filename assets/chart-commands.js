@@ -465,10 +465,14 @@ const ChartCommands = (() => {
   const contributionLink = "(?:with|alongside|along with|together with|and)";
   const barFormat = "(?:(?:stacked[ -])?(?:bars|columns|(?:bar|column)[ -](?:chart|graph|plot))|stacked chart)";
   function contributionRequest(text, period) {
-    text=text.replace(/,\s*/g," ").replace(/\s+/g," ");
+    text=text.replace(/\s+/g," ");
     const overlay=/\s+(?:with|and|overlaying|alongside) (?:the )?(?:total|aggregate|overall inflation)(?: inflation)?(?: as a line| line)?$/i;
     const includeTotal=overlay.test(text);
     text=text.replace(overlay,"");
+    const namedLines=text.match(/ (?:with|alongside|together with|plus) (.+?) (?:overlaid(?: as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)?|(?:drawn |shown |plotted )?as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)$/i)
+      || text.match(/ (?:with|alongside|together with|plus) (?:an? )?(?:overlaid lines?|lines?(?: overlays?| (?:chart|plot|graph))?) (?:of|for|showing) (.+)$/i);
+    if (namedLines) text=text.slice(0,namedLines.index);
+    text=text.replace(/,\s*/g," ");
     const leadingBars=new RegExp("^(?:(?:show|make|create|build|give|i (?:want|would like)) )?(?:me )?(?:an? |the )?"+barFormat+" (?:of|for|showing|with) ","i");
     const trailingBars=new RegExp(" (?:as|in|on|using) (?:an? |the )?"+barFormat+"(?= |$)","i");
     const stack=/^(?:(?:show(?: me)? )?stack\b|(?:show(?: me)? )?(?:the )?stacked contributions?\b)/i;
@@ -494,7 +498,8 @@ const ChartCommands = (() => {
     if (!target) return null;
     const rate=rateQuery.rate || leadingRate.rate || targetQuery.rate;
     return {action:"contributions",target,component:aggregate ? undefined : component[1],rate,period,
-      ...(bars && !includeTotal && !together ? {barsOnly:true} : {})};
+      ...(namedLines ? {overlaySeries:namedLines[1],barsOnly:true}
+        : bars && !includeTotal && !together ? {barsOnly:true} : {})};
   }
   const baseDate = "(\\d{4}(?:-\\d{2})?|[a-z]+ \\d{4}|\\d{4}[ -]?q[1-4]|q[1-4] \\d{4}|\\d{2})";
   const averageReference="(?:(?:from )?"+baseDate+"\\s*(?:[–—-]|to|through|until)\\s*"+baseDate+
