@@ -501,11 +501,28 @@ for (const phrase of [
   "Show the historical average of core 1990–2000",
   "Show core's historical average between 1990 and 2000",
 ]) assert.deepEqual(commands.parse(phrase),{action:"historicalAverage",series:"core",period:["1990","2000"]},phrase);
-for (const [phrase,end] of [
-  ["End the line at 2000","2000"],["End the historical avg line at 2000","2000"],
-  ["Shorten the historical average line to March 2003","March 2003"],
-  ["Extend the benchmark line through 2021-07","2021-07"],["Stop it at 2001","2001"],
-]) assert.deepEqual(commands.parse(phrase),{action:"endHistoricalLine",end},phrase);
+for (const [phrase,date,type] of [
+  ["End the line at 2000","2000","auto"],["End the historical avg line at 2000","2000","average"],
+  ["Shorten the historical average line to March 2003","March 2003","average"],
+  ["Extend the benchmark line through 2021-07","2021-07","average"],["Stop it at 2001","2001","auto"],
+]) assert.deepEqual(commands.parse(phrase),{action:"editLineDate",edge:"end",type,date},phrase);
+for (const [phrase,date,type] of [
+  ["Start the line at 1995","1995","auto"],
+  ["Start the historical avg line at 1995","1995","average"],
+  ["Begin the historical average line in June 1997","June 1997","average"],
+  ["Set the start of the historical average line to 1997-06","1997-06","average"],
+  ["Start the event line at 1995","1995","event"],
+]) assert.deepEqual(commands.parse(phrase),{action:"editLineDate",edge:"start",type,date},phrase);
+assert.deepEqual(commands.parse("Move the COVID event line to 2020-03-12"),
+  {action:"editLineDate",edge:"move",type:"event",date:"2020-03-12",label:"COVID"});
+for (const typo of ["cumulative","cummulative","cumualtive","cumlative","comulative"]) {
+  const phrase="Show me "+typo+" Dallas Fed inflation since January 2021";
+  const command=commands.parse(phrase);
+  assert.equal(command?.kind,"cumulativeGrowth",phrase);
+  assert.equal(command.series,"Dallas Fed inflation",phrase);
+  assert.equal(command.base,"January 2021",phrase);
+  assert.deepEqual(commands.anchoredOperand("Show "+typo+" Dal"),["Show "+typo+" Dal","Show "+typo+" ","Dal"],phrase);
+}
 const targetChart=commands.parse("Show headline and core PCE against the Fed's 2% goal");
 assert.deepEqual(targetChart.analysis,{kind:"reference",level:2,target:true});
 assert.deepEqual(commands.transform(targetChart.analysis,[1,null,3],[1,null,3]),[2,2,2]);

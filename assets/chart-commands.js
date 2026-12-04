@@ -12,6 +12,7 @@ const ChartCommands = (() => {
     "Add an exponential trend for SERIES", "Add a logarithmic trend for SERIES", "Add a power trend for SERIES",
     "Add a 12-month moving average of SERIES", "Add a 4-quarter moving median of SERIES",
     "Add a 12-period exponential moving average of SERIES", "Rebase SERIES to 100 in 2019",
+    "Show cumulative Dallas Fed inflation since January 2021",
     "Show the cumulative change of SERIES since START", "Normalize the series to START", "Normalize SERIES to START",
     "Take the log of SERIES", "Detrend SERIES", "Detrend SERIES using the HP filter",
     "HP filter the SERIES series", "Show the HP trend for SERIES with lambda 14400",
@@ -39,7 +40,8 @@ const ChartCommands = (() => {
     "Compare unemployment during the Great Recession and COVID, aligned at each peak",
     "Overlay real GDP around the 2001 and 2007 recession peaks",
     "Show the historical average of core PCE between 1990 and 2000",
-    "End the historical average line at 2000",
+    "End the historical average line at 2000", "Start the historical average line at 1995",
+    "Move the event line to March 2020",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -163,6 +165,10 @@ const ChartCommands = (() => {
     }
     return null;
   }
+  function isCumulativeWord(word) {
+    const key=word.toLowerCase();
+    return key==="cumulative" || (/^(?:cu|com)/.test(key) && Math.abs(key.length-10)<=2 && distance(key,"cumulative")<=2);
+  }
   function normalize(input) {
     const corrected=correctRequestVerb(input.trim().replace(/[.!?]+$/,"").replace(/\s+/g," ").replace(/[’‘ʼ]/g,"'"))
       .replace(/\b(\d{1,2})[ -]?(?:mo\.?|m) (?:ann\.?|annualized)\b/gi,"$1-month annualized")
@@ -175,6 +181,7 @@ const ChartCommands = (() => {
       .replace(/(\[[a-z0-9_]+\])|\b([a-z]+)\b/gi,(token,id,word,offset,source)=>{
         if (id) return token;
         const lower=word.toLowerCase();
+        if (isCumulativeWord(lower)) return "cumulative";
         if (Object.hasOwn(shorthand,lower)) {
           // Leave rate aliases such as yr/yr and yr-over-yr intact.
           if (lower==="yr" && (source[offset-1]==="/" || source[offset+token.length]==="/" ||
@@ -384,7 +391,7 @@ const ChartCommands = (() => {
     }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
   }
   function split(text) {
-    const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|normalize|normalise|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear|over ?lay|super ?impose|superpose|layer|end|stop|shorten|trim|truncate|extend|clip|cap)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
+    const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|normalize|normalise|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear|over ?lay|super ?impose|superpose|layer|end|stop|shorten|trim|truncate|extend|clip|cap|start|begin|move|shift)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
     const requests=[];
     for (const part of parts) {
@@ -816,6 +823,18 @@ const ChartCommands = (() => {
     });
     return {offsets,paths};
   }
+  function lineDateRequest(text) {
+    const target="((?:(?:historical|historic|benchmark) )?(?:average|mean)(?: line)?|(?:historical|historic|benchmark) line|(?:.+? )?event (?:line|marker|bar)|event|vertical (?:line|marker)|line|it)";
+    const anchor="(?:at|in|on|from|through|to|until|as of|on the date of)";
+    const setting=text.match(new RegExp("^(?:set|change|move) (?:the )?(start|end)(?: date)? of (?:the )?"+target+" "+anchor+" (.+)$","i"));
+    const changing=setting || text.match(new RegExp("^(start|begin|end|stop|shorten|truncate|trim|extend|cut(?: off)?|clip|cap|limit|finish|move|shift) (?:the )?"+target+" "+anchor+" (.+)$","i"));
+    if (!changing) return null;
+    const [,verb,line,date]=changing;
+    const edge=/^(?:start|begin)$/i.test(verb) ? "start" : /^(?:move|shift)$/i.test(verb) ? "move" : "end";
+    const named=line.match(/^(.+?) event (?:line|marker|bar)$/i);
+    const type=/^(?:line|it)$/i.test(line) ? "auto" : named || /^(?:event|vertical)\b/i.test(line) ? "event" : "average";
+    return {action:"editLineDate",edge,type,date,...(named ? {label:cleanLabel(named[1])} : {})};
+  }
   function parse(input) {
     const raw=input.trim();
     const recession=recessionRequest(raw);
@@ -857,8 +876,8 @@ const ChartCommands = (() => {
     const recessions=text.match(/^(add|show|enable|turn on|hide|remove|disable|turn off) (?:the )?(?:(?:nber|u\.s\.) )?(?:recession(?:s| (?:bars|shading|bands))|shading for recessions)$/i);
     if (recessions) return {action:"recessions",enabled:/^(?:add|show|enable|turn on)$/i.test(recessions[1])};
     if (/^shade (?:the )?(?:nber )?recessions$/i.test(text)) return {action:"recessions",enabled:true};
-    const endAverage=text.match(new RegExp("^(?:end|stop|shorten|truncate|trim|extend|cut(?: off)?|clip|cap|limit|finish) (?:the )?(?:(?:(?:historical|historic|benchmark) )?(?:average|mean)(?: line)?|(?:historical|historic|benchmark) line|line|it) (?:at|in|on|through|to|until|as of|on the date of) "+baseDate+"$","i"));
-    if (endAverage) return {action:"endHistoricalLine",end:endAverage[1]};
+    const lineDate=lineDateRequest(text);
+    if (lineDate) return lineDate;
     const historicalAverage=text.match(new RegExp("^(?:(?:show|add|plot|calculate|draw) )?(?:the )?(?:historical|historic|long[- ]run) (?:average|mean)(?: line)? (?:of|for|on) (.+?) (?:(?:between|from|over|during|for|in) )?"+baseDate+"\\s*(?:and|to|through|until|[–—-])\\s*"+baseDate+"$","i"));
     const possessiveAverage=!historicalAverage && text.match(new RegExp("^(?:show|plot|draw|add) (.+?)'s (?:historical|historic|long[- ]run) (?:average|mean)(?: line)? (?:between|from|over|during|for|in) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i"));
     const averageLine=historicalAverage || possessiveAverage;
@@ -1107,8 +1126,10 @@ const ChartCommands = (() => {
   function anchoredOperand(text) {
     const view=viewOperand(text);
     const operand=view?.operand ?? text;
-    const match=operand.match(/^((?:compare |calculate |compute )?(?:the )?(?:(?:cumulative|compounded|total) (?:growth|change|inflation) (?:of|in|for) |cumulative )|(?:normali[sz]e|rebase|index) )(.*)$/i);
-    return match && [text,(view?.lead || "")+match[1],match[2]];
+    const corrected=operand.replace(/^((?:compare |calculate |compute )?(?:the )?)([a-z]+)/i,
+      (original,lead,word)=>isCumulativeWord(word) ? lead+"cumulative" : original);
+    const match=corrected.match(/^((?:compare |calculate |compute )?(?:the )?(?:(?:cumulative|compounded|total) (?:growth|change|inflation) (?:of|in|for) |cumulative )|(?:normali[sz]e|rebase|index) )(.*)$/i);
+    return match && [text,(view?.lead || "")+operand.slice(0,operand.length-match[2].length),match[2]];
   }
   function anchoredSuggestions(text) {
     const lead=anchoredOperand(text);
