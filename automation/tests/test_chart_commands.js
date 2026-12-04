@@ -331,3 +331,37 @@ assert.deepEqual(commands.parse("Show the spread between Michigan’s 1-year and
   {action:"namedGap",series:"[exp_mich_1]",other:"[exp_mich_5_10]",period:undefined});
 assert.equal(commands.inlineSuffix("Show me the gap between Michigan's 5yr and 1y",
   commands.selectedGapSuggestions("Show me the gap between Michigan's 5yr and 1y")),"r");
+
+assert.deepEqual(commands.parse("Show me the cumulative change of core PCE since March 2020"),
+  {action:"anchoredPath",kind:"cumulativeGrowth",series:"core PCE",base:"March 2020",end:undefined});
+assert.deepEqual(commands.parse("Normalize the series to March 2020"),
+  {action:"anchoredPath",kind:"normalizedIndex",series:undefined,base:"March 2020",end:undefined});
+assert.deepEqual(commands.parse("Calculate cumulative growth in headline PCE from March 2020 through June 2021"),
+  {action:"anchoredPath",kind:"cumulativeGrowth",series:"headline PCE",base:"March 2020",end:"June 2021"});
+assert.deepEqual(commands.parse("core and headline PCE"),
+  {action:"compare",series:"core PCE",other:"headline PCE",period:undefined});
+assert.deepEqual(commands.parse("Normalize core and headline PCE to 2020-03").names,["core PCE","headline PCE"]);
+assert.equal(commands.parse("Index real GDP to 2019 Q4").base,"2019 Q4");
+assert.deepEqual(commands.anchoredPath([8,10,11,12],null,1,false).map(v=>v===null ? null : Math.round(v)),[null,100,110,120]);
+const growth=commands.anchoredPath(null,[null,10,20,null,4],0,true);
+assert.ok(Math.abs(growth[2]-32)<1e-9);
+assert.equal(growth[3],null);
+assert.equal(growth[4],null);
+for (const phrase of ["Flip the gap","Reverse the spread","Swap the order of the difference","Invert the gap","Change the sign of the gap"])
+  assert.deepEqual(commands.parse(phrase),{action:"flipGap"},phrase);
+for (const phrase of ["Shwo me teh core PCE agaisnt hte Dallas Fed trimmed mean",
+  "Comapre teh core PCE aginst the Dallas Fed trimmed mean","Can you compair core PCE aganst Dallas Fed trimmed mean",
+  "Shiw core PCE gainst Dallas Fed trimmed mean"]) {
+  const parsed=commands.parse(phrase);
+  assert.equal(parsed.action,"compare",phrase);
+  assert.equal(commands.seriesQuery(parsed.series).name.toLowerCase(),"core pce",phrase);
+  assert.equal(commands.seriesQuery(parsed.other).name,"Dallas Fed trimmed mean",phrase);
+}
+assert.deepEqual(commands.comparisonOperand("Comapre Core PCE agianst teh Dal"),
+  ["Comapre Core PCE agianst ","teh Dal"]);
+assert.ok(commands.afterSeries("Show Core PCE as bars").every(s=>!s.endsWith("as bars as bars")));
+assert.deepEqual(commands.predictivePhrases("Show Core PCE as bars"),[]);
+assert.ok(commands.seriesRequestSuggestions("Show Core PCE as bars ",coreOnly).every(s=>!s.endsWith("as bars as bars")));
+assert.ok(commands.seriesRequestSuggestions("Show Core PCE as lines ",coreOnly,true)
+  .every(s=>!s.slice("Show Core PCE as lines ".length).includes("as ")));
+assert.ok(commands.seriesRequestSuggestions("Show Core PCE ",coreOnly,true).some(s=>s.endsWith("as bars")));
