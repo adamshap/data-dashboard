@@ -561,6 +561,18 @@ for (const [input,target,rate,component,barsOnly] of [
   assert.deepEqual(actual,{action:"contributions",target,rate,component,period:undefined,...(barsOnly ? {barsOnly} : {})},input);
 }
 assert.ok(commands.contributionSuggestions("Show services wi").includes("Show services with its contributions"));
+for (const [request,target,rate] of [
+  ["Show CPI with its contributions","cpiHeadline",undefined],
+  ["Show contributions to headline CPI in monthly terms","cpiHeadline","monthly"],
+  ["Show a stacked bar chart of contributions to core CPI","cpiCore",undefined],
+  ["Break down CPI excluding food and energy","cpiCore",undefined],
+]) {
+  const parsed=commands.parse(request);
+  assert.equal(parsed?.action,"contributions",request);
+  assert.equal(parsed.target,target,request);
+  assert.equal(parsed.rate,rate,request);
+}
+assert.ok(commands.contributionSuggestions("Show contributions to core C").includes("Show contributions to core CPI"));
 for (const [prefix,completion,target] of [
   ["Show me a stacked bar chart of the contributions to Co","Show me a stacked bar chart of the contributions to core PCE","core"],
   ["Stack the contributions to ser","Stack the contributions to services","services"],

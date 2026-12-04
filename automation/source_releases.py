@@ -209,10 +209,11 @@ def collect(content, previous=None, fetch=download, now=None):
             # Dashboard publication, not the BEA release timestamp.
             from zoneinfo import ZoneInfo
             at = datetime.fromisoformat(meta['dashboard_updated_at']).astimezone(ZoneInfo('America/New_York')).date().isoformat()
-        elif k in ('BLS via FRED', 'BLS · CPI breadth', 'BLS · Producer prices', 'BLS · Import prices'):
+        elif k in ('BLS via FRED', 'BLS · CPI breadth', 'BLS · CPI contributions', 'BLS · Producer prices', 'BLS · Import prices'):
             page, heading, code = {
                 'BLS via FRED': ('cpi', 'CONSUMER PRICE INDEX', 'CPIAUCSL'),
                 'BLS · CPI breadth': ('cpi', 'CONSUMER PRICE INDEX', 'CPIAUCSL'),
+                'BLS · CPI contributions': ('cpi', 'CONSUMER PRICE INDEX', 'CPIAUCSL'),
                 'BLS · Producer prices': ('ppi', 'PRODUCER PRICE INDEXES', 'PPIFIS'),
                 'BLS · Import prices': ('ximpim', r'(?:U\.S\.\s+)?IMPORT AND EXPORT PRICE INDEXES', 'IR'),
             }[k]

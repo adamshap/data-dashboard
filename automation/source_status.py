@@ -17,6 +17,10 @@ def producer_import_needs_refresh(series,expected_month):
 def cpi_needs_refresh(series,expected_month):
     return any(key not in series or series[key].get('source_as_of',series[key]['through'])<expected_month for key in CPI_IDS)
 
+def cpi_contributions_needs_refresh(series, cpi_through):
+    return any(series.get(key, {}).get('through', '') < cpi_through
+               for key in ('cpi_contrib_headline_housing', 'cpi_contrib_core_housing'))
+
 def sf_needs_refresh(series,expected_month):
     return any(key not in series or series[key]['through']<expected_month for key in SF_IDS)
 

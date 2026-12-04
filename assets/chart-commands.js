@@ -577,6 +577,8 @@ const ChartCommands = (() => {
     supplyDemandHeadline:/^(?:(?:headline|total) )?(?:pce )?(?:supply and demand(?: driven)?|supply demand(?: driven)?|supply driven and demand driven)(?: (?:headline|total))?(?: pce)?$/,
     supplyDemandCore:/^(?:core(?: pce)? (?:supply and demand(?: driven)?|supply demand(?: driven)?)|(?:supply and demand(?: driven)?|supply demand(?: driven)?) core(?: pce)?)$/,
     gdp:/^(?:real )?(?:gdp|gross domestic product)(?: growth)?$/,
+    cpiHeadline:/^(?:(?:headline|overall|all items|total) )?(?:cpi(?: u)?|consumer price index)$/,
+    cpiCore:/^(?:core (?:cpi(?: u)?|consumer price index)|cpi(?: u)? (?:core|(?:ex\.?|excluding|less|without) food and energy))$/,
     headline:/^(?:(?:headline|overall|total) (?:pce|inflation)|headline|overall|pce)$/,
     core:/^(?:core(?: pce)?|pce (?:core|(?:ex|excluding|without) food and energy))$/,
     services:/^(?:(?:pce |all )?services|services pce)$/,
@@ -1703,7 +1705,7 @@ const ChartCommands = (() => {
     return examples.map(example=>lead[1]+example).filter(choice=>choice.toLowerCase().startsWith(text.toLowerCase()));
   }
   function contributionSuggestions(input, scope) {
-    const names=scope==="gdp" ? ["GDP","real GDP","GDP growth"] : ["core PCE","headline PCE","services","non-housing services","goods",
+    const names=scope==="gdp" ? ["GDP","real GDP","GDP growth"] : ["core PCE","headline PCE","headline CPI","core CPI","CPI","services","non-housing services","goods",
       "PCE services","PCE goods","supercore PCE","nonhousing services","non housing services",
       "services excluding housing","services ex housing","core services ex housing",
       "supply and demand driven inflation","supply and demand driven core PCE inflation"];

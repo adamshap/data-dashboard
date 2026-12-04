@@ -218,7 +218,7 @@ function desktopChartStyling() {
   return typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
 }
 function seriesChartType(id, defaultType = selectedChartType()) {
-  const preferred=id.startsWith("pce_contrib_") ? "bar" : defaultType;
+  const preferred=/^(?:pce|cpi)_contrib_/.test(id) ? "bar" : defaultType;
   return typeof chartStyles === "undefined" ? preferred : chartStyles[id]?.type || preferred;
 }
 function seriesLineStyle(s) {
@@ -705,8 +705,8 @@ function compactTableNote(items, rate, dates) {
   if (shown.some(s => s.contribution_scope === "gdp")) notes.push("GDP contributions are in annualized percentage points.");
   if (contributions) {
     notes.push("Contributions are in percentage points.");
-    if (horizon === "annualized" && prices.some(s=>s.unit==="pp" && s.measure_type!=="pce_contribution"))
-      notes.push("Annualized "+(prices.some(s=>s.measure_type==="pce_contribution") ? "supply/demand " : "")+"contributions use monthly values × 12.");
+    if (horizon === "annualized" && prices.some(s=>s.unit==="pp" && !s.contribution_scope))
+      notes.push("Annualized "+(prices.some(s=>s.contribution_scope) ? "supply/demand " : "")+"contributions use monthly values × 12.");
   }
   if (shown.some(s => s.measure_type === "expectation")) notes.push("Expectations use the horizons shown.");
   if (shown.some(s => s.measure_type === "breadth")) notes.push("Category shares (%) based on 12-month inflation.");
@@ -738,8 +738,8 @@ function desktopTableNote(items, rate, dates, singleRate) {
   }
   if (contributions.length) {
     notes.push("Contributions are in percentage points.");
-    if (contributions.some(s => s.measure_type!=="pce_contribution" && available(s, "annualized")))
-      notes.push("Annualized "+(contributions.some(s=>s.measure_type==="pce_contribution") ? "supply/demand " : "")+"contributions use monthly values × 12.");
+    if (contributions.some(s => !s.contribution_scope && available(s, "annualized")))
+      notes.push("Annualized "+(contributions.some(s=>s.contribution_scope) ? "supply/demand " : "")+"contributions use monthly values × 12.");
   }
   if (items.some(s => horizons.some(h => !available(s, h)))) notes.push("— = unavailable.");
   return notes.join(" ");
@@ -1326,7 +1326,8 @@ function renderPicker() {
   const disclosures=new Map(),families=new Map(),subcategories=new Map();
   const contributionGroups=Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
     const ids=data.series.filter(s=>s.contribution_scope===scope).map(s=>s.id);
-    return ids.length && scope!=="gdp" ? [["PCE · Contributions to "+config.label,ids,"PCE"]] : [];
+    const family=config.family || "PCE";
+    return ids.length && scope!=="gdp" ? [[family+" · Contributions to "+config.label,ids,family]] : [];
   });
   for (const [name, ids, family, manufacturing, extra, subcategory] of laborPickerGroups([...visibleSeriesGroups(),...contributionGroups])) {
     const fieldset = document.createElement("fieldset"),
@@ -1493,6 +1494,8 @@ function legendRateLabel(s,rate) {
 }
 const contributionBreakdowns={
   gdp:{label:"Real GDP",total:"real_gdp",groups:["consumption","investment","government","net_exports"]},
+  cpiHeadline:{label:"Headline CPI",total:"cpi",family:"CPI",groups:["housing","supercore","core_goods","food_energy"]},
+  cpiCore:{label:"Core CPI",total:"core_cpi",family:"CPI",groups:["housing","supercore","core_goods"]},
   headline:{label:"Headline PCE",groups:["housing","supercore","core_goods","food_energy"]},
   core:{label:"Core PCE",groups:["housing","supercore","core_goods"]},
   goods:{label:"PCE goods",groups:["durables","nondurables"]},
@@ -1696,7 +1699,9 @@ function draw() {
     $("chart-note").textContent +=
       ($("chart-note").textContent ? " " : "") +
       "CPI gaps reflect missing BLS October 2025 data.";
-  if (items.some(s=>s.measure_type==="pce_contribution"))
+  if (items.some(s=>s.measure_type==="cpi_contribution"))
+    $("chart-note").textContent += " CPI contributions use seasonally adjusted indexes for monthly and annualized rates, and unadjusted indexes for year-over-year rates.";
+  if (items.some(s=>["pce_contribution","cpi_contribution"].includes(s.measure_type)))
     $("chart-note").textContent += " Contributions are in percentage points and may differ slightly from the published total.";
   if (!isLaborView() && items.some(s=>s.unit==="pp" && !s.contribution_scope))
     $("chart-note").textContent +=
@@ -3905,7 +3910,7 @@ async function showContributions(command,intent) {
   const candidates=snapshot.series.filter(s=>contributionScope(s)===scope);
   if (!candidates.length) return {error:scope==="gdp"
     ? "GDP contributions are available on the Real Activity tab."
-    : "PCE contribution breakdowns are available on the Inflation tab."};
+    : (config.family || "PCE")+" contribution breakdowns are available on the Inflation tab."};
   if (scope==="gdp" && command.rate && command.rate!=="three")
     return {error:"BEA publishes these GDP contributions at quarterly annualized rates."};
   const groups=command.component ? [({
@@ -3915,6 +3920,8 @@ async function showContributions(command,intent) {
     supply:"supply", "supply driven":"supply", demand:"demand", "demand driven":"demand", ambiguous:"ambiguous",
     shelter:"housing", housing:"housing", "core goods":"core_goods", "core services":"services",
     "core services ex housing":"supercore", "core services excluding housing":"supercore",
+    "core services ex shelter":"supercore", "core services excluding shelter":"supercore",
+    "services ex shelter":"supercore", "non shelter services":"supercore",
     "services ex housing":"supercore", supercore:"supercore", "food and energy":"food_energy", "food energy":"food_energy",
     food:"food", energy:"energy", "energy services":"energy", goods:"goods", services:"services",
     "durable goods":"durables", durables:"durables", "nondurable goods":"nondurables", nondurables:"nondurables",
@@ -3976,7 +3983,7 @@ const stackCategoryAliases={
   consumption:["consumer spending","real consumer spending","household spending","PCE","C"],
   investment:["business investment","gross private domestic investment","I"],government:["government spending","government purchases","G"],
   net_exports:["net trade","NX"],housing:["housing services","shelter"],
-  supercore:["nonhousing services","non-housing services","core services excluding housing","nonhousing core services"],
+  supercore:["nonhousing services","non-housing services","core services excluding housing","nonhousing core services","core services excluding shelter"],
   core_goods:["goods excluding food and energy"],food_energy:["food and energy","food energy"],
   durables:["durable goods"],nondurables:["nondurable goods","non-durable goods"],
   health:["healthcare","health care"],hospitality:["food services","food services and accommodations"],
