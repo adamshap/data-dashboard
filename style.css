@@ -1793,7 +1793,22 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .command-ghost[hidden] { display: none; }
 .command-ghost-prefix { color: transparent; }
 .command-ghost-suffix { color: #657984; }
-@media (pointer: coarse) { .command-keyboard { display: none; } }
+@media (pointer: coarse), (max-width: 640px) { .command-keyboard { display: none; } }
+.command-assist { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
+.command-assist .command-complete { display: none; }
+@media (pointer: coarse), (max-width: 640px) {
+  .command-assist .command-complete:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 6px 0 0;
+    border: 0;
+    background: transparent;
+    color: #174f7c;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
 .chart-commands form button { padding: 0 12px; color: #174f7c; }
 .command-result { margin: 5px 0; }
 .command-result:empty { display: none; }
