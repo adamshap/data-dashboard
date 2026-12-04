@@ -3386,7 +3386,7 @@ function initChartCommands() {
         if (nameStart>=0) inline.push(...seriesSuggestions(items,key,typed.slice(0,nameStart),"",rawName));
         matches=[...new Set([...suggestions,...matches])];
       }
-    } else if (data && query && !pair && !detrend && !seriesPosition && words.length<=5) {
+    } else if (data && query && !pair && !detrend && !seriesPosition) {
       inline.push(...seriesSuggestions(data.series,query,"","",typed.trimEnd()));
       matches=[...new Set([...seriesSuggestions(data.series,query,"Plot "),...matches])];
     }
