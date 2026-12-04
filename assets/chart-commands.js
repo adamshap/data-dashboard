@@ -1766,6 +1766,17 @@ const ChartCommands = (() => {
     ["alongside "," as a line"],["along with "," as a line"],["plus "," as a line"],
     ["overlaying ",""],["and overlay "," as a line"],
   ];
+  function overlayChoiceNames(partial,suffix,lookup) {
+    const queries=[partial];
+    if (suffix) {
+      for (const match of partial.matchAll(/ /g)) {
+        if (suffix.startsWith(partial.slice(match.index).toLowerCase()))
+          queries.push(partial.slice(0,match.index));
+      }
+    }
+    const results=queries.map(lookup).filter(Boolean);
+    return results.length ? [...new Set(results.flat())] : null;
+  }
   function contributionOverlayChoices(input,seriesNames) {
     if (!/\b(?:stack(?:ed)?|bars?|columns?)\b/i.test(input)) return null;
     const trimmed=input.trimEnd();
@@ -1782,14 +1793,20 @@ const ChartCommands = (() => {
       const base=stem+(gap || " ");
       const suggestions=options.flatMap(([prefix,suffix])=>{
         const partial=tail.slice(prefix.length);
-        const queries=[partial];
-        if (suffix) {
-          for (const match of partial.matchAll(/ /g)) {
-            if (suffix.startsWith(partial.slice(match.index).toLowerCase()))
-              queries.push(partial.slice(0,match.index));
-          }
+        const separator=[...partial.matchAll(/\s*,\s*(?:(?:and|plus)(?:\s+|$))?|\s+(?:and|plus)(?:\s+|$)/gi)].at(-1);
+        if (separator) {
+          const previous=partial.slice(0,separator.index);
+          const next=separator.index+separator[0].length;
+          const join=partial.slice(0,next)+(separator[0].endsWith(" ") ? "" : " ");
+          const plural=suffix.replace("as a line","as lines");
+          const names=overlayChoiceNames(partial.slice(next),plural,name=>seriesNames(stack.target,name,previous));
+          if (names) return names.map(name=>({
+            label:name+plural,
+            value:base+prefix+join+name+plural,
+          }));
         }
-        return [...new Set(queries.flatMap(name=>seriesNames(stack.target,name)))].map(name=>({
+        const names=overlayChoiceNames(partial,suffix,name=>seriesNames(stack.target,name)) || [];
+        return names.map(name=>({
           label:prefix+name+suffix,
           value:base+prefix+name+suffix,
         }));
