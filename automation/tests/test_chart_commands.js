@@ -138,4 +138,12 @@ assert.equal(commands.parse("Rebase core PCE to 100 in 1972-03").base,"1972-03")
 assert.equal(commands.parse("Rebase core PCE to 100 in Mar 1972").base,"Mar 1972");
 assert.equal(commands.parse("Smooth core PCE with a 40-year trailing average").years,40);
 assert.deepEqual(commands.parse("Show these series in m/m from 1970 to 72").period,["1970","72"]);
+assert.deepEqual(commands.parse("headline PCE inflation relative to its 10-year trailing avg"),
+  {action:"overlay",kind:"relativeTrailing",series:"headline PCE inflation",years:10,period:undefined});
+assert.deepEqual(commands.parse("headline PCE inflation relative to its 2015-2019 avg").period,["2015","2019"]);
+assert.deepEqual(run({kind:"relativeTrailing",years:1,quarterly:true},[1,2,3,4,5]),[null,null,null,1.5,1.5]);
+assert.deepEqual(commands.parse("headline minus its 10-year trailing avg"),
+  {action:"overlay",kind:"relativeTrailing",series:"headline",years:10,period:undefined});
+assert.deepEqual(commands.parse("headline PCE inflation minus its 2015–2019 average"),
+  {action:"overlay",kind:"relative",series:"headline PCE inflation",period:["2015","2019"]});
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");

@@ -21,9 +21,11 @@ const body=app.slice(app.indexOf('async function load('),app.indexOf('function s
    return {ok:true,json:async()=>structuredClone(cache.get(url))};
   }});
   vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
-vm.runInContext(loader,ctx);ctx.DashboardData=ctx.window.DashboardData;vm.runInContext(body,ctx);
+  ctx.chartAnalysis=[{ids:["extra"]}];
+  vm.runInContext(app.slice(app.indexOf("function chartInputIds("),app.indexOf("function quarterlyChart(")),ctx);
+  vm.runInContext(loader,ctx);ctx.DashboardData=ctx.window.DashboardData;vm.runInContext(body,ctx);
   await ctx.load(true);assert.equal(paint.at(-1),1);
-  await ctx.DashboardData.ensure(ctx.data,['extra']);ctx.selected=[...ids,'extra'];
+  assert.equal(ctx.data.series.at(-1).rates.reported[23],1,'Hidden analysis dependencies load on startup');
   const downloads=network.filter(url=>!url.includes('manifest')).length;
   await ctx.load();assert.equal(network.filter(url=>!url.includes('manifest')).length,downloads);
   // A newly opened page reuses the same HTTP cache, but checks the manifest.
