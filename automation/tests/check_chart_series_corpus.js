@@ -85,6 +85,8 @@ for (const [tab,query,expect] of [
   ["inflation","serivce prices","services"],["inflation","prices of services","services"],
   ["inflation","core service prices","core_services"],["inflation","goods prices","goods"],
   ["inflation","housing services prices","housing"],["inflation","CPI food prices","cpi_food"],
+  ["inflation","non-housing services","pce_nonhousing_services"],["inflation","super core","pce_nonhousing_services"],
+  ["inflation","suprecore","pce_nonhousing_services"],["inflation","nonhousing servcies","pce_nonhousing_services"],
   ["labor","emploment","payems_change"],["inflation","breadth",12],["inflation","braedth",12],
   ["inflation","PCE breadth",6],["inflation","CPI equal weighted breadth",3],
   ["inflation","inflation expectations",18],["inflation","treasury breakeven",4],

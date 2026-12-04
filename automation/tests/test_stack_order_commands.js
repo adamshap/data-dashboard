@@ -69,6 +69,12 @@ for (const opening of openers) {
     }
   }
 }
+assert.deepEqual(grammar.stackOrderOperand("reorder the stack"),{prefix:"reorder the stack: ",names:""});
+assert.deepEqual(grammar.stackOrderOperand("Could you rearrange the stack from top to bottom: Investment, "),
+  {prefix:"Could you rearrange the stack from top to bottom: ",names:"Investment, "});
+assert.deepEqual(grammar.stackOrderOperand("Stack order:   Housing, food and"),
+  {prefix:"Stack order:   ",names:"Housing, food and"});
+assert.equal(grammar.stackOrderOperand("reorder the stack: Housing then make both lines"),null);
 assert.equal(grammar.parse("Use bars for both").action,"styleAll");
 assert.equal(grammar.parse("Show stacked bar contributions to GDP").action,"contributions");
 assert.equal(grammar.parse("Plot the Core PCE line on top of the chart").action,"addChartSeries");
