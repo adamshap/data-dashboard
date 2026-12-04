@@ -2900,7 +2900,8 @@ function seriesCompletionChoices(items,key,typedName) {
   }).sort((a,b)=>a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)));
 }
 function findCommandSeries(text, items) {
-  const {name,rate} = ChartCommands.seriesQuery(text);
+  const {name,rate,conflictingRates} = ChartCommands.seriesQuery(text);
+  if (conflictingRates) return {error:"Choose one rate per series."};
   const uid=name.match(/\[([a-z0-9_]+)\]$/i)?.[1];
   if (uid) {
     const series=items.find(item=>item.id===uid.toLowerCase());
@@ -3004,6 +3005,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const label=command.label+(relativePercent?" (pp)":"");
     return [{
       ...original,label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
+      stack:undefined,
       yAxisID:sameUnits?original.yAxisID:"analysis",data:values,rawValues:values,spanGaps:false,
       borderColor:color,backgroundColor:color,borderWidth:1.8,borderDash:[5,4],
     }];
@@ -3082,6 +3084,30 @@ function recentCommandPeriod(months) {
   const end=latest();
   const last=data.dates.findLastIndex(date=>date<=end);
   return [data.dates[Math.max(0,last-months+1)],end];
+}
+function showSelectedAverages(command) {
+  const items=chartSeries();
+  if (!items.length) return {error:"Select at least one series to compare with its average."};
+  if (command.size && command.size!==items.length)
+    return {error:"There are "+items.length+" series selected. Choose "+command.size+" or ask for all selected series."};
+  const rate=$("rate").value;
+  const period=command.period || [data.dates[0],data.dates.at(-1)];
+  const label=command.period ? analysisPeriod(...period)+" average" : "historical average";
+  const overlays=[],missing=[];
+  for (const [colorIndex,series] of items.entries()) {
+    const name=legendSeriesName(series);
+    const benchmark={kind:"benchmark",selectedAverage:true,ids:[series.id],period,colorIndex,label:name+" · "+label,
+      projections:[chartValueProjection(series,rate)],sourceUnit:chartDataset(series,[],rate,selectedChartType(),colorIndex).unit};
+    if (deriveChartValues(benchmark,items,rate)?.values.some(Number.isFinite)) overlays.push(benchmark);
+    else missing.push(name);
+  }
+  if (!overlays.length) return {error:"There are no observations in that average window at the selected rates."};
+  const kept=chartAnalysis.filter(overlay=>!overlay.selectedAverage);
+  if (kept.length+overlays.length>5) return {error:"Remove an existing analysis line to make room for the averages. The chart supports five overlays."};
+  chartAnalysis.splice(0,chartAnalysis.length,...kept,...overlays);
+  draw();renderSources();
+  const unavailable=missing.length ? " No observations for "+missing.join(", ")+"." : "";
+  return {message:"Showing "+overlays.length+" dashed "+(command.period ? analysisPeriod(...period) : "historical")+" average "+(overlays.length===1?"line.":"lines.")+unavailable};
 }
 async function showPceContributions(command) {
   const scope=command.target, config=contributionBreakdowns[scope];
@@ -3173,6 +3199,7 @@ async function runChartCommand(input) {
   if (command.months && !["range","compare"].includes(command.action))
     command.period=recentCommandPeriod(command.months);
   if (command.action==="pceContributions") return showPceContributions(command);
+  if (command.action==="selectedAverages") return showSelectedAverages(command);
   if (command.action==="range") {
     if (command.series) {
       const match=findCommandSeries(command.series,data.series);
@@ -3519,8 +3546,11 @@ function initChartCommands() {
     const contributions=!spendingView && !isLaborView() && data?.series.some(s=>s.contribution_scope)
       ? ChartCommands.contributionSuggestions(typed) : [];
     const continuations=ChartCommands.predictivePhrases(typed);
+    const averageChoices=ChartCommands.selectedAverageSuggestions(typed);
     const catalogMatches=name=>{
-      const search=ChartCommands.seriesQuery(name).name;
+      const parsed=ChartCommands.seriesQuery(name);
+      if (parsed.conflictingRates) return false;
+      const search=parsed.name;
       const uid=search.match(/\[([a-z0-9_]+)\]$/i)?.[1];
       const key=normalizeCommandName(search);
       return uid ? data.series.some(item=>item.id===uid.toLowerCase())
@@ -3534,12 +3564,13 @@ function initChartCommands() {
     if (!failed && data) {
       const operand=typed.match(/^(?:(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) )?(.+)$/i)?.[1];
       if (operand) {
-        const query=ChartCommands.seriesQuery(operand).name;
+        const parsed=ChartCommands.seriesQuery(operand);
+        const query=parsed.name;
         const key=normalizeCommandName(query);
         const uid=query.match(/\[([a-z0-9_]+)\]$/i)?.[1];
         const exact=uid ? data.series.filter(item=>item.id===uid.toLowerCase())
           : commandCatalog().filter(entry=>entry.keys.includes(key));
-        if (exact.length===1 && (/^(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) /i.test(typed) || /\s$/.test(typed))) {
+        if (!parsed.conflictingRates && exact.length===1 && (/^(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) /i.test(typed) || /\s$/.test(typed))) {
           const base=typed.trimEnd();
           nextSteps.push(...ChartCommands.afterSeries(base));
         }
@@ -3547,9 +3578,9 @@ function initChartCommands() {
     }
     if (!failed) matches=[...new Set(starter.length
       ? [...matches.slice(0,6),...contributions.slice(0,2),...matches.slice(6)]
-      : [...contributions,...continuations,...nextSteps,...requests,...matches])];
+      : [...contributions,...averageChoices,...continuations,...nextSteps,...requests,...matches])];
     const limit=!query || filter || /^filter$/i.test(text) || starter.length || nextSteps.length ? 8 : 5;
-    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...contributions,...requests,...continuations,...nextSteps,...matches]);
+    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...contributions,...averageChoices,...requests,...continuations,...nextSteps,...matches]);
     syncPrediction();
     suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
   }
