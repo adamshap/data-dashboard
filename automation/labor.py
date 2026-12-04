@@ -15,6 +15,7 @@ import pandas as pd
 from update import rates, clean
 from source_releases import text, day
 from pressure_indicators import SHORTAGE_URL,SHORTAGE_PAGE,LABOR_SHORTAGE,parse_shortages
+from browser_data import public_labor_snapshot
 
 ROOT=Path(__file__).resolve().parents[1]
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/wage-growth-tracker/wage-growth-data.xlsx'
@@ -23,6 +24,9 @@ CENSUS_PAGE='https://www.census.gov/programs-surveys/qpc/data/tables.html'
 ADP_PAGE='https://payinsights.adp.com/'
 ADP_JSON=ADP_PAGE+'us_pay_insights_production.json'
 INDEED='https://raw.githubusercontent.com/hiring-lab/indeed-wage-tracker/main/'
+WEATHER_PAGE='https://www.frbsf.org/research-and-insights/data-and-indicators/weather-adjusted-employment-change/'
+WEATHER_XLSX='https://www.frbsf.org/wp-content/uploads/weather-adjustment-time-series.xlsx'
+WEATHER_SOURCE='SF Fed · Weather-adjusted payrolls'
 HORIZONS=('monthly','annualized','three','six','year')
 EXCLUDED_ATLANTA={'wgt_data_chart3_overall_percent_of_zero_wage_changes','wgt_wgt_1983_overall_from_1983','wgt_wgt_1983_overall_non_smoothed_from_1983'}
 
@@ -301,8 +305,42 @@ def derived(items):
             make(key+'_change',s['name']+' · Monthly change',v.diff(),'Employment · Monthly job changes' if key not in household else 'Employment · Household survey','thousands','First difference of the published seasonally adjusted employment level, in thousands. No interpolation. '+('Household-survey employment counts people, not payroll jobs.' if key in household else 'Establishment-survey payroll jobs; revisions and annual benchmarks incorporated.'))
     return output
 
+def weather_adjusted_payrolls(get):
+    table=pd.read_excel(BytesIO(get(WEATHER_XLSX)),sheet_name='Data')
+    months=table['Time'].str.strip().str.replace('.','',regex=False).str.replace('Sept ','Sep ',regex=False)
+    dates=pd.to_datetime(months,format='%b %Y').dt.to_period('M')
+    effect='Weather effect on employment change (thousands; Regional-Heterogeneity Model)'
+    # The workbook posts the official change and the weather effect separately.
+    values=pd.Series((pd.to_numeric(table['Official BLS'])-pd.to_numeric(table[effect])).round(0).to_numpy(),
+                     index=pd.PeriodIndex(dates))
+    spec=dict(id='sf_fed_weather_payrolls',name='Weather-Adjusted Employment Change (SF Fed)',
+              group='Employment · Monthly job changes',level_unit='Thousands of jobs',seasonal_adjustment='SA')
+    release=None
+    try:
+        body=text(get(WEATHER_PAGE).decode(errors='replace'))
+        stamp=re.search(r'\bUpdated\s+(\d{1,2}/\d{1,2}/\d{4})',body)
+        section=body.split('Weather-Adjusted Change in Total Nonfarm Employment',1)[-1].split('Sources',1)[0]
+        rows=re.findall(r'\b([A-Z][a-z]{2}) (\d{4}) [−+\-\d,]+ [−+\-\d,]+ ([−+\-\d,]+)(?=\s|$)',section)
+        if stamp and rows:
+            posted=datetime.strptime(stamp[1],'%m/%d/%Y').date()
+            published=pd.Series({pd.Period(f'{month} {year}',freq='M'):int(value.replace(',','').replace('−','-'))
+                                 for month,year,value in rows},dtype=float)
+            latest=published.index.max()
+            if latest>=values.last_valid_index() and latest<=pd.Period(posted,freq='M') and posted<=pd.Timestamp.now(tz='America/New_York').date():
+                # The table gives the official rounded readings for recent months.
+                values=published.combine_first(values).sort_index()
+                release=dict(date=posted.isoformat(),period=str(latest),kind='Updated',url=WEATHER_PAGE)
+    except (OSError,ValueError):
+        pass
+    item=measure(spec,values,WEATHER_SOURCE,reported=True,unit='thousands',
+                 definition='Seasonally adjusted total nonfarm payroll change less the estimated effect of unusual weather. Uses the SF Fed regional model. Source: '+WEATHER_PAGE)
+    if release:item['_release']=release
+    item['dashboard_only']=True
+    return item
+
 def publish(content):
     raw=(json.dumps(content,separators=(',',':'),allow_nan=False)+'\n').encode();version=hashlib.sha256(raw).hexdigest()[:16]
+    content=public_labor_snapshot(content)
     frame=pd.DataFrame({'date':content['dates'],**{s['id']+'_'+h:v for s in content['series'] for h,v in s['rates'].items() if h=='reported' or 'reported' not in s['rates']}})
     book=BytesIO()
     with pd.ExcelWriter(book,engine='openpyxl') as writer:
@@ -351,6 +389,7 @@ def run(cache=None):
     tasks.append(('Atlanta wage tracker',lambda:parse_atlanta(get(ATLANTA))))
     tasks.append(('Census labor shortages',lambda:qpc_updates(previous,get)))
     tasks.append(('Caldara labor shortages',lambda:parse_caldara_labor(get(SHORTAGE_URL))))
+    tasks.append(('SF Fed weather-adjusted payrolls',lambda:[weather_adjusted_payrolls(get)]))
     def adp():
         metadata=json.loads(get(ADP_JSON));link=urljoin(ADP_PAGE,metadata['reportDownloadLink'])
         values=parse_adp(get(link));stamp=re.search(r'/us_wage/(\d{8})/',metadata['reportDownloadLink'])[1]
@@ -444,6 +483,8 @@ def run(cache=None):
     def release_task(pair):
         source,members=pair;periods={s.get('source_period',s['through']) for s in members}
         try:
+            if source==WEATHER_SOURCE and gathered[members[0]['id']].get('_release'):
+                return source,gathered[members[0]['id']]['_release']
             if source=='Caldara, Iacoviello & Yu · Shortages':
                 body=text(get(SHORTAGE_PAGE).decode(errors='replace'))
                 at=day(re.search(r'Last updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})',body)[1])

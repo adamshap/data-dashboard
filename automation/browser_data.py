@@ -10,6 +10,18 @@ from pathlib import Path
 
 DEFAULTS={'':{'headline','core'},'spending-':{'real_pce'},'labor-':{'unrate','vacancy_unemployment'}}
 
+def public_labor_snapshot(data):
+    """Keep employment counts available internally for changes and models."""
+    hidden={s['id'] for s in data['series']
+            if not s['id'].endswith('_change') and s['group'] in
+            {'Employment · Payroll levels','Employment · Household survey'}}
+    return {**data,
+            'series':[s for s in data['series'] if s['id'] not in hidden],
+            'groups':[['Employment · Household changes' if name=='Employment · Household survey' else name,
+                       [key for key in ids if key not in hidden],family]
+                      for name,ids,family in data['groups'] if any(key not in hidden for key in ids)],
+            'series_releases':{key:value for key,value in data.get('series_releases',{}).items() if key not in hidden}}
+
 def compact(values):
     present=[i for i,v in enumerate(values) if v is not None]
     return dict(start=present[0],values=values[present[0]:present[-1]+1]) if present else dict(start=0,values=[])

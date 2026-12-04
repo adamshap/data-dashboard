@@ -238,6 +238,7 @@ def run(destination=None):
     now=datetime.now(ZoneInfo('America/New_York'))
     as_of=now.date().isoformat()
     data=json.loads((ROOT/'labor-data.json').read_text(encoding='utf8'))
+    data={**data,'series':[s for s in data['series'] if not s.get('dashboard_only')]}
     path=destination/'automation/employment-barometer-state.json'
     state=json.loads(path.read_text()) if path.exists() else {}
     data=ordered_snapshot(data,[s['id'] for s in state.get('predictors',[]) if not s.get('model_only')])

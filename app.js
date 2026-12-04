@@ -261,6 +261,7 @@ function chartDateLabel(date) {
 }
 function laborSeriesName(s, grouped = false) {
   const exact = {
+    sf_fed_weather_payrolls:"Weather-adjusted payrolls (SF Fed)",
     jtshir:"Hiring rate",ce16ov:"Household employment",lns12500000:"Household employment · Full-time",lns12600000:"Household employment · Part-time",
     ce16ov_change:"Household employment · Monthly change",lns12500000_change:"Household employment · Full-time · Monthly change",lns12600000_change:"Household employment · Part-time · Monthly change",
     eciwag:"Wages & salaries · Private industry",ecicom:"Total compensation · Private industry",
@@ -447,6 +448,7 @@ function briefSeriesDefinition(s) {
   if (id === "nilfwjn") return "People outside the labor force who want a job, in thousands.";
   if (s.group?.includes("CPS transitions")) return "People moving between the named labor-force states from one month to the next, in thousands.";
   if (code.startsWith("JTS")) return "Number of job openings, hires or separations of the named type, in thousands.";
+  if (id === "sf_fed_weather_payrolls") return "Monthly change in payroll jobs after adjusting for unusual weather, in thousands.";
   if (s.group?.includes("Monthly job changes")) return "Monthly change in payroll jobs, in thousands.";
   if (s.group?.includes("Payroll levels")) return "Number of payroll jobs in the named industry, in thousands.";
   if (s.group?.includes("Household survey")) return id.endsWith("_change") ? "Monthly change in employed people, in thousands; household survey." : "Employed people in the named group, in thousands; household survey.";
@@ -2222,6 +2224,7 @@ function laborHeatmapVisible(s) {
   const family=$("labor-heatmap-family").value;
   if (family === "All") return true;
   if (family !== "Overview") return s.family === family;
+  if (s.id === "sf_fed_weather_payrolls") return true;
   return new Set(["unrate","u6rate","lns14000060","emratio","lns12300060","civpart","lns11300060","payems_change","ce16ov_change","uspriv_change","usgovt_change","manemp_change","uscons_change","usehs_change","temphelps_change","ces0500000003","ahetpi","eciwag","ecicom","cis1020000000000i","ecigvtwag","ulcnfb","compnfb","comprnfb","real_ces0500000003","wgt_data_overall_overall","wgt_data_overall_job_stayer","wgt_data_overall_job_switcher","adp_worker_type_job_stayers_gross","adp_worker_type_job_changers_gross","indeed_overall_3ma","jtsjor","vacancy_unemployment","jtshir","jtsqur","jtsldr","jtstsr","longterm_share","uempmed","icsa","ccsa","unemployment_gap","census_labor_shortage","shortage_labor"]).has(s.id);
 }
 if (isLaborView()) $("labor-heatmap-family").addEventListener("change",()=>{renderHeatmap();syncHeatmapView();});
@@ -3155,7 +3158,7 @@ async function runChartCommand(input) {
   }
   if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
   const canAdd=command.action==="select" || command.filter || ["hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
-  const available=canAdd ? data.series.filter(s=>!isLaborView()||!s.id.endsWith("_change")) : items;
+  const available=canAdd ? data.series : items;
   let primary=findCommandSeries(command.series,items);
   if (primary.error && canAdd && command.series) primary=findCommandSeries(command.series,available);
   if (primary.error) return primary;
