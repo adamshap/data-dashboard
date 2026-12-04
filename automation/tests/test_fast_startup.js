@@ -11,6 +11,8 @@ const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPrefer
  setRange:()=>{trace.push('chart');nodes.end.value=ctx.data.latest_month;},draw:()=>trace.push('chart'),
  requestAnimationFrame:fn=>frames.push(fn),setTimeout:fn=>fn(),CustomEvent:function(name,options){this.type=name;this.detail=options.detail;},window:{dispatchEvent:event=>events.push(event)}});
 vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
+ctx.chartAnalysis=[];
+vm.runInContext(source.slice(source.indexOf("function chartInputIds("),source.indexOf("function quarterlyChart(")),ctx);
 vm.runInContext(source.slice(source.indexOf('async function load('),source.indexOf('function save(')),ctx);
 (async()=>{
  await ctx.load(true);

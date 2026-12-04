@@ -6,7 +6,7 @@ const ChartCommands = (() => {
     "Set SERIES to year-over-year", "Change to monthly", "Make SERIES m/m",
     "Show me these series in m/m", "Show these series in 3m annualized", "Show these series in 6m annualized",
     "Change the color to green", "I want the SERIES series green", "Show SERIES as bars", "Put SERIES on the right axis",
-    "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average", "Show SERIES relative to its START–END average",
+    "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average", "Show SERIES relative to its START–END average", "Show SERIES relative to its 10-year trailing avg", "Show SERIES minus its 10-year trailing avg",
     "Add a linear trend for SERIES", "Add a quadratic trend for SERIES", "Add a cubic trend for SERIES",
     "Add an exponential trend for SERIES", "Add a logarithmic trend for SERIES", "Add a power trend for SERIES",
     "Add a 12-month moving average of SERIES", "Add a 4-quarter moving median of SERIES",
@@ -164,7 +164,9 @@ const ChartCommands = (() => {
     const patterns = [
       [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) ?(?:years?|y|-year)$/i, m=>({action:"range", years:String(Number(m[1]))})],
       [/^show(?: me)? (?:the )?last (\d+) ?(?:months?|m)$/i,m=>({action:"range",months:Number(m[1])})],
-      [/^(?:show(?: me)?|plot|compare) (.+?) (?:relative to|less|minus) (?:its |the )?(?:(pre-pandemic|(\d{4}(?:-\d{2})?|\d{2})\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?|\d{2})) )?(?:average|mean)(?: level)?$/i,
+      [/^(?:(?:show(?: me)?|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?(\d+)[ -]year trailing (?:average|mean)$/i,
+        m=>({action:"overlay",kind:"relativeTrailing",series:m[1],years:Number(m[2]),period})],
+      [/^(?:(?:show(?: me)?|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?(?:(pre-pandemic|(\d{4}(?:-\d{2})?|\d{2})\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?|\d{2})) )?(?:average|mean)(?: level)?$/i,
         m=>({action:"overlay",kind:"relative",series:m[1],period:m[2]?.toLowerCase()==="pre-pandemic"?prePandemic:
           m[3]?[m[3],m[4]]:period})],
       [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre-pandemic) )?(?:average|mean)(?: level)?$/i,
@@ -383,8 +385,8 @@ const ChartCommands = (() => {
     const {kind,trend,window}=command;
     if (kind==="hpCycle" || kind==="hpTrend")
       return hpFilter(sample,command.lambda ?? (command.quarterly?1600:129600),kind==="hpCycle");
-    if (kind==="trailingCycle" || kind==="trailingTrend")
-      return trailingAverage(sample,command.years*(command.quarterly?4:12),kind==="trailingCycle");
+    if (["trailingCycle","trailingTrend","relativeTrailing"].includes(kind))
+      return trailingAverage(sample,command.years*(command.quarterly?4:12),kind!=="trailingTrend");
     const baseline=sample.filter(Number.isFinite);
     if (kind==="benchmark" || kind==="relative") {
       if (!baseline.length) return [];

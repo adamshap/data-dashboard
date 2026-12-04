@@ -34,6 +34,9 @@ function readViewPreferences() {
 const savedView=readViewPreferences();
 if(savedView) {
   selected=[...new Set(savedView.selected)];
+  if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,5).filter(entry=>
+    entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
+    entry.ids.length>=1 && entry.ids.length<=2 && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular",type:["bar","line"].includes(style.type)?style.type:undefined};
@@ -44,7 +47,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -131,7 +134,7 @@ function laborUnit(s, rate) {
 }
 function laborNormalized(rate = $("rate").value, axis = null) {
   if (!isLaborView()) return false;
-  const items=data.series.filter(s=>selected.includes(s.id));
+  const items=data.series.filter(s=>chartInputIds().includes(s.id));
   const mixed=side=>new Set(items.filter(s=>seriesAxis(s) === side).map(s=>laborUnit(s,rate))).size > 1;
   return axis ? mixed(axis) : Array.from(new Set(items.map(seriesAxis))).some(mixed);
 }
@@ -147,7 +150,7 @@ function isIndexMeasure(s) {
   return ["sentiment", "index"].includes(s.measure_type);
 }
 function quantityChartDivisor(s) {
-  return s.measure_type === "activity_level" && s.unit === "thousands" && data.series.some(other=>selected.includes(other.id) && other.measure_type === "activity_level" && other.unit === "millions" && seriesAxis(other) === seriesAxis(s)) ? 1000 : 1;
+  return s.measure_type === "activity_level" && s.unit === "thousands" && data.series.some(other=>chartInputIds().includes(other.id) && other.measure_type === "activity_level" && other.unit === "millions" && seriesAxis(other) === seriesAxis(s)) ? 1000 : 1;
 }
 function valuesFor(s, rate) {
   if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
@@ -162,7 +165,7 @@ function seriesAxis(s) {
   const choice=typeof chartAxes !== "undefined" ? chartAxes[s.id] : null;
   if (isIndexMeasure(s)) return choice === "left" ? "sentimentLeft" : "sentiment";
   if (!choice && ["real_flow","activity_level","probability"].includes(s.measure_type)) {
-    const primary=data.series.find(other=>selected.includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum");
+    const primary=data.series.find(other=>chartInputIds().includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum");
     if (primary && ((primary.unit || "percent") !== s.unit || (s.measure_type === "probability" && primary.measure_type !== "probability"))) return "right";
   }
   return choice === "right" ? "right" : "y";
@@ -205,8 +208,12 @@ function seriesLineStyle(s) {
   const style = typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : "regular";
   return { width: style === "bold" ? 4 : 2.4, dash: style === "dashed" ? [8, 5] : [] };
 }
+function chartInputIds(ids=selected, catalog) {
+  const dependencies=typeof chartAnalysis==="undefined" ? [] : chartAnalysis.flatMap(item=>item.ids);
+  return [...new Set([...ids,...dependencies])].filter(id=>!catalog || catalog.some(series=>series.id===id));
+}
 function quarterlyChart() {
-  return ((typeof spendingView !== "undefined" && spendingView) || isLaborView()) && data.series.some(s => selected.includes(s.id) && s.frequency === "Quarterly");
+  return ((typeof spendingView !== "undefined" && spendingView) || isLaborView()) && data.series.some(s => chartInputIds().includes(s.id) && s.frequency === "Quarterly");
 }
 function asQuarterlySeries(s, dates) {
   if (s.frequency === "Quarterly") return s;
@@ -232,8 +239,8 @@ function asQuarterlySeries(s, dates) {
     source_period:quarterly.through ? `${quarterly.through.slice(0,4)} Q${+quarterly.through.slice(5)/3}` : "Unavailable",
     horizon:isIndexMeasure(s) ? "Quarterly average · index" : undefined};
 }
-function chartSeries() {
-  const items = selected.map(id => data.series.find(s => s.id === id));
+function chartSeries(ids=selected) {
+  const items = ids.map(id => data.series.find(s => s.id === id));
   return quarterlyChart() ? items.map(s => asQuarterlySeries(s, data.dates)) : items;
 }
 function chartDateLabel(date) {
@@ -573,7 +580,14 @@ function valueScales(size, datasets = []) {
       grid:{drawOnChartArea:false},ticks:{font}};
   }
   const barAxes = new Set(datasets.filter(d => (d.type || selectedChartType()) === "bar").map(d => d.yAxisID));
-  for (const [id, scale] of Object.entries(scales)) scale.beginAtZero = barAxes.has(id);
+  for (const [id, scale] of Object.entries(scales)) {
+    const plotted=datasets.filter(dataset=>dataset.yAxisID===id && dataset.isAnalysis);
+    if (plotted.length && !scale.display) {
+      scale.display=true;
+      if (plotted.every(dataset=>dataset.unit==="pp")) scale.title.text="Percentage points";
+    }
+    scale.beginAtZero=barAxes.has(id);
+  }
   for (const [id,bounds] of Object.entries(barAxisBounds(datasets.filter(d => barAxes.has(d.yAxisID))))) {
     const ticks={...scales[id].ticks,...bounds.ticks};Object.assign(scales[id],bounds);scales[id].ticks=ticks;
   }
@@ -833,7 +847,7 @@ function recessionOptions() {
 }
 function latest() {
   return (
-    chartSeries()
+    chartSeries(chartInputIds(selected,data.series))
       .map((s) => s.through)
       .sort()
       .at(-1) ||
@@ -920,18 +934,18 @@ const month = (s) =>
 function axisLabel(axis = "y") {
   if (isLaborView()) {
     if (laborNormalized($("rate").value,axis)) return "Std. dev. (2016–2019)";
-    const items=data.series.filter(s=>selected.includes(s.id) && seriesAxis(s) === axis),s=items[0];
+    const items=data.series.filter(s=>chartInputIds().includes(s.id) && seriesAxis(s) === axis),s=items[0];
     if (items.some(s=>selectedSeriesRate(s,$("rate").value) !== "level") && items.some(s=>s.measure_type === "labor_level") && items.some(s=>s.measure_type !== "labor_level")) return "Percent / percent change";
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
-  const items=data.series.filter(s=>selected.includes(s.id) && seriesAxis(s) === axis);
+  const items=data.series.filter(s=>chartInputIds().includes(s.id) && seriesAxis(s) === axis);
   if (items.length && items.every(s=>s.measure_type === "probability")) return "Probability (%)";
   if (items.length && items.every(s=>s.measure_type === "activity_level")) return items.some(s=>s.unit === "millions") ? (items.length>1 ? "Millions of units (SAAR)" : "Millions of vehicles (SAAR)") : "Thousands of housing units (SAAR)";
   if (items.some(s=>s.unit === "billions")) return items.every(s=>s.unit === "billions") ? "Billions of chained 2017 dollars" : "Percent / billions of 2017 dollars";
   if (items.length && items.every(s=>s.measure_type === "utilization")) return "Percent of capacity";
   if (items.length && items.every(s=>s.measure_type === "gap")) return "% of potential GDP";
   const units = data.series
-    .filter((s) => selected.includes(s.id) && seriesAxis(s) === axis)
+    .filter((s) => chartInputIds().includes(s.id) && seriesAxis(s) === axis)
     .map((s) => s.unit === "pp");
   return units.length && units.every(Boolean)
     ? "Percentage points"
@@ -1054,9 +1068,6 @@ function applySelection(next) {
   pendingSelection=null;
   const followLatest = $("end").value === latest();
   selected = next;
-  for (let i=chartAnalysis.length-1;i>=0;i--) {
-    if (chartAnalysis[i].ids.some(id=>!selected.includes(id))) chartAnalysis.splice(i,1);
-  }
   syncRateMode();
   if (followLatest) $("end").value = latest();
   if ($("start").value > $("end").value) $("start").value = $("end").value;
@@ -1281,12 +1292,13 @@ function chartContextNote(text) {
   return repeated.reduce((value,note)=>value.split(note).join(""),text).replace(/\s+/g," ").trim();
 }
 function renderSources() {
+  const sources=chartInputIds();
   document.querySelectorAll("[data-source-series]").forEach(entry => {
-    entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, selected);
+    entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, sources);
   });
   if (isLaborView()) {
     const host=$("labor-source-summary");host.replaceChildren();
-    const groups=new Map(),items=data.series.filter(s=>selected.includes(s.id));
+    const groups=new Map(),items=data.series.filter(s=>sources.includes(s.id));
     for(const s of items) {
       if(!groups.has(s.source)) groups.set(s.source,[]);
       groups.get(s.source).push(s);
@@ -1304,14 +1316,14 @@ function renderSources() {
     if(items.some(s=>s.id.startsWith("adp_"))) {const p=document.createElement("p");p.textContent="Data © ADP; noncommercial informational use.";host.append(p);}
   }
   $("recession-source").hidden = !$("recessions").checked;
-  $("source-help").textContent = selected.length
+  $("source-help").textContent = sources.length
     ? "Sources and brief definitions for the selected series."
     : "Choose a series to see its source and definition.";
 }
-function chartValuesFor(s, rate) {
+function chartValuesFor(s, rate, projection = chartValueProjection(s,rate)) {
   const values = valuesFor(s, rate);
-  if (quantityChartDivisor(s) !== 1) return values.map(v=>v === null ? null : v/1000);
-  if (isLaborView() && laborNormalized(rate,seriesAxis(s))) {
+  if (projection.divisor !== 1) return values.map(v=>Number.isFinite(v) ? v/projection.divisor : null);
+  if (projection.normalized) {
     if (s.benchmark_unavailable) return values.map(()=>null);
     const baseline=values.filter((v,i)=>data.dates[i]>="2016-01" && data.dates[i]<="2019-12" && Number.isFinite(v));
     const mean=baseline.reduce((a,b)=>a+b,0)/baseline.length, sd=Math.sqrt(baseline.reduce((a,b)=>a+(b-mean)**2,0)/(baseline.length-1));
@@ -1321,6 +1333,9 @@ function chartValuesFor(s, rate) {
   const stats = heatmapSeries(s, data.dates);
   if (!Number.isFinite(stats.sd) || stats.sd <= 0) return values.map(() => null);
   return values.map(value => Number.isFinite(value) ? (value - stats.mean) / stats.sd : null);
+}
+function chartValueProjection(series, rate) {
+  return {divisor:quantityChartDivisor(series), normalized:isLaborView() && laborNormalized(rate,seriesAxis(series))};
 }
 function legendSeriesName(s) {
   if (s.measure_type === "breadth") {
@@ -1343,36 +1358,36 @@ function legendRateLabel(s,rate) {
   return horizon.replace(/Year-over-year/gi,"12-month").replace(/^Percent$/i,"%")
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
 }
+function chartDataset(s,dates,rate,chartType,j) {
+  const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
+  const type = seriesChartType(s.id, chartType);
+  return {
+    label: [legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
+    yAxisID: seriesAxis(s),
+    isBls: s.source === "BLS via FRED",
+    unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
+    seriesId:s.id,
+    type,
+    order: type === "bar" ? 1 : 0,
+    rawValues: dates.map(x => rawValues[x.i]),
+    data: dates.map((x) => plottedValues[x.i]),
+    borderColor: seriesColor(s, j),
+    backgroundColor: seriesColor(s, j),
+    borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
+    borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
+    pointRadius: 0,
+    pointHoverRadius: 0,
+    skipNull: false,
+    barPercentage: .72,
+    categoryPercentage: .9,
+    maxBarThickness: 32,
+    pointHitRadius: 12,
+    tension: 0,
+    spanGaps: s.frequency === "Quarterly" || s.observation_schedule === "beige_book",
+  };
+}
 function chartDatasets(items,dates,rate,chartType) {
-  return selected.map((id, j) => {
-    const s = items.find((x) => x.id === id),
-      plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
-    const type = seriesChartType(id, chartType);
-    return {
-      label: [legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
-      yAxisID: seriesAxis(s),
-      isBls: s.source === "BLS via FRED",
-      unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
-      seriesId:s.id,
-      type,
-      order: type === "bar" ? 1 : 0,
-      rawValues: dates.map(x => rawValues[x.i]),
-      data: dates.map((x) => plottedValues[x.i]),
-      borderColor: seriesColor(s, j),
-      backgroundColor: seriesColor(s, j),
-      borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
-      borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
-      pointRadius: 0,
-      pointHoverRadius: 0,
-      skipNull: false,
-      barPercentage: .72,
-      categoryPercentage: .9,
-      maxBarThickness: 32,
-      pointHitRadius: 12,
-      tension: 0,
-      spanGaps: s.frequency === "Quarterly" || s.observation_schedule === "beige_book",
-    };
-  });
+  return items.map((series,index)=>chartDataset(series,dates,rate,chartType,index));
 }
 function tooltipSeriesName(s) {
   const names={stl_price_pressures:"Price pressures · St. Louis Fed",cyclical_pce:"Cyclical core PCE · SF Fed",acyclical_pce:"Acyclical core PCE · SF Fed",sticky_cpi:"Sticky CPI · Atlanta Fed",flexible_cpi:"Flexible CPI · Atlanta Fed",core_sticky_cpi:"Core sticky CPI · Atlanta Fed",core_flexible_cpi:"Core flexible CPI · Atlanta Fed",vacancy_unemployment:"V/U",unrate:"Unemployment",real_pce:"Real PCE",real_retail:"Real retail sales",real_business:"Real nonresidential fixed investment",real_intellectual:"Real IP investment",pce_nonhousing_services:"PCE services ex housing/energy",cpi_oer:"CPI owners’ rent",gscpi:"GSCPI",shortage:"Caldara et al. shortages",shortage_labor:"Caldara et al. labor shortages",bbscdi:"Beige Book disruptions",scb_sentiment:"Beige Book bottlenecks",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",ces0500000003:"Hourly pay · Private",wgt_data_overall_overall:"Atlanta wage tracker"};
@@ -1445,13 +1460,12 @@ function draw() {
   syncDateSlider();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
   if (isLaborView()) $("status").textContent = "Payrolls through " + month(data.bea_through) + " · JOLTS through " + month(data.series.find(s=>s.id==="jtsjor").through);
-  $("csv").disabled = selected.length === 0;
-  $("png").disabled = selected.length === 0;
-  $("share").disabled = selected.length === 0;
   const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
     rate = $("rate").value;
   const datasets=chartDatasets(items,dates,rate,chartType);
-  const overlays = chartAnalysisDatasets(datasets, dates, items, rate);
+  const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
+  const hasDatasets=Boolean(datasets.length || overlays.length);
+  for (const id of ["csv","png","share"]) $(id).disabled=!hasDatasets;
   renderChartAnalysis(overlays);
   const hasBars = datasets.some(d => d.type === "bar");
   $("legend").replaceChildren();
@@ -1488,7 +1502,7 @@ function draw() {
     $("legend").append(chip);
   });
   $("chart-style-hint").hidden = !desktopChartStyling() || !selected.length;
-  $("empty-chart").hidden = selected.length !== 0;
+  $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
       ? "Dallas Fed does not publish a three-month trimmed mean rate."
@@ -2176,7 +2190,7 @@ async function load(initial = false) {
     return r.json();
   });
   if (version === m.version) return;
-  const next = await DashboardData.load(m,dataPrefix,pendingSelection || selected);
+  const next = await DashboardData.load(m,dataPrefix,chartInputIds(pendingSelection || selected));
   if(initial) {
     const ids=new Set(next.series.map(s=>s.id)),hadSelection=selected.length>0;
     selected=selected.filter(id=>ids.has(id));
@@ -2185,9 +2199,10 @@ async function load(initial = false) {
   // A selection can change while the new release is downloading.
   let selection;
   do {
-    selection=(pendingSelection || selected).join("\n");
-    await DashboardData.ensure(next,pendingSelection || selected);
-  } while (selection!==(pendingSelection || selected).join("\n"));
+    const needed=chartInputIds(pendingSelection || selected,next.series);
+    selection=needed.join("\n");
+    await DashboardData.ensure(next,needed);
+  } while (selection!==chartInputIds(pendingSelection || selected,next.series).join("\n"));
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through !== m.bea_through)
     throw Error("Incomplete data snapshot");
@@ -2200,6 +2215,9 @@ async function load(initial = false) {
   selected = selected.filter(id => data.series.some(s => s.id === id));
   if (hadSelection && !selected.length)
     selected = defaultSeries.filter(id => data.series.some(s => s.id === id));
+  for (let i=chartAnalysis.length-1;i>=0;i--) {
+    if (chartAnalysis[i].ids.some(id=>!data.series.some(series=>series.id===id))) chartAnalysis.splice(i,1);
+  }
   if (spendingView || isLaborView()) seriesGroups = data.groups;
   version = m.version;
   $("status").textContent =
@@ -2393,6 +2411,10 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
 }
 $("csv").onclick = () => {
   const rows=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
+  for (const dataset of chart.data.datasets.filter(item=>item.isAnalysis)) {
+    rows[0].push(dataset.label);
+    rows.slice(1).forEach((row,i)=>row.push(dataset.data[i] ?? ""));
+  }
   save(
     new Blob(
       [
@@ -2409,6 +2431,7 @@ $("csv").onclick = () => {
 };
 function chartTitle() {
   const items=selected.map(id=>data.series.find(s=>s.id===id));
+  if (!items.length && typeof chartAnalysis!=="undefined" && chartAnalysis.length===1) return chartAnalysis[0].label;
   if (isLaborView()) return "Labor Market";
   if (spendingView) return "Real Activity";
   if (!items.length) return "Inflation Indicators";
@@ -2488,7 +2511,7 @@ async function createChartPNG(title = chartTitle()) {
     "Sources: " +
     [
       ...new Set(
-        data.series.filter((s) => selected.includes(s.id)).map((s) => s.source),
+        data.series.filter((s) => chartInputIds().includes(s.id)).map((s) => s.source),
       ),
       ...($("recessions").checked ? ["NBER dates / FRED USREC"] : []),
     ].join(", ");
@@ -2712,6 +2735,7 @@ const analysisObservationCount = count => count+(count===1?" observation":" obse
 function commandNames(series) {
   return [series.id, series.name, legendSeriesName(series), tooltipSeriesName(series),
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
+    series.id==="headline"?"headline inflation":"",
     series.id==="vacancy_unemployment"?"V/U ratio":"",
     series.id==="trimmed"?"Dallas Fed trimmed mean":"",series.id==="trimmed"?"the Dallas Fed trimmed mean":"",
     series.id==="trimmed"?"the trimmed mean":""].map(normalizeCommandName);
@@ -2751,7 +2775,7 @@ function analysisLabel(command, names, period) {
     case "trend": return name+" · "+command.trend+" trend"+suffix;
     case "hpTrend": case "hpCycle": return name+" · HP "+(command.kind==="hpTrend"?"trend":"cycle")+
       (command.lambda===undefined?"":" (λ = "+formatAnalysisValue(command.lambda)+")")+suffix;
-    case "trailingCycle": return name+" minus "+command.years+"-year trailing average"+suffix;
+    case "relativeTrailing": case "trailingCycle": return name+" minus "+command.years+"-year trailing average"+suffix;
     case "trailingTrend": return name+" · "+command.years+"-year trailing average"+suffix;
     case "detrend": return name+" · detrended ("+command.trend+")"+suffix;
     case "rolling": return name+" · "+window+" moving average";
@@ -2772,11 +2796,11 @@ function analysisInput(command, items, rate) {
     return null;
   const points=data.dates.map((d,i)=>({d,i})).filter(point=>!quarter || +point.d.slice(5)%3===0);
   const dates=points.map(point=>point.d);
-  const primary=chartValuesFor(series[0],rate);
-  const secondary=series[1] && chartValuesFor(series[1],rate);
+  const primary=chartValuesFor(series[0],rate,command.projections?.[0]);
+  const secondary=series[1] && chartValuesFor(series[1],rate,command.projections?.[1]);
   const values=points.map(point=>primary[point.i]);
   const other=secondary && points.map(point=>secondary[point.i]);
-  const fullHistory=["rolling","rollingMedian","ema","difference","log","add","subtract","multiply","divide","hpCycle","hpTrend","trailingCycle","trailingTrend"].includes(command.kind);
+  const fullHistory=["rolling","rollingMedian","ema","difference","log","add","subtract","multiply","divide","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
   const period=command.period || (fullHistory ? [dates[0],dates.at(-1)] : [$("start").value,$("end").value]);
   const selectPeriod = dataValues => dataValues.map((v,i)=>dates[i]>=period[0] && dates[i]<=period[1]?v:null);
   const sample=selectPeriod(values);
@@ -2797,17 +2821,22 @@ function deriveChartValues(command, items, rate) {
 function chartAnalysisDatasets(datasets, visible, items, rate) {
   const colorsByOperation=["#526b79","#856746","#5d6598","#5b7864","#856271"];
   return chartAnalysis.flatMap((command,i)=>{
-    const original=datasets.find(dataset=>dataset.seriesId===command.ids[0]);
+    const primary=items.find(item=>item.id===command.ids[0]);
+    if (!primary) return [];
+    const original=datasets.find(dataset=>dataset.seriesId===primary.id)
+      || chartDataset(primary,visible,rate,selectedChartType(),command.colorIndex || 0);
     const derived=deriveChartValues(command,items,rate);
-    if (!original || !derived) return [];
+    if (!derived) return [];
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=["benchmark","relative","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend"].includes(command.kind);
+    const sameUnits=["benchmark","relative","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
     const color=sameUnits ? original.borderColor : colorsByOperation[i];
-    const label=command.label+(command.kind==="relative" && original.unit==="percent"?" (pp)":"");
+    const unit=command.sourceUnit || original.unit;
+    const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
+    const label=command.label+(relativePercent?" (pp)":"");
     return [{
-      ...original,label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,
+      ...original,label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       yAxisID:sameUnits?original.yAxisID:"analysis",data:values,rawValues:values,spanGaps:false,
       borderColor:color,backgroundColor:color,borderWidth:1.8,borderDash:[5,4],
     }];
@@ -2832,6 +2861,7 @@ function renderChartAnalysis(overlays) {
     remove.setAttribute("aria-label","Remove "+command.label);
     remove.onclick=()=>{
       chartAnalysis.splice(i,1);
+      renderSources();
       draw();
       (legend.querySelector("button") || document.querySelector(".chart-commands > summary")).focus({preventScroll:true});
     };
@@ -2905,6 +2935,7 @@ async function runChartCommand(input) {
   }
   if (command.action==="clear") {
     chartAnalysis.length=0;
+    renderSources();
     draw();
     return {message:"Cleared analysis overlays."};
   }
@@ -2925,7 +2956,7 @@ async function runChartCommand(input) {
     draw();renderSources();
     return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."};
   }
-  let items=chartSeries();
+  let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
   if (command.action==="rateAll") {
     const supported=items.map(series=>[series,commandRateChoice(series,command.rate)]).filter(([,rate])=>rate);
     if (!supported.length) return {error:"The selected series have no observations at that rate."};
@@ -2937,7 +2968,7 @@ async function runChartCommand(input) {
       +(skipped?" The other selected series do not offer that rate.":"")};
   }
   if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
-  const canAdd=command.action==="select" || ["hpTrend","hpCycle","trailingTrend","trailingCycle","relative"].includes(command.kind);
+  const canAdd=command.action==="select" || ["hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series.filter(s=>!isLaborView()||!s.id.endsWith("_change")) : items;
   let primary=findCommandSeries(command.series,items);
   if (primary.error && canAdd && command.series) primary=findCommandSeries(command.series,available);
@@ -2965,7 +2996,7 @@ async function runChartCommand(input) {
 
   const rate=$("rate").value;
   const changes=[];
-  const defaultRate=command.kind==="relative" && commandRateChoice(primary.series,"year") ? "year" : undefined;
+  const defaultRate=["relative","relativeTrailing"].includes(command.kind) && commandRateChoice(primary.series,"year") ? "year" : undefined;
   for(const [source,desired] of [[primary, command.rate || primary.rate || defaultRate],[other, other?.rate]]) {
     if(!source || !desired) continue;
     const availableRate=commandRateChoice(source.series,desired);
@@ -3029,6 +3060,9 @@ async function runChartCommand(input) {
     if (!derived?.values.some(Number.isFinite)) {
       restoreRates();return {error:"The calculation has no usable values. Check the dates, window, or input values."};
     }
+    command.colorIndex=selected.indexOf(id);
+    command.projections=command.ids.map(key=>chartValueProjection(items.find(item=>item.id===key),rate));
+    command.sourceUnit=chartDataset(primary.series,[],rate,selectedChartType(),command.colorIndex).unit;
     command.label=analysisLabel(command,other?[name,legendSeriesName(other.series)]:[name],command.period);
     const existing=chartAnalysis.findIndex(item=>item.label===command.label);
     if (existing>=0) chartAnalysis[existing]=command;
