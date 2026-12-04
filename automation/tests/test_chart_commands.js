@@ -13,9 +13,14 @@ assert.deepEqual(commands.parse("Compare y/y core PCE inflation against the aver
 });
 assert.deepEqual(commands.seriesQuery("y/y core PCE inflation"), {name:"core PCE inflation",rate:"year"});
 assert.deepEqual(commands.bounds(["2016","2019"]), ["2016-01","2019-12"]);
+assert.deepEqual(commands.bounds(["Mar 2018","June 2022"]), ["2018-03","2022-06"]);
+assert.deepEqual(commands.bounds(["Apr 2020","Apr 2020"]), ["2020-04","2020-04"]);
+assert.equal(commands.parse("Compare core PCE against its average").period,undefined);
+assert.deepEqual(commands.parse("Compare core PCE against its pre-pandemic average").period,["2016","2019"]);
+assert.deepEqual(commands.parse("Show the average of core PCE between Mar 2018 and Jun 2022").period,["Mar 2018","Jun 2022"]);
 assert.equal(commands.bounds(["2020-13","2021"]), null);
 assert.equal(commands.bounds(["2021","2019"]), null);
-for (const example of commands.examples) assert.ok(commands.parse(example),example);
+for (const example of commands.examples) assert.ok(commands.parse(example.replace(/START/g,"2018-03").replace(/END/g,"2022-06")),example);
 const run = (command,values,sample=values,other,dates=[])=>commands.transform(command,values,sample,other,dates);
 assert.deepEqual(run({kind:"benchmark"},[1,2,5],[1,null,5]), [3,3,3]);
 assert.deepEqual(run({kind:"rolling",window:2},[1,3,null,4,6]), [null,2,null,null,5]);

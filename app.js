@@ -3030,7 +3030,7 @@ function initChartCommands() {
       <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Try “add a trend line”" aria-describedby="command-help">
       <button type="submit">Run</button>
     </form>
-    <p id="command-help">Use “then” or a semicolon to chain commands.</p>
+    <p id="command-help">Use any date window, such as Mar 2018 to Jun 2022. Chain commands with “then.”</p>
     <p class="command-result" role="status"></p>
     <div class="command-examples" aria-label="Suggested commands"></div>
     <details class="command-reference"><summary>All commands</summary><div></div></details>`;
@@ -3046,8 +3046,8 @@ function initChartCommands() {
   function complete(value, prior="") {
     input.value=prior+value;
     input.focus();
-    const start=input.value.indexOf("SERIES",prior.length);
-    if(start!==-1) input.setSelectionRange(start,start+6);
+    const blank=/\b(?:SERIES|START|END)\b/.exec(value);
+    if(blank) input.setSelectionRange(prior.length+blank.index,prior.length+blank.index+blank[0].length);
     updateSuggestions();
   }
   function buttonFor(value,prior) {
@@ -3091,7 +3091,7 @@ function initChartCommands() {
         matches=[...new Set([...completions,...matches])];
       }
     }
-    if(!query) matches=["HP filter the SERIES series","Add a trend line","Show the last 5 years","Show the average of SERIES between 2016 and 2019","What is the correlation between SERIES and SERIES?"];
+    if(!query) matches=["HP filter the SERIES series","Add a trend line","Show the last 5 years","Show the average of SERIES between START and END","What is the correlation between SERIES and SERIES?"];
     suggestions.replaceChildren(...matches.slice(0,5).map(example=>buttonFor(example,prefix)));
   }
   panel.querySelector(".command-reference div").replaceChildren(...ChartCommands.examples.map(example=>buttonFor(example)));
