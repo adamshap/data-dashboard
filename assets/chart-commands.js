@@ -90,11 +90,12 @@ const ChartCommands = (() => {
     "over the past N months","for the last N years","between START and END","since START","through END",
     "against SERIES","alongside SERIES","relative to its START–END average"];
   const prePandemic = ["2016","2019"];
-  const vocabulary = ("please show plot display visualize graph compare against relative average mean median annual monthly " +
+  const vocabulary = ("please show plot display visualize graph compare compared against relative average mean median annual monthly " +
     "percentile standard deviation covariance correlation variance filter detrend trailing smooth rebase " +
     "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
     "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
   const shorthand = {
+    realitve:"relative",realtive:"relative",relaitve:"relative",
     ...Object.fromEntries(averageAliases.slice(2,-2).map(alias=>[alias,alias.endsWith("s")?"averages":"average"])),
     stddev:"standard deviation", stdev:"standard deviation",
     sdev:"standard deviation", sd:"standard deviation", corr:"correlation", cov:"covariance",
@@ -250,7 +251,7 @@ const ChartCommands = (() => {
     const matches=gapWords.flatMap(word=>[word+" between the two series","the "+word+" between the two series",
       word+" between them","the "+word+" between them","the "+word+" between Michigan's 5yr and 1yr"]);
     if (hasGap) matches.unshift(...["gap","the gap"].flatMap(name=>[
-      name+" relative to its START–END average",name+" against its pre-pandemic average",
+      name+" relative to its START–END average",name+" with its START–END average",name+" with its pre-pandemic average",
     ]));
     const named=operand.match(/^((?:the )?\w+ between (.+?) (?:and|versus|vs\.?)\s+)(.*)$/i);
     if (named && michiganSource.test(named[2])) {
@@ -445,6 +446,12 @@ const ChartCommands = (() => {
       ...(bars && !includeTotal && !together ? {barsOnly:true} : {})};
   }
   const baseDate = "(\\d{4}(?:-\\d{2})?|[a-z]+ \\d{4}|\\d{4}[ -]?q[1-4]|q[1-4] \\d{4}|\\d{2})";
+  const averageReference="(?:(?:from )?"+baseDate+"\\s*(?:[–—-]|to|through|until)\\s*"+baseDate+
+    " |(pre-pandemic|historical|historic|long[- ]run|full[- ]history) )?(?:average|mean)(?: level)?";
+  function averagePeriod(first,last,reference,period) {
+    return first ? [first,last] : reference?.toLowerCase()==="pre-pandemic" ? prePandemic
+      : period || (reference ? [null,null] : undefined);
+  }
   const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const normalizeRequest = new RegExp("^(?:show )?(?:normali[sz]e|index|rebase) (.+?) (?:to(?: 100 (?:in|on|at))?|using|relative to) "+baseDate+"$","i");
@@ -495,7 +502,7 @@ const ChartCommands = (() => {
     if (recessions) return {action:"recessions",enabled:/^(?:add|show|enable|turn on)$/i.test(recessions[1])};
     if (/^shade (?:the )?(?:nber )?recessions$/i.test(text)) return {action:"recessions",enabled:true};
     let period, lambda;
-    const window = /\s+(?:between|from|over|covering) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}) (?:and|to|through|until) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i;
+    const window = new RegExp("\\s+(?:between|from|over|covering) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i");
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
     const sinceWindow = /\s+(?:since|starting (?:in|from|at)|from) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
     const throughWindow = /\s+(?:through|up to|ending (?:in|at)|until) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
@@ -534,6 +541,13 @@ const ChartCommands = (() => {
       recentMonths=monthCount(recent[1],recent[2]);
       text=text.slice(0,recent.index);
     }
+    const gapAverage=text.match(new RegExp("^(?:(?:show|plot|compare) )?((?:the |this |current |plotted )?(?:"+gapWords.join("|")+
+      ")) (?:with|alongside|together with|overlaid with) (?:its |the )?"+averageReference+"$","i"));
+    if (gapAverage) {
+      const [,series,first,last,reference]=gapAverage;
+      return {action:"overlay",kind:"benchmark",series,period:averagePeriod(first,last,reference,period),
+        ...(recentMonths===undefined ? {} : {months:recentMonths})};
+    }
     const averages=selectedAverages(text,period);
     if (averages) return {...averages,...(recentMonths===undefined ? {} : {months:recentMonths})};
     if (selectedGap.test(text)) return {action:"selectedGap",period,...(recentMonths===undefined ? {} : {months:recentMonths})};
@@ -563,14 +577,12 @@ const ChartCommands = (() => {
       [recentOnly,m=>({action:"range",months:monthCount(m[1],m[2])})],
       [/^(?:(?:show(?: me)?|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?(\d+)[ -]year trailing (?:average|mean)$/i,
         m=>({action:"overlay",kind:"relativeTrailing",series:m[1],years:Number(m[2]),period})],
-      [/^(?:(?:show(?: me)?|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?(?:(pre-pandemic|(\d{4}(?:-\d{2})?|\d{2})\s*(?:[–—-]|to|through)\s*(\d{4}(?:-\d{2})?|\d{2})) )?(?:average|mean)(?: level)?$/i,
-        m=>({action:"overlay",kind:"relative",series:m[1],period:m[2]?.toLowerCase()==="pre-pandemic"?prePandemic:
-          m[3]?[m[3],m[4]]:period})],
+      [new RegExp("^(?:(?:show|plot|compare) )?(.+?) (?:relative to|less|minus) (?:its |the )?"+averageReference+"$","i"),
+        m=>({action:"overlay",kind:"relative",series:m[1],period:averagePeriod(m[2],m[3],m[4],period)})],
       [/^compare (.+?) (?:against|to|with|versus|vs\.?) (?:its |the )?(?:(2016[–-]2019|pre-pandemic) )?(?:average|mean)(?: level)?$/i,
         m=>({action:"overlay",kind:"benchmark",series:m[1],period:m[2] ? prePandemic : period})],
-      [/^(?:show(?: me)?|plot) (.+?) (?:against|versus|vs\.?) (?:its |the )?(?:(pre-pandemic|(\d{4}|\d{2})[–—-](\d{2}|\d{4})) )?(?:average|mean)(?: level)?$/i,
-        m=>({action:"overlay",kind:"relative",series:m[1],period:m[2]?.toLowerCase()==="pre-pandemic"?prePandemic:
-          m[3]?[m[3],m[4]]:period})],
+      [new RegExp("^(?:show|plot) (.+?) (?:against|versus|vs\\.?) (?:its |the )?"+averageReference+"$","i"),
+        m=>({action:"overlay",kind:"relative",series:m[1],period:averagePeriod(m[2],m[3],m[4],period)})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
       [/^(?:show(?: me)?|compare) (.+?) (?:against|versus|vs\.?|with|alongside|side by side with|next to|together with) (.+)$/i,
         m=>comparisonCommand(m,period)],
@@ -847,8 +859,13 @@ const ChartCommands = (() => {
       if (last<first) last+=100;
       end=String(last);
     }
-    const parseDate = text => {
+    const parseDate = (text,last) => {
       if (/^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(text)) return text;
+      const quarter=text.match(/^(\d{4})[ -]?q([1-4])$|^q([1-4]) (\d{4})$/i);
+      if (quarter) {
+        const year=quarter[1] || quarter[4],month=Number(quarter[2] || quarter[3])*3-(last ? 0 : 2);
+        return year+"-"+String(month).padStart(2,"0");
+      }
       const named=text.match(/^([a-z]+) (\d{4})$/i);
       if (!named) return null;
       const months=["january","february","march","april","may","june","july","august","september","october","november","december"];
@@ -856,7 +873,7 @@ const ChartCommands = (() => {
       const index=months.findIndex(month=>month===word || month.slice(0,3)===word || (month==="september" && word==="sept"));
       return index<0 ? null : named[2]+"-"+String(index+1).padStart(2,"0");
     };
-    start=parseDate(start);end=parseDate(end);
+    start=parseDate(start,false);end=parseDate(end,true);
     if (!start || !end) return null;
     const first = start.length===4 ? start+"-01" : start;
     const last = end.length===4 ? end+"-12" : end;

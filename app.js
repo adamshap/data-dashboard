@@ -1580,7 +1580,7 @@ function draw() {
   for (const id of ["csv","png","share"]) $(id).disabled=!hasDatasets;
   renderChartAnalysis(overlays);
   renderChartEvents();
-  const hasBars = datasets.some(d => d.type === "bar");
+  const hasBars = [...datasets,...overlays].some(d => d.type === "bar");
   $("legend").replaceChildren();
   datasets.forEach((d, i) => {
     const chip = document.createElement("span"),
@@ -2800,7 +2800,7 @@ function initChartStyleMenu() {
     const target=styledSeries;
     chartStyleMenu.close();
     if (typeof target==="number") {
-      chartAnalysis.splice(target,1);
+      removeChartAnalysis(target);
       draw();renderSources();
     } else {
       await changeSelection(selected.filter(id=>id!==target));
@@ -2852,7 +2852,6 @@ function refreshChartStyleMenu() {
   const style=analysis ? chartAnalysis[styledSeries].style : chartStyles[styledSeries];
   const line=style?.line || (dataset.borderDash?.length ? "dashed" : "regular");
   chartStyleMenu.querySelectorAll("[data-line]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.line===line)));
-  chartStyleMenu.querySelector(".style-chart-types").hidden=analysis;
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button =>
     button.setAttribute("aria-pressed",String(button.dataset.chartStyle===dataset.type)));
   chartStyleMenu.querySelector(".style-lines").hidden=dataset.type!=="line";
@@ -3073,16 +3072,19 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     if (!values.some(Number.isFinite)) return [];
     const sameUnits=!command.gapInput && ["benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
     const style=command.style;
+    const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
-    const line=["regular","bold","dashed"].includes(style?.line) ? lineStyleFor(style.line) : {width:1.8,dash:[5,4]};
+    const isGap=!command.gapBenchmark && (command.selectedGap || command.gapInput);
+    const line=["regular","bold","dashed"].includes(style?.line) ? lineStyleFor(style.line)
+      : isGap ? lineStyleFor("regular") : {width:1.8,dash:[5,4]};
     const unit=command.sourceUnit || original.unit;
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
     const label=command.label+(relativePercent?" (pp)":"");
     return [{
-      ...original,label,type:"line",order:0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
+      ...original,label,type,order:type==="bar" ? 1 : 0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       stack:undefined,
       yAxisID:sameUnits?original.yAxisID:"analysis",data:values,rawValues:values,spanGaps:false,
-      borderColor:color,backgroundColor:color,borderWidth:line.width,borderDash:line.dash,
+      borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
   });
 }
@@ -3101,7 +3103,10 @@ function renderChartAnalysis(overlays) {
     } else {
       line.className="analysis-swatch";
       line.style.color=overlay?.borderColor || "#647783";
-      if (overlay) line.style.borderBottomStyle=overlay.borderDash.length ? "dashed" : "solid";
+      if (overlay) {
+        line.dataset.type=overlay.type;
+        line.style.borderBottomStyle=overlay.borderDash.length ? "dashed" : "solid";
+      }
     }
     const label=document.createElement("span");
     label.textContent=overlay?.label || command.label+" · outside view or unavailable";
@@ -3110,7 +3115,7 @@ function renderChartAnalysis(overlays) {
     remove.textContent="×";
     remove.setAttribute("aria-label","Remove "+command.label);
     remove.onclick=()=>{
-      chartAnalysis.splice(i,1);
+      removeChartAnalysis(i);
       renderSources();
       draw();
       (legend.querySelector("button[aria-label^=Remove]") || document.querySelector(".chart-commands > summary")).focus({preventScroll:true});
@@ -3285,9 +3290,18 @@ async function showContributions(command) {
   draw();renderSources();
   return {message:command.component ? "Showing "+parts[0].name+"." : "Showing "+config.label+" contributions."};
 }
-const gapName=/^(?:(?:the|this|plotted|current) )?(?:gap|difference|spread|differential|wedge|divergence|delta)$/i;
+const gapName=/^(?:(?:the|this|plotted|current) )?(?:gap|difference|spread|differential|wedge|divergence|delta|distance)$/i;
+const contextualSeries=/^(?:(?:the|this|selected|plotted|current) )?series$/i;
+function removeChartAnalysis(index) {
+  const isGap=index===gapIndex();
+  chartAnalysis.splice(index,1);
+  if (isGap) {
+    const benchmark=chartAnalysis.findIndex(overlay=>overlay.gapBenchmark);
+    if (benchmark>=0) chartAnalysis.splice(benchmark,1);
+  }
+}
 function gapIndex() {
-  return chartAnalysis.findLastIndex(overlay=>overlay.selectedGap || overlay.gapInput);
+  return chartAnalysis.findLastIndex(overlay=>!overlay.gapBenchmark && (overlay.selectedGap || overlay.gapInput));
 }
 async function showGap(command) {
   const snapshot=data;
@@ -3349,7 +3363,7 @@ function applyGapCommand(command,index) {
   const gap=chartAnalysis[index];
   if (!gap) return {error:"Show a gap first."};
   if (command.action==="deselect") {
-    chartAnalysis.splice(index,1);
+    removeChartAnalysis(index);
     draw();renderSources();
     return {message:"Removed the gap."};
   }
@@ -3367,6 +3381,11 @@ function applyGapCommand(command,index) {
   if (command.lambda!==undefined && (!Number.isFinite(command.lambda) || command.lambda<=0 || command.lambda>1e8))
     return {error:"Use an HP smoothing parameter greater than zero and at most 100,000,000."};
   const next={...command,ids:gap.ids,quarterly:gap.quarterly,gapInput:gap,sourceUnit:gap.sourceUnit,style:gap.style};
+  if (next.kind==="benchmark") {
+    next.period ||= [data.dates[0],data.dates.at(-1)];
+    next.gapBenchmark=true;
+    delete next.style;
+  }
   const items=chartSeries(gap.ids);
   const input=analysisInput(next,items,"series");
   if (!input) return {error:"Choose a window that matches the gap’s observation frequency."};
@@ -3385,8 +3404,17 @@ function applyGapCommand(command,index) {
   }
   const derived=deriveChartValues(next,items,"series");
   if (!derived?.values.some(Number.isFinite)) return {error:"The gap has no usable values for that calculation."};
-  next.label=analysisLabel(next,["Gap"],next.period);
-  chartAnalysis[index]=next;
+  const benchmark=chartAnalysis.findIndex(overlay=>overlay.gapBenchmark);
+  if (next.gapBenchmark) {
+    next.label="Gap · "+(command.period ? analysisPeriod(...next.period) : "Historical")+" average";
+    if (benchmark>=0) chartAnalysis[benchmark]=next;
+    else if (chartAnalysis.length>=5) return {error:"Remove an analysis line to make room for the gap average."};
+    else chartAnalysis.push(next);
+  } else {
+    next.label=analysisLabel(next,["Gap"],next.period);
+    chartAnalysis[index]=next;
+    if (benchmark>=0) chartAnalysis.splice(benchmark,1);
+  }
   draw();renderSources();
   return {message:next.label+"."};
 }
@@ -3408,6 +3436,8 @@ async function runChartCommand(input) {
     if (index<0) return {error:"Show a gap first."};
     const next=flipGap(chartAnalysis[index]);
     chartAnalysis[index]=next;
+    const benchmark=chartAnalysis.find(overlay=>overlay.gapBenchmark);
+    if (benchmark) benchmark.gapInput=next;
     draw();renderSources();
     return {message:"Showing "+next.label+"."};
   }
@@ -3452,7 +3482,8 @@ async function runChartCommand(input) {
   }
   if (command.period) {
     const [first,last]=command.period;
-    command.period=ChartCommands.bounds([first || data.dates[0],last || latest()]);
+    const end=last || (first ? latest() : data.dates.at(-1));
+    command.period=ChartCommands.bounds([first || data.dates[0],end]);
     if (!command.period) return {error:"Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
   }
   if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
@@ -3462,6 +3493,13 @@ async function runChartCommand(input) {
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
   if (["overlay","stat","color","deselect"].includes(command.action) && gapName.test(command.series || ""))
     return applyGapCommand(command,gapIndex());
+  const usePlottedRate=command.action==="overlay" && contextualSeries.test(command.series || "") &&
+    ["relative","relativeTrailing","benchmark"].includes(command.kind);
+  if (usePlottedRate) {
+    if (!selected.length && gapIndex()>=0) return applyGapCommand(command,gapIndex());
+    if (selected.length!==1) return {error:"Choose one series or name the series you want to use."};
+    command.series="["+selected[0]+"]";
+  }
   if (command.action==="contributions") return showContributions(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
   if (command.action==="selectedAverages") return showSelectedAverages(command);
@@ -3574,7 +3612,7 @@ async function runChartCommand(input) {
 
   const rate=$("rate").value;
   const changes=[];
-  const defaultRate=["relative","relativeTrailing"].includes(command.kind) && commandRateChoice(primary.series,"year") ? "year" : undefined;
+  const defaultRate=!usePlottedRate && ["relative","relativeTrailing"].includes(command.kind) && commandRateChoice(primary.series,"year") ? "year" : undefined;
   for(const [source,desired] of [[primary, command.rate || primary.rate || defaultRate],[other, other?.rate]]) {
     if(!source || !desired) continue;
     const availableRate=commandRateChoice(source.series,desired);

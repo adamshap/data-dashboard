@@ -375,6 +375,26 @@ const gapRelative=commands.parse("show me the gap relative to its 2016-19 avg");
 assert.equal(gapRelative.series,"the gap");
 assert.equal(gapRelative.kind,"relative");
 assert.deepEqual(commands.bounds(gapRelative.period),["2016-01","2019-12"]);
+for (const [phrase,period] of [
+  ["Show me the gap with its 2016-2019 avg",["2016-01","2019-12"]],
+  ["Show the gap with its Mar 2018 to Oct 2022 avg",["2018-03","2022-10"]],
+  ["Show the gap with its avg from Q2 2021 to Q3 2024",["2021-04","2024-09"]],
+]) {
+  const parsed=commands.parse(phrase);
+  assert.equal(parsed.kind,"benchmark",phrase);
+  assert.deepEqual(commands.bounds(parsed.period),period,phrase);
+}
+const plottedRelative=commands.parse("Show me the series relative to its 2016-19 avg");
+assert.equal(plottedRelative.series,"the series");
+assert.deepEqual(commands.bounds(plottedRelative.period),["2016-01","2019-12"]);
+for (const wording of ["relative to","realitve to","minus","less","compared to","against","versus"]) {
+  const parsed=commands.parse("Show Treasury breakeven "+wording+" its historical avg");
+  assert.equal(parsed.kind,"relative",wording);
+  assert.equal(parsed.series,"Treasury breakeven",wording);
+  assert.deepEqual(parsed.period,[null,null],wording);
+}
+assert.ok(commands.selectedGapSuggestions("Show the gap wi",true).includes("Show the gap with its START–END average"));
+
 assert.ok(commands.selectedGapSuggestions("Show me the gap rel",true).includes("Show me the gap relative to its START–END average"));
 assert.deepEqual(commands.anchoredPath([8,10,11,12],null,1,false).map(v=>v===null ? null : Math.round(v)),[null,100,110,120]);
 const growth=commands.anchoredPath(null,[null,10,20,null,4],0,true);
