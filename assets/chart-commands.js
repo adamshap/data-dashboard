@@ -377,8 +377,9 @@ const ChartCommands = (() => {
       .map(part => part.trim()).filter(Boolean);
     const requests=[];
     for (const part of parts) {
-      if ((viewOperand(part) && clearSeriesOnly.test(normalize(requests.at(-1) || ""))) ||
-          repeatReplacement(normalize((requests.at(-1) || "")+" and "+part)))
+      const prior=normalize(requests.at(-1) || "");
+      if ((viewOperand(part) && clearSeriesOnly.test(prior)) ||
+          (!repeatReplacement(prior) && repeatReplacement(prior+" and "+normalize(part))))
         requests[requests.length-1]+=" and "+part;
       else requests.push(part);
     }
