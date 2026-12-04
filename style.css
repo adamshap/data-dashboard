@@ -1780,4 +1780,25 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .command-result:empty { display: none; }
 .command-examples { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 4px; }
 .command-examples button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
-#legend .trend-label { color: #526b79; font-size: .88em; }
+
+#command-help { margin: 4px 0 0; color: #60727d; font-size: 12px; }
+.command-reference { margin-top: 4px; font-size: 13px; }
+.command-reference summary { width: fit-content; cursor: pointer; }
+.command-reference > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  max-height: 180px;
+  overflow: auto;
+}
+.command-reference button { border: 0; padding: 4px 0; background: transparent; text-align: left; }
+.command-reference button:hover, .command-examples button:hover { color: #174f7c; }
+#chart-analysis-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 0; margin: 0 0 7px; list-style: none; }
+#chart-analysis-legend[hidden] { display: none; }
+#chart-analysis-legend li { display: flex; align-items: center; gap: 6px; color: #526b79; font-size: 13px; }
+.analysis-swatch { width: 16px; flex: none; border-bottom: 2px dashed currentColor; }
+#chart-analysis-legend button { min-width: 26px; min-height: 28px; padding: 0; border: 0; background: transparent; }
+@media (max-width: 640px) {
+  .command-examples { gap: 0 10px; }
+  .command-examples button { font-size: 13px; text-align: left; }
+}
