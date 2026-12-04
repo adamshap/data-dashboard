@@ -2975,6 +2975,8 @@ const preferredCommandSeries=new Map([["headline","headline"],["headline measure
   ["cbo noncyclical unemployment rate","nrou"],["supercore inflation","pce_nonhousing_services"],
   ["supercore","pce_nonhousing_services"],["housing services inflation","housing"],["housing services","housing"],
   ["core goods inflation","core_goods"],["core goods","core_goods"],
+  ["core goods pce","core_goods"],["core pce goods","core_goods"],
+  ["core services pce","core_services"],["core pce services","core_services"],
   ["average hourly earnings","ces0500000003"],["hourly earnings","ces0500000003"],["ahe","ces0500000003"],
   ["real hourly earnings","real_ces0500000003"],["private domestic final sales","real_private_final"],
   ["private domestic final purchases","real_private_final"],["final sales to private domestic purchasers","real_private_final"],
@@ -3001,7 +3003,11 @@ function commandAliases(series) {
     ...(series.id==="nrou" ? ["CBO natural rate","Natural rate of unemployment","CBO noncyclical unemployment rate"] : []),
     ...(series.id==="pce_nonhousing_services" ? ["Supercore","Supercore inflation","Nonhousing core services inflation"] : []),
     ...(series.id==="housing" ? ["Housing services inflation"] : []),
-    ...(series.id==="core_goods" ? ["Core goods inflation"] : []),
+    ...(series.id==="core_goods" ? ["Core goods inflation","Core goods PCE","Core PCE goods"] : []),
+    ...(series.id==="core_services" ? ["Core services PCE","Core PCE services"] : []),
+    ...(series.id==="real_retail" ? ["Real retail sales","Inflation-adjusted retail sales"] : []),
+    ...(series.id==="jtsqur" ? ["Quits rate","Quit rate","JOLTS quits rate"] : []),
+    ...(series.id==="ulcnfb" ? ["Nonfarm business unit labor costs","Unit labor costs in nonfarm business"] : []),
     ...(series.id==="ces0500000003" ? ["Average hourly earnings","Hourly earnings","AHE"] : []),
     ...(series.id==="real_ces0500000003" ? ["Real hourly earnings"] : []),
     ...(series.id==="real_private_final" ? ["Private domestic final sales","Private domestic final purchases","Final sales to private domestic purchasers"] : []),
@@ -4637,15 +4643,19 @@ function initChartCommands() {
       matches=aligned.length ? aligned : seriesCompletionChoices(candidates,key).map(({text})=>pair[1]+text);
       inline.push(...aligned);
     }
-    const seriesPosition=text.match(/^(add|remove|show(?: me)?|set|put|make|change|i want|rebase|detrend|HP filter|filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
+    const positionText=view ? "show "+view.operand : text;
+    const seriesPosition=positionText.match(/^(add|remove|show(?: me)?|set|put|make|change|i want|rebase|detrend|HP filter|filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
     const seriesSuggestions=(items,key,prefix,tail="",typedName)=>
       seriesCompletionChoices(items,key,typedName).map(({text})=>prefix+text+tail);
     if (!pair && !detrend && seriesPosition && !seriesPosition[3] && data) {
       const [,verb,operand]=seriesPosition;
-      const key=normalizeCommandName(ChartCommands.seriesQuery(operand).name);
-      if (key) {
+      const parsed=ChartCommands.seriesQuery(operand);
+      const key=normalizeCommandName(parsed.name);
+      if (key && !parsed.conflictingRates) {
         const action=verb.toLowerCase();
-        const items=/^(?:add|hp filter|filter|smooth|detrend|show(?: me)?)$/.test(action)?data.series:chartSeries();
+        const availableItems=/^(?:add|hp filter|filter|smooth|detrend|show(?: me)?)$/.test(action)?data.series:chartSeries();
+        const items=parsed.rate && action==="show" ? availableItems.filter(item=>
+          item.available_rates?.includes(parsed.rate) || item.rates[parsed.rate]?.some(Number.isFinite)) : availableItems;
         let tail=({set:" to year-over-year",put:" on the right axis",rebase:" to 100",make:" m/m",change:" to monthly",
           "i want":" green",smooth:" with a 5-year trailing average",filter:" using "})[action] || "";
         if (["set","make","change"].includes(action)) {

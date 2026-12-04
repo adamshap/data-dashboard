@@ -21,6 +21,39 @@ assert.deepEqual(commands.parse("Show the average of core PCE between Mar 2018 a
 assert.equal(commands.bounds(["2020-13","2021"]), null);
 assert.equal(commands.bounds(["2021","2019"]), null);
 for (const example of commands.examples) assert.ok(commands.parse(example.replace(/START/g,"2018-03").replace(/END/g,"2022-06").replace(/\bN\b/g,"3")),example);
+assert.deepEqual(commands.parse("From Mar 2018 to Jun 2022, make a bar graph of Core PCE in y/y"),{
+  action:"range",series:"Core PCE y/y",type:"bar",period:["Mar 2018","Jun 2022"]
+});
+assert.deepEqual(commands.parse("Over the last five years: build a line chart showing real GDP"),{
+  action:"range",series:"real GDP",type:"line",period:undefined,months:60
+});
+assert.deepEqual(commands.parse("Plot unemployment as bars on the same chart as the V/U ratio as a line"),{
+  action:"compare",series:"unemployment",other:"the V/U ratio",types:["bar","line"],period:undefined
+});
+assert.equal(commands.parse("How did the unemployment rate and the hiring rate compare over time?").action,"briefingChart");
+assert.deepEqual(commands.comparisonOperand("From 2018 to 2024, make a line plot showing core PCE in the same chart as Dal"),[
+  "From 2018 to 2024, make a line plot showing core PCE in the same chart as ","Dal"
+]);
+assert.equal(commands.parse("Draw a line chart of real GDP with recession shading").recessionOverlay,true);
+for (const [text,style,name,rate] of [
+  ["Give me a bar chart of monthly core","bar","core","monthly"],
+  ["Bar chart of monthly core","bar","core","monthly"],
+  ["Line chart of annual headline CPI","line","headline CPI","year"],
+  ["I’d like a line chart showing annual headline CPI","line","headline CPI","year"],
+  ["I'd like a bar chart of monthly core","bar","core","monthly"],
+  ["I want to see a bar chart of monthly core","bar","core","monthly"],
+  ["Plot for me a line chart of annual headline CPI","line","headline CPI","year"],
+  ["Give me a line chart of y/y headline PCE","line","headline PCE","year"],
+  ["Give me a column graph of 3m annualized core CPI","bar","core CPI","three"],
+  ["Give me a line plot of 6m annualized real consumer spending","line","real consumer spending","six"],
+]) {
+  const chart=commands.parse(text);
+  assert.equal(chart.type,style,text);
+  assert.deepEqual(commands.seriesQuery(chart.series),{name,rate},text);
+}
+assert.ok(commands.starterSuggestions("Give me a bar chart of ").includes("Give me a bar chart of monthly SERIES"));
+assert.equal(commands.parse("Plot for me core CPI").series,"core CPI");
+assert.equal(commands.parse("I want to see headline CPI").series,"headline CPI");
 const run = (command,values,sample=values,other,dates=[])=>commands.transform(command,values,sample,other,dates);
 assert.deepEqual(run({kind:"benchmark"},[1,2,5],[1,null,5]), [3,3,3]);
 assert.deepEqual(run({kind:"rolling",window:2},[1,3,null,4,6]), [null,2,null,null,5]);

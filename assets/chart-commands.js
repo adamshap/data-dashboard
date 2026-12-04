@@ -42,6 +42,10 @@ const ChartCommands = (() => {
     "Show the historical average of core PCE between 1990 and 2000",
     "End the historical average line at 2000", "Start the historical average line at 1995",
     "Move the event line to March 2020",
+    "Make a line chart of SERIES", "Give me a bar chart of monthly core",
+    "Put together a bar chart comparing SERIES and SERIES",
+    "From START to END, draw a line chart of SERIES",
+    "How do SERIES and SERIES compare over time?",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -66,7 +70,7 @@ const ChartCommands = (() => {
   ];
   const ratePhrase = "("+rates.map(([,pattern])=>"(?:"+pattern+")").join("|")+")";
   const showOpeners = [
-    "show me", "show", "show us", "plot", "chart", "graph", "draw", "display", "view", "visualize", "visualise",
+    "show me", "show", "show us", "plot", "plot for me", "plot for us", "chart", "graph", "draw", "display", "view", "visualize", "visualise",
     "pull up", "bring up", "give me", "get me", "find me", "look at", "take a look at",
     "let me see", "let me look at", "let's look at", "let's see", "let's plot",
     "i want to see", "i want to view", "i want to look at", "i want to plot", "i want to get",
@@ -77,8 +81,20 @@ const ChartCommands = (() => {
     "show a chart of", "show me a chart of", "show a graph of", "show me a graph of", "give me a chart of",
     "can i see a chart of", "draw a graph of",
     "look up", "give me the history of", "how has",
+    "put on the chart", "bring onto the screen", "draw the series for", "let's graph",
+    "let's chart", "let's pull up", "let's track", "i need to see", "i need a chart of",
+    "i'd like to graph", "i'd like to chart", "i would like to plot", "i want a chart of",
+    "allow me to see", "let us plot", "show the trajectory of", "plot the evolution of",
+    "show the path of", "plot the path of", "see the trend in", "show the movement in",
+    "can we see", "can we plot", "could we chart", "could we look at",
+    "pull up the history of", "chart the history of", "track", "show the data for",
+    "put together a chart of", "give me a time series of", "show a time series of",
   ];
   const politeLead = "(?:(?:please|(?:can|could|would|will) you|kindly)\\s+)*";
+  const chartFrame=new RegExp("^"+politeLead+
+    "(?:(?:show(?: me| us)?|make(?: me)?|draw(?: me)?|create|build|produce|put together|generate|give me|chart|plot(?: for (?:me|us))?|display|render|prepare|get me|pull up|i want(?: to (?:see|view|get|look at))?|i need|i'd like(?: to (?:see|view|get))?|i would like(?: to (?:see|view|get))?|can we (?:get|see)|could we see|can i see|let me see|let's make)\\s+)?"+
+    "(?:(?:a|an|the)\\s+)?(line|bar|column|time[ -]series)\\s+(?:chart|graph|plot)\\s+"+
+    "(?:of|for|with|showing|comparing|displaying|plotting|tracking|covering|featuring|that shows|that plots|that compares|that tracks|that displays)(?=\\s|$)\\s*", "i");
   const firstRequestWord = new RegExp("^("+politeLead+")([a-z]+)(?=\\s|$)","i");
   const showLead = new RegExp("^"+politeLead+"(?:"+showOpeners
     .slice().sort((a,b)=>b.length-a.length).join("|")+")(?=\\s|$)\\s*", "i");
@@ -104,7 +120,7 @@ const ChartCommands = (() => {
     "against SERIES","alongside SERIES","along with SERIES","with SERIES","versus SERIES","relative to its START–END average"];
   const prePandemic = ["2016","2019"];
   const vocabulary = ("please show plot display visualize graph compare compared against relative series average mean median annual monthly " +
-    "percentile standard deviation covariance correlation variance filter overlay superimpose superpose layer detrend detrended detrending removed trailing smooth rebase " +
+    "shown percentile standard deviation covariance correlation variance filter overlay superimpose superpose layer detrend detrended detrending removed trailing smooth rebase " +
     "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
     "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
   const shorthand = {
@@ -149,6 +165,9 @@ const ChartCommands = (() => {
   }
   const companionConnectors=["side by side with","compared against","compared with","compared to",
     "together with","along with","next to","paired with","paired against","side by side and",
+    "on the same chart as","on the same plot as","on the same graph as",
+    "in comparison with","in comparison to","juxtaposed with","stacked up against",
+    "plotted against","shown alongside","side-by-side with","in the same chart as",
     "against","alongside","versus","vs.","vs","with","plus"];
   const companionPattern="(?:"+companionConnectors.map(value=>value.replace(".","\\.")).join("|")+")";
   const companionSeparator=new RegExp("\\s+"+companionPattern+"\\s+","i");
@@ -202,7 +221,8 @@ const ChartCommands = (() => {
         return matches.length===1 ? matches[0] : token;
       });
     return corrected.replace(/^(?:please\s+|(?:could|can|would|will) you\s+|kindly\s+)+/i,"")
-      .replace(/^how has (.+?) (?:changed?|evolved|moved|behaved|trended)(?= |$)/i,"show $1")
+      .replace(/^how (?:has|have|did) (.+?) (?:change(?:d)?|evolve(?:d)?|move(?:d)?|behave(?:d)?|trend(?:ed)?)(?= |$)/i,"show $1")
+      .replace(/^compare (?:the )?(?:paths?|trends?|trajectories|history|time series|evolution) of /i,"compare ")
       .replace(showLead, "show ")
       .replace(/^(?:show(?: me)? )?how (?:far|much) (?:above|below) ((?:its |the )?.+? (?:average|mean)) is (.+)$/i,
         "show $2 relative to $1")
@@ -220,7 +240,12 @@ const ChartCommands = (() => {
   }
   function viewOperand(text) {
     const corrected=correctRequestVerb(text.replace(/[’‘ʼ]/g,"'"));
-    const lead=corrected.match(showLead)?.[0];
+    const timed=leadingChartWindow(text);
+    if (timed) {
+      const view=viewOperand(timed.body);
+      if (view) return {...view,lead:timed.prefix+view.lead};
+    }
+    const lead=(corrected.match(chartFrame) || corrected.match(showLead))?.[0];
     const offset=lead ? lead.length+text.length-corrected.length : 0;
     return lead ? {lead:text.slice(0,offset),operand:text.slice(offset)} : null;
   }
@@ -663,7 +688,7 @@ const ChartCommands = (() => {
   const overlayAction=/^(over ?lay|super ?impose|superpose|layer(?: in)?|add(?: in)?|put|place|insert|include|draw|plot|show|graph|chart|display)(?: me)? /i;
   const overlayFormat=/^(?:the |an? )?(lines?|bars?|columns?)(?:[ -](?:chart|graph|plot))? (?:of|for|showing|representing) /i;
   const explicitOverlay=/^(?:over ?lay|super ?impose|superpose|layer)/i;
-  const overlayPosition=/(?: (?:on(?: top of)?|over|above|onto|across|alongside|with|in) (?:the |this |that |my )?(?:(?:same|current|existing|original) )?(?:chart|plot|graph|figure|(?:stacked |contribution )?(?:bars|columns|stacks))| on top| as an? overlay)(?= as |$)/i;
+  const overlayPosition=/(?: (?:on(?: top of)?|over|above|onto|across|alongside|with|in) (?:the |this |that |my )?(?:(?:same|current|existing|original) )?(?:chart|plot|graph|figure|(?:stacked |contribution )?(?:bars|columns|stacks))| on top| as an? overlay)(?= as (?:an? )?(?:bars?|columns?|lines?)\b|$)/i;
   function overlayOperand(text) {
     const lead=text.match(overlayAction);
     if (!lead) return null;
@@ -842,8 +867,35 @@ const ChartCommands = (() => {
     const type=/^(?:line|it)$/i.test(line) ? "auto" : named || /^(?:event|vertical)\b/i.test(line) ? "event" : "average";
     return {action:"editLineDate",edge,type,date,...(named ? {label:cleanLabel(named[1])} : {})};
   }
+  const frontWindow=new RegExp("^(?:from|between|for|over) "+baseDate+" (?:and|to|through|until|up to) "+baseDate+"\\s*[:,]\\s*(.+)$","i");
+  const frontSince=new RegExp("^(since|starting from|through|up to) "+baseDate+"\\s*[:,]\\s*(.+)$","i");
+  const recentLead=new RegExp("^(?:for |over |during )?(?:the )?"+past+" "+recentPeriod+"\\s*[:,]\\s*(.+)$","i");
+  function leadingChartWindow(text) {
+    const windowFirst=text.match(frontWindow);
+    const sinceFirst=!windowFirst && text.match(frontSince);
+    const recent=!windowFirst && !sinceFirst && text.match(recentLead);
+    const match=windowFirst || sinceFirst || recent;
+    if (!match) return null;
+    const body=match[3];
+    const suffix=windowFirst ? " between "+match[1]+" and "+match[2]
+      : sinceFirst ? " "+match[1]+" "+match[2] : " over the last "+match[1]+" "+match[2];
+    return {body,prefix:text.slice(0,-body.length),suffix};
+  }
   function parse(input) {
     const raw=input.trim();
+    const timed=leadingChartWindow(raw);
+    if (timed) return parse(timed.body+timed.suffix);
+    const frame=raw.replace(/[’‘ʼ]/g,"'").match(chartFrame);
+    if (frame && raw.length>frame[0].length) {
+      const command=parse("show "+raw.slice(frame[0].length));
+      const type=/^time/i.test(frame[1]) ? "line" : typeFor(frame[1]);
+      if (command?.action==="compare")
+        return {...command,types:[command.types?.[0] || type,command.types?.[1] || type]};
+      if (command?.action==="range" || command?.action==="briefingChart")
+        return {...command,type:command.type || type};
+      if (command?.action==="style") return {...command,action:"range"};
+      return command;
+    }
     const recession=recessionRequest(raw);
     if (recession) return recession;
     const recolor=recolorShading(raw.replace(/^(?:(?:can|could|would) you |please )+/i,"").replace(/[.!?]+$/,""));
@@ -940,7 +992,9 @@ const ChartCommands = (() => {
     }
     if (/^how many (?:job )?(?:openings|vacancies) (?:per|for every|for each) (?:a )?(?:job seeker|unemployed (?:person|worker))$/i.test(text))
       text="show vacancy unemployment ratio";
-    const question=text.match(/^how (?:does|do) (.+?) (?:compare|stack up|measure up) (?:against|to|with|versus) (.+)$/i);
+    const pairQuestion=text.match(/^how (?:do|did|have) (.+?) (?:compare|stack up|differ|move together)(?: (?:over time|historically))?$/i);
+    if (pairQuestion && /,|\s+(?:and|plus)\s+/i.test(pairQuestion[1])) text="compare "+pairQuestion[1];
+    const question=text.match(/^how (?:does|do|did) (.+?) (?:compare|stack up|measure up) (?:against|to|with|versus) (.+)$/i);
     if (question) text="show "+question[1]+" against "+question[2];
     const counts=text.match(/^are there more (.+?) than (.+)$/i);
     if (counts) text="show "+counts[1]+" against "+counts[2];
@@ -1041,7 +1095,7 @@ const ChartCommands = (() => {
         m=>({action:"rateAll",rate:rateToken(m[1])})],
       [new RegExp("^show(?: me)? (.+?) (?:in|at|on) "+ratePhrase+"(?: terms| basis| rates)?$", "i"),
         m=>({action:"range",series:m[1]+" "+m[2],period})],
-      [/^show (.+?) as (bars?|lines?)$/i,m=>({action:"style",series:m[1],type:m[2].toLowerCase().replace(/s$/,"")})],
+      [/^show (.+?) (?:as|using|in) (bars?|columns?|lines?)$/i,m=>({action:"style",series:m[1],type:typeFor(m[2])})],
       [/^show (.+?) (?:as|using|on|in) (?:a |an )?(line|bar|column)[ -](?:chart|plot|graph)$/i,
         m=>({action:"range",series:m[1],type:typeFor(m[2]),period})],
       [/^(?:put|move) (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
@@ -1120,7 +1174,11 @@ const ChartCommands = (() => {
   function starterSuggestions(typed) {
     const word=typed.trim().toLowerCase().replace(/[’‘ʼ]/g,"'");
     const key=word==="what is"?"what's":word;
-    return (starterOptions[key] || (viewOperand(typed)?.operand==="" ? showTargets : [])).map(option=>typed.trimEnd()+" "+option);
+    const frame=typed.match(chartFrame);
+    const options=frame && typed.length===frame[0].length
+      ? ["SERIES","monthly SERIES","y/y SERIES","3m annualized SERIES","SERIES alongside SERIES"]
+      : starterOptions[key] || (viewOperand(typed)?.operand==="" ? showTargets : []);
+    return options.map(option=>typed.trimEnd()+" "+option);
   }
   function afterSeries(prefix,available) {
     if (/^detrend /i.test(prefix)) return [
