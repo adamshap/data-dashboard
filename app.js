@@ -5268,13 +5268,22 @@ function initChartCommands() {
     const query=operand.trimEnd();
     return seriesCompletionChoices(data.series,key,query,true).slice(0,5).map(choice=>lead+choice.text);
   }
-  function stackedOverlaySeries(target,partial) {
+  function stackedOverlaySeries(target,partial,previous) {
     const breakdown=contributionBreakdowns[target];
-    const total=data.series.find(item=>item.id===(breakdown.total || target));
-    const name=total && (target==="cyclicalCore" ? "core PCE" : legendSeriesName(total));
+    const total=breakdown.total || target;
+    const lines=previous ? chartOverlayList(previous,data.series,total) : [];
+    if (lines.some(match=>!match.series)) return null;
+    const used=new Set(lines.map(match=>match.series.id));
+    const eligible=data.series.filter(item=>contributionScope(item)!==target && !used.has(item.id));
+    const aggregate=eligible.find(item=>item.id===total);
+    const name=aggregate && (target==="cyclicalCore" ? "core PCE" : legendSeriesName(aggregate));
     const matches=name?.toLowerCase().startsWith(partial.toLowerCase()) ? [name] : [];
+    if (!partial && previous) {
+      const common=spendingView ? ["real_gdp","real_pce","real_business"] : ["headline","core","cpi","core_cpi","trimmed"];
+      return [...new Set([...matches,...common.map(id=>eligible.find(item=>item.id===id))
+        .filter(Boolean).map(legendSeriesName)])];
+    }
     if (!partial) return matches;
-    const eligible=data.series.filter(item=>contributionScope(item)!==target);
     return [...new Set([...matches,...seriesCompletionChoices(eligible,commandSeriesKey(partial),partial,true)
       .slice(0,5).map(choice=>choice.text)])];
   }

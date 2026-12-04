@@ -651,6 +651,21 @@ for (const [suffix,line] of [
 }
 assert.equal(commands.contributionOverlayChoices(cyclicalStack+" plus headline C",lookupOverlay)[0].value,
   cyclicalStack+" plus headline CPI as a line");
+const lookupSecondOverlay=(target,partial,previous)=>
+  previous && previous.toLowerCase()!=="core pce" ? null :
+    ["core PCE","headline CPI","headline PCE"].filter(name=>
+      name.toLowerCase()!==previous?.toLowerCase() && name.toLowerCase().startsWith(partial.toLowerCase()));
+for (const suffix of [" and"," and "," and headline C"," and headline CPI over",", and headline"]) {
+  const input=cyclicalStack+" with core PCE"+suffix;
+  const choices=commands.contributionOverlayChoices(input,lookupSecondOverlay);
+  const join=suffix.startsWith(",") ? ", and " : " and ";
+  const expected=cyclicalStack+" with core PCE"+join+"headline CPI overlaid as lines";
+  assert.equal(choices[0].value,expected,input);
+  assert.equal(commands.inlineSuffix(input,choices.map(choice=>choice.value)),expected.slice(input.length));
+  assert.equal(commands.parse(expected).overlaySeries,"core PCE"+join+"headline CPI");
+}
+assert.deepEqual(commands.contributionOverlayChoices(
+  cyclicalStack+" with core PCE and core PCE",lookupSecondOverlay),[]);
 assert.equal(commands.contributionOverlayChoices("Show core PCE with",lookupOverlay),null);
 assert.deepEqual(commands.contributionOverlayChoices(cyclicalStack+" with core PCE overlaid as a line",lookupOverlay),[]);
 for (const [prefix,completion,target] of [
