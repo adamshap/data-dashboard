@@ -2924,6 +2924,9 @@ const preferredCommandSeries=new Map([["headline","headline"],["headline measure
   ["cbo noncyclical unemployment rate","nrou"],["supercore inflation","pce_nonhousing_services"],
   ["supercore","pce_nonhousing_services"],["housing services inflation","housing"],["housing services","housing"],
   ["core goods inflation","core_goods"],["core goods","core_goods"],
+  ["average hourly earnings","ces0500000003"],["hourly earnings","ces0500000003"],["ahe","ces0500000003"],
+  ["real hourly earnings","real_ces0500000003"],["private domestic final sales","real_private_final"],
+  ["private domestic final purchases","real_private_final"],["final sales to private domestic purchasers","real_private_final"],
   ["trimmed mean","trimmed"],["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
@@ -2948,6 +2951,9 @@ function commandAliases(series) {
     ...(series.id==="pce_nonhousing_services" ? ["Supercore","Supercore inflation","Nonhousing core services inflation"] : []),
     ...(series.id==="housing" ? ["Housing services inflation"] : []),
     ...(series.id==="core_goods" ? ["Core goods inflation"] : []),
+    ...(series.id==="ces0500000003" ? ["Average hourly earnings","Hourly earnings","AHE"] : []),
+    ...(series.id==="real_ces0500000003" ? ["Real hourly earnings"] : []),
+    ...(series.id==="real_private_final" ? ["Private domestic final sales","Private domestic final purchases","Final sales to private domestic purchasers"] : []),
     series.id==="trimmed"?"trimmed mean":"",
     ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend","New York Fed measure","New York Fed trend measure","NY Fed measure"] : []),
   ].filter(name=>typeof name==="string" && name.trim()))];
@@ -3065,6 +3071,7 @@ function analysisLabel(command, names, period) {
   switch (command.kind) {
     case "benchmark": return name+" average"+suffix;
     case "reference": return formatAnalysisValue(command.level)+"% "+(command.target ? "target" : "reference");
+    case "alternateRate": return name+" · "+command.rateLabel;
     case "relative": return name+" minus its "+analysisPeriod(...period)+" average";
     case "trend": return name+" · "+command.trend+" trend"+suffix;
     case "hpTrend": case "hpCycle": return name+" · HP "+(command.kind==="hpTrend"?"trend":"cycle")+
@@ -3138,7 +3145,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=!command.gapInput && !command.seriesInput && ["reference","benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
+    const sameUnits=!command.gapInput && !command.seriesInput && ["reference","alternateRate","benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
     const style=command.style;
     const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
@@ -3415,7 +3422,12 @@ async function showBriefingChart(command) {
   catch {return {error:"Could not load those series."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   const targetRate=analysis?.target && !spendingView && !isLaborView() ? "year" : undefined;
-  const rates=requested.map(match=>chartOverlayRate(match,combined.rate || targetRate,quarterly,snapshot));
+  if (analysis?.kind==="alternateRate" && ids.length!==1)
+    return {error:"Choose one series to chart at two rates."};
+  const rates=requested.map(match=>chartOverlayRate({...match,rate:command.rate || match.rate},combined.rate || targetRate,quarterly,snapshot));
+  const alternate=analysis?.kind==="alternateRate"
+    ? chartOverlayRate({...requested[0],rate:analysis.rate},undefined,quarterly,snapshot) : undefined;
+  if (alternate?.error) return alternate;
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
   const percentIndex=requested.findIndex(({series})=>(series.unit || "percent")==="percent" && !isIndexMeasure(series));
@@ -3431,8 +3443,12 @@ async function showBriefingChart(command) {
   }
   if (analysis) {
     const primary=chartSeries()[analysis.kind==="reference" ? ids.indexOf(requested[percentIndex].series.id) : 0];
-    chartAnalysis.push({...analysis,ids:[primary.id],label:analysisLabel(analysis,[legendSeriesName(primary)]),
-      colorIndex:ids.indexOf(primary.id),style:analysis.kind==="reference" ? {line:"dashed",color:"#687987"} : undefined});
+    const alternateStyle=alternate && {type:analysis.type,line:"regular",color:"#243640"};
+    const rateLabel=alternate && seriesRateLabel(primary,alternate.resolved);
+    chartAnalysis.push({...analysis,ids:[primary.id],label:analysisLabel({...analysis,rateLabel},[legendSeriesName(primary)]),
+      colorIndex:ids.indexOf(primary.id),
+      ...(alternate ? {sourceRates:[alternate.resolved],style:alternateStyle} : {}),
+      ...(analysis.kind==="reference" ? {style:{line:"dashed",color:"#687987"}} : {})});
   }
   if (command.months) command.period=recentCommandPeriod(command.months);
   if (command.period) setCommandDateRange(command.period);
@@ -3910,6 +3926,16 @@ async function executeChartCommand(input,prepared) {
     command={action:"range",series:input};
   }
   if (command.action==="repeatChart") return repeatChart(command,input);
+  if (command.action==="recolorShading") {
+    const matches=chartEvents.filter(event=>event.shaded && event.label.toLowerCase()===command.label.toLowerCase());
+    if (!matches.length) return {error:"No shaded area is labeled "+command.label+"."};
+    if (matches.length>1) return {error:"More than one shaded area is labeled "+command.label+"."};
+    const [event]=matches;
+    if (command.color) event.color=command.color;
+    if (command.shadeTone) event.shadeTone=command.shadeTone;
+    draw();
+    return {message:"Updated "+event.label+" shading to "+command.shadeStyle+"."};
+  }
   if (command.action==="addChartSeries") return addChartSeries(command,input);
   if (command.action==="chooseDetrend") {
     const match=findCommandSeries(command.series,data.series);

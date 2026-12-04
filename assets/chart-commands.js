@@ -33,6 +33,8 @@ const ChartCommands = (() => {
     "Show headline and core PCE with a dashed 2% target line",
     "Show core goods, housing services, and supercore inflation year over year",
     "Show unemployment against the CBO natural rate",
+    "Make the COVID shading dark blue", "Show GDP with quarterly annualized bars and a four-quarter line",
+    "Plot core PCE with 1-month annualized bars and a 3-month annualized line",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -49,8 +51,8 @@ const ChartCommands = (() => {
   const annualizedHorizon = number => interval(number)+"(?: (?:growth|change|rate))?(?: "+annualSuffix+")?|"+annualSuffix+" "+interval(number);
   const rates = [
     ["year",yearOverYear],
-    ["monthly",monthly],
     ["annualized",monthlyAnnualized],
+    ["monthly",monthly],
     ["three",annualizedHorizon([3,"three"])+"|(?:q/q|quarterly|quarter[ -]over[ -]quarter) ann(?:ualized|ualised|\\.?)"],
     ["six",annualizedHorizon([6,"six"])],
     ["level","levels?"],
@@ -440,6 +442,14 @@ const ChartCommands = (() => {
     return {action:"shade",dates:colored.text.slice(prefix.length),label:cleanLabel(named.text),
       ...(style.shadeStyle ? {shadeStyle:style.shadeStyle,color:style.color,shadeTone:style.shadeTone} : {})};
   }
+  function recolorShading(input) {
+    const change=input.match(/^(?:make|change|set|recolor|recolour) (?:the )?(?:shading|shaded (?:area|region|band|range)) (?:for|labeled|labelled|called|named) (.+?) (?:to|as|in|with) (.+)$/i)
+      || input.match(/^(?:make|change|set|turn|recolor|recolour|color|colour) (?:the )?(?:colou?r of (?:the )?)?(.+?) (?:shading|shaded (?:area|region|band|range))(?: (?:to be|to|as|in|with))? (.+)$/i);
+    if (!change) return null;
+    const style=extractShadeColor(" in "+change[2]);
+    return !style.text.trim() && style.shadeStyle
+      ? {action:"recolorShading",label:cleanLabel(change[1]),color:style.color,shadeTone:style.shadeTone,shadeStyle:style.shadeStyle} : null;
+  }
   const eventVerb = "(?:add|put|place|insert|set|position|draw|drop|pin|flag|mark|highlight|annotate|make|create|show(?: me)?|i want|i would like)";
   const eventNoun = "(?:event(?: (?:bar|line|date|marker|annotation|band|flag|highlight))?|(?:vertical|reference|event|date|timeline) (?:line|marker|bar|band|annotation|flag)|marker|annotation|highlight|flag|tick)";
   const eventAnchor = "(?:on the date of|at the date of|for the date of|dated|as of|starting in|starting on|at|on|in|during|around|for)";
@@ -661,11 +671,33 @@ const ChartCommands = (() => {
     const type=styled.type || (format ? typeFor(format[1]) : nameType ? typeFor(nameType[2]) : "line");
     return {action:"addChartSeries",series,type,period};
   }
+  function chartAtTwoRates(text,period,months) {
+    const mixed=text.match(/^(?:show|compare) (.+?) as (?:an? )?(bars?|lines?) (?:and|with|alongside|plus) (.+?) as (?:an? )?(bars?|lines?)$/i);
+    if (!mixed) return null;
+    const first=seriesQuery(mixed[1]);
+    const secondText=mixed[3].replace(/^(?:its|the) /i,"");
+    const second=seriesQuery(secondText);
+    const key=name=>name.toLowerCase().replace(/ (?:growth|inflation)$/i,"");
+    const alternateRate=rateToken(secondText.replace(/ (?:growth|change|inflation)$/i,"")) ||
+      (key(first.name)===key(second.name) ? second.rate : undefined);
+    if (!first.rate || !alternateRate || first.rate===alternateRate || first.conflictingRates || second.conflictingRates) return null;
+    return {action:"briefingChart",series:first.name,type:typeFor(mixed[2]),period,months,rate:first.rate,
+      analysis:{kind:"alternateRate",rate:alternateRate,type:typeFor(mixed[4])}};
+  }
   function briefingRequest(text,period,months) {
+    const mixed=chartAtTwoRates(text,period,months);
+    if (mixed) return mixed;
     const chart=text.match(/^(?:show|compare) (.+?) (?:with|alongside|against|versus|plus) (.+)$/i);
     if (!chart) return null;
     const style=analyzeStyle(chart[1]);
     const detail=chart[2].replace(/^(?:an? |the |its |their )/i,"");
+    const dual=detail.match(/^(.+?) (?:growth )?(bars?|lines?) (?:and|with|alongside|plus) (?:an? |the )?(.+?) (?:growth )?(bars?|lines?)$/i);
+    if (dual) {
+      const rate=rateToken(dual[1]), alternateRate=rateToken(dual[3]);
+      if (rate && alternateRate && rate!==alternateRate) return {action:"briefingChart",series:style.name,
+        type:typeFor(dual[2]),period,months,rate,
+        analysis:{kind:"alternateRate",rate:alternateRate,type:typeFor(dual[4])}};
+    }
     const average=detail.match(/^(\d+)[ -]?(months?|mos?|quarters?|qtrs?|years?|periods?) (?:trailing |rolling )?(?:(?:moving|rolling|trailing) )?(?:average|mean)(?: (?:as (?:a )?line|line|overlaid))?$/i);
     if (average) {
       const unit=average[2].toLowerCase();
@@ -683,6 +715,8 @@ const ChartCommands = (() => {
   }
   function parse(input) {
     const raw=input.trim();
+    const recolor=recolorShading(raw.replace(/^(?:(?:can|could|would) you |please )+/i,"").replace(/[.!?]+$/,""));
+    if (recolor) return recolor;
     const recessionOverlay=raw.match(/ (?:with|plus|including) (?:the )?(?:NBER )?(?:recession (?:bars|shading|bands)|recessions shaded)$/i);
     if (recessionOverlay) {
       const chart=parse(raw.slice(0,recessionOverlay.index));
@@ -1274,6 +1308,7 @@ const ChartCommands = (() => {
   function transform(command, values, sample, other, dates) {
     const {kind,trend,window}=command;
     if (kind==="reference") return values.map(()=>command.level);
+    if (kind==="alternateRate") return values;
     if (["centered","gaussian","bandpass"].includes(kind)) {
       const weights=filterWeights(kind,window,command.quarterly,sample.length);
       return weights.length?symmetricFilter(sample,weights):[];
