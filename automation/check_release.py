@@ -25,13 +25,16 @@ median_pending='median_pce' not in extra or extra['median_pce']['through']<gate.
 sf_expected=max(state['bea_through'],gate.get('expected_month',''))
 sf_pending=sf_needs_refresh(extra,sf_expected)
 breadth_pending=any(key not in extra or extra[key]['through']<sf_expected for key in PCE_BREADTH_IDS)
+contribution_series=extra.get('pce_contrib_headline_housing',{})
+contributions_pending=(contribution_series.get('through')!=state['bea_through'] or
+                       contribution_series.get('source_release_date')!=state.get('bea_release_date'))
 sd_pending=sd_needs_refresh(extra,sf_expected)
 ismi_pending=ismi_needs_refresh(extra,sf_expected)
 nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousing_services']['through']<sf_expected
 expectation_path=root/'automation/expectations-state.json'
 expectation_state=json.loads(expectation_path.read_text()) if expectation_path.exists() else {}
 expectation_pending=expectations_due(expectation_state,now) or not state.get('recessions') or release_dates_due(expectation_state,now) or not state.get('source_releases')
-pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or producer_import_needs_refresh(extra,previous_month) or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or breadth_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
+pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or producer_import_needs_refresh(extra,previous_month) or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or breadth_pending or contributions_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'fetch_sources':pending}))
 if os.environ.get('GITHUB_OUTPUT'):
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:

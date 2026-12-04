@@ -198,3 +198,18 @@ assert.ok(commands.afterSeries("Filter Dallas Fed trimmed mean").includes("Filte
 const partialFilter="Filter Dallas Fed trimmed mean us";
 assert.equal(commands.inlineSuffix(partialFilter,commands.predictivePhrases(partialFilter)),"ing ");
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
+
+for (const [input,target,rate,component] of [
+  ["Show core PCE alongside its contributions","core",undefined,undefined],
+  ["Plot services with its contributions","services",undefined,undefined],
+  ["Break down PCE goods as stacked bars","goods",undefined,undefined],
+  ["Show m/m contributions to headline PCE","headline","monthly",undefined],
+  ["Show core PCE with contributions in 3m annualized","core","three",undefined],
+  ["What drove supercore inflation?","supercore",undefined,undefined],
+  ["Show how much housing contributed to headline PCE","headline",undefined,"housing"],
+  ["Show the contribution of food and energy to headline PCE","headline",undefined,"food and energy"],
+]) {
+  const actual=commands.parse(input);
+  assert.deepEqual(actual,{action:"pceContributions",target,rate,component,period:undefined},input);
+}
+assert.ok(commands.contributionSuggestions("Show services wi").includes("Show services with its contributions"));

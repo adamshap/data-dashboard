@@ -211,7 +211,8 @@ function desktopChartStyling() {
   return typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
 }
 function seriesChartType(id, defaultType = selectedChartType()) {
-  return typeof chartStyles === "undefined" ? defaultType : chartStyles[id]?.type || defaultType;
+  const preferred=id.startsWith("pce_contrib_") ? "bar" : defaultType;
+  return typeof chartStyles === "undefined" ? preferred : chartStyles[id]?.type || preferred;
 }
 function seriesLineStyle(s) {
   const style = typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : "regular";
@@ -594,6 +595,8 @@ function valueScales(size, datasets = []) {
     scales.analysis={axis:"y",position:"right",title:{display:true,text:"Derived values",font},
       grid:{drawOnChartArea:false},ticks:{font}};
   }
+  for (const axis of new Set(datasets.filter(d=>d.stack==="pce-contributions").map(d=>d.yAxisID)))
+    scales[axis].stacked=true;
   const barAxes = new Set(datasets.filter(d => (d.type || selectedChartType()) === "bar").map(d => d.yAxisID));
   for (const [id, scale] of Object.entries(scales)) {
     const plotted=datasets.filter(dataset=>dataset.yAxisID===id && dataset.isAnalysis);
@@ -683,7 +686,8 @@ function compactTableNote(items, rate, dates) {
   if (shown.some(s => s.measure_type === "real_flow")) notes.push("Real dollar flows at annual rates, not percentage growth.");
   if (contributions) {
     notes.push("Contributions are in percentage points.");
-    if (horizon === "annualized") notes.push("Annualized contributions use monthly values × 12.");
+    if (horizon === "annualized" && prices.some(s=>s.unit==="pp" && s.measure_type!=="pce_contribution"))
+      notes.push("Annualized "+(prices.some(s=>s.measure_type==="pce_contribution") ? "supply/demand " : "")+"contributions use monthly values × 12.");
   }
   if (shown.some(s => s.measure_type === "expectation")) notes.push("Expectations use the horizons shown.");
   if (shown.some(s => s.measure_type === "breadth")) notes.push("Category shares (%) based on 12-month inflation.");
@@ -715,7 +719,8 @@ function desktopTableNote(items, rate, dates, singleRate) {
   }
   if (contributions.length) {
     notes.push("Contributions are in percentage points.");
-    if (contributions.some(s => available(s, "annualized"))) notes.push("Annualized contributions use monthly values × 12.");
+    if (contributions.some(s => s.measure_type!=="pce_contribution" && available(s, "annualized")))
+      notes.push("Annualized "+(contributions.some(s=>s.measure_type==="pce_contribution") ? "supply/demand " : "")+"contributions use monthly values × 12.");
   }
   if (items.some(s => horizons.some(h => !available(s, h)))) notes.push("— = unavailable.");
   return notes.join(" ");
@@ -1228,6 +1233,7 @@ function laborPickerGroups(groups) {
   return result;
 }
 function pickerSeriesName(s) {
+  if (s.contribution_scope) return s.name.split(" contribution to ")[0];
   let name=displaySeriesName(s,true);
   if (!isLaborView()) return name;
   if (s.group === "Wages · Real earnings") return /Production and Nonsupervisory/i.test(s.name) ? "Production & nonsupervisory" : "Total private";
@@ -1266,7 +1272,11 @@ function pickerSourceTag(ids) {
 function renderPicker() {
   $("series-menu").replaceChildren();
   const disclosures=new Map(),families=new Map(),subcategories=new Map();
-  for (const [name, ids, family, manufacturing, extra, subcategory] of laborPickerGroups(visibleSeriesGroups())) {
+  const contributionGroups=Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
+    const ids=data.series.filter(s=>s.contribution_scope===scope).map(s=>s.id);
+    return ids.length ? [["PCE · Contributions to "+config.label,ids,"PCE"]] : [];
+  });
+  for (const [name, ids, family, manufacturing, extra, subcategory] of laborPickerGroups([...visibleSeriesGroups(),...contributionGroups])) {
     const fieldset = document.createElement("fieldset"),
       legend = document.createElement("legend");
     legend.textContent = isLaborView() && name.startsWith(family+" · ") ? name.slice(family.length+3) : name;
@@ -1338,7 +1348,8 @@ function renderPicker() {
   pickerVersion=version;
 }
 function selectedSourceVisible(ids, selection) {
-  return ids.split(/\s+/).some(id => selection.includes(id));
+  return ids.split(/\s+/).some(id => id.endsWith("*")
+    ? selection.some(selectedId=>selectedId.startsWith(id.slice(0,-1))) : selection.includes(id));
 }
 function chartContextNote(text) {
   // These definitions already appear in the selected source entries. Export notes stay complete.
@@ -1428,16 +1439,34 @@ function legendRateLabel(s,rate) {
   return horizon.replace(/Year-over-year/gi,"12-month").replace(/^Percent$/i,"%")
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
 }
+const contributionBreakdowns={
+  headline:{label:"Headline PCE",groups:["housing","supercore","core_goods","food_energy"]},
+  core:{label:"Core PCE",groups:["housing","supercore","core_goods"]},
+  goods:{label:"PCE goods",groups:["durables","nondurables"]},
+  services:{label:"PCE services",groups:["housing","supercore","energy"]},
+  supercore:{label:"Supercore PCE",groups:["health","finance","hospitality","transport","other"]},
+};
+function canStackPceContributions() {
+  const parts=data.series.filter(s=>selected.includes(s.id) && s.contribution_scope);
+  const scope=parts[0]?.contribution_scope;
+  const expected=contributionBreakdowns[scope]?.groups;
+  return expected && parts.length===expected.length &&
+    parts.every(s=>s.contribution_scope===scope && expected.includes(s.contribution_group) &&
+      seriesChartType(s.id)==="bar" && seriesAxis(s)==="y" &&
+      selectedSeriesRate(s,"series")===selectedSeriesRate(parts[0],"series"));
+}
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
   const type = seriesChartType(s.id, chartType);
+  const stacked=type==="bar" && s.measure_type==="pce_contribution" && canStackPceContributions();
   return {
-    label: [legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
+    label: [stacked ? s.name.split(" contribution to ")[0] : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
     isBls: s.source === "BLS via FRED",
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
     seriesId:s.id,
     type,
+    ...(stacked ? {stack:"pce-contributions"} : {}),
     order: type === "bar" ? 1 : 0,
     rawValues: dates.map(x => rawValues[x.i]),
     data: dates.map((x) => plottedValues[x.i]),
@@ -1564,7 +1593,8 @@ function draw() {
       changeSelection(selected.filter((id) => id !== selected[i]));
     const s=items.find(s=>s.id===d.seriesId);
     const name=document.createElement("span");name.className="series-name";
-    name.textContent=legendSeriesName(s)+(s.measure_type === "breadth" ? " · 12-month" : "")+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");chip.append(swatch,name);
+    name.textContent=(d.stack==="pce-contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
+      (s.measure_type === "breadth" ? " · 12-month" : "")+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");chip.append(swatch,name);
     const controls=document.createElement("div");controls.className="series-controls";
     if (hasSeriesRates(s)) controls.append(seriesRateControl(s));
     controls.append(seriesAxisControl(s));
@@ -1602,11 +1632,13 @@ function draw() {
     $("chart-note").textContent +=
       ($("chart-note").textContent ? " " : "") +
       "CPI gaps reflect missing BLS October 2025 data.";
-  if (!isLaborView() && data.series.some((s) => selected.includes(s.id) && s.unit === "pp"))
+  if (items.some(s=>s.measure_type==="pce_contribution"))
+    $("chart-note").textContent += " Contributions are in percentage points and may differ slightly from the published total.";
+  if (!isLaborView() && items.some(s=>s.unit==="pp" && s.measure_type!=="pce_contribution"))
     $("chart-note").textContent +=
       ($("chart-note").textContent ? " " : "") +
       "Supply/demand series are contributions, in percentage points." +
-      (items.some(s=>s.unit === "pp" && ["three","six"].includes(selectedSeriesRate(s,rate)))
+      (items.some(s=>s.unit === "pp" && s.measure_type!=="pce_contribution" && ["three","six"].includes(selectedSeriesRate(s,rate)))
         ? " Their 3- and 6-month views are unavailable."
         : "");
   if (quarterlyChart())
@@ -1723,6 +1755,7 @@ function draw() {
       scales: {
         x: {
           offset: hasBars,
+          stacked: cfg.datasets.some(d=>d.stack==="pce-contributions"),
           grid: { display: false },
           ticks: {
             maxTicksLimit: responsiveTickLimit(window.innerWidth),
@@ -2082,7 +2115,7 @@ function renderHeatmap() {
   let rowIndex = 0, previousFamily = "";
   $("heatmap-table").classList.toggle("heatmap-grouped",spendingView || isLaborView());
   for (const [group, ids, , manufacturing] of heatmapGroups(visibleSeriesGroups())) {
-    const items = ids.map(id => data.series.find(s => s.id === id)).filter(Boolean).filter(s=>laborHeatmapVisible(s));
+    const items = ids.map(id => data.series.find(s => s.id === id)).filter(s=>s && !s.picker_only && laborHeatmapVisible(s));
     if (!items.length) continue;
     const headings=heatmapGroupLabels(group,spendingView || isLaborView());
     if (headings.family && headings.family!==previousFamily) {
@@ -2509,6 +2542,9 @@ function chartTitle() {
   if (isLaborView()) return "Labor Market";
   if (spendingView) return "Real Activity";
   if (!items.length) return "Inflation Indicators";
+  const contributionScopes=new Set(items.filter(s=>s.contribution_scope).map(s=>s.contribution_scope));
+  if (contributionScopes.size===1)
+    return contributionBreakdowns[[...contributionScopes][0]].label+" Inflation Contributions";
   if (items.every(s=>s.measure_type === "probability")) return "Price Pressures Measure";
   if (items.every(s=>s.measure_type === "breadth")) return "Inflation Breadth";
   if (items.every(s=>s.measure_type === "expectation")) return "Inflation Expectations";
@@ -2620,6 +2656,7 @@ async function createChartPNG(title = chartTitle()) {
       scales: {
         x: {
           offset: chart.data.datasets.some(d => d.type === "bar"),
+          stacked: chart.data.datasets.some(d=>d.stack==="pce-contributions"),
           grid: { display: false },
           ticks: {
             maxTicksLimit: 7,
@@ -2808,7 +2845,7 @@ const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
 function commandAliases(series) {
-  return [...new Set([legendSeriesName(series),displaySeriesName(series),pickerSeriesName(series),
+  return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
     series.id==="headline"?"headline inflation":"",
@@ -3032,6 +3069,33 @@ function setCommandDateRange(period) {
   document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
   return [start,end];
 }
+async function showPceContributions(command) {
+  const scope=command.target, config=contributionBreakdowns[scope];
+  const candidates=data.series.filter(s=>s.contribution_scope===scope);
+  if (!candidates.length) return {error:"PCE contribution breakdowns are available on the Inflation tab."};
+  const groups=command.component ? [({
+    shelter:"housing", housing:"housing", "core goods":"core_goods", "core services":"services",
+    "core services ex housing":"supercore", "core services excluding housing":"supercore",
+    "services ex housing":"supercore", supercore:"supercore", "food and energy":"food_energy", "food energy":"food_energy",
+    food:"food", energy:"energy", "energy services":"energy", goods:"goods", services:"services",
+    "durable goods":"durables", durables:"durables", "nondurable goods":"nondurables", nondurables:"nondurables",
+    "health care":"health", healthcare:"health", "finance insurance":"finance", "financial services and insurance":"finance",
+    "food services and accommodations":"hospitality", "food accommodations":"hospitality",
+    "transportation services":"transport", transportation:"transport", "other services":"other",
+  })[normalizeCommandName(command.component)]] : config.groups;
+  const parts=groups.map(group=>candidates.find(s=>s.contribution_group===group));
+  if (parts.some(s=>!s)) return {error:"Choose a category listed under Contributions to "+config.label+"."};
+  const ids=[...(!command.component && scope!=="supercore" ? [scope] : []),...parts.map(s=>s.id)];
+  if (!await changeSelection(ids)) return {error:"Could not load the requested contributions."};
+  for (const id of ids) {
+    chartRates[id]=horizons.includes(command.rate) ? command.rate : "year";
+    chartAxes[id]="left";
+    chartStyles[id]={...chartStyles[id],type:id.startsWith("pce_contrib_")?"bar":"line"};
+  }
+  if (command.period && !setCommandDateRange(command.period)) return {error:"That range is outside the available chart dates."};
+  draw();renderSources();
+  return {message:command.component ? "Showing "+parts[0].name+"." : "Showing "+config.label+" contributions."};
+}
 async function runChartCommand(input) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   let command=ChartCommands.parse(input);
@@ -3084,6 +3148,7 @@ async function runChartCommand(input) {
     command.period=ChartCommands.bounds([first || data.dates[0],last || latest()]);
     if (!command.period) return {error:"Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
   }
+  if (command.action==="pceContributions") return showPceContributions(command);
   if (command.action==="range") {
     if (command.series) {
       const match=findCommandSeries(command.series,data.series);
@@ -3412,6 +3477,8 @@ function initChartCommands() {
     if (!query) matches=["Show ","Add ","What’s ","Plot ","Detrend ","Filter ","Shade ","Remove "];
     const starter=ChartCommands.starterSuggestions(typed);
     if (!failed && starter.length) matches=starter;
+    const contributions=!spendingView && !isLaborView() && data?.series.some(s=>s.contribution_scope)
+      ? ChartCommands.contributionSuggestions(typed) : [];
     const continuations=ChartCommands.predictivePhrases(typed);
     const nextSteps=[];
     if (!failed && data) {
@@ -3428,9 +3495,11 @@ function initChartCommands() {
         }
       }
     }
-    if (!failed) matches=[...new Set([...continuations,...nextSteps,...matches])];
+    if (!failed) matches=[...new Set(starter.length
+      ? [...matches.slice(0,6),...contributions.slice(0,2),...matches.slice(6)]
+      : [...contributions,...continuations,...nextSteps,...matches])];
     const limit=!query || filter || /^filter$/i.test(text) || starter.length || nextSteps.length ? 8 : 5;
-    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...continuations,...nextSteps,...matches]);
+    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...contributions,...continuations,...nextSteps,...matches]);
     syncPrediction();
     suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
   }

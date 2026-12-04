@@ -10,7 +10,8 @@ import urllib.request
 import numpy as np
 import pandas as pd
 import update
-from inflation_breadth import PCE_IDS as PCE_BREADTH_IDS, CPI_IDS as CPI_BREADTH_IDS, pce_items, cpi_items
+from inflation_breadth import PCE_IDS as PCE_BREADTH_IDS, CPI_IDS as CPI_BREADTH_IDS, pce_items, cpi_items, parse_pce, categories
+from pce_contributions import IDS as CONTRIBUTION_IDS, contribution_items
 from market_rents import IDS as RENT_IDS,ZILLOW_URL,parse_zillow
 from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_due,cpi_needs_refresh,ismi_needs_refresh,PPI_IDS,IMPORT_IDS
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,parse_ny,parse_michigan,parse_market
@@ -42,12 +43,18 @@ BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_COD
 BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
-PCE_EXTRA_IDS=set(PCE_BREADTH_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi','stl_price_pressures'}|set(SD_IDS)
+PCE_EXTRA_IDS=set(PCE_BREADTH_IDS)|set(CONTRIBUTION_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi','stl_price_pressures'}|set(SD_IDS)
 EXTRA_IDS=set(CPI_BREADTH_IDS)|RENT_IDS|PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
 
 def fetch(url,timeout=90):
     req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
     with urllib.request.urlopen(req,timeout=timeout) as r: return r.read()
+
+def pce_contributions(raw,current):
+    prices, spending, published, lines = parse_pce(raw, include_lines=True)
+    aggregates = {s['id']:pd.Series(s['rates']['monthly'],index=pd.PeriodIndex(current['dates'],freq='M'))/100
+                  for s in current['series'] if s['id'] in {'headline','core','goods','services'}}
+    return contribution_items(prices,spending,published,lines,categories(),aggregates)
 
 def monthly_rates(monthly):
     if ((monthly.dropna() <= -100) | (monthly.dropna() > 100)).any():
@@ -283,17 +290,26 @@ def run(force=False):
             if source.startswith('Expectations') or source in ('NY Fed MCT','BEA broad prices','St. Louis Fed pressure'):expectation_failed=True
     # Breadth uses official component panels and its own full-basket checks.
     # Refresh with each release and on the six-hour revision check.
+    bea_detail = None
+    def detailed_workbook():
+        nonlocal bea_detail
+        if bea_detail is None:bea_detail=fetch(update.BEA)
+        return bea_detail
     for label, ids, through, task in [
-        ('PCE breadth', PCE_BREADTH_IDS, current['bea_through'], lambda:pce_items(fetch(update.BEA))),
+        ('PCE breadth', PCE_BREADTH_IDS, current['bea_through'], lambda:pce_items(detailed_workbook())),
+        ('PCE contributions', CONTRIBUTION_IDS, current['bea_through'], lambda:pce_contributions(detailed_workbook(),current)),
         ('CPI breadth', CPI_BREADTH_IDS, gathered.get('cpi', {}).get('through'), lambda:cpi_items(fetch, gathered['cpi']['through']))]:
-        if through and (force or check_expectations or any(key not in gathered or gathered[key].get('source_as_of', gathered[key]['through']) < through for key in ids)):
+        stale_contributions=label=='PCE contributions' and any(
+            gathered.get(key,{}).get('source_release_date')!=current['bea_release_date'] for key in ids)
+        if through and (force or check_expectations or stale_contributions or any(key not in gathered or gathered[key].get('source_as_of', gathered[key]['through']) < through for key in ids)):
             try:
-                for series in task():
-                    if label == 'PCE breadth' and (series['through'] != through or series['source_release_date'] != current['bea_release_date']):
-                        raise ValueError('PCE breadth and aggregate vintages differ')
+                new_items=task()
+                for series in new_items:
+                    if label.startswith('PCE ') and (series['through'] != through or series['source_release_date'] != current['bea_release_date']):
+                        raise ValueError('Detailed PCE and aggregate vintages differ')
                     if series['id'] in gathered and series['through'] < gathered[series['id']]['through']:
                         raise ValueError('Breadth history regressed')
-                    gathered[series['id']] = series
+                gathered.update((series['id'],series) for series in new_items)
             except Exception as exc:
                 errors.append(label+': '+str(exc))
                 expectation_failed = True
@@ -305,7 +321,7 @@ def run(force=False):
     for s in current['series']:
         if s['id'] in EXTRA_IDS:continue
         items.append({**s,'family':'PCE','rates':{h:update.clean(pd.Series(v,index=pd.PeriodIndex(current['dates'],freq='M')).reindex(dates)) for h,v in s['rates'].items()}})
-    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi','stl_price_pressures',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS]:
+    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi','stl_price_pressures',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS,*CONTRIBUTION_IDS]:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
