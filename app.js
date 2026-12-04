@@ -5268,19 +5268,21 @@ function initChartCommands() {
     const query=operand.trimEnd();
     return seriesCompletionChoices(data.series,key,query,true).slice(0,5).map(choice=>lead+choice.text);
   }
+  function stackedOverlaySeries(target,partial) {
+    const breakdown=contributionBreakdowns[target];
+    const total=data.series.find(item=>item.id===(breakdown.total || target));
+    const name=total && (target==="cyclicalCore" ? "core PCE" : legendSeriesName(total));
+    const matches=name?.toLowerCase().startsWith(partial.toLowerCase()) ? [name] : [];
+    if (!partial) return matches;
+    const eligible=data.series.filter(item=>contributionScope(item)!==target);
+    return [...new Set([...matches,...seriesCompletionChoices(eligible,commandSeriesKey(partial),partial,true)
+      .slice(0,5).map(choice=>choice.text)])];
+  }
   function updateSuggestions(failed, alternatives) {
     const fullInput=input.value;
     const stackChain=!failed && data ? fullInput.match(/^.*(?:;|\bthen\b)\s*(?=(?:reorder|rearrange|arrange|order|organize|set|change|stack)\b)/i)?.[0] || "" : "";
     const stackInput=fullInput.slice(stackChain.length);
     const stackTyped=stackInput.trimStart();
-    const stackList=!failed && data ? stackListSuggestions(stackTyped) : null;
-    if (stackList) {
-      prediction=ChartCommands.inlineSuffix(stackTyped,stackList.map(choice=>choice.value));
-      syncPrediction();
-      const prior=stackChain+stackInput.slice(0,stackInput.length-stackTyped.length);
-      suggestions.replaceChildren(...stackList.map(choice=>buttonFor(choice.value,prior,choice.label)));
-      return;
-    }
     const chain=failed?"":fullInput.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
     const remainder=fullInput.slice(chain.length);
     const ready=remainder.trimStart();
@@ -5291,6 +5293,22 @@ function initChartCommands() {
       prediction="";
       syncPrediction();
       suggestions.replaceChildren();
+      return;
+    }
+    const overlayChoices=!failed && data && !isLaborView()
+      ? ChartCommands.contributionOverlayChoices(typed,stackedOverlaySeries) : null;
+    if (overlayChoices) {
+      prediction=ChartCommands.inlineSuffix(typed,overlayChoices.map(choice=>choice.value));
+      syncPrediction();
+      suggestions.replaceChildren(...overlayChoices.map(choice=>buttonFor(choice.value,prefix,choice.label)));
+      return;
+    }
+    const stackList=!failed && data ? stackListSuggestions(stackTyped) : null;
+    if (stackList) {
+      prediction=ChartCommands.inlineSuffix(stackTyped,stackList.map(choice=>choice.value));
+      syncPrediction();
+      const prior=stackChain+stackInput.slice(0,stackInput.length-stackTyped.length);
+      suggestions.replaceChildren(...stackList.map(choice=>buttonFor(choice.value,prior,choice.label)));
       return;
     }
     const dateChoices=!failed && data
