@@ -102,6 +102,20 @@ class LaborTests(unittest.TestCase):
         self.assertEqual(item['unit'],'thousands')
         self.assertTrue(item['dashboard_only'])
 
+    def test_late_sf_fed_update_is_used_with_the_previous_workbook(self):
+        workbook=pd.DataFrame({'Time':['Sep 2020 '],
+                               'Official BLS':[100],
+                               'Weather effect on employment change (thousands; Regional-Heterogeneity Model)':[5]})
+        first=b'Updated 10/2/2020 Weather-Adjusted Change in Total Nonfarm Employment Sep 2020 100 94 95 Sources'
+        late=b'Updated 11/9/2020 Weather-Adjusted Change in Total Nonfarm Employment Sep 2020 100 94 95 Oct 2020 110 105 101 Sources'
+        with patch.object(labor.pd,'read_excel',return_value=workbook):
+            previous=labor.weather_adjusted_payrolls(lambda _:first)
+            updated=labor.weather_adjusted_payrolls(lambda _:late)
+        self.assertEqual(previous['through'],'2020-09')
+        self.assertEqual(updated['through'],'2020-10')
+        self.assertEqual(updated['_rates']['reported'].tolist(),[95,101])
+        self.assertEqual(updated['_release']['date'],'2020-11-09')
+
     def test_claims_and_percentage_denominators(self):
         d=json.loads((labor.ROOT/'labor-data.json').read_text());series={s['id']:s for s in d['series']}
         for key in ('icsa','ccsa'):

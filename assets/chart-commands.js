@@ -19,7 +19,7 @@ const ChartCommands = (() => {
     "Detrend SERIES using the 5-year trailing average", "Detrend SERIES using the 10-year trailing average",
     "Standardize SERIES", "Difference SERIES",
     "Multiply SERIES by SERIES", "Divide SERIES by SERIES", "Add SERIES to SERIES", "Subtract SERIES from SERIES",
-    "What is the correlation between SERIES and SERIES?",
+    "What is the correlation between SERIES and SERIES?", "What is the correlation between these two series?",
     "What is the standard deviation of SERIES?", "What is the average of SERIES?",
     "What is the variance of SERIES?", "What is the interquartile range of SERIES?",
     "What is the 90th percentile of SERIES?", "What is the covariance between SERIES and SERIES?",
@@ -224,6 +224,8 @@ const ChartCommands = (() => {
   const selectedAverageLead = new RegExp("^(?:(?:show|compare) )?"+selectedSeries+" "+averageRelation+" ","i");
   const gapWords = ["gap","difference","spread","differential","wedge","divergence","delta","distance"];
   const plottedPair = "(?:the two|these two|those two|the 2|these 2|both|the selected|the plotted|the current|the|these|those) (?:series|lines)|them|the two|the pair";
+  const pairReference="(?:"+plottedPair+"|"+selectedSeries+"|(?:the |this )?(?:plotted |selected |current )?pair)";
+  const plottedStatistic=new RegExp("^(?:(?:what is|show|calculate|compute|find) )?(?:the )?(?:(?:pearson )?(correlation|covariance)(?: (?:between|of|for|across|among|on) "+pairReference+")?|(?:how correlated are|correlate) "+pairReference+")$","i");
   const selectedGap = new RegExp("^(?:(?:show|what is|calculate|compute|find) )?(?:the )?(?:(?:"
     +gapWords.join("|")+")(?: (?:between|of|for|across|in) (?:"+plottedPair+"))?|how far apart (?:are )?(?:"+plottedPair+")|subtract (?:the )?second (?:series |line )?from (?:the )?first(?: series| line)?)$","i");
   const namedGap = new RegExp("^(?:(?:show|what is|calculate|compute|find) )?(?:the )?(?:"+gapWords.join("|")+
@@ -600,6 +602,9 @@ const ChartCommands = (() => {
     }
     const averages=selectedAverages(text,period);
     if (averages) return {...averages,...(recentMonths===undefined ? {} : {months:recentMonths})};
+    const plotStatistic=text.match(plottedStatistic);
+    if (plotStatistic) return {action:"plottedStatistic",kind:plotStatistic[1]?.toLowerCase() || "correlation",period,
+      ...(recentMonths===undefined ? {} : {months:recentMonths})};
     if (selectedGap.test(text)) return {action:"selectedGap",period,...(recentMonths===undefined ? {} : {months:recentMonths})};
     const namedDifference=text.match(namedGap);
     if (namedDifference && !/\b(?:average|mean)$/i.test(namedDifference[2]))
@@ -662,7 +667,7 @@ const ChartCommands = (() => {
         if ({multiply:"by",divide:"by",add:"to",subtract:"from"}[kind] !== m[3].toLowerCase()) return null;
         return {action:"overlay",kind,series:kind==="subtract"?m[4]:m[2],other:kind==="subtract"?m[2]:m[4],period};
       }],
-      [/^(?:(?:what is|show|calculate) )?(?:the )?(correlation|covariance) (?:between|of) (.+?) (?:and|with) (.+)$/i,
+      [/^(?:(?:what is|show|calculate|compute|find) )?(?:the )?(?:pearson )?(correlation|covariance) (?:between|of|for|across|among) (.+?) (?:and|with|versus|vs\.?) (.+)$/i,
         m=>({action:"stat",kind:m[1].toLowerCase(),series:m[2],other:m[3],period})],
       [/^correlate (.+?) with (.+)$/i,m=>({action:"stat",kind:"correlation",series:m[1],other:m[2],period})],
       [/^how volatile is (.+)$/i,m=>({action:"stat",kind:"standard deviation",series:m[1],period})],
@@ -739,7 +744,7 @@ const ChartCommands = (() => {
     plot:showTargets,
     add:["SERIES", "a trend line for SERIES", "a 12-month moving average of SERIES",
       "recession bars", "an event on DATE", "the average of SERIES between START and END"],
-    "what's":["the average of SERIES", "the standard deviation of SERIES", "the correlation between SERIES and SERIES",
+    "what's":["the average of SERIES", "the standard deviation of SERIES", "the correlation between these two series", "the correlation between SERIES and SERIES",
       "the median of SERIES", "the variance of SERIES", "the 90th percentile of SERIES",
       "the minimum of SERIES", "the maximum of SERIES"],
     detrend:["SERIES", "SERIES using the HP filter", "SERIES using the 5-year trailing average",
@@ -832,6 +837,8 @@ const ChartCommands = (() => {
     const question=text.match(/^what['’]s\b/i);
     if (question) choices.push(...examples.filter(example=>example.startsWith("What is "))
       .map(example=>question[0]+example.slice(7)));
+    const statLead=text.match(/^((?:(?:what is|what['’]s|show(?: me)?|calculate|compute|find) )?(?:the )?(?:pearson )?(?:correlation|covariance))\b/i);
+    if (statLead) choices.push(...["between","of","for","across","among"].map(link=>statLead[1]+" "+link+" these two series"));
     const axes=text.match(/^((?:put|move) .+? on)(?: .*?)?$/i);
     if (axes) choices.push(axes[1]+" the right axis",axes[1]+" the left axis");
     const style=text.match(/^((?:show(?: me)?|plot) .+? as)(?: .*?)?$/i);
