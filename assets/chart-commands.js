@@ -638,8 +638,9 @@ const ChartCommands = (() => {
     const overlay=/\s+(?:with|and|overlaying|alongside) (?:the )?(?:total|aggregate|overall inflation)(?: inflation)?(?: as a line| line)?$/i;
     const includeTotal=overlay.test(text);
     text=text.replace(overlay,"");
-    const namedLines=text.match(/ (?:with|alongside|along with|together with|plus) (.+?) (?:overlaid(?: as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)?|(?:drawn |shown |plotted )?as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)$/i)
-      || text.match(/ (?:with|alongside|along with|together with|plus) (?:an? )?(?:overlaid lines?|lines?(?: overlays?| (?:chart|plot|graph))?) (?:of|for|showing) (.+)$/i);
+    const namedLines=text.match(/ (?:with|alongside|along with|together with|plus|overlaying|and overlay(?:ing)?) (.+?) (?:overlaid(?: as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)?|(?:drawn |shown |plotted )?as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?|on top as (?:an? )?lines?)$/i)
+      || text.match(/ (?:with|alongside|along with|together with|plus) (?:an? )?(?:overlaid lines?|lines?(?: overlays?| (?:chart|plot|graph))?) (?:of|for|showing) (.+)$/i)
+      || text.match(/ (?:overlaying|and overlay(?:ing)?) (.+)$/i);
     if (namedLines) text=text.slice(0,namedLines.index);
     text=text.replace(/,\s*/g," ");
     const leadingBars=new RegExp("^(?:(?:show|make|create|build|give|i (?:want|would like)) )?(?:me )?(?:an? |the )?"+barFormat+" (?:of|for|showing|with) ","i");
@@ -1760,6 +1761,50 @@ const ChartCommands = (() => {
       : ["the series since START","Core PCE since START","SERIES since START"];
     return examples.map(example=>lead[1]+example).filter(choice=>choice.toLowerCase().startsWith(text.toLowerCase()));
   }
+  const stackedLinePhrases=[
+    ["with "," overlaid as a line"],["with a line for ",""],
+    ["alongside "," as a line"],["along with "," as a line"],["plus "," as a line"],
+    ["overlaying ",""],["and overlay "," as a line"],
+  ];
+  function contributionOverlayChoices(input,seriesNames) {
+    if (!/\b(?:stack(?:ed)?|bars?|columns?)\b/i.test(input)) return null;
+    const trimmed=input.trimEnd();
+    const starts=[trimmed.length,...[...trimmed.matchAll(/ +/g)].map(match=>match.index).reverse()];
+    for (const index of starts) {
+      const stem=input.slice(0,index);
+      const gap=input.slice(index).match(/^ */)[0];
+      const tail=input.slice(index+gap.length);
+      const lowered=tail.toLowerCase();
+      const options=stackedLinePhrases.filter(([prefix])=>prefix.startsWith(lowered) || lowered.startsWith(prefix));
+      if (!options.length) continue;
+      const stack=parse(stem);
+      if (stack?.action!=="contributions" || !stack.barsOnly || stack.overlaySeries || stack.component) continue;
+      const base=stem+(gap || " ");
+      const suggestions=options.flatMap(([prefix,suffix])=>{
+        const partial=tail.slice(prefix.length);
+        const queries=[partial];
+        if (suffix) {
+          for (const match of partial.matchAll(/ /g)) {
+            if (suffix.startsWith(partial.slice(match.index).toLowerCase()))
+              queries.push(partial.slice(0,match.index));
+          }
+        }
+        return [...new Set(queries.flatMap(name=>seriesNames(stack.target,name)))].map(name=>({
+          label:prefix+name+suffix,
+          value:base+prefix+name+suffix,
+        }));
+      });
+      const matching=new Map();
+      const typed=input.toLowerCase();
+      for (const choice of suggestions) {
+        const key=choice.value.toLowerCase();
+        if (key.length>typed.length && key.startsWith(typed) && !matching.has(key))
+          matching.set(key,choice);
+      }
+      return [...matching.values()].slice(0,5);
+    }
+    return null;
+  }
   function contributionSuggestions(input, scope) {
     const names=scope==="gdp" ? ["GDP","real GDP","GDP growth"] : ["core PCE","headline PCE","headline CPI","core CPI","CPI","services","non-housing services","goods",
       "PCE services","PCE goods","supercore PCE","nonhousing services","non housing services",
@@ -2146,6 +2191,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

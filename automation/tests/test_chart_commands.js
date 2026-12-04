@@ -626,6 +626,33 @@ assert.equal(commands.parse("Show contributions of cyclical and acyclical to cor
 assert.equal(commands.parse("Show core PCE split into cyclical and acyclical").target,"cyclicalCore");
 assert.equal(commands.parse("Show cyclical and acyclical").action,"range");
 assert.ok(commands.contributionSuggestions("Show cyclical and acyclical as st").includes("Show cyclical and acyclical as stacked bars"));
+const cyclicalStack="show cyclical and acyclical as stacked bars";
+const lookupOverlay=(target,partial)=>["core PCE","headline CPI"].filter(name=>
+  name.toLowerCase().startsWith(partial.toLowerCase())).slice(0,partial ? 2 : 1);
+for (const suffix of [""," with"," with core"," with core PCE over"]) {
+  const input=cyclicalStack+suffix;
+  const expected=cyclicalStack+" with core PCE overlaid as a line";
+  const choices=commands.contributionOverlayChoices(input,lookupOverlay);
+  assert.equal(choices[0].value,expected,input);
+  assert.equal(commands.inlineSuffix(input,choices.map(choice=>choice.value)),expected.slice(input.length));
+}
+for (const [suffix,line] of [
+  [" with core PCE overlaid as a line","core PCE"],
+  [" with a line for core PCE","core PCE"],
+  [" overlaying core PCE","core PCE"],
+  [" alongside core PCE as a line","core PCE"],
+  [" plus headline CPI as a line","headline CPI"],
+  [" with core PCE and headline CPI overlaid as lines","core PCE and headline CPI"],
+]) {
+  const parsed=commands.parse(cyclicalStack+suffix);
+  assert.equal(parsed?.action,"contributions",suffix);
+  assert.equal(parsed.target,"cyclicalCore",suffix);
+  assert.equal(parsed.overlaySeries,line,suffix);
+}
+assert.equal(commands.contributionOverlayChoices(cyclicalStack+" plus headline C",lookupOverlay)[0].value,
+  cyclicalStack+" plus headline CPI as a line");
+assert.equal(commands.contributionOverlayChoices("Show core PCE with",lookupOverlay),null);
+assert.deepEqual(commands.contributionOverlayChoices(cyclicalStack+" with core PCE overlaid as a line",lookupOverlay),[]);
 for (const [prefix,completion,target] of [
   ["Show me a stacked bar chart of the contributions to Co","Show me a stacked bar chart of the contributions to core PCE","core"],
   ["Stack the contributions to ser","Stack the contributions to services","services"],
