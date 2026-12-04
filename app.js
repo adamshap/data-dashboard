@@ -595,7 +595,7 @@ function valueScales(size, datasets = []) {
     scales.analysis={axis:"y",position:"right",title:{display:true,text:"Derived values",font},
       grid:{drawOnChartArea:false},ticks:{font}};
   }
-  for (const axis of new Set(datasets.filter(d=>d.stack==="pce-contributions").map(d=>d.yAxisID)))
+  for (const axis of new Set(datasets.filter(d=>d.stack==="contributions").map(d=>d.yAxisID)))
     scales[axis].stacked=true;
   const barAxes = new Set(datasets.filter(d => (d.type || selectedChartType()) === "bar").map(d => d.yAxisID));
   for (const [id, scale] of Object.entries(scales)) {
@@ -687,6 +687,7 @@ function compactTableNote(items, rate, dates) {
   if (shown.some(s => s.measure_type === "activity_level")) notes.push("Physical quantities at seasonally adjusted annual rates, not percentage growth.");
   if (shown.some(s => s.measure_type === "probability")) notes.push("Probabilities are percentages, not inflation rates.");
   if (shown.some(s => s.measure_type === "real_flow")) notes.push("Real dollar flows at annual rates, not percentage growth.");
+  if (shown.some(s => s.contribution_scope === "gdp")) notes.push("GDP contributions are in annualized percentage points.");
   if (contributions) {
     notes.push("Contributions are in percentage points.");
     if (horizon === "annualized" && prices.some(s=>s.unit==="pp" && s.measure_type!=="pce_contribution"))
@@ -1277,7 +1278,7 @@ function renderPicker() {
   const disclosures=new Map(),families=new Map(),subcategories=new Map();
   const contributionGroups=Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
     const ids=data.series.filter(s=>s.contribution_scope===scope).map(s=>s.id);
-    return ids.length ? [["PCE · Contributions to "+config.label,ids,"PCE"]] : [];
+    return ids.length && scope!=="gdp" ? [["PCE · Contributions to "+config.label,ids,"PCE"]] : [];
   });
   for (const [name, ids, family, manufacturing, extra, subcategory] of laborPickerGroups([...visibleSeriesGroups(),...contributionGroups])) {
     const fieldset = document.createElement("fieldset"),
@@ -1443,13 +1444,14 @@ function legendRateLabel(s,rate) {
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
 }
 const contributionBreakdowns={
+  gdp:{label:"Real GDP",total:"real_gdp",groups:["consumption","investment","government","net_exports"]},
   headline:{label:"Headline PCE",groups:["housing","supercore","core_goods","food_energy"]},
   core:{label:"Core PCE",groups:["housing","supercore","core_goods"]},
   goods:{label:"PCE goods",groups:["durables","nondurables"]},
   services:{label:"PCE services",groups:["housing","supercore","energy"]},
   supercore:{label:"Supercore PCE",groups:["health","finance","hospitality","transport","other"]},
 };
-function canStackPceContributions() {
+function canStackContributions() {
   const parts=data.series.filter(s=>selected.includes(s.id) && s.contribution_scope);
   const scope=parts[0]?.contribution_scope;
   const expected=contributionBreakdowns[scope]?.groups;
@@ -1461,7 +1463,7 @@ function canStackPceContributions() {
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
   const type = seriesChartType(s.id, chartType);
-  const stacked=type==="bar" && s.measure_type==="pce_contribution" && canStackPceContributions();
+  const stacked=type==="bar" && s.contribution_scope && canStackContributions();
   return {
     label: [stacked ? s.name.split(" contribution to ")[0] : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
@@ -1469,7 +1471,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
     seriesId:s.id,
     type,
-    ...(stacked ? {stack:"pce-contributions"} : {}),
+    ...(stacked ? {stack:"contributions"} : {}),
     order: type === "bar" ? 1 : 0,
     rawValues: dates.map(x => rawValues[x.i]),
     data: dates.map((x) => plottedValues[x.i]),
@@ -1524,7 +1526,7 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
 }
 function seriesAtChartClick(chart, event) {
   const stackedBar=chart.getElementsAtEventForMode(event,"point",{intersect:true},false)
-    .find(hit=>chart.data.datasets[hit.datasetIndex].stack==="pce-contributions");
+    .find(hit=>chart.data.datasets[hit.datasetIndex].stack==="contributions");
   if (stackedBar) return chart.data.datasets[stackedBar.datasetIndex].seriesId;
   let closestLine;
   let distance = 7;
@@ -1599,7 +1601,7 @@ function draw() {
       changeSelection(selected.filter((id) => id !== selected[i]));
     const s=items.find(s=>s.id===d.seriesId);
     const name=document.createElement("span");name.className="series-name";
-    name.textContent=(d.stack==="pce-contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
+    name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
       (s.measure_type === "breadth" ? " · 12-month" : "")+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");chip.append(swatch,name);
     const controls=document.createElement("div");controls.className="series-controls";
     if (hasSeriesRates(s)) controls.append(seriesRateControl(s));
@@ -1610,7 +1612,7 @@ function draw() {
   });
   const styleHint=$("chart-style-hint");
   styleHint.hidden = !desktopChartStyling() || !selected.length;
-  styleHint.textContent=datasets.some(d=>d.stack==="pce-contributions")
+  styleHint.textContent=datasets.some(d=>d.stack==="contributions")
     ? "Click a bar to change its color." : "Click a series to change its style.";
   $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
@@ -1643,13 +1645,15 @@ function draw() {
       "CPI gaps reflect missing BLS October 2025 data.";
   if (items.some(s=>s.measure_type==="pce_contribution"))
     $("chart-note").textContent += " Contributions are in percentage points and may differ slightly from the published total.";
-  if (!isLaborView() && items.some(s=>s.unit==="pp" && s.measure_type!=="pce_contribution"))
+  if (!isLaborView() && items.some(s=>s.unit==="pp" && !s.contribution_scope))
     $("chart-note").textContent +=
       ($("chart-note").textContent ? " " : "") +
       "Supply/demand series are contributions, in percentage points." +
-      (items.some(s=>s.unit === "pp" && s.measure_type!=="pce_contribution" && ["three","six"].includes(selectedSeriesRate(s,rate)))
+      (items.some(s=>s.unit === "pp" && !s.contribution_scope && ["three","six"].includes(selectedSeriesRate(s,rate)))
         ? " Their 3- and 6-month views are unavailable."
         : "");
+  if (items.some(s=>s.contribution_scope==="gdp"))
+    $("chart-note").textContent += " GDP contributions are annualized percentage points from BEA Table 1.1.2.";
   if (quarterlyChart())
     $("chart-note").textContent += " Quarterly view; incomplete quarters omitted." +
       (items.some(s => s.aggregation === "BEA published quarterly levels") ? " PCE uses BEA quarterly data." : "") +
@@ -1715,7 +1719,7 @@ function draw() {
     $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
   $("chart-context-note").textContent=chartContextNote($("chart-note").textContent);
   $("chart-context-note").hidden=!$("chart-context-note").textContent;
-  const hasContributionStack=cfg.datasets.some(d=>d.stack==="pce-contributions");
+  const hasContributionStack=cfg.datasets.some(d=>d.stack==="contributions");
   if (chart) {
     const scales = valueScales(12,cfg.datasets);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
@@ -2551,7 +2555,7 @@ function chartTitle() {
   const items=selected.map(id=>data.series.find(s=>s.id===id));
   if (!items.length && typeof chartAnalysis!=="undefined" && chartAnalysis.length===1) return chartAnalysis[0].label;
   if (isLaborView()) return "Labor Market";
-  if (spendingView) return "Real Activity";
+  if (spendingView) return items.some(s=>s.contribution_scope==="gdp") ? "Contributions to Real GDP Growth" : "Real Activity";
   if (!items.length) return "Inflation Indicators";
   const contributionScopes=new Set(items.filter(s=>s.contribution_scope).map(s=>s.contribution_scope));
   if (contributionScopes.size===1)
@@ -2667,7 +2671,7 @@ async function createChartPNG(title = chartTitle()) {
       scales: {
         x: {
           offset: chart.data.datasets.some(d => d.type === "bar"),
-          stacked: chart.data.datasets.some(d=>d.stack==="pce-contributions"),
+          stacked: chart.data.datasets.some(d=>d.stack==="contributions"),
           grid: { display: false },
           ticks: {
             maxTicksLimit: 7,
@@ -2860,6 +2864,10 @@ function commandAliases(series) {
     series.name,series.provider_name,series.code,series.id,
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
     ...(series.id==="headline" ? ["headline inflation","PCE"] : []),
+    ...(series.id==="real_gdp" ? ["GDP","GDP growth","real GDP growth"] : []),
+    ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","consumption"] : []),
+    ...(series.id==="real_goods" ? ["PCE goods","real goods","real goods spending"] : []),
+    ...(series.id==="real_services" ? ["PCE services","real services","real services spending"] : []),
     ...(series.id==="vacancy_unemployment" ? ["V/U ratio","VU ratio","VU"] : []),
     series.id==="trimmed"?"trimmed mean":"",
     ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend"] : []),
@@ -3195,11 +3203,18 @@ function showSelectedAverages(command) {
   const unavailable=missing.length ? " No observations for "+missing.join(", ")+"." : "";
   return {message:"Showing "+overlays.length+" dashed "+(command.period ? analysisPeriod(...period) : "historical")+" average "+(overlays.length===1?"line.":"lines.")+unavailable};
 }
-async function showPceContributions(command) {
+async function showContributions(command) {
   const scope=command.target, config=contributionBreakdowns[scope];
   const candidates=data.series.filter(s=>s.contribution_scope===scope);
-  if (!candidates.length) return {error:"PCE contribution breakdowns are available on the Inflation tab."};
+  if (!candidates.length) return {error:scope==="gdp"
+    ? "GDP contributions are available on the Real Activity tab."
+    : "PCE contribution breakdowns are available on the Inflation tab."};
+  if (scope==="gdp" && command.rate && command.rate!=="three")
+    return {error:"BEA publishes these GDP contributions at quarterly annualized rates."};
   const groups=command.component ? [({
+    consumption:"consumption", "consumer spending":"consumption", pce:"consumption",
+    investment:"investment", "private investment":"investment", "gross private domestic investment":"investment",
+    government:"government", "government spending":"government", "net exports":"net_exports",
     shelter:"housing", housing:"housing", "core goods":"core_goods", "core services":"services",
     "core services ex housing":"supercore", "core services excluding housing":"supercore",
     "services ex housing":"supercore", supercore:"supercore", "food and energy":"food_energy", "food energy":"food_energy",
@@ -3211,13 +3226,15 @@ async function showPceContributions(command) {
   })[normalizeCommandName(command.component)]] : config.groups;
   const parts=groups.map(group=>candidates.find(s=>s.contribution_group===group));
   if (parts.some(s=>!s)) return {error:"Choose a category listed under Contributions to "+config.label+"."};
-  const ids=[...(!command.component && !command.barsOnly && scope!=="supercore" ? [scope] : []),...parts.map(s=>s.id)];
+  const total=scope==="supercore" || command.component || command.barsOnly ? [] : [config.total || scope];
+  const partIds=parts.map(s=>s.id);
+  const ids=[...total,...partIds];
   if (!await changeSelection(ids)) return {error:"Could not load the requested contributions."};
   if (command.replaceSelection) chartAnalysis.length=0;
   for (const id of ids) {
-    chartRates[id]=horizons.includes(command.rate) ? command.rate : "year";
+    chartRates[id]=scope==="gdp" ? "three" : horizons.includes(command.rate) ? command.rate : "year";
     chartAxes[id]="left";
-    chartStyles[id]={...chartStyles[id],type:id.startsWith("pce_contrib_")?"bar":"line"};
+    chartStyles[id]={...chartStyles[id],type:partIds.includes(id)?"bar":"line"};
   }
   if (command.period && !setCommandDateRange(command.period)) return {error:"That range is outside the available chart dates."};
   draw();renderSources();
@@ -3301,7 +3318,7 @@ async function runChartCommand(input) {
     command={action:"overlay",kind:"subtract",series:"["+selected[0]+"]",other:"["+selected[1]+"]",
       period:command.period,selectedGap:true};
   }
-  if (command.action==="pceContributions") return showPceContributions(command);
+  if (command.action==="contributions") return showContributions(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
   if (command.action==="selectedAverages") return showSelectedAverages(command);
   if (command.action==="range") {
@@ -3667,8 +3684,8 @@ function initChartCommands() {
     if (!query) matches=["Show ","Add ","What’s ","Plot ","Detrend ","Filter ","Shade ","Remove "];
     const starter=ChartCommands.starterSuggestions(typed);
     if (!failed && starter.length) matches=starter;
-    const contributions=!spendingView && !isLaborView() && data?.series.some(s=>s.contribution_scope)
-      ? ChartCommands.contributionSuggestions(typed) : [];
+    const contributions=!isLaborView() && data?.series.some(s=>s.contribution_scope)
+      ? ChartCommands.contributionSuggestions(typed,spendingView ? "gdp" : "pce") : [];
     const continuations=ChartCommands.predictivePhrases(typed,data ? commandRatesFor : undefined);
     const averageChoices=ChartCommands.selectedAverageSuggestions(typed);
     const gapChoices=ChartCommands.selectedGapSuggestions(typed);

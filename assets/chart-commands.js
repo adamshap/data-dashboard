@@ -49,7 +49,7 @@ const ChartCommands = (() => {
     ["year",yearOverYear],
     ["monthly",monthly],
     ["annualized",monthlyAnnualized],
-    ["three",annualizedHorizon([3,"three"])],
+    ["three",annualizedHorizon([3,"three"])+"|(?:q/q|quarterly|quarter[ -]over[ -]quarter) ann(?:ualized|ualised|\\.?)"],
     ["six",annualizedHorizon([6,"six"])],
     ["level","levels?"],
   ];
@@ -213,8 +213,11 @@ const ChartCommands = (() => {
     const first=analyzeStyle(match[1]);
     const second=analyzeStyle(shared ? match[2].slice(0,shared.index) : match[2]);
     const fallback=shared ? typeFor(shared[1]) : undefined;
-    const types=[first.type || fallback,second.type || fallback];
-    return {action:"compare",series:first.name,other:second.name,period,...(types.some(Boolean)?{types}:{})};
+    const rightRate=seriesQuery(second.name).rate;
+    const sharedRate=second.type && rightRate && !first.type && !seriesQuery(first.name).rate ? rightRate : undefined;
+    const types=[first.type || fallback || (sharedRate && second.type),second.type || fallback];
+    return {action:"compare",series:first.name,other:second.name,period,
+      ...(sharedRate ? {rate:sharedRate} : {}),...(types.some(Boolean) ? {types} : {})};
   }
   const selectedSeries = "(?:(?:(?:all (?:of )?)?(?:these|those|the|my|our|currently selected|currently plotted|selected|plotted|current) )?(?:(two|three|four|five|2|3|4|5|both) )?series|(?:all of )?them|both|all selected)";
   const averageRelation = "(?:against|versus|vs\\.?|alongside|overlaid with|with)";
@@ -387,22 +390,23 @@ const ChartCommands = (() => {
   const eventAnchor = "(?:on the date of|at the date of|for the date of|dated|as of|starting in|starting on|at|on|in|during|around|for)";
   const eventPattern = new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+" "+eventAnchor+" (.+)$","i");
   const eventReverse = new RegExp("^"+eventVerb+" (.+?) as (?:an? |the )?"+eventNoun+"$","i");
-  const pceTargets = {
+  const contributionTargets = {
+    gdp:/^(?:real )?(?:gdp|gross domestic product)(?: growth)?$/,
     headline:/^(?:(?:headline|overall|total) (?:pce|inflation)|headline|overall|pce)$/,
     core:/^(?:core(?: pce)?|pce (?:core|(?:ex|excluding|without) food and energy))$/,
     services:/^(?:(?:pce |all )?services|services pce)$/,
     goods:/^(?:(?:pce |all )?goods|goods pce)$/,
     supercore:/^(?:(?:pce )?super ?core(?: pce)?|(?:pce )?(?:core )?(?:non ?housing services|services (?:ex\.?|excl\.?|excluding|without) housing(?: and energy)?)(?: pce)?)$/,
   };
-  function pceTarget(name) {
+  function contributionTarget(name) {
     const cleaned=name.toLowerCase().trim().replace(/-/g," ").replace(/\s*&\s*/g," and ")
       .replace(/^(?:the|total) /,"").replace(/ (?:price )?(?:inflation|price index)(?: rate)?$/,"");
-    return Object.keys(pceTargets).find(key=>pceTargets[key].test(cleaned));
+    return Object.keys(contributionTargets).find(key=>contributionTargets[key].test(cleaned));
   }
   const contributionStart = "(?:show(?: me)?|plot|compare|give me|make(?: me)?|create|build|draw|display|graph|chart|stack|break down|decompose|i (?:want|would like)|what (?:are the|are|drove|drives|is driving|contributes to|is contributing to|makes up))";
   const contributionLink = "(?:with|alongside|along with|together with|and)";
   const barFormat = "(?:(?:stacked[ -])?(?:bars|columns|(?:bar|column)[ -](?:chart|graph|plot))|stacked chart)";
-  function pceContribution(text, period) {
+  function contributionRequest(text, period) {
     text=text.replace(/,\s*/g," ").replace(/\s+/g," ");
     const overlay=/\s+(?:with|and|overlaying|alongside) (?:the )?(?:total|aggregate|overall inflation)(?: inflation)?(?: as a line| line)?$/i;
     const includeTotal=overlay.test(text);
@@ -426,12 +430,12 @@ const ChartCommands = (() => {
       || input.match(/^(?:what is )?(?:the )?contribution of (.+?) to (.+)$/i)
       || input.match(/^(?:what |how much )?(.+?) (?:contributed|added) to (.+)$/i);
     const aggregateQuery=seriesQuery(together?.[1] || totals?.[1] || (bars ? input : ""));
-    const aggregate=pceTarget(aggregateQuery.name);
+    const aggregate=contributionTarget(aggregateQuery.name);
     const targetQuery=aggregate ? aggregateQuery : seriesQuery(component?.[2] || "");
-    const target=aggregate || pceTarget(targetQuery.name);
+    const target=aggregate || contributionTarget(targetQuery.name);
     if (!target) return null;
     const rate=rateQuery.rate || leadingRate.rate || targetQuery.rate;
-    return {action:"pceContributions",target,component:aggregate ? undefined : component[1],rate,period,
+    return {action:"contributions",target,component:aggregate ? undefined : component[1],rate,period,
       ...(bars && !includeTotal && !together ? {barsOnly:true} : {})};
   }
   const baseDate = "(\\d{4}(?:-\\d{2})?|[a-z]+ \\d{4}|\\d{4}[ -]?q[1-4]|q[1-4] \\d{4}|\\d{2})";
@@ -458,7 +462,7 @@ const ChartCommands = (() => {
     if (prefix) {
       const requested=raw.slice(prefix.length);
       const command=viewOperand(requested) && parse(requested);
-      if (!command || !["range","style","compare","pceContributions","anchoredPath"].includes(command.action) ||
+      if (!command || !["range","style","compare","contributions","anchoredPath"].includes(command.action) ||
           (["range","style"].includes(command.action) && !command.series)) return null;
       return {...command,action:command.action==="style" ? "range" : command.action,replaceSelection:true};
     }
@@ -509,7 +513,7 @@ const ChartCommands = (() => {
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
     if (/\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by category|by component|by sector|stacked|stack)\b/i.test(text)) {
-      const contributions=pceContribution(text,period);
+      const contributions=contributionRequest(text,period);
       if (contributions) return contributions;
     }
     const first=!period && text.match(recentFirst);
@@ -704,8 +708,8 @@ const ChartCommands = (() => {
       : ["the series since START","Core PCE since START","SERIES since START"];
     return examples.map(example=>lead[1]+example).filter(choice=>choice.toLowerCase().startsWith(text.toLowerCase()));
   }
-  function contributionSuggestions(input) {
-    const names=["core PCE","headline PCE","services","non-housing services","goods",
+  function contributionSuggestions(input, scope) {
+    const names=scope==="gdp" ? ["GDP","real GDP","GDP growth"] : ["core PCE","headline PCE","services","non-housing services","goods",
       "PCE services","PCE goods","supercore PCE","nonhousing services","non housing services",
       "services excluding housing","services ex housing","core services ex housing"];
     const base=input.trimStart();
@@ -726,7 +730,8 @@ const ChartCommands = (() => {
         name+" by category","contributions to "+name+" as stacked bars",name+" as a stacked bar chart"]),
     ];
     const withSeries=tail.match(/^(.+?)(?: ((?:w\w*|a\w*|t\w*)(?: .*?)?))?$/i);
-    if (!isBreakdown && withSeries && pceTarget(withSeries[1])) {
+    const target=withSeries && contributionTarget(withSeries[1]);
+    if (!isBreakdown && target && (scope==="gdp" ? target==="gdp" : target!=="gdp")) {
       suggestions.unshift(...["with its contributions","with contributions","alongside its contributions",
         "along with its contributions","and its contributions"].map(phrase=>withSeries[1]+" "+phrase));
     }

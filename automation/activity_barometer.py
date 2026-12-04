@@ -71,7 +71,8 @@ def dataset(data,as_of,predictor_order=None):
     # Source refreshes can reorder records without changing any indicator.
     # Preserve trained feature positions; actual additions/removals still reach
     # the specification check and require a deliberate history rebuild.
-    for s in ordered_snapshot(data,predictor_order)['series']:
+    inputs={**data,'series':[s for s in data['series'] if not s.get('dashboard_only')]}
+    for s in ordered_snapshot(inputs,predictor_order)['series']:
         lag=publication_lag(s);limit=7 if s['frequency']=='Quarterly' else 4
         # Housing quantities enter as year-over-year growth, with twelve monthly lags.
         housing_growth=s['id'] in ('housing_starts','housing_permits','housing_under_construction','housing_completions')
