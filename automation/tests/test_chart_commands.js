@@ -269,6 +269,30 @@ assert.deepEqual(commands.dateOnlySuggestions("show since Ma"),[
 ]);
 assert.deepEqual(commands.dateOnlySuggestions("show since Q2 2024"),[]);
 assert.equal(commands.dateOnlySuggestions("show core since March"),null);
+for (const [request,end] of [
+  ["Show through 2019","2019"],
+  ["Could you display history through March 2020","March 2020"],
+  ["Show up to 2023-05","2023-05"],
+  ["Show until Q1 2024","Q1 2024"],
+  ["Show all available data up through 2020-02-29","2020-02"],
+  ["Show everything up until February 29, 2020","2020-02"],
+  ["Show the chart to 2024","2024"],
+  ["Show ending at 2024","2024"],
+  ["Show the historical data no later than 2024","2024"],
+  ["Show through the end of 2024","2024"],
+]) assert.deepEqual(commands.parse(request),{action:"range",period:[null,end]},request);
+assert.deepEqual(commands.dateOnlySuggestions("Show thr"),[{label:"End date",value:"Show through DATE"}]);
+assert.deepEqual(commands.dateOnlySuggestions("show until "),[{label:"End date",value:"show until DATE"}]);
+assert.deepEqual(commands.dateOnlySuggestions("show the chart up to Ma"),[
+  {label:"March",value:"show the chart up to March "},{label:"May",value:"show the chart up to May "},
+]);
+assert.deepEqual(commands.dateOnlySuggestions("show through the end of "),[
+  {label:"End date",value:"show through the end of DATE"},
+]);
+assert.deepEqual(commands.dateOnlySuggestions("show up").map(choice=>choice.label),["up to","up through","up until"]);
+assert.deepEqual(commands.dateOnlySuggestions("show through Q2 2024"),[]);
+assert.equal(commands.dateOnlySuggestions("show unemployment"),null);
+assert.equal(commands.dateOnlySuggestions("show core through March"),null);
 for (const start of ["show the last 18","Show me the last 123456","Display the past twelve"]) {
   const choices=commands.recentWindowSuggestions(start);
   assert.deepEqual(choices,["months","quarters","years"].map(label=>({label,value:start+" "+label})));
