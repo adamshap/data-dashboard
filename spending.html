@@ -8,7 +8,7 @@
       content="Real consumer spending (PCE), business investment, government purchases, foreign trade and sentiment."
     />
     <meta name="theme-color" content="#ffffff" />
-    <title>Real activity dashboard · Inflation dashboard</title>
+    <title>Real activity dashboard Â· Inflation dashboard</title>
     <link rel="canonical" href="https://adamshap.github.io/data-dashboard/spending.html" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Adam Hale Shapiro" />
@@ -47,18 +47,18 @@
         <div>
           <h1>Real activity dashboard</h1>
           <div class="status-row">
-            <p id="status" role="status">Loading official data…</p>
+            <p id="status" role="status">Loading official dataâ€¦</p>
             <details id="source-dates" class="source-dates">
               <summary>Source dates</summary>
               <div class="source-date-panel">
                 <p>
-                  Latest data period, with the provider’s release or update date below.
+                  Latest data period, with the providerâ€™s release or update date below.
                 </p>
                 <table>
                   <thead>
                     <tr>
                       <th scope="col">Source</th>
-                      <th scope="col">Data · Release</th>
+                      <th scope="col">Data Â· Release</th>
                     </tr>
                   </thead>
                   <tbody id="source-date-rows"></tbody>
@@ -68,7 +68,7 @@
             </details>
           </div>
         </div>
-        <a id="excel" href="spending.xlsx">All data <span>Excel ↗</span></a>
+        <a id="excel" href="spending.xlsx">All data <span>Excel â†—</span></a>
       </div>
       <section aria-label="Real activity chart" class="chart-section">
         <div class="toolbar">
@@ -86,7 +86,7 @@
                   ><input
                     id="series-search"
                     type="search"
-                    placeholder="Find a series…"
+                    placeholder="Find a seriesâ€¦"
                     autocomplete="off"
                   />
 
@@ -139,7 +139,7 @@
             <span class="control-label">Date range</span>
             <details id="date-range-picker">
               <summary aria-label="Choose chart date range">
-                <span id="date-range-label">Choose dates</span><span aria-hidden="true">⌄</span>
+                <span id="date-range-label">Choose dates</span><span aria-hidden="true">âŒ„</span>
               </summary>
               <div class="date-range-panel" role="dialog" aria-label="Choose date range">
                 <div class="date-range-targets" role="group" aria-label="Choose start or end month">
@@ -148,9 +148,9 @@
                 </div>
                 <p id="range-hint" role="status">Choose the start month.</p>
                 <div class="range-year-controls">
-                  <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
+                  <button type="button" id="range-year-prev" aria-label="Previous year">â€¹</button>
                   <select id="range-year" aria-label="Year"></select>
-                  <button type="button" id="range-year-next" aria-label="Next year">›</button>
+                  <button type="button" id="range-year-next" aria-label="Next year">â€º</button>
                 </div>
                 <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
                 <div class="date-range-actions">
@@ -211,10 +211,10 @@
           <p data-source-series="gscpi" hidden><a href="https://www.newyorkfed.org/research/policy/gscpi">New York Fed GSCPI</a>: Global supply-chain pressure, in published standard deviations. Not an official FRBNY or Federal Reserve estimate.</p>
           <p data-source-series="shortage" hidden><a href="https://www.matteoiacoviello.com/shortages.html">Caldara et al. Shortage Index</a>: Overall U.S. news-based shortage index.</p>
           <p data-source-series="epu" hidden><a href="https://www.policyuncertainty.com/us_monthly.html">U.S. Economic Policy Uncertainty</a>: Baker, Bloom and Davis news-based index from ten newspapers; latest month may be preliminary.</p>
-          <p data-source-series="epu_monetary epu_fiscal" hidden><a href="https://www.policyuncertainty.com/categorical_epu.html">U.S. categorical EPU</a>: Baker, Bloom and Davis indexes, each normalized to a 1985–2010 mean of 100. Categories overlap and do not sum to the overall index.</p>
-          <p data-source-series="output_gap" hidden><a href="https://fred.stlouisfed.org/series/GDPPOT">CBO potential GDP</a>: Output gap = 100 × (BEA real GDP / CBO potential GDP − 1). Observed quarters only; percent of potential, not growth.</p>
+          <p data-source-series="epu_monetary epu_fiscal" hidden><a href="https://www.policyuncertainty.com/categorical_epu.html">U.S. categorical EPU</a>: Baker, Bloom and Davis indexes, each normalized to a 1985â€“2010 mean of 100. Categories overlap and do not sum to the overall index.</p>
+          <p data-source-series="output_gap" hidden><a href="https://fred.stlouisfed.org/series/GDPPOT">CBO potential GDP</a>: Output gap = 100 Ã— (BEA real GDP / CBO potential GDP âˆ’ 1). Observed quarters only; percent of potential, not growth.</p>
           <p data-source-series="productivity_nonfarm productivity_business productivity_manufacturing" hidden><a href="https://www.bls.gov/productivity/">BLS labor productivity</a>: Quarterly real output per hour, seasonally adjusted; business, nonfarm business and manufacturing sectors.</p>
-          <p data-source-series="tfp tfp_util" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/total-factor-productivity-tfp/">SF Fed TFP</a>: Fernald’s business-sector total factor productivity, with and without utilization adjustment. Annualized log growth; quarterly observations. Fernald (2014), FRBSF Working Paper 2012-19.</p>
+          <p data-source-series="tfp tfp_util" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/total-factor-productivity-tfp/">SF Fed TFP</a>: Fernaldâ€™s business-sector total factor productivity, with and without utilization adjustment. Annualized log growth; quarterly observations. Fernald (2014), FRBSF Working Paper 2012-19.</p>
           <p data-source-series="census_materials census_orders" hidden><a href="https://www.census.gov/programs-surveys/qpc/data/tables.html">Census QPC</a>: Weighted percentages of manufacturing plants reporting materials shortages or insufficient orders among those reporting a reason for operating below full capacity. Quarterly, not seasonally adjusted.</p>
           <p data-source-series="census_idea" hidden><a href="https://www.census.gov/economic-indicators/econ_assets/econindex/index.html">Census IDEA</a>: Composite of 15 seasonally adjusted economic indicators; published monthly index from the current daily vintage.</p>
           <p data-source-series="housing_permits housing_under_construction housing_completions" hidden><a href="https://www.census.gov/construction/nrc/">Census / HUD residential construction</a>: Growth rates calculated from seasonally adjusted housing quantities. Year-over-year growth is used in the heat map.</p>
@@ -238,8 +238,8 @@
           <p id="source-help" hidden>Select a measure name for a brief definition.</p>
         </details>
         <div class="chart-actions">
-          <button id="csv">Chart data <span>CSV ↓</span></button
-          ><button id="png">Save chart <span>PNG ↓</span></button>
+          <button id="csv">Chart data <span>CSV â†“</span></button
+          ><button id="png">Save chart <span>PNG â†“</span></button>
           <button id="share" type="button">Share this chart</button>
         </div>
         <p id="share-status" class="note" role="status" hidden></p>
@@ -254,8 +254,8 @@
           </div>
           <p class="note" id="comparison-period"></p>
           <dl class="comparison-results" aria-live="polite" aria-atomic="true">
-            <div><dt>Average gap <span>(A − B)</span></dt><dd id="comparison-gap">—</dd></div>
-            <div><dt>Correlation <span>(−1 to +1)</span></dt><dd id="comparison-correlation">—</dd></div>
+            <div><dt>Average gap <span>(A âˆ’ B)</span></dt><dd id="comparison-gap">â€”</dd></div>
+            <div><dt>Correlation <span>(âˆ’1 to +1)</span></dt><dd id="comparison-correlation">â€”</dd></div>
           </dl>
           <p class="note" id="comparison-note"></p>
         </div>
@@ -267,7 +267,7 @@
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="barometer-heading">The Real Activity Barometer</h3><span class="barometer-period"></span></div>
             <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The real activity barometer uses XGBoost and all of the dashboard’s indicators, with 12 monthly lags, to nowcast current-quarter real GDP growth.</p>
+              <p class="note">The real activity barometer uses XGBoost and all of the dashboardâ€™s indicators, with 12 monthly lags, to nowcast current-quarter real GDP growth.</p>
               <p class="note">Growth is quarterly annualized. The midpoint is CBO potential GDP growth; endpoints reflect historical nowcasts relative to potential growth.</p>
               <p class="note">History uses revised data and approximate release lags.</p>
               <p class="note">Sources: <a href="https://fred.stlouisfed.org/series/GDPPOT" target="_blank" rel="noopener noreferrer">CBO potential GDP via FRED</a>. <span class="barometer-cbo-date"></span> Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
@@ -275,7 +275,7 @@
           </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
-              <p class="note barometer-status" role="status">Loading barometer…</p>
+              <p class="note barometer-status" role="status">Loading barometerâ€¦</p>
               <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="GDP nowcast relative to CBO potential growth" hidden>
                 <defs><linearGradient id="barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
                 <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
@@ -289,9 +289,40 @@
               </svg>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
-              <p class="note">Hover or tap for values · line: CBO potential growth.</p>
+              <p class="note">Hover or tap for values Â· line: CBO potential growth.</p>
               <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Activity Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="barometer-history-tooltip"></svg>
               <div id="barometer-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
+            </details>
+          </div>
+        </section>
+
+        <section id="consumption-barometer" class="inflation-barometer" aria-labelledby="consumption-heading">
+          <div class="barometer-copy">
+            <div class="barometer-title"><h3 id="consumption-heading">The Real Consumption Barometer</h3><span class="barometer-period"></span></div>
+            <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">XGBoost uses real activity indicators to forecast real consumer spending growth over the next three months, expressed at an annual rate. The midpoint is the annual growth rate of real PCE over the preceding ten years.</p>
+              <p class="note">History uses revised data and approximate release lags.</p>
+            </details>
+          </div>
+          <div class="barometer-pair">
+            <div class="barometer-visual">
+              <p class="note barometer-status" role="status">Loading barometerâ€¦</p>
+              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Real PCE growth forecast relative to 10-year real PCE growth" hidden>
+                <defs><linearGradient id="consumption-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#consumption-temperature)" stroke-width="12" stroke-linecap="round"/>
+                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">10-year real PCE growth</text>
+                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                <text x="52" y="245" class="barometer-dial-label">Below trend</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above trend</text>
+                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
+                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Next 3 months Â· annualized</text>
+              </svg>
+            </div>
+            <details class="barometer-history" hidden><summary>History</summary>
+              <p class="note">Hover or tap for values Â· line: 10-year real PCE growth.</p>
+              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Real Consumption Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="consumption-history-tooltip"></svg>
+              <div id="consumption-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
             </details>
           </div>
         </section>
@@ -305,7 +336,7 @@
           <div class="heatmap-scale">
             <i id="heatmap-color-scale" aria-hidden="true"></i>
             <div class="heatmap-ticks" aria-hidden="true">
-              <span style="left:0%">≤−3</span><span style="left:16.6667%">−2</span><span style="left:33.3333%">−1</span><span style="left:50%">0</span><span style="left:66.6667%">+1</span><span style="left:83.3333%">+2</span><span style="left:100%">≥+3</span>
+              <span style="left:0%">â‰¤âˆ’3</span><span style="left:16.6667%">âˆ’2</span><span style="left:33.3333%">âˆ’1</span><span style="left:50%">0</span><span style="left:66.6667%">+1</span><span style="left:83.3333%">+2</span><span style="left:100%">â‰¥+3</span>
             </div>
             <span class="sr-only">Legend ticks: minus 3 or below, minus 2, minus 1, zero, plus 1, plus 2 and plus 3 or above standard deviations. Larger deviations use the endpoint colors.</span>
           </div>
@@ -315,16 +346,16 @@
           <button type="button" data-heatmap-view="history" aria-pressed="false">Monthly history</button>
         </div>
         <p class="note heatmap-hint">Scroll for all measures and months. Select a cell for its pre-pandemic average.</p>
-        <p id="heatmap-detail" class="note" role="status">Colors show how many standard deviations each measure is above or below its 2016–2019 pre-pandemic average.</p>
+        <p id="heatmap-detail" class="note" role="status">Colors show how many standard deviations each measure is above or below its 2016â€“2019 pre-pandemic average.</p>
         <div class="heatmap-scroll" role="region" aria-label="All measures heat map; scroll horizontally for monthly values" tabindex="0">
           <table id="heatmap-table">
-            <caption class="sr-only">Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using year-over-year growth where applicable. Use arrow keys to move between value cells.</caption>
+            <caption class="sr-only">Current value and 2016â€“2019 pre-pandemic average, followed by 12 monthly observations for all measures, using year-over-year growth where applicable. Use arrow keys to move between value cells.</caption>
             <thead id="heatmap-head"></thead><tbody id="heatmap-body"></tbody>
           </table>
         </div>
         <details class="heatmap-method"><summary>How to read this</summary>
-          <p class="note">Red is above the 2016–2019 pre-pandemic average; blue is below. Colors span −3 to +3 standard deviations; larger deviations use the darkest shades.</p>
-          <p class="note">Pressure, uncertainty and sentiment retain published index levels. Quarterly observations remain quarterly. Current shows its observation date. — means unavailable; no pre-pandemic average means no color.</p>
+          <p class="note">Red is above the 2016â€“2019 pre-pandemic average; blue is below. Colors span âˆ’3 to +3 standard deviations; larger deviations use the darkest shades.</p>
+          <p class="note">Pressure, uncertainty and sentiment retain published index levels. Quarterly observations remain quarterly. Current shows its observation date. â€” means unavailable; no pre-pandemic average means no color.</p>
         </details>
       </section>
     </main>
