@@ -3101,6 +3101,7 @@ async function showPceContributions(command) {
   if (parts.some(s=>!s)) return {error:"Choose a category listed under Contributions to "+config.label+"."};
   const ids=[...(!command.component && !command.barsOnly && scope!=="supercore" ? [scope] : []),...parts.map(s=>s.id)];
   if (!await changeSelection(ids)) return {error:"Could not load the requested contributions."};
+  if (command.replaceSelection) chartAnalysis.length=0;
   for (const id of ids) {
     chartRates[id]=horizons.includes(command.rate) ? command.rate : "year";
     chartAxes[id]="left";
@@ -3117,6 +3118,11 @@ async function runChartCommand(input) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return {error:"I didn’t recognize that request.",suggestions:series.suggestions};
     command={action:"range",series:input};
+  }
+  if (command.action==="clearSeries") {
+    chartAnalysis.length=0;
+    await changeSelection([]);
+    return {message:"Removed all series."};
   }
   if (command.action==="recessions") {
     const option=$("recessions");
@@ -3174,6 +3180,7 @@ async function runChartCommand(input) {
       if (command.period && (command.period[0]>match.series.through || command.period[1]<$("start").min))
         return {error:"That range is outside the available chart dates."};
       if (!await changeSelection([match.series.id])) return {error:"Could not load the requested series."};
+      if (command.replaceSelection) chartAnalysis.length=0;
       const requestedRate=match.rate || (match.series.id==="core"?"year":undefined);
       const rate=requestedRate && commandRateChoice(chartSeries()[0],requestedRate);
       if (match.rate && !rate) return {error:legendSeriesName(match.series)+" does not offer that rate in this view."};
@@ -3217,6 +3224,7 @@ async function runChartCommand(input) {
     const results=[first,second];
     const next=results.map(item=>item.series.id);
     if (!await changeSelection(next)) return {error:"Could not load both series. Try again."};
+    if (command.replaceSelection) chartAnalysis.length=0;
     const items=chartSeries();
     for (const [i,item] of items.entries()) {
       const desired=results[i].rate || first.rate;
@@ -3435,7 +3443,11 @@ function initChartCommands() {
     return button;
   }
   function updateSuggestions(failed, alternatives) {
-    const prefix=failed?"":input.value.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
+    const chain=failed?"":input.value.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
+    const remainder=input.value.slice(chain.length);
+    const ready=remainder.trimStart();
+    const replacement=failed?"":ChartCommands.replacementPrefix(ready);
+    const prefix=chain+(replacement ? remainder.slice(0,remainder.length-ready.length)+replacement : "");
     const typed=input.value.slice(prefix.length).trimStart();
     const text=ChartCommands.normalize(failed || typed);
     const inline=[];
