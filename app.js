@@ -3245,10 +3245,15 @@ function initChartCommands() {
     <summary>Chart commands</summary>
     <form>
       <label for="chart-command" class="sr-only">Chart command</label>
-      <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Type a command" aria-describedby="command-help">
+      <div class="command-field">
+        <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Type a command" aria-describedby="command-help">
+        <div class="command-ghost" aria-hidden="true" hidden>
+          <span class="command-ghost-text"><span class="command-ghost-prefix"></span><span class="command-ghost-suffix"></span></span>
+        </div>
+      </div>
       <button type="submit">Run</button>
     </form>
-    <p id="command-help">Chain commands with “then.”</p>
+    <p id="command-help"><span class="command-keyboard">Tab to complete · </span>Chain with “then.”</p>
     <p class="command-result" role="status"></p>
     <div class="command-examples" aria-label="Suggested commands"></div>`;
   const legend=document.createElement("ul");
@@ -3264,6 +3269,22 @@ function initChartCommands() {
   const form=panel.querySelector("form");
   const result=panel.querySelector(".command-result");
   const suggestions=panel.querySelector(".command-examples");
+  const ghost=panel.querySelector(".command-ghost");
+  const ghostText=ghost.querySelector(".command-ghost-text");
+  const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
+  const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
+  let prediction="";
+  function atEnd() {
+    return input.selectionStart===input.value.length && input.selectionEnd===input.value.length;
+  }
+  function syncPrediction() {
+    const visible=prediction && atEnd() && !input.readOnly && document.activeElement===input;
+    ghost.hidden=!visible;
+    if (!visible) return;
+    ghostPrefix.textContent=input.value;
+    ghostSuffix.textContent=prediction;
+    ghostText.style.transform="translateX("+(-input.scrollLeft)+"px)";
+  }
   function complete(value, prior="") {
     input.value=prior+value;
     input.focus();
@@ -3280,7 +3301,9 @@ function initChartCommands() {
   }
   function updateSuggestions(failed, alternatives) {
     const prefix=failed?"":input.value.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
-    const text=ChartCommands.normalize(failed || input.value.slice(prefix.length).trimStart());
+    const typed=input.value.slice(prefix.length).trimStart();
+    const text=ChartCommands.normalize(failed || typed);
+    const inline=[];
     const query=normalizeCommandName(text);
     const words=query.split(" ").filter(Boolean);
     let matches=ChartCommands.examples.filter(example=>normalizeCommandName(example).startsWith(query));
@@ -3318,9 +3341,14 @@ function initChartCommands() {
         const items=/^(?:add|hp filter|filter|smooth|detrend|show(?: me)?)$/.test(action)?data.series:chartSeries();
         const tail=({set:" to year-over-year",put:" on the right axis",rebase:" to 100",make:" m/m",change:" to monthly",
           "i want":" green",smooth:" with a 5-year trailing average",filter:" using "})[action] || "";
-        matches=[...new Set([...seriesSuggestions(items,key,verb+" ",tail),...matches])];
+        const suggestions=seriesSuggestions(items,key,verb+" ",tail);
+        // Preserve an alias such as “plot” or “I want to see” in the actual input.
+        const rawLead=typed.match(/^(?:show me|show|plot|display|graph|view|i want to see|let me see|pull up|draw)\b/i)?.[0];
+        inline.push(...seriesSuggestions(items,key,(rawLead || verb)+" "));
+        matches=[...new Set([...suggestions,...matches])];
       }
     } else if (data && query && !pair && !detrend && !seriesPosition && words.length<=5) {
+      inline.push(...seriesSuggestions(data.series,query,""));
       matches=[...new Set([...seriesSuggestions(data.series,query,"Plot "),...matches])];
     }
     const filter=text.match(/^(filter .+? (?:using|with|via))(?: (.*))?$/i);
@@ -3341,10 +3369,26 @@ function initChartCommands() {
     else if (query && !matches.length) matches=ChartCommands.suggest(text);
     if (!query) matches=["Show ","Add ","What’s ","Plot ","Detrend ","Filter ","Shade ","Remove "];
     const limit=!query || filter || /^filter$/i.test(text) ? 8 : 5;
+    const continuations=ChartCommands.predictivePhrases(typed);
+    if (!failed && continuations.length) matches=[...new Set([...continuations,...matches])];
+    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...continuations,...matches]);
+    syncPrediction();
     suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
   }
   input.addEventListener("input",()=>updateSuggestions());
+  input.addEventListener("focus",()=>updateSuggestions());
+  input.addEventListener("blur",syncPrediction);
+  for (const event of ["click","keyup","select","scroll"]) input.addEventListener(event,syncPrediction);
   input.addEventListener("keydown",event=>{
+    if (!event.isComposing && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
+        (event.key==="Tab" || event.key==="ArrowRight") && prediction && atEnd() && !input.readOnly) {
+      event.preventDefault();
+      input.value+=prediction;
+      if (!/\s$/.test(input.value)) input.value+=" ";
+      input.setSelectionRange(input.value.length,input.value.length);
+      updateSuggestions();
+      return;
+    }
     if (event.key==="ArrowDown" && suggestions.firstElementChild) {
       event.preventDefault();
       suggestions.firstElementChild.focus();
@@ -3358,6 +3402,7 @@ function initChartCommands() {
     const submit=form.querySelector("button");
     if (submit.disabled) return;
     input.readOnly=true;
+    syncPrediction();
     submit.disabled=true;
     result.textContent="";
     const messages=[];

@@ -1774,7 +1774,23 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .chart-commands { margin: 0 0 10px; color: #526b79; font-size: 14px; }
 .chart-commands > summary { width: fit-content; min-height: 30px; cursor: pointer; }
 .chart-commands form { display: flex; gap: 8px; max-width: 540px; }
-.chart-commands input { flex: 1; min-width: 0; margin: 0; font-size: 16px; }
+.command-field { position: relative; flex: 1; min-width: 0; }
+.command-field input { width: 100%; min-width: 0; margin: 0; font-size: 16px; }
+.command-ghost {
+  position: absolute;
+  inset: 1px;
+  display: grid;
+  align-items: center;
+  overflow: hidden;
+  padding: 5px 10px;
+  font-size: 16px;
+  white-space: pre;
+  pointer-events: none;
+}
+.command-ghost[hidden] { display: none; }
+.command-ghost-prefix { color: transparent; }
+.command-ghost-suffix { color: #657984; }
+@media (pointer: coarse) { .command-keyboard { display: none; } }
 .chart-commands form button { padding: 0 12px; color: #174f7c; }
 .command-result { margin: 5px 0; }
 .command-result:empty { display: none; }

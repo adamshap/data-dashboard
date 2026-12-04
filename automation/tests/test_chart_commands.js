@@ -179,4 +179,14 @@ const linearQuarterly=Array.from({length:50},(_,i)=>i+3);
 const band=run({kind:"bandpass",quarterly:true},linearQuarterly);
 assert.equal(band.filter(Number.isFinite).length,26);
 assert.ok(band.every(v=>v===null || Math.abs(v)<1e-10),"Baxter–King removes a deterministic linear trend");
+assert.equal(commands.inlineSuffix("Dal",["Plot Dallas Fed trimmed mean","Dallas Fed trimmed mean"]),"las Fed trimmed mean");
+assert.equal(commands.inlineSuffix("Filter",["Filter SERIES using the HP filter"])," ");
+assert.equal(commands.inlineSuffix("Dal",["Plot Dallas Fed trimmed mean"]),"");
+assert.equal(commands.inlineSuffix("Show the last 13 m",commands.predictivePhrases("Show the last 13 m")),"onths");
+assert.equal(commands.inlineSuffix("What's the corr",commands.predictivePhrases("What's the corr")),"elation between ");
+assert.equal(commands.inlineSuffix("Shade from March 2020 to June 2020 and la",
+  commands.predictivePhrases("Shade from March 2020 to June 2020 and la")),"bel it ");
+assert.equal(commands.inlineSuffix("Put an event on Sept",commands.predictivePhrases("Put an event on Sept")),"ember ");
+assert.equal(commands.parse("Dallas Fed trimmed mean in m/m").series,"Dallas Fed trimmed mean m/m");
+assert.equal(commands.parse("Dallas Fed trimmed mean as bars").type,"bar");
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
