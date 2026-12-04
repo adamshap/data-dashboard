@@ -440,6 +440,17 @@
     "seasonal_adjustment": "SA"
   },
   {
+    "id": "awhi",
+    "code": "AWHI",
+    "group": "Employment \u00b7 Hours",
+    "kind": "growth",
+    "provider": "BLS",
+    "name": "Aggregate Weekly Hours of Production and Nonsupervisory Employees, Total Private",
+    "level_unit": "Index 2002=100",
+    "frequency": "Monthly",
+    "seasonal_adjustment": "SA"
+  },
+  {
     "id": "awhman",
     "code": "AWHMAN",
     "group": "Employment \u00b7 Hours",
