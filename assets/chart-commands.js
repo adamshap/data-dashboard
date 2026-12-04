@@ -236,7 +236,7 @@ const ChartCommands = (() => {
       .replace(wantComparisonLead, "show ")
       .replace(/^(?:show(?: me)? )?how (?:far|much) (?:above|below) ((?:its |the )?.+? (?:average|mean)) is (.+)$/i,
         "show $2 relative to $1")
-      .replace(/^(?:where is|what is) (.+?) (?:relative to|against|versus|vs\.?) (.+?(?:average|mean)(?: .*)?)$/i,
+      .replace(/^(?:where is|what is) (?!(?:the )?(?:pearson )?(?:correlation|covariance)\b)(.+?) (?:relative to|against|versus|vs\.?) (.+?(?:average|mean)(?: .*)?)$/i,
         "show $1 relative to $2")
       .replace(/^(?:show(?: me)? )?how (?:far|high|low|much)\s+(?!apart\b)/i,"show ")
       .replace(/\b(?:is|sits|stands)\s+(?=(?:relative to|compared (?:with|to)|above|below|against|from)\b)/i,"")
@@ -1153,7 +1153,7 @@ const ChartCommands = (() => {
         if ({multiply:"by",divide:"by",add:"to",subtract:"from"}[kind] !== m[3].toLowerCase()) return null;
         return {action:"overlay",kind,series:kind==="subtract"?m[4]:m[2],other:kind==="subtract"?m[2]:m[4],period};
       }],
-      [/^(?:(?:what is|show|calculate|compute|find|give|report|tell me|work out) )?(?:the )?(?:pearson )?(correlation|covariance) (?:between|of|for|across|among) (.+?) (?:and|with|versus|vs\.?) (.+)$/i,
+      [/^(?:(?:what is|show|calculate|compute|find|give|report|tell me|work out) )?(?:the )?(?:pearson )?(correlation|covariance) (?:between|of|for|across|among) (.+?) (?:and|with|against|versus|vs\.?) (.+)$/i,
         m=>({action:"stat",kind:m[1].toLowerCase(),series:m[2],other:m[3],period})],
       [/^correlate (.+?) with (.+)$/i,m=>({action:"stat",kind:"correlation",series:m[1],other:m[2],period})],
       [/^how volatile is (.+)$/i,m=>({action:"stat",kind:"standard deviation",series:m[1],period})],
