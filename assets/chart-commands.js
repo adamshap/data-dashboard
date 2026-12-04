@@ -692,9 +692,10 @@ const ChartCommands = (() => {
   const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const normalizeRequest = new RegExp("^(?:show )?(?:normali[sz]e|index|rebase) (.+?) (?:to(?: 100 (?:in|on|at))?|using|relative to) "+baseDate+"$","i");
   function sharedPce(text) {
-    const pair=text.match(/^(?:the )?(core|headline)(?: pce)? (?:and|&|versus|vs\.?|against) (core|headline)(?: pce)?(?: inflation)?$/i);
-    if (!pair || pair[1].toLowerCase()===pair[2].toLowerCase()) return null;
-    return pair.slice(1).map(name=>name+" PCE");
+    const pair=text.match(/^(?:the )?(core|headline)(?: (pce|cpi))? (?:and|&|versus|vs\.?|against) (core|headline)(?: (pce|cpi))?(?: inflation| prices| price (?:inflation|growth))?$/i);
+    if (!pair || pair[1].toLowerCase()===pair[3].toLowerCase()) return null;
+    const [,,firstFamily,,secondFamily]=pair;
+    return [pair[1]+" "+(firstFamily || secondFamily || "PCE").toUpperCase(),pair[3]+" "+(secondFamily || firstFamily || "PCE").toUpperCase()];
   }
   function anchoredRequest(text) {
     const growth=text.match(growthRequest) || text.match(shortGrowthRequest);
@@ -816,18 +817,54 @@ const ChartCommands = (() => {
     const length=lead[0].length+format.length;
     return [text.slice(0,length),text.slice(length)];
   }
+  const additiveRequest=/^(?:add(?: in)?|include|insert|over ?lay|super ?impose|superpose|layer(?: in)?|append|put in|place on top)\b/i;
+  const chartTransforms=new Set(["relative","relativeTrailing","detrend","hpCycle","trailingCycle",
+    "standardize","difference","rebase","log","multiply","divide","add","subtract"]);
+  function chartRequestIntent(command, input="") {
+    if (!command) return "edit";
+    const text=normalize(input);
+    if (command.replaceSelection) return "replace";
+    if (command.addToChart || (command.kind!=="add" && additiveRequest.test(text)) || ["select","addChartSeries","showRemovedComponent","repeatChart"].includes(command.action)) return "add";
+    if (["selectedGap","namedGap","anchoredPath"].includes(command.action) ||
+        (command.action==="overlay" && (command.filter || chartTransforms.has(command.kind)))) return "transform";
+    if (["compare","briefingChart","contributions","historicalAverage"].includes(command.action) ||
+        (command.action==="range" && command.series) ||
+        (command.action==="style" && command.series && !/^(?:make|set|switch|change|turn|convert|format|adjust)\b/i.test(text))) return "replace";
+    return "edit";
+  }
+  function chartSelectionAfter(intent,current,requested) {
+    if (intent==="add") return [...new Set([...current,...requested])];
+    if (intent==="replace") return [...new Set(requested)];
+    if (intent==="transform") return requested.every(id=>current.includes(id)) ? current.filter(id=>!requested.includes(id)) : [];
+    return current;
+  }
+  function additiveTransformation(text) {
+    const lead=text.match(additiveRequest);
+    if (!lead) return null;
+    const subject=text.slice(lead[0].length).trim();
+    if (!/^add\b/i.test(lead[0]) && /^(?:(?:a |the )?(?:linear |quadratic |cubic |exponential |logarithmic |power )?trend|(?:an? )?\d+[ -](?:month|quarter|year|period)s? (?:exponential )?moving (?:average|median))\b/i.test(subject)) {
+      const overlay=parse("add "+subject);
+      if (overlay?.action==="overlay") return {...overlay,addToChart:true};
+    }
+    const target=subject.replace(/^(?:the|an?) /i,"");
+    if (!/^(?:filter(?:ed)? |detrend(?:ed)? |(?:gap|cumulative|relative|normalized)\b)|\s(?:relative to|minus|less) /i.test(target)) return null;
+    const filtered=target.match(/^filtered (?:version of )?(.+)$/i);
+    const command=parse(filtered ? "filter "+filtered[1] : /^(?:filter|detrend) /i.test(target) ? target : "show "+subject);
+    return chartRequestIntent(command)==="transform" ? {...command,addToChart:true} : null;
+  }
   function overlayRequest(text,period) {
     const lead=text.match(overlayAction);
     if (!lead) return null;
     let operand=text.slice(lead[0].length);
     const position=overlayPosition.test(operand);
+    const stackedPosition=position && /(?:on top|on (?:the |this )?(?:same|current|existing) (?:chart|plot|graph)|(?:over|above) (?:the |this )?(?:current |existing |stacked )?(?:chart|plot|graph|bars)|as an? overlay)/i.test(operand);
     operand=operand.replace(overlayPosition,"");
     const format=operand.match(overlayFormat);
     if (format) operand=operand.slice(format[0].length);
     const styled=analyzeStyle(operand);
     const nameType=styled.name.match(/^(?:the |an? )?(.+?) (line|bars|columns)$/i);
     const adding=/^(?:add|put|place|insert|include)\b/i.test(lead[1]);
-    if (!explicitOverlay.test(lead[1]) && !position && !(adding && (format || styled.type || nameType))) return null;
+    if (!explicitOverlay.test(lead[1]) && !stackedPosition && !(adding && (position || format || styled.type || nameType))) return null;
     const series=nameType?.[1] || styled.name;
     if (!series.trim()) return null;
     const type=styled.type || (format ? typeFor(format[1]) : nameType ? typeFor(nameType[2]) : "line");
@@ -1108,6 +1145,8 @@ const ChartCommands = (() => {
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
     if (event) return {action:"event",date:event[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
     let text=namedEvent ? normalize(raw) : candidate;
+    const addedTransform=additiveTransformation(text);
+    if (addedTransform) return addedTransform;
     const repeated=repeatReplacement(text) || repeatRequest(text);
     if (repeated) return repeated;
     const anchored=anchoredRequest(text);
@@ -1132,6 +1171,7 @@ const ChartCommands = (() => {
     if (averageLine) return {action:"historicalAverage",series:averageLine[1],period:averageLine.slice(2)};
     const removedComponent=removedComponentRequest(text);
     if (removedComponent) return removedComponent;
+    text=text.replace(/ (?:on|onto|in) (?:the |a |this |my )?(?:chart|plot|graph)$/i,"");
     let period, lambda;
     const window = new RegExp("\\s+(?:between|from|over|covering) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i");
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
@@ -1213,7 +1253,7 @@ const ChartCommands = (() => {
     if (pcePair) return {action:"compare",series:pcePair[0],other:pcePair[1],period,
       ...(pairedPce.rate ? {rate:pairedPce.rate} : {}),
       ...(recentMonths===undefined ? {} : {months:recentMonths})};
-    const filtering=text.match(/^filter (.+?) (?:using|with|via) (.+)$/i);
+    const filtering=text.match(/^(?:filter |show (?:the )?filtered (?:version of )?)(.+?) (?:using|with|via) (.+)$/i);
     if (filtering) {
       const method=parseFilter(filtering[2]);
       if (!method || (lambda!==undefined && !["hpTrend","hpCycle"].includes(method.kind))) return null;
@@ -1284,6 +1324,8 @@ const ChartCommands = (() => {
         m=>({action:"rateAll",rate:rateToken(m[1])})],
       [new RegExp("^show(?: me)? (.+?) (?:in|at|on) "+ratePhrase+"(?: terms| basis| rates)?$", "i"),
         m=>({action:"range",series:m[1]+" "+m[2],period})],
+      [new RegExp("^(?:make|set|switch|change|turn|convert|format|adjust) (.+?) (?:(?:to be|as|into|to) )?(?:an? )?("+plottedChartType+")$","i"),
+        m=>({action:"style",series:m[1],type:typeFor(m[2])})],
       [/^show (.+?) (?:as|using|in) (bars?|columns?|lines?)$/i,m=>({action:"style",series:m[1],type:typeFor(m[2])})],
       [/^show (.+?) (?:as|using|on|in) (?:a |an )?(line|bar|column)[ -](?:chart|plot|graph)$/i,
         m=>({action:"range",series:m[1],type:typeFor(m[2]),period})],
@@ -1292,7 +1334,7 @@ const ChartCommands = (() => {
         m=>({action:"rateAll",rate:rateToken(m[1])})],
       [new RegExp("^(?:set|make|change|i want) (.+?) (?:to (?:be )?)?"+ratePhrase+"$", "i"),
         m=>({action:"rate",series:m[1],rate:rateToken(m[2])})],
-      [/^add (?:series )?(.+)$/i,m=>({action:"select",series:m[1]})],
+      [/^(?:add(?: in)?|include|insert|append|put in) (?:series )?(.+)$/i,m=>({action:"select",series:m[1]})],
     ];
     for (const [pattern, read] of patterns) {
       const match = text.match(pattern);
@@ -1845,6 +1887,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
