@@ -162,7 +162,7 @@ def categories():
     return frame
 
 
-def parse_pce(raw):
+def parse_pce(raw, *, include_lines=False):
     """Read both monthly BEA tables; preserve the ISMI subtraction sign."""
     mapping = categories()
     panels = []
@@ -173,6 +173,9 @@ def parse_pce(raw):
         if not published:
             raise ValueError('BEA breadth publication date missing')
         release_dates.append(datetime.strptime(published[1], '%B %d, %Y').date().isoformat())
+        if field == 'bea_price' and include_lines:
+            price_lines = frame.iloc[8:,[0,2]].set_axis(['line','code'],axis=1)
+            price_lines = price_lines.assign(line=pd.to_numeric(price_lines.line,errors='coerce')).dropna()
         header = frame.iloc[7]
         columns = [i for i, value in header.items() if re.fullmatch(r'\d{4}M\d{2}', str(value))]
         dates = pd.PeriodIndex([str(header[i]).replace('M', '-') for i in columns], freq='M')
@@ -201,7 +204,8 @@ def parse_pce(raw):
         raise ValueError('BEA breadth price and spending vintages differ')
     if (panels[0].stack() <= 0).any():
         raise ValueError('Nonpositive component price index')
-    return panels[0], panels[1], release_dates[0]
+    panels.append(release_dates[0])
+    return (*panels,price_lines) if include_lines else tuple(panels)
 
 
 def shares(prices, weights, *, negative_policy, weight_lag=1):

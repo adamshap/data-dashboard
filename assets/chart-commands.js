@@ -163,6 +163,42 @@ const ChartCommands = (() => {
   const eventAnchor = "(?:on the date of|at the date of|for the date of|dated|as of|starting in|starting on|at|on|in|during|around|for)";
   const eventPattern = new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+" "+eventAnchor+" (.+)$","i");
   const eventReverse = new RegExp("^"+eventVerb+" (.+?) as (?:an? |the )?"+eventNoun+"$","i");
+  const pceTargets = {
+    headline:/^(?:(?:headline|overall|total) (?:pce|inflation)|headline|pce)$/,
+    core:/^(?:core(?: pce)?|pce (?:core|ex(?:cluding)? food and energy))$/,
+    services:/^(?:(?:pce )?services|services pce)$/,
+    goods:/^(?:(?:pce )?goods|goods pce)$/,
+    supercore:/^(?:supercore(?: pce)?|pce supercore|(?:core )?services (?:ex\.?|excluding) housing)$/,
+  };
+  function pceTarget(name) {
+    const cleaned=name.toLowerCase().replace(/^(?:the|total) /,"").replace(/ (?:price )?(?:inflation|price index)(?: rate)?$/,"").trim();
+    return Object.keys(pceTargets).find(key=>pceTargets[key].test(cleaned));
+  }
+  const contributionStart = "(?:show(?: me)?|plot|compare|give me|break down|decompose|what (?:drove|drives|is driving))";
+  const contributionLink = "(?:with|alongside|along with|together with|and)";
+  function pceContribution(text, period) {
+    text=text.replace(/,\s*/g," ").replace(/\s+(?:as|in) (?:a )?(?:stacked )?(?:bars|bar chart)$/i,"")
+      .replace(/ (?:by category|by component)$/i," breakdown")
+      .replace(/^(?:(?:show|make|create|build) )?(?:me )?(?:a )?(?:stacked )?bar chart (?:of|for) /i,"show ");
+    const rateQuery=seriesQuery(text);
+    const lead=rateQuery.rate ? rateQuery.name.replace(/\s+(?:in|at|as)$/i,"") : rateQuery.name;
+    const leading=lead.replace(/^show(?: me)? /i,"");
+    const leadingRate=seriesQuery(leading);
+    const input=leadingRate.name;
+    const together=input.match(new RegExp("^(.+?) "+contributionLink+" (?:all )?(?:its |the |a )?(?:(?:category|component) )?(?:contributions?|breakdown)$","i"));
+    const totals=input.match(/^(?:(?:the |category |component )?contributions? (?:to|for|in|of)|(?:the |a )?breakdown (?:of|for)|break down|decompose|what (?:drove|drives|is driving)) (.+)$/i)
+      || input.match(/^(.+?) (?:contributions|breakdown)$/i);
+    const component=input.match(/^(?:what is )?(?:the )?(.+?) contributions? to (.+)$/i)
+      || input.match(/^(?:what is )?(?:the )?contribution of (.+?) to (.+)$/i)
+      || input.match(/^(?:what |how much )?(.+?) (?:contributed|added) to (.+)$/i);
+    const aggregateQuery=seriesQuery(together?.[1] || totals?.[1] || "");
+    const aggregate=pceTarget(aggregateQuery.name);
+    const targetQuery=aggregate ? aggregateQuery : seriesQuery(component?.[2] || "");
+    const target=aggregate || pceTarget(targetQuery.name);
+    if (!target) return null;
+    const rate=rateQuery.rate || leadingRate.rate || targetQuery.rate;
+    return {action:"pceContributions",target,component:aggregate ? undefined : component[1],rate,period};
+  }
   function parse(input) {
     const raw=input.trim();
     const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label (?:it |this )?(?:as )?)\b\s*(.*)$/i);
@@ -207,6 +243,10 @@ const ChartCommands = (() => {
       return {action:"range",period:prePandemic};
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
+    if (/\b(?:contributions?|contributed|breakdown|break down|decompose|drove|drives|driving|by category|by component)\b/i.test(text)) {
+      const contributions=pceContribution(text,period);
+      if (contributions) return contributions;
+    }
     const filtering=text.match(/^filter (.+?) (?:using|with|via) (.+)$/i);
     if (filtering) {
       const method=parseFilter(filtering[2]);
@@ -349,6 +389,23 @@ const ChartCommands = (() => {
       "relative to its START–END average", "relative to its 10-year trailing average",
       "against SERIES", "between START and END", "in m/m", "in 3m annualized", "as bars", "as lines",
     ].map(option=>prefix+" "+option);
+  }
+  function contributionSuggestions(input) {
+    const names=["headline PCE","core PCE","PCE goods","PCE services","supercore PCE"];
+    const base=input.trimStart();
+    const starter=base.match(new RegExp("^("+contributionStart+")\\s+","i"))?.[0];
+    if (!starter) return [];
+    const tail=base.slice(starter.length);
+    const isBreakdown=/^(?:break down|decompose|what )/i.test(starter);
+    const suggestions=names.flatMap(name=>isBreakdown?[name]:
+      [name+" with its contributions","contributions to "+name,name+" by category"]);
+    const withSeries=tail.match(/^(.+?)(?: ((?:w\w*|a\w*|t\w*)(?: .*?)?))?$/i);
+    if (!isBreakdown && withSeries && pceTarget(withSeries[1])) {
+      suggestions.unshift(...["with its contributions","with contributions","alongside its contributions",
+        "along with its contributions","and its contributions"].map(phrase=>withSeries[1]+" "+phrase));
+    }
+    return [...new Set(suggestions)].filter(choice=>choice.toLowerCase().startsWith(tail.toLowerCase()))
+      .map(choice=>starter+choice);
   }
   function inlineSuffix(input, choices) {
     if (!input.trim()) return "";
@@ -637,6 +694,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,statistic,transform};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
