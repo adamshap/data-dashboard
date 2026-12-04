@@ -165,4 +165,18 @@ for (const phrasing of [
   assert.deepEqual(commands.parse(phrasing+' labeled "March milestone"'),
     {action:"event",date:"March 2016",label:"March milestone"},phrasing);
 }
+assert.deepEqual(commands.parse("shade from March 2020 to June 2020 and label it COVID"),
+  {action:"shade",dates:"March 2020 to June 2020",label:"COVID"});
+assert.deepEqual(commands.shadePeriod("March 2020 to June 2020"),["2020-03","2020-06"]);
+assert.deepEqual(commands.shadePeriod("2019–22"),["2019-01","2022-12"]);
+assert.equal(commands.shadePeriod("June 2020 to March 2020"),null);
+assert.equal(commands.parse("filter the series using the HP filter").kind,"hpTrend");
+for (const method of commands.filterOptions) assert.ok(commands.parse("Filter core PCE using "+method)?.filter,method);
+assert.deepEqual(run({kind:"centered",window:3},[1,2,3,4,5]).map(v=>v===null?null:Math.round(v)),[null,2,3,4,null]);
+assert.deepEqual(run({kind:"centered",window:4},[1,2,3,4,5,6]),[null,null,3,4,null,null]);
+assert.ok(Math.abs(run({kind:"gaussian",window:1},Array(9).fill(3))[4]-3)<1e-10);
+const linearQuarterly=Array.from({length:50},(_,i)=>i+3);
+const band=run({kind:"bandpass",quarterly:true},linearQuarterly);
+assert.equal(band.filter(Number.isFinite).length,26);
+assert.ok(band.every(v=>v===null || Math.abs(v)<1e-10),"Baxter–King removes a deterministic linear trend");
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");

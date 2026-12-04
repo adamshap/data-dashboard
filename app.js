@@ -869,11 +869,12 @@ const chartEventPlugin = {
     for (const event of [...options.events].sort((a,b)=>a.period[0].localeCompare(b.period[0]))) {
       const [start,end]=event.period;
       const marker=start===end;
-      const month=Number(start.slice(5));
-      const point=options.quarterly ? start.slice(0,5)+String(Math.ceil(month/3)*3).padStart(2,"0") : start;
-      const first=marker ? dates.indexOf(point) : dates.findIndex(date=>date>=start && date<=end);
+      const anchor=date=>options.quarterly
+        ? date.slice(0,5)+String(Math.ceil(Number(date.slice(5))/3)*3).padStart(2,"0") : date;
+      const firstDate=anchor(start),lastDate=anchor(end);
+      const first=marker ? dates.indexOf(firstDate) : dates.findIndex(date=>date>=firstDate && date<=lastDate);
       if (first<0) continue;
-      const last=marker ? first : dates.findLastIndex(date=>date>=start && date<=end);
+      const last=marker ? first : dates.findLastIndex(date=>date>=firstDate && date<=lastDate);
       const px=pixel(first);
       if (marker) {
         ctx.strokeStyle="#866b48";
@@ -2852,6 +2853,9 @@ function analysisLabel(command, names, period) {
     case "rolling": return name+" · "+window+" moving average";
     case "rollingMedian": return name+" · "+window+" moving median";
     case "ema": return name+" · "+window+" exponential moving average";
+    case "centered": return name+" · "+window+" centered moving average";
+    case "gaussian": return name+" · Gaussian filter (σ = "+window+")";
+    case "bandpass": return name+" · Baxter–King band-pass";
     case "rebase": return name+" · 100 at "+command.base;
     case "log": return "ln("+name+")";
     case "standardize": return name+" · z-score"+suffix;
@@ -2871,7 +2875,7 @@ function analysisInput(command, items, rate) {
   const secondary=series[1] && chartValuesFor(series[1],rate,command.projections?.[1]);
   const values=points.map(point=>primary[point.i]);
   const other=secondary && points.map(point=>secondary[point.i]);
-  const fullHistory=["rolling","rollingMedian","ema","difference","log","add","subtract","multiply","divide","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
+  const fullHistory=["rolling","rollingMedian","ema","centered","gaussian","bandpass","difference","log","add","subtract","multiply","divide","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
   const period=command.period || (fullHistory ? [dates[0],dates.at(-1)] : [$("start").value,$("end").value]);
   const selectPeriod = dataValues => dataValues.map((v,i)=>dates[i]>=period[0] && dates[i]<=period[1]?v:null);
   const sample=selectPeriod(values);
@@ -2901,7 +2905,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=["benchmark","relative","trend","rolling","rollingMedian","ema","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
+    const sameUnits=["benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
     const color=sameUnits ? original.borderColor : colorsByOperation[i];
     const unit=command.sourceUnit || original.unit;
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
@@ -2940,7 +2944,9 @@ function renderChartAnalysis(overlays) {
     legend.append(item);
   }
 }
-const eventPeriodLabel = ([first,last]) => first===last ? month(first) : first.slice(0,4);
+const eventPeriodLabel = ([first,last]) => first===last ? month(first)
+  : first.slice(0,4)===last.slice(0,4) && first.endsWith("-01") && last.endsWith("-12")
+    ? first.slice(0,4) : month(first)+"–"+month(last);
 function renderChartEvents() {
   const list=$("chart-event-legend");
   if (!list) return;
@@ -2981,9 +2987,13 @@ function setCommandDateRange(period) {
   return [start,end];
 }
 async function runChartCommand(input) {
-  const command=ChartCommands.parse(input);
-  if (!command) return {error:"I didn’t recognize that request."};
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
+  let command=ChartCommands.parse(input);
+  if (!command) {
+    const series=findCommandSeries(input,data.series);
+    if (series.error) return {error:"I didn’t recognize that request.",suggestions:series.suggestions};
+    command={action:"range",series:input};
+  }
   if (command.action==="recessions") {
     const option=$("recessions");
     if (option.disabled) return {error:"Recession dates are temporarily unavailable."};
@@ -3003,10 +3013,15 @@ async function runChartCommand(input) {
     draw();
     return {message:"Removed event "+command.label+"."};
   }
-  if (command.action==="event") {
-    const period=ChartCommands.eventPeriod(command.date);
-    if (!period) return {error:"Use a year, month, or date, such as 2016, May 2016, or 2001-09-11."};
-    if (!command.label || command.label==="LABEL") return {message:"What should the event be called?",completion:"Add an event "+(/^\d{2,4}$/.test(command.date)?"in ":"on ")+command.date+" labeled "};
+  if (command.action==="event" || command.action==="shade") {
+    const shade=command.action==="shade";
+    const period=shade ? ChartCommands.shadePeriod(command.dates) : ChartCommands.eventPeriod(command.date);
+    if (!period) return {error:shade?"Give a start and end date, such as March 2020 to June 2020.":"Use a year, month, or date, such as 2016, May 2016, or 2001-09-11."};
+    if (!command.label || command.label==="LABEL") return {
+      message:shade?"What should the shaded range be called?":"What should the event be called?",
+      completion:shade?"Shade from "+command.dates+" and label it "
+        :"Add an event "+(/^\d{2,4}$/.test(command.date)?"in ":"on ")+command.date+" labeled ",
+    };
     if (command.label.length>80) return {error:"Use an event label of 80 characters or fewer."};
     if (chartEvents.length>=12) return {error:"Remove an event before adding another. The chart supports 12 events."};
     const [from,to]=period;
@@ -3096,7 +3111,7 @@ async function runChartCommand(input) {
       +(skipped?" The other selected series do not offer that rate.":"")};
   }
   if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
-  const canAdd=command.action==="select" || ["hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
+  const canAdd=command.action==="select" || command.filter || ["hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series.filter(s=>!isLaborView()||!s.id.endsWith("_change")) : items;
   let primary=findCommandSeries(command.series,items);
   if (primary.error && canAdd && command.series) primary=findCommandSeries(command.series,available);
@@ -3154,7 +3169,7 @@ async function runChartCommand(input) {
   }
   if (["overlay","stat"].includes(command.action)) {
     command.ids=other?[id,other.series.id]:[id];
-    if (command.window!==undefined && (!Number.isSafeInteger(command.window) || command.window<(command.frequency==="year"?1:2))) {
+    if (command.window!==undefined && (!Number.isSafeInteger(command.window) || command.window<(command.frequency==="year" || command.kind==="gaussian"?1:2))) {
       restoreRates();return {error:command.frequency==="year"?"Choose a positive number of years.":"Choose a window of at least two observations."};
     }
     if (command.years!==undefined && (!Number.isSafeInteger(command.years) || command.years<1)) {
@@ -3215,7 +3230,9 @@ async function runChartCommand(input) {
       " ("+legendRateLabel(primary.series,rate)+")." : "";
     const method=["hpCycle","hpTrend"].includes(command.kind)
       ? " Two-sided HP filter, λ = "+formatAnalysisValue(lambda)+"." : "";
-    return {message:command.label+value+"."+basis+method};
+    const filterNote=command.kind==="bandpass"
+      ? " Uses the 6–32-quarter business-cycle band and drops three years from each end." : "";
+    return {message:command.label+value+"."+basis+method+filterNote};
   }
   draw();renderSources();
   return {message:command.action==="color"?"Changed "+name+" to "+command.colorName+".":"Updated "+name+"."};
@@ -3257,7 +3274,7 @@ function initChartCommands() {
   function buttonFor(value,prior) {
     const button=document.createElement("button");
     button.type="button";
-    button.textContent=value.endsWith(" labeled ") ? value+"…" : value;
+    button.textContent=/(?: labeled| and label it) $/.test(value) ? value+"…" : value;
     button.onclick=()=>complete(value,prior);
     return button;
   }
@@ -3283,25 +3300,48 @@ function initChartCommands() {
       matches=candidates.filter(item=>commandNames(item).some(name=>name.includes(key)))
         .map(item=>pair[1]+legendSeriesName(item));
     }
-    const seriesPosition=text.match(/^(add|remove|show|set|put|make|change|i want|rebase|detrend|HP filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
+    const seriesPosition=text.match(/^(add|remove|show(?: me)?|set|put|make|change|i want|rebase|detrend|HP filter|filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
+    function seriesSuggestions(items,key,prefix,tail="") {
+      return items.map(item=>{
+        const aliases=commandNames(item);
+        const score=aliases.includes(key)?0:aliases.some(name=>name.startsWith(key))?1
+          : aliases.some(name=>name.includes(key))?2:3;
+        return {item,score};
+      }).filter(match=>match.score<3).sort((a,b)=>a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)))
+        .map(({item})=>prefix+legendSeriesName(item)+tail);
+    }
     if (!pair && !detrend && seriesPosition && !seriesPosition[3] && data) {
       const [,verb,typed]=seriesPosition;
       const key=normalizeCommandName(ChartCommands.seriesQuery(typed).name);
       if (key) {
-        const items=["add","hp filter","smooth","detrend"].includes(verb.toLowerCase())?data.series:chartSeries();
-        const tail=({show:" as lines",set:" to year-over-year",put:" on the right axis",rebase:" to 100",make:" m/m",change:" to monthly","i want":" green",smooth:" with a 5-year trailing average"})[verb.toLowerCase()] || "";
-        const completions=items.filter(item=>commandNames(item).some(name=>name.includes(key)))
-          .map(item=>verb+" "+legendSeriesName(item)+tail);
-        matches=[...new Set([...completions,...matches])];
+        const action=verb.toLowerCase();
+        const items=/^(?:add|hp filter|filter|smooth|detrend|show(?: me)?)$/.test(action)?data.series:chartSeries();
+        const tail=({set:" to year-over-year",put:" on the right axis",rebase:" to 100",make:" m/m",change:" to monthly",
+          "i want":" green",smooth:" with a 5-year trailing average",filter:" using "})[action] || "";
+        matches=[...new Set([...seriesSuggestions(items,key,verb+" ",tail),...matches])];
       }
+    } else if (data && query && !pair && !detrend && !seriesPosition && words.length<=5) {
+      matches=[...new Set([...seriesSuggestions(data.series,query,"Plot "),...matches])];
+    }
+    const filter=text.match(/^(filter .+? (?:using|with|via))(?: (.*))?$/i);
+    if (filter) {
+      const terms=normalizeCommandName(filter[2] || "").split(" ").filter(Boolean);
+      const options=ChartCommands.filterOptions.filter(method=>terms.every(term=>normalizeCommandName(method).includes(term)));
+      matches=options.map(method=>filter[1]+" "+method);
+    } else if (/^filter$/i.test(text)) {
+      const current=selected.length===1 && data ? legendSeriesName(chartSeries()[0]) : "SERIES";
+      matches=ChartCommands.filterOptions.map(method=>"Filter "+current+" using "+method);
     }
     const event=ChartCommands.parse(text);
     if (event?.action==="event" && !event.label && ChartCommands.eventPeriod(event.date))
       matches=[text+" labeled ",...matches.filter(value=>value!==text)];
+    if (event?.action==="shade" && !event.label && ChartCommands.shadePeriod(event.dates))
+      matches=[text+" and label it ",...matches.filter(value=>value!==text)];
     if (failed) matches=[...new Set([...(alternatives || []),...matches,...ChartCommands.suggest(text)])];
     else if (query && !matches.length) matches=ChartCommands.suggest(text);
-    if (!query) matches=["Show ","Add ","What’s ","Plot ","Remove "];
-    suggestions.replaceChildren(...matches.slice(0,5).map(example=>buttonFor(example,prefix)));
+    if (!query) matches=["Show ","Add ","What’s ","Plot ","Detrend ","Filter ","Shade ","Remove "];
+    const limit=!query || filter || /^filter$/i.test(text) ? 8 : 5;
+    suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
   }
   input.addEventListener("input",()=>updateSuggestions());
   input.addEventListener("keydown",event=>{
