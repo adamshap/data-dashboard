@@ -63,6 +63,7 @@ def stage(output,prefix):
         packed=history(series)
         metadata={k:v for k,v in series.items() if k not in ('rates','levels','quarterly')}
         metadata.update(rates={k:[] for k in series['rates']},history_url=write_content(output,packed),heatmap_preview=heatmap(series,data['dates']))
+        metadata['available_rates']=[rate for rate,values in series['rates'].items() if any(value is not None for value in values)]
         if 'levels' in series:metadata['levels']=[]
         if 'quarterly' in series:metadata['quarterly']={**series['quarterly'],'levels':[],'rates':{k:[] for k in series['quarterly']['rates']}}
         if series['id'] in DEFAULTS[prefix]:metadata['history']=packed

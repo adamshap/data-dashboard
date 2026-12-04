@@ -144,7 +144,7 @@ const ChartCommands = (() => {
         "show $2 relative to $1")
       .replace(/^(?:where is|what is) (.+?) (?:relative to|against|versus|vs\.?) (.+?(?:average|mean)(?: .*)?)$/i,
         "show $1 relative to $2")
-      .replace(/^(?:show(?: me)? )?how (?:far|high|low|much)\s+/i,"show ")
+      .replace(/^(?:show(?: me)? )?how (?:far|high|low|much)\s+(?!apart\b)/i,"show ")
       .replace(/\b(?:is|sits|stands)\s+(?=(?:relative to|compared (?:with|to)|above|below|against|from)\b)/i,"")
       .replace(/\b(?:compared (?:with|to)|in relation to|with respect to|as a deviation from)\b/gi,"relative to")
       .replace(/^(?:what is |show (?:me )?)?(?:the )?(?:gap|difference|deviation) (?:of |for |between )?(.+?) (?:and|from|versus|vs\.?|against) (?=(?:its |the )?(?:pre-pandemic|\d{4}|average|mean)\b)/i,
@@ -177,6 +177,44 @@ const ChartCommands = (() => {
   const selectedSeries = "(?:(?:(?:all (?:of )?)?(?:these|those|the|my|our|currently selected|currently plotted|selected|plotted|current) )?(?:(two|three|four|five|2|3|4|5|both) )?series|(?:all of )?them|both|all selected)";
   const averageRelation = "(?:against|versus|vs\\.?|alongside|overlaid with|with)";
   const selectedAverageLead = new RegExp("^(?:(?:show|compare) )?"+selectedSeries+" "+averageRelation+" ","i");
+  const gapWords = ["gap","difference","spread","differential","wedge","divergence","delta","distance"];
+  const plottedPair = "(?:the two|these two|those two|the 2|these 2|both|the selected|the plotted|the current|the|these|those) (?:series|lines)|them|the two|the pair";
+  const selectedGap = new RegExp("^(?:(?:show|what is|calculate|compute|find) )?(?:the )?(?:(?:"
+    +gapWords.join("|")+")(?: (?:between|of|for|across|in) (?:"+plottedPair+"))?|how far apart (?:are )?(?:"+plottedPair+")|subtract (?:the )?second (?:series |line )?from (?:the )?first(?: series| line)?)$","i");
+  const namedGap = new RegExp("^(?:(?:show|what is|calculate|compute|find) )?(?:the )?(?:"+gapWords.join("|")+
+    ") between (.+?) (?:and|versus|vs\\.?|minus) (.+)$","i");
+  const michiganSource=/^(?:the )?(?:(?:university of|u(?:\.? of)?\.?|u of) )?michigan(?:['’]s)?\s+/i;
+  function michiganHorizon(text) {
+    const horizon=text.replace(michiganSource,"").toLowerCase()
+      .replace(/[–—]/g,"-").replace(/(?:inflation )?(?:expectations|ahead)$/,"").trim();
+    if (/^(?:one|1)[ -]?(?:y|yr|year)s?$/.test(horizon)) return "exp_mich_1";
+    if (/^(?:five|5)(?:\s*(?:to|-)\s*(?:ten|10))?[ -]?(?:y|yr|year)s?$/.test(horizon)) return "exp_mich_5_10";
+  }
+  function namedGapCommand(match,period) {
+    const [,left,right]=match;
+    const first=michiganHorizon(left),second=michiganHorizon(right);
+    if (first && second && (michiganSource.test(left) || michiganSource.test(right)))
+      return {action:"namedGap",series:"["+first+"]",other:"["+second+"]",period};
+    return {action:"namedGap",series:left,other:right,period};
+  }
+  function selectedGapSuggestions(text) {
+    const view=viewOperand(text);
+    const prefix=view?.lead || "";
+    const operand=view?.operand ?? text;
+    if (!operand.trim()) return [];
+    const matches=gapWords.flatMap(word=>[word+" between the two series","the "+word+" between the two series",
+      word+" between them","the "+word+" between them","the "+word+" between Michigan's 5yr and 1yr"]);
+    const named=operand.match(/^((?:the )?\w+ between (.+?) (?:and|versus|vs\.?)\s+)(.*)$/i);
+    if (named && michiganSource.test(named[2])) {
+      const horizon=michiganHorizon(named[2]);
+      if (horizon) {
+        const other=horizon==="exp_mich_1" ? "5" : "1";
+        matches.unshift(...[other+"yr",other+" yr",other+"-year",other+" year"].map(term=>named[1]+term));
+      }
+    }
+    return matches.filter(choice=>choice.toLowerCase().replace(/’/g,"'").startsWith(operand.toLowerCase().replace(/’/g,"'")))
+      .map(choice=>prefix+operand+choice.slice(operand.length));
+  }
   function selectedAverages(text,period) {
     if (/^(?:(?:show|add|compare with|compare against) )?(?:the )?(?:historical|historic|full[- ]history|long[- ]run) (?:averages?|means?)\.?$/i.test(text))
       return {action:"selectedAverages",size:undefined,period};
@@ -212,7 +250,11 @@ const ChartCommands = (() => {
         "their START–END averages","their averages between START and END"];
     return choices.map(choice=>base+choice).filter(choice=>choice.toLowerCase().startsWith(text.toLowerCase()));
   }
-  function seriesRequestSuggestions(text, hasSeries, companion=false) {
+  function allowedRateOption(option,available) {
+    const request=option.match(/^in (.+?)(?: terms| basis)?$/i);
+    return !request || available==null || available.includes(rateToken(request[1]));
+  }
+  function seriesRequestSuggestions(text, hasSeries, companion=false, ratesFor) {
     const view=viewOperand(text);
     if (!view) {
       const prefix=text.replace(/[’‘ʼ]/g,"'").toLowerCase();
@@ -232,10 +274,11 @@ const ChartCommands = (() => {
       const operand=analyzeStyle(name).name.replace(/,$/,"");
       if (!hasSeries(operand)) continue;
       const hasRate=Boolean(seriesQuery(operand).rate);
+      const available=ratesFor?.(operand);
       const options=companion ? [...seriesContinuations,"both as bars","both as lines"]
         : seriesContinuations;
       for (const option of options) {
-        if (hasRate && option.startsWith("in ")) continue;
+        if ((hasRate && option.startsWith("in ")) || !allowedRateOption(option,available)) continue;
         const choice=lead+name+" "+option;
         if (choice.toLowerCase().startsWith(text.toLowerCase())) endings.add(choice);
       }
@@ -413,6 +456,10 @@ const ChartCommands = (() => {
     }
     const averages=selectedAverages(text,period);
     if (averages) return {...averages,...(recentMonths===undefined ? {} : {months:recentMonths})};
+    if (selectedGap.test(text)) return {action:"selectedGap",period,...(recentMonths===undefined ? {} : {months:recentMonths})};
+    const namedDifference=text.match(namedGap);
+    if (namedDifference && !/\b(?:average|mean)$/i.test(namedDifference[2]))
+      return {...namedGapCommand(namedDifference,period),...(recentMonths===undefined ? {} : {months:recentMonths})};
     const filtering=text.match(/^filter (.+?) (?:using|with|via) (.+)$/i);
     if (filtering) {
       const method=parseFilter(filtering[2]);
@@ -558,7 +605,7 @@ const ChartCommands = (() => {
     const key=word==="what is"?"what's":word;
     return (starterOptions[key] || (viewOperand(typed)?.operand==="" ? showTargets : [])).map(option=>typed.trimEnd()+" "+option);
   }
-  function afterSeries(prefix) {
+  function afterSeries(prefix,available) {
     if (/^detrend /i.test(prefix)) return [
       "using the HP filter", "using the 5-year trailing average", "using the 10-year trailing average",
       "using a linear trend", "using a quadratic trend", "using a cubic trend",
@@ -569,7 +616,7 @@ const ChartCommands = (() => {
       "relative to its START–END average", "relative to its 10-year trailing average",
       "against SERIES", "between START and END", "in m/m", "in 3m annualized", "as bars", "as lines",
       ...seriesContinuations,
-    ].filter(option=>!hasRate || !option.startsWith("in ")).map(option=>prefix+" "+option);
+    ].filter(option=>(!hasRate || !option.startsWith("in ")) && allowedRateOption(option,available)).map(option=>prefix+" "+option);
   }
   function contributionSuggestions(input) {
     const names=["core PCE","headline PCE","services","non-housing services","goods",
@@ -612,7 +659,7 @@ const ChartCommands = (() => {
     }
     return "";
   }
-  function predictivePhrases(text) {
+  function predictivePhrases(text,ratesFor) {
     const choices=[];
     const question=text.match(/^what['’]s\b/i);
     if (question) choices.push(...examples.filter(example=>example.startsWith("What is "))
@@ -638,11 +685,12 @@ const ChartCommands = (() => {
     if (last) choices.push(last[1]+" years", last[1]+" months");
     const rate=text.match(/^(.*\b(?:in|at|to))\s+([a-z0-9/ .-]*)$/i);
     const rateSubject=rate && rate[1].replace(/\s+(?:in|at|to)$/i,"");
-    const rateOperand=rateSubject && (viewOperand(rateSubject)?.operand ?? rateSubject)
+    const rateOperand=rateSubject && (viewOperand(rateSubject)?.operand ?? rateSubject.replace(/^(?:make|change|set) /i,""))
       .split(/\s+(?:against|versus|vs\.?|alongside|next to|together with|with)\s+/i).at(-1);
     if (rate && !seriesQuery(rateOperand).rate) {
+      const available=ratesFor?.(rateOperand);
       for (const value of ["m/m","monthly","month-over-month","3m annualized","6m annualized","y/y","year-over-year","an annual rate"])
-        choices.push(rate[1]+" "+value);
+        if (available==null || available.includes(rateToken(value))) choices.push(rate[1]+" "+value);
     }
     const shade=text.match(/^(shade\s+(?:from|between)\s+.+)$/i);
     if (shade) {
@@ -890,6 +938,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

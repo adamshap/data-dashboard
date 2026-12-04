@@ -309,3 +309,25 @@ assert.ok(commands.predictivePhrases("Show y/y Core PCE against Dallas Fed trimm
 const invalidPair=commands.parse("Show me y/y core PCE against the trimmed mean in y/y in monthly terms");
 assert.deepEqual(commands.seriesQuery(invalidPair.other),{name:"trimmed mean",rate:"monthly",conflictingRates:true});
 assert.deepEqual(commands.predictivePhrases("Show y/y Core PCE against trimmed mean in y/y in "),[]);
+for (const phrase of [
+  "Show me the gap between the two series",
+  "What's the spread between them?",
+  "Plot the difference between these two lines",
+  "Calculate the wedge between the selected series",
+  "How far apart are the two series?",
+  "Subtract the second series from the first series",
+]) assert.deepEqual(commands.parse(phrase),{action:"selectedGap",period:undefined},phrase);
+assert.equal(commands.inlineSuffix("Could I see the spr",commands.selectedGapSuggestions("Could I see the spr")),
+  "ead between the two series");
+const michigan=name=>name.toLowerCase()==="michigan sentiment";
+assert.ok(commands.seriesRequestSuggestions("Show Michigan sentiment ",michigan,false,()=>[]).every(s=>!s.includes(" in ")));
+assert.ok(commands.afterSeries("Show Michigan sentiment",[]).every(s=>!s.includes(" in ")));
+assert.deepEqual(commands.predictivePhrases("Show Michigan sentiment in ",()=>[]),[]);
+assert.deepEqual(commands.predictivePhrases("Show Dallas Fed trimmed mean in ",()=>["six","year"]),
+  ["Show Dallas Fed trimmed mean in 6m annualized","Show Dallas Fed trimmed mean in y/y","Show Dallas Fed trimmed mean in year-over-year"]);
+assert.deepEqual(commands.parse("Show me the gap between Michigan's 5yr and 1yr"),
+  {action:"namedGap",series:"[exp_mich_5_10]",other:"[exp_mich_1]",period:undefined});
+assert.deepEqual(commands.parse("Show the spread between Michigan’s 1-year and 5–10-year expectations"),
+  {action:"namedGap",series:"[exp_mich_1]",other:"[exp_mich_5_10]",period:undefined});
+assert.equal(commands.inlineSuffix("Show me the gap between Michigan's 5yr and 1y",
+  commands.selectedGapSuggestions("Show me the gap between Michigan's 5yr and 1y")),"r");

@@ -30,6 +30,7 @@ class BrowserDataTests(unittest.TestCase):
                         self.assertEqual('history' in small,before['id'] in DEFAULTS[prefix])
                         self.assertEqual(small['definition'],before['definition'])
                         rates=before['rates'];rate='reported' if 'reported' in rates else next((r for r in ['year','three','six','annualized','monthly'] if any(v is not None for v in rates.get(r,[]))),'year')
+                        self.assertEqual(small['available_rates'],[key for key,values in rates.items() if any(v is not None for v in values)])
                         values=rates.get(rate,[])
                         reference=[] if before.get('benchmark_unavailable') else [v for d,v in zip(original['dates'],values) if '2016-01'<=d<='2019-12' and v is not None]
                         heat=small['heatmap_preview'];self.assertEqual(heat['n'],len(reference))
