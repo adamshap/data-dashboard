@@ -1329,6 +1329,35 @@ const ChartCommands = (() => {
     const last = end.length===4 ? end+"-12" : end;
     return first <= last ? [first,last] : null;
   }
+  const commandAnalyses=new Set(["alternateRate","benchmark","relative","relativeTrailing","trend","rolling","rollingMedian",
+    "ema","centered","gaussian","bandpass","detrend","difference","hpTrend","hpCycle","trailingCycle","trailingTrend",
+    "rebase","log","multiply","divide","correlation","covariance","mean","median","standard deviation","variance",
+    "minimum","maximum","quantile","reference"]);
+  const commandActions=new Set(["addChartSeries","anchoredPath","axis","briefingChart","chooseDetrend","clear","clearEvents",
+    "clearSeries","color","compare","contributions","editLineDate","event","flipGap","historicalAverage","namedGap","overlay",
+    "plottedStatistic","range","rate","rateAll","recessionCompare","recessions","recolorShading","referenceLine","removeEvent",
+    "removeTrend","repeatChart","selectedAverages","selectedGap","shade","stat","style","removeSeries"]);
+  function commandIntent(command, text, outcome) {
+    const slug=value=>value.replace(/([A-Z])/g,"-$1").toLowerCase().replace(/[ .]+/g,"-");
+    const connector=companionConnectors.find(value=>(" "+text.toLowerCase()+" ").includes(" "+value+" "));
+    if (commandActions.has(command?.action)) {
+      const analysis=command.analysis?.kind || command.kind;
+      const detail=commandAnalyses.has(analysis) ? slug(analysis) :
+        command.action==="compare" && connector ? slug(connector).replace(/-$/,"") : "";
+      return [slug(command.action),detail].filter(Boolean).join("-");
+    }
+    if (outcome==="applied") return "series";
+    const cues=[
+      [/\bhp\b|\bhodrick\b/i,"hp-filter"],[/\b(?:cumulative|rebase|normalize)\b/i,"cumulative"],
+      [/\b(?:detrend|filter|moving average|trailing average)\b/i,"trend-or-filter"],
+      [/\b(?:relative|average|mean|benchmark)\b/i,"average-or-benchmark"],
+      [/\b(?:gap|spread|difference|minus)\b/i,"gap"],[/\b(?:correlation|covariance|deviation)\b/i,"statistics"],
+      [/\b(?:recession|downturn)\b/i,"recession"],[/\b(?:shade|event|horizontal|goal)\b/i,"annotation"],
+      [/\b(?:stack|stacked|contributions?)\b/i,"contributions"],[/\b(?:color|colour|axis|bars|lines)\b/i,"chart-style"],
+    ];
+    return cues.find(([pattern])=>pattern.test(text))?.[1] ||
+      (connector ? "compare-"+slug(connector).replace(/-$/,"") : "other");
+  }
   const mean = values => values.reduce((sum,v)=>sum+v,0)/values.length;
   function quantile(values, fraction) {
     const sorted=[...values].sort((a,b)=>a-b);
@@ -1532,6 +1561,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandIntent,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
