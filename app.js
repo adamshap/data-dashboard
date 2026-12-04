@@ -2569,7 +2569,7 @@ function chartTitle() {
   if (spendingView) return items.some(s=>s.contribution_scope==="gdp") ? "Contributions to Real GDP Growth" : "Real Activity";
   if (!items.length) return "Inflation Indicators";
   const contributionScopes=new Set(items.filter(s=>s.contribution_scope).map(s=>s.contribution_scope));
-  if (chart?.data.datasets.some(d=>d.stack==="contributions")) {
+  if (typeof chart!=="undefined" && chart?.data.datasets.some(d=>d.stack==="contributions")) {
     const breakdown=contributionBreakdowns[items.map(contributionScope).find(Boolean)];
     if (breakdown?.title) return breakdown.title;
   }
