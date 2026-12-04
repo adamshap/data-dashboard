@@ -4,7 +4,7 @@ const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"a
 for (const [file,spendingView,laborView] of [["data.json",false,false],["spending-data.json",true,false],["labor-data.json",false,true]]) {
  const data=JSON.parse(fs.readFileSync(path.join(root,file),"utf8"));
  const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},heatmapRates:{},chartAxes:{},horizons:["monthly","annualized","three","six","year"],format:v=>v==null?"—":v.toFixed(2),$:()=>({value:"series"})});
- vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function comparisonStatistics("),source.indexOf("function rateModeLabel("))+source.slice(source.indexOf("function axisLabel("),source.indexOf("function syncPicker("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
+ vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function axisLabel("),source.indexOf("function syncPicker("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
  for (const s of data.series) {
   if (!ctx.hasSeriesRates(s)) {
    for (const h of ["monthly","three","year"]) {
@@ -81,8 +81,6 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   ctx.chartRates.headline="monthly";ctx.chartRates.core="year";
   assert.deepEqual(ctx.valuesFor(a,"series"),a.rates.monthly);
   assert.deepEqual(ctx.valuesFor(b,"series"),b.rates.year);
-  assert.equal(ctx.comparisonStatistics(a,b,"series",data.dates,"2020-01","2026-10").compatible,false,"Different horizons cannot produce an average gap");
-  ctx.chartRates.core="monthly";assert.equal(ctx.comparisonStatistics(a,b,"series",data.dates,"2020-01","2026-10").compatible,true);
  }
  if (spendingView) {
   const pce=data.series.find(s=>s.id==="real_pce"),gdp=data.series.find(s=>s.id==="real_gdp");

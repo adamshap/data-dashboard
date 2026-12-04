@@ -41,7 +41,6 @@ jobs:
           node automation/tests/test_date_slider.js
           node automation/tests/test_source_details.js
           node automation/tests/test_mobile_table_note.js
-          node automation/tests/test_series_comparison.js
           node automation/tests/test_heatmap.js
           node automation/tests/test_spending.js
           node automation/tests/test_labor.js

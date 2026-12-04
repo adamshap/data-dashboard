@@ -1280,70 +1280,6 @@ function renderSources() {
     ? "Sources and brief definitions for the selected series."
     : "Choose a series to see its source and definition.";
 }
-function comparisonStatistics(a, b, rate, dates, start, end) {
-  const av = valuesFor(a, rate) || [], bv = valuesFor(b, rate) || [], pairs = [];
-  dates.forEach((date, i) => {
-    if (date >= start && date <= end && Number.isFinite(av[i]) && Number.isFinite(bv[i]))
-      pairs.push({date, a: av[i], b: bv[i]});
-  });
-  const n = pairs.length,
-    kind = s => s.measure_type || "inflation",
-    compatible = kind(a) !== "momentum" && kind(a) === kind(b) &&
-      (a.unit || "percent") === (b.unit || "percent") && a.unit !== "index" && b.unit !== "index" && (a.horizon || "") === (b.horizon || "") &&
-      (rate !== "series" || seriesRateLabel(a,rate) === seriesRateLabel(b,rate));
-  if (!n) return {n, compatible, gap: null, correlation: null};
-  const meanA = pairs.reduce((sum, p) => sum + p.a, 0) / n,
-    meanB = pairs.reduce((sum, p) => sum + p.b, 0) / n;
-  let cross = 0, varianceA = 0, varianceB = 0;
-  for (const p of pairs) {
-    const da = p.a - meanA, db = p.b - meanB;
-    cross += da * db;
-    varianceA += da * da;
-    varianceB += db * db;
-  }
-  return {n, compatible, first: pairs[0].date, last: pairs[n - 1].date,
-    gap: compatible ? meanA - meanB : null,
-    correlation: n >= 3 && varianceA > 0 && varianceB > 0
-      ? Math.max(-1, Math.min(1, cross / Math.sqrt(varianceA * varianceB))) : null};
-}
-function rateModeLabel() { return "each series’ selected rate"; }
-function renderComparison() {
-  const items = chartSeries(),
-    aSelect = $("comparison-a"), bSelect = $("comparison-b");
-  $("comparison-empty").hidden = items.length >= 2;
-  $("comparison-content").hidden = items.length < 2;
-  if (items.length < 2) return;
-  const aId = selected.includes(aSelect.value) ? aSelect.value : selected[0],
-    bId = selected.includes(bSelect.value) && bSelect.value !== aId
-      ? bSelect.value : selected.find(id => id !== aId);
-  for (const [select, value] of [[aSelect, aId], [bSelect, bId]]) {
-    select.replaceChildren(...items.map(s => {
-      const option = document.createElement("option");
-      option.value = s.id;
-      option.textContent = seriesLabel(s);
-      return option;
-    }));
-    select.value = value;
-  }
-  const a = items.find(s => s.id === aId), b = items.find(s => s.id === bId),
-    stats = comparisonStatistics(a, b, $("rate").value, data.dates, $("start").value, $("end").value);
-  $("comparison-period").textContent = stats.n
-    ? `${chartDateLabel(stats.first)} – ${chartDateLabel(stats.last)} · ${stats.n} matched ${quarterlyChart() ? stats.n === 1 ? "quarter" : "quarters" : stats.n === 1 ? "month" : "months"} · ${$("rate").selectedOptions[0].text}`
-    : "No overlapping observations in the selected date range.";
-  const gap = stats.gap === null ? null : Math.abs(stats.gap) < .005 ? 0 : stats.gap;
-  $("comparison-gap").textContent = gap === null ? "—" : (gap > 0 ? "+" : "") + (isLaborView() ? laborDisplay(a,gap,$("rate").value).replace(/%$/, " pp") : gap.toFixed(2)+(a.unit === "billions" ? " bn" : a.unit === "thousands" ? " thousand" : a.unit === "millions" ? " mn" : " pp"));
-  $("comparison-correlation").textContent = stats.correlation === null ? "—" : stats.correlation.toFixed(2);
-  const notes = [`Uses ${rateModeLabel()} and matched ${quarterlyChart() ? "quarters" : "months"} only; missing observations are not filled.`];
-  if (!stats.compatible) notes.push("Average gap requires matching units, measure types and horizons.");
-  if (stats.n && stats.correlation === null) notes.push("Correlation needs at least 3 matched values and variation in both series.");
-  $("comparison-note").textContent = notes.join(" ");
-}
-for (const id of ["comparison-a", "comparison-b"])
-  $(id).addEventListener("change", () => {
-    const other = $(id === "comparison-a" ? "comparison-b" : "comparison-a");
-    if (other.value === $(id).value) other.value = selected.find(value => value !== $(id).value);
-    renderComparison();
-  });
 function chartValuesFor(s, rate) {
   const values = valuesFor(s, rate);
   if (quantityChartDivisor(s) !== 1) return values.map(v=>v === null ? null : v/1000);
@@ -1446,7 +1382,6 @@ function draw() {
   syncDateSlider();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
   if (isLaborView()) $("status").textContent = "Payrolls through " + month(data.bea_through) + " · JOLTS through " + month(data.series.find(s=>s.id==="jtsjor").through);
-  renderComparison();
   $("csv").disabled = selected.length === 0;
   $("png").disabled = selected.length === 0;
   $("share").disabled = selected.length === 0;
