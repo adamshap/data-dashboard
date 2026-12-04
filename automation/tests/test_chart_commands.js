@@ -457,6 +457,22 @@ for (const [phrase,target,overlaySeries,period] of [
   assert.equal(part,phrase);
   assert.deepEqual(commands.parse(part),{action:"contributions",target,component:undefined,rate:undefined,period,overlaySeries,barsOnly:true});
 }
+for (const phrase of ["Make the COVID shading dark blue","Change the color of the COVID shading to dark blue",
+  'Recolor the shaded area labeled "COVID" as dark blue']) {
+  assert.deepEqual(commands.parse(phrase),{action:"recolorShading",label:"COVID",color:"#174f7c",shadeTone:"dark",shadeStyle:"dark blue"},phrase);
+}
+for (const [phrase,series,barRate,lineRate] of [
+  ["Show GDP with quarterly annualized bars and a four-quarter line","GDP","three","year"],
+  ["Plot core PCE with 1-month annualized bars and a 3-month annualized line","core PCE","annualized","three"],
+  ["Plot 1-month annualized core PCE as bars and its 3-month annualized growth as a line","core PCE","annualized","three"],
+  ["Show quarterly annualized GDP as bars and four-quarter GDP as a line","GDP","three","year"],
+]) {
+  const plotted=commands.parse(phrase);
+  assert.equal(plotted?.series,series,phrase);
+  assert.equal(plotted.type,"bar",phrase);
+  assert.equal(plotted.rate,barRate,phrase);
+  assert.deepEqual(plotted.analysis,{kind:"alternateRate",rate:lineRate,type:"line"},phrase);
+}
 const targetChart=commands.parse("Show headline and core PCE against the Fed's 2% goal");
 assert.deepEqual(targetChart.analysis,{kind:"reference",level:2,target:true});
 assert.deepEqual(commands.transform(targetChart.analysis,[1,null,3],[1,null,3]),[2,2,2]);
