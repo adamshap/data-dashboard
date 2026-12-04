@@ -26,9 +26,7 @@ const ChartCommands = (() => {
     "What is the median of SERIES?", "What is the minimum of SERIES?", "What is the maximum of SERIES?",
     "Remove a trend line for SERIES", "Clear analysis",
     "Add recession bars", "Remove recession shading",
-    "Add an event on May 2016 labeled LABEL", "Add an event in 2016 labeled LABEL",
-    "I want an event bar on September 2001 labeled LABEL", "Put an event line at March 2016 labeled LABEL",
-    "Draw a vertical marker at May 2016 labeled LABEL", "Mark September 2001 as an event labeled LABEL",
+    "Add an event on DATE", "Put an event line at DATE", "Draw a vertical marker at DATE",
     "Remove event LABEL", "Clear events", "Shade from START to END and label it LABEL",
     "Filter SERIES using the HP filter", "Filter SERIES using a moving median",
   ];
@@ -390,6 +388,11 @@ const ChartCommands = (() => {
   const eventAnchor = "(?:on the date of|at the date of|for the date of|dated|as of|starting in|starting on|at|on|in|during|around|for)";
   const eventPattern = new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+" "+eventAnchor+" (.+)$","i");
   const eventReverse = new RegExp("^"+eventVerb+" (.+?) as (?:an? |the )?"+eventNoun+"$","i");
+  function dateAnnotationIntent(input) {
+    const text=normalize(input);
+    return /\bevents?\b|^(?:annotate|shade)\b|\brecession (?:bars?|shading|bands?)\b/i.test(text) ||
+      new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+"\\b| as (?:an? |the )?"+eventNoun+"\\b","i").test(text);
+  }
   const contributionTargets = {
     gdp:/^(?:real )?(?:gdp|gross domestic product)(?: growth)?$/,
     headline:/^(?:(?:headline|overall|total) (?:pce|inflation)|headline|overall|pce)$/,
@@ -439,7 +442,8 @@ const ChartCommands = (() => {
       ...(bars && !includeTotal && !together ? {barsOnly:true} : {})};
   }
   const baseDate = "(\\d{4}(?:-\\d{2})?|[a-z]+ \\d{4}|\\d{4}[ -]?q[1-4]|q[1-4] \\d{4}|\\d{2})";
-  const growthRequest = new RegExp("^(?:(?:show|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
+  const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
+  const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const normalizeRequest = new RegExp("^(?:show )?(?:normali[sz]e|index|rebase) (.+?) (?:to(?: 100 (?:in|on|at))?|using|relative to) "+baseDate+"$","i");
   function sharedPce(text) {
     const pair=text.match(/^(?:the )?(core|headline)(?: pce)? (?:and|&|versus|vs\.?|against) (core|headline)(?: pce)?(?: inflation)?$/i);
@@ -447,12 +451,13 @@ const ChartCommands = (() => {
     return pair.slice(1).map(name=>name+" PCE");
   }
   function anchoredRequest(text) {
-    const growth=text.match(growthRequest);
+    const growth=text.match(growthRequest) || text.match(shortGrowthRequest);
     const match=growth || text.match(normalizeRequest);
     if (!match) return null;
     const series=/^(?:(?:the|this|these|those|all|selected|current|plotted) )*(?:series|chart|them|it)$/i.test(match[1])
       ? undefined : match[1];
-    const names=series && sharedPce(series);
+    const pair=growth && series?.match(/^(.+?) (?:against|versus|vs\.?|alongside|side by side with|next to|compared (?:with|to)|and(?= cumulative )) (.+)$/i);
+    const names=series && (sharedPce(series) || pair?.slice(1).map(name=>name.replace(/^(?:the )?cumulative (?:(?:growth|change)(?: of| in| for)? )?/i,"")));
     return {action:"anchoredPath",kind:growth ? "cumulativeGrowth" : "normalizedIndex",series,base:match[2],end:match[3],
       ...(names ? {names} : {})};
   }
@@ -667,7 +672,7 @@ const ChartCommands = (() => {
     show:showTargets,
     plot:showTargets,
     add:["SERIES", "a trend line for SERIES", "a 12-month moving average of SERIES",
-      "recession bars", "an event on May 2016 labeled LABEL", "the average of SERIES between START and END"],
+      "recession bars", "an event on DATE", "the average of SERIES between START and END"],
     "what's":["the average of SERIES", "the standard deviation of SERIES", "the correlation between SERIES and SERIES",
       "the median of SERIES", "the variance of SERIES", "the 90th percentile of SERIES",
       "the minimum of SERIES", "the maximum of SERIES"],
@@ -698,7 +703,10 @@ const ChartCommands = (() => {
       allowedRateOption(option,available)).map(option=>prefix+" "+option);
   }
   function anchoredOperand(text) {
-    return text.match(/^((?:show(?: me)? |calculate |compute )?(?:the )?(?:cumulative|compounded|total) (?:growth|change|inflation) (?:of|in|for) |(?:normali[sz]e|rebase|index) )(.*)$/i);
+    const view=viewOperand(text);
+    const operand=view?.operand ?? text;
+    const match=operand.match(/^((?:compare |calculate |compute )?(?:the )?(?:(?:cumulative|compounded|total) (?:growth|change|inflation) (?:of|in|for) |cumulative )|(?:normali[sz]e|rebase|index) )(.*)$/i);
+    return match && [text,(view?.lead || "")+match[1],match[2]];
   }
   function anchoredSuggestions(text) {
     const lead=anchoredOperand(text);
@@ -743,7 +751,7 @@ const ChartCommands = (() => {
     const prefix=input.toLowerCase();
     for (const option of choices) {
       // Tab completes text up to a variable the user needs to supply.
-      const placeholder=option.search(/\b(?:SERIES|START|END|LABEL|N)\b/);
+      const placeholder=option.search(/\b(?:SERIES|START|END|DATE|LABEL|N)\b/);
       const target=placeholder<0 ? option : option.slice(0,placeholder);
       if (target.toLowerCase().startsWith(prefix) && target.length>input.length)
         return target.slice(input.length);
@@ -771,7 +779,11 @@ const ChartCommands = (() => {
     const filterConnector=text.match(/^(filter .+?) (u[a-z]*)$/i);
     if (filterConnector && "using".startsWith(filterConnector[2].toLowerCase()))
       choices.push(filterConnector[1]+" using ");
-    const month=text.match(/^(.+\b(?:from|since|between|to|through|on|at|during)) ([a-z]+)$/i);
+    const annotation=dateAnnotationIntent(text);
+    const eventSetup=annotation && text.match(new RegExp("^("+eventVerb+" (?:an? |the )?"+eventNoun+")\\s*(?:(on|at|in)\\s*)?$","i"));
+    if (eventSetup) choices.push(eventSetup[1]+" "+(eventSetup[2] || "on")+" DATE");
+    const month=text.match(/^(.+\b(?:from|since|between|to|through|on|at|during)) ([a-z]+)$/i)
+      || (annotation && text.match(/^(.+\bin) ([a-z]+)$/i));
     if (month) {
       for (const value of ["January","February","March","April","May","June","July","August","September","October","November","December"])
         choices.push(month[1]+" "+value+" ");
@@ -782,7 +794,7 @@ const ChartCommands = (() => {
     const rateSubject=rate && rate[1].replace(/\s+(?:in|at|to)$/i,"");
     const rateOperand=rateSubject && (viewOperand(rateSubject)?.operand ?? rateSubject.replace(/^(?:make|change|set) /i,""))
       .split(/\s+(?:against|versus|vs\.?|alongside|next to|together with|with)\s+/i).at(-1);
-    if (rate && !seriesQuery(rateOperand).rate) {
+    if (rate && !anchoredOperand(text) && !annotation && !seriesQuery(rateOperand).rate) {
       const available=ratesFor?.(rateOperand);
       for (const value of ["m/m","monthly","month-over-month","3m annualized","6m annualized","y/y","year-over-year","an annual rate"])
         if (available==null || available.includes(rateToken(value))) choices.push(rate[1]+" "+value);
@@ -1048,6 +1060,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
