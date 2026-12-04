@@ -35,6 +35,11 @@ const ChartCommands = (() => {
     "Show unemployment against the CBO natural rate",
     "Make the COVID shading dark blue", "Show GDP with quarterly annualized bars and a four-quarter line",
     "Plot core PCE with 1-month annualized bars and a 3-month annualized line",
+    "Compare real spending in the 2007 and 2020 recessions",
+    "Compare unemployment during the Great Recession and COVID, aligned at each peak",
+    "Overlay real GDP around the 2001 and 2007 recession peaks",
+    "Show the historical average of core PCE between 1990 and 2000",
+    "End the historical average line at 2000",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -379,7 +384,7 @@ const ChartCommands = (() => {
     }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
   }
   function split(text) {
-    const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|normalize|normalise|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear|over ?lay|super ?impose|superpose|layer)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
+    const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|normalize|normalise|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear|over ?lay|super ?impose|superpose|layer|end|stop|shorten|trim|truncate|extend|clip|cap)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
     const requests=[];
     for (const part of parts) {
@@ -713,8 +718,108 @@ const ChartCommands = (() => {
     return {action:"briefingChart",series:style.name,type:style.type,period,months,
       analysis:{kind:"reference",level,target}};
   }
+  const recessionAliases=[
+    [/\b(?:the )?(?:great recession|global financial crisis|financial crisis|gfc|housing bust)\b/i,"2007"],
+    [/\b(?:the )?(?:covid(?:[- ]?19)?|pandemic|coronavirus)(?: recession| downturn| slump)?\b/i,"2020"],
+    [/\b(?:the )?(?:dot[- ]?com(?: bust| crash| recession| downturn)?|tech bust)\b/i,"2001"],
+  ];
+  // NBER dates quarterly peaks independently of monthly peaks.
+  const quarterlyPeaks={
+    "1945-02":"1945-03","1948-11":"1948-12","1953-07":"1953-06","1957-08":"1957-09",
+    "1960-04":"1960-06","1969-12":"1969-12","1973-11":"1973-12","1980-01":"1980-03",
+    "1981-07":"1981-09","1990-07":"1990-09","2001-03":"2001-03","2007-12":"2007-12","2020-02":"2019-12",
+  };
+  const namedRecessionYears=new Set(["1945","1948","1949","1953","1954","1957","1958","1960","1961","1969",
+    "1970","1973","1974","1975","1980","1981","1982","1990","1991","2001","2007","2008","2009","2020"]);
+  const recessionYear="(?:18|19|20)\\d{2}";
+  const recessionMonth="(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+  const recessionEpisode="(?:"+recessionMonth+" )?("+recessionYear+")(?:\\s*[-–—/]\\s*(?:\\d{4}|\\d{2}))?(?: (?:recessions?|downturns?|slumps?|contractions?)(?: peaks?)?)?";
+  const recessionPair=new RegExp("(?<!\\d)(?:the )?"+recessionEpisode+"\\s*(?:,?\\s*(?:and|versus|vs\\.?|against|with|compared (?:to|with|against)|to|or|&)\\s*|,\\s*)(?:(?:in|during|around) )?(?:the )?"+recessionEpisode+"(?!\\d)","i");
+  function recessionRequest(input) {
+    const initial=input.replace(/[.!?]+$/,"").replace(/[’‘]/g,"'").replace(/\s+/g," ").trim();
+    if (/\bpre[ -]?(?:pandemic|covid)\b/i.test(initial)) return null;
+    const cue=/\b(?:recessions?|downturns?|slumps?|contractions?|business cycle peaks?|peaks?|peak[- ]align(?:ed|ment)?)\b/i.test(initial)
+      || recessionAliases.some(([alias])=>alias.test(initial));
+    let text=initial;
+    for (const [alias,year] of recessionAliases) text=text.replace(new RegExp(alias.source,"gi"),year);
+    const verb=text.match(/^(?:(?:please|can you|could you|would you) )*(?:(?:can i|could i|may i|let me) )?(?:(?:compare|overlay|overlap|superimpose|plot|graph|chart|display|show|line up|align|match up|put|look at|visuali[sz]e)(?: me| us)?|how did|what happened to|how was|how does|i want to (?:see|compare|plot)|i'd like to (?:see|compare|plot))\s+/i);
+    if (!verb || (!cue && !/^compare\b/i.test(verb[0].trim()))) return null;
+    text=text.slice(verb[0].length);
+    let mode="values";
+    text=text.replace(/(?:,? (?:and )?)?(?:(?:with |using )?(?:both |each )?(?:peaks? (?:set|indexed|normalized|normalised|rebased) to 100)|(?:indexed|normalized|normalised|rebased|index|normalize|normalise|rebase)(?: (?:both|them|each|the series))? to 100)(?: (?:at|on|from) (?:each |the |their )?(?:recession )?peaks?)?/i,()=>{
+      mode="index"; return "";
+    }).replace(/,? (?:as |in |using )?(?:cumulative )?(percent(?:age)? change|change|difference) (?:since|from|relative to) (?:each |the |their )?(?:recession )?peaks?/i,(_match,change)=>{
+      mode=/^percent/i.test(change) ? "percent" : "change"; return "";
+    });
+    const window=/\b(\d+)\s*[- ]?(months?|quarters?|years?) (?:(?:on )?either side of|on both sides of|around) (?:each |the |their )?(?:recession )?peaks?\b/i;
+    const both=text.match(window);
+    const timings={};
+    if (both) {
+      timings.before=timings.after=[Number(both[1]),both[2].toLowerCase()];
+      text=text.replace(window,"");
+    }
+    text=text.replace(/(?:,? (?:and |to |from |for )?)?(\d+)\s*[- ]?(months?|quarters?|years?) (before|after|leading up to|following)(?: (?:each |the |their )?(?:(?:recession |cycle )?peaks?|recessions?))?/gi,(_match,n,unit,direction)=>{
+      timings[/^(?:after|following)$/i.test(direction)?"after":"before"]=[Number(n),unit.toLowerCase()];
+      return "";
+    });
+    text=text.replace(/,? (?:and )?(?:(?:align(?:ed)?|lin(?:e|ed) up|start(?:ing)?|anchor(?:ed)?|center(?:ed)?|centre(?:d)?) (?:both |them |the series |the lines |the paths |each )?(?:at|on|to|around|from)|(?:with )?(?:month|quarter|time) (?:0|zero) (?:at|on|as)) (?:each |the |their |both )?(?:(?:business cycle|recession|cycle) )?peaks?(?: (?:aligned|lined up|at (?:month|quarter|time) (?:0|zero)))?/gi,"")
+      .replace(/,? (?:and )?(?:align|line up|match) (?:their|the|both) (?:recession )?peaks?\b/gi,"")
+      .replace(/,? (?:with )?(?:each|both|their|the) (?:recession )?peaks? (?:aligned|lined up|at (?:month|quarter|time) (?:0|zero))/gi,"");
+    const pair=text.match(recessionPair);
+    if (!pair || (!cue && (!namedRecessionYears.has(pair[1]) || !namedRecessionYears.has(pair[2])))) return null;
+    const before=text.slice(0,pair.index).trim().replace(/[, ]+$/,"")
+      .replace(/ (?:in|during|across|around|between|through|over|for|from|at|after|at the start of|in the wake of|before and after) (?:the )?(?:(?:two |different )?(?:nber )?(?:recessions?|downturns?|peaks?)(?: of| in)? )?$/i,"")
+      .replace(/ (?:in|during|across|around|between|through|over|for|from|at|after|at the start of|in the wake of)(?: the)?$/i,"")
+      .replace(/ (?:fare|perform(?:ed)?|behave(?:d)?|move(?:d)?|change(?:d)?|look(?:ed)?|do|evolve(?:d)?|recover(?:ed)?|fell|rose|declined|increased)$/i,"");
+    const after=text.slice(pair.index+pair[0].length).trim().replace(/^, ?/,"");
+    const afterSeries=after.match(/^(?:for|in|of|using|with|showing) (.+)$/i)?.[1];
+    const series=(afterSeries && (!before || /^(?:(?:the )?(?:recessions?|downturns?|peaks?)(?: in| of)?|in|between)$/i.test(before)) ? afterSeries : before)
+      .replace(/^(?:me |us )?(?:the )?(?:(?:path|history|trajectory|comparison) of |what happened to |how (?:much |far )?|peak[- ]aligned )?/i,"")
+      .replace(/ (?:paths?|trajector(?:y|ies)|side by side|on (?:one|the same) chart)$/i,"").trim();
+    if (after && !afterSeries && !/^(?:(?:recession |business cycle )?peaks?|on (?:one|the same) chart|side by side|around (?:each|the) peak)$/i.test(after))
+      return null;
+    if (!series || /^(?:the )?(?:recessions?|downturns?|peaks?)$/i.test(series) ||
+        /\b(?:average|benchmark|correlation|volatility|standard deviation)\b/i.test(series) && !cue) return null;
+    return {action:"recessionCompare",series,episodes:[pair[1],pair[2]],mode,...timings};
+  }
+  function recessionOffset(date,offset) {
+    const [year,month]=date.split("-").map(Number);
+    const index=year*12+month-1+offset;
+    return Math.floor(index/12)+"-"+String(index%12+1).padStart(2,"0");
+  }
+  function findRecession(year,periods,quarterly) {
+    const recessions=periods.map(({start,end})=>{
+      const peak=recessionOffset(start,-1);
+      return {peak,trough:recessionOffset(end,-1)};
+    });
+    const dates=recessions.find(item=>item.peak.slice(0,4)===year) ||
+      recessions.find(item=>item.peak.slice(0,4)<=year && year<=item.trough.slice(0,4));
+    return dates && {...dates,anchor:quarterly ? quarterlyPeaks[dates.peak] : dates.peak};
+  }
+  function alignRecessionPaths(dates,values,episodes,{before,after,quarterly,mode}) {
+    const step=quarterly ? 3 : 1;
+    const offsets=Array.from({length:before+after+1},(_,i)=>i-before);
+    const observations=new Map(dates.map((date,i)=>[date,values[i]]));
+    const paths=episodes.map(episode=>{
+      const base=observations.get(episode.anchor);
+      if (mode!=="values" && (!Number.isFinite(base) || (mode!=="change" && base<=0))) return null;
+      const calendar=offsets.map(offset=>recessionOffset(episode.anchor,step*offset));
+      const points=calendar.map(date=>{
+        const value=observations.get(date);
+        if (!Number.isFinite(value)) return null;
+        if (mode==="index") return 100*value/base;
+        if (mode==="percent") return 100*(value/base-1);
+        if (mode==="change") return value-base;
+        return value;
+      });
+      return {...episode,calendar,points};
+    });
+    return {offsets,paths};
+  }
   function parse(input) {
     const raw=input.trim();
+    const recession=recessionRequest(raw);
+    if (recession) return recession;
     const recolor=recolorShading(raw.replace(/^(?:(?:can|could|would) you |please )+/i,"").replace(/[.!?]+$/,""));
     if (recolor) return recolor;
     const recessionOverlay=raw.match(/ (?:with|plus|including) (?:the )?(?:NBER )?(?:recession (?:bars|shading|bands)|recessions shaded)$/i);
@@ -752,6 +857,12 @@ const ChartCommands = (() => {
     const recessions=text.match(/^(add|show|enable|turn on|hide|remove|disable|turn off) (?:the )?(?:(?:nber|u\.s\.) )?(?:recession(?:s| (?:bars|shading|bands))|shading for recessions)$/i);
     if (recessions) return {action:"recessions",enabled:/^(?:add|show|enable|turn on)$/i.test(recessions[1])};
     if (/^shade (?:the )?(?:nber )?recessions$/i.test(text)) return {action:"recessions",enabled:true};
+    const endAverage=text.match(new RegExp("^(?:end|stop|shorten|truncate|trim|extend|cut(?: off)?|clip|cap|limit|finish) (?:the )?(?:(?:(?:historical|historic|benchmark) )?(?:average|mean)(?: line)?|(?:historical|historic|benchmark) line|line|it) (?:at|in|on|through|to|until|as of|on the date of) "+baseDate+"$","i"));
+    if (endAverage) return {action:"endHistoricalLine",end:endAverage[1]};
+    const historicalAverage=text.match(new RegExp("^(?:(?:show|add|plot|calculate|draw) )?(?:the )?(?:historical|historic|long[- ]run) (?:average|mean)(?: line)? (?:of|for|on) (.+?) (?:(?:between|from|over|during|for|in) )?"+baseDate+"\\s*(?:and|to|through|until|[–—-])\\s*"+baseDate+"$","i"));
+    const possessiveAverage=!historicalAverage && text.match(new RegExp("^(?:show|plot|draw|add) (.+?)'s (?:historical|historic|long[- ]run) (?:average|mean)(?: line)? (?:between|from|over|during|for|in) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i"));
+    const averageLine=historicalAverage || possessiveAverage;
+    if (averageLine) return {action:"historicalAverage",series:averageLine[1],period:averageLine.slice(2)};
     let period, lambda;
     const window = new RegExp("\\s+(?:between|from|over|covering) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i");
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
@@ -1052,6 +1163,14 @@ const ChartCommands = (() => {
   }
   function predictivePhrases(text,ratesFor) {
     const choices=[];
+    if (/\b(?:recessions?|downturns?|great recession|gfc|covid|pandemic|recession peaks?)\b/i.test(text) ||
+        /^(?:compare|overlay|align|line up) /i.test(text)) {
+      const stem=text.trimEnd();
+      const compare=recessionRequest(stem);
+      if (compare && !/(?:peaks?|aligned)$/i.test(stem)) choices.push(stem+", aligned at each peak");
+      if (/ (?:in|during|around|across|between)$/i.test(stem))
+        choices.push(stem+" the 2007 and 2020 recessions");
+    }
     if (/^(?:fli|rev|swa|inv|neg|swi|change the sig)/i.test(text))
       choices.push("Flip the gap","Reverse the gap","Reverse the spread","Swap the difference",
         "Swap the order of the gap","Invert the spread","Negate the gap","Switch the gap order","Change the sign of the gap");
@@ -1374,6 +1493,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
