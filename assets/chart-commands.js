@@ -260,7 +260,10 @@ const ChartCommands = (() => {
       .replace(/\b(\d{1,3})[ -]?(?:yr|yrs)(?=\b)/gi,"$1-year")
       .replace(/^what'?s\b/i,"What is")
       .replace(/\bstd\.?\s*dev\b\.?/gi,"standard deviation")
-      .replace(/\bpre[ -]?(?:pandemic|covid(?:-19)?)\b|\bbefore (?:covid|the pandemic)\b/gi,"pre-pandemic")
+      .replace(/\bpre[ -]?(?:covid(?:-19)?|([a-z]{6,10}))\b/gi,(phrase,word)=>
+        !word || distance(word.toLowerCase(),"pandemic")<=2 ? "pre-pandemic" : phrase)
+      .replace(/\bbefore (?:covid(?:-19)?|(?:the )?([a-z]{6,10}))\b/gi,(phrase,word)=>
+        !word || distance(word.toLowerCase(),"pandemic")<=2 ? "pre-pandemic" : phrase)
       .replace(/\b(?:(\d{1,3})[ -]?)(m|y|q)\s+(?:ma|moving avg)\b/gi,(_,size,unit)=>
         size+"-"+({m:"month",y:"year",q:"quarter"})[unit.toLowerCase()]+" moving average")
       .replace(/(\[[a-z0-9_]+\])|\b([a-z]+)\b/gi,(token,id,word,offset,source)=>{
@@ -629,6 +632,44 @@ const ChartCommands = (() => {
   function averagePeriod(first,last,reference,period) {
     return first ? [first,last] : reference?.toLowerCase()==="pre-pandemic" ? prePandemic
       : period || (reference ? [null,null] : undefined);
+  }
+  function removedComponentRequest(text) {
+    const action="showRemovedComponent";
+    if (/^(?:what did you|what was (?:it |that )?)(?:\s+)(?:subtract|remove|take out|filter out|detrend(?: it| this| the series)? (?:by|with|against|using)|use (?:to detrend|as (?:the )?(?:baseline|benchmark)))(?: (?:from|out of) (?:it|this|the series))?$/i.test(text))
+      return {action};
+    const request=text.match(/^(?:show|add(?: back| in)?|include|put(?: back| in)?|bring (?:back|in)|plot|overlay|over lay|superimpose|superpose|insert|display|draw|layer(?: in)?|give|turn on|let me see|what (?:was|is)) (.+)$/i);
+    if (!request) return null;
+    const part=request[1]
+      .replace(/^(?:me )?(?:both )?(?:(?:the |this |that )?(?:detrended |adjusted )(?:series|data|chart|plot|result)|it) (?:and|with|alongside) /i,"")
+      .replace(/^(?:(?:me|a|an|the|that|this|its|their) )+/i,"")
+      .replace(/ (?:on(?:to)?|in) (?:the |this |my |same )*(?:chart|graph|plot)$/i,"")
+      .replace(/ (?:too|also|back|on top|as well)$/i,"")
+      .replace(/ as (?:a |an |the )?(?:dashed |horizontal |reference |separate )*line$/i,"")
+      .replace(/ (?:dashed )?line$/i,"");
+    const dated=part.match(new RegExp("^"+averageReference+"$","i")) ||
+      part.match(new RegExp("^(?:historical )?(?:average|mean|benchmark|baseline)(?: line)? (?:from|between|over|for|of) "+baseDate+
+        "\\s*(?:and|to|through|until|[–—-])\\s*"+baseDate+"$","i"));
+    if (dated) return {action,component:"average",period:dated[1] || dated[3]==="pre-pandemic"
+      ? averagePeriod(dated[1],dated[2],dated[3]?.toLowerCase()) : undefined};
+    const singleYear=part.match(/^(\d{4}) (?:average|mean|benchmark|baseline)$/i) ||
+      part.match(/^(?:average|mean|benchmark|baseline) (?:from|for|in|of) (\d{4})$/i);
+    if (singleYear) return {action,component:"average",period:[singleYear[1],singleYear[1]]};
+    if (/^(?:average|mean|baseline|benchmark) (?:from|for|over) pre-pandemic$/i.test(part))
+      return {action,component:"average",period:prePandemic};
+    const benchmark=part.match(new RegExp("^(pre-pandemic|"+baseDate+"\\s*(?:[–—-]|to|through|until)\\s*"+baseDate+") (?:baseline|benchmark)(?: line)?$","i"));
+    if (benchmark) return {action,component:"average",period:benchmark[2] ? benchmark.slice(2,4) : prePandemic};
+    const trailing=part.match(/^(\d+)[ -]?year (?:trailing|rolling) (?:average|mean)(?: line)?$/i);
+    if (trailing) return {action,component:"trailingTrend",years:Number(trailing[1])};
+    const trend=part.match(/^(?:(linear|quadratic|cubic|exponential|logarithmic|power) )?(?:fitted |estimated |underlying |original |removed |subtracted |detrending )?(?:trend(?: line)?|fit(?:ted line)?)$/i);
+    if (trend) return {action,component:"trend",trend:trend[1]?.toLowerCase()};
+    if (/^(?:hp|hodrick[–-]prescott)(?: filter| trend| fitted trend)(?: line)?$/i.test(part))
+      return {action,component:"hpTrend"};
+    if (/^(?:(?:historical|pre-pandemic|previous|original|subtracted|reference|fitted|removed|same) )*(?:average|mean)(?: line)?$/i.test(part))
+      return {action,component:"average",period:/^pre-pandemic/i.test(part) ? prePandemic : undefined};
+    if (/^(?:(?:original|underlying|removed|subtracted|same|previous|detrending|fitted|reference) )*(?:benchmark|baseline|filter|component|reference)(?: line| values)?$/i.test(part) ||
+        /^(?:what|whatever|part|component|trend|average|mean|line|fit|benchmark|baseline) (?:that )?(?:you |we |was |got |the model |the filter )?(?:(?:just |had )*(?:subtracted|removed|took out|filtered out|stripped out|took away)|(?:(?:used|fit)(?: to (?:detrend|adjust)(?: (?:it|this|the series))?| as (?:the )?(?:baseline|benchmark))?)|detrended(?: (?:it|this|the series))? (?:by|with|against|using))(?: (?:from|out of) (?:it|this|the series))?$/i.test(part))
+      return {action};
+    return null;
   }
   const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
@@ -1067,6 +1108,8 @@ const ChartCommands = (() => {
     const possessiveAverage=!historicalAverage && text.match(new RegExp("^(?:show|plot|draw|add) (.+?)'s (?:historical|historic|long[- ]run) (?:average|mean)(?: line)? (?:between|from|over|during|for|in) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i"));
     const averageLine=historicalAverage || possessiveAverage;
     if (averageLine) return {action:"historicalAverage",series:averageLine[1],period:averageLine.slice(2)};
+    const removedComponent=removedComponentRequest(text);
+    if (removedComponent) return removedComponent;
     let period, lambda;
     const window = new RegExp("\\s+(?:between|from|over|covering) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i");
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
@@ -1175,7 +1218,7 @@ const ChartCommands = (() => {
       [new RegExp("^(?:show|plot) (.+?) (?:against|versus|vs\\.?) (?:its |the )?"+averageReference+"$","i"),
         m=>({action:"overlay",kind:"relative",series:m[1],period:averagePeriod(m[2],m[3],m[4],period)})],
       [/^(?:show|plot|add) (?:the )?(?:average|mean)(?: level)? (?:of|for) (.+)$/i, m=>({action:"overlay", kind:"benchmark", series:m[1],period})],
-      [/^(?:(?:show|plot|calculate|compute) )?(.+?) (?:minus|less) (.+)$/i,
+      [/^(?:(?:show|plot|calculate|compute) )?(.+?) (?:minus|less|relative to) (.+)$/i,
         m=>namedGapCommand(m,period)],
       [comparisonPattern,
         m=>comparisonCommand(m,period)],
