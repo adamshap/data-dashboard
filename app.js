@@ -3422,7 +3422,7 @@ async function showHistoricalAverage(command) {
   const {series}=match;
   const [first,last]=command.period.map(date=>ChartCommands.bounds([date,date])?.[0]);
   if (!first || !last || first>last) return {error:"Choose a valid start and end date for the historical average."};
-  const next=selected.includes(series.id) ? [...selected] : [...selected,series.id];
+  const next=addRequestedSeries([series.id]);
   if (next.length>Math.max(5,selected.length)) return {error:"Remove a series before adding the historical average."};
   try {await DashboardData.ensure(snapshot,[series.id]);}
   catch {return {error:"Could not load that series."};}
@@ -3540,6 +3540,13 @@ function applyChartOverlay(id,type,rate,total) {
     if (!chartStyles[id].color) chartStyles[id].color="#293640";
   }
 }
+function showingStarterSeries() {
+  return !lastChartPlot && selected.length===defaultSeries.length &&
+    defaultSeries.every(id=>selected.includes(id));
+}
+function addRequestedSeries(ids) {
+  return [...new Set(showingStarterSeries() ? ids : [...selected,...ids])];
+}
 async function addChartSeries(command,input) {
   const snapshot=data;
   const items=chartSeries();
@@ -3551,13 +3558,13 @@ async function addChartSeries(command,input) {
   const unknown=requested.find(match=>match.error);
   if (unknown) return repeatChoiceError(unknown,unknown.query,input);
   const ids=requested.map(({series})=>series.id);
-  const next=[...new Set([...selected,...ids])];
+  const next=addRequestedSeries(ids);
   const limit=Math.max(selected.length,5,stack.length+2);
   if (next.length>limit) return {error:"Remove a series to make room for the overlay."};
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the requested series."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
-  const quarterly=requested.some(({series})=>series.frequency==="Quarterly") || quarterlyChart();
+  const quarterly=requested.some(({series})=>series.frequency==="Quarterly") || (!showingStarterSeries() && quarterlyChart());
   const stackRate=scope==="gdp" ? "three" : scope ? selectedSeriesRate(stack[0],"series") : undefined;
   const rates=requested.map(match=>chartOverlayRate(match,stackRate,quarterly,snapshot));
   const unsupported=rates.find(choice=>choice.error);
@@ -4474,7 +4481,8 @@ async function executeChartCommand(input,prepared) {
   const other=command.other && findCommandSeries(command.other,items);
   if (other?.error) return other;
   const id=primary.series.id, name=legendSeriesName(primary.series);
-  if (command.action==="style" && !selected.includes(id)) {
+  const replaceStarter=Boolean(command.series) && showingStarterSeries();
+  if (command.action==="style" && (replaceStarter || !selected.includes(id))) {
     if (!await changeSelection([id])) return {error:"Could not load "+name+"."};
     items=chartSeries();
     primary.series=items[0];
@@ -4490,9 +4498,9 @@ async function executeChartCommand(input,prepared) {
     primary.series=items.find(item=>item.id===id);
   }
   if (["select","deselect"].includes(command.action)) {
-    if (command.action==="select" && selected.includes(id)) return {message:name+" is already selected."};
-    if (command.action==="select" && selected.length>=5) return {error:"The chart is full. Remove a series before adding another."};
-    const next=command.action==="select"?[...selected,id]:selected.filter(keep=>keep!==id);
+    if (command.action==="select" && selected.includes(id) && !replaceStarter) return {message:name+" is already selected."};
+    const next=command.action==="select" ? addRequestedSeries([id]) : selected.filter(keep=>keep!==id);
+    if (command.action==="select" && next.length>5) return {error:"The chart is full. Remove a series before adding another."};
     const applied=await changeSelection(next);
     return applied ? {message:(command.action==="select"?"Added ":"Removed ")+name+"."} : {error:"Could not update the selected series. Try again."};
   }
@@ -4573,6 +4581,7 @@ async function executeChartCommand(input,prepared) {
     else if (chartAnalysis.length>=5) {
       restoreRates();return {error:"Remove an analysis line before adding another. The chart supports five overlays."};
     } else chartAnalysis.push(command);
+    if (replaceStarter) await changeSelection(command.ids);
     if (command.period && !["benchmark","relative"].includes(command.kind)) {
       const {dates}=derived.input;
       const first=dates[derived.values.findIndex(Number.isFinite)];
