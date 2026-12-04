@@ -14,7 +14,7 @@ from inflation_breadth import PCE_IDS as PCE_BREADTH_IDS, CPI_IDS as CPI_BREADTH
 from pce_contributions import IDS as CONTRIBUTION_IDS, contribution_items
 import cpi_contributions
 from market_rents import IDS as RENT_IDS,ZILLOW_URL,parse_zillow
-from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,expectations_due,cpi_needs_refresh,cpi_contributions_needs_refresh,ismi_needs_refresh,PPI_IDS,IMPORT_IDS
+from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,SF_CONTRIBUTION_IDS,expectations_due,cpi_needs_refresh,cpi_contributions_needs_refresh,ismi_needs_refresh,PPI_IDS,IMPORT_IDS
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,TREASURY_PAGE,TREASURY_SOURCE,parse_ny,parse_michigan,parse_market,fetch_treasury_breakeven
 from price_pressures import URL as PPM_URL,parse as parse_ppm
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
@@ -45,7 +45,7 @@ BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xls
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
 PCE_EXCLUSION_IDS=('pce_ex_food_energy_housing','pce_ex_food_energy_housing_used_vehicles')
-PCE_EXTRA_IDS=set(PCE_EXCLUSION_IDS)|set(PCE_BREADTH_IDS)|set(CONTRIBUTION_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi','stl_price_pressures'}|set(SD_IDS)
+PCE_EXTRA_IDS=set(PCE_EXCLUSION_IDS)|set(PCE_BREADTH_IDS)|set(CONTRIBUTION_IDS)|set(SF_CONTRIBUTION_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi','stl_price_pressures'}|set(SD_IDS)
 EXTRA_IDS=set(cpi_contributions.IDS)|set(CPI_BREADTH_IDS)|RENT_IDS|PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
 
 def fetch(url,timeout=90):
@@ -85,9 +85,13 @@ def item(key,name,source,definition,values,code=''):
 
 def parse_sf(raw):
     f=pd.read_excel(BytesIO(raw),sheet_name='Data')
+    f=f.rename(columns=lambda name: name.replace('Ayclical core PCE contribution','Acyclical core PCE contribution'))
+    labels=('Cyclical','Acyclical')
     required=['time_month','Cyclical core PCE inflation (y/y)','Acyclical core PCE inflation (y/y)',
               'Cyclical core PCE inflation (m/m, ar)','Acyclical core PCE inflation (m/m, ar)']
-    if not set(required)<=set(f.columns):raise ValueError('SF Fed workbook schema changed')
+    required += [f'{label} core PCE contribution ({suffix})' for label in labels for suffix in ('y/y','m/m, ar')]
+    if f.columns.has_duplicates or not set(required)<=set(f.columns):
+        raise ValueError('SF Fed workbook schema changed')
     months=f.time_month.astype(str).str.strip()
     if not months.str.fullmatch(r'\d{4}m(?:[1-9]|1[0-2])').all():raise ValueError('Invalid SF Fed dates')
     f.index=pd.PeriodIndex(months.str.replace('m','-',regex=False),freq='M')
@@ -103,6 +107,17 @@ def parse_sf(raw):
             'San Francisco Fed '+prefix.lower()+' core PCE inflation rate, using the Mahedy–Shapiro classification; not its contribution to overall core inflation. Published 1-month annualized and 12-month rates. Monthly change is derived from the rounded annualized rate; 3- and 6-month rates are unavailable.',values)
         s['unavailable_horizons']=['three','six']
         items.append(s)
+    for key,label in zip(SF_CONTRIBUTION_IDS,labels):
+        values={rate:pd.to_numeric(f[f'{label} core PCE contribution ({suffix})'],errors='coerce')
+                for rate,suffix in [('year','y/y'),('annualized','m/m, ar')]}
+        if pd.DataFrame(values).iloc[-12:].isna().any().any():
+            raise ValueError('Missing recent SF Fed contributions')
+        items.append(dict(id=key,name=f'{label} contribution to core PCE',source='SF Fed',
+                          family='PCE',frequency='Monthly',unit='pp',measure_type='pce_contribution',
+                          contribution_scope='cyclicalCore',contribution_group=label.lower(),
+                          picker_only=True,through=str(f.index[-1]),_rates=values,
+                          definition='SF Fed percentage-point contribution to core PCE inflation. '
+                                     'Published year-over-year and one-month annualized estimates.'))
     return items
 
 def parse_nonhousing_pce(raw):
@@ -377,7 +392,7 @@ def run(force=False):
         if s['id'] in price_indexes:
             item['levels']=update.clean(price_indexes[s['id']].reindex(dates))
         items.append(item)
-    for key in ['median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services',*PCE_EXCLUSION_IDS,*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi','stl_price_pressures',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS,*CONTRIBUTION_IDS,*cpi_contributions.IDS]:
+    for key in ['median_pce','cyclical_pce','acyclical_pce',*SF_CONTRIBUTION_IDS,'pce_nonhousing_services',*PCE_EXCLUSION_IDS,*SD_IDS,*[s[0] for s in BLS_SPECS],'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi','zillow_zori','ppi','ppi_core','import_prices','import_nonfuel',*BROAD_IDS,*EXPECTATION_IDS,'mct','ismi','stl_price_pressures',*PCE_BREADTH_IDS,*CPI_BREADTH_IDS,*CONTRIBUTION_IDS,*cpi_contributions.IDS]:
         if key not in gathered:continue
         s=gathered[key]
         values=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}

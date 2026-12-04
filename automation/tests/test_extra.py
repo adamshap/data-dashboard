@@ -8,7 +8,7 @@ import json
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from update_all import monthly_rates,parse_bls,parse_median_cpi,parse_median_pce,parse_atlanta,parse_sf,parse_supply_demand,parse_nonhousing_pce,BLS_SPECS
-from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS
+from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,SF_CONTRIBUTION_IDS
 import update_all
 
 class ExtraTests(unittest.TestCase):
@@ -64,11 +64,14 @@ class ExtraTests(unittest.TestCase):
             'Acyclical core PCE inflation (y/y)':[3.2,3.18],
             'Cyclical core PCE inflation (m/m, ar)':[4.06,5.5],
             'Acyclical core PCE inflation (m/m, ar)':[3.96,2.38],
-            'Cyclical core PCE contribution (y/y)':[1.23,1.37]})
+            'Cyclical core PCE contribution (y/y)':[1.23,1.37],
+            'Ayclical core PCE contribution (y/y)':[1.98,1.94],
+            'Cyclical core PCE contribution (m/m, ar)':[1.57,2.09],
+            'Ayclical core PCE contribution (m/m, ar)':[2.46,1.44]})
         b=BytesIO();f.to_excel(b,sheet_name='Data',index=False);return b.getvalue()
 
     def test_sf_rates_not_contributions_or_monthly_fractions(self):
-        cyc,acyc=parse_sf(self.sf_workbook())
+        cyc,acyc,cyc_part,acyc_part=parse_sf(self.sf_workbook())
         self.assertEqual(cyc['family'],'PCE')
         self.assertEqual(cyc['through'],'2026-10')
         self.assertEqual(cyc['_rates']['year'].iloc[-1],3.54)
@@ -76,6 +79,11 @@ class ExtraTests(unittest.TestCase):
         self.assertAlmostEqual(cyc['_rates']['monthly'].iloc[-1],((1.055)**(1/12)-1)*100)
         self.assertTrue(cyc['_rates']['three'].isna().all())
         self.assertTrue(cyc['_rates']['six'].isna().all())
+        self.assertEqual({cyc_part['id'],acyc_part['id']},set(SF_CONTRIBUTION_IDS))
+        self.assertEqual(cyc_part['_rates']['year'].iloc[-1],1.37)
+        self.assertEqual(acyc_part['_rates']['annualized'].iloc[-1],1.44)
+        self.assertEqual(set(acyc_part['_rates']),{'year','annualized'})
+        self.assertTrue(acyc_part['picker_only'])
 
     def test_sf_date_gap_rejected(self):
         with self.assertRaisesRegex(ValueError,'gaps or duplicates'):
@@ -87,6 +95,8 @@ class ExtraTests(unittest.TestCase):
         series['cyclical_pce']['through']='2026-10'
         self.assertTrue(sf_needs_refresh(series,'2026-10'))
         series['acyclical_pce']['through']='2026-10'
+        self.assertTrue(sf_needs_refresh(series,'2026-10'))
+        series.update({key:{'through':'2026-10'} for key in SF_CONTRIBUTION_IDS})
         self.assertFalse(sf_needs_refresh(series,'2026-10'))
         self.assertTrue(sf_needs_refresh({},'2026-10'))
 

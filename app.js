@@ -1498,6 +1498,9 @@ const contributionBreakdowns={
   cpiCore:{label:"Core CPI",total:"core_cpi",family:"CPI",groups:["housing","supercore","core_goods"]},
   headline:{label:"Headline PCE",groups:["housing","supercore","core_goods","food_energy"]},
   core:{label:"Core PCE",groups:["housing","supercore","core_goods"]},
+  cyclicalCore:{label:"Core PCE · Cyclical & acyclical",total:"core",
+    title:"Cyclical and Acyclical Contributions to Core PCE Inflation",
+    rates:["year","annualized"],groups:["cyclical","acyclical"]},
   goods:{label:"PCE goods",groups:["durables","nondurables"]},
   services:{label:"PCE services",groups:["housing","supercore","energy"]},
   supercore:{label:"Supercore PCE",groups:["health","finance","hospitality","transport","other"]},
@@ -3014,7 +3017,12 @@ const priceCommandAliases={
       term+" price changes","prices for "+term,"prices of "+term].map(normalizeCommandName)),
   ])),
 };
+const cyclicalRateAliases=new Map(["cyclical","acyclical"].flatMap(kind=>
+  [kind,kind+" inflation",kind+" pce","core "+kind,"core "+kind+" inflation",kind+" core",
+    kind+" core inflation",kind+" core pce",kind+" core pce inflation",kind+" pce inflation",
+    kind+" pce core","core pce "+kind,"core pce "+kind+" inflation"].map(alias=>[alias,kind+"_pce"])));
 const preferredCommandSeries=new Map([
+  ...cyclicalRateAliases,
   ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
   ["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
   ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],
@@ -3050,6 +3058,7 @@ function commandAliases(series) {
     series.id==="headline" ? "inflation" : "",
     ...(series.measure_type==="breadth" ? commandBreadthAliases(series) : []),
     ...(priceCommandAliases[series.id] || []),
+    ...[...cyclicalRateAliases].filter(([,id])=>id===series.id).map(([alias])=>alias),
     ...({industrial_production:["Total industrial production"],capacity_utilization:["Total capacity utilization"],
       ces0500000003:["Private sector hourly earnings","Total private average hourly earnings"],
       ces0500000011:["Total private average weekly earnings"],payems_change:["Total nonfarm payroll change"]}[series.id] || []),
@@ -3972,7 +3981,10 @@ async function showContributions(command,intent) {
     : (config.family || "PCE")+" contribution breakdowns are available on the Inflation tab."};
   if (scope==="gdp" && command.rate && command.rate!=="three")
     return {error:"BEA publishes these GDP contributions at quarterly annualized rates."};
+  if (config.rates && command.rate && !config.rates.includes(command.rate))
+    return {error:"The SF Fed publishes cyclical contributions year-over-year and at a one-month annualized rate."};
   const groups=command.component ? [({
+    cyclical:"cyclical", acyclical:"acyclical",
     consumption:"consumption", "consumer spending":"consumption", pce:"consumption",
     investment:"investment", "private investment":"investment", "gross private domestic investment":"investment",
     government:"government", "government spending":"government", "net exports":"net_exports",
@@ -4025,7 +4037,8 @@ async function showContributions(command,intent) {
   if (range) setCommandDateRange(range);
   if (lineIds.length) lastChartPlot={kind:"series",ids:lineIds};
   draw();renderSources();
-  const label=command.component ? parts[0].name : config.label+" contributions";
+  const label=command.component ? parts[0].name : scope==="cyclicalCore"
+    ? "cyclical and acyclical contributions to core PCE" : config.label+" contributions";
   return {message:"Showing "+label+(requested.length ? " with "+lineIds.map(id=>legendSeriesName(snapshot.series.find(s=>s.id===id))).join(", ")+" overlaid." : ".")};
 }
 const gapName=/^(?:(?:the|this|plotted|current) )?(?:gap|difference|spread|differential|wedge|divergence|delta|distance)$/i;

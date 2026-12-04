@@ -1,7 +1,8 @@
 """Source-specific freshness checks without data-processing dependencies."""
 from datetime import datetime, timedelta, timezone
 from inflation_breadth_ids import CPI_IDS as BREADTH_IDS
-SF_IDS=('cyclical_pce','acyclical_pce')
+SF_CONTRIBUTION_IDS=('pce_contrib_cyclical','pce_contrib_acyclical')
+SF_IDS=('cyclical_pce','acyclical_pce',*SF_CONTRIBUTION_IDS)
 SD_IDS=tuple(f'{kind}_{scope}_pce' for scope in ('headline','core') for kind in ('supply','demand','ambiguous'))
 CPI_IDS=frozenset(BREADTH_IDS)|frozenset(('cpi','core_cpi','cpi_ex_shelter','cpi_food','cpi_energy','cpi_core_goods','cpi_services_ex_energy','cpi_shelter','cpi_rent','cpi_oer','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'))
 PPI_IDS=frozenset(('ppi','ppi_core'))
