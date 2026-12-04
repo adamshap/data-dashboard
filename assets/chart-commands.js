@@ -314,6 +314,41 @@ const ChartCommands = (() => {
     const suffix=text.match(new RegExp("^(.+?)\\s+\\(?"+ratePhrase+"\\)?$","i"));
     return suffix ? {name:suffix[1],rate:rateToken(suffix[2])} : {name:text};
   }
+  const showTargets=[
+    "SERIES", "SERIES relative to its START–END average", "SERIES against SERIES",
+    "SERIES between START and END", "these series in m/m", "the last N years",
+    "the average of SERIES between START and END", "SERIES as bars",
+  ];
+  const starterOptions={
+    show:showTargets,
+    plot:showTargets,
+    add:["SERIES", "a trend line for SERIES", "a 12-month moving average of SERIES",
+      "recession bars", "an event on May 2016 labeled LABEL", "the average of SERIES between START and END"],
+    "what's":["the average of SERIES", "the standard deviation of SERIES", "the correlation between SERIES and SERIES",
+      "the median of SERIES", "the variance of SERIES", "the 90th percentile of SERIES",
+      "the minimum of SERIES", "the maximum of SERIES"],
+    detrend:["SERIES", "SERIES using the HP filter", "SERIES using the 5-year trailing average",
+      "SERIES using the 10-year trailing average", "SERIES using a linear trend",
+      "SERIES using a quadratic trend", "SERIES using an exponential trend"],
+    shade:["from START to END and label it LABEL", "between START and END", "recessions"],
+    remove:["SERIES", "a trend line for SERIES", "recession shading", "event LABEL", "all events"],
+  };
+  function starterSuggestions(typed) {
+    const word=typed.trim().toLowerCase().replace(/[’‘ʼ]/g,"'");
+    const key=word==="what is"?"what's":word;
+    return (starterOptions[key] || []).map(option=>typed.trimEnd()+" "+option);
+  }
+  function afterSeries(prefix) {
+    if (/^detrend /i.test(prefix)) return [
+      "using the HP filter", "using the 5-year trailing average", "using the 10-year trailing average",
+      "using a linear trend", "using a quadratic trend", "using a cubic trend",
+    ].map(option=>prefix+" "+option);
+    if (/^filter /i.test(prefix)) return filterOptions.map(method=>prefix+" using "+method);
+    return [
+      "relative to its START–END average", "relative to its 10-year trailing average",
+      "against SERIES", "between START and END", "in m/m", "in 3m annualized", "as bars", "as lines",
+    ].map(option=>prefix+" "+option);
+  }
   function inlineSuffix(input, choices) {
     if (!input.trim()) return "";
     const prefix=input.toLowerCase();
@@ -597,6 +632,6 @@ const ChartCommands = (() => {
       }
     });
   }
-  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,statistic,transform};
+  return {examples,filterOptions,split,parse,normalize,suggest,distance,seriesQuery,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,statistic,transform};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

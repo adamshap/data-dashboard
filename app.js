@@ -3368,10 +3368,24 @@ function initChartCommands() {
     if (failed) matches=[...new Set([...(alternatives || []),...matches,...ChartCommands.suggest(text)])];
     else if (query && !matches.length) matches=ChartCommands.suggest(text);
     if (!query) matches=["Show ","Add ","What’s ","Plot ","Detrend ","Filter ","Shade ","Remove "];
-    const limit=!query || filter || /^filter$/i.test(text) ? 8 : 5;
+    const starter=ChartCommands.starterSuggestions(typed);
+    if (!failed && starter.length) matches=starter;
     const continuations=ChartCommands.predictivePhrases(typed);
-    if (!failed && continuations.length) matches=[...new Set([...continuations,...matches])];
-    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...continuations,...matches]);
+    const nextSteps=[];
+    if (!failed && data) {
+      const operand=typed.match(/^(?:(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) )?(.+)$/i)?.[1];
+      if (operand) {
+        const key=normalizeCommandName(ChartCommands.seriesQuery(operand).name);
+        const exact=data.series.filter(item=>commandNames(item).includes(key));
+        if (exact.length===1 && (/^(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) /i.test(typed) || /\s$/.test(typed))) {
+          const base=typed.trimEnd();
+          nextSteps.push(...ChartCommands.afterSeries(base));
+        }
+      }
+    }
+    if (!failed) matches=[...new Set([...continuations,...nextSteps,...matches])];
+    const limit=!query || filter || /^filter$/i.test(text) || starter.length || nextSteps.length ? 8 : 5;
+    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,[...inline,...continuations,...nextSteps,...matches]);
     syncPrediction();
     suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
   }
@@ -3380,6 +3394,12 @@ function initChartCommands() {
   input.addEventListener("blur",syncPrediction);
   for (const event of ["click","keyup","select","scroll"]) input.addEventListener(event,syncPrediction);
   input.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && !ghost.hidden) {
+      event.preventDefault();
+      prediction="";
+      syncPrediction();
+      return;
+    }
     if (!event.isComposing && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
         (event.key==="Tab" || event.key==="ArrowRight") && prediction && atEnd() && !input.readOnly) {
       event.preventDefault();
