@@ -301,6 +301,7 @@ for (const connector of ["alongside","along with","with","paired with","compared
   assert.equal(commands.comparisonOperand(phrase)[1],"real PCE",phrase);
 }
 assert.deepEqual(commands.parse("include the 2% goal"),{action:"referenceLine",level:2,target:true,label:null});
+assert.deepEqual(commands.parse("Show core PCE along with the 2% goal").analysis,{kind:"reference",level:2,target:true});
 assert.deepEqual(commands.parse("put a horizontal like at -3.5%"),{action:"referenceLine",level:-3.5,target:false,label:null});
 assert.deepEqual(commands.parse("draw a horizontal line at 2% labeled 2%"),{action:"referenceLine",level:2,target:false,label:"2%"});
 assert.equal(commands.inlineSuffix("Could I g",commands.seriesRequestSuggestions("Could I g",()=>false)),"et ");

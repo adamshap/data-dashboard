@@ -502,8 +502,8 @@ const ChartCommands = (() => {
     const overlay=/\s+(?:with|and|overlaying|alongside) (?:the )?(?:total|aggregate|overall inflation)(?: inflation)?(?: as a line| line)?$/i;
     const includeTotal=overlay.test(text);
     text=text.replace(overlay,"");
-    const namedLines=text.match(/ (?:with|alongside|together with|plus) (.+?) (?:overlaid(?: as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)?|(?:drawn |shown |plotted )?as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)$/i)
-      || text.match(/ (?:with|alongside|together with|plus) (?:an? )?(?:overlaid lines?|lines?(?: overlays?| (?:chart|plot|graph))?) (?:of|for|showing) (.+)$/i);
+    const namedLines=text.match(/ (?:with|alongside|along with|together with|plus) (.+?) (?:overlaid(?: as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)?|(?:drawn |shown |plotted )?as (?:an? )?lines?(?: (?:charts?|plots?|graphs?))?)$/i)
+      || text.match(/ (?:with|alongside|along with|together with|plus) (?:an? )?(?:overlaid lines?|lines?(?: overlays?| (?:chart|plot|graph))?) (?:of|for|showing) (.+)$/i);
     if (namedLines) text=text.slice(0,namedLines.index);
     text=text.replace(/,\s*/g," ");
     const leadingBars=new RegExp("^(?:(?:show|make|create|build|give|i (?:want|would like)) )?(?:me )?(?:an? |the )?"+barFormat+" (?:of|for|showing|with) ","i");
@@ -705,7 +705,8 @@ const ChartCommands = (() => {
   function briefingRequest(text,period,months) {
     const mixed=chartAtTwoRates(text,period,months);
     if (mixed) return mixed;
-    const chart=text.match(/^(?:show|compare) (.+?) (?:with|alongside|against|versus|plus) (.+)$/i);
+    const chart=text.match(comparisonPattern) ||
+      text.match(/^(?:show|compare) (.+?) (?:including|and (?:include|add)) (.+)$/i);
     if (!chart) return null;
     const style=analyzeStyle(chart[1]);
     const detail=chart[2].replace(/^(?:an? |the |its |their )/i,"");
