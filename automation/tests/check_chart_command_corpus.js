@@ -41,7 +41,9 @@ const pairLinks = ["against","alongside","along with","versus","with","paired wi
   "in comparison with","shown alongside","plotted against","stacked up against","side-by-side with",
   "on the same graph as","on the same plot as","juxtaposed with","in the same chart as","together with","vs."];
 const show = ["Plot","Show me","Graph","Let's chart","View","Can we plot","I need to see","I'd like to graph",
-  "Track","Pull up the history of","Show the trajectory of","Bring onto the screen","Draw the series for","Plot the path of","Plot for me","I want to see"];
+  "Track","Pull up the history of","Show the trajectory of","Bring onto the screen","Draw the series for","Plot the path of","Plot for me","I want to see","I'd love to see",
+  "I need to plot","Could I have a look at","Can I take a look at","Graph for me",
+  "Bring up the chart for","Pull up the data for","Chart the course of"];
 const rateNames = [["monthly","monthly"],["monthly","m/m"],["annualized","1m annualized"],
   ["year","annual"],["year","y/y"],["year","year over year"],["year","12-month growth"],
   ["three","3m annualized"],["three","three-month annualized"],["six","6m annualized"]];
@@ -52,6 +54,55 @@ function* windows() {
     for (let year=2012;year+offset<=2025;year++) {
       for (let month=0;month<12;month++) yield [startMonth[month]+" "+year,startMonth[month]+" "+(year+offset)];
     }
+  }
+}
+
+const statistics = ["standard deviation","variance","interquartile range","median","minimum","maximum","count"];
+const statVerbs = ["What's","Calculate","Compute","Find","Report","Tell me","Work out","Give"];
+
+function* transformations(family, tab, name, other, period) {
+  const [start,end]=period;
+  const dates=" between "+start+" and "+end;
+  if (family==="distribution") {
+    for (const kind of statistics) for (const verb of statVerbs) for (const link of ["of","for"])
+      yield [tab,verb+" the "+kind+" "+link+" "+name+dates,{action:"stat",kind,series:name,period}];
+  } else if (family==="percentiles") {
+    for (const percentile of [5,10,25,50,75,90,95,99]) for (const lead of ["Calculate the","What's the","The"])
+      for (const link of ["of","for"])
+        yield [tab,lead+" "+percentile+"th percentile "+link+" "+name+dates,{action:"stat",kind:"percentile",percentile,series:name,period}];
+  } else if (family==="correlation" || family==="covariance") {
+    for (const verb of statVerbs) for (const link of ["between","of","for","across","among"])
+      for (const conjunction of ["and","with","versus"])
+        yield [tab,verb+" the "+family+" "+link+" "+name+" "+conjunction+" "+other+dates,
+          {action:"stat",kind:family,series:name,other,period}];
+  } else if (family==="arithmetic") {
+    for (const [verb,join,kind] of [["Multiply","by","multiply"],["Divide","by","divide"],["Subtract","from","subtract"]])
+      yield [tab,verb+" "+name+" "+join+" "+other+dates,
+        {action:"overlay",kind,series:kind==="subtract"?other:name,other:kind==="subtract"?name:other,period}];
+  } else if (family==="HP filter") {
+    for (const filter of ["HP","Hodrick-Prescott"]) {
+      for (const [label,kind] of [["trend","hpTrend"],["cycle","hpCycle"]]) for (const link of ["for","of"])
+        for (const verb of ["Show","Plot","Add"])
+          yield [tab,verb+" the "+filter+" "+label+" "+link+" "+name+dates,{action:"overlay",kind,series:name,period}];
+      for (const link of ["using","with"])
+        yield [tab,"Detrend "+name+" "+link+" the "+filter+" filter"+dates,{action:"overlay",kind:"hpCycle",series:name,period}];
+    }
+  } else if (family==="detrending") {
+    for (const trend of ["linear","quadratic","cubic","exponential","logarithmic","power"])
+      yield [tab,"Detrend "+name+" using a "+trend+" trend"+dates,{action:"overlay",kind:"detrend",trend,series:name,period}];
+  } else if (family==="trailing baseline") {
+    for (const years of [2,3,4,5,7,10,12,15,20]) for (const basis of ["average","mean"])
+      for (const [verb,kind] of [["Smooth","trailingTrend"],["Detrend","trailingCycle"]])
+        yield [tab,verb+" "+name+" using the "+years+"-year trailing "+basis+dates,
+          {action:"overlay",kind,years,series:name,period}];
+  } else if (family==="normalization") {
+    for (const [text,kind] of [["Standardize","standardize"],["Difference","difference"],["Take the natural log of","log"],
+      ["Take the log of","log"],["Log","log"]])
+      yield [tab,text+" "+name+dates,{action:"overlay",kind,series:name,period}];
+  } else if (family==="relative average") {
+    for (const intro of show) for (const relation of ["relative to","minus","less"])
+      for (const basis of ["average","avg","mean"])
+        yield [tab,intro+" "+name+" "+relation+" its "+basis+dates,{action:"overlay",kind:"relative",series:name,period}];
   }
 }
 
@@ -113,6 +164,11 @@ function* requests(family) {
             yield [tab,intro+" "+form+" "+name+" since "+start+" through "+end,
               {action:"anchoredPath",kind:"cumulativeGrowth",series:name,base:start,end}];
           }
+        } else if (family==="arithmetic") {
+          for (const alternative of series.filter(candidate=>candidate!==name))
+            yield* transformations(family,tab,name,alternative,period);
+        } else {
+          yield* transformations(family,tab,name,other,period);
         }
       }
     }
@@ -136,10 +192,12 @@ function check(tab,text,expected) {
 }
 
 async function main() {
-  const families=["chart","front dates","comparisons","mixed charts","benchmark","rolling","trends","rates","cumulative","contributions"];
+  const families=["chart","front dates","comparisons","mixed charts","benchmark","rolling","trends","rates","cumulative","contributions",
+    "distribution","percentiles","correlation","covariance","arithmetic","HP filter","detrending","trailing baseline",
+    "normalization","relative average"];
   const count=Number(process.argv[2] ?? 500000);
   const output=process.argv[3];
-  assert.ok(Number.isSafeInteger(count) && count>=10 && count%families.length===0,"Use a positive multiple of 10.");
+  assert.ok(Number.isSafeInteger(count) && count>=families.length && count%families.length===0,"Use a positive multiple of "+families.length+".");
   const seen=new Set();
   const coverage={};
   function* validate() {

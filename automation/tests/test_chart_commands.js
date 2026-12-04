@@ -12,6 +12,15 @@ assert.deepEqual(commands.parse("Compare y/y core PCE inflation against the aver
   action:"overlay", kind:"benchmark", series:"y/y core PCE inflation", period:["2016","2019"],
 });
 assert.deepEqual(commands.seriesQuery("y/y core PCE inflation"), {name:"core PCE inflation",rate:"year"});
+assert.deepEqual(commands.parse("I'd love to see monthly core against monthly headline"), {
+  action:"compare", series:"monthly core", other:"monthly headline", period:undefined,
+});
+assert.deepEqual(commands.parse("Work out the covariance between Real GDP and Real consumer spending from 2016 to 2019"), {
+  action:"stat", kind:"covariance", series:"Real GDP", other:"Real consumer spending", period:["2016","2019"],
+});
+assert.deepEqual(commands.parse("Tell me the standard deviation of the unemployment rate from 2016 to 2019"), {
+  action:"stat", kind:"standard deviation", series:"the unemployment rate", period:["2016","2019"],
+});
 assert.deepEqual(commands.bounds(["2016","2019"]), ["2016-01","2019-12"]);
 assert.deepEqual(commands.bounds(["Mar 2018","June 2022"]), ["2018-03","2022-06"]);
 assert.deepEqual(commands.bounds(["Apr 2020","Apr 2020"]), ["2020-04","2020-04"]);

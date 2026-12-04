@@ -91,6 +91,11 @@ const ChartCommands = (() => {
     "can we see", "can we plot", "could we chart", "could we look at",
     "pull up the history of", "chart the history of", "track", "show the data for",
     "put together a chart of", "give me a time series of", "show a time series of",
+    "i'm looking for a chart of", "i am looking for a chart of", "i'm trying to see", "i want to visualize",
+    "i'd love to see", "i'd like to look up", "i need to plot", "i need to look at",
+    "could i look at", "could i have a look at", "can i take a look at", "could we pull up",
+    "sketch", "graph for me", "put on screen", "bring up the chart for", "pull up the data for",
+    "show how things evolved for", "chart the course of", "let's take a look at",
   ];
   const politeLead = "(?:(?:please|(?:can|could|would|will) you|kindly)\\s+)*";
   const chartFrame=new RegExp("^"+politeLead+
@@ -1148,13 +1153,13 @@ const ChartCommands = (() => {
         if ({multiply:"by",divide:"by",add:"to",subtract:"from"}[kind] !== m[3].toLowerCase()) return null;
         return {action:"overlay",kind,series:kind==="subtract"?m[4]:m[2],other:kind==="subtract"?m[2]:m[4],period};
       }],
-      [/^(?:(?:what is|show|calculate|compute|find) )?(?:the )?(?:pearson )?(correlation|covariance) (?:between|of|for|across|among) (.+?) (?:and|with|versus|vs\.?) (.+)$/i,
+      [/^(?:(?:what is|show|calculate|compute|find|give|report|tell me|work out) )?(?:the )?(?:pearson )?(correlation|covariance) (?:between|of|for|across|among) (.+?) (?:and|with|versus|vs\.?) (.+)$/i,
         m=>({action:"stat",kind:m[1].toLowerCase(),series:m[2],other:m[3],period})],
       [/^correlate (.+?) with (.+)$/i,m=>({action:"stat",kind:"correlation",series:m[1],other:m[2],period})],
       [/^how volatile is (.+)$/i,m=>({action:"stat",kind:"standard deviation",series:m[1],period})],
       [/^(?:(?:what is|calculate) )?(?:the )?(\d{1,3})(?:st|nd|rd|th) percentile (?:of|for) (.+)$/i,
         m=>({action:"stat",kind:"percentile",percentile:Number(m[1]),series:m[2],period})],
-      [/^(?:(?:what is|calculate) )?(?:the )?(standard deviation|std dev|variance|interquartile range|average|mean|median|minimum|maximum|count) (?:of|for) (.+)$/i,
+      [/^(?:(?:what is|calculate|compute|find|give|report|tell me|work out) )?(?:the )?(standard deviation|std dev|variance|interquartile range|average|mean|median|minimum|maximum|count) (?:of|for) (.+)$/i,
         m=>({action:"stat",kind:m[1].toLowerCase(),series:m[2],period})],
       [new RegExp("^show(?: me)?(?: (?:(?:(?:these|those|the|all|my|our|current|selected|plotted) )*series|the chart|the data|this chart|them|it|everything))? (?:(?:in|as|at|on) )?"+ratePhrase+"(?: terms| basis| rates)?$", "i"),
         m=>({action:"rateAll",rate:rateToken(m[1])})],
