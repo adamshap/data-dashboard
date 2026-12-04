@@ -6,7 +6,7 @@ const laborView = document.body?.dataset.dashboard === "labor";
 const defaultSeries = laborView ? ["unrate", "vacancy_unemployment"] : spendingView ? ["real_pce"] : ["headline", "core"];
 const dataPrefix = laborView ? "labor-" : spendingView ? "spending-" : "";
 const downloadPrefix = laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
-const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0"];
+const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
 let data,
   chart,
   version,
@@ -29,7 +29,7 @@ function readViewPreferences() {
     const raw=sessionStorage.getItem(viewStorageKey);
     if(!raw || raw.length>20000) return null;
     const saved=JSON.parse(raw);
-    if(saved?.schema!==1 || !Array.isArray(saved.selected) || saved.selected.length>5 || saved.selected.some(id=>typeof id!=="string" || !/^[a-z0-9_]+$/.test(id))) return null;
+    if(saved?.schema!==1 || !Array.isArray(saved.selected) || saved.selected.length>7 || saved.selected.some(id=>typeof id!=="string" || !/^[a-z0-9_]+$/.test(id))) return null;
     return saved;
   } catch {return null;}
 }
@@ -1056,12 +1056,12 @@ function syncPicker() {
     );
   document.querySelectorAll("#series-menu input").forEach((input) => {
     input.checked = choice.includes(input.value);
-    input.disabled = choice.length === 5 && !input.checked;
+    input.disabled = choice.length >= 5 && !input.checked;
   });
   const selectedHost=$("picker-selected-list");
   selectedHost.replaceChildren();
   $("picker-selected").hidden=choice.length===0;
-  $("picker-selected").querySelector("p").textContent="Selected · "+choice.length+" of 5";
+  $("picker-selected").querySelector("p").textContent="Selected · "+choice.length+(choice.length>5 ? "" : " of 5");
   choice.forEach((id,index)=>{
     const series=data.series.find(s=>s.id===id);
     if (!series) return;
@@ -1080,7 +1080,7 @@ function syncPicker() {
     selectedHost.append(button);
   });
   $("selection-status").textContent =
-    choice.length === 5
+    choice.length >= 5
       ? "Remove one to add another"
       : "Up to 5 series";
   positionPicker();
@@ -1318,7 +1318,7 @@ function renderPicker() {
       fieldset.append(label);
       input.addEventListener("change", () => {
         const choice=pendingSelection || selected;
-        if (input.checked && choice.length === 5) {
+        if (input.checked && choice.length >= 5) {
           input.checked = false;
           return;
         }
@@ -1731,6 +1731,10 @@ function draw() {
   $("chart-context-note").textContent=chartContextNote($("chart-note").textContent);
   $("chart-context-note").hidden=!$("chart-context-note").textContent;
   const hasContributionStack=cfg.datasets.some(d=>d.stack==="contributions");
+  if (hasContributionStack) {
+    // Keep overlays at their own values when the contribution scale stacks bars.
+    cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
+  }
   if (chart) {
     const scales = valueScales(12,cfg.datasets);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
@@ -2921,7 +2925,7 @@ function commandAliases(series) {
     ...(series.id==="core" ? ["core measure"] : []),
     ...(series.id==="sticky_cpi" ? ["Atlanta Fed sticky measure","Atlanta Fed sticky CPI","Atlanta sticky measure","sticky measure","sticky price measure"] : []),
     ...(series.id==="real_gdp" ? ["GDP","GDP growth","real GDP growth"] : []),
-    ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","consumption"] : []),
+    ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","real consumer spending","consumption","real consumption"] : []),
     ...(series.id==="real_goods" ? ["PCE goods","real goods","real goods spending"] : []),
     ...(series.id==="real_services" ? ["PCE services","real services","real services spending"] : []),
     ...(treasuryHorizon ? [treasuryHorizon+"yr breakeven",treasuryHorizon+"yr breakevens",
@@ -3299,6 +3303,45 @@ function showSelectedAverages(command) {
   draw();renderSources();
   const unavailable=missing.length ? " No observations for "+missing.join(", ")+"." : "";
   return {message:"Showing "+overlays.length+" dashed "+(command.period ? analysisPeriod(...period) : "historical")+" average "+(overlays.length===1?"line.":"lines.")+unavailable};
+}
+async function addChartSeries(command,input) {
+  const snapshot=data;
+  const items=chartSeries();
+  const stack=canStackContributions() ? items.filter(s=>contributionScope(s)) : [];
+  const scope=stack.length ? contributionScope(stack[0]) : null;
+  const summary=contributionBreakdowns[scope];
+  const total=summary && (summary.total || scope);
+  const target=total && /^(?:the )?(?:total|overall)(?: line)?$/i.test(command.series)
+    ? "["+total+"]" : command.series;
+  const match=findCommandSeries(target,snapshot.series);
+  if (match.error) return repeatChoiceError(match,command.series,input);
+  const {series,rate}=match;
+  const {id}=series;
+  const next=selected.includes(id) ? selected : [...selected,id];
+  const limit=Math.max(5,stack.length+2);
+  if (next.length>limit && !selected.includes(id)) return {error:"Remove a series to make room for the overlay."};
+  try {await DashboardData.ensure(snapshot,[id]);}
+  catch {return {error:"Could not load the requested series."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const quarterly=series.frequency==="Quarterly" || quarterlyChart();
+  const item=(spendingView || isLaborView()) && quarterly ? asQuarterlySeries(series,snapshot.dates) : series;
+  const stackRate=scope==="gdp" ? "three" : scope ? selectedSeriesRate(stack[0],"series") : undefined;
+  const resolved=(rate || stackRate) && commandRateChoice(item,rate || stackRate);
+  if (rate && !resolved) return {error:legendSeriesName(series)+" does not offer that rate in this view."};
+  const range=command.period ? ChartCommands.bounds(command.period) : [$("start").value,$("end").value];
+  if (!range || range[1]<$("start").min || range[0]>snapshot.dates.at(-1))
+    return {error:"That range is outside the available chart dates."};
+  if (!await changeSelection(next)) return {error:"Could not add the requested series."};
+  if (resolved) chartRates[id]=resolved;
+  chartStyles[id]={...chartStyles[id],type:command.type};
+  if (id===total) {
+    chartAxes[id]="left";
+    if (!chartStyles[id].color) chartStyles[id].color="#293640";
+  }
+  if (command.period || $("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
+  lastChartPlot={kind:"series",ids:[id]};
+  draw();renderSources();
+  return {message:"Overlaid "+legendSeriesName(series)+(command.type==="line" ? " as a line." : " as bars.")};
 }
 async function showContributions(command) {
   const scope=command.target, config=contributionBreakdowns[scope];
@@ -3742,6 +3785,7 @@ async function executeChartCommand(input,prepared) {
     command={action:"range",series:input};
   }
   if (command.action==="repeatChart") return repeatChart(command,input);
+  if (command.action==="addChartSeries") return addChartSeries(command,input);
   if (command.action==="chooseDetrend") {
     const match=findCommandSeries(command.series,data.series);
     if (match.error) return match;
@@ -4105,7 +4149,7 @@ function initChartCommands() {
     const text=ChartCommands.normalize(failed || typed);
     const inline=[];
     const query=normalizeCommandName(text);
-    const followUp=ChartCommands.repeatOperand(typed);
+    const followUp=ChartCommands.repeatOperand(typed) || ChartCommands.overlayOperand(typed);
     const repeatHints=ChartCommands.repeatSuggestions(typed,Boolean(repeatSource(true)));
     if (!failed && data && repeatSource() && (followUp || repeatHints.length)) {
       const choices=followUp ? (() => {

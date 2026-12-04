@@ -428,6 +428,16 @@ assert.deepEqual(commands.parse("Plot a stacked bar chart of the contributions t
 assert.equal(commands.parse("Show stacked contributions to supply & demand-driven core PCE inflation").target,"supplyDemandCore");
 assert.ok(commands.contributionSuggestions("Plot a stacked bar chart of contributions to supply","headline")
   .some(phrase=>phrase.endsWith("supply and demand driven inflation")));
+for (const [phrase,series,type] of [
+  ["Over lay a line chart of GDP","GDP","line"], ["Overlay real consumer spending","real consumer spending","line"],
+  ["Superimpose real GDP on the stacked bars","real GDP","line"], ["Add GDP as a line","GDP","line"],
+  ["Plot GDP on top","GDP","line"], ["Show GDP on the same chart as a line","GDP","line"],
+  ["Put the GDP line over the contribution bars","GDP","line"], ["Layer real consumer spending in y/y","real consumer spending in y/y","line"],
+  ["Put real consumer spending on the chart as bars","real consumer spending","bar"],
+]) assert.deepEqual(commands.parse(phrase),{action:"addChartSeries",series,type,period:undefined},phrase);
+assert.deepEqual(commands.split("Plot a stacked bar chart of GDP and overlay a line chart of GDP").map(text=>commands.parse(text).action),
+  ["contributions","addChartSeries"]);
+assert.deepEqual(commands.overlayOperand("Overlay a line chart of real cons"),["Overlay a line chart of ","real cons"]);
 assert.ok(commands.repeatSuggestions("Show me the sa").includes("Show me the same for SERIES"));
 assert.deepEqual(commands.parse("Show me 5yr minus 1yr breakevens"),
   {action:"namedGap",series:"[exp_market_5]",other:"[exp_market_1]",period:undefined});
