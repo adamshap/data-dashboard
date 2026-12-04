@@ -2875,6 +2875,7 @@ const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSign
 const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
+const pceCommandAliases=new Map([["headline","headline"],["core","core"],["trimmed mean","trimmed"]]);
 function commandAliases(series) {
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,
@@ -2912,7 +2913,10 @@ function commandCatalogMatches(name,allowPartial=false) {
   const uid=parsed.name.match(/\[([a-z0-9_]+)\]$/i)?.[1];
   if (uid) return commandCatalog().filter(entry=>entry.item.id===uid.toLowerCase());
   const key=normalizeCommandName(parsed.name);
-  const exact=commandCatalog().filter(entry=>entry.keys.includes(key));
+  const entries=commandCatalog();
+  const preferred=entries.find(entry=>entry.item.id===pceCommandAliases.get(key));
+  if (preferred) return [preferred];
+  const exact=entries.filter(entry=>entry.keys.includes(key));
   return !exact.length && allowPartial && key.length>=3
     ? commandCatalog().filter(entry=>entry.keys.some(alias=>alias.includes(key))) : exact;
 }
@@ -2954,6 +2958,8 @@ function findCommandSeries(text, items) {
     return series ? {series,rate} : {error:"That series is unavailable in this view."};
   }
   const query = normalizeCommandName(name).replace(/^the /,"");
+  const preferred=items.find(item=>item.id===pceCommandAliases.get(query));
+  if (preferred) return {series:preferred,rate};
   const exact = query ? items.filter(s=>commandNames(s).includes(query)) : items;
   const matches = exact.length || !query ? exact : items.filter(s=>commandNames(s).some(n=>n.includes(query)));
   if (matches.length===1) return {series:matches[0],rate};
@@ -3743,10 +3749,9 @@ function initChartCommands() {
       if (operand) {
         const parsed=ChartCommands.seriesQuery(operand);
         const query=parsed.name;
-        const key=normalizeCommandName(query);
         const uid=query.match(/\[([a-z0-9_]+)\]$/i)?.[1];
         const exact=uid ? data.series.filter(item=>item.id===uid.toLowerCase())
-          : commandCatalog().filter(entry=>entry.keys.includes(key));
+          : commandCatalogMatches(query);
         if (!parsed.conflictingRates && exact.length===1 && (/^(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) /i.test(typed) || /\s$/.test(typed))) {
           const base=typed.trimEnd();
           nextSteps.push(...ChartCommands.afterSeries(base,commandRatesFor(operand)));
