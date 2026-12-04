@@ -350,9 +350,13 @@
         <section id="inflation-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="barometer-heading">The Inflation Barometer</h3><span class="barometer-period"></span></div>
+            <div class="presets inflation-horizons" role="group" aria-label="Inflation forecast horizon">
+              <button type="button" data-horizon="3" aria-pressed="true">3 months</button>
+              <button type="button" data-horizon="12" aria-pressed="false">12 months</button>
+            </div>
             <details class="barometer-method"><summary>How it works</summary>
               <p class="note">The barometer starts with core PCE inflation over the past year. Ridge regression adjusts that pace using 80 indicators, based on their recent momentum and how far they are from their own trends.</p>
-              <p class="note">The reading is forecast headline PCE inflation over the next three months, expressed at an annual rate. The midpoint is 2%.</p>
+              <p class="note">Each horizon has its own model and history. The reading is forecast headline PCE inflation over the selected period, expressed at an annual rate. The midpoint is 2%.</p>
             </details>
           </div>
           <div class="barometer-pair">

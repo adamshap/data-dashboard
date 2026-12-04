@@ -80,7 +80,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group inflation
-          git add data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json automation/barometer-state.json
+          git add data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json automation/barometer-state.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi
           git add automation/expectations-state.json automation/cpi-breadth-weights.json automation/cpi-breadth-prices.csv.gz automation/breadth-api-state.json

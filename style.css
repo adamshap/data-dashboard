@@ -1758,3 +1758,5 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
   .date-slider input:focus-visible::-webkit-slider-thumb { outline:2px solid #174f7c; outline-offset:3px; }
   .date-slider input:focus-visible::-moz-range-thumb { outline:2px solid #174f7c; outline-offset:3px; }
 }
+
+.inflation-horizons { width:fit-content; margin:4px 0; }

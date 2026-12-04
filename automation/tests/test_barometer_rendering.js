@@ -9,6 +9,7 @@ class Node {
  addEventListener(){}
  getBoundingClientRect(){return {left:0,top:80,width:600,height:280};}
  focus(){}
+ querySelectorAll(){return [];}
  querySelector(key){this.nodes??={};return this.nodes[key]??=new Node();}
 }
 const kinds=['inflation','activity','wage','tightness','employment'];

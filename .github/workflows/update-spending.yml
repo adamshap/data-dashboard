@@ -85,7 +85,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group activity
-          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json spending-data.json spending-manifest.json spending.csv spending.xlsx activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
+          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json barometer-year.json spending-data.json spending-manifest.json spending.csv spending.xlsx activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

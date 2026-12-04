@@ -89,7 +89,7 @@ def atomic_json(path,value):
     if path.exists() and path.read_text(encoding='utf8')==text:return
     temp=path.with_suffix('.tmp');temp.write_text(text,encoding='utf8');temp.replace(path)
 
-def ridge_history(data, config):
+def ridge_history(data, config, horizon=3):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -104,7 +104,7 @@ def ridge_history(data, config):
     base=pd.DataFrame(inputs,index=dates)
     features=pd.concat([base-base.shift().rolling(36,min_periods=24).mean(),base.diff(3)],axis=1)
     monthly=pd.Series(series['headline']['rates']['monthly'],index=dates,dtype=float)
-    target=100*np.expm1(np.log1p(monthly/100).rolling(3).sum().shift(-3)*4)
+    target=100*np.expm1(np.log1p(monthly/100).rolling(horizon).sum().shift(-horizon)*(12/horizon))
     residual=target-base.core
     last=dates.get_loc(data['bea_through'])
     first=dates.get_loc('1984-12')
@@ -112,7 +112,7 @@ def ridge_history(data, config):
     with threadpool_limits(limits=1):
         for i in range(dates.get_loc('2004-12'),last+1):
             # Last eligible label ends in the current PCE observation month.
-            training=residual.iloc[first:i-2].dropna()
+            training=residual.iloc[first:i-horizon+1].dropna()
             sample=features.loc[training.index]
             active=sample.count()>=60
             sample=sample.loc[:,active]
@@ -138,22 +138,28 @@ def run(rebuild=False):
     config=json.loads((ROOT/'automation/barometer-config.json').read_text())
     if config['model']!='ridge' or len(config['predictors'])!=80:
         raise ValueError('Unexpected inflation barometer specification')
-    output=ROOT/config['public_artifact']
-    history=ridge_history(json.loads(raw),config)
+    data=json.loads(raw)
+    for horizon,artifact in [(3,config['public_artifact']),(12,'barometer-year.json')]:
+        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha)
+
+
+def publish_horizon(data,config,horizon,output,version,source_sha):
+    history=ridge_history(data,config,horizon)
     latest=max(history)
     low=min(history,key=history.get)
     high=max(history,key=history.get)
     scale=dict(min=history[low],max=history[high],target=2,min_date=low,max_date=high,
                prediction_sd=float(np.std(list(history.values()),ddof=1)))
-    rows=[dict(date=k,target_end=str(pd.Period(k,'M')+3),value=v,position=position(v,scale),
+    rows=[dict(date=k,target_end=str(pd.Period(k,'M')+horizon),value=v,position=position(v,scale),
                sd=standardized_reading(v,scale)) for k,v in history.items()]
     public=dict(schema_version=6,version=version,source_sha256=source_sha,model='ridge',
-        forecast_horizon_months=3,target_rate='forward_three_month_annualized',units='percent',
+        forecast_horizon_months=horizon,target_rate='forward_three_month_annualized' if horizon==3 else 'forward_twelve_month',units='percent',
         as_of=latest,target_end=rows[-1]['target_end'],value=history[latest],position=rows[-1]['position'],
         scale=scale,history=rows,methodology='Trailing 12-month core PCE plus a ridge correction from 80 indicators. '
-        'Target is the annualized headline PCE price change over the following three months. '
+        f'Target is the annualized headline PCE price change over the following {horizon} months. '
         'Historical estimates use revised indicators and approximate publication lags.')
-    atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,
+    if horizon==3:
+        atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,
         history=[dict(origin=k,forecast=v) for k,v in history.items()]))
     atomic_json(output,public)
     print(f"Inflation Barometer: {latest} through {public['target_end']}: {history[latest]:.3f}%")
