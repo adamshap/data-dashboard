@@ -4072,6 +4072,35 @@ function showPlottedStatistic(command) {
   const title=command.kind==="correlation" ? "Correlation" : "Covariance";
   return {message:title+" = "+formatAnalysisValue(value)+" · "+analysisPeriod(first,last)+" · "+analysisObservationCount(indices.length)+"."};
 }
+function formatPlottedSeries(command,items) {
+  const analysis=chart.data.datasets.filter(dataset=>{
+    if (!dataset.isAnalysis) return false;
+    const line=chartAnalysis[dataset.analysisIndex];
+    return !line.removedComponentFor && !["benchmark","reference","trend","hpTrend","trailingTrend"].includes(line.kind);
+  });
+  const total=items.length+analysis.length;
+  if (!total) return {error:"Plot at least one series first."};
+  if (command.count && command.count!==total)
+    return {error:"There are "+total+" plotted series. Name the series to change or say all series."};
+  const rates=command.rate ? items.map(series=>[series,commandRateChoice(series,command.rate)]).filter(([,rate])=>rate) : [];
+  if (command.rate && !rates.length && !command.type)
+    return {error:"The plotted series do not offer that rate."};
+  if (command.period && !setCommandDateRange(command.period))
+    return {error:"That range is outside the available chart dates."};
+  for (const [series,rate] of rates) chartRates[series.id]=rate;
+  if (command.type) {
+    for (const item of items) chartStyles[item.id]={...chartStyles[item.id],type:command.type};
+    for (const {analysisIndex} of analysis) {
+      const line=chartAnalysis[analysisIndex];
+      line.style={...line.style,type:command.type};
+    }
+  }
+  draw();renderSources();
+  const message=command.type ? "Showing "+total+" "+(command.type==="line" ? (total===1 ? "line" : "lines") : "bar series")+"." :
+    "Updated "+rates.map(([series])=>legendSeriesName(series)).join(" and ")+".";
+  const skipped=command.rate && total-rates.length;
+  return {message:message+(skipped ? " "+skipped+" "+(skipped===1 ? "series does" : "series do")+" not offer that rate." : "")};
+}
 async function applyToPlottedSeries(command) {
   if (command.other) return {error:"Name the series you want to compare."};
   const ids=[...selected];
@@ -4561,16 +4590,7 @@ async function executeChartCommand(input,prepared) {
     return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."};
   }
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
-  if (command.action==="rateAll") {
-    const supported=items.map(series=>[series,commandRateChoice(series,command.rate)]).filter(([,rate])=>rate);
-    if (!supported.length) return {error:"The selected series have no observations at that rate."};
-    if (command.period && !setCommandDateRange(command.period)) return {error:"That range is outside the available chart dates."};
-    for (const [series,rate] of supported) chartRates[series.id]=rate;
-    draw();renderSources();
-    const skipped=items.length-supported.length;
-    return {message:"Updated "+supported.map(([series])=>legendSeriesName(series)).join(", ")+"."
-      +(skipped?" The other selected series do not offer that rate.":"")};
-  }
+  if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
   if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
   const canAdd=["select","style"].includes(command.action) || command.filter || ["detrend","hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series : items;

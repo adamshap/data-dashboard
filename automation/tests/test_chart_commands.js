@@ -190,6 +190,27 @@ assert.equal(commands.parse("How volatile is core PCE?").kind,"standard deviatio
 assert.equal(commands.parse("Show the last 18 months").months,18);
 assert.equal(commands.parse("Show data since 2020").period[0],"2020");
 assert.deepEqual(commands.parse("make the series m/m"),{action:"rateAll",rate:"monthly"});
+for (const verb of ["Make","Change","Switch","Set","Convert","Replot","Could you make"]) {
+  for (const scope of ["both series","both of the plotted lines","them both","the two plotted series","both of them","both charts"]) {
+    for (const phrase of ["m/m","monthly","month-over-month","mom"]) {
+      const request=verb+" "+scope+" to "+phrase;
+      assert.deepEqual(commands.parse(request),{action:"rateAll",rate:"monthly",count:2},request);
+    }
+    for (const phrase of ["lines","line charts","line graphs","a line chart"]) {
+      const request=verb+" "+scope+" as "+phrase;
+      assert.deepEqual(commands.parse(request),{action:"styleAll",type:"line",count:2},request);
+    }
+  }
+}
+assert.deepEqual(commands.parse("make both series m/m"),{action:"rateAll",rate:"monthly",count:2});
+assert.deepEqual(commands.parse("make both series line charts"),{action:"styleAll",type:"line",count:2});
+assert.deepEqual(commands.parse("Use bars for both"),{action:"styleAll",type:"bar",count:2});
+assert.deepEqual(commands.parse("Make a line chart of both series"),{action:"styleAll",type:"line",count:2});
+assert.deepEqual(commands.parse("Both series should be line charts"),{action:"styleAll",type:"line",count:2});
+assert.deepEqual(commands.parse("Use m/m on all the plotted series"),{action:"rateAll",rate:"monthly"});
+assert.deepEqual(commands.parse("Turn both from lines to monthly bars"),{action:"rateAll",rate:"monthly",type:"bar",count:2});
+assert.deepEqual(commands.parse("Convert the three plotted series to y/y"),{action:"rateAll",rate:"year",count:3});
+assert.deepEqual(commands.parse("Switch to a line chart"),{action:"styleAll",type:"line"});
 assert.deepEqual(commands.parse("change to monthly"),{action:"rateAll",rate:"monthly"});
 assert.deepEqual(commands.parse("make Core PCE m/m"),{action:"rate",series:"Core PCE",rate:"monthly"});
 assert.deepEqual(commands.parse("change the color to green"),{action:"color",colorName:"green",color:"#447457"});
@@ -327,7 +348,7 @@ assert.ok(commands.predictivePhrases("Shade March 2020 to June 2020 as light ").
 assert.ok(commands.predictivePhrases("Tint March 2020 to June 2020 using dark gr").includes(
   "Tint March 2020 to June 2020 using dark green"));
 assert.equal(commands.parse("Show this serise relative to its historical avg").series,"this series");
-assert.equal(commands.parse("Show these seres as bars").series,"these series");
+assert.deepEqual(commands.parse("Show these seres as bars"),{action:"styleAll",type:"bar"});
 assert.equal(commands.parse("filter the series using the HP filter").kind,"hpTrend");
 for (const method of commands.filterOptions) assert.ok(commands.parse("Filter core PCE using "+method)?.filter,method);
 assert.deepEqual(run({kind:"centered",window:3},[1,2,3,4,5]).map(v=>v===null?null:Math.round(v)),[null,2,3,4,null]);
