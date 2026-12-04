@@ -2973,7 +2973,11 @@ initChartStyleMenu();
 
 
 // Browser-only analysis uses the chart's selected rates, units and frequency.
-const normalizeCommandName = value => value.toLowerCase().replace(/\b(?:infaltoin|infaltion)\b/g,"inflation").replace(/[^a-z0-9]+/g, " ").trim();
+const normalizeCommandName = value => value.toLowerCase().normalize("NFKD")
+  .replace(/[\u0300-\u036f]/g,"").replace(/\b(?:infaltoin|infaltion)\b/g,"inflation")
+  .replace(/(?<=\d)\s*[- ]?\s*(?:yrs?\.?|years?)\b/g," year")
+  .replace(/&/g," and ").replace(/['’]/g,"").replace(/[^a-z0-9]+/g," ").trim();
+const commandSeriesKey = value => normalizeCommandName(value).replace(/^the /,"");
 const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSignificantDigits:5}).format(value);
 const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
@@ -2981,6 +2985,7 @@ const analysisObservationCount = count => count+(count===1?" observation":" obse
 const dallasCommandNames=["Trimmed mean","Trimmed mean inflation","Trimmed PCE inflation","PCE trimmed mean",
   "Dallas inflation","Dallas Fed inflation","Dallas Fed","Dallas trimmed mean","Dallas Fed trimmed mean inflation"];
 const preferredCommandSeries=new Map([["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
+  ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],
   ["pce","headline"],["headline pce","headline"],["headline pce inflation","headline"],
   ["core pce","core"],["core pce inflation","core"],["core inflation","core"],
   ["core cpi","core_cpi"],["core cpi inflation","core_cpi"],
@@ -2997,7 +3002,7 @@ const preferredCommandSeries=new Map([["headline","headline"],["headline measure
   ["core goods inflation","core_goods"],["core goods","core_goods"],
   ["core goods pce","core_goods"],["core pce goods","core_goods"],
   ["core services pce","core_services"],["core pce services","core_services"],
-  ["average hourly earnings","ces0500000003"],["hourly earnings","ces0500000003"],["ahe","ces0500000003"],
+
   ["real hourly earnings","real_ces0500000003"],["private domestic final sales","real_private_final"],
   ["private domestic final purchases","real_private_final"],["final sales to private domestic purchasers","real_private_final"],
   ...dallasCommandNames.map(name=>[normalizeCommandName(name),"trimmed"]),["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
@@ -3005,6 +3010,11 @@ function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,
+    series.id==="headline" ? "inflation" : "",
+    ...(series.measure_type==="breadth" ? commandBreadthAliases(series) : []),
+    ...({industrial_production:["Total industrial production"],capacity_utilization:["Total capacity utilization"],
+      ces0500000003:["Private sector hourly earnings","Total private average hourly earnings"],
+      ces0500000011:["Total private average weekly earnings"],payems_change:["Total nonfarm payroll change"]}[series.id] || []),
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
     ...(series.id==="headline" ? ["headline inflation","headline measure","PCE"] : []),
     ...(series.id==="core" ? ["core measure","Core inflation"] : []),
@@ -3035,39 +3045,85 @@ function commandAliases(series) {
     ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend","New York Fed measure","New York Fed trend measure","NY Fed measure"] : []),
   ].filter(name=>typeof name==="string" && name.trim()))];
 }
-function commandNames(series) {
-  return commandAliases(series).map(normalizeCommandName);
+function commandBreadthAliases(series) {
+  const family=series.family, threshold={ge3:"3 percent or higher",ge4:"4 percent or higher",lt0:"below zero"}[series.id.split("_").at(-1)];
+  const weight=series.id.includes("_weighted_") ? "expenditure weighted" : "equal weight";
+  return [family+" breadth "+threshold+" "+weight,weight+" "+family+" breadth "+threshold];
 }
-let commandCatalogSource, commandCatalogEntries, commandAliasCounts;
+function commandGroups(groups,entries) {
+  const available=new Set(entries.map(entry=>entry.item.id));
+  const topics=new Map();
+  function include(name,ids) {
+    const key=commandSeriesKey(name);
+    if (!key) return;
+    if (!topics.has(key)) topics.set(key,new Set());
+    for (const id of ids) if (available.has(id)) topics.get(key).add(id);
+  }
+  for (const [title,ids,section,,,subsection] of groups) {
+    const parts=title.split("·").map(part=>part.trim());
+    for (const name of [title,...parts,section,subsection].filter(Boolean)) {
+      include(name,ids);
+      const simplified=name.replace(/\s*\([^)]*\)/g,"").trim();
+      if (simplified!==name) include(simplified,ids);
+      const root=simplified.split(/[:—]/)[0].trim();
+      if (root!==simplified) include(root,ids);
+    }
+  }
+  const breadth=entries.map(({item})=>item).filter(item=>item.measure_type==="breadth");
+  const breadthIds=(family,weight)=>breadth.filter(item=>(!family || item.family===family) &&
+    (!weight || item.id.includes("_"+weight+"_"))).map(item=>item.id);
+  for (const family of ["","PCE","CPI"]) {
+    const prefix=family ? family+" " : "";
+    for (const name of [prefix+"breadth",prefix+"inflation breadth","breadth "+family]) include(name,breadthIds(family));
+    for (const [weight,names] of [["raw",["equal weight","equal weighted","unweighted"]],["weighted",["weighted","expenditure weighted"]]])
+      for (const label of names) for (const name of [prefix+label+" breadth",prefix+"breadth "+label,label+" "+prefix+"breadth"])
+        include(name,breadthIds(family,weight));
+  }
+  const namedTopics={
+    "inflation expectations":item=>item.measure_type==="expectation",
+    "breakeven":item=>/^exp_market_/.test(item.id),
+    "treasury breakevens":item=>/^exp_market_/.test(item.id),
+    "supply driven inflation":item=>/^supply_(headline|core)_pce$/.test(item.id),
+    "demand driven inflation":item=>/^demand_(headline|core)_pce$/.test(item.id),
+    "supply and demand":item=>/^(supply|demand|ambiguous)_(headline|core)_pce$/.test(item.id),
+    "earnings":item=>/earnings|hourly pay|weekly pay/i.test(item.name),
+    "average hourly earnings":item=>/^(?:real )?average hourly earnings/i.test(item.name),
+    "hourly earnings":item=>/^(?:real )?average hourly earnings/i.test(item.name),
+    "unit labor costs":item=>/unit labor costs/i.test(item.name),
+    "payrolls by industry":item=>/payroll/i.test(item.name),
+  };
+  for (const [name,belongs] of Object.entries(namedTopics))
+    include(name,entries.filter(({item})=>belongs(item)).map(({item})=>item.id));
+  const shortcuts={"ahe":"average hourly earnings","eci":"employment cost index","wage tracker":"atlanta tracker",
+    "atlanta fed wage tracker":"atlanta tracker","adp":"adp wage measures","expectations":"inflation expectations",
+    "spread of inflation":"breadth","treasury breakeven":"breakeven","breakevens":"breakeven"};
+  include("adp wage measures",entries.filter(({item})=>/^adp_/.test(item.id)).map(({item})=>item.id));
+  for (const [name,topic] of Object.entries(shortcuts)) include(name,[...(topics.get(topic) || [])]);
+  return new Map([...topics].filter(([,ids])=>ids.size>1));
+}
+let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookup, commandChoiceOverrides;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
     commandCatalogSource=data.series;
     commandAliasCounts=new Map();
     commandCatalogEntries=data.series.map(item=>{
       const aliases=commandAliases(item);
-      const keys=[...new Set(aliases.map(normalizeCommandName))];
+      const keys=[...new Set(aliases.map(commandSeriesKey))];
       for (const key of keys) commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
       return {item,aliases,keys};
     });
+    commandLookup=ChartCommands.createSeriesLookup(commandCatalogEntries,
+      commandGroups(seriesGroups,commandCatalogEntries),preferredCommandSeries);
   }
   return commandCatalogEntries;
 }
-function commandCatalogMatches(name,allowPartial=false) {
-  const parsed=ChartCommands.seriesQuery(name);
-  if (parsed.conflictingRates) return [];
-  const uid=parsed.name.match(/\[([a-z0-9_]+)\]$/i)?.[1];
-  if (uid) return commandCatalog().filter(entry=>entry.item.id===uid.toLowerCase());
-  const key=normalizeCommandName(parsed.name);
-  const entries=commandCatalog();
-  const horizon=ChartCommands.treasuryBreakeven.test(parsed.name) && ChartCommands.treasuryBreakevenHorizon(parsed.name);
-  const preferred=entries.find(entry=>entry.item.id===(horizon ? "exp_market_"+horizon : preferredCommandSeries.get(key)));
-  if (preferred) return [preferred];
-  const exact=entries.filter(entry=>entry.keys.includes(key));
-  return !exact.length && allowPartial && key.length>=3
-    ? commandCatalog().filter(entry=>entry.keys.some(alias=>alias.includes(key))) : exact;
+function commandCatalogMatches(name) {
+  const match=findCommandSeries(name,data.series);
+  const ids=new Set((match.series ? [match.series] : match.candidates || []).map(item=>item.id));
+  return commandCatalog().filter(entry=>ids.has(entry.item.id));
 }
 function commandRatesFor(name) {
-  const known=commandCatalogMatches(name,true).map(({item:s})=>{
+  const known=commandCatalogMatches(name).map(({item:s})=>{
     if (!hasSeriesRates(s)) return [];
     if (!s.available_rates && s.history_url && !s.historyLoaded) return null;
     const available=s.available_rates || Object.keys(s.rates).filter(rate=>s.rates[rate]?.some(Number.isFinite));
@@ -3096,50 +3152,26 @@ function seriesCompletionChoices(items,key,typedName) {
   }).sort((a,b)=>Number(b.item.id===preferredCommandSeries.get(key))-Number(a.item.id===preferredCommandSeries.get(key)) ||
     a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)));
 }
-function findCommandSeries(text, items) {
-  const {name,rate,conflictingRates} = ChartCommands.seriesQuery(text);
+function findCommandSeries(text,items) {
+  const {name,rate,conflictingRates}=ChartCommands.seriesQuery(text);
   if (conflictingRates) return {error:"Choose one rate per series."};
-  const uid=name.match(/\[([a-z0-9_]+)\]$/i)?.[1];
-  if (uid) {
-    const series=items.find(item=>item.id===uid.toLowerCase());
-    return series ? {series,rate} : {error:"That series is unavailable in this view."};
+  const query=commandSeriesKey(name);
+  const horizon=ChartCommands.treasuryBreakeven.test(name) && ChartCommands.treasuryBreakevenHorizon(name);
+  const id=name.match(/\[([a-z0-9_]+)\]$/i)?.[1]?.toLowerCase() || commandChoiceOverrides?.get(query) ||
+    (horizon ? "exp_market_"+horizon : undefined);
+  if (id) {
+    const series=items.find(item=>item.id===id);
+    return series ? {series,rate} : {error:"That series is unavailable in this selection."};
   }
-  const query = normalizeCommandName(name).replace(/^the /,"");
-  const preferred=preferredCommandSeries.get(query);
-  const exactSeries=items.find(item=>item.id===preferred);
-  if (exactSeries) return {series:exactSeries,rate};
-  if (preferred && data.series.some(item=>item.id===preferred))
-    return {error:"That series is unavailable in this selection."};
-  if (ChartCommands.treasuryBreakeven.test(name)) {
-    const horizon=ChartCommands.treasuryBreakevenHorizon(name);
-    const market=items.filter(item=>/^exp_market_(?:1|5|10)$/.test(item.id));
-    const series=horizon ? market.find(item=>item.id==="exp_market_"+horizon) :
-      /^(?:treasury )?break ?evens?(?: inflation)?(?: rates?)?$/.test(query) &&
-        (market.length===1 ? market[0] : market.find(item=>item.id==="exp_market_5"));
-    if (series) return {series,rate};
-  }
-  const exact = query ? items.filter(s=>commandNames(s).includes(query)) : items;
-  const matches = exact.length || !query ? exact : items.filter(s=>commandNames(s).some(n=>n.includes(query)));
-  if (matches.length===1) return {series:matches[0],rate};
-  if (!matches.length && query.length>=4 && query.length<=80) {
-    const limit=query.length>=10 ? 2 : 1;
-    const nearby=items.flatMap(series=>{
-      const aliases=commandNames(series).filter(alias=>Math.abs(alias.length-query.length)<=limit);
-      if (!aliases.length) return [];
-      const edits=Math.min(...aliases.map(alias=>ChartCommands.distance(query,alias)));
-      return edits<=limit ? [{series,edits}] : [];
-    }).sort((a,b)=>a.edits-b.edits);
-    if (nearby.length) {
-      const closest=nearby.filter(item=>item.edits===nearby[0].edits);
-      if (closest.length===1 && query.length>=5) return {series:closest[0].series,rate};
-      return {error:"Which series? "+closest.slice(0,5).map(item=>legendSeriesName(item.series)).join(", ")+".",
-        candidates:closest.map(item=>item.series),
-        suggestions:closest.slice(0,3).map(item=>"Show "+legendSeriesName(item.series))};
-    }
-  }
-  const error=matches.length ? "Which series? "+matches.slice(0,5).map(legendSeriesName).join(", ")+"."
-    : name ? "Series not found here: "+name+"." : "Choose a series first.";
-  return {error,candidates:matches};
+  commandCatalog();
+  const {ids,group}=query ? commandLookup.candidates(query) : {ids:items.map(item=>item.id)};
+  const allowed=new Set(ids);
+  const candidates=items.filter(item=>allowed.has(item.id));
+  if (candidates.length===1) return {series:candidates[0],rate};
+  if (candidates.length>1) return {error:group?.includes("breadth") ? "Which breadth measure?" : "Which series?",
+    candidates,choiceKey:query};
+  return {error:ids?.length ? "That series is unavailable in this selection." :
+    name ? "Series not found here: "+name+"." : "Choose a series first."};
 }
 function analysisLabel(command, names, period) {
   const [name, other] = names;
@@ -4046,7 +4078,7 @@ async function repeatChart(command,input) {
   if (!source) return {error:command.gap ? "Plot a gap first." : "Plot or calculate a series first, then ask to do the same for another series."};
   const originalPlot=source.kind ? {kind:"analysis",label:source.label} : {kind:"series",ids:source.ids};
   const single=findCommandSeries(command.series,snapshot.series);
-  const together=single.error && command.series.split(/\s+(?:and|against|versus|vs\.?|with|alongside)\s+/i);
+  const together=single.error && !single.candidates?.length && command.series.split(/\s+(?:and|against|versus|vs\.?|with|alongside)\s+/i);
   const matches=together?.length>1 ? together.map(name=>findCommandSeries(name,snapshot.series)) : [single];
   const failedIndex=matches.findIndex(match=>match.error);
   if (failedIndex>=0) return repeatChoiceError(matches[failedIndex],together?.length>1 ? together[failedIndex] : command.series,input);
@@ -4220,7 +4252,7 @@ async function executeChartCommand(input,prepared) {
   let command=prepared || ChartCommands.parse(input);
   if (!command) {
     const series=findCommandSeries(input,data.series);
-    if (series.error) return {error:"I didn’t recognize that request.",suggestions:series.suggestions};
+    if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
     command={action:"range",series:input};
   }
   if (command.action==="repeatChart") return repeatChart(command,input);
@@ -4351,7 +4383,7 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="range") {
     if (command.series) {
       const match=findCommandSeries(command.series,data.series);
-      if (match.error && /,| (?:and|plus) /i.test(command.series)) return showBriefingChart(command);
+      if (match.error && !match.candidates?.length && /,| (?:and|plus) /i.test(command.series)) return showBriefingChart(command);
       if (match.error) return match;
       if (command.period && (command.period[0]>match.series.through || command.period[1]<$("start").min))
         return {error:"That range is outside the available chart dates."};
@@ -4395,7 +4427,7 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="compare") {
     const first=findCommandSeries(command.series,data.series);
     const second=findCommandSeries(command.other,data.series);
-    if (first.error || second.error) return {error:first.error || second.error};
+    if (first.error || second.error) return first.error ? first : second;
     if (first.series.id===second.series.id) return {error:"Choose two different series."};
     const results=[first,second];
     const next=results.map(item=>item.series.id);
@@ -4437,7 +4469,7 @@ async function executeChartCommand(input,prepared) {
     return {message:"Removed "+matches.map(item=>legendSeriesName(item.series)).join(", ")+"."};
   }
   let primary=findCommandSeries(command.series,items);
-  if (primary.error && canAdd && command.series) primary=findCommandSeries(command.series,available);
+  if (canAdd && command.series) primary=findCommandSeries(command.series,available);
   if (primary.error) return primary;
   const other=command.other && findCommandSeries(command.other,items);
   if (other?.error) return other;
@@ -4607,7 +4639,33 @@ function initChartCommands() {
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
-  let prediction="",pendingDetrend,pendingReference,pendingColor;
+  let prediction="",pendingDetrend,pendingReference,pendingColor,pendingSeries;
+  function resumeSeries(prompt,id) {
+    if (input.readOnly || pendingSeries!==prompt) return;
+    pendingSeries=undefined;
+    void submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key,id));
+  }
+  function showSeriesPrompt(outcome,parts,choices) {
+    const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates};
+    pendingSeries=prompt;
+    const list=document.createElement("div");
+    list.className="command-series-choices";
+    list.setAttribute("role","group");
+    list.setAttribute("aria-label",outcome.error);
+    const labels=prompt.items.map(legendSeriesName);
+    for (const [index,item] of prompt.items.entries()) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="command-choice";
+      const label=labels[index];
+      button.textContent=labels.indexOf(label)===labels.lastIndexOf(label) ? label :
+        (item.provider_name || item.name)+ " ("+(item.code || item.id)+")";
+      button.onclick=()=>resumeSeries(prompt,item.id);
+      list.append(button);
+    }
+    suggestions.replaceChildren(list);
+    list.firstElementChild?.focus();
+  }
   function showColorPrompt(outcome) {
     pendingColor=outcome.colorPrompt;
     result.textContent=outcome.message || outcome.error;
@@ -4897,6 +4955,14 @@ function initChartCommands() {
     event.preventDefault();
     const parts=ChartCommands.split(input.value);
     if (!parts.length) return;
+    if (pendingSeries && parts.length===1 && parts[0]!==pendingSeries.parts[0]) {
+      const prompt=pendingSeries;
+      const answer=parts[0].replace(/^the /i,"").replace(/ (?:one|please)$/i,"");
+      const ordinal=/^(?:option )?(\d+)$/i.exec(answer)?.[1] || ["first","second","third","fourth","fifth"].indexOf(answer.toLowerCase())+1;
+      const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] : findCommandSeries(answer,prompt.items).series;
+      if (match) {resumeSeries(prompt,match.id);return;}
+    }
+    pendingSeries=undefined;
     if (pendingReference && parts.length===1 && /^(?:yes|no)[.!]?$/i.test(parts[0])) {
       labelReference(pendingReference,/^yes/i.test(parts[0]));
       return;
@@ -4916,6 +4982,9 @@ function initChartCommands() {
       }
     }
     pendingColor=undefined;
+    await submitCommands(parts);
+  };
+  async function submitCommands(parts,choices=new Map()) {
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
     const submit=form.querySelector("button");
     if (submit.disabled) return;
@@ -4926,10 +4995,11 @@ function initChartCommands() {
     prediction="";
     result.textContent="";
     const messages=[];
-    let completion,referencePrompt,colorOutcome;
+    let completion,referencePrompt,colorOutcome,seriesOutcome;
+    commandChoiceOverrides=choices;
     try {
       let lastDetrendedSeries;
-      for (const part of parts) {
+      for (const [index,part] of parts.entries()) {
         const followUp=part.match(/^(?:\.\.\.)?using (.+)$/i);
         const full=followUp && lastDetrendedSeries ? "Detrend "+lastDetrendedSeries+" using "+followUp[1] : part;
         let parsed=ChartCommands.parse(full);
@@ -4951,6 +5021,10 @@ function initChartCommands() {
           pendingDetrend=outcome.detrend;
           break;
         }
+        if (outcome.candidates?.length>1 && outcome.choiceKey) {
+          seriesOutcome={outcome,parts:[full,...parts.slice(index+1)]};
+          break;
+        }
         if (outcome.error) {
           messages.push("Closest suggestions below.");
           updateSuggestions(full,outcome.suggestions);
@@ -4958,17 +5032,19 @@ function initChartCommands() {
         }
       }
       result.textContent=messages.join(" ");
-      if (colorOutcome) showColorPrompt(colorOutcome);
+      if (seriesOutcome) showSeriesPrompt(seriesOutcome.outcome,seriesOutcome.parts,commandChoiceOverrides);
+      else if (colorOutcome) showColorPrompt(colorOutcome);
       else if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
     } catch (error) {
       console.error("Chart command failed",error);
       result.textContent=[...messages,"Unable to run that command."].join(" ");
     } finally {
+      commandChoiceOverrides=undefined;
       input.readOnly=false;
       submit.disabled=false;
       if (completion) complete(completion);
     }
-  };
+  }
   document.querySelector(".toolbar").before(panel);
   updateSuggestions();
 }

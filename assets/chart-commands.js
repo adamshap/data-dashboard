@@ -166,6 +166,57 @@ const ChartCommands = (() => {
       return corrected ? polite+corrected : matched;
     });
   }
+  function createSeriesLookup(entries, groups, defaults) {
+    const exact=new Map(), deletionIndex=new Map(), catalog=new Map();
+    const add=(map,key,id)=>{
+      if (!key) return;
+      if (!map.has(key)) map.set(key,new Set());
+      map.get(key).add(id);
+    };
+    const signatures=word=>[word,...[...word].map((_,i)=>word.slice(0,i)+word.slice(i+1))];
+    const numbers=word=>word.match(/\d+/g)?.join(" ") || "";
+    for (const {item,keys} of entries) {
+      catalog.set(item.id,item);
+      for (const key of keys) add(exact,key,item.id);
+    }
+    for (const [key,id] of defaults) if (catalog.has(id)) exact.set(key,new Set([id]));
+    const names=new Set([...exact.keys(),...groups.keys()]);
+    // Shared deletion signatures cover a missing, inserted, substituted or swapped letter.
+    for (const key of names) if (key.length>=3) {
+      for (const signature of signatures(key)) add(deletionIndex,signature,key);
+    }
+    const groupFor=key=>catalog.has(defaults.get(key)) ? undefined : groups.get(key);
+    const idsFor=key=>groupFor(key) || exact.get(key) || [];
+    const cache=new Map();
+    function candidates(key) {
+      const known=cache.get(key);
+      if (known) return known;
+      const direct=groupFor(key) || exact.get(key);
+      let result=direct ? {ids:[...direct],group:groupFor(key) ? key : undefined} : {};
+      if (!direct && key) {
+        const usable=alias=>numbers(alias)===numbers(key);
+        const nearby=new Set(signatures(key).flatMap(signature=>[...(deletionIndex.get(signature) || [])]));
+        const closest=[...nearby].filter(alias=>usable(alias) && distance(key,alias)===1);
+        if (closest.length) {
+          const broad=closest.length===1 && groupFor(closest[0]);
+          result=broad ? {ids:[...broad],group:closest[0]} :
+            {ids:[...new Set(closest.flatMap(alias=>[...idsFor(alias)]))]};
+        } else {
+          const partial=[...exact].filter(([alias])=>(" "+alias+" ").includes(" "+key+" "));
+          if (partial.length) result={ids:[...new Set(partial.flatMap(([,ids])=>[...ids]))]};
+          else if (key.length>=8 && key.length<=160) {
+            const edited=[...names].filter(alias=>Math.abs(alias.length-key.length)<=2 && usable(alias) &&
+              distance(key,alias)===2);
+            result={ids:[...new Set(edited.flatMap(alias=>[...idsFor(alias)]))]};
+          }
+        }
+      }
+      if (cache.size>=4096) cache.clear();
+      cache.set(key,result);
+      return result;
+    }
+    return {candidates};
+  }
   function againstToken(word) {
     const lower=word.toLowerCase();
     return lower==="against" || shorthand[lower]==="against" ||
@@ -787,7 +838,7 @@ const ChartCommands = (() => {
   function recessionRequest(input) {
     const initial=input.replace(/[.!?]+$/,"").replace(/[’‘]/g,"'").replace(/\s+/g," ").trim();
     if (/\bpre[ -]?(?:pandemic|covid)\b/i.test(initial)) return null;
-    const cue=/\b(?:recessions?|downturns?|slumps?|contractions?|business cycle peaks?|peaks?|peak[- ]align(?:ed|ment)?)\b/i.test(initial)
+    const cue=/\b(?:recessions?|downturns?|slumps?|contractions?|business cycle peaks?|peaks?|peak[- ]align(?:ed|ment)?)\b/i.test(initial.replace(/\brecession (?:indicator|index|probabilit(?:y|ies))\b/gi,""))
       || recessionAliases.some(([alias])=>alias.test(initial));
     let text=initial;
     for (const [alias,year] of recessionAliases) text=text.replace(new RegExp(alias.source,"gi"),year);
@@ -1026,7 +1077,8 @@ const ChartCommands = (() => {
     for (let i=0;i<2;i++) {
       const rebase=/^rebase\b/i.test(text);
       const isBaseDate=rebase && /\b(?:in|at|on) (?:\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i.test(text);
-      const dates=!period && (text.match(window) || (!isBaseDate && text.match(shortWindow)));
+      const ageBand=/\b(?:ages?|aged) \d{2}\s*[–—-]\s*\d{2}$/i.test(text);
+      const dates=!period && (text.match(window) || (!isBaseDate && !ageBand && text.match(shortWindow)));
       const single=!period && !isBaseDate && text.match(singleWindow);
       const since=!period && text.match(sinceWindow);
       const through=!period && text.match(throughWindow);
@@ -1654,6 +1706,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
