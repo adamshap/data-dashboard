@@ -14,7 +14,7 @@ let data,
 const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
 const chartAnalysis = [];
 const chartEvents = [];
-let lastChartPlot;
+let lastChartPlot, recentEventLine;
 let recessionChart, recessionQuery;
 let recessionComparisonSequence=0;
 let previousRate = "year";
@@ -47,6 +47,7 @@ if(savedView) {
   if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
     event && typeof event.label==="string" && event.label.length<=80 && Array.isArray(event.period) &&
     event.period.length===2 && event.period.every(date=>typeof date==="string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date))));
+  if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular",type:["bar","line"].includes(style.type)?style.type:undefined};
@@ -57,7 +58,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,lastChartPlot,recessionQuery,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,recessionQuery,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -2914,9 +2915,12 @@ const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSign
 const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
+const dallasCommandNames=["Trimmed mean","Trimmed mean inflation","Trimmed PCE inflation","PCE trimmed mean",
+  "Dallas inflation","Dallas Fed inflation","Dallas Fed","Dallas trimmed mean","Dallas Fed trimmed mean inflation"];
 const preferredCommandSeries=new Map([["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
   ["pce","headline"],["headline pce","headline"],["headline pce inflation","headline"],
-  ["core pce","core"],["core pce inflation","core"],["core cpi","core_cpi"],
+  ["core pce","core"],["core pce inflation","core"],["core inflation","core"],
+  ["core cpi","core_cpi"],["core cpi inflation","core_cpi"],
   ["employment","payems_change"],["nonfarm payrolls","payems_change"],
   ["non farm payrolls","payems_change"],["payrolls","payems_change"],["payroll gains","payems_change"],
   ["job gains","payems_change"],["job growth","payems_change"],["monthly job gains","payems_change"],
@@ -2931,14 +2935,14 @@ const preferredCommandSeries=new Map([["headline","headline"],["headline measure
   ["average hourly earnings","ces0500000003"],["hourly earnings","ces0500000003"],["ahe","ces0500000003"],
   ["real hourly earnings","real_ces0500000003"],["private domestic final sales","real_private_final"],
   ["private domestic final purchases","real_private_final"],["final sales to private domestic purchasers","real_private_final"],
-  ["trimmed mean","trimmed"],["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
+  ...dallasCommandNames.map(name=>[normalizeCommandName(name),"trimmed"]),["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,
     series.id==="core"?"core PCE inflation":series.id==="headline"?"headline PCE inflation":"",
     ...(series.id==="headline" ? ["headline inflation","headline measure","PCE"] : []),
-    ...(series.id==="core" ? ["core measure"] : []),
+    ...(series.id==="core" ? ["core measure","Core inflation"] : []),
     ...(series.id==="sticky_cpi" ? ["Atlanta Fed sticky measure","Atlanta Fed sticky CPI","Atlanta sticky measure","sticky measure","sticky price measure"] : []),
     ...(series.id==="real_gdp" ? ["GDP","GDP growth","real GDP growth"] : []),
     ...(series.id==="real_pce" ? ["PCE","real PCE","consumer spending","real consumer spending","real spending","consumption","real consumption"] : []),
@@ -2958,7 +2962,7 @@ function commandAliases(series) {
     ...(series.id==="ces0500000003" ? ["Average hourly earnings","Hourly earnings","AHE"] : []),
     ...(series.id==="real_ces0500000003" ? ["Real hourly earnings"] : []),
     ...(series.id==="real_private_final" ? ["Private domestic final sales","Private domestic final purchases","Final sales to private domestic purchasers"] : []),
-    series.id==="trimmed"?"trimmed mean":"",
+    ...(series.id==="trimmed" ? dallasCommandNames : []),
     ...(series.id==="mct" ? ["New York Fed core inflation trend","New York","NY Fed trend","New York Fed trend","New York Fed measure","New York Fed trend measure","NY Fed measure"] : []),
   ].filter(name=>typeof name==="string" && name.trim()))];
 }
@@ -3343,14 +3347,29 @@ async function showHistoricalAverage(command) {
   draw();renderSources();
   return {message:"Showing "+label+" through the latest observation."};
 }
-function endHistoricalAverage(command) {
+function editChartLineDate(command) {
+  const date=ChartCommands.eventPeriod(command.date)?.[0];
+  if (!date) return {error:"Use a valid year, month, or date."};
+  const recent=chartEvents.includes(recentEventLine) && !recentEventLine.shaded ? recentEventLine : undefined;
+  const event=command.type==="event" ?
+    (command.label ? chartEvents.findLast(entry=>!entry.shaded && entry.label.toLowerCase()===command.label.toLowerCase())
+      : recent || chartEvents.findLast(entry=>!entry.shaded)) : command.type==="auto" ? recent : undefined;
+  if (event) {
+    if (!showEventPeriod([date,date])) return {error:"That event is outside the available chart dates."};
+    event.period=[date,date];
+    draw();
+    return {message:"Moved "+event.label+" to "+month(date)+".",eventLine:event};
+  }
+  if (command.type==="event") return {error:"No matching event line is on the chart."};
+  if (command.edge==="move") return {error:"Say whether to move the start or end of the historical average line."};
   const average=chartAnalysis.findLast(entry=>entry.historicalAverage);
   if (!average) return {error:"Add a historical average line first."};
-  const end=ChartCommands.bounds([command.end,command.end])?.[0];
-  if (!end || end<average.displayStart) return {error:"Choose an end date on or after the line starts."};
-  average.displayEnd=end;
+  const starting=command.edge==="start";
+  if (starting && date>(average.displayEnd || latest())) return {error:"Choose a start date on or before the line ends."};
+  if (!starting && date<average.displayStart) return {error:"Choose an end date on or after the line starts."};
+  average[starting ? "displayStart" : "displayEnd"]=date;
   draw();renderSources();
-  return {message:"The historical average line now ends in "+month(end)+"."};
+  return {message:"The historical average line now "+(starting ? "starts" : "ends")+" in "+month(date)+"."};
 }
 function showSelectedAverages(command) {
   const items=chartSeries();
@@ -4061,11 +4080,18 @@ async function repeatChart(command,input) {
   return {message:oldId ? "Replaced "+legendSeriesName(replacing.series)+" with "+additions[0].label+"."
     : "Added "+additions.map(item=>item.label).join(" and ")+"."};
 }
+function showEventPeriod([from,to]) {
+  if (to<$("start").min || from>latest()) return false;
+  const start=$("start").value,end=$("end").value;
+  if (to<start || from>end) setCommandDateRange([from<start ? from : start,to>end ? to : end]);
+  return true;
+}
 async function runChartCommand(input,prepared) {
   const command=prepared || ChartCommands.parse(input);
   const before=new Set(chartAnalysis);
   const outcome=await executeChartCommand(input,command);
-  if (!outcome.error) {
+  if (!outcome.error && !outcome.completion) {
+    recentEventLine=outcome.eventLine;
     const latest=chartAnalysis.findLast(item=>!before.has(item) && !item.gapBenchmark);
     if (latest && command?.action!=="repeatChart") lastChartPlot={kind:"analysis",label:latest.label};
     else if (command?.action==="compare" || (command?.action==="range" && command.series) || (!command && selected.length))
@@ -4094,7 +4120,7 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="repeatChart") return repeatChart(command,input);
   if (command.action==="recessionCompare") return showRecessionComparison(command,input);
   if (command.action==="historicalAverage") return showHistoricalAverage(command);
-  if (command.action==="endHistoricalLine") return endHistoricalAverage(command);
+  if (command.action==="editLineDate") return editChartLineDate(command);
   if (command.action==="recolorShading") {
     const matches=chartEvents.filter(event=>event.shaded && event.label.toLowerCase()===command.label.toLowerCase());
     if (!matches.length) return {error:"No shaded area is labeled "+command.label+"."};
@@ -4158,14 +4184,11 @@ async function executeChartCommand(input,prepared) {
     };
     if (command.label.length>80) return {error:"Use an event label of 80 characters or fewer."};
     if (chartEvents.length>=12) return {error:"Remove an event before adding another. The chart supports 12 events."};
-    const [from,to]=period;
-    if (to<$("start").min || from>latest()) return {error:"That event is outside the available chart dates."};
-    if (to<$("start").value || from>$("end").value) {
-      setCommandDateRange([from<$("start").value?from:$("start").value,to>$("end").value?to:$("end").value]);
-    }
-    chartEvents.push({period,label:command.label,...(shade ? {shaded:true,color:command.color,shadeTone:command.shadeTone} : {})});
+    if (!showEventPeriod(period)) return {error:"That event is outside the available chart dates."};
+    const event={period,label:command.label,...(shade ? {shaded:true,color:command.color,shadeTone:command.shadeTone} : {})};
+    chartEvents.push(event);
     draw();
-    return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+"."};
+    return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+".",eventLine:shade ? undefined : event};
   }
   if (command.period) {
     const [first,last]=command.period;
