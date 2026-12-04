@@ -2991,7 +2991,7 @@ const categoryPriceTerms={
   durables:["durable goods","PCE durable goods"],nondurables:["nondurable goods","PCE nondurable goods","non-durable goods"],
   food:["food","PCE food"],energy:["energy","PCE energy"],health:["health care","healthcare","PCE health care"],
   housing:["housing services","PCE housing services"],
-  pce_nonhousing_services:["nonhousing core services","core services excluding housing","supercore","non-housing core services"],
+  pce_nonhousing_services:["nonhousing core services","core services excluding housing","supercore","super core","non-housing services","non-housing core services"],
   cpi_services_ex_energy:["CPI services excluding energy","CPI services ex energy"],
   cpi_core_goods:["CPI core goods","core goods CPI"],cpi_food:["CPI food"],cpi_energy:["CPI energy"],cpi_shelter:["CPI shelter"],
 };
@@ -3024,8 +3024,12 @@ const preferredCommandSeries=new Map([
   ["number of unemployed people","unemploy"],["people looking for work","unemploy"],["job openings","jtsjol"],
   ["vacancy unemployment ratio","vacancy_unemployment"],["vacancies","jtsjol"],["number of job openings","jtsjol"],["job openings rate","jtsjor"],["vacancy rate","jtsjor"],
   ["cbo natural rate","nrou"],["natural rate of unemployment","nrou"],["cbo natural rate of unemployment","nrou"],
-  ["cbo noncyclical unemployment rate","nrou"],["supercore inflation","pce_nonhousing_services"],
-  ["supercore","pce_nonhousing_services"],["housing services inflation","housing"],["housing services","housing"],
+  ["cbo noncyclical unemployment rate","nrou"],
+  ...["supercore","super core","supercore PCE","super core PCE","supercore inflation","super core inflation",
+    "nonhousing services","non housing services","nonhousing service","non housing service","nonhousing services inflation",
+    "non housing services inflation","non housing core services","services excluding housing","services ex housing",
+    "core services excluding housing"].map(name=>[name,"pce_nonhousing_services"]),
+  ["housing services inflation","housing"],["housing services","housing"],
   ["core goods inflation","core_goods"],["core goods","core_goods"],
   ["core goods pce","core_goods"],["core pce goods","core_goods"],
   ["core services pce","core_services"],["core pce services","core_services"],
@@ -3063,6 +3067,8 @@ function commandAliases(series) {
     ...(series.id==="housing" ? ["Housing services inflation"] : []),
     ...(series.id==="core_goods" ? ["Core goods inflation","Core goods PCE","Core PCE goods"] : []),
     ...(series.id==="core_services" ? ["Core services PCE","Core PCE services"] : []),
+    ...(series.id==="pce_nonhousing_services" ? ["Supercore","Super core","Supercore inflation","Super core inflation",
+      "Nonhousing services","Non-housing services","Non-housing services inflation","Non-housing core services","Services excluding housing"] : []),
     ...(series.id==="real_retail" ? ["Real retail sales","Inflation-adjusted retail sales"] : []),
     ...(series.id==="jtsqur" ? ["Quits rate","Quit rate","JOLTS quits rate"] : []),
     ...(series.id==="ulcnfb" ? ["Nonfarm business unit labor costs","Unit labor costs in nonfarm business"] : []),
@@ -3529,14 +3535,16 @@ async function showAnchoredPath(command) {
   const series=ids.map(id=>snapshot.series.find(s=>s.id===id));
   const quarterly=(spendingView || isLaborView()) && series.some(s=>s.frequency==="Quarterly");
   const inputs=quarterly ? series.map(s=>asQuarterlySeries(s,snapshot.dates)) : series;
-  const bounds=commandBaseBounds(command.base,quarterly);
+  const bounds=command.base ? commandBaseBounds(command.base,quarterly) : [$("start").value,$("end").value];
   const ending=command.end ? commandBaseBounds(command.end,quarterly) : null;
   if (!bounds || (command.end && !ending)) return {error:"Use a valid date such as March 2020 or 2020-03."};
   const base=snapshot.dates.findIndex((date,index)=>date>=bounds[0] && date<=bounds[1] &&
     (!quarterly || +date.slice(5)%3===0) && inputs.every(s=>levelPathFor(s,index,command.kind).length));
-  if (base<0) return {error:"Choose a date with a positive level or an available monthly price history for each series."};
+  if (base<0) return {error:command.base ?
+    "Choose a date with a positive level or an available monthly price history for each series." :
+    "There is no usable starting observation in the chart’s date range."};
   const baseMonth=snapshot.dates[base];
-  const end=ending?.[1] || inputs.map(s=>s.through).sort().at(-1);
+  const end=ending?.[1] || (!command.base && $("end").value) || inputs.map(s=>s.through).sort().at(-1);
   if (end<baseMonth) return {error:"The end date must be on or after the base date."};
   const growth=command.kind==="cumulativeGrowth";
   const label=quarterly ? `Q${+baseMonth.slice(5)/3} ${baseMonth.slice(0,4)}` : month(baseMonth);
@@ -3548,7 +3556,7 @@ async function showAnchoredPath(command) {
   if (retained.length+entries.length>5) return {error:"Remove an analysis line before adding another."};
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...entries);
   await changeSelection(next);
-  setCommandDateRange([baseMonth,end]);
+  if (!command.addToChart || command.base || command.end) setCommandDateRange([baseMonth,end]);
   draw();renderSources();
   return {message:growth ? "Showing cumulative growth since "+label+"." : "Normalized to 100 in "+label+"."};
 }
@@ -3983,13 +3991,11 @@ function stackOrderSuggestions(typed) {
   if (datasets.length<2) return [];
   const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
   const starters=["Reverse the stack","Flip the stack","Sort the stack alphabetically","Sort the stack largest first"];
-  const verb=typed.match(/^(?:reorder|rearrange|arrange|order|stack)\b/i)?.[0];
-  if (verb) starters.unshift(verb+" the stack: "+[...labels].reverse().join(", "));
   for (const name of labels) starters.push("Move "+name+" to the top","Put "+name+" first");
   starters.push("Swap "+labels[0]+" and "+labels[1]);
   return starters.filter(option=>option.length>typed.length && option.toLowerCase().startsWith(typed.toLowerCase())).slice(0,5);
 }
-function stackCategoryResolver(datasets) {
+function stackCategoryResolver(datasets,allowTypos=true) {
   const items=datasets.map(dataset=>data.series.find(series=>series.id===dataset.seriesId));
   const aliases=items.map(item=>[contributionGroup(item),contributionLabel(item),legendSeriesName(item),
     ...(stackCategoryAliases[contributionGroup(item)] || [])].map(commandSeriesKey));
@@ -4002,10 +4008,12 @@ function stackCategoryResolver(datasets) {
     }
     const index=aliases.findIndex(keys=>keys.includes(key));
     if (index>=0) return datasets[index].seriesId;
+    if (!allowTypos) return undefined;
     const nearby=aliases.flatMap((keys,i)=>keys.some(alias=>key.length>=4 && ChartCommands.distance(key,alias)===1) ? [i] : []);
     return nearby.length===1 ? datasets[nearby[0]].seriesId : undefined;
   };
 }
+const stackListDelimiter=/\s*(?:,\s*(?:(?:and )?then |and )?|->|→|>)\s*|\s+(?:and then|then)\s+/gi;
 function stackOrderList(text,resolve,swapping=false) {
   function resolvePart(part) {
     const id=resolve(part);
@@ -4019,9 +4027,52 @@ function stackOrderList(text,resolve,swapping=false) {
     }
     return [];
   }
-  const parts=text.split(/\s*(?:,\s*(?:(?:and )?then |and )?|->|→|>)\s*|\s+(?:and then|then)\s+/i).filter(Boolean);
+  const parts=text.split(stackListDelimiter).filter(Boolean);
   const groups=parts.map(resolvePart);
   return groups.every(group=>group.length) ? groups.flat() : [];
+}
+function stackListSuggestions(typed) {
+  const operand=ChartCommands.stackOrderOperand(typed);
+  if (!operand) return null;
+  const datasets=stackedChartDatasets();
+  if (datasets.length<2) return null;
+  const resolve=stackCategoryResolver(datasets);
+  const resolveExact=stackCategoryResolver(datasets,false);
+  const labels=datasets.map(dataset=>{
+    const item=data.series.find(series=>series.id===dataset.seriesId);
+    const group=contributionGroup(item);
+    return {id:dataset.seriesId,label:contributionLabel(item),aliases:[group.replace(/_/g," "),...(stackCategoryAliases[group] || [])]};
+  });
+  const {prefix,names}=operand;
+  const last=[...names.matchAll(stackListDelimiter)].at(-1);
+  let position=last ? last.index+last[0].length : 0;
+  let partial=names.slice(position);
+  let leading=names.slice(0,position);
+  if (partial && !resolveExact(partial)) {
+    for (const connector of [...partial.matchAll(/ and /gi)].reverse()) {
+      const boundary=position+connector.index;
+      if (!stackOrderList(names.slice(0,boundary),resolve).length) continue;
+      position=boundary+connector[0].length;
+      partial=names.slice(position);
+      leading=names.slice(0,position);
+      break;
+    }
+  }
+  const complete=partial && resolveExact(partial);
+  const listed=complete ? names : leading.replace(/(?:\s+(?:and then|then|and)\s*|\s*(?:,|->|→|>)\s*)$/i,"");
+  const used=new Set(stackOrderList(listed.trim(),resolve));
+  if (listed.trim() && !used.size) return [];
+  const remaining=labels.filter(item=>!used.has(item.id));
+  const completionPrefix=prefix+(complete ? names.trimEnd()+", " : leading);
+  const search=complete ? "" : commandSeriesKey(partial);
+  const matchesPrefix=remaining.filter(({label,aliases})=>[label,...aliases].some(name=>commandSeriesKey(name).startsWith(search)));
+  const candidates=matchesPrefix.length ? matchesPrefix :
+    remaining.filter(({label,aliases})=>[label,...aliases].some(name=>commandSeriesKey(name).includes(search)));
+  return candidates.map(({label,aliases})=>{
+    const wording=search && !label.toLowerCase().startsWith(partial.toLowerCase())
+      ? aliases.find(alias=>alias.toLowerCase().startsWith(partial.toLowerCase())) || label : label;
+    return {label,value:completionPrefix+wording+(remaining.length>1 ? ", " : "")};
+  });
 }
 function reorderStack(command) {
   const datasets=stackedChartDatasets();
@@ -5089,10 +5140,10 @@ function initChartCommands() {
     if(blank) input.setSelectionRange(prior.length+blank.index,prior.length+blank.index+blank[0].length);
     updateSuggestions();
   }
-  function buttonFor(value,prior) {
+  function buttonFor(value,prior,label) {
     const button=document.createElement("button");
     button.type="button";
-    button.textContent=/(?: labeled| and label it) $/.test(value) ? value+"…" : value;
+    button.textContent=label || (/(?: labeled| and label it) $/.test(value) ? value+"…" : value);
     // Keep the completion hint in place until the click selects a suggestion.
     button.addEventListener("pointerdown",event=>{
       if (document.activeElement===input) event.preventDefault();
@@ -5101,8 +5152,20 @@ function initChartCommands() {
     return button;
   }
   function updateSuggestions(failed, alternatives) {
-    const chain=failed?"":input.value.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
-    const remainder=input.value.slice(chain.length);
+    const fullInput=input.value;
+    const stackChain=!failed && data ? fullInput.match(/^.*(?:;|\bthen\b)\s*(?=(?:reorder|rearrange|arrange|order|organize|set|change|stack)\b)/i)?.[0] || "" : "";
+    const stackInput=fullInput.slice(stackChain.length);
+    const stackTyped=stackInput.trimStart();
+    const stackList=!failed && data ? stackListSuggestions(stackTyped) : null;
+    if (stackList) {
+      prediction=ChartCommands.inlineSuffix(stackTyped,stackList.map(choice=>choice.value));
+      syncPrediction();
+      const prior=stackChain+stackInput.slice(0,stackInput.length-stackTyped.length);
+      suggestions.replaceChildren(...stackList.map(choice=>buttonFor(choice.value,prior,choice.label)));
+      return;
+    }
+    const chain=failed?"":fullInput.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
+    const remainder=fullInput.slice(chain.length);
     const ready=remainder.trimStart();
     const replacement=failed?"":ChartCommands.replacementPrefix(ready);
     const prefix=chain+(replacement ? remainder.slice(0,remainder.length-ready.length)+replacement : "");

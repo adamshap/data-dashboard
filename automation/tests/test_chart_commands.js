@@ -219,6 +219,16 @@ assert.deepEqual(commands.parse("Use m/m on all the plotted series"),{action:"ra
 assert.deepEqual(commands.parse("Turn both from lines to monthly bars"),{action:"rateAll",rate:"monthly",type:"bar",count:2});
 assert.deepEqual(commands.parse("Convert the three plotted series to y/y"),{action:"rateAll",rate:"year",count:3});
 assert.deepEqual(commands.parse("Switch to a line chart"),{action:"styleAll",type:"line"});
+for (const verb of ["Include","Add","Overlay","Could you please include","Put in","Append"]) {
+  for (const phrase of ["cumulative growth of","cumulative change in","compounded growth for","cumualtive gorwth of"]) {
+    for (const [spelling,series] of [["non-housing services","non-housing services"],["supercore","supercore"],["super core","super core"],["nonhousing services","nonhousing services"]]) {
+      const request=verb+" "+phrase+" "+spelling;
+      assert.deepEqual(commands.parse(request),
+        {action:"anchoredPath",kind:"cumulativeGrowth",series,base:undefined,end:undefined,addToChart:true},request);
+    }
+  }
+}
+assert.equal(commands.parse("Include cumulative growth of super core since January 2020").base,"January 2020");
 assert.deepEqual(commands.parse("Show core and headline prices"),{
   action:"compare",series:"core PCE",other:"headline PCE",period:undefined,
 });

@@ -259,6 +259,7 @@ const ChartCommands = (() => {
       .replace(/\b(\d{1,2})[ -]?(?:mo\.?|m) (?:ann\.?|annualized)\b/gi,"$1-month annualized")
       .replace(/\b(\d{1,3})[ -]?(?:yr|yrs)(?=\b)/gi,"$1-year")
       .replace(/^what'?s\b/i,"What is")
+      .replace(/\b(?:growht|gorwth|groth|grwoth)\b/gi,"growth")
       .replace(/\bstd\.?\s*dev\b\.?/gi,"standard deviation")
       .replace(/\bpre[ -]?(?:covid(?:-19)?|([a-z]{6,10}))\b/gi,(phrase,word)=>
         !word || distance(word.toLowerCase(),"pandemic")<=2 ? "pre-pandemic" : phrase)
@@ -693,6 +694,8 @@ const ChartCommands = (() => {
   }
   const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
+  const currentRangeGrowth=new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|running total)" +
+    "(?: (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: to date)?)?(?: (?:of|in|for))? (.+)$","i");
   const normalizeRequest = new RegExp("^(?:show )?(?:normali[sz]e|index|rebase) (.+?) (?:to(?: 100 (?:in|on|at))?|using|relative to) "+baseDate+"$","i");
   function sharedPce(text) {
     const pair=text.match(/^(?:the )?(core|headline)(?: (pce|cpi))? (?:and|&|versus|vs\.?|against) (core|headline)(?: (pce|cpi))?(?: inflation| prices| price (?:inflation|growth))?$/i);
@@ -701,7 +704,7 @@ const ChartCommands = (() => {
     return [pair[1]+" "+(firstFamily || secondFamily || "PCE").toUpperCase(),pair[3]+" "+(secondFamily || firstFamily || "PCE").toUpperCase()];
   }
   function anchoredRequest(text) {
-    const growth=text.match(growthRequest) || text.match(shortGrowthRequest);
+    const growth=text.match(growthRequest) || text.match(shortGrowthRequest) || text.match(currentRangeGrowth);
     const match=growth || text.match(normalizeRequest);
     if (!match) return null;
     const series=/^(?:(?:the|this|these|those|all|selected|current|plotted) )*(?:series|chart|them|it)$/i.test(match[1])
@@ -850,7 +853,7 @@ const ChartCommands = (() => {
       if (overlay?.action==="overlay") return {...overlay,addToChart:true};
     }
     const target=subject.replace(/^(?:the|an?) /i,"");
-    if (!/^(?:filter(?:ed)? |detrend(?:ed)? |(?:gap|cumulative|relative|normalized)\b)|\s(?:relative to|minus|less) /i.test(target)) return null;
+    if (!/^(?:filter(?:ed)? |detrend(?:ed)? |(?:gap|cumulative|compounded|running total|relative|normalized)\b)|\s(?:relative to|minus|less) /i.test(target)) return null;
     const filtered=target.match(/^filtered (?:version of )?(.+)$/i);
     const command=parse(filtered ? "filter "+filtered[1] : /^(?:filter|detrend) /i.test(target) ? target : "show "+subject);
     return chartRequestIntent(command)==="transform" ? {...command,addToChart:true} : null;
@@ -1100,8 +1103,23 @@ const ChartCommands = (() => {
   const stackDirection="(?:(?:from )?(top|bottom)[ -](?:to|up to)[ -](top|bottom))";
   const stackReverse=new RegExp("^(?:(?:reverse|invert|flip|switch around) (?:the )?(?:order (?:of|in) (?:the )?)?"+stackObject+
     "(?: order)?|(?:put|show|sort|display|reorder) (?:the )?"+stackObject+" in reverse(?: order)?)$","i");
-  const stackArrange=new RegExp("^(?:reorder|rearrange|arrange|order|organize|sort|set|change|use|put|stack) (?:the )?(?:order (?:of|in) (?:the )?)?"+
-    stackObject+"(?: order)?(?: (?:as follows|like this|in (?:this|the following) order|to read|with|as|to|in))?(?: *[:=] *| )(.+)$","i");
+  const stackArrangeLead="(?:the )?(?:order (?:of|in) (?:the )?)?"+stackObject+
+    "(?: order)?(?: (?:as follows|like this|in (?:this|the following) order|to read|with|as|to|in))?";
+  const stackArrange=new RegExp("^(?:reorder|rearrange|arrange|order|organize|sort|set|change|use|put|stack) "+
+    stackArrangeLead+"(?: *[:=] *| )(.+)$","i");
+  const stackListPrefix=new RegExp("^"+politeLead+"(?:(?:reorder|rearrange|arrange|order|organize|set|change|stack) "+
+    stackArrangeLead+"|stack order|"+stackDirection+")(?= |[:=]|$)","i");
+  function stackOrderOperand(typed) {
+    const head=typed.match(stackListPrefix)?.[0];
+    if (!head || /;|\bthen\s+(?:show|plot|add|include|overlay|remove|change|set|make|switch|reorder|reverse|filter|detrend)\b/i.test(typed)) return null;
+    let tail=typed.slice(head.length);
+    const direction=tail.match(new RegExp("^ +"+stackDirection+"(?= |[:=]|$)","i"))?.[0] || "";
+    tail=tail.slice(direction.length);
+    const delimiter=tail.match(/^(?: *[:=] *| +)/)?.[0];
+    const names=delimiter ? tail.slice(delimiter.length) : "";
+    const prefix=head+direction+(delimiter?.trim() && !delimiter.endsWith(" ") ? delimiter+" " : delimiter || ": ");
+    return {prefix,names};
+  }
   const stackListOnly=new RegExp("^(?:stack|(?:use|set|change to) (?:this|the following) (?:stack )?order(?: *:)?|"+
     stackObject+" (?:order|in (?:this|the following) order|from bottom to top|from top to bottom)(?: *:)?)(?: | *: *)(.+)$","i");
   const stackSort=new RegExp("^(?:sort|rank|order|arrange|reorder|show) (?:the )?"+stackObject+
@@ -1951,6 +1969,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
