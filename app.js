@@ -3298,6 +3298,7 @@ function showRemovedComponent(command) {
   const items=chartSeries(chartInputIds());
   const period=command.period && ChartCommands.bounds(command.period);
   if (command.period && !period) return {error:"Choose a valid benchmark date range."};
+  const requested=command.adjustedSeries && findCommandSeries(command.adjustedSeries,data.series).series;
   const adjustment=chartAnalysis.findLast(source=>{
     const kind=removedComponentKinds[source.kind];
     if (!kind || (kind==="alternateRate" && source.ids.length!==2)) return false;
@@ -3308,14 +3309,18 @@ function showRemovedComponent(command) {
       const operand=kind==="alternateRate" && items.find(item=>item.id===source.ids[1]);
       if (!operand || commandSeriesKey(ChartCommands.normalize(legendSeriesName(operand)))!==commandSeriesKey(command.subtractedSeries)) return false;
     }
-    if (command.adjustedSeries &&
-        commandSeriesKey(ChartCommands.normalize(adjustedSeriesName(source)))!==commandSeriesKey(command.adjustedSeries)) return false;
+    if (command.adjustedSeries) {
+      const sameName=commandSeriesKey(ChartCommands.normalize(adjustedSeriesName(source)))===commandSeriesKey(command.adjustedSeries);
+      const sameSeries=!source.gapInput && !source.seriesInput && requested?.id===source.ids[0];
+      if (!sameName && !sameSeries) return false;
+    }
     if (command.years!==undefined && command.years!==source.years) return false;
     if (command.trend && command.trend!==source.trend) return false;
     if (!period) return true;
     const fittedPeriod=source.period || analysisInput(source,items,rate)?.period;
     return fittedPeriod?.[0]===period[0] && fittedPeriod?.[1]===period[1];
   });
+  if (!adjustment && command.namedAverage) return showHistoricalAverage({series:command.adjustedSeries,period});
   if (!adjustment)
     return {error:period ? "No plotted series uses that benchmark window." : "Plot a series relative to an average or detrend a series first."};
   const kind=removedComponentKinds[adjustment.kind];
@@ -4072,12 +4077,23 @@ function showPlottedStatistic(command) {
   const title=command.kind==="correlation" ? "Correlation" : "Covariance";
   return {message:title+" = "+formatAnalysisValue(value)+" · "+analysisPeriod(first,last)+" · "+analysisObservationCount(indices.length)+"."};
 }
-function formatPlottedSeries(command,items) {
-  const analysis=chart.data.datasets.filter(dataset=>{
+function plottedAnalysisDatasets() {
+  return (chart?.data.datasets || []).filter(dataset=>{
     if (!dataset.isAnalysis) return false;
     const line=chartAnalysis[dataset.analysisIndex];
     return !line.removedComponentFor && !["benchmark","reference","trend","hpTrend","trailingTrend"].includes(line.kind);
   });
+}
+function plottedFormatContext() {
+  const items=chartSeries();
+  const analysis=plottedAnalysisDatasets();
+  const rates=items.length && !analysis.length
+    ? ["monthly","year","annualized","three","six","level"].filter(rate=>items.every(item=>commandRateChoice(item,rate)))
+    : [];
+  return {total:items.length+analysis.length,rates};
+}
+function formatPlottedSeries(command,items) {
+  const analysis=plottedAnalysisDatasets();
   const total=items.length+analysis.length;
   if (!total) return {error:"Plot at least one series first."};
   if (command.count && command.count!==total)
@@ -4913,10 +4929,12 @@ function initChartCommands() {
       return;
     }
     const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];
-    if (componentChoices.length) {
-      prediction=ChartCommands.inlineSuffix(typed,componentChoices);
+    const formatChoices=!failed && data ? ChartCommands.plottedFormatSuggestions(typed,plottedFormatContext) : null;
+    const contextualChoices=componentChoices.length ? componentChoices : formatChoices;
+    if (contextualChoices) {
+      prediction=ChartCommands.inlineSuffix(typed,contextualChoices);
       syncPrediction();
-      suggestions.replaceChildren(...componentChoices.map(choice=>buttonFor(choice,prefix)));
+      suggestions.replaceChildren(...contextualChoices.map(choice=>buttonFor(choice,prefix)));
       return;
     }
     const text=ChartCommands.normalize(failed || typed);

@@ -294,7 +294,7 @@ const ChartCommands = (() => {
         "show $1 relative to $2")
       .replace(/^(?:show(?: me)? )?how (?:far|high|low|much)\s+(?!apart\b)/i,"show ")
       .replace(/\b(?:is|sits|stands)\s+(?=(?:relative to|compared (?:with|to)|above|below|against|from)\b)/i,"")
-      .replace(/\b(?:(?:compared (?:with|to))(?= (?:its |their |the )?(?:\d{2,4}|pre-pandemic|historical|average|mean))|in relation to|with respect to|as a deviation from)\b/gi,"relative to")
+      .replace(/\b(?:(?:compared (?:with|to))(?= (?:its |their |the )?(?:\d{2,4}|pre-pandemic|historical|(?:average|mean)\b(?=$| (?:level|between|from|over|during|for)\b)))|in relation to|with respect to|as a deviation from)\b/gi,"relative to")
       .replace(/^(?:what is |show (?:me )?)?(?:the )?(?:gap|difference|deviation) (?:of |for |between )?(.+?) (?:and|from|versus|vs\.?|against) (?=(?:its |the )?(?:pre-pandemic|\d{4}|average|mean)\b)/i,
         "show $1 relative to ")
       .replace(/^(show(?: me)? .+?) (?:above|below|off|from) (?=(?:its |the )?(?:pre-pandemic|\d{4}|average|mean)\b.*\b(?:average|mean)\b|(?:its |the )?(?:average|mean)\b)/i,
@@ -633,12 +633,20 @@ const ChartCommands = (() => {
     return first ? [first,last] : reference?.toLowerCase()==="pre-pandemic" ? prePandemic
       : period || (reference ? [null,null] : undefined);
   }
+  const namedBenchmark=new RegExp("^(?:show|add(?: back)?|plot|overlay|include|draw|put|insert) (?:(?:me|the) )*("+
+    averageReference+") (?:(?:for|of|on) )?(.+?)(?: (?:on(?:to)?|to|in) (?:the |this |my |same )*(?:chart|graph|plot))?$","i");
   function removedComponentRequest(text) {
     const direct=parseRemovedComponent(text);
     if (direct) return direct;
     const named=text.match(/^(.+?) \((.+)\)$/);
     const component=named && parseRemovedComponent(named[1]);
-    return component ? {...component,adjustedSeries:named[2]} : null;
+    if (component) return {...component,adjustedSeries:named[2]};
+    const compact=text.match(namedBenchmark);
+    if (compact && (compact[2] || compact[4]?.toLowerCase()==="pre-pandemic")) {
+      return {action:"showRemovedComponent",component:"average",adjustedSeries:compact[5],
+        period:averagePeriod(compact[2],compact[3],compact[4]),namedAverage:true};
+    }
+    return null;
   }
   function parseRemovedComponent(text) {
     const action="showRemovedComponent";
@@ -1152,7 +1160,7 @@ const ChartCommands = (() => {
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
     const plotOverlay=overlayRequest(text,period);
-    if (plotOverlay) return plotOverlay;
+    if (plotOverlay) return plottedFormat(text,period) || plotOverlay;
     if (/^(?:how much|show) of /i.test(text) || /\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by (?:spending )?categor(?:y|ies)|by component|by sector|stacked|stack)\b/i.test(text)) {
       const contributions=contributionRequest(text,period);
       if (contributions) return contributions;
@@ -1311,15 +1319,17 @@ const ChartCommands = (() => {
     return rates.find(([,pattern])=>new RegExp("^(?:"+pattern+")$","i").test(text))?.[0];
   }
   const plottedCount="(?:both|two|three|four|five|six|seven|[1-7])";
-  const plottedNoun="(?:series|charts?|plots?|graphs?|datasets?|lines?|bars?|indicators?|measures?)";
+  const plottedNoun="(?:series|charts?|plots?|graphs?|datasets?|indicators?|measures?|(?:lines?|bars?)(?! (?:charts?|plots?|graphs?)(?: |$)))";
   const plottedModifiers="(?:(?:the|this|these|those|my|our|current|selected|plotted|shown|visible|displayed) )*";
   const plottedScope="(?:(?:both (?:of )?|all (?:of )?)?"+plottedModifiers+
     "(?:"+plottedCount+" )?"+plottedModifiers+plottedNoun+
     "|them(?: both| all)?|(?:both|all) of them|it|these|those|everything|(?:the |this )?data|all|both)";
   const scopePattern=new RegExp("^"+plottedScope+"$","i");
   const plottedChartType="(?:lines?(?:[ -](?:charts?|plots?|graphs?))?|(?:bars?|columns?)(?:[ -](?:charts?|plots?|graphs?))?)";
-  const plottedFormatLead="(?:(?:can|could|would|should) we )?(?:show|plot|replot|make|set|switch|change|convert|turn|draw|display|use|apply|put|render|keep|i want|i'd like|i would like|let's (?:make|plot|switch|change))";
-  const formatScope=new RegExp("^"+plottedFormatLead+" (?:(?:the )?(?:rates?|frequency|chart type|format|style) (?:of|for) )?("+plottedScope+") (.+)$","i");
+  const plottedFormatLead="(?:(?:can|could|would|should) we )?(?:show|plot|replot|make|set|switch|change|convert|turn|format|reformat|adjust|modify|draw|display|use|apply|put|render|keep|i want|i'd like|i would like|let's (?:make|plot|switch|change))";
+  const formatSubject=plottedFormatLead+" (?:(?:the )?(?:rates?|frequency|chart type|format|style) (?:of|for) )?("+plottedScope+")";
+  const formatScope=new RegExp("^"+formatSubject+" (.+)$","i");
+  const formatPrefix=new RegExp("^("+politeLead+formatSubject+")(?= |$)(.*)$","i");
   const formatFirst=new RegExp("^"+plottedFormatLead+" (.+?) (?:for|on|across|to) ("+plottedScope+")$","i");
   const passiveFormat=new RegExp("^("+plottedScope+") (?:(?:should|must|can) be )?(.+)$","i");
   const chartFormat=new RegExp("^"+plottedFormatLead+" ((?:(?:to|as|into|in) )?.+)$","i");
@@ -1351,6 +1361,34 @@ const ChartCommands = (() => {
         ...(count ? {count} : {}),...(period ? {period} : {})};
     }
     return null;
+  }
+  const plottedRateLabels={
+    monthly:["m/m","monthly","month-over-month"],year:["y/y","year-over-year","annual"],
+    annualized:["1m annualized","monthly annualized"],three:["3m annualized","three-month annualized","quarterly annualized"],
+    six:["6m annualized","six-month annualized"],level:["levels","level"],
+  };
+  function plottedFormatSuggestions(typed,chartContext) {
+    const match=typed.match(formatPrefix);
+    if (!match) return null;
+    if (plottedFormat(normalize(typed))) return [];
+    const [,lead,scope]=match;
+    const {total,rates}=chartContext();
+    const count=plottedRequestedCount(scope);
+    if (!total || (count && count!==total)) return [];
+    const connector=lead.match(/\b(?:turn|convert)\b/i) ? " into " :
+      lead.match(/\b(?:switch|change|set|adjust|modify)\b/i) ? " to " : " ";
+    const choices=[["lines","line charts","line graphs"],["bars","bar charts","columns"],
+      ...rates.map(rate=>plottedRateLabels[rate]).filter(Boolean)];
+    const stems=/^both$/i.test(scope) ? [lead,lead+" series"] : [lead];
+    const joins=[...new Set([connector," "," as "," to "," into "," in "," using "])];
+    const typedKey=typed.toLowerCase();
+    return choices.flatMap(labels=>{
+      for (const stem of stems) for (const join of joins) for (const label of labels) {
+        const choice=stem+join+label;
+        if (choice.length>typed.length && choice.toLowerCase().startsWith(typedKey)) return [choice];
+      }
+      return [];
+    });
   }
   function seriesQuery(text="") {
     if (treasuryBreakeven.test(text) && treasuryBreakevenHorizon(text)) return {name:text};
@@ -1807,6 +1845,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
