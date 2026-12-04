@@ -164,40 +164,51 @@ const ChartCommands = (() => {
   const eventPattern = new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+" "+eventAnchor+" (.+)$","i");
   const eventReverse = new RegExp("^"+eventVerb+" (.+?) as (?:an? |the )?"+eventNoun+"$","i");
   const pceTargets = {
-    headline:/^(?:(?:headline|overall|total) (?:pce|inflation)|headline|pce)$/,
-    core:/^(?:core(?: pce)?|pce (?:core|ex(?:cluding)? food and energy))$/,
-    services:/^(?:(?:pce )?services|services pce)$/,
-    goods:/^(?:(?:pce )?goods|goods pce)$/,
-    supercore:/^(?:supercore(?: pce)?|pce supercore|(?:core )?services (?:ex\.?|excluding) housing)$/,
+    headline:/^(?:(?:headline|overall|total) (?:pce|inflation)|headline|overall|pce)$/,
+    core:/^(?:core(?: pce)?|pce (?:core|(?:ex|excluding|without) food and energy))$/,
+    services:/^(?:(?:pce |all )?services|services pce)$/,
+    goods:/^(?:(?:pce |all )?goods|goods pce)$/,
+    supercore:/^(?:(?:pce )?super ?core(?: pce)?|(?:pce )?(?:core )?(?:non ?housing services|services (?:ex\.?|excl\.?|excluding|without) housing(?: and energy)?)(?: pce)?)$/,
   };
   function pceTarget(name) {
-    const cleaned=name.toLowerCase().replace(/^(?:the|total) /,"").replace(/ (?:price )?(?:inflation|price index)(?: rate)?$/,"").trim();
+    const cleaned=name.toLowerCase().trim().replace(/-/g," ").replace(/\s*&\s*/g," and ")
+      .replace(/^(?:the|total) /,"").replace(/ (?:price )?(?:inflation|price index)(?: rate)?$/,"");
     return Object.keys(pceTargets).find(key=>pceTargets[key].test(cleaned));
   }
-  const contributionStart = "(?:show(?: me)?|plot|compare|give me|break down|decompose|what (?:drove|drives|is driving))";
+  const contributionStart = "(?:show(?: me)?|plot|compare|give me|make(?: me)?|create|build|draw|display|graph|chart|stack|break down|decompose|i (?:want|would like)|what (?:are the|are|drove|drives|is driving|contributes to|is contributing to|makes up))";
   const contributionLink = "(?:with|alongside|along with|together with|and)";
+  const barFormat = "(?:(?:stacked[ -])?(?:bars|columns|(?:bar|column)[ -](?:chart|graph|plot))|stacked chart)";
   function pceContribution(text, period) {
-    text=text.replace(/,\s*/g," ").replace(/\s+(?:as|in) (?:a )?(?:stacked )?(?:bars|bar chart)$/i,"")
-      .replace(/ (?:by category|by component)$/i," breakdown")
-      .replace(/^(?:(?:show|make|create|build) )?(?:me )?(?:a )?(?:stacked )?bar chart (?:of|for) /i,"show ");
+    text=text.replace(/,\s*/g," ").replace(/\s+/g," ");
+    const overlay=/\s+(?:with|and|overlaying|alongside) (?:the )?(?:total|aggregate|overall inflation)(?: inflation)?(?: as a line| line)?$/i;
+    const includeTotal=overlay.test(text);
+    text=text.replace(overlay,"");
+    const leadingBars=new RegExp("^(?:(?:show|make|create|build|give|i (?:want|would like)) )?(?:me )?(?:an? |the )?"+barFormat+" (?:of|for|showing|with) ","i");
+    const trailingBars=new RegExp(" (?:as|in|on|using) (?:an? |the )?"+barFormat+"(?= |$)","i");
+    const stack=/^(?:(?:show(?: me)? )?stack\b|(?:show(?: me)? )?(?:the )?stacked contributions?\b)/i;
+    const bars=leadingBars.test(text) || trailingBars.test(text) || stack.test(text);
+    text=text.replace(leadingBars,"").replace(trailingBars,"").replace(/^(?:show(?: me)? )?stack /i,"")
+      .replace(/^(?:show(?: me)? )?(?:the )?stacked (contributions?)\b/i,"$1")
+      .replace(/ (?:by category|by component|by sector)$/i," breakdown");
     const rateQuery=seriesQuery(text);
     const lead=rateQuery.rate ? rateQuery.name.replace(/\s+(?:in|at|as)$/i,"") : rateQuery.name;
     const leading=lead.replace(/^show(?: me)? /i,"");
     const leadingRate=seriesQuery(leading);
-    const input=leadingRate.name;
+    const input=leadingRate.name.replace(/^what (?:are|is) (?=(?:the )?(?:(?:category|component) )?contributions? (?:to|for|in|of))/i,"");
     const together=input.match(new RegExp("^(.+?) "+contributionLink+" (?:all )?(?:its |the |a )?(?:(?:category|component) )?(?:contributions?|breakdown)$","i"));
-    const totals=input.match(/^(?:(?:the |category |component )?contributions? (?:to|for|in|of)|(?:the |a )?breakdown (?:of|for)|break down|decompose|what (?:drove|drives|is driving)) (.+)$/i)
+    const totals=input.match(/^(?:(?:the )?(?:(?:category|component|sector) )?contributions? (?:to|for|in|of)|(?:the |a )?(?:contribution )?breakdown (?:of|for)|break down|decompose|what (?:drove|drives|is driving|contributes to|is contributing to|makes up)) (.+)$/i)
       || input.match(/^(.+?) (?:contributions|breakdown)$/i);
     const component=input.match(/^(?:what is )?(?:the )?(.+?) contributions? to (.+)$/i)
       || input.match(/^(?:what is )?(?:the )?contribution of (.+?) to (.+)$/i)
       || input.match(/^(?:what |how much )?(.+?) (?:contributed|added) to (.+)$/i);
-    const aggregateQuery=seriesQuery(together?.[1] || totals?.[1] || "");
+    const aggregateQuery=seriesQuery(together?.[1] || totals?.[1] || (bars ? input : ""));
     const aggregate=pceTarget(aggregateQuery.name);
     const targetQuery=aggregate ? aggregateQuery : seriesQuery(component?.[2] || "");
     const target=aggregate || pceTarget(targetQuery.name);
     if (!target) return null;
     const rate=rateQuery.rate || leadingRate.rate || targetQuery.rate;
-    return {action:"pceContributions",target,component:aggregate ? undefined : component[1],rate,period};
+    return {action:"pceContributions",target,component:aggregate ? undefined : component[1],rate,period,
+      ...(bars && !includeTotal && !together ? {barsOnly:true} : {})};
   }
   function parse(input) {
     const raw=input.trim();
@@ -243,7 +254,7 @@ const ChartCommands = (() => {
       return {action:"range",period:prePandemic};
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
-    if (/\b(?:contributions?|contributed|breakdown|break down|decompose|drove|drives|driving|by category|by component)\b/i.test(text)) {
+    if (/\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by category|by component|by sector|stacked|stack)\b/i.test(text)) {
       const contributions=pceContribution(text,period);
       if (contributions) return contributions;
     }
@@ -391,14 +402,26 @@ const ChartCommands = (() => {
     ].map(option=>prefix+" "+option);
   }
   function contributionSuggestions(input) {
-    const names=["headline PCE","core PCE","PCE goods","PCE services","supercore PCE"];
+    const names=["core PCE","headline PCE","services","non-housing services","goods",
+      "PCE services","PCE goods","supercore PCE","nonhousing services","non housing services",
+      "services excluding housing","services ex housing","core services ex housing"];
     const base=input.trimStart();
-    const starter=base.match(new RegExp("^("+contributionStart+")\\s+","i"))?.[0];
-    if (!starter) return [];
+    const starter=base.match(new RegExp("^("+contributionStart+")\\s+","i"))?.[0] || "";
+    if (!starter && !/^(?:contrib|(?:a )?stack|bar|column)/i.test(base)) return [];
     const tail=base.slice(starter.length);
-    const isBreakdown=/^(?:break down|decompose|what )/i.test(starter);
-    const suggestions=names.flatMap(name=>isBreakdown?[name]:
-      [name+" with its contributions","contributions to "+name,name+" by category"]);
+    const isQuestion=/^what are(?: the)?\s/i.test(starter);
+    const isBreakdown=!isQuestion && /^(?:break down|decompose|what )/i.test(starter);
+    const chartPrefixes=["a stacked bar chart of the contributions to ","a stacked bar chart of contributions to ",
+      "a stacked bar chart of ","stacked bar chart of contributions to ","a stacked bar chart showing contributions to ",
+      "a stacked bar chart for ","stacked columns for contributions to ","a stacked column chart of contributions to ",
+      "bar chart of contributions to "];
+    const prefixes=["contributions to ","the contributions to ","contributions for ","contribution breakdown for ",
+      "stacked contributions to ",...chartPrefixes];
+    const suggestions=isBreakdown ? [...names] : isQuestion ? names.map(name=>"contributions to "+name) : [
+      ...(starter ? [chartPrefixes[0]+"SERIES"] : []),
+      ...names.flatMap(name=>[name+" with its contributions",name+" contributions",...prefixes.map(prefix=>prefix+name),
+        name+" by category","contributions to "+name+" as stacked bars",name+" as a stacked bar chart"]),
+    ];
     const withSeries=tail.match(/^(.+?)(?: ((?:w\w*|a\w*|t\w*)(?: .*?)?))?$/i);
     if (!isBreakdown && withSeries && pceTarget(withSeries[1])) {
       suggestions.unshift(...["with its contributions","with contributions","alongside its contributions",

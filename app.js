@@ -1706,11 +1706,13 @@ function draw() {
     $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
   $("chart-context-note").textContent=chartContextNote($("chart-note").textContent);
   $("chart-context-note").hidden=!$("chart-context-note").textContent;
+  const hasContributionStack=cfg.datasets.some(d=>d.stack==="pce-contributions");
   if (chart) {
     const scales = valueScales(12,cfg.datasets);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
     if (!scales.analysis && chart.options.scales.analysis) delete chart.options.scales.analysis;
     chart.options.scales.x.offset = hasBars;
+    chart.options.scales.x.stacked = hasContributionStack;
     chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.options.plugins.chartEvents = chartEventOptions(12);
@@ -1755,7 +1757,7 @@ function draw() {
       scales: {
         x: {
           offset: hasBars,
-          stacked: cfg.datasets.some(d=>d.stack==="pce-contributions"),
+          stacked: hasContributionStack,
           grid: { display: false },
           ticks: {
             maxTicksLimit: responsiveTickLimit(window.innerWidth),
@@ -3085,7 +3087,7 @@ async function showPceContributions(command) {
   })[normalizeCommandName(command.component)]] : config.groups;
   const parts=groups.map(group=>candidates.find(s=>s.contribution_group===group));
   if (parts.some(s=>!s)) return {error:"Choose a category listed under Contributions to "+config.label+"."};
-  const ids=[...(!command.component && scope!=="supercore" ? [scope] : []),...parts.map(s=>s.id)];
+  const ids=[...(!command.component && !command.barsOnly && scope!=="supercore" ? [scope] : []),...parts.map(s=>s.id)];
   if (!await changeSelection(ids)) return {error:"Could not load the requested contributions."};
   for (const id of ids) {
     chartRates[id]=horizons.includes(command.rate) ? command.rate : "year";
