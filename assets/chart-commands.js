@@ -128,7 +128,7 @@ const ChartCommands = (() => {
     "over the past N months","for the last N years","between START and END","since START","through END",
     "against SERIES","alongside SERIES","along with SERIES","with SERIES","versus SERIES","relative to its START–END average"];
   const prePandemic = ["2016","2019"];
-  const vocabulary = ("please show plot display visualize graph compare compared against relative series average mean median annual monthly " +
+  const vocabulary = ("later please show plot display visualize graph compare compared against relative series average mean median annual monthly " +
     "shown percentile standard deviation covariance correlation variance filter overlay superimpose superpose layer detrend detrended detrending removed trailing smooth rebase " +
     "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
     "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
@@ -695,18 +695,23 @@ const ChartCommands = (() => {
   }
   const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
   const dateOnlyRange=new RegExp("^(?:from |between |over |for )?"+baseDate+"(?: +(?:and|to|through|until|up to) +| *[–—-] *)"+baseDate+"$","i");
-  const dateOnlyQualifier="(?:(?:me |just |only |(?:the )?(?:data|chart|history) )+)?";
+  const dateOnlyQualifier="(?:(?:me |just |only |everything |(?:all |the )?(?:(?:historical |available )?data|chart|history) )+)?";
+  const dateOnlyEdges=["since","through","until","up to","up through","up until","to",
+    "ending in","ending at","ending on","no later than"];
+  const dateOnlyEdge=new RegExp("^("+dateOnlyEdges.join("|")+")(?: +(.*))?$","i");
+  const endOf=/^(?:the )?end of +/i;
   const dateOnlyPoint=new RegExp("^(?:in |during |for )?"+baseDate+"$","i");
   const dateOnlyCompletion=new RegExp("^("+dateOnlyQualifier+"(?:in |during |for )?"+baseDate+")( *)(.*)$","i");
   function dateOnlyRequest(text) {
     const request=text.match(new RegExp("^show "+dateOnlyQualifier+"(.+)$","i"));
     if (!request) return null;
     const dates=request[1].replace(/ +(?:only|alone|please)$/i,"");
-    const since=dates.match(/^since (.+)$/i);
-    if (since) {
-      const date=since[1];
-      const start=bounds([date,date]) ? date : eventPeriod(date)?.[0];
-      if (start) return {action:"range",period:[start,null]};
+    const edge=dates.match(dateOnlyEdge);
+    if (edge?.[2]) {
+      const starts=/^since$/i.test(edge[1]);
+      const date=starts ? edge[2] : edge[2].replace(endOf,"");
+      const endpoint=bounds([date,date]) ? date : eventPeriod(date)?.[0];
+      if (endpoint) return {action:"range",period:starts ? [endpoint,null] : [null,endpoint]};
     }
     const range=dates.match(dateOnlyRange);
     if (range && range.slice(1).every(date=>bounds([date,date]))) return {action:"range",period:range.slice(1)};
@@ -716,15 +721,27 @@ const ChartCommands = (() => {
   function dateOnlySuggestions(typed) {
     const view=viewOperand(typed);
     const operand=view?.operand;
-    if (operand && /^sin(?:ce?)?$/i.test(operand))
-      return [{label:"Start date",value:view.lead+"since DATE"}];
-    const since=operand?.match(/^(since +)(.*)$/i);
-    if (since) {
-      const [,prefix,partial]=since;
-      const lead=view.lead+prefix;
-      if (!partial) return [{label:"Start date",value:lead+"DATE"}];
-      return monthNames.filter(month=>month.toLowerCase().startsWith(partial.toLowerCase()))
-        .map(month=>({label:month,value:lead+month+" "}));
+    if (operand) {
+      const qualifier=operand.match(new RegExp("^"+dateOnlyQualifier,"i"))[0];
+      const window=operand.slice(qualifier.length);
+      const prefix=view.lead+qualifier;
+      const edge=window.match(dateOnlyEdge);
+      if (edge) {
+        const label=/^since$/i.test(edge[1]) ? "Start date" : "End date";
+        const tail=edge[2] || "";
+        const partial=label==="End date" ? tail.replace(endOf,"") : tail;
+        const lead=prefix+window.slice(0,window.length-partial.length);
+        if (!partial) return [{label,value:lead+(lead.endsWith(" ") ? "" : " ")+"DATE"}];
+        return monthNames.filter(month=>month.toLowerCase().startsWith(partial.toLowerCase()))
+          .map(month=>({label:month,value:lead+month+" "}));
+      }
+      if (window.length>=3 || /^up$/i.test(window)) {
+        const aliases=dateOnlyEdges.filter(phrase=>phrase.startsWith(window.toLowerCase()));
+        if (aliases.length) return aliases.map(phrase=>({
+          label:aliases.length>1 ? phrase : phrase==="since" ? "Start date" : "End date",
+          value:prefix+phrase+" DATE",
+        }));
+      }
     }
     const match=operand?.match(dateOnlyCompletion);
     if (!match) return null;
