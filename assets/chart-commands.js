@@ -1057,6 +1057,11 @@ const ChartCommands = (() => {
       const type=/^time/i.test(frame[1]) ? "line" : typeFor(frame[1]);
       if (command?.action==="compare")
         return {...command,types:[command.types?.[0] || type,command.types?.[1] || type]};
+      if (command?.action==="range" && scopePattern.test(command.series || "")) {
+        const count=plottedRequestedCount(command.series);
+        return {action:"styleAll",type,...(count ? {count} : {}),...(command.period ? {period:command.period} : {})};
+      }
+      if (command?.action==="rateAll") return {...command,type};
       if (command?.action==="range" || command?.action==="briefingChart")
         return {...command,type:command.type || type};
       if (command?.action==="style") return {...command,action:"range"};
@@ -1207,6 +1212,8 @@ const ChartCommands = (() => {
       const series=filtering[1];
       return {action:"overlay",...method,series,period,lambda,filter:true};
     }
+    const format=plottedFormat(text,period);
+    if (format) return format;
     const standaloneRate=rateToken(text);
     if (standaloneRate) return {action:"rateAll",rate:standaloneRate};
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
@@ -1302,6 +1309,48 @@ const ChartCommands = (() => {
   }
   function rateToken(text) {
     return rates.find(([,pattern])=>new RegExp("^(?:"+pattern+")$","i").test(text))?.[0];
+  }
+  const plottedCount="(?:both|two|three|four|five|six|seven|[1-7])";
+  const plottedNoun="(?:series|charts?|plots?|graphs?|datasets?|lines?|bars?|indicators?|measures?)";
+  const plottedModifiers="(?:(?:the|this|these|those|my|our|current|selected|plotted|shown|visible|displayed) )*";
+  const plottedScope="(?:(?:both (?:of )?|all (?:of )?)?"+plottedModifiers+
+    "(?:"+plottedCount+" )?"+plottedModifiers+plottedNoun+
+    "|them(?: both| all)?|(?:both|all) of them|it|these|those|everything|(?:the |this )?data|all|both)";
+  const scopePattern=new RegExp("^"+plottedScope+"$","i");
+  const plottedChartType="(?:lines?(?:[ -](?:charts?|plots?|graphs?))?|(?:bars?|columns?)(?:[ -](?:charts?|plots?|graphs?))?)";
+  const plottedFormatLead="(?:(?:can|could|would|should) we )?(?:show|plot|replot|make|set|switch|change|convert|turn|draw|display|use|apply|put|render|keep|i want|i'd like|i would like|let's (?:make|plot|switch|change))";
+  const formatScope=new RegExp("^"+plottedFormatLead+" (?:(?:the )?(?:rates?|frequency|chart type|format|style) (?:of|for) )?("+plottedScope+") (.+)$","i");
+  const formatFirst=new RegExp("^"+plottedFormatLead+" (.+?) (?:for|on|across|to) ("+plottedScope+")$","i");
+  const passiveFormat=new RegExp("^("+plottedScope+") (?:(?:should|must|can) be )?(.+)$","i");
+  const chartFormat=new RegExp("^"+plottedFormatLead+" ((?:(?:to|as|into|in) )?.+)$","i");
+  function plottedRequestedCount(scope) {
+    const match=scope?.match(/\b(both|two|three|four|five|six|seven|[1-7])\b/i)?.[1].toLowerCase();
+    return match && ({both:2,two:2,three:3,four:4,five:5,six:6,seven:7}[match] || Number(match));
+  }
+  const chartTypeOnly=new RegExp("^(?:an? |the )?("+plottedChartType+")$","i");
+  const rateAndType=new RegExp("^(.+?) (?:(?:as|in|using|with) )?(?:an? |the )?("+plottedChartType+")$","i");
+  function plottedFormat(text,period) {
+    const byScope=text.match(formatScope);
+    const byFormat=text.match(formatFirst);
+    const passive=!byScope && text.match(passiveFormat);
+    const chartOnly=!byScope && !byFormat && !passive && text.match(chartFormat);
+    const options=[[byScope?.[1],byScope?.[2]],[byFormat?.[2],byFormat?.[1]],[passive?.[1],passive?.[2]],[undefined,chartOnly?.[1]]];
+    for (const [scope,raw] of options) {
+      if (!raw) continue;
+      const label=raw.replace(/ (?:please|thank you|thanks|for me)$/i,"").replace(/^from .+? to /i,"")
+        .replace(/^(?:(?:to be|to|into|as|with|at|on|in|using|be|both|all) )+/i,"");
+      const plainType=label.match(chartTypeOnly);
+      const combined=!plainType && label.match(rateAndType);
+      const kind=plainType?.[1] || combined?.[2];
+      const type=kind && typeFor(kind);
+      const rateName=plainType ? undefined : combined ? combined[1] : label;
+      const rate=rateName && rateToken(rateName.replace(/ (?:terms|basis|rates|(?:percent(?:age)? )?changes)$/i,""));
+      if ((!type && !rate) || (rateName && !rate)) continue;
+      const count=plottedRequestedCount(scope);
+      return {action:rate ? "rateAll" : "styleAll",...(rate ? {rate} : {}),...(type ? {type} : {}),
+        ...(count ? {count} : {}),...(period ? {period} : {})};
+    }
+    return null;
   }
   function seriesQuery(text="") {
     if (treasuryBreakeven.test(text) && treasuryBreakevenHorizon(text)) return {name:text};
