@@ -602,6 +602,30 @@ for (const [request,target,rate] of [
   assert.equal(parsed.rate,rate,request);
 }
 assert.ok(commands.contributionSuggestions("Show contributions to core C").includes("Show contributions to core CPI"));
+for (const request of [
+  "Show me cyclical and acyclical as stacked bar",
+  "Show core cyclical against core acyclical both as bars",
+  "Show a stacked bar chart of cyclical inflation and acyclical inflation",
+  "Show acyclical and cyclical stacked",
+  "Show cyclical inflation and acyclical inflation stacked bars",
+  "Stack cyclical and acyclical together",
+  "Plot cyclical and acyclical on a stacked column chart",
+  "Show stacked bars for core cyclical and acyclical PCE",
+  "Stack cyclical core PCE and acyclical core PCE",
+  "Show cyclical and acyliclal as stacked bars",
+  "Show cyclical and acyclical as stacked bars in 1m annualized",
+]) {
+  const parsed=commands.parse(request);
+  assert.equal(parsed?.action,"contributions",request);
+  assert.equal(parsed.target,"cyclicalCore",request);
+  assert.equal(parsed.barsOnly,true,request);
+}
+assert.equal(commands.parse("Show cyclical and acyclical as stacked bars in 1m annualized").rate,"annualized");
+assert.equal(commands.parse("Show cyclical contribution to core PCE").component,"cyclical");
+assert.equal(commands.parse("Show contributions of cyclical and acyclical to core PCE").target,"cyclicalCore");
+assert.equal(commands.parse("Show core PCE split into cyclical and acyclical").target,"cyclicalCore");
+assert.equal(commands.parse("Show cyclical and acyclical").action,"range");
+assert.ok(commands.contributionSuggestions("Show cyclical and acyclical as st").includes("Show cyclical and acyclical as stacked bars"));
 for (const [prefix,completion,target] of [
   ["Show me a stacked bar chart of the contributions to Co","Show me a stacked bar chart of the contributions to core PCE","core"],
   ["Stack the contributions to ser","Stack the contributions to services","services"],

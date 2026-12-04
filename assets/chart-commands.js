@@ -140,6 +140,7 @@ const ChartCommands = (() => {
     sdev:"standard deviation", sd:"standard deviation", corr:"correlation", cov:"covariance",
     pctile:"percentile", yr:"year", yrs:"years", mo:"month", mos:"months", qtr:"quarter", qtrs:"quarters",
     ann:"annualized", rel:"relative", prepan:"pre-pandemic",
+    cylical:"cyclical", acyliclal:"acyclical", acycical:"acyclical", acylical:"acyclical",
     shwo:"show", agst:"against", agnst:"against", aganist:"against", agianst:"against",
     teh:"the", hte:"the", thhe:"the", tge:"the", thw:"the", tne:"the",
     comapr:"compare", compair:"compare", infaltoin:"inflation", infaltion:"inflation",
@@ -616,14 +617,22 @@ const ChartCommands = (() => {
     goods:/^(?:(?:pce |all )?goods|goods pce)$/,
     supercore:/^(?:(?:pce )?super ?core(?: pce)?|(?:pce )?(?:core )?(?:non ?housing services|services (?:ex\.?|excl\.?|excluding|without) housing(?: and energy)?)(?: pce)?)$/,
   };
+  function cyclicalPart(name) {
+    return name.toLowerCase().trim().replace(/-/g," ").match(/^(?:(?:the|core|pce) )*(cyclical|acyclical)(?: (?:core|pce|inflation|components?|contributions?|rates?))*$/)?.[1];
+  }
+  function cyclicalPair(name) {
+    const parts=name.replace(/ together$/i,"").split(/\s+(?:and|alongside|against|with|versus|vs\.?|on top of|over)\s+|\s*&\s*/i).map(cyclicalPart);
+    return parts.length===2 && parts.includes("cyclical") && parts.includes("acyclical");
+  }
   function contributionTarget(name) {
     const cleaned=name.toLowerCase().trim().replace(/-/g," ").replace(/\s*&\s*/g," and ")
       .replace(/^(?:the|total) /,"").replace(/ (?:price )?(?:inflation|price index)(?: rate)?$/,"");
+    if (cyclicalPair(cleaned)) return "cyclicalCore";
     return Object.keys(contributionTargets).find(key=>contributionTargets[key].test(cleaned));
   }
   const contributionStart = "(?:show(?: me)?|plot|compare|give me|make(?: me)?|create|build|draw|display|graph|chart|stack|break down|decompose|i (?:want|would like)|what (?:are the|are|drove|drives|is driving|contributes to|is contributing to|makes up))";
   const contributionLink = "(?:with|alongside|along with|together with|and)";
-  const barFormat = "(?:(?:stacked[ -])?(?:bars|columns|(?:bar|column)[ -](?:chart|graph|plot))|stacked chart)";
+  const barFormat = "(?:(?:stacked[ -])?(?:(?:bar|column)[ -](?:chart|graph|plot)|bars?|columns?)|stacked chart)";
   function contributionRequest(text, period) {
     text=text.replace(/\s+/g," ");
     const overlay=/\s+(?:with|and|overlaying|alongside) (?:the )?(?:total|aggregate|overall inflation)(?: inflation)?(?: as a line| line)?$/i;
@@ -634,9 +643,13 @@ const ChartCommands = (() => {
     if (namedLines) text=text.slice(0,namedLines.index);
     text=text.replace(/,\s*/g," ");
     const leadingBars=new RegExp("^(?:(?:show|make|create|build|give|i (?:want|would like)) )?(?:me )?(?:an? |the )?"+barFormat+" (?:of|for|showing|with) ","i");
-    const trailingBars=new RegExp(" (?:as|in|on|using) (?:an? |the )?"+barFormat+"(?= |$)","i");
+    const trailingBars=new RegExp(" (?:both )?(?:as|in|on|using) (?:an? |the )?"+barFormat+"(?= |$)","i");
     const stack=/^(?:(?:show(?: me)? )?stack\b|(?:show(?: me)? )?(?:the )?stacked contributions?\b)/i;
-    const bars=leadingBars.test(text) || trailingBars.test(text) || stack.test(text);
+    const stackedSuffix=/ (?:both )?stacked(?: (?:bars?|columns?|bar chart|column chart))?$/i;
+    const stackedPair=/\bcyclical\b/i.test(text) && /\bacyclical\b/i.test(text) &&
+      !trailingBars.test(text) && stackedSuffix.test(text);
+    if (stackedPair) text=text.replace(stackedSuffix,"");
+    const bars=leadingBars.test(text) || trailingBars.test(text) || stack.test(text) || stackedPair;
     text=text.replace(leadingBars,"").replace(trailingBars,"").replace(/^(?:show(?: me)? )?stack /i,"")
       .replace(/^(?:show(?: me)? )?(?:the )?stacked (contributions?)\b/i,"$1")
       .replace(/ (?:by (?:spending )?categor(?:y|ies)|by component|by sector)$/i,
@@ -652,15 +665,24 @@ const ChartCommands = (() => {
     const contributionQuestion=input.match(/^(?:how much )?of (.+?) (?:came from|was due to|was driven by|can be attributed to) (.+)$/i);
     const component=(contributionQuestion && [input,contributionQuestion[2],contributionQuestion[1]])
       || input.match(/^(?:what is )?(?:the )?(.+?) contributions? to (.+)$/i)
-      || input.match(/^(?:what is )?(?:the )?contribution of (.+?) to (.+)$/i)
+      || input.match(/^(?:what is )?(?:the )?contributions? of (.+?) to (.+)$/i)
       || input.match(/^(?:what |how much )?(.+?) (?:contributed|added) to (.+)$/i);
-    const aggregateQuery=seriesQuery(together?.[1] || totals?.[1] || (bars ? input : ""));
+    const splitCore=input.match(/^core(?: pce)?(?: inflation)? (?:broken down|split|decomposed) into (.+)$/i);
+    const aggregateQuery=seriesQuery(together?.[1] || totals?.[1] || splitCore?.[1] || (bars ? input : ""));
     const aggregate=contributionTarget(aggregateQuery.name);
     const targetQuery=aggregate ? aggregateQuery : seriesQuery(component?.[2] || "");
-    const target=aggregate || contributionTarget(targetQuery.name);
+    let target=aggregate || contributionTarget(targetQuery.name);
+    let part=aggregate ? undefined : component?.[1];
+    if (target==="core" && part) {
+      const cyclical=cyclicalPart(part);
+      if (cyclical || cyclicalPair(part)) {
+        target="cyclicalCore";
+        part=cyclical;
+      }
+    }
     if (!target) return null;
     const rate=rateQuery.rate || leadingRate.rate || targetQuery.rate;
-    return {action:"contributions",target,component:aggregate ? undefined : component[1],rate,period,
+    return {action:"contributions",target,component:part,rate,period,
       ...(namedLines ? {overlaySeries:namedLines[1],barsOnly:true}
         : bars && !includeTotal && !together ? {barsOnly:true} : {})};
   }
@@ -1351,6 +1373,8 @@ const ChartCommands = (() => {
     }
     const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label (?:it |this )?(?:as )?)\b\s*(.*)$/i);
     const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
+    const cyclicalStack=candidate.match(/^stack (.+ (?:and|alongside|with) .+)$/i);
+    if (cyclicalStack && cyclicalPair(cyclicalStack[1])) return contributionRequest(candidate);
     const order=stackOrderRequest(candidate);
     if (order) return order;
     const reference=candidate.match(/^(?:add|include|put|show|draw|plot|insert|overlay|place|mark)(?: me)? (?:(?:an?|the) )?(?:dashed )?(?:(?:horizontal |flat )?(?:line|like|reference line|benchmark line) (?:at|on|of) )?(?:(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) )?([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent)(?:(?: inflation)? (?:goal|target|benchmark|reference)(?: line)?| line)?$/i);
@@ -1425,7 +1449,8 @@ const ChartCommands = (() => {
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
     const plotOverlay=overlayRequest(text,period);
     if (plotOverlay) return plottedFormat(text,period) || plotOverlay;
-    if (/^(?:how much|show) of /i.test(text) || /\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by (?:spending )?categor(?:y|ies)|by component|by sector|stacked|stack)\b/i.test(text)) {
+    const cyclicalBars=/\bcyclical\b/i.test(text) && /\bacyclical\b/i.test(text) && /\b(?:bars?|columns?|split|decomposed|broken down)\b/i.test(text);
+    if (cyclicalBars || /^(?:how much|show) of /i.test(text) || /\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by (?:spending )?categor(?:y|ies)|by component|by sector|stacked|stack)\b/i.test(text)) {
       const contributions=contributionRequest(text,period);
       if (contributions) return contributions;
     }
@@ -1739,7 +1764,9 @@ const ChartCommands = (() => {
     const names=scope==="gdp" ? ["GDP","real GDP","GDP growth"] : ["core PCE","headline PCE","headline CPI","core CPI","CPI","services","non-housing services","goods",
       "PCE services","PCE goods","supercore PCE","nonhousing services","non housing services",
       "services excluding housing","services ex housing","core services ex housing",
-      "supply and demand driven inflation","supply and demand driven core PCE inflation"];
+      "supply and demand driven inflation","supply and demand driven core PCE inflation",
+      "cyclical and acyclical","cyclical and acyclical inflation","cyclical and acyclical core PCE",
+      "core cyclical and core acyclical"];
     const base=input.trimStart();
     const starter=base.match(new RegExp("^("+contributionStart+")\\s+","i"))?.[0] || "";
     if (!starter && !/^(?:contrib|(?:a )?stack|bar|column)/i.test(base)) return [];
@@ -1757,6 +1784,9 @@ const ChartCommands = (() => {
       ...names.flatMap(name=>[name+" with its contributions",name+" contributions",...prefixes.map(prefix=>prefix+name),
         name+" by category","contributions to "+name+" as stacked bars",name+" as a stacked bar chart"]),
     ];
+    const pair=tail.match(/^(.+?)(?: (?:a|as)(?: .*)?)?$/i)?.[1];
+    if (scope!=="gdp" && pair && cyclicalPair(pair))
+      suggestions.unshift(pair+" as stacked bars");
     const withSeries=tail.match(/^(.+?)(?: ((?:w\w*|a\w*|t\w*)(?: .*?)?))?$/i);
     const target=withSeries && contributionTarget(withSeries[1]);
     if (!isBreakdown && target && (scope==="gdp" ? target==="gdp" : target!=="gdp")) {
