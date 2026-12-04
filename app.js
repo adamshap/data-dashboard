@@ -12,6 +12,7 @@ let data,
   version,
   selected = [...defaultSeries];
 const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
+const chartTrends = new Set();
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
@@ -1047,6 +1048,7 @@ function applySelection(next) {
   pendingSelection=null;
   const followLatest = $("end").value === latest();
   selected = next;
+  for (const id of chartTrends) if (!selected.includes(id)) chartTrends.delete(id);
   syncRateMode();
   if (followLatest) $("end").value = latest();
   if ($("start").value > $("end").value) $("start").value = $("end").value;
@@ -1375,6 +1377,7 @@ function tooltipSeriesName(s) {
 }
 function chartTooltipLines(c,rate,width=window.innerWidth) {
   const s=data.series.find(s=>s.id===c.dataset.seriesId);
+  if (c.dataset.isTrend) return tooltipSeriesName(s) + " trend: " + format(c.raw);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
@@ -1438,6 +1441,7 @@ function draw() {
   const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
     rate = $("rate").value;
   const datasets=chartDatasets(items,dates,rate,chartType);
+  const trends = chartTrendDatasets(datasets);
   const hasBars = datasets.some(d => d.type === "bar");
   $("legend").replaceChildren();
   datasets.forEach((d, i) => {
@@ -1465,6 +1469,12 @@ function draw() {
     const s=items.find(s=>s.id===d.seriesId);
     const name=document.createElement("span");name.className="series-name";
     name.textContent=legendSeriesName(s)+(s.measure_type === "breadth" ? " · 12-month" : "")+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");chip.append(swatch,name);
+    if (trends.some(trend => trend.seriesId === d.seriesId)) {
+      const tag = document.createElement("small");
+      tag.className = "trend-label";
+      tag.textContent = " · Trend line";
+      name.append(tag);
+    }
     const controls=document.createElement("div");controls.className="series-controls";
     if (hasSeriesRates(s)) controls.append(seriesRateControl(s));
     controls.append(seriesAxisControl(s));
@@ -1530,7 +1540,7 @@ function draw() {
     $("chart-note").textContent += quarterlyChart() ? " Beige Book: averages of releases in completed quarters (at least two releases)." : " Beige Book: eight releases per year; non-release months are blank.";
   if (selected.includes("news_sentiment"))
     $("chart-note").textContent += " News sentiment: monthly averages; latest month may be partial.";
-  const cfg = { labels: dates.map((x) => x.d), datasets };
+  const cfg = { labels: dates.map((x) => x.d), datasets: [...datasets, ...trends] };
   if (
     data.series.some(
       (s) => selected.includes(s.id) && s.measure_type === "expectation",
@@ -1575,7 +1585,7 @@ function draw() {
   $("chart-context-note").textContent=chartContextNote($("chart-note").textContent);
   $("chart-context-note").hidden=!$("chart-context-note").textContent;
   if (chart) {
-    const scales = valueScales(12,datasets);
+    const scales = valueScales(12,cfg.datasets);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
     chart.options.scales.x.offset = hasBars;
     chart.config.type = chartType;
@@ -1631,7 +1641,7 @@ function draw() {
             },
           },
         },
-        ...valueScales(12,datasets),
+        ...valueScales(12,cfg.datasets),
       },
     },
   });
@@ -2685,3 +2695,99 @@ function setChartStyle(change) {
 }
 
 initChartStyleMenu();
+
+// Chart commands operate on the same displayed data and settings as the controls.
+function linearChartTrend(values) {
+  const points = values.flatMap((y, x) => Number.isFinite(y) ? [{x, y}] : []);
+  if (points.length < 2) return null;
+  const meanX = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+  const meanY = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+  const variance = points.reduce((sum, p) => sum + (p.x - meanX) ** 2, 0);
+  const covariance = points.reduce((sum, p) => sum + (p.x - meanX) * (p.y - meanY), 0);
+  const slope = covariance / variance;
+  return values.map((_, i) => i < points[0].x || i > points.at(-1).x ? null : meanY + slope * (i - meanX));
+}
+function chartTrendDatasets(datasets) {
+  return datasets.filter(d => chartTrends.has(d.seriesId)).flatMap(d => {
+    const fitted = linearChartTrend(d.data);
+    return fitted ? [{
+      ...d, label: "Linear trend · " + d.label, isTrend: true, type: "line", order: 0,
+      data: fitted, rawValues: fitted, borderWidth: 1.8, borderDash: [5, 5], spanGaps: false,
+    }] : [];
+  });
+}
+function parseChartCommand(input) { return null; }
+function runChartCommand(input) {
+  const command = parseChartCommand(input);
+  if (!command) return "Try one of the examples below.";
+  if (!data || pendingSelection) return "Wait for the chart data to load and try again.";
+  if (command.action === "range") {
+    if (!["1", "2", "5", "10", "20", "all"].includes(command.years)) return "Choose 1, 2, 5, 10 or 20 years, or show all history.";
+    setRange(command.years);
+    return command.years === "all" ? "Showing all available history." : "Showing the last " + command.years + (command.years === "1" ? " year." : " years.");
+  }
+  const items = chartSeries();
+  const normalize = text => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const query = normalize(command.series || "");
+  const names = s => [s.id, s.name, legendSeriesName(s), tooltipSeriesName(s)].map(normalize);
+  const exact = query ? items.filter(s => names(s).includes(query)) : items;
+  const matches = exact.length || !query ? exact : items.filter(s => names(s).some(name => name.includes(query)));
+  if (matches.length !== 1) {
+    if (!matches.length) return items.length ? "Use the name of a series currently on the chart." : "Choose a series first.";
+    return "Which series? " + matches.map(legendSeriesName).join(", ") + ".";
+  }
+  const item = matches[0];
+  const name = legendSeriesName(item);
+  if (command.action === "add") {
+    const dataset = chart?.data.datasets.find(d => d.seriesId === item.id && !d.isTrend);
+    if (!dataset || dataset.data.filter(Number.isFinite).length < 2) return "A trend line needs at least two observations in view.";
+    chartTrends.add(item.id);
+  } else if (command.action === "remove") {
+    chartTrends.delete(item.id);
+  } else if (command.action === "style") {
+    chartStyles[item.id] = {...chartStyles[item.id], type: command.type};
+  } else {
+    if (item.measure_type === "momentum") return "ISMI uses its own right axis.";
+    chartAxes[item.id] = command.side;
+  }
+  draw();
+  renderSources();
+  if (command.action === "add") return "Added a linear trend for " + name + " over the visible period.";
+  if (command.action === "remove") return "Removed the trend line for " + name + ".";
+  if (command.action === "style") return "Showing " + name + " as " + command.type + "s.";
+  return "Moved " + name + " to the " + command.side + " axis.";
+}
+function initChartCommands() {
+  const panel = document.createElement("details");
+  panel.className = "chart-commands";
+  panel.innerHTML = `
+    <summary>Chart commands</summary>
+    <form>
+      <label for="chart-command" class="sr-only">Chart command</label>
+      <input id="chart-command" type="text" maxlength="160" autocomplete="off" enterkeyhint="go" placeholder="What would you like to do?">
+      <button type="submit">Run</button>
+    </form>
+    <p class="command-result" role="status"></p>
+    <div class="command-examples" aria-label="Example commands"></div>`;
+  const input = panel.querySelector("input");
+  const result = panel.querySelector(".command-result");
+  const examples = panel.querySelector(".command-examples");
+  for (const example of ["Show the last 5 years", "Add a trend line", "Show SERIES as bars", "Put SERIES on the right axis", "Remove a trend line"]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = example;
+    button.onclick = () => {
+      input.value = example;
+      input.focus();
+      const start = example.indexOf("SERIES");
+      if (start >= 0) input.setSelectionRange(start, start + 6);
+    };
+    examples.append(button);
+  }
+  panel.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    result.textContent = runChartCommand(input.value);
+  };
+  document.querySelector(".toolbar").before(panel);
+}
+initChartCommands();

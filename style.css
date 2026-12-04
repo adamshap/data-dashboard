@@ -1770,3 +1770,14 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .png-title-actions button { min-height: 36px; padding: 4px 12px; border-color: transparent; }
 .png-title-actions button[type="submit"] { color: #fff; background: #174f7c; }
 .png-title-actions button[type="submit"]:hover { background: #123c5c; }
+
+.chart-commands { margin: 0 0 10px; color: #526b79; font-size: 14px; }
+.chart-commands > summary { width: fit-content; min-height: 30px; cursor: pointer; }
+.chart-commands form { display: flex; gap: 8px; max-width: 540px; }
+.chart-commands input { flex: 1; min-width: 0; margin: 0; font-size: 16px; }
+.chart-commands form button { padding: 0 12px; color: #174f7c; }
+.command-result { margin: 5px 0; }
+.command-result:empty { display: none; }
+.command-examples { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 4px; }
+.command-examples button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+#legend .trend-label { color: #526b79; font-size: .88em; }
