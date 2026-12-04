@@ -2722,6 +2722,21 @@ function findCommandSeries(text, items) {
   const exact = query ? items.filter(s=>commandNames(s).includes(query)) : items;
   const matches = exact.length || !query ? exact : items.filter(s=>commandNames(s).some(n=>n.includes(query)));
   if (matches.length===1) return {series:matches[0],rate};
+  if (!matches.length && query.length>=4 && query.length<=80) {
+    const limit=query.length>=10 ? 2 : 1;
+    const nearby=items.flatMap(series=>{
+      const aliases=commandNames(series).filter(alias=>Math.abs(alias.length-query.length)<=limit);
+      if (!aliases.length) return [];
+      const edits=Math.min(...aliases.map(alias=>ChartCommands.distance(query,alias)));
+      return edits<=limit ? [{series,edits}] : [];
+    }).sort((a,b)=>a.edits-b.edits);
+    if (nearby.length) {
+      const closest=nearby.filter(item=>item.edits===nearby[0].edits);
+      if (closest.length===1 && query.length>=5) return {series:closest[0].series,rate};
+      return {error:"Which series? "+closest.slice(0,5).map(item=>legendSeriesName(item.series)).join(", ")+".",
+        suggestions:closest.slice(0,3).map(item=>"Show "+legendSeriesName(item.series))};
+    }
+  }
   const error=matches.length ? "Which series? "+matches.slice(0,5).map(legendSeriesName).join(", ")+"."
     : name ? "Series not found here: "+name+"." : "Choose a series first.";
   return {error};
@@ -2774,7 +2789,8 @@ function analysisInput(command, items, rate) {
 function deriveChartValues(command, items, rate) {
   const input=analysisInput(command,items,rate);
   if (!input) return null;
-  const fitted=ChartCommands.transform({...command,quarterly:quarterlyChart()},input.values,input.sample,input.other,input.dates);
+  const fitted=ChartCommands.transform({...command,quarterly:quarterlyChart(),
+    window:command.frequency==="year" ? command.window*(quarterlyChart()?4:12) : command.window},input.values,input.sample,input.other,input.dates);
   const values=fitted.map(value=>Number.isFinite(value)?value:null);
   return {input,values};
 }
@@ -2833,7 +2849,7 @@ function commandRateChoice(series, rate) {
 }
 async function runChartCommand(input) {
   const command=ChartCommands.parse(input);
-  if (!command) return {error:"Try a suggested command or separate requests with “then”."};
+  if (!command) return {error:"I didn’t recognize that request."};
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   if (command.period) {
     command.period=ChartCommands.bounds(command.period);
@@ -2982,8 +2998,9 @@ async function runChartCommand(input) {
   }
   if (["overlay","stat"].includes(command.action)) {
     command.ids=other?[id,other.series.id]:[id];
-    if (command.window!==undefined && (command.window<2 || command.window>120)) {
-      restoreRates();return {error:"Choose a window from 2 to 120 observations."};
+    if (command.window!==undefined &&
+        (command.window<(command.frequency==="year"?1:2) || command.window>(command.frequency==="year"?30:120))) {
+      restoreRates();return {error:command.frequency==="year"?"Choose a window from 1 to 30 years.":"Choose a window from 2 to 120 observations."};
     }
     if (command.years!==undefined && (command.years<1 || command.years>30)) {
       restoreRates();return {error:"Choose a trailing average between 1 and 30 years."};
@@ -3080,9 +3097,9 @@ function initChartCommands() {
     button.onclick=()=>complete(value,prior);
     return button;
   }
-  function updateSuggestions() {
-    const prefix=input.value.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
-    const text=input.value.slice(prefix.length).trimStart();
+  function updateSuggestions(failed, alternatives) {
+    const prefix=failed?"":input.value.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
+    const text=ChartCommands.normalize(failed || input.value.slice(prefix.length).trimStart());
     const query=normalizeCommandName(text);
     const words=query.split(" ").filter(Boolean);
     let matches=ChartCommands.examples.filter(example=>normalizeCommandName(example).startsWith(query));
@@ -3114,11 +3131,13 @@ function initChartCommands() {
         matches=[...new Set([...completions,...matches])];
       }
     }
+    if (failed) matches=[...new Set([...(alternatives || []),...matches,...ChartCommands.suggest(text)])];
+    else if (query && !matches.length) matches=ChartCommands.suggest(text);
     if(!query) matches=["HP filter the SERIES series","Add a trend line","Show the last N years","Show the average of SERIES between START and END","What is the correlation between SERIES and SERIES?"];
     suggestions.replaceChildren(...matches.slice(0,5).map(example=>buttonFor(example,prefix)));
   }
   panel.querySelector(".command-reference div").replaceChildren(...ChartCommands.examples.map(example=>buttonFor(example)));
-  input.addEventListener("input",updateSuggestions);
+  input.addEventListener("input",()=>updateSuggestions());
   input.addEventListener("keydown",event=>{
     if (event.key==="ArrowDown" && suggestions.firstElementChild) {
       event.preventDefault();
@@ -3145,7 +3164,11 @@ function initChartCommands() {
         const parsed=ChartCommands.parse(full);
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
-        if (outcome.error) break;
+        if (outcome.error) {
+          messages.push("Closest suggestions below.");
+          updateSuggestions(full,outcome.suggestions);
+          break;
+        }
       }
       result.textContent=messages.join(" ");
     } catch (error) {

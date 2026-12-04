@@ -90,4 +90,30 @@ assert.deepEqual(commands.parse("show me annual core PCE inflation relative to i
  {action:"overlay",kind:"relative",series:"annual core PCE inflation",period:["2016","2019"]});
 assert.deepEqual(commands.parse("show core PCE relative to its 2018-01–2022-06 average").period,["2018-01","2022-06"]);
 assert.deepEqual(run({kind:"relative"},[1,2,5,null],[1,null,5,null]),[-2,-1,2,null]);
+for (const phrase of ["plot","show me","I want to see","I'd like to look at","can you display","pull up","graph","shwo me"]) {
+  assert.equal(commands.parse(phrase+" core PCE").series,"core PCE",phrase);
+}
+for (const phrase of [
+  "I want to see how high core PCE is relative to its 2019-22 avg",
+  "How far above its 2019–22 avg is core PCE?",
+  "What is the gap between core PCE and its 2019–22 mean?",
+  "Plot core PCE minus its 2019–22 avg",
+  "Where is core PCE vs its 2019–22 avg?",
+]) {
+  const parsed=commands.parse(phrase);
+  assert.equal(parsed.kind,"relative",phrase);
+  assert.deepEqual(commands.bounds(parsed.period),["2019-01","2022-12"],phrase);
+}
+assert.deepEqual(commands.bounds(commands.parse("plot core PCE 19-22").period),["2019-01","2022-12"]);
+assert.deepEqual(commands.bounds(commands.parse("plot core PCE 1998–02").period),["1998-01","2002-12"]);
+assert.deepEqual(commands.parse("Plot the pre-COVID data").period,["2016","2019"]);
+assert.deepEqual(commands.parse("Plot core PCE relative to pre-pandemic").period,["2016","2019"]);
+assert.deepEqual(commands.parse("Plot core PCE relative to its pre-pandemic average from 2010 to 2014").period,["2016","2019"]);
+assert.equal(commands.parse("What's the stdev of core PCE?").kind,"standard deviation");
+assert.equal(commands.parse("What's the corr between PCE and CPI?").kind,"correlation");
+assert.equal(commands.parse("Add a 12m MA of core PCE").kind,"rolling");
+assert.equal(commands.parse("Add a 5y MA of core PCE").frequency,"year");
+assert.equal(commands.parse("shwo the last 5 yrs").years,"5");
+assert.equal(commands.distance("croe pce","core pce"),1);
+assert.ok(commands.suggest("something to calculate correlations")[0].includes("correlation"));
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");
