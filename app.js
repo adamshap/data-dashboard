@@ -1467,7 +1467,7 @@ const contributionGroup=s=>s.contribution_group || s.id.match(supplyDemandPart)?
 const contributionLabel=s=>({supply:"Supply-driven",demand:"Demand-driven",ambiguous:"Ambiguous"})[s.id.match(supplyDemandPart)?.[1]]
   || s.name.split(" contribution to ")[0];
 function canStackContributions() {
-  const parts=data.series.filter(s=>selected.includes(s.id) && contributionScope(s));
+  const parts=data.series.filter(s=>selected.includes(s.id) && contributionScope(s) && seriesChartType(s.id)==="bar");
   const scope=parts[0] && contributionScope(parts[0]);
   const expected=contributionBreakdowns[scope]?.groups;
   return expected && parts.length===expected.length &&
@@ -3304,48 +3304,86 @@ function showSelectedAverages(command) {
   const unavailable=missing.length ? " No observations for "+missing.join(", ")+"." : "";
   return {message:"Showing "+overlays.length+" dashed "+(command.period ? analysisPeriod(...period) : "historical")+" average "+(overlays.length===1?"line.":"lines.")+unavailable};
 }
-async function addChartSeries(command,input) {
-  const snapshot=data;
-  const items=chartSeries();
-  const stack=canStackContributions() ? items.filter(s=>contributionScope(s)) : [];
-  const scope=stack.length ? contributionScope(stack[0]) : null;
-  const summary=contributionBreakdowns[scope];
-  const total=summary && (summary.total || scope);
-  const target=total && /^(?:the )?(?:total|overall)(?: line)?$/i.test(command.series)
-    ? "["+total+"]" : command.series;
-  const match=findCommandSeries(target,snapshot.series);
-  if (match.error) return repeatChoiceError(match,command.series,input);
+function findChartOverlay(query,catalog,total) {
+  const target=total && /^(?:the )?(?:total|overall)(?: line)?$/i.test(query) ? "["+total+"]" : query;
+  return findCommandSeries(target,catalog);
+}
+function chartOverlayList(text,catalog,total) {
+  // Prefer complete series names before treating a conjunction as a list separator.
+  const separators=[...text.matchAll(/\s*,\s*(?:(?:and|plus)\s+)?|\s+(?:and|plus)\s+/gi)];
+  const cache=new Map();
+  function resolve(start,index) {
+    if (cache.has(start)) return cache.get(start);
+    const query=text.slice(start).trim();
+    const full=findChartOverlay(query,catalog,total);
+    if (full.series) return [full];
+    let error=[{...full,query}];
+    for (let i=separators.length-1;i>=index;i--) {
+      const separator=separators[i];
+      const match=findChartOverlay(text.slice(start,separator.index).trim(),catalog,total);
+      if (match.error) continue;
+      const rest=resolve(separator.index+separator[0].length,i+1);
+      if (rest.every(item=>item.series)) {
+        error=[match,...rest];
+        break;
+      }
+      error=rest;
+    }
+    cache.set(start,error);
+    return error;
+  }
+  return resolve(0,0);
+}
+function chartOverlayRate(match,stackRate,quarterly,snapshot) {
   const {series,rate}=match;
-  const {id}=series;
-  const next=selected.includes(id) ? selected : [...selected,id];
-  const limit=Math.max(5,stack.length+2);
-  if (next.length>limit && !selected.includes(id)) return {error:"Remove a series to make room for the overlay."};
-  try {await DashboardData.ensure(snapshot,[id]);}
-  catch {return {error:"Could not load the requested series."};}
-  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
-  const quarterly=series.frequency==="Quarterly" || quarterlyChart();
   const item=(spendingView || isLaborView()) && quarterly ? asQuarterlySeries(series,snapshot.dates) : series;
-  const stackRate=scope==="gdp" ? "three" : scope ? selectedSeriesRate(stack[0],"series") : undefined;
   const resolved=(rate || stackRate) && commandRateChoice(item,rate || stackRate);
-  if (rate && !resolved) return {error:legendSeriesName(series)+" does not offer that rate in this view."};
-  const range=command.period ? ChartCommands.bounds(command.period) : [$("start").value,$("end").value];
-  if (!range || range[1]<$("start").min || range[0]>snapshot.dates.at(-1))
-    return {error:"That range is outside the available chart dates."};
-  if (!await changeSelection(next)) return {error:"Could not add the requested series."};
-  if (resolved) chartRates[id]=resolved;
-  chartStyles[id]={...chartStyles[id],type:command.type};
+  return rate && !resolved ? {error:legendSeriesName(series)+" does not offer that rate in this view."} : {resolved};
+}
+function applyChartOverlay(id,type,rate,total) {
+  if (rate) chartRates[id]=rate;
+  chartStyles[id]={...chartStyles[id],type};
   if (id===total) {
     chartAxes[id]="left";
     if (!chartStyles[id].color) chartStyles[id].color="#293640";
   }
+}
+async function addChartSeries(command,input) {
+  const snapshot=data;
+  const items=chartSeries();
+  const stack=canStackContributions() ? items.filter(s=>contributionScope(s) && seriesChartType(s.id)==="bar") : [];
+  const scope=stack.length ? contributionScope(stack[0]) : null;
+  const summary=contributionBreakdowns[scope];
+  const total=summary && (summary.total || scope);
+  const requested=chartOverlayList(command.series,snapshot.series,total);
+  const unknown=requested.find(match=>match.error);
+  if (unknown) return repeatChoiceError(unknown,unknown.query,input);
+  const ids=requested.map(({series})=>series.id);
+  const next=[...new Set([...selected,...ids])];
+  const limit=Math.max(selected.length,5,stack.length+2);
+  if (next.length>limit) return {error:"Remove a series to make room for the overlay."};
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load the requested series."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const quarterly=requested.some(({series})=>series.frequency==="Quarterly") || quarterlyChart();
+  const stackRate=scope==="gdp" ? "three" : scope ? selectedSeriesRate(stack[0],"series") : undefined;
+  const rates=requested.map(match=>chartOverlayRate(match,stackRate,quarterly,snapshot));
+  const unsupported=rates.find(choice=>choice.error);
+  if (unsupported) return unsupported;
+  const range=command.period ? ChartCommands.bounds(command.period) : [$("start").value,$("end").value];
+  if (!range || range[1]<$("start").min || range[0]>snapshot.dates.at(-1))
+    return {error:"That range is outside the available chart dates."};
+  if (!await changeSelection(next)) return {error:"Could not add the requested series."};
+  for (const [i,id] of ids.entries()) applyChartOverlay(id,command.type,rates[i].resolved,total);
   if (command.period || $("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
-  lastChartPlot={kind:"series",ids:[id]};
+  lastChartPlot={kind:"series",ids:[...new Set(ids)]};
   draw();renderSources();
-  return {message:"Overlaid "+legendSeriesName(series)+(command.type==="line" ? " as a line." : " as bars.")};
+  const names=requested.map(({series})=>legendSeriesName(series));
+  return {message:"Overlaid "+names.join(", ")+(command.type==="line" ? names.length===1 ? " as a line." : " as lines." : " as bars.")};
 }
 async function showContributions(command) {
-  const scope=command.target, config=contributionBreakdowns[scope];
-  const candidates=data.series.filter(s=>contributionScope(s)===scope);
+  const snapshot=data, scope=command.target, config=contributionBreakdowns[scope];
+  const candidates=snapshot.series.filter(s=>contributionScope(s)===scope);
   if (!candidates.length) return {error:scope==="gdp"
     ? "GDP contributions are available on the Real Activity tab."
     : "PCE contribution breakdowns are available on the Inflation tab."};
@@ -3367,19 +3405,42 @@ async function showContributions(command) {
   })[normalizeCommandName(command.component)]] : config.groups;
   const parts=groups.map(group=>candidates.find(s=>contributionGroup(s)===group));
   if (parts.some(s=>!s)) return {error:"Choose a category listed under Contributions to "+config.label+"."};
-  const total=scope==="supercore" || command.component || command.barsOnly ? [] : [config.total || scope];
+  const total=config.total || scope;
+  const defaultLines=scope==="supercore" || command.component || command.barsOnly ? [] : [total];
   const partIds=parts.map(s=>s.id);
-  const ids=[...total,...partIds];
+  const rate=scope==="gdp" ? "three" : horizons.includes(command.rate) ? command.rate : "year";
+  const requested=command.overlaySeries ? chartOverlayList(command.overlaySeries,snapshot.series,total) : [];
+  const unknown=requested.find(match=>match.error);
+  if (unknown) return unknown;
+  const lineIds=[...new Set(requested.map(({series})=>series.id))];
+  if (lineIds.some(id=>partIds.includes(id))) return {error:"That series is already one of the stacked bars. Choose another series for the line."};
+  const ids=[...defaultLines,...partIds,...lineIds];
+  if (ids.length>7) return {error:"Choose fewer lines for this contribution chart."};
+  const range=command.period && ChartCommands.bounds(command.period);
+  if (command.period) {
+    const last=snapshot.series.filter(s=>ids.includes(s.id)).map(s=>s.through).sort().at(-1);
+    if (!range || range[1]<$("start").min || range[0]>last) return {error:"That range is outside the available chart dates."};
+  }
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load the requested contributions or lines."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const quarterly=scope==="gdp";
+  const rates=requested.map(match=>chartOverlayRate(match,rate,quarterly,snapshot));
+  const unsupported=rates.find(choice=>choice.error);
+  if (unsupported) return unsupported;
   if (!await changeSelection(ids)) return {error:"Could not load the requested contributions."};
-  if (command.replaceSelection) chartAnalysis.length=0;
-  for (const id of ids) {
-    chartRates[id]=scope==="gdp" ? "three" : horizons.includes(command.rate) ? command.rate : "year";
+  if (command.replaceSelection || command.overlaySeries) chartAnalysis.length=0;
+  for (const id of [...defaultLines,...partIds]) {
+    chartRates[id]=rate;
     chartAxes[id]="left";
     chartStyles[id]={...chartStyles[id],type:partIds.includes(id)?"bar":"line"};
   }
-  if (command.period && !setCommandDateRange(command.period)) return {error:"That range is outside the available chart dates."};
+  for (const [i,{series}] of requested.entries()) applyChartOverlay(series.id,"line",rates[i].resolved,total);
+  if (range) setCommandDateRange(range);
+  if (lineIds.length) lastChartPlot={kind:"series",ids:lineIds};
   draw();renderSources();
-  return {message:command.component ? "Showing "+parts[0].name+"." : "Showing "+config.label+" contributions."};
+  const label=command.component ? parts[0].name : config.label+" contributions";
+  return {message:"Showing "+label+(requested.length ? " with "+lineIds.map(id=>legendSeriesName(snapshot.series.find(s=>s.id===id))).join(", ")+" overlaid." : ".")};
 }
 const gapName=/^(?:(?:the|this|plotted|current) )?(?:gap|difference|spread|differential|wedge|divergence|delta|distance)$/i;
 const contextualSeries=/^(?:(?:the|this|these|those|selected|plotted|current|all|all (?:the|selected|plotted)) )?series$/i;
