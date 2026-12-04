@@ -117,4 +117,18 @@ assert.equal(commands.parse("Add a 5y MA of core PCE").frequency,"year");
 assert.equal(commands.parse("shwo the last 5 yrs").years,"5");
 assert.equal(commands.distance("croe pce","core pce"),1);
 assert.ok(commands.suggest("something to calculate correlations")[0].includes("correlation"));
+for (const [rate, phrases] of [
+  ["monthly",["m/m","monthly","MoM","month on month","1m","monthly change"]],
+  ["annualized",["monthly annualized","m/m annualised","annualized","1-month annualized","an annual rate"]],
+  ["three",["3m","3 mo","3-month","three months","3m annualized","three-month annualised","3m at an annual rate"]],
+  ["six",["6m","6 mo","6-month","six months","6m ann.","six-month annualized","6m at an annual rate"]],
+]) {
+  for (const phrase of phrases) {
+    assert.deepEqual(commands.parse("Show me these series in "+phrase),{action:"rateAll",rate},phrase);
+    assert.deepEqual(commands.parse("I want to see the selected series in "+phrase),{action:"rateAll",rate},phrase);
+    assert.deepEqual(commands.parse("Plot them "+phrase),{action:"rateAll",rate},phrase);
+  }
+}
+assert.deepEqual(commands.parse("m/m"),{action:"rateAll",rate:"monthly"});
+assert.deepEqual(commands.parse("View the series at an annual rate"),{action:"rateAll",rate:"annualized"});
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");

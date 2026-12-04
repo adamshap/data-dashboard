@@ -3072,8 +3072,7 @@ function initChartCommands() {
     </form>
     <p id="command-help">Use any date window, such as Mar 2018 to Jun 2022. Chain commands with “then.”</p>
     <p class="command-result" role="status"></p>
-    <div class="command-examples" aria-label="Suggested commands"></div>
-    <details class="command-reference"><summary>All commands</summary><div></div></details>`;
+    <div class="command-examples" aria-label="Suggested commands"></div>`;
   const legend=document.createElement("ul");
   legend.id="chart-analysis-legend";
   legend.setAttribute("aria-label","Analysis overlays");
@@ -3136,7 +3135,6 @@ function initChartCommands() {
     if(!query) matches=["HP filter the SERIES series","Add a trend line","Show the last N years","Show the average of SERIES between START and END","What is the correlation between SERIES and SERIES?"];
     suggestions.replaceChildren(...matches.slice(0,5).map(example=>buttonFor(example,prefix)));
   }
-  panel.querySelector(".command-reference div").replaceChildren(...ChartCommands.examples.map(example=>buttonFor(example)));
   input.addEventListener("input",()=>updateSuggestions());
   input.addEventListener("keydown",event=>{
     if (event.key==="ArrowDown" && suggestions.firstElementChild) {

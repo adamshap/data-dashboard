@@ -4,6 +4,7 @@ const ChartCommands = (() => {
     "Add SERIES", "Remove SERIES", "Show y/y SERIES", "Show SERIES against SERIES", "Show the last N years", "Show the last N months",
     "Show data since 2020", "Show dates from START to END", "Show me the series between START and END", "Show SERIES between START and END",
     "Set SERIES to year-over-year", "Change to monthly", "Make SERIES m/m",
+    "Show me these series in m/m", "Show these series in 3m annualized", "Show these series in 6m annualized",
     "Change the color to green", "I want the SERIES series green", "Show SERIES as bars", "Put SERIES on the right axis",
     "Show the average of SERIES between START and END", "Compare SERIES against its pre-pandemic average", "Show SERIES relative to its START–END average",
     "Add a linear trend for SERIES", "Add a quadratic trend for SERIES", "Add a cubic trend for SERIES",
@@ -30,8 +31,21 @@ const ChartCommands = (() => {
   };
   const commandColor = name => Object.hasOwn(commandColors,name) ? commandColors[name] : undefined;
   const yearOverYear = "(?:y/y|yo/y|yoy|y[ -]o[ -]y|y over y|yr/yr|yr(?:[ -]over[ -]|[ -]on[ -])yr|year(?:[ -]over[ -]|[ -]on[ -])year|yearly|annual|12[ -]?(?:months?|mos?|m)|(?:1|one)[ -]year)(?: (?:percent )?(?:change|growth|rate|inflation)(?: rate)?)?";
-  const monthly = "(?:monthly|month(?:[ -]over[ -]|[ -]on[ -])month|m/m|mom|m[ -]o[ -]m)";
-  const ratePhrase = "(1-month annualized|3-month annualized|6-month annualized|monthly change|"+yearOverYear+"|"+monthly+"|levels?)";
+  const annualSuffix = "(?:ann\\.?|annualized|annualised|at an annual rate)";
+  const monthUnit = "(?:months?|mos?\\.?|m)";
+  const interval = number => "(?:"+number[0]+"|"+number[1]+")[ -]?"+monthUnit;
+  const monthly = "(?:monthly|month(?:[ -]over[ -]|[ -]on[ -])month|m/m|mom|m[ -]o[ -]m|m over m|"+interval([1,"one"])+")(?: (?:rate|growth|change))?";
+  const monthlyAnnualized = monthly+" "+annualSuffix+"|"+annualSuffix+"(?: "+monthly+")?|an annual rate";
+  const annualizedHorizon = number => interval(number)+"(?: (?:growth|change|rate))?(?: "+annualSuffix+")?|"+annualSuffix+" "+interval(number);
+  const rates = [
+    ["year",yearOverYear],
+    ["monthly",monthly],
+    ["annualized",monthlyAnnualized],
+    ["three",annualizedHorizon([3,"three"])],
+    ["six",annualizedHorizon([6,"six"])],
+    ["level","levels?"],
+  ];
+  const ratePhrase = "("+rates.map(([,pattern])=>"(?:"+pattern+")").join("|")+")";
   const prePandemic = ["2016","2019"];
   const vocabulary = ("please show plot display visualize graph compare relative average mean median annual monthly " +
     "percentile standard deviation covariance correlation variance filter detrend trailing smooth rebase " +
@@ -80,7 +94,7 @@ const ChartCommands = (() => {
         return matches.length===1 ? matches[0] : token;
       });
     return corrected.replace(/^(?:please\s+|could you\s+|can you\s+|would you\s+)+/i,"")
-      .replace(/^(?:(?:i (?:want|would like) to(?: see| view| look at| get)?|i'd like to(?: see| view| look at| get)?|let me see|i wanna see|pull up|bring up|display|chart|graph|draw|visualize|show us|give me|view|plot)(?: (?:to )?(?:show|plot|display|graph))?)\s+/i,"show ")
+      .replace(/^(?:(?:i (?:want|would like) to(?: see| view| look at| get)?|i'd like to(?: see| view| look at| get)?|let me (?:see|view|look at)|i wanna (?:see|view)|pull up|bring up|look at|take a look at|display|chart|graph|draw|visualize|visualise|show us|give me|view|plot)(?: (?:to )?(?:show|plot|display|graph))?)\s+/i,"show ")
       .replace(/^(?:show(?: me)? )?how (?:far|much) (?:above|below) ((?:its |the )?.+? (?:average|mean)) is (.+)$/i,
         "show $2 relative to $1")
       .replace(/^(?:where is|what is) (.+?) (?:relative to|against|versus|vs\.?) (.+?(?:average|mean)(?: .*)?)$/i,
@@ -131,6 +145,8 @@ const ChartCommands = (() => {
       return {action:"range",period:prePandemic};
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
+    const standaloneRate=rateToken(text);
+    if (standaloneRate) return {action:"rateAll",rate:standaloneRate};
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
     if (period && /^show(?: me)? (?:the |selected )?(?:dates|data|history|series|chart)$/i.test(text)) return {action:"range", period};
@@ -183,6 +199,10 @@ const ChartCommands = (() => {
         m=>({action:"stat",kind:"percentile",percentile:Number(m[1]),series:m[2],period})],
       [/^(?:(?:what is|calculate) )?(?:the )?(standard deviation|std dev|variance|interquartile range|average|mean|median|minimum|maximum|count) (?:of|for) (.+)$/i,
         m=>({action:"stat",kind:m[1].toLowerCase(),series:m[2],period})],
+      [new RegExp("^show(?: me)?(?: (?:(?:(?:these|those|the|all|my|our|current|selected|plotted) )*series|the chart|the data|this chart|them|it|everything))? (?:(?:in|as|at|on) )?"+ratePhrase+"(?: terms| basis| rates)?$", "i"),
+        m=>({action:"rateAll",rate:rateToken(m[1])})],
+      [new RegExp("^show(?: me)? (.+?) (?:in|at|on) "+ratePhrase+"(?: terms| basis| rates)?$", "i"),
+        m=>({action:"range",series:m[1]+" "+m[2],period})],
       [/^show (.+?) as (bars?|lines?)$/i,m=>({action:"style",series:m[1],type:m[2].toLowerCase().replace(/s$/,"")})],
       [/^put (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
       [/^(?:change|set|make) (?:the )?colou?r (?:to )?([a-z]+)$/i,
@@ -209,10 +229,7 @@ const ChartCommands = (() => {
     return namedRange ? {action:"range",series:namedRange[1],period} : null;
   }
   function rateToken(text) {
-    if (new RegExp("^"+yearOverYear+"$","i").test(text)) return "year";
-    if (new RegExp("^"+monthly+"$","i").test(text)) return "monthly";
-    return ({"1-month annualized":"annualized","3-month annualized":"three","6-month annualized":"six",
-      level:"level",levels:"level","monthly change":"change"})[text.toLowerCase()];
+    return rates.find(([,pattern])=>new RegExp("^(?:"+pattern+")$","i").test(text))?.[0];
   }
   function seriesQuery(text="") {
     text=text.replace(/^the\s+/i,"").replace(/\s+series$/i,"");
