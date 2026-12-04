@@ -157,4 +157,12 @@ assert.deepEqual(commands.eventPeriod("2016"),["2016-01","2016-12"]);
 assert.equal(commands.eventPeriod("February 30, 2016"),null);
 assert.deepEqual(commands.split('Add an event in 2016 labeled "First and then second" then add recession bars'),
   ['Add an event in 2016 labeled "First and then second"', "add recession bars"]);
+for (const phrasing of [
+  "Put an event line at March 2016", "Place a date marker on March 2016", "Draw a vertical marker at March 2016",
+  "Can you insert an annotation at the date of March 2016", "Pin a flag around March 2016",
+  "Drop a vertical line as of March 2016", "Mark March 2016 as an event", "Annotate March 2016",
+]) {
+  assert.deepEqual(commands.parse(phrasing+' labeled "March milestone"'),
+    {action:"event",date:"March 2016",label:"March milestone"},phrasing);
+}
 console.log("Command grammar, benchmarks, transformations, trend fits and paired statistics passed.");

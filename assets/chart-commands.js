@@ -25,7 +25,9 @@ const ChartCommands = (() => {
     "Remove a trend line for SERIES", "Clear analysis",
     "Add recession bars", "Remove recession shading",
     "Add an event on May 2016 labeled LABEL", "Add an event in 2016 labeled LABEL",
-    "I want an event bar on September 2001 labeled LABEL", "Remove event LABEL", "Clear events",
+    "I want an event bar on September 2001 labeled LABEL", "Put an event line at March 2016 labeled LABEL",
+    "Draw a vertical marker at May 2016 labeled LABEL", "Mark September 2001 as an event labeled LABEL",
+    "Remove event LABEL", "Clear events",
   ];
   const commandColors = {
     blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
@@ -128,20 +130,27 @@ const ChartCommands = (() => {
     }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
   }
   function split(text) {
-    return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
+    return text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
   }
+  const eventVerb = "(?:add|put|place|insert|set|position|draw|drop|pin|flag|mark|highlight|annotate|make|create|show(?: me)?|i want|i would like)";
+  const eventNoun = "(?:event(?: (?:bar|line|date|marker|annotation|band|flag|highlight))?|(?:vertical|reference|event|date|timeline) (?:line|marker|bar|band|annotation|flag)|marker|annotation|highlight|flag|tick)";
+  const eventAnchor = "(?:on the date of|at the date of|for the date of|dated|as of|starting in|starting on|at|on|in|during|around|for)";
+  const eventPattern = new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+" "+eventAnchor+" (.+)$","i");
+  const eventReverse = new RegExp("^"+eventVerb+" (.+?) as (?:an? |the )?"+eventNoun+"$","i");
   function parse(input) {
     const raw=input.trim();
-    const namedEvent=/\b(?:event|marker|annotation)\b/i.test(raw) &&
-      raw.match(/\s+(?:label(?:l)?ed|called|named|titled)\b\s*(.*)$/i);
-    let text = normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
+    const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled)\b\s*(.*)$/i);
+    const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
+    const fullEvent=candidate.match(eventPattern) || candidate.match(eventReverse);
+    const directEvent=candidate.match(/^(?:annotate|mark|pin|flag|highlight) (?:(?:on|at|in) )?(.+)$/i);
+    const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
+    if (event) return {action:"event",date:event[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
+    let text=namedEvent ? normalize(raw) : candidate;
     if (/^(?:clear|remove) (?:all )?(?:events|event (?:bars|markers|annotations))$/i.test(text))
       return {action:"clearEvents"};
     const removeEvent=raw.match(/^(?:please |(?:could|can|would) you )?remove (?:the )?event(?: (?:bar|line|marker))? (.+)$/i);
     if (removeEvent) return {action:"removeEvent",label:cleanLabel(removeEvent[1])};
-    const event=text.match(/^(?:add|mark|show(?: me)?|draw|place|put|i want|i would like) (?:an? |the )?(?:event(?: (?:bar|line|marker|annotation))?|marker|annotation|vertical line) (?:on|in|at|for) (.+)$/i);
-    if (event) return {action:"event",date:event[1],label:namedEvent ? cleanLabel(namedEvent[1]) : ""};
     const recessions=text.match(/^(add|show|enable|turn on|hide|remove|disable|turn off) (?:the )?(?:(?:nber|u\.s\.) )?(?:recession(?:s| (?:bars|shading|bands))|shading for recessions)$/i);
     if (recessions) return {action:"recessions",enabled:/^(?:add|show|enable|turn on)$/i.test(recessions[1])};
     if (/^shade (?:the )?(?:nber )?recessions$/i.test(text)) return {action:"recessions",enabled:true};
