@@ -91,7 +91,7 @@ const ChartCommands = (() => {
     "against SERIES","alongside SERIES","relative to its START–END average"];
   const prePandemic = ["2016","2019"];
   const vocabulary = ("please show plot display visualize graph compare compared against relative series average mean median annual monthly " +
-    "percentile standard deviation covariance correlation variance filter detrend detrended detrending removed trailing smooth rebase " +
+    "percentile standard deviation covariance correlation variance filter overlay superimpose superpose layer detrend detrended detrending removed trailing smooth rebase " +
     "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
     "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
   const shorthand = {
@@ -373,7 +373,7 @@ const ChartCommands = (() => {
     }).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.example);
   }
   function split(text) {
-    const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|normalize|normalise|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
+    const parts=text.split(/\s*(?:;|\n|\b(?:and then|then)\b|\band (?=(?:add|remove|show|set|put|place|insert|mark|annotate|pin|flag|highlight|create|drop|draw|make|change|i want|rebase|normalize|normalise|detrend|hp filter|smooth|multiply|divide|subtract|standardize|difference|take|clear|over ?lay|super ?impose|superpose|layer)\b))(?=(?:[^"]*"[^"]*")*[^"]*$)\s*/i)
       .map(part => part.trim()).filter(Boolean);
     const requests=[];
     for (const part of parts) {
@@ -619,6 +619,35 @@ const ChartCommands = (() => {
     return choice ? {action:"overlay",series,period,...choice,...(lambda!==undefined ? {lambda} : {})}
       : {action:"chooseDetrend",series,period};
   }
+  const overlayAction=/^(over ?lay|super ?impose|superpose|layer(?: in)?|add(?: in)?|put|place|insert|include|draw|plot|show|graph|chart|display)(?: me)? /i;
+  const overlayFormat=/^(?:the |an? )?(lines?|bars?|columns?)(?:[ -](?:chart|graph|plot))? (?:of|for|showing|representing) /i;
+  const explicitOverlay=/^(?:over ?lay|super ?impose|superpose|layer)/i;
+  const overlayPosition=/(?: (?:on(?: top of)?|over|above|onto|across|alongside|with|in) (?:the |this |that |my )?(?:(?:same|current|existing|original) )?(?:chart|plot|graph|figure|(?:stacked |contribution )?(?:bars|columns|stacks))| on top| as an? overlay)(?= as |$)/i;
+  function overlayOperand(text) {
+    const lead=text.match(overlayAction);
+    if (!lead) return null;
+    const format=text.slice(lead[0].length).match(overlayFormat)?.[0] || "";
+    if (!format && !explicitOverlay.test(lead[1])) return null;
+    const length=lead[0].length+format.length;
+    return [text.slice(0,length),text.slice(length)];
+  }
+  function overlayRequest(text,period) {
+    const lead=text.match(overlayAction);
+    if (!lead) return null;
+    let operand=text.slice(lead[0].length);
+    const position=overlayPosition.test(operand);
+    operand=operand.replace(overlayPosition,"");
+    const format=operand.match(overlayFormat);
+    if (format) operand=operand.slice(format[0].length);
+    const styled=analyzeStyle(operand);
+    const nameType=styled.name.match(/^(?:the |an? )?(.+?) (line|bars|columns)$/i);
+    const adding=/^(?:add|put|place|insert|include)\b/i.test(lead[1]);
+    if (!explicitOverlay.test(lead[1]) && !position && !(adding && (format || styled.type || nameType))) return null;
+    const series=nameType?.[1] || styled.name;
+    if (!series.trim()) return null;
+    const type=styled.type || (format ? typeFor(format[1]) : nameType ? typeFor(nameType[2]) : "line");
+    return {action:"addChartSeries",series,type,period};
+  }
   function parse(input) {
     const raw=input.trim();
     const prefix=replacementPrefix(raw);
@@ -677,6 +706,8 @@ const ChartCommands = (() => {
       return {action:"range",period:prePandemic};
     const historical = text.match(/\s+(?:(?:in|during|over|for) )?(?:the )?pre-pandemic(?: (?:period|years))?$/i);
     if (historical) {period=prePandemic;text=text.slice(0,historical.index);}
+    const plotOverlay=overlayRequest(text,period);
+    if (plotOverlay) return plotOverlay;
     if (/\b(?:contributions?|contributes|contributing|contributed|breakdown|break down|decompose|drove|drives|driving|makes up|by category|by component|by sector|stacked|stack)\b/i.test(text)) {
       const contributions=contributionRequest(text,period);
       if (contributions) return contributions;
@@ -1255,6 +1286,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,detrendMethod,detrendMethods,split,parse,normalize,suggest,distance,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
