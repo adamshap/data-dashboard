@@ -315,6 +315,37 @@ const ChartCommands = (() => {
     const offset=lead ? lead.length+text.length-corrected.length : 0;
     return lead ? {lead:text.slice(0,offset),operand:text.slice(offset)} : null;
   }
+  const laborTopicLead=/^(?:(?:what|which) (?:are |is )?)?(?:(?:the|some|any) )?(?:(?:indicators?|measures?|metrics?|series|data|statistics|stats|proxies) (?:(?:of|for|on|about) )?(?:(?:that |which |to )?(?:measur(?:e|ing)|track(?:ing)?|captur(?:e|ing)|show(?:ing)?|describ(?:e|ing)|reflect(?:ing)?|indicat(?:e|ing)|tell(?:ing)? (?:me|us) about) )?|(?:measure|track|capture|show|describe|reflect|indicate)s? )?/i;
+  const laborTopicTail=/ (?:indicators?|measures?|metrics?|series|data|statistics|stats|proxies)$/i;
+  const laborTopics={
+    "labor flows":/^(?:(?:(?:u s|us) )?(?:labor(?: market| force)?|employment|worker|job|workforce|job market|jobs market|jobs)(?: |$))?(?:gross |total )?flows?(?: (?:of workers|between labor market states))?$/,
+    "jolts flows":/^jolts (?:labor |job |worker )?flows?$/,
+    "labor flow rates":/^(?:(?:labor(?: market| force)?|worker|job|employment|jolts) )?flows? rates?$/,
+    "labor flow counts":/^(?:(?:labor(?: market| force)?|worker|job|employment|jolts) )?flows? (?:counts?|levels?|numbers?)$/,
+    "worker transitions":/^(?:(?:cps|household survey|labor(?: market| force)?) )?(?:worker transitions?|transitions?|flows? between (?:jobs|employment states)|cps flows?)$|^(?:cps|household survey) (?:labor )?flows?$/,
+    "labor market tightness":/^(?:(?:(?:u s|us) )?(?:labor(?: market)?|job market|jobs market|employment|worker|workforce) )?tightness$|^how tight (?:is )?(?:the )?(?:labor|job|jobs) market(?: is)?$/,
+    "labor market slack":/^(?:(?:labor(?: market)?|job market|employment) )?slack$/,
+    "labor shortages":/^(?:(?:labor(?: market)?|worker|staffing|workforce) )?shortages?$/,
+  };
+  function laborTopic(input) {
+    const phrase=(viewOperand(input)?.operand ?? input).toLowerCase().trim().replace(/labour/g,"labor")
+      .replace(/[-–]/g," ").replace(/[,?.!]+$/,"").replace(/\s+/g," ")
+      .replace(laborTopicLead,"").replace(/^the /,"").replace(/ please$/,"").replace(laborTopicTail,"")
+      .replace(/\b(?:labro|laobr)\b/g,"labor").replace(/\b(?:tighness|tightnes|tigteness)\b/g,"tightness")
+      .replace(/\b(?:flwos|folws)\b/g,"flows");
+    return Object.keys(laborTopics).find(name=>laborTopics[name].test(phrase));
+  }
+  function laborTopicSuggestions(typed) {
+    const view=viewOperand(typed);
+    const operand=view?.operand ?? typed;
+    const wrapper=operand.match(laborTopicLead)?.[0] || "";
+    const partial=operand.slice(wrapper.length);
+    if (partial.length<3) return [];
+    const key=partial.toLowerCase().replace(/labour/g,"labor");
+    const options=[...Object.keys(laborTopics),"labor market flows","labor force flows"];
+    return options.filter(name=>name!==key && name.startsWith(key))
+      .map(name=>(view?.lead || "")+wrapper+partial+name.slice(key.length));
+  }
   const displayFormat = "(?:as(?: as)?|using|on|in) (?:an? )?(bars?|columns?|lines?)(?:[ -](?:chart|plot|graph))?";
   const styleSuffix = new RegExp("^(.+?) "+displayFormat+"$","i");
   const sharedStyleSuffix = new RegExp(",?\\s+(?:both|all) "+displayFormat+"$","i");
@@ -2085,6 +2116,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

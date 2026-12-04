@@ -316,6 +316,35 @@ assert.deepEqual(commands.dateOnlySuggestions("show between Q1 2024 and Oct"),[
 ]);
 assert.deepEqual(commands.dateOnlySuggestions("show between 2024 and 2025"),[]);
 assert.equal(commands.dateOnlySuggestions("show GDP between 2020 and 2024"),null);
+for (const [request,topic] of [
+  ["Show me indicators that measure labor flows","labor flows"],
+  ["Show me indicators to measure labor flows","labor flows"],
+  ["Show measures for tracking labor market flows","labor flows"],
+  ["Which indicators track job flows?","labor flows"],
+  ["Show me some indicators of the labor force flows","labor flows"],
+  ["Plot labour-force flows","labor flows"],
+  ["Labor market flow indicators","labor flows"],
+  ["Show labor market folws as bars","labor flows"],
+  ["Show labor flows since 2020","labor flows"],
+  ["JOLTS flows","jolts flows"],
+  ["Show labor flow rates","labor flow rates"],
+  ["Show labor flow counts","labor flow counts"],
+  ["Show household survey flows","worker transitions"],
+  ["What measures labor market tightness?","labor market tightness"],
+  ["I want to see how tight the jobs market is","labor market tightness"],
+  ["Show me the tightness measures","labor market tightness"],
+  ["tightness","labor market tightness"],
+  ["tighness","labor market tightness"],
+  ["Show labor market slack","labor market slack"],
+  ["Plot worker shortages","labor shortages"],
+]) assert.equal(commands.laborTopic(commands.parse(request)?.series || request),topic,request);
+for (const series of ["V/U ratio","unemployment rate","hiring rate","core CPI","labor market tightness barometer"])
+  assert.equal(commands.laborTopic(series),undefined,series);
+assert.deepEqual(commands.laborTopicSuggestions("Show me indicators that measure labor mar"),[
+  "Show me indicators that measure labor market tightness",
+  "Show me indicators that measure labor market slack",
+  "Show me indicators that measure labor market flows",
+]);
 for (const start of ["show the last 18","Show me the last 123456","Display the past twelve"]) {
   const choices=commands.recentWindowSuggestions(start);
   assert.deepEqual(choices,["months","quarters","years"].map(label=>({label,value:start+" "+label})));
