@@ -5190,7 +5190,8 @@ function initChartCommands() {
       suggestions.replaceChildren();
       return;
     }
-    const dateChoices=!failed && data ? ChartCommands.dateOnlySuggestions(typed) : null;
+    const dateChoices=!failed && data
+      ? ChartCommands.dateOnlySuggestions(typed) ?? ChartCommands.recentWindowSuggestions(typed) : null;
     if (dateChoices) {
       prediction=ChartCommands.inlineSuffix(typed,dateChoices.map(choice=>choice.value));
       syncPrediction();

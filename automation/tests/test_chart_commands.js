@@ -254,6 +254,19 @@ for (const complete of ["show 2025 only","show 2025 to ","show 2025 to July 2026
 for (const unrelated of ["show core PCE in 2025","show 10 years","show nonsense 2025"]) {
   assert.equal(commands.dateOnlySuggestions(unrelated),null);
 }
+for (const start of ["show the last 18","Show me the last 123456","Display the past twelve"]) {
+  const choices=commands.recentWindowSuggestions(start);
+  assert.deepEqual(choices,["months","quarters","years"].map(label=>({label,value:start+" "+label})));
+  assert.equal(commands.inlineSuffix(start,choices.map(choice=>choice.value))," months");
+}
+assert.deepEqual(commands.recentWindowSuggestions("show the last"),[]);
+assert.deepEqual(commands.recentWindowSuggestions("show the last 18 q"),[{label:"quarters",value:"show the last 18 quarters"}]);
+assert.deepEqual(commands.recentWindowSuggestions("show the last 1 ").map(choice=>choice.label),["month","quarter","year"]);
+assert.deepEqual(commands.recentWindowSuggestions("show the last 3 months"),[]);
+assert.equal(commands.recentWindowSuggestions("show GDP over the last 18"),null);
+assert.deepEqual(commands.parse("show the last 18 months"),{action:"range",months:18});
+assert.deepEqual(commands.parse("show the last 18 quarters"),{action:"range",months:54});
+assert.deepEqual(commands.parse("show the last 18 years"),{action:"range",years:"18"});
 for (const prefix of ["include cumulative growth of ","Could you add compounded growth for ",
   "Include cumualtive gorwth of ","Show cumulative change in "]) {
   const request=prefix+"super";

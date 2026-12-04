@@ -113,7 +113,8 @@ const ChartCommands = (() => {
   function replacementPrefix(text) {
     return text.match(replaceSeriesLead)?.[0] || "";
   }
-  const recentPeriod = "((?:\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\\s*(months?|mos?|m|quarters?|qtrs?|q|years?|yrs?|y)";
+  const recentCount = "(\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)";
+  const recentPeriod = recentCount+"\\s*(months?|mos?|m|quarters?|qtrs?|q|years?|yrs?|y)";
   const past = "(?:last|past|previous|most recent|trailing)";
   const recentSuffix = new RegExp(" (?:for |over |during |in )?(?:the )?"+past+" "+recentPeriod+"$","i");
   const recentOnly = new RegExp("^show (?:the )?"+past+" "+recentPeriod+"$","i");
@@ -716,6 +717,22 @@ const ChartCommands = (() => {
     const partial=tail.toLowerCase();
     const choices=["only","to"].filter(label=>label.startsWith(partial));
     return choices.length ? choices.map(label=>({label,value:lead+label+(label==="to" ? " " : "")})) : null;
+  }
+  const recentWindowCompletion=new RegExp("^((?:the +)?"+past+" +"+recentCount+")( *)([a-z]*)( *)$","i");
+  function recentWindowSuggestions(typed) {
+    const view=viewOperand(typed);
+    if (!view) return null;
+    if (new RegExp("^(?:the +)?"+past+" *$","i").test(view.operand)) return [];
+    const match=view.operand.match(recentWindowCompletion);
+    if (!match) return null;
+    const [,start,count,space,tail,trailing]=match;
+    if (Number(count)===0 || (tail && trailing)) return [];
+    const lead=view.lead+start+(space || (tail ? "" : " "));
+    const suffix=Number(count)===1 || count.toLowerCase()==="one" ? "" : "s";
+    const partial=tail.toLowerCase();
+    return ["month","quarter","year"].map(unit=>unit+suffix)
+      .filter(label=>label.startsWith(partial) && label!==partial)
+      .map(label=>({label,value:lead+label}));
   }
   const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
@@ -1999,6 +2016,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
