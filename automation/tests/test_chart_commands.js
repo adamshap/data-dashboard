@@ -234,3 +234,40 @@ for (const [prefix,completion,target] of [
   assert.equal(commands.parse(completion).target,target);
 }
 assert.deepEqual(commands.parse("Show me a stacked bar chart of monthly contributions to services between 2019 and 2022").period,["2019","2022"]);
+
+for (const [text,series,rate,months,type,period] of [
+  ["Could I get Dallas Fed trimmed mean in monthly terms over the past 8 months","Dallas Fed trimmed mean","monthly",8],
+  ["I'd like to see real GDP in y/y for the previous three quarters","real GDP","year",9],
+  ["Draw a chart of unemployment from May 2019 until October 2022","unemployment",undefined,undefined,undefined,["May 2019","October 2022"]],
+  ["Please show me new york starting in 2020","new york",undefined,undefined,undefined,["2020",null]],
+  ["Make a chart of real personal consumption spending as a bar chart for the last 2 years","real personal consumption spending",undefined,24,"bar"],
+  ["How has core PCE changed since 2020?","core PCE",undefined,undefined,undefined,["2020",null]],
+]) {
+  const result=commands.parse(text);
+  assert.equal(result.action,"range",text);
+  assert.deepEqual(commands.seriesQuery(result.series),{name:series,...(rate ? {rate} : {})},text);
+  assert.equal(result.months,months,text);
+  assert.equal(result.type,type,text);
+  assert.deepEqual(result.period,period,text);
+}
+assert.equal(commands.parse("Could you plot real GDP alongside real PCE since 2019").other,"real PCE");
+assert.equal(commands.inlineSuffix("Could I g",commands.seriesRequestSuggestions("Could I g",()=>false)),"et ");
+const isCore=name=>name.toLowerCase()==="core pce";
+assert.equal(commands.inlineSuffix("Could I get Core PCE over the past 13 m",
+  commands.seriesRequestSuggestions("Could I get Core PCE over the past 13 m",isCore)),"onths");
+
+assert.equal(commands.parse("Show me the unemployment rate as bars").type,"bar");
+for (const [text,types] of [
+  ["Show me the unemployment rate against VU ratio, both as as bars",["bar","bar"]],
+  ["Show me the unemployment rate as bars against the VU ratio as a line chart",["bar","line"]],
+  ["Plot the unemployment rate as a bar chart alongside VU ratio as a line graph",["bar","line"]],
+]) {
+  const result=commands.parse(text);
+  assert.equal(result.action,"compare",text);
+  assert.deepEqual(result.types,types,text);
+  assert.equal(commands.seriesQuery(result.series).name,"unemployment rate",text);
+  assert.equal(commands.seriesQuery(result.other).name,"VU ratio",text);
+}
+const isVU=name=>name.toLowerCase()==="vu ratio";
+assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
+  commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");
