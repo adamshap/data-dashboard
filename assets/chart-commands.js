@@ -521,7 +521,17 @@ const ChartCommands = (() => {
   const repeatSubject="(?:(?:the |that )?same(?: (?:thing|calculation|analysis|chart|plot|method|transformation|comparison|gap|operation|request|measure|process|one|treatment|adjustment))?|(?:it|that|this)(?: again)?|(?:the )?(?:previous|last) (?:calculation|analysis|chart|plot|comparison|gap|operation|request))";
   const repeatPrefix=new RegExp("^((?:(?:and|now|then|also) )?(?:(?:show|plot|add|do|repeat|apply|run|calculate|compute|use|try|make|overlay|give|rerun) )?"+repeatSubject+
     " (?:but )?(?:for|with|on|using|to|of) |(?:(?:and|now|then|also) )?(?:repeat|rerun|again|likewise) (?:for|with|on|using) |(?:and|also) for )","i");
-  const repeatGapLead=/^(?:(?:compare|overlay) )?(?:the |this |current |plotted )?(?:gap|difference|spread) (?:against|versus|vs\.?|with|alongside|next to) (?:the )?same (?:gap|difference|spread) (?:for|with|using|on|of) /i;
+  const gapPlacement=["against","versus","with","to","alongside","next to","side by side with","together with","overlaid with","compared to","on top of"];
+  const gapVariants=gapWords.join("|");
+  const existingGap="(?:(?:the|this|that|my|our) )?(?:(?:current|plotted|existing|original|first) )?(?:"+gapVariants+")";
+  const equivalentGap="(?:(?:(?:the|a|an|another) )?(?:same|equivalent|matching|similar|comparable|analogous|identical) (?:one|"+gapVariants+
+    ")|(?:another |a )(?:one|"+gapVariants+") (?:like this|like that|like it)|its counterpart)";
+  const gapPlacements="(?:"+gapPlacement.join("|")+"|vs\\.?)";
+  const gapBasis="(?:for|with|using|on|of|based on|built from)";
+  const gapOpener="(?:(?:and|also|now|then) )?(?:(?:compare|overlay|add|put|place|do|repeat|rerun|reuse|recreate|replicate|mirror|draw) )?";
+  const repeatGapLead=new RegExp("^"+gapOpener+"(?:"+existingGap+" "+gapPlacements+" "+equivalentGap+
+    "|"+equivalentGap+"|(?:repeat|rerun|reuse|recreate|replicate|mirror|do) "+existingGap+") "+gapBasis+" ","i");
+  const gapPlacementTail=new RegExp(" "+gapPlacements+" "+existingGap+"$","i");
   function repeatOperand(text) {
     const view=viewOperand(text);
     const operand=view?.operand ?? text;
@@ -533,9 +543,12 @@ const ChartCommands = (() => {
     const suffix=text.match(/^(?:show|plot|add|do|calculate|compute|apply) (.+?) (?:too|as well|also|the same way|like (?:that|before|the last one))$/i);
     const series=direct || suffix?.[1];
     const gap=repeatGapLead.test(viewOperand(text)?.operand ?? text);
-    return series ? {action:"repeatChart",series:series.replace(/ (?:too|as well|also)$/i,""),...(gap ? {gap:true} : {})} : null;
+    const counterpart=text.match(new RegExp("^(?:show|plot|do|add|calculate) (?:the )?(.+?) (?:version|equivalent|counterpart) of "+existingGap+"$","i"));
+    if (counterpart) return {action:"repeatChart",series:counterpart[1],gap:true};
+    const target=series?.replace(/ (?:too|as well|also)$/i,"");
+    return target ? {action:"repeatChart",series:gap ? target.replace(gapPlacementTail,"") : target,...(gap ? {gap:true} : {})} : null;
   }
-  function repeatSuggestions(typed) {
+  function repeatSuggestions(typed,hasGap=false) {
     const view=viewOperand(typed);
     const prefix=view?.lead || "";
     const operand=view?.operand ?? typed;
@@ -543,7 +556,24 @@ const ChartCommands = (() => {
     const templates=["the same for SERIES","the same thing for SERIES","the same calculation for SERIES","the same gap for SERIES against SERIES",
       "same for SERIES","do the same for SERIES","do that for SERIES","repeat for SERIES","apply it to SERIES","likewise for SERIES","add SERIES the same way",
       "this gap against the same gap for SERIES","the gap alongside the same gap for SERIES"];
-    return templates.filter(choice=>choice.toLowerCase().startsWith(operand.toLowerCase())).map(choice=>prefix+choice);
+    if (hasGap && operand.trim().length>=5) {
+      const lead=operand.match(/^(?:(?:compare|overlay|add|put|place|repeat|reuse|recreate|mirror|do) )/i)?.[0] || "";
+      const subjects=["this gap","the current gap","the original gap","this spread","this difference","this differential"];
+      const equivalents=["the same gap","the same spread","the same difference","an equivalent gap","an equivalent one",
+        "a matching gap","a similar spread","a comparable gap","another gap like this","its counterpart"];
+      const continuation=equivalents.flatMap(reference=>[reference+" for SERIES",reference+" using SERIES"]);
+      templates.push(...continuation.map(choice=>lead+choice));
+      for (const reference of subjects) {
+        if (!operand.slice(lead.length).toLowerCase().startsWith(reference.split(" ")[0])) continue;
+        for (const connector of gapPlacement) {
+          const stem=lead+reference+" "+connector+" ";
+          const typed=operand.toLowerCase(),start=stem.toLowerCase();
+          if (start.startsWith(typed) || typed.startsWith(start))
+            templates.push(...continuation.map(choice=>stem+choice));
+        }
+      }
+    }
+    return [...new Set(templates.filter(choice=>choice.toLowerCase().startsWith(operand.toLowerCase())).map(choice=>prefix+choice))];
   }
   function parse(input) {
     const raw=input.trim();
