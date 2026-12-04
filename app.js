@@ -3027,6 +3027,7 @@ const preferredCommandSeries=new Map([
   ["monthly payroll changes","payems_change"],["monthly payroll growth","payems_change"],["payroll change","payems_change"],
   ["job seekers","unemploy"],["number of job seekers","unemploy"],["unemployed workers","unemploy"],
   ["number of unemployed people","unemploy"],["people looking for work","unemploy"],["job openings","jtsjol"],
+  ["hiring rate","jtshir"],["hire rate","jtshir"],["hires rate","jtshir"],
   ["vacancy unemployment ratio","vacancy_unemployment"],["vacancies","jtsjol"],["number of job openings","jtsjol"],["job openings rate","jtsjor"],["vacancy rate","jtsjor"],
   ["cbo natural rate","nrou"],["natural rate of unemployment","nrou"],["cbo natural rate of unemployment","nrou"],
   ["cbo noncyclical unemployment rate","nrou"],
@@ -3075,7 +3076,8 @@ function commandAliases(series) {
     ...(series.id==="pce_nonhousing_services" ? ["Supercore","Super core","Supercore inflation","Super core inflation",
       "Nonhousing services","Non-housing services","Non-housing services inflation","Non-housing core services","Services excluding housing"] : []),
     ...(series.id==="real_retail" ? ["Real retail sales","Inflation-adjusted retail sales"] : []),
-    ...(series.id==="jtsqur" ? ["Quits rate","Quit rate","JOLTS quits rate"] : []),
+    joltsFlowLabels[series.id],
+    ...(series.id==="jtsqur" ? ["Quit rate","JOLTS quits rate"] : []),
     ...(series.id==="ulcnfb" ? ["Nonfarm business unit labor costs","Unit labor costs in nonfarm business"] : []),
     ...(series.id==="ces0500000003" ? ["Average hourly earnings","Hourly earnings","AHE"] : []),
     ...(series.id==="real_ces0500000003" ? ["Real hourly earnings"] : []),
@@ -3142,6 +3144,32 @@ function commandGroups(groups,entries) {
   for (const [name,topic] of Object.entries(shortcuts)) include(name,[...(topics.get(topic) || [])]);
   return new Map([...topics].filter(([,ids])=>ids.size>1));
 }
+const joltsFlowLabels={
+  jtshir:"Hires rate",jtstsr:"Total separations rate",jtsqur:"Quits rate",jtsldr:"Layoffs rate",jtsosr:"Other separations rate",
+  jtshil:"Hires count",jtstsl:"Total separations count",jtsqul:"Quits count",jtsldl:"Layoffs count",jtsosl:"Other separations count",
+};
+const laborTopicIndicators={
+  "labor flow rates":["jtshir","jtsqur","jtsldr","jtstsr","jtsosr"],
+  "labor flow counts":["jtshil","jtsqul","jtsldl","jtstsl","jtsosl"],
+  "labor market tightness":["vacancy_unemployment","jtsjor","unrate","unemployment_gap","jtshir","jtsqur","census_labor_shortage","shortage_labor"],
+  "labor market slack":["unrate","unemployment_gap","u6rate","emratio","nrou"],
+  "labor shortages":["census_labor_shortage","shortage_labor"],
+};
+function broadLaborChoices(topic,items) {
+  const rates=laborTopicIndicators["labor flow rates"],counts=laborTopicIndicators["labor flow counts"];
+  const transitions=items.filter(item=>item.group==="Flows · CPS transitions").map(item=>item.id);
+  const ids=topic==="labor flows" ? [...rates,...counts,...transitions]
+    : topic==="jolts flows" ? [...rates,...counts]
+    : topic==="worker transitions" ? transitions : laborTopicIndicators[topic];
+  return ids?.map(id=>items.find(item=>item.id===id)).filter(Boolean) || [];
+}
+function laborChoiceLabel(item) {
+  return joltsFlowLabels[item.id] || ({
+    vacancy_unemployment:"Job openings per unemployed (V/U)",jtsjor:"Job openings rate",
+    unrate:"Unemployment rate",unemployment_gap:"Unemployment gap",
+    census_labor_shortage:"Labor shortages (Census)",shortage_labor:"Labor shortages (Caldara et al.)",
+  })[item.id] || pickerSeriesName(item);
+}
 let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookup, commandChoiceOverrides;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
@@ -3204,6 +3232,18 @@ function findCommandSeries(text,items) {
   if (id) {
     const series=items.find(item=>item.id===id);
     return series ? {series,rate} : {error:"That series is unavailable in this selection."};
+  }
+  if (isLaborView()) {
+    const topic=ChartCommands.laborTopic(name);
+    const candidates=topic ? broadLaborChoices(topic,items) : [];
+    if (candidates.length===1) return {series:candidates[0],rate};
+    if (candidates.length>1) {
+      const subject=topic==="labor market tightness" ? "labor market tightness measure"
+        : topic==="labor market slack" ? "labor market slack measure"
+        : topic==="labor shortages" ? "labor shortage measure"
+        : topic==="worker transitions" ? "worker transition" : "labor flow";
+      return {error:"Which "+subject+"?",candidates,choiceKey:query,choiceLabels:candidates.map(laborChoiceLabel)};
+    }
   }
   commandCatalog();
   const {ids,group}=query ? commandLookup.candidates(query) : {ids:items.map(item=>item.id)};
@@ -5043,13 +5083,13 @@ function initChartCommands() {
     void submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key,id));
   }
   function showSeriesPrompt(outcome,parts,choices) {
-    const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates};
+    const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates,labels:outcome.choiceLabels};
     pendingSeries=prompt;
     const list=document.createElement("div");
     list.className="command-series-choices";
     list.setAttribute("role","group");
     list.setAttribute("aria-label",outcome.error);
-    const labels=prompt.items.map(legendSeriesName);
+    const labels=prompt.labels || prompt.items.map(legendSeriesName);
     for (const [index,item] of prompt.items.entries()) {
       const button=document.createElement("button");
       button.type="button";
@@ -5209,7 +5249,9 @@ function initChartCommands() {
     const formatChoices=!failed && data ? ChartCommands.plottedFormatSuggestions(typed,plottedFormatContext) : null;
     const stackChoices=!failed && data ? stackOrderSuggestions(typed) : [];
     const growthChoices=!failed && data ? cumulativeChoices(typed) : null;
-    const contextualChoices=componentChoices.length ? componentChoices : stackChoices.length ? stackChoices : formatChoices ?? growthChoices;
+    const laborChoices=!failed && data && isLaborView() ? ChartCommands.laborTopicSuggestions(typed) : [];
+    const contextualChoices=componentChoices.length ? componentChoices : stackChoices.length ? stackChoices :
+      formatChoices ?? growthChoices ?? (laborChoices.length ? laborChoices.slice(0,5) : null);
     if (contextualChoices) {
       prediction=ChartCommands.inlineSuffix(typed,contextualChoices);
       syncPrediction();
@@ -5404,7 +5446,9 @@ function initChartCommands() {
       const prompt=pendingSeries;
       const answer=parts[0].replace(/^the /i,"").replace(/ (?:one|please)$/i,"");
       const ordinal=/^(?:option )?(\d+)$/i.exec(answer)?.[1] || ["first","second","third","fourth","fifth"].indexOf(answer.toLowerCase())+1;
-      const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] : findCommandSeries(answer,prompt.items).series;
+      const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===commandSeriesKey(answer)) ?? -1;
+      const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
+        prompt.items[labelIndex] || findCommandSeries(answer,prompt.items).series;
       if (match) {resumeSeries(prompt,match.id);return;}
     }
     pendingSeries=undefined;
