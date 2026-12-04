@@ -242,13 +242,16 @@ const ChartCommands = (() => {
       return {action:"namedGap",series:"["+first+"]",other:"["+second+"]",period};
     return {action:"namedGap",series:left,other:right,period};
   }
-  function selectedGapSuggestions(text) {
+  function selectedGapSuggestions(text,hasGap=false) {
     const view=viewOperand(text);
     const prefix=view?.lead || "";
     const operand=view?.operand ?? text;
     if (!operand.trim()) return [];
     const matches=gapWords.flatMap(word=>[word+" between the two series","the "+word+" between the two series",
       word+" between them","the "+word+" between them","the "+word+" between Michigan's 5yr and 1yr"]);
+    if (hasGap) matches.unshift(...["gap","the gap"].flatMap(name=>[
+      name+" relative to its START–END average",name+" against its pre-pandemic average",
+    ]));
     const named=operand.match(/^((?:the )?\w+ between (.+?) (?:and|versus|vs\.?)\s+)(.*)$/i);
     if (named && michiganSource.test(named[2])) {
       const horizon=michiganHorizon(named[2]);
