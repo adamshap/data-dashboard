@@ -175,8 +175,9 @@ function seriesColor(s, index) {
   if (spendingView && s.id === "real_pce") return "#b56f4d";
   return colors[index];
 }
+const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
 function desktopChartStyling() {
-  return typeof matchMedia === "function" && matchMedia("(min-width: 851px)").matches && !matchMedia("(pointer: coarse)").matches;
+  return typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
 }
 function seriesLineStyle(s) {
   const style = typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : "regular";
@@ -1602,7 +1603,7 @@ function draw() {
         );
       },
       onClick: (event, elements, instance) => {
-        if (!desktopChartStyling()) return;
+        if (!desktopChartStyling() || event.native?.pointerType === "touch") return;
         const nearest = instance.getElementsAtEventForMode(event,"nearest",{intersect:false},false)[0];
         if (!nearest) return;
         const box = instance.canvas.getBoundingClientRect();
@@ -2596,7 +2597,7 @@ function initChartStyleMenu() {
     if (chartStyleMenu.open) chartStyleMenu.close();
     if (data && chart) draw();
   };
-  for (const query of ["(min-width: 851px)","(pointer: coarse)"]) matchMedia(query).addEventListener("change",onStyleCapabilityChange);
+  matchMedia(chartStylePointerQuery).addEventListener("change",onStyleCapabilityChange);
   chartStyleMenu=document.createElement("dialog");
   chartStyleMenu.className="chart-style-menu";
   chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");

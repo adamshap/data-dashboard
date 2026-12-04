@@ -1717,7 +1717,6 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 @media(max-width:640px) { #legend .series-choice > .series-style-trigger { grid-row:1; grid-column:1; width:20px; min-width:20px; margin-left:-3px; } }
 
 .chart-style-hint { margin:0 0 5px; color:#60727d; font-size:13px; line-height:1.35; }
-@media (max-width:850px), (pointer:coarse) { .chart-style-hint { display:none; } }
 
 .labor-barometers > .inflation-barometer { min-width:0; }
 @media (min-width:1024px) {
