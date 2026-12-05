@@ -28,6 +28,9 @@ class FinanceCatalogTests(unittest.TestCase):
             self.assertGreaterEqual(sum(value is not None for value in values), 8)
             self.assertEqual(item["through"], next(d for d, v in reversed(list(zip(dates, values))) if v is not None))
             self.assertTrue(item["source_url"].startswith("https://"))
+            for field in ("name", "provider_name", "source", "definition"):
+                self.assertNotRegex(item[field], r"[�ÃÂ]|â€")
+
             if item["frequency"] == "Quarterly":
                 self.assertTrue(all(int(d[-2:]) % 3 == 0 for d, v in zip(dates, values) if v is not None))
         return {id: item["rates"]["reported"] for id, item in series.items()}
