@@ -6584,7 +6584,8 @@ function initChartCommands() {
     buttonFor("Add recession bars","","Recession bars"),
     buttonFor("Change the color to green","","Change color"),
     buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
-    buttonFor("Detrend this series using a linear trend","","Linear detrend"),
+    buttonFor("Detrend this series using a linear trend","","Detrend"),
+    buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
   );
   function cumulativeChoices(typed) {
     const anchor=ChartCommands.anchoredOperand(typed);
