@@ -504,6 +504,34 @@ assert.deepEqual(commands.parse("shade from March 2020 to June 2020 and label it
 assert.deepEqual(commands.shadePeriod("March 2020 to June 2020"),["2020-03","2020-06"]);
 assert.deepEqual(commands.shadePeriod("2019–22"),["2019-01","2022-12"]);
 assert.equal(commands.shadePeriod("June 2020 to March 2020"),null);
+const shadePeriods=[
+  ["Put shading between 2022 and 2024",["2022-01","2024-12"]],
+  ["Put in shading between 2022 and 2024",["2022-01","2024-12"]],
+  ["Put light red shading between 2022 and 2024",["2022-01","2024-12"],"#ad4a48","light"],
+  ["Put in light red shading from 2022 through 2024",["2022-01","2024-12"],"#ad4a48","light"],
+  ["Place a pale yellow shaded area over 2022 to 2024",["2022-01","2024-12"],"#b58a24","light"],
+  ["Add a #abc band across 2022–24",["2022-01","2024-12"],"#aabbcc"],
+  ["Insert dark navy shading during 2022",["2022-01","2022-12"],"#173861","dark"],
+  ["Give me a coral band covering Q1 2022 through Q2 2024",["2022-01","2024-06"],"#d2796d"],
+  ["Apply green shading from Feb 10, 2022 to 2024-05-15",["2022-02","2024-05"],"#447457"],
+  ["Put shading in the year 2022",["2022-01","2022-12"]],
+  ["Shade 2022",["2022-01","2022-12"]],
+];
+for (const [request,period,color,tone] of shadePeriods) {
+  const result=commands.parse(request+' and label it "Example"');
+  assert.equal(result?.action,"shade",request);
+  assert.deepEqual(commands.shadePeriod(result.dates),period,request);
+  assert.deepEqual([result.color,result.shadeTone,result.label],[color,tone,"Example"],request);
+}
+for (const color of ["blue","burgundy","teal","ochre","violet","purple","green","red","orange","gray","grey","black","yellow","pink","cream","sky blue"])
+  for (const tone of ["light","dark"]) {
+    const result=commands.parse("Put in "+tone+" "+color+" shading between 2022 and 2024");
+    assert.equal(result.shadeStyle,tone+" "+color);
+    assert.match(result.color,/^#[0-9a-f]{6}$/);
+  }
+assert.ok(commands.predictivePhrases("Put in light re").includes("Put in light red shading between START and END"));
+assert.ok(commands.predictivePhrases("Put light red shading between 2022 a").includes("Put light red shading between 2022 and END"));
+assert.deepEqual(commands.parse("Mark 2022"),{action:"event",date:"2022",label:""});
 for (const [phrase,color,shadeTone] of [
   ["Shade the area from March 2020 to June 2020 in light blue and label it COVID","#174f7c","light"],
   ["Highlight the period between March 2020 and June 2020 labeled COVID in dark red","#ad4a48","dark"],
@@ -1039,3 +1067,14 @@ assert.ok(commands.seriesRequestSuggestions("Show Core PCE as bars ",coreOnly).e
 assert.ok(commands.seriesRequestSuggestions("Show Core PCE as lines ",coreOnly,true)
   .every(s=>!s.slice("Show Core PCE as lines ".length).includes("as ")));
 assert.ok(commands.seriesRequestSuggestions("Show Core PCE ",coreOnly,true).some(s=>s.endsWith("as bars")));
+
+for (const lead of ["","Please ","Can you ","Could you "]) {
+  for (const request of [
+    "stack these series","stack both contributions","stack the plotted contribution bars",
+    "lay bars on top of each other","put the bars one above the other","pile these contributions into one stack",
+    "layer the two bars vertically","show me these contributions as stacked bars",
+    "plot them as stacked columns","make the current series into a stacked bar chart"
+  ]) assert.deepEqual(commands.parse(lead+request),{action:"stackPlotted",enabled:true},lead+request);
+  for (const request of ["unstack the contributions","show the bars side by side","separate these bars"])
+    assert.deepEqual(commands.parse(lead+request),{action:"stackPlotted",enabled:false},lead+request);
+}

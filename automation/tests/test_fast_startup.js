@@ -10,10 +10,11 @@ const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPrefer
  syncRateMode(){},syncPicker:()=>trace.push('picker'),renderSources:()=>trace.push('table'),renderPicker:()=>trace.push('menu'),renderSourceDates:()=>trace.push('dates'),renderHeatmap:()=>trace.push('heatmap'),
  setRange:()=>{trace.push('chart');nodes.end.value=ctx.data.latest_month;},draw:()=>trace.push('chart'),
  requestAnimationFrame:fn=>frames.push(fn),setTimeout:fn=>fn(),CustomEvent:function(name,options){this.type=name;this.detail=options.detail;},window:{dispatchEvent:event=>events.push(event)}});
-vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
+vm.runInContext("let includeCommandCatalogs=false, appliedCatalogs=[];"+source.slice(source.indexOf("function chartHistoryStart("),source.indexOf("function setRange(")),ctx);
+  vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
 ctx.chartAnalysis=[];
 vm.runInContext(source.slice(source.indexOf("function chartInputIds("),source.indexOf("function quarterlyChart(")),ctx);
-vm.runInContext(source.slice(source.indexOf('async function load('),source.indexOf('function save(')),ctx);
+vm.runInContext(source.slice(source.indexOf('function readDashboardManifest('),source.indexOf('function save(')),ctx);
 (async()=>{
  await ctx.load(true);
  assert.equal(loads,1);assert.ok(trace.includes('chart'));assert.ok(!trace.includes('heatmap') && !trace.includes('menu') && !trace.includes('dates'),'Initial chart does not wait on secondary UI');

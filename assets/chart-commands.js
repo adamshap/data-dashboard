@@ -615,40 +615,87 @@ const ChartCommands = (() => {
       : shape==="exponential" ? "ema" : ["centered","centred"].includes(shape) ? "centered" : "rolling";
     return {kind,frequency,window:Number(size || (kind==="gaussian"?2:kind==="centered"?5:12))};
   }
-  const dateRangePattern=/^([^;]+?) (?:and|to|through|until) (.+)$/i;
+  const dateRangePattern=/^([^;]+?) (?:and|to|through|thru|until|up to) (.+)$/i;
   function shadePeriod(text) {
-    const endpoints=text.match(dateRangePattern);
-    if (endpoints) return bounds(endpoints.slice(1));
-    const abbreviated=text.match(new RegExp("^"+baseDate+"\\s*[–—-]\\s*"+baseDate+"$","i"));
-    return abbreviated ? bounds(abbreviated.slice(1)) : null;
+    const clean=text.trim().replace(/\b(?:the )?(?:year|start of|end of) (?=\d{4}\b)/gi,"");
+    const range=clean.match(dateRangePattern) || clean.match(new RegExp("^"+rangeDate+"\\s*[–—-]\\s*"+rangeDate+"$","i"));
+    const endpoints=(range ? range.slice(1) : [clean,clean]).map(dateOnlyEndpoint);
+    return endpoints.every(Boolean) ? bounds(endpoints) : null;
   }
-  const shadeColors={...commandColors,yellow:"#b58a24",pink:"#b65b83"};
-  const shadeVerb="(?:shade|highlight|mark|color|colour|fill(?: in)?|tint|add (?:a |an )?(?:shaded (?:area|region|band|range)|shading|highlight(?:ing)?))";
-  const shadeArea="(?:(?:the |a |this )?(?:area|region|range|period|time window|time period|window|interval|span|band|dates?|months?|section) )?";
-  const shadeLead=new RegExp("^("+shadeVerb+" "+shadeArea+")(?:from|between) ","i");
-  const shadeDirect=new RegExp("^"+shadeVerb+" "+shadeArea,"i");
-  const shadeHeading=new RegExp("^"+shadeVerb+" "+shadeArea+"$","i");
+  const shadeColors={...commandColors,yellow:"#b58a24",pink:"#b65b83",navy:"#173861",
+    "sky blue":"#6fa4c8",brown:"#855c4a",gold:"#c39937",beige:"#c9b590",cream:"#e7d9ae",
+    coral:"#d2796d",cyan:"#399eb1",lavender:"#a196c2",olive:"#7c834e",maroon:"#803c50",
+    indigo:"#504f80",mint:"#87b6a4",magenta:"#a85092",salmon:"#d68677"};
+  const shadeTones={light:"light",lightly:"light",pale:"light",soft:"light",subtle:"light",faint:"light",
+    dark:"dark",darkly:"dark",deep:"dark",strong:"dark"};
+  const shadeNames=Object.keys(shadeColors).sort((a,b)=>b.length-a.length).join("|");
+  const shadeColorName="(?:"+shadeNames+"|#[a-f0-9]{6}|#[a-f0-9]{3}|[a-z]+)";
+  const shadeToneWord="(?:"+Object.keys(shadeTones).join("|")+")";
+  const shadeColorWords="(?:"+shadeToneWord+"(?: "+shadeColorName+")?|"+shadeColorName+")";
+  const shadeDateIntro="(?:from|between|across|over|during|for|covering|in)";
   const shadeColorIntroducer="(?:in|as|using|with)";
-  const shadeColorPattern=new RegExp(" "+shadeColorIntroducer+" (?:(?:the colou?r|an?) )?(?:(light|dark)(?:ly)?(?: ("+
-    Object.keys(shadeColors).join("|")+")| shading)?|("+Object.keys(shadeColors).join("|")+
-    "|#[a-f0-9]{6})(?: shading)?)(?= (?:from|between) |$)","i");
+  const shadeAreaTerm="(?:area|region|range|period|time window|time period|window|interval|span|band|dates?|months?|years?|section|background)";
+  const shadeVerb="(?:shade|highlight|mark|color|colour|fill(?: in)?|tint)";
+  const shadeNoun="(?:shading|highlight(?:ing)?|(?:shaded|highlighted|colored|coloured) "+shadeAreaTerm+"|band|background)";
+  const shadePlacement="(?:put(?: in| on)?|add(?: in)?|insert|place|draw|create|apply|include|overlay|show|give me|make|i (?:want|would like)(?: to (?:add|put in|see))?)";
+  const shadePlacementStart="(?:"+shadePlacement+")(?: (?:some|an?|the))?";
+  const shadeArea="(?: (?:(?:the|a|this) )?"+shadeAreaTerm+")?";
+  const shadeDirect=new RegExp("^(?:"+shadePlacementStart+" (?:(?<frontColor>"+shadeColorWords+") )?"+shadeNoun+
+    "|"+shadeVerb+shadeArea+")(?= |$)","i");
+  const shadeAnchor=new RegExp("^("+shadeDateIntro+") +","i");
+  const shadeColorPattern=new RegExp(" "+shadeColorIntroducer+" (?:(?:the colou?r|an?) )?("+shadeColorWords+
+    ")(?: shading)?(?= "+shadeDateIntro+" |$)","gi");
+  function shadeStyleFor(value) {
+    if (!value) return null;
+    const phrase=value.toLowerCase();
+    const tone=phrase.split(" ")[0];
+    const shadeTone=shadeTones[tone];
+    const name=shadeTone ? phrase.slice(tone.length).trimStart() : phrase;
+    const chartColor=typeof Chart!=="undefined" && Chart.helpers?.color(name);
+    let color=shadeColors[name] || (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/.test(name) ? name : chartColor?.hexString?.());
+    if (!shadeTone && !color || name && !color) return null;
+    if (color?.length===4) color=color.replace(/[0-9a-f]/gi,digit=>digit+digit);
+    return {shadeTone,color:color?.toLowerCase(),shadeStyle:[shadeTone,name].filter(Boolean).join(" ")};
+  }
   function extractShadeColor(text) {
-    const match=text.match(shadeColorPattern);
-    if (!match) return {text};
-    const shadeTone=match[1]?.toLowerCase();
-    const name=(match[2] || match[3])?.toLowerCase();
-    const color=shadeColors[name] || name;
-    const shadeStyle=[shadeTone,name].filter(Boolean).join(" ");
-    return {text:text.slice(0,match.index)+text.slice(match.index+match[0].length),shadeTone,color,shadeStyle};
+    for (const match of text.matchAll(shadeColorPattern)) {
+      const style=shadeStyleFor(match[1]);
+      if (style) return {text:text.slice(0,match.index)+text.slice(match.index+match[0].length),...style};
+    }
+    return {text};
+  }
+  function shadePrefixSuggestions(input) {
+    const prefix=input.match(new RegExp("^("+politeLead+shadePlacementStart+") +","i"))?.[0];
+    if (!prefix) return [];
+    const tail=input.slice(prefix.length);
+    if (!tail && !/\b(?:put in|add in)\b/i.test(prefix)) return [];
+    const tones=["light","dark"];
+    const candidates=["shading",...tones.map(tone=>tone+" shading"),
+      ...Object.keys(shadeColors).flatMap(name=>[name+" shading",...tones.map(tone=>tone+" "+name+" shading")])];
+    return candidates.filter(choice=>choice.toLowerCase().startsWith(tail.toLowerCase()) &&
+      choice.length>tail.length).map(choice=>prefix+choice+" between START and END");
+  }
+  function shadeRequestParts(text) {
+    const head=text.match(shadeDirect);
+    if (!head) return null;
+    const front=shadeStyleFor(head.groups?.frontColor);
+    if (head.groups?.frontColor && !front) return null;
+    const tail=extractShadeColor(text.slice(head[0].length));
+    const remainder=tail.text.trimStart();
+    const anchor=remainder.match(shadeAnchor);
+    const dates=(anchor ? remainder.slice(anchor[0].length) : remainder).trim();
+    return {head:head[0],anchor:anchor?.[1]?.toLowerCase(),dates,style:tail.shadeStyle ? tail : front};
   }
   function shadingRequest(text,label) {
-    const colored=extractShadeColor(text), named=extractShadeColor(label);
-    const prefix=colored.text.match(shadeLead)?.[0] ||
-      (shadeDirect.test(colored.text) && shadePeriod(colored.text.replace(shadeDirect,"")) ? colored.text.match(shadeDirect)[0] : "");
-    if (!prefix) return null;
-    const style=named.shadeStyle ? named : colored;
-    return {action:"shade",dates:colored.text.slice(prefix.length),label:cleanLabel(named.text),
-      ...(style.shadeStyle ? {shadeStyle:style.shadeStyle,color:style.color,shadeTone:style.shadeTone} : {})};
+    const request=shadeRequestParts(text);
+    if (!request) return null;
+    const {head,anchor,dates}=request;
+    const range=dateRangePattern.test(dates) || new RegExp("^"+rangeDate+"\\s*[–—-]\\s*"+rangeDate+"$","i").test(dates);
+    if (!anchor && (!shadePeriod(dates) || !range && /^(?:mark|highlight|color|colour)$/i.test(head))) return null;
+    const named=extractShadeColor(label);
+    const style=named.shadeStyle ? named : request.style;
+    return {action:"shade",dates:!range && /^(?:from|between)$/.test(anchor) ? anchor+" "+dates : dates,label:cleanLabel(named.text),
+      ...(style ? {shadeStyle:style.shadeStyle,color:style.color,shadeTone:style.shadeTone} : {})};
   }
   function recolorShading(input) {
     const change=input.match(/^(?:make|change|set|recolor|recolour) (?:the )?(?:shading|shaded (?:area|region|band|range)) (?:for|labeled|labelled|called|named) (.+?) (?:to|as|in|with) (.+)$/i)
@@ -666,7 +713,7 @@ const ChartCommands = (() => {
   function dateAnnotationIntent(input) {
     const text=normalize(input);
     return /\bevents?\b|^(?:annotate|shade|highlight)\b|\brecession (?:bars?|shading|bands?)\b/i.test(text) ||
-      shadeLead.test(extractShadeColor(text).text) ||
+      Boolean(shadeRequestParts(text)?.anchor) || shadePrefixSuggestions(input).length>0 ||
       new RegExp("^"+eventVerb+" (?:an? |the )?"+eventNoun+"\\b| as (?:an? |the )?"+eventNoun+"\\b","i").test(text);
   }
   const contributionTargets = {
@@ -1352,6 +1399,13 @@ const ChartCommands = (() => {
   const stackSort=new RegExp("^(?:sort|rank|order|arrange|reorder|show) (?:the )?"+stackObject+
     "(?: (?:in|by|from))? (alphabetically|alphabetical(?: order)?|a[- ]?z|z[- ]?a|largest to smallest|smallest to largest|largest first|smallest first|biggest first|"+
     "descending(?: order)?|ascending(?: order)?|by magnitude|by (?:absolute|absolute contribution)(?: size| value)?)$","i");
+  const plottedStackSubject="(?:(?:the|these|those|both|all|two|three|four|five|current|selected|plotted) )*(?:contribution (?:series|bars|components)|contributions?|series|bars|components|them)";
+  const plottedStackPosition="(?:together|(?:on|over) top of (?:each other|one another)|one (?:on top of|above|over) the other|vertically|into (?:a|one) stack)";
+  const stackPlotted=new RegExp("^(?:"+politeLead+")(?:stack "+plottedStackSubject+"(?: "+plottedStackPosition+")?|combine "+plottedStackSubject+" into (?:a|one) stack|"+
+    "(?:lay|layer|put|place|pile|arrange|plot|draw) "+plottedStackSubject+" "+plottedStackPosition+"|"+
+    "(?:show(?: me)?|make|plot|draw|display|switch) "+plottedStackSubject+" (?:as|to|in|into) (?:a )?stacked (?:bars?|bar chart|columns?))$","i");
+  const unstackPlotted=new RegExp("^"+politeLead+"(?:(?:unstack|separate) "+plottedStackSubject+"|"+
+    "(?:show(?: me)?|put|lay|plot|display) "+plottedStackSubject+" side[- ]by[- ]side)$","i");
   function stackOrderRequest(text) {
     const action="reorderStack";
     if (stackReverse.test(text)) return {action,operation:"reverse"};
@@ -1436,10 +1490,14 @@ const ChartCommands = (() => {
           (["range","style"].includes(command.action) && !command.series)) return null;
       return {...command,action:command.action==="style" ? "range" : command.action,replaceSelection:true};
     }
-    const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label (?:it |this )?(?:as )?)\b\s*(.*)$/i);
+    const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label(?: it| this)?(?: as)?)(?:\s+(.+))?$/i);
     const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
     const cyclicalStack=candidate.match(/^stack (.+ (?:and|alongside|with) .+)$/i);
     if (cyclicalStack && cyclicalPair(cyclicalStack[1])) return contributionRequest(candidate);
+    const shading=shadingRequest(candidate,namedEvent?.[1] || "");
+    if (shading) return shading;
+    if (stackPlotted.test(candidate)) return {action:"stackPlotted",enabled:true};
+    if (unstackPlotted.test(candidate)) return {action:"stackPlotted",enabled:false};
     const order=stackOrderRequest(candidate);
     if (order) return order;
     const reference=candidate.match(/^(?:add|include|put|show|draw|plot|insert|overlay|place|mark)(?: me)? (?:(?:an?|the) )?(?:dashed )?(?:(?:horizontal |flat )?(?:line|like|reference line|benchmark line) (?:at|on|of) )?(?:(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) )?([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent)(?:(?: inflation)? (?:goal|target|benchmark|reference)(?: line)?| line)?$/i);
@@ -1449,8 +1507,6 @@ const ChartCommands = (() => {
       return {action:"referenceLine",level,target:/\b(?:goal|target)\b/i.test(candidate),
         label:namedEvent && cleanLabel(namedEvent[1])};
     }
-    const shading=shadingRequest(candidate,namedEvent?.[1] || "");
-    if (shading) return shading;
     const fullEvent=candidate.match(eventPattern) || candidate.match(eventReverse);
     const directEvent=candidate.match(/^(?:annotate|mark|pin|flag|highlight) (?:(?:on|at|in) )?(.+)$/i);
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
@@ -1936,6 +1992,8 @@ const ChartCommands = (() => {
     return "";
   }
   function predictivePhrases(text,ratesFor) {
+    const front=shadePrefixSuggestions(text);
+    if (front.length) return front;
     const choices=[];
     if (/^(?:add|include|put|draw|show) /i.test(text) && /(?:hor|lin|goal|target|^include )/i.test(text)) {
       const verb=text.split(" ")[0];
@@ -1990,10 +2048,26 @@ const ChartCommands = (() => {
       for (const value of ["m/m","monthly","month-over-month","3m annualized","6m annualized","y/y","year-over-year","an annual rate"])
         if (available==null || available.includes(rateToken(value))) choices.push(rate[1]+" "+value);
     }
-    if (shadeHeading.test(text.trimEnd()+" ")) choices.push(text.trimEnd()+" from START to END",text.trimEnd()+" between START and END");
-    const shadePrefix=text.match(shadeLead)?.[0];
-    if (shadePrefix && eventPeriod(text.slice(shadePrefix.length).trim()))
-      choices.push(text+(/between $/i.test(shadePrefix)?" and ":" to "));
+    const shade=shadeRequestParts(text);
+    if (shade && !shade.anchor && !shade.dates) {
+      const start=text.trimEnd();
+      choices.push(start+" between START and END",start+" from START to END",start+" in DATE");
+    }
+    if (shade?.anchor && !shade.dates) {
+      const join=shade.anchor==="between" ? " and END" : shade.anchor==="from" ? " to END" : "";
+      choices.push(text.trimEnd()+" "+(join ? "START"+join : "DATE"));
+    }
+    if (shade?.anchor && /^(?:from|between)$/.test(shade.anchor)) {
+      const first=shade.dates.match(new RegExp("^("+rangeDate+")(?: +([a-z]*))?$","i"));
+      if (first && dateOnlyEndpoint(first[2])) {
+        const connector=shade.anchor==="between" ? "and" : "to";
+        const part=first[3] || "";
+        if (connector.startsWith(part.toLowerCase())) {
+          const stem=text.slice(0,text.length-part.length);
+          choices.push(stem+(part || / $/.test(stem) ? "" : " ")+part+connector.slice(part.length)+" END");
+        }
+      }
+    }
     if (shadeDirect.test(text)) {
       const complete=parse(text);
       const colorLead=text.match(new RegExp("^(.*) ("+shadeColorIntroducer+")(?: (.*))?$","i"));
