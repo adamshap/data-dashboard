@@ -1159,6 +1159,31 @@ const ChartCommands = (() => {
   function dateOnlyEndpoint(date) {
     return bounds([date,date]) ? date : eventPeriod(date)?.[0];
   }
+  const startChartSubject="(?:(?:the|this|my|our|current|existing) )?(?:(?:current|existing) )?(?:chart|plot|graph|series|data|history|view|(?:date|time) range|x[- ]axis)";
+  const startChartEdge="(?:(?:the|this|current) )?(?:start(?:ing)?(?: date| point)?|beginning|left (?:edge|end|bound(?:ary)?|limit)|(?:first|earliest|initial) date|lower bound)(?: (?:of|for|on) "+startChartSubject+")?";
+  const goBack="(?:(?:all the way|further|farther|right) )?(?:back|bak|bck|bcak|bakc)";
+  const chartStartLead=new RegExp("^"+politeLead+"(?:(?:let's|lets|let us|i want to|i'd like to|i would like to) )?("+
+    "(?:(?:go|scroll|pan|rewind|wind|roll|jump|look|reach|stretch) )?"+goBack+" (?:to|as far as|until|through|as early as)"+
+    "|(?:take|bring|move|push|pull|shift|wind|roll|rewind|extend|stretch|zoom)(?: (?:me|us|it|this|"+startChartSubject+"|"+startChartEdge+"))? "+goBack+" (?:to|as far as|until|through|as early as)"+
+    "|(?:show(?: me| us)?|plot|display|give me|let me see)(?: (?:everything|it|this|(?:all )?"+startChartSubject+"))? (?:going |dating )?"+goBack+" (?:to|as far as|as early as)"+
+    "|(?:set|change|move|adjust|shift|put|reset|make|use) (?:(?:"+startChartSubject+")'s )?"+startChartEdge+" (?:to|at|on|in|as|from)"+
+    "|(?:start|begin|restart|resume)(?: (?:it|this|"+startChartSubject+"))? (?:at|on|in|from|with|as of|back in|back at)"+
+    "|(?:go|take me|extend(?: "+startChartSubject+")?) (?:as far back as|as early as)"+
+    "|zoom out(?: "+startChartSubject+")? to"+
+    "|(?:show(?: me| us)?|display|plot) (?:everything|it|this|(?:all )?"+startChartSubject+") (?:starting|beginning) (?:at|on|in|from)"+
+    "|(?:start(?:ing)?|beginning) (?:at|on|in|from)|start date(?: is| should be|:)"+
+    ")(?= |$)( *)","i");
+  const chartStartPhrases=["go back to","go further back to","go all the way back to","take me back to","extend the chart back to",
+    "move the start date to","start the chart at","start from"];
+  function chartStartRequest(text) {
+    const lead=text.match(chartStartLead);
+    if (!lead) return null;
+    const date=text.slice(lead[0].length)
+      .replace(/^(?:(?:the )?(?:beginning|start) of |(?:as )?early as )/i,"")
+      .replace(/ (?:please|thanks|for me|on (?:the|this) chart)$/i,"");
+    const start=dateOnlyEndpoint(date);
+    return start ? {action:"range",period:[start,null],keepEnd:true} : null;
+  }
   function dateOnlyRequest(text) {
     const request=text.match(new RegExp("^show "+dateOnlyQualifier+"(.+)$","i"));
     if (!request) return null;
@@ -1197,6 +1222,14 @@ const ChartCommands = (() => {
     return dateInputSuggestions(lead+tail.slice(0,tail.length-partial.length),partial,"End date");
   }
   function dateOnlySuggestions(typed) {
+    const startLead=typed.match(chartStartLead)?.[0];
+    if (startLead) return dateInputSuggestions(startLead,typed.slice(startLead.length),"Start date");
+    const polite=typed.match(new RegExp("^"+politeLead,"i"))[0];
+    const startPartial=typed.slice(polite.length).toLowerCase();
+    if (startPartial.length>=4) {
+      const starts=chartStartPhrases.filter(phrase=>phrase.startsWith(startPartial));
+      if (starts.length) return starts.map(phrase=>({label:"Start date",value:typed+phrase.slice(startPartial.length)+" DATE"}));
+    }
     const view=viewOperand(typed);
     const operand=view?.operand;
     if (operand) {
@@ -2273,6 +2306,8 @@ const ChartCommands = (() => {
     const helpRequest=withoutPunctuation.replace(new RegExp("^"+politeLead+"(?:(?:tell|show) me )?","i"),"");
     if (chartHelpQuestion.test(topicQuestionText(helpRequest)))
       return {action:"chartHelp"};
+    const chartStart=chartStartRequest(withoutPunctuation.replace(/[’‘]/g,"'").replace(/\s+/g," "));
+    if (chartStart) return chartStart;
     if (fullHistoryOnly.test(withoutPunctuation)) return {action:"range",years:"all"};
     const history=withoutPunctuation.match(fullHistoryTail);
     if (history) {
