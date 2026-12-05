@@ -2036,15 +2036,21 @@ const ChartCommands = (() => {
   ];
   const canonicalDemographicName=text=>text.toLowerCase().replace(/[–—]/g,"-").replace(/[’']s$/,"").replace(/[’']/g,"")
     .replace(/(\d)\s+to\s+(?=\d)/g,"$1-").replace(/\s*-\s*/g,"-").replace(/^(?:the )/,"")
+    .replace(/^(?:workers|people|adults) (?=ages? |aged |\d)/,"")
     .replace(/\s+yrs?\.?$/,"").replace(/(?:\s+years? old|-year-olds?)$/,"").trim();
   const demographicNames=new Map(demographicGroups.flatMap(([key,,aliases])=>[key,...aliases].map(name=>[canonicalDemographicName(name),key])));
   const demographicKey=text=>demographicNames.get(canonicalDemographicName(text));
-  const demographicMeasure="(unemployment(?: rates?)?|jobless(?: rates?|ness)?|employment(?:[- ]to[- ]population ratios?|[- ]population ratios?| rates?| changes?)?|epop|(?:labor|labour) force participation(?: rates?)?|participation(?: rates?)?|lfpr|(?:wage growth tracker|wage tracker|(?:wage|earnings|pay) growth|wages|earnings|(?:base|gross) pay|pay))";
-  const demographicOpener="(?:show(?: me)?|plot|graph|chart|compare|display|give me|tell me|pull up|bring up|what (?:is|are|about)|how (?:is|are)|let me see|i (?:want|would like) to see|i'd like to see)";
-  const demographicLead=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(?:(?:the )?(?:data|figures|numbers|chart|an overview) (?:on|of|for) )?(?:the )?(?:(bls|atlanta(?: fed)?|adp(?: pay insights)?) )?"+
-    demographicMeasure+" (?:in|for|among|of|across|by) +","i");
-  const demographicReverse=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(.+?)(?:['’]s)? "+demographicMeasure+"$","i");
-  const demographicTrend=new RegExp("^(?:is|are|has|have) (.+?)(?:['’]s)? "+demographicMeasure+
+  const demographicMeasure="(?:unemployment(?: rates?)?|jobless(?: rates?|ness)?|employment(?:[- ]to[- ]population ratios?|[- ]population ratios?| rates?| changes?)?|epop|(?:labor|labour) force participation(?: rates?)?|participation(?: rates?)?|lfpr|(?:wage growth tracker|wage tracker|(?:wage|earnings|pay) growth|wages|earnings|(?:base|gross) pay|pay))";
+  const demographicSource="bls|atlanta(?: fed)?|adp(?: pay insights)?";
+  const demographicItem="(?:the )?(?:(?:"+demographicSource+") )?"+demographicMeasure;
+  const demographicMeasureJoin=/\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|versus|vs\.?|against|alongside|with|plus|as well as)\s+/i;
+  const demographicMeasures="("+demographicItem+"(?:(?:"+demographicMeasureJoin.source+")"+demographicItem+"){0,4})";
+  const demographicItemParts=new RegExp("^(?:the )?(?:("+demographicSource+") )?("+demographicMeasure+")$","i");
+  const demographicOpener="(?:show(?: me)?|plot|graph|chart|compare|display|give me|tell me|pull up|bring up|what (?:is|are|about)|how (?:is|are|do|does)|let me see|i (?:want|would like) to see|i'd like to see)";
+  const demographicLead=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(?:(?:the )?(?:data|figures|numbers|chart|an overview) (?:on|of|for) )?(?:the )?"+
+    demographicMeasures+"(?: (?:compare|stack up|together))? (?:in|for|among|of|across|by) +","i");
+  const demographicReverse=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(.+?)(?:['’]s)? "+demographicMeasures+"$","i");
+  const demographicTrend=new RegExp("^(?:is|are|has|have) (.+?)(?:['’]s)? ("+demographicMeasure+")"+
     " (?:rising|falling|growing|going up|going down|increasing|decreasing|changed|higher|lower)$","i");
   function demographicMeasureType(name) {
     return /^(?:unemployment|jobless)/.test(name) ? "unemployment" : /^(?:employment|epop)/.test(name) ? "employment" :
@@ -2055,12 +2061,18 @@ const ChartCommands = (() => {
     return {measure:demographicMeasureType(label),pay:/^gross\b/.test(label) ? "gross" : "base",
       ratioOnly:/ratio|epop|\bemployment rates?/.test(label),changesOnly:/^employment changes?$/.test(label)};
   }
+  function demographicMeasureList(text) {
+    const measures=text.split(demographicMeasureJoin).map(item=>{
+      const [,source,name]=item.match(demographicItemParts);
+      return {...demographicMeasureOptions(name),source:source?.toLowerCase().split(" ")[0]};
+    });
+    return measures.length===1 ? measures[0] : {measures};
+  }
   function demographicOperand(text) {
     const probe=/(?:\b(?:in|for|among|of|across|by|and|versus|against|alongside|vs)\.?|,)$/i.test(text) ? text+" " : text;
     const matching=probe.match(demographicLead);
     if (!matching) return null;
-    const [,source,name]=matching;
-    return {prefix:matching[0],sector:probe.slice(matching[0].length),...demographicMeasureOptions(name),source:source?.toLowerCase().split(" ")[0]};
+    return {prefix:matching[0],sector:probe.slice(matching[0].length),...demographicMeasureList(matching[1])};
   }
   function demographicList(text) {
     const single=demographicKey(text);
@@ -2080,13 +2092,14 @@ const ChartCommands = (() => {
       const reverse=clean.match(demographicTrend) || clean.match(demographicReverse);
       const share=clean.match(/^what (?:percent(?:age)?|share|fraction) of (.+?) (?:are|is|were|was) (working|employed|in the (?:labor|labour) force)$/i);
       const growth=clean.match(/^how fast (?:are|were) wages (?:rising|growing|increasing) (?:for|among|in) (.+)$/i);
-      if (reverse) operand={sector:reverse[1],...demographicMeasureOptions(reverse[2])};
+      if (reverse) operand={sector:reverse[1],...demographicMeasureList(reverse[2])};
       else if (share) operand={sector:share[1],measure:/force/i.test(share[2]) ? "participation" : "employment",ratioOnly:true};
       else if (growth) operand={sector:growth[1],measure:"wages"};
     }
     if (!operand?.sector.trim()) return null;
     const groups=demographicList(operand.sector);
     if (!groups.length) return null;
+    if (operand.measures) return {action:"demographics",groups:[...new Set(groups)],measures:operand.measures,period,months};
     return {action:"demographics",groups:[...new Set(groups)],measure:operand.measure,source:operand.source,pay:operand.pay || "base",
       ratioOnly:operand.ratioOnly,changesOnly:operand.changesOnly,period,months};
   }
@@ -2106,7 +2119,7 @@ const ChartCommands = (() => {
     const history=withoutPunctuation.match(fullHistoryTail);
     if (history) {
       const request=parse(withoutPunctuation.slice(0,history.index));
-      if (["range","compare","briefingChart","style","select","addChartSeries","contributions","cyclicalPceChoice","cyclicalComponentOnly"].includes(request?.action))
+      if (["range","compare","briefingChart","style","select","addChartSeries","contributions","cyclicalPceChoice","cyclicalComponentOnly","demographics"].includes(request?.action))
         return {...request,fullHistory:true};
     }
     const timed=leadingChartWindow(raw);
