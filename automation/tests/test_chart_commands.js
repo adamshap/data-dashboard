@@ -1205,3 +1205,13 @@ for (const suffix of ["for all time","all years","over all available observation
   "for every recorded month","from the beginning","from start to finish","since records began","as far back as possible"
 ]) assert.equal(commands.parse("Show US GDP "+suffix)?.fullHistory,true,suffix);
 assert.deepEqual(commands.parse("Show me all years"),{action:"range",years:"all"});
+
+for (const [phrase,topic] of [
+  ["which indicators track trend inflation","trend inflation"],
+  ["show me the available series for expectations","expectations"],
+  ["what data do we have on industrial output","industrial output"],
+  ["what are the underlying measures","underlying measures"],
+  ["what do households expect inflation to be","consumer inflation expectations"],
+  ["what do firms expect prices to do","business inflation expectations"],
+  ["how much do markets expect inflation to rise","market inflation expectations"]
+]) assert.equal(commands.indicatorTopicKey(phrase,false),topic,phrase);
