@@ -1867,7 +1867,7 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.command-examples { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 4px; }
+:is(.command-examples, .command-help-examples) { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 4px; }
 .command-series-choices {
   display: flex;
   flex-wrap: wrap;
@@ -1906,11 +1906,11 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
   text-decoration: none;
 }
 .command-series-choices button:hover { background: #edf3f6; }
-.command-examples:empty { display:none; }
-.command-examples button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+:is(.command-examples, .command-help-examples):empty { display:none; }
+:is(.command-examples, .command-help-examples) button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 
 #command-help { margin: 4px 0 0; color: #60727d; font-size: 12px; }
-.command-examples button:hover { color: #174f7c; }
+:is(.command-examples, .command-help-examples) button:hover { color: #174f7c; }
 .command-series-choice-group button {
   padding-inline: 4px;
   max-width: 100%;
@@ -1923,8 +1923,8 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
 .analysis-swatch[data-type="bar"] { border-bottom-width:6px; }
 :is(#chart-analysis-legend, #chart-event-legend) button { min-width: 26px; min-height: 28px; padding: 0; border: 0; background: transparent; }
 @media (max-width: 640px) {
-  .command-examples { gap: 0 10px; }
-  .command-examples button { font-size: 13px; text-align: left; }
+  :is(.command-examples, .command-help-examples) { gap: 0 10px; }
+  :is(.command-examples, .command-help-examples) button { font-size: 13px; text-align: left; }
   .command-series-choices-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .command-series-choice-group { gap: 1px 6px; padding-bottom: 1px; }
   .command-series-choice-group button { min-height: 28px; padding-inline: 2px; }
