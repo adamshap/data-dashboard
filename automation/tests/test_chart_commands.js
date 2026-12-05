@@ -990,6 +990,18 @@ for (const phrase of ["What kind of edits can I make?", "What can I do with this
   assert.deepEqual(commands.parse(phrase),{action:"chartHelp"},phrase);
 }
 assert.equal(commands.parse("How hot is inflation?").series,"[headline]");
+assert.equal(commands.parse("Would you show me how hot is inflation?").series,"[headline]");
+const datedChart = commands.parse("Plot Core PCE as bars from 2016-01 to 2019-12");
+assert.deepEqual(datedChart.period,["2016-01","2019-12"]);
+datedChart.series = "Changed by caller";
+datedChart.period[0] = "1900-01";
+assert.deepEqual(commands.parse("Plot Core PCE as bars from 2018-01 to 2021-12"),{
+  action:"style",type:"bar",series:"Core PCE",period:["2018-01","2021-12"],
+});
+assert.deepEqual(commands.parse("Can you kindly display the chart from 2017-11 to 2019-02"),{
+  action:"range",period:["2017-11","2019-02"],
+});
+
 assert.equal(commands.parse("How fast is the economy growing?").series,"[real_gdp]");
 assert.equal(commands.parse("What is the unemployment rate?").series,"[unrate]");
 assert.equal(commands.parse("Is there data on what families buy?").series,"consumer purchases");
