@@ -5838,6 +5838,13 @@ function initChartCommands() {
       suggestions.replaceChildren();
       return;
     }
+    const references=failed ? [] : ChartCommands.referenceSuggestions(typed);
+    if (references.length) {
+      prediction=ChartCommands.inlineSuffix(typed,references);
+      syncPrediction();
+      suggestions.replaceChildren(...references.map(choice=>buttonFor(choice,prefix,choice.split(" ").at(-1))));
+      return;
+    }
     const overlayChoices=!failed && data && !isLaborView()
       ? ChartCommands.contributionOverlayChoices(typed,stackedOverlaySeries) : null;
     if (overlayChoices) {
