@@ -1065,7 +1065,11 @@ for (const phrase of [
 for (const key of ["hows the supply side doing","are supply chains still getting worse","are supply issues driving inflation",
   "are shortages holding back output","how much of inflation comes from supply constraints","show supply constraints",
   "is shipping still constrained","whats going on with shipping delays","are material shortages getting worse",
-  "is manufacturing constrained by shortages","how constrained are supply chains","are materials in short supply"])
+  "is manufacturing constrained by shortages","how constrained are supply chains","are materials in short supply",
+  "are supply shocks hitting the economy","is the economy being hit by negative supply shocks","are supply constraints affecting the economy",
+  "how much is inflation high because of supply constraints","what share of inflation stems from supply shocks",
+  "how much have shipping delays pushed up inflation","how much has inflation risen because of supply shocks",
+  "to what extent are supply bottlenecks driving higher prices","what is the impact of supply shocks on the us economy"])
   assert.equal(commands.indicatorTopicKey(key,false),"supply conditions",key);
 for (const [phrase,dimension] of [["Show me this chart by age group","age"],["How does this vary across age cohorts?","age"],
   ["Break it down by gender","sex"],["Can you split these series by ethnicity?","race"],

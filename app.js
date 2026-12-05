@@ -6613,7 +6613,7 @@ function initChartCommands() {
       submit.disabled=false;
       if (completion) complete(completion);
       else if (completedChart && !referencePrompt) {
-        input.placeholder="Enter any edits you'd like to this chart… or ask for a completely different chart";
+        input.placeholder="Analyze the data, change this chart, or make a new one.";
         followupHint.textContent=input.placeholder;
         input.dataset.followup="";
         input.value="";
