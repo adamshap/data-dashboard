@@ -278,11 +278,15 @@ const ChartCommands = (() => {
     [/^how (?:are|do) (?:businesses|companies|firms) feel(?:ing)? about (?:the )?economy$/, "business confidence"],
     [/^(?:are (?:factories|manufacturers) producing (?:more|less)|how (?:are|is) (?:factories|manufacturing) (?:doing|holding up))$/, "industrial output"],
   ];
-  const supplySubject="(?:supply(?: side(?: of the economy)?| chains?| constraints?| bottlenecks?| shortages?| disruptions?| issues?| problems?)?|(?:material|product|goods) shortages?|shortages|(?:manufacturing |production )?bottlenecks|shipping(?: costs?| delays?| bottlenecks?| constraints?| disruptions?| problems?)?|shipments|freight(?: costs?| delays?| bottlenecks?)?)";
-  const supplyDriver="(?:(?:the|a|an) )?(?:(?:negative|positive|adverse|recent|ongoing|new|constrained|limited) )?(?:supply(?: side)? shocks?|"+supplySubject+")";
+  const supplySubject="(?:supply(?: side)?(?: of the economy| chains?(?: pressure| delays?| disruptions?| bottlenecks?| constraints?| problems?)?| conditions?| constraints?| bottlenecks?| shortages?| disruptions?| issues?| problems?| crunch)?|supplies|(?:material|product|goods) shortages?|shortages|(?:manufacturing |production )?(?:bottlenecks|constraints)|shipping(?: costs?| delays?| bottlenecks?| constraints?| disruptions?| problems?)?|shipments|freight(?: costs?| delays?| bottlenecks?)?)";
+  const supplyDriver="(?:(?:the|a|an) )?(?:(?:negative|positive|adverse|recent|ongoing|new|constrained|limited|tight|tighter|easing|improving|higher|lower|global|domestic) )?(?:supply(?: side)? shocks?|"+supplySubject+")";
   const supplyOutcome="(?:the )?(?:(?:us|u s|american|overall) )?(?:economy|economic growth|growth|real activity|output|production|gdp|inflation|prices)";
   const pricePressure="(?:the )?(?:(?:today s|todays|current|recent|high|elevated|rising|higher|persistently high) )?(?:inflation|price pressures?|prices|price increases?|inflation surge|rise in prices)";
   const supplyAttribution="(?:because of|due to|coming from|driven by|caused by|explained by|attributed to|attributable to|tied to|from|linked to|the result of)";
+  const supplyPriceLead="(?:(?:how much|to what extent) )?(?:are|is|were|was|have|has|do|does|did|could|can|will|would) ";
+  const supplyPriceEffect="(?:increas(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|rais(?:e|es|ed|ing)|lower(?:s|ed|ing)?|"+
+    "boost(?:s|ed|ing)?|lift(?:s|ed|ing)?|fuel(?:s|ed|ing)?|caus(?:e|es|ed|ing)|worsen(?:s|ed|ing)?|eas(?:e|es|ed|ing)|"+
+    "reduc(?:e|es|ed|ing)|add(?:s|ed|ing)? to|driv(?:e|es|en|ing) up|push(?:es|ed|ing)? (?:up|down)|tak(?:e|es|en|ing) pressure off)";
   const supplyQuestions=[
     new RegExp("^(?:how (?:is|are)|what is (?:(?:happening|going on) (?:with|to)|causing|behind)|what about) (?:the )?"+supplySubject+
       "(?: (?:doing|looking|holding up|changing|evolving))?$"),
@@ -301,6 +305,12 @@ const ChartCommands = (() => {
     new RegExp("^(?:how much )?(?:has|have|did) "+pricePressure+" (?:risen|rise|increased|increase|gone up|go up) "+supplyAttribution+" "+supplyDriver+"$"),
     new RegExp("^(?:how much (?:do|does|did|is|are|has|have)|to what extent (?:do|does|did|is|are)) "+supplyDriver+
       " (?:drive|driven|driving|affect|affected|affecting|explain|explained|explaining|raise|raised|raising|push up|pushed up|pushing up|contribute to|contributing to|add to|adding to) "+pricePressure+"$"),
+    new RegExp("^"+supplyPriceLead+supplyDriver+" (?:(?:still|really|already|currently) )?(?:be )?(?:"+supplyPriceEffect+" "+pricePressure+
+      "|(?:mak(?:e|es|ing)|made|keep(?:s|ing)?|kept|leav(?:e|es|ing)|left) "+pricePressure+" (?:higher|high|lower|low|worse|elevated|sticky)"+
+      "|(?:caus(?:e|es|ed|ing)|forc(?:e|es|ed|ing)) "+pricePressure+" to (?:rise|increase|go up|fall|decline|go down))$"),
+    new RegExp("^(?:what role (?:do|does|did|are|is|has|have) "+supplyDriver+" (?:play|played|playing) in "+pricePressure+
+      "|what (?:does|do) "+supplyDriver+" have to do with "+pricePressure+"|(?:can|could|do|does|did) "+supplyDriver+
+      " explain why "+pricePressure+" (?:is|are|was|were|remain|remains) (?:still )?(?:high|higher|elevated|rising|low|lower|falling))$"),
   ];
   const jobSearchQuestions=[
     /^(?:(?:is it|has it|did it) (?:(?:getting|becoming|gotten|become|get|now|any|still) )*(?:hard(?:er)?|tough(?:er)?|more difficult|less easy|eas(?:y|ier))|how (?:hard|tough|difficult|easy) is it) to (?:find|get|land|secure) (?:a job|jobs|work|employment)$/,
