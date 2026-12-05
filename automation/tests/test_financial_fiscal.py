@@ -16,7 +16,7 @@ class FinanceCatalogTests(unittest.TestCase):
     def load(self, prefix):
         raw = (finance.ROOT / f"{prefix}-data.json").read_bytes()
         manifest = json.loads((finance.ROOT / f"{prefix}-manifest.json").read_bytes())
-        self.assertEqual(manifest["version"], hashlib.sha256(raw).hexdigest()[:16])
+        self.assertEqual(manifest["version"], hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()[:16])
         snapshot = json.loads(raw)
         dates = snapshot["dates"]
         series = {item["id"]: item for item in snapshot["series"]}
