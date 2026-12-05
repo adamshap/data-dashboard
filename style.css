@@ -1717,8 +1717,6 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 /* Keep the dashboard headings and barometers close to the section navigation. */
 body[data-overview] > main { padding-top:12px; }
 body[data-overview] .dashboard-navigation { margin-bottom:10px; }
-body[data-overview] .heading { margin-bottom:9px; }
-body[data-overview] .heading h1 { margin-bottom:0; }
 body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
 body[data-overview] .inflation-barometer { padding-block:9px 12px; }
