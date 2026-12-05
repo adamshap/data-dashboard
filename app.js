@@ -4734,7 +4734,7 @@ function industrySuggestions(typed) {
   return groupComparisonSuggestions(typed,operand,available,{keyFor:ChartCommands.industryKey,
     names:ChartCommands.industrySearchNames,limit:command.measure==="both" ? 2 : 5,addLabel:"Add another industry"});
 }
-function groupComparisonSuggestions(typed,operand,available,{keyFor,names,limit=5,addLabel,compatible}) {
+function groupComparisonSuggestions(typed,operand,available,{keyFor,names,limit=5,addLabel,compatible,qualifier}) {
   if (!available.size) return null;
   const {sector}=operand;
   const completed=listedComparisonGroups(sector,available,keyFor);
@@ -4752,13 +4752,15 @@ function groupComparisonSuggestions(typed,operand,available,{keyFor,names,limit=
   }
   if (used.length>=limit) return [];
   const article=partial.match(/^(?:(?:the|u\.?s\.?|american|domestic) +)+/i)?.[0] || "";
-  const query=partial.slice(article.length).toLowerCase().trimEnd();
+  const subject=partial.slice(article.length);
+  const modifier=qualifier ? subject.match(qualifier)?.[0] || "" : "";
+  const query=subject.slice(modifier.length).toLowerCase().trimEnd();
   const usedLabels=new Set(used.map(key=>available.get(key)));
   const matches=[];
   for (const [key,label] of available) {
     if (usedLabels.has(label) || (compatible && !compatible([...used,key]))) continue;
     const term=[key,...(names.get(key) || [])].find(name=>name.startsWith(query));
-    if (term) matches.push({label,value:prefix+article+term,rank:term===key ? 0 : 1});
+    if (term) matches.push({label,value:prefix+article+modifier+term,rank:term===key ? 0 : 1});
   }
   matches.sort((a,b)=>a.rank-b.rank || a.label.localeCompare(b.label));
   const seen=new Set();
@@ -4798,23 +4800,30 @@ function demographicSuggestions(typed) {
   const operand=ChartCommands.demographicOperand(typed);
   if (!operand) return null;
   if (!operand.sector.trim() && / in $/i.test(operand.prefix) && ["employment","wages"].includes(operand.measure)) return null;
-  const choices=demographicSeries(operand);
-  const available=new Map(choices.flatMap(group=>[...group.keys()].map(key=>[key,demographicLabels.get(key)])));
-  const compatible=groups=>choices.some(group=>groups.every(key=>group.has(key)));
+  const choices=(operand.measures || [operand]).map(demographicSeries);
+  const compatible=groups=>choices.every(sources=>sources.some(source=>groups.every(key=>source.has(key))));
+  const available=new Map([...demographicLabels].filter(([key])=>compatible([key])));
   const suggestion=groupComparisonSuggestions(typed,operand,available,{keyFor:ChartCommands.demographicKey,
-    names:demographicAliases,addLabel:"Add another group",compatible});
+    names:demographicAliases,limit:Math.floor(5/choices.length),addLabel:"Add another group",compatible,
+    qualifier:/^(?:workers|people|adults) (?=ag|\d)/i});
   return suggestion?.length ? suggestion : null;
 }
 function showDemographicChart(command) {
-  const sources=demographicSeries(command);
   const {groups}=command;
-  const sameSource=sources.find(source=>groups.every(group=>source.has(group)));
-  if (!sameSource) {
-    const missing=groups.find(group=>!sources.some(source=>source.has(group)));
-    if (missing) return {error:"That measure is unavailable for "+demographicLabels.get(missing)+"."};
-    return {error:"There is no comparable series for every requested group from one source. Try a different group or choose a source."};
+  const ids=new Set();
+  for (const measure of command.measures || [command]) {
+    const sources=demographicSeries(measure);
+    const sameSource=sources.find(source=>groups.every(group=>source.has(group)));
+    if (!sameSource) {
+      const missing=groups.find(group=>!sources.some(source=>source.has(group)));
+      const name=command.measures ? {wages:"Wage growth",unemployment:"Unemployment",employment:"Employment",
+        participation:"Labor force participation"}[measure.measure] : "That measure";
+      if (missing) return {error:name+" is unavailable for "+demographicLabels.get(missing)+"."};
+      return {error:"There is no comparable series for every requested group from one source. Try a different group or choose a source."};
+    }
+    for (const group of groups) ids.add(sameSource.get(group));
   }
-  return showBriefingChart({...command,broadTopics:groups.map(group=>sameSource.get(group)),type:"line"});
+  return showBriefingChart({...command,broadTopics:[...ids],type:"line"});
 }
 function showIndustryChart(command) {
   const catalog=ChartCommands.laborIndustryCatalog(data.series);

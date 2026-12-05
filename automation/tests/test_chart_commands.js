@@ -920,6 +920,22 @@ for (const [phrase,measure,groups] of [
 const demographicCompletion=commands.demographicOperand("show unemployment for women and");
 assert.deepEqual([demographicCompletion.prefix,demographicCompletion.sector],["show unemployment for ","women and "]);
 assert.deepEqual(commands.parse("Show unemployment for aged 25-54 from 2016 to 2019").period,["2016","2019"]);
+for (const [phrase,groups,measures] of [
+  ["Show me wage growth and unemployment for workers ages 25–54",["prime age"],["wages","unemployment"]],
+  ["How do wage growth and the unemployment rate compare for workers ages 25–54?",["prime age"],["wages","unemployment"]],
+  ["Compare unemployment with ADP gross pay for women",["women"],["unemployment","wages"]],
+  ["Show women’s wage growth and unemployment",["women"],["wages","unemployment"]],
+  ["Plot unemployment, wage growth, and participation for women and men",["women","men"],["unemployment","wages","participation"]],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.action,"demographics",phrase);
+  assert.deepEqual(command.groups,groups,phrase);
+  assert.deepEqual(command.measures.map(item=>item.measure),measures,phrase);
+}
+const mixedPay=commands.parse("Compare unemployment with ADP gross pay for women");
+assert.equal(mixedPay.measures[1].source,"adp");
+assert.equal(mixedPay.measures[1].pay,"gross");
+assert.deepEqual(commands.parse("Compare wage growth and unemployment for prime-age workers from 2016 to 2019").period,["2016","2019"]);
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");
