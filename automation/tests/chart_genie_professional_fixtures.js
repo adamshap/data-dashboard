@@ -103,7 +103,7 @@ function professionalInitial(voice,fixture) {
         {action:"overlay",kind:"relative",series},"inline","transform",[series]));
     for (const verb of ["show","plot","draw","add"])
       averages.push(fixture(verb+" the historical average of "+series+" between {start} and {end}",
-        {action:"historicalAverage",series},"inline"));
+        {action:"historicalAverage",series},"inline",verb==="add" ? "add" : "replace",[series]));
   }
   for (const [series,other] of voice.pairs) for (const verb of voice.views)
     for (const tag of ["against","alongside","versus","with"]) {

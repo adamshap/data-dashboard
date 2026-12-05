@@ -996,6 +996,9 @@ assert.equal(commands.parse("What are consumers expecting for inflation?").serie
 assert.deepEqual(commands.parse("pls put on right axis"),{action:"axis",axis:"right",series:"it"});
 assert.deepEqual(commands.parse("set dates 2018 to 2024").period,["2018","2024"]);
 assert.equal(commands.parse("can u change to blue").series,"it");
+const informalAverage="pls add the historical average of Core PCE between January 2016 and December 2019";
+assert.equal(commands.chartRequestIntent(commands.parse(informalAverage),informalAverage),"add");
+
 assert.deepEqual(commands.parse("add average 2016-19 to chart"),{action:"showRemovedComponent",component:"average",period:["2016","19"]});
 assert.equal(commands.plottedPosition("second line",3),1);
 assert.equal(commands.plottedPosition("last series",3),2);
