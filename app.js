@@ -5338,6 +5338,17 @@ async function executeChartCommand(input,prepared) {
     const source=chartSeries().find(s=>(s.unit || "percent")==="percent" && !isIndexMeasure(s)
       && (!isLaborView() || (laborUnit(s,rate)==="percent" && !laborNormalized(rate,seriesAxis(s)))));
     if (!source) return {error:"Select a series plotted in percent before adding a percent reference line."};
+    const already=chartAnalysis.find(line=>line.kind==="reference" && line.level===command.level);
+    if (already) {
+      if (command.target) {
+        already.target=true;
+        already.label=String(command.level)+"% target";
+      }
+      if (command.label) already.referenceLabel=command.label;
+      draw();
+      return {message:"The "+already.label+" line is already on the chart."};
+    }
+    if (chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
     const label=String(command.level)+"%";
     const line={kind:"reference",level:command.level,target:command.target,ids:[source.id],
       label:label+(command.target ? " target" : " reference"),referenceLabel:command.label,
