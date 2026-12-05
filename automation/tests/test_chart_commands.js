@@ -1124,3 +1124,25 @@ assert.equal(commands.commandColor("invalid"),undefined);
 assert.equal(commands.parse("Make the color lighter").series,"it");
 assert.equal(commands.parse("Make the line thicker").series,"it");
 assert.equal(commands.parse("Make the core PCE line heavier").series,"the core PCE");
+
+for (const [phrase,series,color] of [
+  ["Make food and energy a lighter color","food and energy","#ffffff"],
+  ["Give the food & energy bar a darker shade","the food & energy","#000000"],
+  ["Make the food energy segment paler","the food energy segment","#ffffff"],
+  ["Make the colour of food and energy lighter","food and energy","#ffffff"],
+]) {
+  const [part]=commands.split(phrase);
+  assert.equal(part,phrase);
+  const result=commands.parse(phrase);
+  assert.equal(result?.action,"color",phrase);
+  assert.equal(result.series,series,phrase);
+  assert.equal(result.adjustment.color,color,phrase);
+}
+
+for (const [request,operation] of [
+  ["Change how the bars are stacked","askOrder"],
+  ["Switch up the stacking order","askOrder"],
+  ["Show the stack in the opposite order","reverse"],
+  ["Reorganise these layers: goods, housing, services","list"],
+  ["Put goods at the very top","position"],
+]) assert.equal(commands.parse(request)?.operation,operation,request);
