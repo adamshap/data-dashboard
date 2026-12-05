@@ -347,6 +347,16 @@ const ChartCommands = (() => {
     new RegExp("^(?:are|do|does|did) "+expectationAudiencePattern+
       " (?:currently )?(?:expect|expecting|forecast|forecasting|anticipate|anticipating) (?:inflation|prices) (?:to )?(?:rise|fall|increase|decrease|go up|go down|stay high|stay low|come down|pick up)$"),
   ];
+  const housingMarketSubject="(?:(?:the )?(?:(?:overall|current|national|domestic|us|u s|usa|american|united states) )*(?:(?:housing|home sales|residential (?:real estate|property)|real estate|property) market|market for (?:homes|housing)|housing))";
+  const housingMarketQuestion=new RegExp("^(?:(?:how (?:is|was|has|did)|is|was|has|did) "+housingMarketSubject+
+    "(?: (?:been )?(?:doing|performing|looking|trending|changing|evolving|holding up|developing|shaping up|faring|moving|improving|deteriorating|recovering|rebounding|slowing(?: down)?|cooling(?: off)?|heating up|picking up|softening|strengthening|weakening|getting stronger|getting weaker|getting better|getting worse|picking back up|turned around|cooled|slowed|improved|weakened|held up))?"+
+    "|(?:what is (?:happening|going on|new)|what happened) (?:with|in|to) "+housingMarketSubject+
+    "|what (?:does|did) "+housingMarketSubject+" look like"+
+    "|what (?:do|does) (?:the )?(?:latest )?(?:data|numbers|figures) (?:say|show|tell us) about "+housingMarketSubject+
+    "|(?:how (?:strong|weak|hot|cold|active|healthy|sluggish|resilient) is|what is the state of) "+housingMarketSubject+
+    "|(?:give me (?:an overview|an update)|an overview|an update|look) (?:on|of|at|about) "+housingMarketSubject+
+    "|(?:about )?"+housingMarketSubject+"(?: (?:activity|conditions|outlook|trends|overview|update|snapshot|indicators|data))?)$");
+  const housingConstructionQuestion=/^(?:(?:are|were) (?:people|developers|builders|homebuilders|contractors) (?:building|starting|finishing|constructing) (?:more|fewer|less) (?:new )?(?:homes|houses|housing units)|(?:is|was) (?:homebuilding|home building|house building|residential construction|housing construction) (?:picking up|slowing(?: down)?|increasing|decreasing|cooling(?: off)?|heating up|accelerating|recovering|weakening|rebounding|improving)|how (?:busy are (?:homebuilders|builders)|much (?:new )?housing is being built))$/;
   function indicatorTopicKey(key,stripSuffix=true) {
     const plain=key
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|(?:id|we would|i would) like to know|(?:i|we) (?:want to know|was wondering|am curious|are curious)|tell me|show me|quick question|just wondering) )+/,"")
@@ -356,6 +366,7 @@ const ChartCommands = (() => {
       .replace(/ (?:please|thanks|thank you|if you can|if possible)$/,"")
       .replace(/ (?:and )?(?:(?:can|could|would|will) (?:you|we) (?:show|make|draw|plot|graph|chart)(?: (?:me|us))?(?: (?:it|that|this|(?:a|the) chart))?|(?:id|i would) like (?:a chart|a graph|to see a chart|to see a graph))$/,"")
       .replace(/ (?:right now|as of (?:now|today)|these days|at (?:the moment|present|this point)|lately|recently|today|currently|now|this month|this quarter|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/,"");
+    if (housingMarketQuestion.test(plain) || housingConstructionQuestion.test(plain)) return "housing market";
     if (supplyQuestions.some(pattern=>pattern.test(plain))) return "supply conditions";
     if (jobSearchQuestions.some(pattern=>pattern.test(plain))) return "job finding conditions";
     if (economyQuestions.some(pattern=>pattern.test(plain))) return "total activity";
@@ -375,6 +386,7 @@ const ChartCommands = (() => {
       .replace(/^(?:the |u s |us |usa |u s a |american |united states(?: of america)? )+/,"")
       .replace(/ (?:are available|do you have|do we have|can i use|are there|are on the dashboard)$/,"")
       .trim();
+    if (housingMarketQuestion.test(topic)) return "housing market";
     if (/^(?:supply|supply constraints|supply side conditions)$/.test(topic)) return "supply conditions";
     if (/^(?:job finding|job search conditions)$/.test(topic)) return "job finding conditions";
     return stripSuffix ? topic.replace(/ (?:data series|data|series|indicators?|measures?|metrics?|stats|statistics|indexes|indices|gauges|readings)$/,"") : topic;
@@ -2076,6 +2088,32 @@ const ChartCommands = (() => {
   const demographicItem="(?:the )?(?:(?:"+demographicSource+") )?"+demographicMeasure;
   const demographicMeasureJoin=/\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|versus|vs\.?|against|alongside|with|plus|as well as)\s+/i;
   const demographicGroupJoin=new RegExp(demographicMeasureJoin.source,"gi");
+  const housingSeries=[
+    ["housing starts","housing_starts",["starts","new housing starts","housing units started"]],
+    ["housing permits","housing_permits",["permits","building permits","residential permits","housing units authorized"]],
+    ["housing completions","housing_completions",["completions","housing units completed"]],
+    ["housing units under construction","housing_under_construction",["units under construction","housing under construction"]],
+    ["new home sales","new_home_sales",["new homes sold","new house sales"]],
+    ["real residential investment","real_residential",["residential investment","residential fixed investment","housing investment"]],
+  ];
+  const housingNames=new Map(housingSeries.flatMap(([name,,aliases])=>[name,...aliases].map(alias=>[alias,name])));
+  const housingSeriesKey=text=>housingNames.get(text.trim().toLowerCase().replace(/^the /,""));
+  function housingLevelsRequest(text,period,months) {
+    const comparisonLead=text.match(/^compare +/i)?.[0];
+    const view=viewOperand(text) || (comparisonLead && {operand:text.slice(comparisonLead.length)});
+    if (!view) return null;
+    const style=analyzeStyle(view.operand);
+    const prefix=style.name.match(/^(?:the )?levels? (?:of|for) (.+)$/i);
+    const combined=prefix ? {name:prefix[1],rate:"level"} : seriesQuery(style.name);
+    if (combined.rate!=="level" || combined.conflictingRates) return null;
+    const names=combined.name.split(demographicGroupJoin).map(part=>{
+      const item=seriesQuery(part);
+      return item.conflictingRates || (item.rate && item.rate!=="level") ? null : housingSeriesKey(item.name);
+    });
+    if (names.length<2 || names.some(name=>!name)) return null;
+    const broadTopics=[...new Set(names)].map(name=>housingSeries.find(item=>item[0]===name)[1]);
+    return {action:"briefingChart",broadTopics,rate:"level",period,months,...(style.type ? {type:style.type} : {})};
+  }
   const demographicMeasures="("+demographicItem+"(?:(?:"+demographicMeasureJoin.source+")"+demographicItem+"){0,4})";
   const demographicItemParts=new RegExp("^(?:the )?(?:("+demographicSource+") )?("+demographicMeasure+")$","i");
   const demographicOpener="(?:show(?: me)?|plot|graph|chart|compare|display|give me|tell me|pull up|bring up|what (?:is|are|about)|how (?:is|are|do|does)|let me see|i (?:want|would like) to see|i'd like to see)";
@@ -2162,6 +2200,9 @@ const ChartCommands = (() => {
   function catalogQuestion(text,period,months) {
     const clean=text.replace(/[.!?]+$/,"").replace(/[’‘]/g,"'").replace(new RegExp("^"+politeLead,"i"),"")
       .replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i,"");
+    if (/\b(?:housing|real estate|property market|homebuild(?:ers|ing)|home building|house building|residential construction|home sales market|market for homes|builders|developers|contractors)\b/i.test(text) &&
+        indicatorTopicKey(text.toLowerCase().replace(/[’']/g,"").replace(/[^a-z0-9]+/g," ").trim())==="housing market")
+      return {action:"catalogQuestion",series:"housing market",period,months};
     const id=laborPlainQuestions.find(([pattern])=>pattern.test(clean))?.[1];
     if (id) return {action:"catalogQuestion",series:"["+id+"]",period,months};
     const request=clean.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through) (.+)$/i)
@@ -2350,6 +2391,8 @@ const ChartCommands = (() => {
     if (demographics) return demographics;
     const industry=industryRequest(text,period,recentMonths);
     if (industry) return industry;
+    const housingLevels=housingLevelsRequest(text,period,recentMonths);
+    if (housingLevels) return housingLevels;
     const levelRequest=text.match(/^(?:show(?: me)?|plot|chart|display|give me) (?:the )?levels? (?:of|for) (.+)$/i);
     if (levelRequest) return {action:"range",series:levelRequest[1],rate:"level",period,months:recentMonths};
     const catalog=catalogQuestion(text,period,recentMonths);
@@ -3198,6 +3241,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,industryJoin,industrySearchNames,industryCompletionOperand,demographicOperand,demographicGroups,demographicKey,demographicGroupJoin,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,industryJoin,industrySearchNames,industryCompletionOperand,demographicOperand,demographicGroups,demographicKey,demographicGroupJoin,housingSeries,housingSeriesKey,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

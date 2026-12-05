@@ -1511,7 +1511,7 @@ for (const [phrase,topic] of [
   ["are prices going up today","main inflation readings"],
   ["what is happening to pay these days","main wage indicators"],
   ["are people spending less right now","consumer spending components"],
-  ["how is the housing market looking","housing activity"],
+  ["how is the housing market looking","housing market"],
   ["are employers laying people off lately","labor flow rates"],
   ["how do people feel about the economy","household confidence"],
   ["how is manufacturing doing now","industrial output"],
