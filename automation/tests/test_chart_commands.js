@@ -693,6 +693,20 @@ assert.equal(commands.parse("cyclical and acyclical inflation rates").action,"co
 assert.equal(commands.parse("Show acyclical and cyclical y/y").rate,"year");
 assert.equal(commands.parse("Show a stacked bar chart of cyclical and acyclical").target,"cyclicalCore");
 assert.equal(commands.parse("Show cyclical and acyclical over the entire history").fullHistory,true);
+for (const [input,component,mode] of [
+  ["Show me just the cyclical series","cyclical"], ["Just show acyclical","acyclical"],
+  ["Keep only the acyclical contribution","acyclical","contributions"],
+  ["Show cyclical by itself","cyclical"], ["Isolate the non-cyclical part","acyclical"],
+  ["I only want to see the cyclical bars","cyclical"],
+  ["Show me nothing but acyclical","acyclical"],
+  ["Show only the cyclical inflation rate","cyclical","rates"],
+]) {
+  const command=commands.parse(input);
+  assert.equal(command.action,"cyclicalComponentOnly",input);
+  assert.equal(command.component,component,input);
+  assert.equal(command.mode,mode,input);
+}
+assert.equal(commands.parse("Show cyclical").action,"range");
 assert.ok(commands.contributionSuggestions("Show cyclical and acyclical as st").includes("Show cyclical and acyclical as stacked bars"));
 const cyclicalStack="show cyclical and acyclical as stacked bars";
 const lookupOverlay=(target,partial)=>["core PCE","headline CPI"].filter(name=>

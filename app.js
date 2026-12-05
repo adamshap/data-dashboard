@@ -2801,6 +2801,8 @@ function chartTitle() {
   if (isLaborView()) return "Labor Market";
   if (spendingView) return items.some(s=>s.contribution_scope==="gdp") ? "Contributions to Real GDP Growth" : "Real Activity";
   if (!items.length) return "Inflation Indicators";
+  if (items.length===1 && items[0].contribution_scope==="cyclicalCore")
+    return contributionLabel(items[0])+" Contribution to Core PCE Inflation";
   const contributionScopes=new Set(items.filter(s=>s.contribution_scope).map(s=>s.contribution_scope));
   if (typeof chart!=="undefined" && chart?.data.datasets.some(d=>d.stack==="contributions")) {
     const breakdown=contributionBreakdowns[items.map(contributionScope).find(Boolean)];
@@ -5409,6 +5411,18 @@ async function runChartCommand(input,prepared) {
     command=ChartCommands.cyclicalPceChart(command,mode);
     input="";
   }
+  if (command?.action==="cyclicalComponentOnly") {
+    const contributions=chartSeries().filter(item=>contributionScope(item)==="cyclicalCore");
+    const useContribution=command.mode==="contributions" || (command.mode!=="rates" && contributions.length>0);
+    const item=data.series.find(series=>useContribution ? contributionScope(series)==="cyclicalCore" && contributionGroup(series)===command.component
+      : series.id===command.component+"_pce");
+    if (!item) return {error:"That cyclical PCE series is unavailable."};
+    const inherited=useContribution && !selected.includes(item.id) ? contributions[0] : undefined;
+    command={...command,action:"range",series:"["+item.id+"]",
+      rate:command.rate || (inherited && selectedSeriesRate(inherited,"series")),
+      type:useContribution && !selected.includes(item.id) ? (inherited ? seriesChartType(inherited.id) : "bar") : undefined};
+    input="";
+  }
   const before=new Set(chartAnalysis);
   const outcome=await executeChartCommand(input,command);
   if (!outcome.error && !outcome.completion) {
@@ -5768,14 +5782,15 @@ async function executeChartCommand(input,prepared) {
       if (command.period && (command.period[0]>match.series.through || command.period[1]<$("start").min))
         return {error:"That range is outside the available chart dates."};
       const snapshot=data;
-      const requestedRate=match.rate || (match.series.id==="core"?"year":undefined);
+      const explicitRate=command.rate || match.rate;
+      const requestedRate=explicitRate || (match.series.id==="core"?"year":undefined);
       if (requestedRate) {
         try {await DashboardData.ensure(snapshot,[match.series.id]);}
         catch {return {error:"Could not load the requested series."};}
         if (data!==snapshot) return {error:"The data just updated. Run the command again."};
       }
       const rate=requestedRate && commandRateChoice(match.series,requestedRate,match.series.frequency==="Quarterly");
-      if (match.rate && !rate) return {error:legendSeriesName(match.series)+" does not offer that rate in this view."};
+      if (explicitRate && !rate) return {error:legendSeriesName(match.series)+" does not offer that rate in this view."};
       if (!await changeSelection([match.series.id])) return {error:"Could not load the requested series."};
       if (intent==="replace") chartAnalysis.length=0;
       if (rate) chartRates[match.series.id]=rate;

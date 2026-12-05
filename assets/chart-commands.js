@@ -855,7 +855,8 @@ const ChartCommands = (() => {
     supercore:/^(?:(?:pce )?super ?core(?: pce)?|(?:pce )?(?:core )?(?:non ?housing services|services (?:ex\.?|excl\.?|excluding|without) housing(?: and energy)?)(?: pce)?)$/,
   };
   function cyclicalPart(name) {
-    return name.toLowerCase().trim().replace(/-/g," ").match(/^(?:(?:the|core|pce) )*(cyclical|acyclical)(?: (?:core|pce|inflation|components?|contributions?|rates?))*$/)?.[1];
+    return name.toLowerCase().trim().replace(/\bnon[ -]?cyclical\b/g,"acyclical").replace(/-/g," ")
+      .match(/^(?:(?:the|core|pce) )*(cyclical|acyclical)(?: (?:core|pce|inflation|components?|contributions?|rates?|series|parts?|bars?|lines?))*$/)?.[1];
   }
   function cyclicalPairParts(name) {
     const parts=name.replace(/ together$/i,"").split(/\s+(?:and|alongside|against|with|versus|vs\.?|on top of|over)\s+|\s*&\s*/i).map(cyclicalPart);
@@ -870,6 +871,18 @@ const ChartCommands = (() => {
       {action:"compare",series:"["+series+"_pce]",other:"["+other+"_pce]",rate,types:["line","line"],...window};
   }
   function cyclicalPceRequest(text,period,months) {
+    const only=text.match(/^(?:(?:show|plot|display|graph|chart|switch to|leave) (?:me )?)?(?:only|just|nothing but) (.+)$/i)
+      || text.match(/^(?:keep|isolate) (?:(?:only|just) )?(.+)$/i)
+      || text.match(/^(?:show|plot|display|graph|chart) (?:me )?(.+) (?:only|alone|by itself|on its own)$/i)
+      || text.match(/^i (?:only|just) want (?:to (?:see|look at) )?(.+)$/i);
+    if (only) {
+      const target=only[1].replace(/^(?:show|plot|display|graph|chart|keep) (?:me )?/i,"")
+        .replace(/ (?:only|alone|by itself|on its own)$/i,"");
+      const {name,rate,conflictingRates}=seriesQuery(target);
+      const component=cyclicalPart(name);
+      if (component && !conflictingRates) return {action:"cyclicalComponentOnly",component,period,months,rate,
+        mode:/\bcontributions?\b/i.test(name) ? "contributions" : /\brates?\b/i.test(name) ? "rates" : undefined};
+    }
     const operand=text.replace(/^(?:show|compare|display|plot|graph|chart)(?: me)? /i,"");
     const {name,rate,conflictingRates}=seriesQuery(operand);
     if (conflictingRates) return null;
@@ -1709,7 +1722,7 @@ const ChartCommands = (() => {
     const history=withoutPunctuation.match(fullHistoryTail);
     if (history) {
       const request=parse(withoutPunctuation.slice(0,history.index));
-      if (["range","compare","briefingChart","style","select","addChartSeries","contributions","cyclicalPceChoice"].includes(request?.action))
+      if (["range","compare","briefingChart","style","select","addChartSeries","contributions","cyclicalPceChoice","cyclicalComponentOnly"].includes(request?.action))
         return {...request,fullHistory:true};
     }
     const timed=leadingChartWindow(raw);
