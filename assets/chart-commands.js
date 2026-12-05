@@ -1591,6 +1591,29 @@ const ChartCommands = (() => {
   const fullHistoryOrigin="(?:from the (?:beginning|start)|from start to finish|since inception|since (?:the )?(?:series|data|records) (?:began|started)|as far back as (?:possible|it goes))";
   const fullHistoryTail=new RegExp(" (?:(?:(?:for|over|across|using|with) )?"+fullHistoryWindow+"|"+fullHistoryOrigin+")$","i");
   const fullHistoryOnly=new RegExp("^"+politeLead+"(?:(?:show(?: me)?|plot|display|view) )?(?:(?:(?:for|over|using) )?"+fullHistoryWindow+"|"+fullHistoryOrigin+")$","i");
+  const recessionQuestions=[
+    /^(?:are we|is (?:america|(?:the )?(?:(?:u\.?s\.?|united states)(?: economy)?|economy))) (?:(?:already|currently|now|really|officially|still) )*(?:in|entering|heading (?:into|for)|slipping into|going into) (?:a )?recession$/i,
+    /^(?:have we|has (?:the )?(?:economy|u\.?s\.?)) (?:entered|slipped into|gone into) (?:a )?recession$/i,
+    /^(?:has (?:a|the) recession (?:started|begun)|is there (?:a )?recession)$/i,
+  ];
+  const jobSearchQuestions=[
+    /^(?:(?:is it|has it|did it) (?:(?:getting|becoming|gotten|become|get|now|any|still) )*(?:hard(?:er)?|tough(?:er)?|more difficult|less easy)|how (?:hard|tough|difficult) is it) to (?:find|get|land|secure) (?:a job|jobs|work|employment)$/i,
+    /^(?:is|has) (?:finding|getting|landing) (?:a job|jobs|work|employment) (?:(?:getting|becoming|gotten|become|now) )*(?:harder|tougher|more difficult|less easy)$/i,
+    /^(?:are|have) jobs (?:(?:getting|becoming|gotten|become|now) )*(?:harder|tougher|more difficult|less easy) to (?:find|get|land)$/i,
+    /^(?:are|have) (?:people|workers|job seekers) (?:struggling to (?:find|get|land)|(?:having|had) (?:a harder time|more trouble|more difficulty) (?:finding|getting|landing)) (?:a job|jobs|work)$/i,
+  ];
+  function chartForPlainQuestion(text) {
+    const question=text.replace(/\s+/g," ")
+      .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i,"")
+      .replace(/^(?:if|whether) /i,"")
+      .replace(/ (?:right now|at the moment|as of (?:now|today)|these days|lately|recently|today|now|yet)$/i,"")
+      .replace(/^(?:we're|we are) /i,"are we ")
+      .replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i,"is $1 ")
+      .replace(/^(?:it is|it's) /i,"is it ")
+      .replace(/^jobs are /i,"are jobs ");
+    if (recessionQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"real GDP",recessionOverlay:true};
+    if (jobSearchQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"vacancy unemployment ratio"};
+  }
   function parse(input) {
     const raw=input.trim();
     const withoutPunctuation=raw.replace(/[.!?]+$/,"");
@@ -1603,6 +1626,8 @@ const ChartCommands = (() => {
     }
     const timed=leadingChartWindow(raw);
     if (timed) return parse(timed.body+timed.suffix);
+    const plainQuestion=chartForPlainQuestion(withoutPunctuation.replace(/[’‘ʼ]/g,"'"));
+    if (plainQuestion) return plainQuestion;
     const frame=raw.replace(/[’‘ʼ]/g,"'").match(chartFrame);
     if (frame && raw.length>frame[0].length) {
       const command=parse("show "+raw.slice(frame[0].length));
