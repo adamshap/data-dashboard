@@ -4668,8 +4668,9 @@ async function showRecessionComparison(command,input) {
 }
 async function showBriefingChart(command) {
   const snapshot=data;
-  const combined=ChartCommands.seriesQuery(command.series);
-  const requested=chartOverlayList(command.series,snapshot.series);
+  const combined=command.series && ChartCommands.seriesQuery(command.series);
+  const requested=command.broadTopics ? command.broadTopics.map(id=>findCommandSeries("["+id+"]",snapshot.series)) :
+    chartOverlayList(command.series,snapshot.series);
   const unknown=requested.find(match=>match.error);
   if (unknown) return unknown;
   const ids=[...new Set(requested.map(match=>match.series.id))];
@@ -4685,7 +4686,8 @@ async function showBriefingChart(command) {
   const targetRate=analysis?.target && !spendingView && !isLaborView() ? "year" : undefined;
   if (analysis?.kind==="alternateRate" && ids.length!==1)
     return {error:"Choose one series to chart at two rates."};
-  const rates=requested.map(match=>chartOverlayRate({...match,rate:command.rate || match.rate},combined.rate || targetRate,quarterly,snapshot));
+  const defaultRate=command.broadTopics ? "year" : combined?.rate || targetRate;
+  const rates=requested.map(match=>chartOverlayRate({...match,rate:command.rate || match.rate},defaultRate,quarterly,snapshot));
   const alternate=analysis?.kind==="alternateRate"
     ? chartOverlayRate({...requested[0],rate:analysis.rate},undefined,quarterly,snapshot) : undefined;
   if (alternate?.error) return alternate;
@@ -4699,6 +4701,10 @@ async function showBriefingChart(command) {
   if (!await changeSelection(ids)) return {error:"Could not load those series."};
   chartAnalysis.length=0;
   for (const [i,{series}] of requested.entries()) {
+    if (command.broadTopics) {
+      delete chartRates[series.id];
+      delete chartAxes[series.id];
+    }
     if (rates[i].resolved) chartRates[series.id]=rates[i].resolved;
     if (command.type) chartStyles[series.id]={...chartStyles[series.id],type:command.type};
   }
@@ -5655,7 +5661,7 @@ async function executeChartCommand(input,prepared) {
   const parsed=prepared || ChartCommands.parse(input);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    gdpContributions ? parsed : plotRequestForTopic(input) || parsed;
+    gdpContributions || parsed?.broadTopics ? parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
