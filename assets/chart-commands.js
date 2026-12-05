@@ -1142,7 +1142,14 @@ const ChartCommands = (() => {
     return null;
   }
   const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const rangeDate="(\\d{4}-\\d{2}-\\d{2}|[a-z]+ \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}|"+baseDate.slice(1,-1)+")";
+  const rangeDate="(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/(?:\\d{1,2}/)?\\d{4}|\\d{4}/\\d{1,2}|[a-z]+\\.? \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}|"+
+    "\\d{1,2}(?:st|nd|rd|th)? [a-z]+\\.? \\d{4}|[a-z]+\\. \\d{4}|"+baseDate.slice(1,-1)+")";
+  const onwards="(?:on(?:ward(?:s)?)?|forwards?|and (?:on|onwards?|later|after)|(?:to|through|up to|until) (?:(?:the )?present|now|today|(?:the )?latest(?: (?:data|available))?)|to date)";
+  const openStart="(?:from|since|as of|(?:starting|beginning) (?:in|at|on|from))";
+  const openEndedDate=new RegExp("^(?:"+openStart+" )?"+rangeDate+
+    "(?: +"+onwards+"| *[–—-] *(?:present|now|today|latest))$","i");
+  const openStartDate=new RegExp("^"+openStart+" +"+rangeDate+"$","i");
+  const namedSeriesOnwards=new RegExp("\\s+"+openStart+" +"+rangeDate+" +"+onwards+"$","i");
   const rangeConnector="(?:and|to|through|until|up to)";
   const dateOnlyRange=new RegExp("^(?:from |between |over |for )?"+rangeDate+"(?: +"+rangeConnector+" +| *[–—-] *)"+rangeDate+"$","i");
   const rangeOpeners={between:"and",from:"to"};
@@ -1154,10 +1161,16 @@ const ChartCommands = (() => {
     "ending in","ending at","ending on","no later than"];
   const dateOnlyEdge=new RegExp("^("+dateOnlyEdges.join("|")+")(?: +(.*))?$","i");
   const endOf=/^(?:the )?end of +/i;
-  const dateOnlyPoint=new RegExp("^(?:in |during |for )?"+baseDate+"$","i");
+  const dateOnlyPoint=new RegExp("^(?:in |during |for )?"+rangeDate+"$","i");
   const dateOnlyCompletion=new RegExp("^("+dateOnlyQualifier+"(?:in |during |for )?"+baseDate+")( *)(.*)$","i");
   function dateOnlyEndpoint(date) {
-    return bounds([date,date]) ? date : eventPeriod(date)?.[0];
+    const monthText=value=>value.padStart(2,"0");
+    const normalized=date.replace(/^([a-z]+)\./i,"$1")
+      .replace(/^(\d{1,2}(?:st|nd|rd|th)?) ([a-z]+)\.? (\d{4})$/i,"$2 $1 $3")
+      .replace(/^(\d{4})\/(\d{1,2})$/,(_,year,month)=>year+"-"+monthText(month))
+      .replace(/^(\d{1,2})\/(?:(\d{1,2})\/)?(\d{4})$/,
+        (_,month,day,year)=>year+"-"+monthText(month)+(day ? "-"+monthText(day) : ""));
+    return bounds([normalized,normalized]) ? normalized : eventPeriod(normalized)?.[0];
   }
   const startChartSubject="(?:(?:the|this|my|our|current|existing) )?(?:(?:current|existing) )?(?:chart|plot|graph|series|data|history|view|(?:date|time) range|x[- ]axis)";
   const startChartEdge="(?:(?:the|this|current) )?(?:start(?:ing)?(?: date| point)?|beginning|left (?:edge|end|bound(?:ary)?|limit)|(?:first|earliest|initial) date|lower bound)(?: (?:of|for|on) "+startChartSubject+")?";
@@ -1185,9 +1198,12 @@ const ChartCommands = (() => {
     return start ? {action:"range",period:[start,null],keepEnd:true} : null;
   }
   function dateOnlyRequest(text) {
-    const request=text.match(new RegExp("^show "+dateOnlyQualifier+"(.+)$","i"));
-    if (!request) return null;
-    const dates=request[1].replace(/ +(?:only|alone|please)$/i,"");
+    const request=viewOperand(text);
+    const operand=(request?.operand ?? text).replace(new RegExp("^"+dateOnlyQualifier,"i"),"");
+    const dates=operand.replace(/ +(?:only|alone|please)$/i,"");
+    const opening=dates.match(openEndedDate) || dates.match(openStartDate);
+    const start=opening && dateOnlyEndpoint(opening[1]);
+    if (start) return {action:"range",period:[start,null]};
     const edge=dates.match(dateOnlyEdge);
     if (edge?.[2]) {
       const starts=/^since$/i.test(edge[1]);
@@ -1195,11 +1211,13 @@ const ChartCommands = (() => {
       const endpoint=dateOnlyEndpoint(date);
       if (endpoint) return {action:"range",period:starts ? [endpoint,null] : [null,endpoint]};
     }
+    const point=dates.match(dateOnlyPoint)?.[1];
+    const endpoint=point && dateOnlyEndpoint(point);
+    if (endpoint && (request || dates!==operand || !/^\d{4}$/.test(dates)))
+      return {action:"range",period:[endpoint,endpoint]};
     const range=dates.match(dateOnlyRange);
     const period=range?.slice(1).map(dateOnlyEndpoint);
-    if (period?.every(Boolean)) return {action:"range",period};
-    const point=dates.match(dateOnlyPoint)?.[1];
-    return point && bounds([point,point]) ? {action:"range",period:[point,point]} : null;
+    return period?.every(Boolean) ? {action:"range",period} : null;
   }
   function dateInputSuggestions(lead,partial,label) {
     if (!partial) return [{label,value:lead+(lead.endsWith(" ") ? "" : " ")+"DATE"}];
@@ -1216,6 +1234,8 @@ const ChartCommands = (() => {
     const lead=prefix+window.slice(0,window.length-text.length)+date+(space || " ");
     if (connector.startsWith(tail.toLowerCase()))
       return [{label:connector,value:lead+connector+" "}];
+    if (connector==="to" && "onwards".startsWith(tail.toLowerCase()) && tail!=="onwards")
+      return [{label:"onwards",value:lead+"onwards"}];
     const end=tail.match(rangeEnd);
     if (!end) return [];
     const partial=end[2] || "";
@@ -2308,6 +2328,8 @@ const ChartCommands = (() => {
       return {action:"chartHelp"};
     const chartStart=chartStartRequest(withoutPunctuation.replace(/[’‘]/g,"'").replace(/\s+/g," "));
     if (chartStart) return chartStart;
+    const dateRange=dateOnlyRequest(withoutPunctuation.replace(/\s+/g," "));
+    if (dateRange) return dateRange;
     if (fullHistoryOnly.test(withoutPunctuation)) return {action:"range",years:"all"};
     const history=withoutPunctuation.match(fullHistoryTail);
     if (history) {
@@ -2422,10 +2444,10 @@ const ChartCommands = (() => {
     if (!/\b(?:perform|apply|run) detrending (?:on|in) (?:the |this |my )?(?:chart|plot|graph)$/i.test(text))
       text=text.replace(/ (?:on|onto|in) (?:the |a |this |my )?(?:chart|plot|graph)$/i,"");
     let period, lambda;
-    const window = new RegExp("\\s+(?:between|from|over|covering) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i");
+    const window = new RegExp("\\s+(?:between|from|over|covering) "+rangeDate+" (?:and|to|through|until) "+rangeDate+"$","i");
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
-    const sinceWindow = /\s+(?:since|starting (?:in|from|at)|from) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
-    const throughWindow = /\s+(?:through|up to|ending (?:in|at)|until) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;
+    const sinceWindow = new RegExp("\\s+"+openStart+" +"+rangeDate+"$","i");
+    const throughWindow = new RegExp("\\s+(?:through|up to|ending (?:in|at|on)|until) +"+rangeDate+"$","i");
     const shortWindow = /\s+(?:between |from |for |over |covering )?(\d{4}|\d{2})\s*[–—-]\s*(\d{4}|\d{2})$/;
     const smoothing = /\s+(?:with|using) (?:lambda|λ)\s*=?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i;
     for (let i=0;i<2;i++) {
@@ -2435,12 +2457,12 @@ const ChartCommands = (() => {
         /\b(?:unemployment|jobless|participation|epop|employment|wage|pay|tracker)\b.*\b(?:16\s*[–—-]\s*(?:19|24)|25\s*[–—-]\s*54)$/i.test(text);
       const dates=!period && (text.match(window) || (!isBaseDate && !ageBand && text.match(shortWindow)));
       const single=!period && !isBaseDate && text.match(singleWindow);
-      const since=!period && text.match(sinceWindow);
+      const since=!period && (text.match(namedSeriesOnwards) || text.match(sinceWindow));
       const through=!period && text.match(throughWindow);
       const hpLambda = lambda===undefined && text.match(smoothing);
-      if (dates) {period=dates.slice(1);text=text.slice(0,dates.index);}
-      else if (since) {period=[since[1],null];text=text.slice(0,since.index);}
-      else if (through) {period=[null,through[1]];text=text.slice(0,through.index);}
+      if (dates) {period=dates.slice(1).map(date=>dateOnlyEndpoint(date) || date);text=text.slice(0,dates.index);}
+      else if (since) {period=[dateOnlyEndpoint(since[1]) || since[1],null];text=text.slice(0,since.index);}
+      else if (through) {period=[null,dateOnlyEndpoint(through[1]) || through[1]];text=text.slice(0,through.index);}
       else if (single) {period=[single[1],single[1]];text=text.slice(0,single.index);}
       else if (hpLambda) {lambda=Number(hpLambda[1]);text=text.slice(0,hpLambda.index);}
       else break;

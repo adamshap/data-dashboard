@@ -6578,6 +6578,11 @@ function initChartCommands() {
     buttonFor("Show the last 5 years","","Last 5 years"),
     buttonFor("Make this a bar chart","","Use bars"),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
+    buttonFor("Go back to January 2020","","Start in Jan 2020"),
+    buttonFor("Add recession bars","","Recession bars"),
+    buttonFor("Change the color to green","","Change color"),
+    buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
+    buttonFor("Detrend this series using a linear trend","","Linear detrend"),
   );
   function cumulativeChoices(typed) {
     const anchor=ChartCommands.anchoredOperand(typed);
