@@ -24,20 +24,19 @@
     <meta property="og:image:alt" content="Real consumer spending (PCE) growth, by Adam Hale Shapiro." />
     <meta name="twitter:image" content="https://adamshap.github.io/data-dashboard/spending-preview.png" />
     <link rel="stylesheet" href="style.css" />
-    <script src="assets/chart.umd.min.js" defer></script>
     <script src="assets/data-loader.js" defer></script>
-    <script src="assets/chart-commands.js" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/barometer.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
-  <body data-dashboard="spending">
+  <body data-overview data-dashboard="spending">
     <main>
       <div class="dashboard-navigation">
         <nav class="dashboard-tabs" aria-label="Dashboard sections">
           <a href="./">Inflation</a>
           <a href="spending.html" aria-current="page">Real activity</a>
           <a href="labor.html">Labor market</a>
+          <a href="chart-genie.html">Chart Genie</a>
         </nav>
         <nav class="dashboard-related" aria-label="Other dashboards">
           <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI</a>
@@ -48,182 +47,7 @@
         <div>
           <h1>Real activity dashboard</h1>
         </div>
-        <a id="excel" href="spending.xlsx">All data <span>Excel ↗</span></a>
       </div>
-      <section aria-label="Real activity chart" class="chart-section">
-        <div class="toolbar">
-          <div class="series-control">
-            <details id="series-picker">
-              <summary aria-label="Choose series">
-                <span id="series-count">Choose series</span
-                ><span id="series-badge">1</span>
-              </summary>
-              <div class="series-panel">
-                <div class="picker-top">
-                  <label class="sr-only" for="series-search"
-                    >Find a series</label
-                  ><input
-                    id="series-search"
-                    type="search"
-                    placeholder="Find a series…"
-                    autocomplete="off"
-                  />
-
-                  <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><p>Selected</p><div id="picker-selected-list"></div></section>
-                  <div
-                    class="series-categories"
-                    role="group"
-                    aria-label="Series categories"
-                  >
-                    <button type="button" data-family="All" aria-pressed="true">All</button>
-                    <button type="button" data-family="Households" aria-pressed="false">Households</button>
-                    <button type="button" data-family="Housing investment" aria-pressed="false">Housing investment</button>
-                    <button type="button" data-family="Businesses" aria-pressed="false">Businesses</button>
-                    <button type="button" data-family="Government" aria-pressed="false">Government</button>
-                    <button type="button" data-family="Foreign" aria-pressed="false">Foreign</button>
-                    <button type="button" data-family="Conditions" aria-pressed="false">Conditions</button>
-                    <button type="button" data-family="Sentiment" aria-pressed="false">Sentiment</button>
-                  </div>
-                </div>
-                <div class="picker-options">
-                  <div id="series-menu"></div>
-                  <p id="series-empty" hidden>
-                    No matching series. Try another category or search term.
-                  </p>
-                </div>
-                <div class="picker-footer">
-                  <button id="series-reset" type="button">Reset</button>
-                  <p id="selection-status" role="status">
-                    Compare up to five series
-                  </p>
-                  <button id="series-done" type="button">Done</button>
-                </div>
-              </div>
-            </details>
-          </div>
-          <label
-            >Rate<select id="rate">
-              <option value="year">Year-over-year</option>
-              <option value="six">6-month annualized</option>
-              <option value="three">3-month annualized</option>
-              <option value="annualized">1-month annualized</option>
-              <option value="monthly">Monthly change</option>
-            </select></label
-          >
-          <div class="range-options">
-            <div class="presets" aria-label="Chart date range">
-              <button data-years="1" aria-pressed="false">1Y</button
-              ><button data-years="2" aria-pressed="false">2Y</button
-              ><button data-years="5" aria-pressed="true">5Y</button
-              ><button data-years="10" aria-pressed="false">10Y</button
-              ><button data-years="20" aria-pressed="false">20Y</button
-              ><button data-years="all" aria-pressed="false">All</button>
-            </div>
-            <label class="recession-option"
-              ><input
-                type="checkbox"
-                id="recessions"
-                disabled
-              />Recessions</label
-            >
-          </div>
-        </div>
-        <div class="chart-legend-row">
-          <div id="legend" aria-label="Selected indicators"></div>
-          <div class="chart-style" role="group" aria-label="Chart style">
-            <button type="button" data-chart-style="bar" aria-pressed="true">Bars</button>
-            <button type="button" data-chart-style="line" aria-pressed="false">Lines</button>
-          </div>
-        </div>
-        <p class="chart-feedback" id="chart-feedback" role="status"></p>
-        <div class="canvas-wrap">
-          <p id="empty-chart" hidden>
-            Choose a series above to start comparing real activity.
-          </p>
-          <canvas
-            id="chart"
-            role="img"
-            aria-label="Real activity and sentiment over time. Exact chart values are available in the CSV download."
-          ></canvas>
-        </div>
-        <div class="date-slider" id="date-slider" role="group" aria-label="Chart date range slider" hidden>
-          <button type="button" id="slider-start-button" class="date-endpoint" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-range-picker"><span>From</span><span id="slider-start-label"></span></button>
-          <div class="date-slider-track">
-            <span class="date-slider-rail" aria-hidden="true"></span>
-            <input id="slider-start" type="range" min="0" max="1" step="1" value="0" aria-label="Chart start date" />
-            <input id="slider-end" type="range" min="0" max="1" step="1" value="1" aria-label="Chart end date" />
-          </div>
-          <button type="button" id="slider-end-button" class="date-endpoint" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-range-picker"><span>To</span><span id="slider-end-label"></span></button>
-
-          <div class="date-range-panel" id="date-range-picker" hidden role="dialog" aria-label="Choose date range">
-            <div class="date-range-targets" role="group" aria-label="Choose start or end month">
-              <button type="button" id="range-start-target" aria-pressed="true">From<span id="range-start-label"></span></button>
-              <button type="button" id="range-end-target" aria-pressed="false">To<span id="range-end-label"></span></button>
-            </div>
-            <p id="range-hint" role="status">Choose the start month.</p>
-            <div class="range-year-controls">
-              <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
-              <select id="range-year" aria-label="Year"></select>
-              <button type="button" id="range-year-next" aria-label="Next year">›</button>
-            </div>
-            <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
-            <div class="date-range-actions">
-              <button type="button" id="range-cancel">Cancel</button>
-              <button type="button" id="range-apply">Apply</button>
-            </div>
-          </div>
-        </div>
-        <div class="range-group">
-          <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
-          ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>
-        </div>
-        <details class="sources">
-          <summary>Sources &amp; notes</summary>
-          <p id="chart-context-note" class="note" hidden></p>
-          <p id="chart-note" hidden></p>
-          <p data-source-series="gscpi" hidden><a href="https://www.newyorkfed.org/research/policy/gscpi">New York Fed GSCPI</a>: Global supply-chain pressure, in published standard deviations. Not an official FRBNY or Federal Reserve estimate.</p>
-          <p data-source-series="shortage" hidden><a href="https://www.matteoiacoviello.com/shortages.html">Caldara et al. Shortage Index</a>: Overall U.S. news-based shortage index.</p>
-          <p data-source-series="epu" hidden><a href="https://www.policyuncertainty.com/us_monthly.html">U.S. Economic Policy Uncertainty</a>: Baker, Bloom and Davis news-based index from ten newspapers; latest month may be preliminary.</p>
-          <p data-source-series="epu_monetary epu_fiscal" hidden><a href="https://www.policyuncertainty.com/categorical_epu.html">U.S. categorical EPU</a>: Baker, Bloom and Davis indexes, each normalized to a 1985–2010 mean of 100. Categories overlap and do not sum to the overall index.</p>
-          <p data-source-series="output_gap" hidden><a href="https://fred.stlouisfed.org/series/GDPPOT">CBO potential GDP</a>: Output gap = 100 × (BEA real GDP / CBO potential GDP − 1). Observed quarters only; percent of potential, not growth.</p>
-          <p data-source-series="productivity_nonfarm productivity_business productivity_manufacturing" hidden><a href="https://www.bls.gov/productivity/">BLS labor productivity</a>: Quarterly real output per hour, seasonally adjusted; business, nonfarm business and manufacturing sectors.</p>
-          <p data-source-series="tfp tfp_util" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/total-factor-productivity-tfp/">SF Fed TFP</a>: Fernald’s business-sector total factor productivity, with and without utilization adjustment. Annualized log growth; quarterly observations. Fernald (2014), FRBSF Working Paper 2012-19.</p>
-          <p data-source-series="census_materials census_orders" hidden><a href="https://www.census.gov/programs-surveys/qpc/data/tables.html">Census QPC</a>: Weighted percentages of manufacturing plants reporting materials shortages or insufficient orders among those reporting a reason for operating below full capacity. Quarterly, not seasonally adjusted.</p>
-          <p data-source-series="census_idea" hidden><a href="https://www.census.gov/economic-indicators/econ_assets/econindex/index.html">Census IDEA</a>: Composite of 15 seasonally adjusted economic indicators; published monthly index from the current daily vintage.</p>
-          <p data-source-series="housing_permits housing_under_construction housing_completions" hidden><a href="https://www.census.gov/construction/nrc/">Census / HUD residential construction</a>: Growth rates calculated from seasonally adjusted housing quantities. Year-over-year growth is used in the heat map.</p>
-          <p data-source-series="housing_starts" hidden><a href="https://fred.stlouisfed.org/series/HOUST">Census / HUD housing starts</a>: Growth rates calculated from seasonally adjusted U.S. housing starts. Year-over-year growth is used in the heat map.</p>
-          <p data-source-series="vehicle_assemblies" hidden><a href="https://fred.stlouisfed.org/series/MVATOTASSS">Federal Reserve vehicle assemblies</a>: U.S. cars and trucks; millions, seasonally adjusted annual rate. Covers the U.S., rather than all of North America.</p>
-          <p data-source-series="real_net_exports real_inventory_investment" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA GDP</a>: Official net exports and change in private inventories, in billions of chained 2017 dollars at annual rates. Dollar flows may be negative and are not percentage growth rates.</p>
-          <p data-source-series="gdp_contrib_consumption gdp_contrib_investment gdp_contrib_government gdp_contrib_net_exports" hidden><a href="https://apps.bea.gov/iTable/?categories=survey&amp;isuri=1&amp;nipa_table_list=2&amp;reqid=19&amp;step=3">BEA NIPA Table 1.1.2</a>: Contributions to quarterly real GDP growth, in annualized percentage points.</p>
-          <p data-source-series="real_data_centers" hidden><a href="https://apps.bea.gov/national/Release/XLS/Underlying/Section5All_xls.xlsx">BEA fixed investment</a>: Data-center structures within nonresidential fixed investment; excludes equipment. Quarterly data begin in 2020, so no 2016-2019 benchmark is available.</p>
-          <p data-source-series="real_pce real_goods real_services real_durables real_nondurables real_services_housing real_services_health real_services_transport real_services_recreation real_services_food real_services_finance real_services_other real_services_nonprofit" hidden><a href="https://www.bea.gov/data/consumer-spending/main">BEA household spending</a>: Official inflation-adjusted spending aggregates, seasonally adjusted. Chained-dollar components are not additive.</p>
-          <p data-source-series="real_gdp real_gdi real_gdp_gdi_average real_final_sales real_gdp_per_capita real_private_final real_domestic_final real_business real_equipment real_structures real_intellectual real_residential real_government real_federal real_defense real_nondefense real_state_local real_exports real_exports_goods real_exports_services real_imports real_imports_goods real_imports_services" hidden><a href="https://www.bea.gov/data/gdp/gross-domestic-product">BEA real GDP</a>: Quarterly real aggregates. Government excludes transfers. Exports are foreign purchases of U.S. output; imports are domestic purchases from abroad. Chained-dollar components are not additive.</p>
-          <p data-source-series="industrial_production manufacturing_production ip_durable ip_nondurable ip_mining ip_utilities ip_motor_vehicles ip_consumer_goods ip_business_equipment ip_defense ip_construction_supplies ip_materials capacity_utilization capacity_manufacturing capacity_mining capacity_utilities" hidden><a href="https://www.federalreserve.gov/releases/g17/current/">Federal Reserve G.17</a>: Industrial output volumes and capacity utilization, via FRED. Utilization is percent of capacity.</p>
-          <p data-source-series="real_retail" hidden><a href="https://fred.stlouisfed.org/series/RRSFS">Real retail sales</a>: Census sales deflated by CPI-U, published by FRED.</p>
-          <p data-source-series="consumer_sentiment consumer_conditions consumer_expectations" hidden><a href="https://www.sca.isr.umich.edu/tables.html">University of Michigan Surveys of Consumers</a>: Published consumer sentiment, current conditions and expectations indexes.</p>
-          <p data-source-series="business_conditions business_outlook business_capex_outlook" hidden><a href="https://www.philadelphiafed.org/surveys-and-data/regional-economic-analysis/manufacturing-business-outlook-survey">Philly Fed business sentiment</a>: Current conditions and six-month outlook indexes. Regional manufacturing survey; net percent reporting increases.</p>
-          <p data-source-series="bbscdi scb_sentiment" hidden><a href="https://www.federalreserve.gov/econres/notes/feds-notes/measurement-and-effects-of-supply-chain-bottlenecks-using-natural-language-processing-20230206.html">Beige Book supply chains (Federal Reserve Board)</a>: Disruptions: Kliesen &amp; Werner (2022). Bottleneck sentiment: Soto (2023). Eight releases per year; higher readings signal more supply-chain pressure.</p>
-          <p data-source-series="gdpnow_atlanta gdpnow_ny" hidden><a href="https://www.atlantafed.org/cqer/research/gdpnow">Atlanta Fed GDPNow</a> and <a href="https://www.newyorkfed.org/research/policy/nowcast/">New York Fed Staff Nowcast</a>. Quarterly real GDP growth forecasts at an annual rate. The New York Fed’s current series starts after 2019.</p>
-          <p data-source-series="new_home_sales" hidden><a href="https://fred.stlouisfed.org/series/HSN1F">Census / HUD new home sales</a>: Sales of new single-family houses.</p>
-          <p data-source-series="fhfa_house_prices" hidden><a href="https://fred.stlouisfed.org/series/HPIPONM226S">FHFA purchase-only house price index</a>: Seasonally adjusted national index.</p>
-          <p data-source-series="mortgage_rate_30y" hidden><a href="https://www.freddiemac.com/pmms">Freddie Mac mortgage rates</a>: Monthly average of weekly 30-year fixed rates.</p>
-          <p data-source-series="real_manufacturing_trade_sales" hidden><a href="https://fred.stlouisfed.org/series/CMRMTSPL">Real manufacturing and trade sales</a>: Historical series published by the St. Louis Fed.</p>
-          <p data-source-series="real_income_ex_transfers personal_saving_rate" hidden><a href="https://www.bea.gov/data/income-saving/personal-income">BEA personal income and saving</a>. The saving rate is a share of disposable personal income.</p>
-          <p data-source-series="real_income" hidden><a href="https://fred.stlouisfed.org/series/RPI">Real personal income (BEA/FRED)</a>: Inflation-adjusted income before personal taxes.</p>
-          <p data-source-series="real_disposable_income" hidden><a href="https://fred.stlouisfed.org/series/DSPIC96">Real disposable personal income (BEA/FRED)</a>: Income after personal taxes, adjusted for inflation.</p>
-          <p data-source-series="news_sentiment" hidden><a href="https://www.frbsf.org/research-and-insights/data-and-indicators/daily-news-sentiment-index/">Daily News Sentiment Index</a>: Monthly average of the daily news index; the latest month may be partial. Updated weekly by the SF Fed. Buckman, Shapiro, Sudhof and Wilson (2020), based on Shapiro, Sudhof and Wilson (2020).</p>
-          <p data-source-series="nominal_manufacturing_shipments nominal_manufacturing_orders nominal_durable_shipments nominal_durable_orders nominal_ex_transport_orders nominal_core_capital_shipments nominal_core_capital_orders" hidden><a href="https://www.census.gov/manufacturing/m3/">Census shipments and orders</a>: Published nominal dollar values, seasonally adjusted. Core capital goods exclude defense and aircraft.</p>
-          <p data-source-series="real_manufacturing_shipments real_manufacturing_orders real_durable_shipments real_durable_orders real_ex_transport_orders real_core_capital_shipments real_core_capital_orders" hidden><a href="https://www.bls.gov/ppi/">PPI-adjusted manufacturing estimates</a>: Census dollar values divided by BLS producer-price indexes. Approximate volume proxies; the Excel download includes deflators and methods.</p>
-          <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: Gray bands show NBER recession months.</p>
-          <p id="source-help" hidden>Select a measure name for a brief definition.</p>
-        </details>
-        <div class="chart-actions">
-          <button id="csv">Chart data <span>CSV ↓</span></button
-          ><button id="png">Save chart <span>PNG ↓</span></button>
-          <button id="share" type="button">Share this chart</button>
-        </div>
-        <p id="share-status" class="note" role="status" hidden></p>
-      </section>
       <section class="heatmap-section inflation-pressure" aria-labelledby="activity-pressure-heading">
         <h2 id="activity-pressure-heading">Current Real Activity</h2>
         <div class="barometer-grid">

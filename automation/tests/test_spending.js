@@ -110,7 +110,8 @@ assert.equal(ctx.heatmapScore(18,0,1),18,"Display scale must not clip the report
 assert.ok(ctx.heatmapLegendGradient().startsWith("linear-gradient(to right, "+ctx.heatmapColor(-3)+" 0%"));
 assert.ok(ctx.heatmapLegendGradient().endsWith(ctx.heatmapColor(3)+" 100%)"));
 const html=fs.readFileSync(path.join(root,"spending.html"),"utf8");
-const shown=[...html.matchAll(/data-source-series="([^"]+)"/g)].flatMap(m=>m[1].split(/\s+/));
+const genie=fs.readFileSync(path.join(root,"chart-genie.html"),"utf8");
+const shown=[...genie.matchAll(/data-source-series="([^"]+)"/g)].flatMap(m=>m[1].split(/\s+/));
 for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source explanation");
 assert.ok(html.includes('aria-current="page">Real activity'));
 assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1>Inflation dashboard</h1>'));

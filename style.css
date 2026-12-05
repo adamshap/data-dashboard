@@ -1889,3 +1889,18 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
   .command-series-choice-group { gap: 1px 6px; padding-bottom: 1px; }
   .command-series-choice-group button { min-height: 28px; padding-inline: 2px; }
 }
+
+
+.picker-dashboard + .picker-dashboard { margin-top:12px; border-top:1px solid #e1e7ea; }
+.picker-dashboard h3 { margin:8px 0 5px; padding-inline:8px; font-size:15px; font-weight:600; color:#174f7c; }
+.genie-downloads { position:relative; flex:none; color:#174f7c; font-size:14px; }
+.genie-downloads summary { cursor:pointer; padding:6px 0 6px 8px; }
+.genie-downloads summary span { color:#60727d; }
+.genie-downloads > div { position:absolute; z-index:5; right:0; min-width:125px; padding:5px; background:white; border:1px solid #dce4e8; border-radius:8px; box-shadow:0 6px 20px #24364018; }
+.genie-downloads a { display:block; padding:6px 9px; white-space:nowrap; }
+@media (max-width:480px) {
+  .dashboard-tabs a { font-size:14px; padding-inline:3px; }
+}
+@media (max-width:340px) {
+  .dashboard-tabs a { font-size:13px; padding-inline:2px; }
+}

@@ -24,20 +24,19 @@
     <meta property="og:image:alt" content="U.S. labor market indicators, by Adam Hale Shapiro." />
     <meta name="twitter:image" content="https://adamshap.github.io/data-dashboard/labor-preview.png" />
     <link rel="stylesheet" href="style.css" />
-    <script src="assets/chart.umd.min.js" defer></script>
     <script src="assets/data-loader.js" defer></script>
-    <script src="assets/chart-commands.js" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/barometer.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
-  <body data-dashboard="labor">
+  <body data-overview data-dashboard="labor">
     <main>
       <div class="dashboard-navigation">
         <nav class="dashboard-tabs" aria-label="Dashboard sections">
           <a href="./">Inflation</a>
           <a href="spending.html">Real activity</a>
           <a href="labor.html" aria-current="page">Labor market</a>
+          <a href="chart-genie.html">Chart Genie</a>
         </nav>
         <nav class="dashboard-related" aria-label="Other dashboards">
           <a href="https://adamshap.github.io/ismi-webapp/ism_webapp.html">ISMI</a>
@@ -48,145 +47,7 @@
         <div>
           <h1>Labor market dashboard</h1>
         </div>
-        <a id="excel" href="labor.xlsx">All data <span>Excel ↗</span></a>
       </div>
-      <section aria-label="Labor market chart" class="chart-section">
-        <div class="toolbar">
-          <div class="series-control">
-            <details id="series-picker">
-              <summary aria-label="Choose series">
-                <span id="series-count">Choose series</span
-                ><span id="series-badge">1</span>
-              </summary>
-              <div class="series-panel">
-                <div class="picker-top">
-                  <label class="sr-only" for="series-search"
-                    >Find a series</label
-                  ><input
-                    id="series-search"
-                    type="search"
-                    placeholder="Find a series…"
-                    autocomplete="off"
-                  />
-
-                  <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><p>Selected</p><div id="picker-selected-list"></div></section>
-                  <div
-                    class="series-categories"
-                    role="group"
-                    aria-label="Series categories"
-                  >
-<button type="button" data-family="All" aria-pressed="true">All</button>
-<button type="button" data-family="Pay" aria-pressed="false">Wages &amp; pay</button>
-<button type="button" data-family="Jobs" aria-pressed="false">Jobs &amp; workers</button>
-</div>
-                </div>
-                <div class="picker-options">
-                  <div id="series-menu"></div>
-                  <p id="series-empty" hidden>
-                    No matching series. Try another category or search term.
-                  </p>
-                </div>
-                <div class="picker-footer">
-                  <button id="series-reset" type="button">Reset</button>
-                  <p id="selection-status" role="status">
-                    Compare up to five series
-                  </p>
-                  <button id="series-done" type="button">Done</button>
-                </div>
-              </div>
-            </details>
-          </div>
-          <label
-            >Display<select id="rate">
-              <option value="year">Year-over-year</option>
-              <option value="six">6-month annualized</option>
-              <option value="three">3-month annualized</option>
-              <option value="annualized">1-month annualized</option>
-              <option value="monthly">Monthly change</option>
-            </select></label
-          >
-          <div class="range-options">
-            <div class="presets" aria-label="Chart date range">
-              <button data-years="1" aria-pressed="false">1Y</button
-              ><button data-years="2" aria-pressed="false">2Y</button
-              ><button data-years="5" aria-pressed="true">5Y</button
-              ><button data-years="10" aria-pressed="false">10Y</button
-              ><button data-years="20" aria-pressed="false">20Y</button
-              ><button data-years="all" aria-pressed="false">All</button>
-            </div>
-            <label class="recession-option"
-              ><input
-                type="checkbox"
-                id="recessions"
-                disabled
-              />Recessions</label
-            >
-          </div>
-        </div>
-        <div class="chart-legend-row">
-          <div id="legend" aria-label="Selected indicators"></div>
-          <div class="chart-style" role="group" aria-label="Chart style">
-            <button type="button" data-chart-style="bar" aria-pressed="false">Bars</button>
-            <button type="button" data-chart-style="line" aria-pressed="true">Lines</button>
-          </div>
-        </div>
-        <p class="chart-feedback" id="chart-feedback" role="status"></p>
-        <div class="canvas-wrap">
-          <p id="empty-chart" hidden>
-            Choose a series above to start comparing labor market.
-          </p>
-          <canvas
-            id="chart"
-            role="img"
-            aria-label="Labor market indicators over time. Exact chart values are available in the CSV download."
-          ></canvas>
-        </div>
-        <div class="date-slider" id="date-slider" role="group" aria-label="Chart date range slider" hidden>
-          <button type="button" id="slider-start-button" class="date-endpoint" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-range-picker"><span>From</span><span id="slider-start-label"></span></button>
-          <div class="date-slider-track">
-            <span class="date-slider-rail" aria-hidden="true"></span>
-            <input id="slider-start" type="range" min="0" max="1" step="1" value="0" aria-label="Chart start date" />
-            <input id="slider-end" type="range" min="0" max="1" step="1" value="1" aria-label="Chart end date" />
-          </div>
-          <button type="button" id="slider-end-button" class="date-endpoint" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-range-picker"><span>To</span><span id="slider-end-label"></span></button>
-
-          <div class="date-range-panel" id="date-range-picker" hidden role="dialog" aria-label="Choose date range">
-            <div class="date-range-targets" role="group" aria-label="Choose start or end month">
-              <button type="button" id="range-start-target" aria-pressed="true">From<span id="range-start-label"></span></button>
-              <button type="button" id="range-end-target" aria-pressed="false">To<span id="range-end-label"></span></button>
-            </div>
-            <p id="range-hint" role="status">Choose the start month.</p>
-            <div class="range-year-controls">
-              <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
-              <select id="range-year" aria-label="Year"></select>
-              <button type="button" id="range-year-next" aria-label="Next year">›</button>
-            </div>
-            <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
-            <div class="date-range-actions">
-              <button type="button" id="range-cancel">Cancel</button>
-              <button type="button" id="range-apply">Apply</button>
-            </div>
-          </div>
-        </div>
-        <div class="range-group">
-          <label>From<span id="mobile-start" aria-hidden="true">Choose month</span><input type="month" id="start" /></label
-          ><label>To<span id="mobile-end" aria-hidden="true">Choose month</span><input type="month" id="end" /></label>
-        </div>
-        <details class="sources">
-          <summary>Sources &amp; notes</summary>
-          <p id="chart-context-note" class="note" hidden></p>
-          <p id="chart-note" hidden></p>
-          <div id="labor-source-summary">Choose an indicator to see its source and definition.</div>
-          <p id="recession-source" hidden><a href="https://fred.stlouisfed.org/series/USREC">Recessions</a>: NBER recession months.</p>
-          <p id="source-help" hidden>Select a measure name for a brief definition.</p>
-        </details>
-        <div class="chart-actions">
-          <button id="csv">Chart data <span>CSV ↓</span></button
-          ><button id="png">Save chart <span>PNG ↓</span></button>
-          <button id="share" type="button">Share this chart</button>
-        </div>
-        <p id="share-status" class="note" role="status" hidden></p>
-      </section>
       <section class="heatmap-section inflation-pressure labor-pressure" aria-labelledby="labor-pressure-heading">
         <h2 id="labor-pressure-heading">Current Labor Market Pressure</h2>
         <div class="labor-barometers">

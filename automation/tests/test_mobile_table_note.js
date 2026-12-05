@@ -45,7 +45,7 @@ assert.equal(context.selectedSourceVisible("headline core",["headline"]),true);
 assert.equal(context.selectedSourceVisible("headline core",["cpi"]),false);
 assert.equal(context.selectedSourceVisible("exp_ny_1 exp_ny_3",["exp_ny_5"]),false);
 assert.equal(context.selectedSourceVisible("headline core",[]),false);
-const html=fs.readFileSync(path.join(__dirname,"../../index.html"),"utf8"),
+const html=fs.readFileSync(path.join(__dirname,"../../chart-genie.html"),"utf8"),
   mainSources=html.slice(html.indexOf('<details class="sources">'),html.indexOf('</details>',html.indexOf('<details class="sources">'))),
   sourceGroups=[...mainSources.replace(/<p class="source-license"[^>]*>[\s\S]*?<\/p>/g,"").matchAll(/data-source-series="([^"]+)"/g)].map(m=>m[1]),
   series=JSON.parse(fs.readFileSync(path.join(__dirname,"../../data.json"),"utf8")).series;
