@@ -278,7 +278,11 @@ const ChartCommands = (() => {
     [/^how (?:are|do) (?:businesses|companies|firms) feel(?:ing)? about (?:the )?economy$/, "business confidence"],
     [/^(?:are (?:factories|manufacturers) producing (?:more|less)|how (?:are|is) (?:factories|manufacturing) (?:doing|holding up))$/, "industrial output"],
   ];
-  const supplySubject="(?:supply(?: side(?: of the economy)?| chains?| constraints?| bottlenecks?| shortages?| disruptions?| issues?| problems?)?|(?:material|product|goods) shortages?|shortages|bottlenecks|shipping(?: costs?| delays?| bottlenecks?| constraints?| disruptions?| problems?)?|shipments|freight(?: costs?| delays?| bottlenecks?)?)";
+  const supplySubject="(?:supply(?: side(?: of the economy)?| chains?| constraints?| bottlenecks?| shortages?| disruptions?| issues?| problems?)?|(?:material|product|goods) shortages?|shortages|(?:manufacturing |production )?bottlenecks|shipping(?: costs?| delays?| bottlenecks?| constraints?| disruptions?| problems?)?|shipments|freight(?: costs?| delays?| bottlenecks?)?)";
+  const supplyDriver="(?:(?:the|a|an) )?(?:(?:negative|positive|adverse|recent|ongoing|new|constrained|limited) )?(?:supply(?: side)? shocks?|"+supplySubject+")";
+  const supplyOutcome="(?:the )?(?:(?:us|u s|american|overall) )?(?:economy|economic growth|growth|real activity|output|production|gdp|inflation|prices)";
+  const pricePressure="(?:the )?(?:(?:today s|todays|current|recent|high|elevated|rising|higher|persistently high) )?(?:inflation|price pressures?|prices|price increases?|inflation surge|rise in prices)";
+  const supplyAttribution="(?:because of|due to|coming from|driven by|caused by|explained by|attributed to|attributable to|tied to|from|linked to|the result of)";
   const supplyQuestions=[
     new RegExp("^(?:how (?:is|are)|what is (?:(?:happening|going on) (?:with|to)|causing|behind)|what about) (?:the )?"+supplySubject+
       "(?: (?:doing|looking|holding up|changing|evolving))?$"),
@@ -286,6 +290,17 @@ const ChartCommands = (() => {
       " (?:still )?(?:tight|tightening|constrained|restricted|backed up|delayed|easing|improving|worsening|rising|falling|going (?:up|down)|higher|lower|back to normal|getting (?:better|worse|tighter|looser|more constrained|less constrained)|getting in the way|(?:drive|driving|push up|pushing up|raise|raising|affect|affecting|contribute to|contributing to|keeping up) (?:prices|inflation)|(?:limit|limiting|hold back|holding back|affect|affecting|hurt|hurting) (?:production|output))|are there (?:any |still )?"+supplySubject+")$"),
     /^(?:is (?:the )?(?:economy|production|output|manufacturing) (?:still )?constrained by (?:supply|shipping(?: delays)?|(?:material )?shortages)|how constrained (?:is|are) (?:the )?(?:supply|shipping|supply chains?|production)|are (?:materials|goods|inputs) (?:still )?in short supply)$/,
     /^(?:is inflation (?:coming from|driven by|due to) (?:the )?supply(?: side| problems| constraints)?|how much (?:is supply (?:driving|affecting|contributing to) inflation|of inflation (?:is|comes) from (?:the )?supply(?: side| constraints)?))$/,
+    new RegExp("^(?:(?:are|is|have|has|do|does|did|could|can|how (?:are|is|have|has|do|does|did)) "+supplyDriver+
+      " (?:(?:still|really|already) )?(?:hit|hitting|hurt|hurting|affect|affected|affecting|weigh on|weighing on|slow|slowing|holding back|disrupt|disrupting|spill over into|spilling over into|drive|driving|raise|raising|push up|pushing up) "+supplyOutcome+")$"),
+    new RegExp("^(?:what(?:s| is) the (?:effect|impact) of "+supplyDriver+" on "+supplyOutcome+
+      "|(?:is|are|was|were) "+supplyOutcome+" (?:being )?(?:hit|hurt|slowed|affected|held back) by "+supplyDriver+")$"),
+    new RegExp("^(?:(?:how much|how much of|what (?:share|part|portion|fraction|percentage) of) "+pricePressure+
+      " (?:(?:is|are|was|were|can be) "+supplyAttribution+"|comes? from|stems? from) "+supplyDriver+")$"),
+    new RegExp("^(?:(?:why|how much) )?(?:is|are|was|were) "+pricePressure+
+      "(?: (?:so |still )?(?:high|higher|elevated|rising|up|sticky))? "+supplyAttribution+" "+supplyDriver+"$"),
+    new RegExp("^(?:how much )?(?:has|have|did) "+pricePressure+" (?:risen|rise|increased|increase|gone up|go up) "+supplyAttribution+" "+supplyDriver+"$"),
+    new RegExp("^(?:how much (?:do|does|did|is|are|has|have)|to what extent (?:do|does|did|is|are)) "+supplyDriver+
+      " (?:drive|driven|driving|affect|affected|affecting|explain|explained|explaining|raise|raised|raising|push up|pushed up|pushing up|contribute to|contributing to|add to|adding to) "+pricePressure+"$"),
   ];
   const jobSearchQuestions=[
     /^(?:(?:is it|has it|did it) (?:(?:getting|becoming|gotten|become|get|now|any|still) )*(?:hard(?:er)?|tough(?:er)?|more difficult|less easy|eas(?:y|ier))|how (?:hard|tough|difficult|easy) is it) to (?:find|get|land|secure) (?:a job|jobs|work|employment)$/,
