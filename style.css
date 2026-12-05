@@ -1725,6 +1725,15 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
 #inflation-barometer > h3 { margin:0; font-size:17px; font-weight:500; line-height:1.25; }
 #inflation-barometer > .barometer-method { margin-top:3px; }
 #activity-pressure-heading + .barometer-grid > .inflation-barometer { padding-top:0; }
+@media (max-width:640px) {
+  body[data-overview] .inflation-barometer { padding-block:5px 7px; }
+  body[data-overview] .barometer-grid { margin-top:6px; gap:6px; }
+  body[data-overview] .barometer-pair { margin-top:5px; }
+  body[data-overview] .barometer-dial { width:min(100%, 252px); margin-inline:auto; }
+  body[data-overview] .barometer-reading { font-size:28px; }
+  body[data-overview] .barometer-history { margin-top:0; }
+  body[data-overview] .barometer-history summary { min-height:32px; padding:6px 10px; }
+}
 @media (max-width:850px) {
   body[data-overview] .dashboard-related { margin-top:3px; }
 }

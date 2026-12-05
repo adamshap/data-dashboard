@@ -54,23 +54,26 @@ const ChartCommands = (() => {
     violet:"#6974a0", purple:"#6974a0", green:"#447457", red:"#ad4a48",
     orange:"#b56f4d", gray:"#647783", grey:"#647783", black:"#243640",
   };
+  const colorTone="(?:light(?:er)?|dark(?:er)?|pale(?:r)?|deep(?:er)?|soft(?:er)?|bright(?:er)?)";
+  const colorStrength="(?:slightly|somewhat|a bit|a little|much|even)";
   function blendColor(from,to,weight) {
     const parts=color=>color.slice(1).match(/../g).map(channel=>parseInt(channel,16));
     const target=parts(to);
     return "#"+parts(from).map((channel,i)=>Math.round(channel+(target[i]-channel)*weight).toString(16).padStart(2,"0")).join("");
   }
   function commandColor(value) {
-    const name=value.trim().toLowerCase().replace(/^the colou?r /,"");
+    const name=value.trim().toLowerCase().replace(/^(?:an? |the )?(?:colou?r )?/,"");
     if (Object.hasOwn(commandColors,name)) return commandColors[name];
     if (/^#[0-9a-f]{6}$/.test(name)) return name;
     if (/^#[0-9a-f]{3}$/.test(name)) return name.replace(/[0-9a-f]/g,digit=>digit+digit);
     const rgb=name.match(/^rgb\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)$/);
     if (rgb && rgb.slice(1).every(channel=>Number(channel)<=255))
       return "#"+rgb.slice(1).map(channel=>Number(channel).toString(16).padStart(2,"0")).join("");
-    const shade=name.match(/^(light|dark|pale|deep) (.+)$/);
+    const shade=name.match(new RegExp("^(?:("+colorStrength+") )?("+colorTone+") (?:shade of )?(.+)$"));
     if (shade) {
-      const base=commandColor(shade[2]);
-      if (base) return blendColor(base,/light|pale/.test(shade[1]) ? "#ffffff" : "#000000",.28);
+      const base=commandColor(shade[3]);
+      const weight=shade[1]==="much" ? .45 : shade[1] && shade[1]!=="even" ? .14 : .28;
+      if (base) return blendColor(base,/^(?:dark|deep)/.test(shade[2]) ? "#000000" : "#ffffff",weight);
     }
     if (typeof Chart==="undefined") return;
     const hex=Chart.helpers?.color(/^[a-z ]+$/.test(name) ? name.replace(/ /g,"") : name)?.hexString?.()?.toLowerCase();
@@ -319,6 +322,30 @@ const ChartCommands = (() => {
     /^(?:are|have) (?:people|workers|job seekers|the unemployed) (?:struggling to (?:find|get|land)|(?:having|had) (?:a (?:harder|tougher|easier) time|(?:more|less) trouble|more difficulty) (?:finding|getting|landing)) (?:a job|jobs|work)$/,
     /^(?:how (?:hard|tough|difficult|easy) is (?:finding|getting|landing) (?:a job|jobs|work)|are (?:jobs|job openings|open jobs) (?:getting|becoming) (?:scarce|scarcer|harder to come by)|how (?:hard|tough|difficult) is (?:the )?job search)$/,
   ];
+  const expectationAudiences={
+    "consumer inflation expectations":["consumers","households","people","americans","families","consumer","household"],
+    "business inflation expectations":["businesses","firms","companies","employers","business","firm"],
+    "market inflation expectations":["markets","investors","traders","bond traders","market","financial markets","financial market participants","bond market","market based","market implied"],
+    "professional inflation forecasts":["professional forecasters","economists","forecasters","professional","professional forecasts"],
+  };
+  const expectationAudienceNames=new Map(Object.entries(expectationAudiences).flatMap(([topic,names])=>names.map(name=>[name,topic])));
+  const expectationAudiencePattern="("+[...expectationAudienceNames.keys()].sort((a,b)=>b.length-a.length).join("|")+")";
+  const expectationMeasure="(?:inflation expectations|price expectations|expected inflation|anticipated inflation|expected price growth|inflation forecasts?|inflation outlook|expectations(?: (?:for|of|about) (?:inflation|prices))?)";
+  const expectationQuestionStart="(?:how (?:high|low|strong|elevated|firm|well anchored|far (?:above|below) target) (?:are|is|were|was)|where (?:are|is|were|was|do|does)|"+
+    "what (?:is|are) (?:the )?(?:level|rate|range) of|"+
+    "what (?:are|is|were|was|(?:is )?(?:happening|going on) (?:with|to))|how (?:are|is|have|has)|(?:are|is|have|has|did|do|does))";
+  const expectationQuestionEnd="(?:headed|heading|going|looking|looking like|at|sit|stand|sitting|standing|holding up|changed|changing|"+
+    "(?:still )?(?:anchored|well anchored|unanchored|high|low|elevated|stable|steady|rising|falling|increasing|decreasing|risen|fallen|increased|decreased|going (?:up or down|up|down)|moving (?:up|down|higher or lower|higher|lower)|picking up|coming down|ticking up|ticking down))";
+  const generalExpectationQuestion=new RegExp("^"+expectationQuestionStart+" (?:the )?(?:"+expectationAudiencePattern+" )?"+expectationMeasure+
+    "(?: "+expectationQuestionEnd+")?$");
+  const expectationAudienceQuestions=[
+    new RegExp("^(?:what|how much|where) (?:do|does|are|did) "+expectationAudiencePattern+
+      " (?:currently )?(?:expect|expecting|forecast|forecasting|project|projecting|think|thinking|see|seeing|believe|believing|anticipate|anticipating|pricing in|price in) .*\\b(?:inflation|prices|price growth)\\b"),
+    new RegExp("^(?:what|how much) (?:inflation|price growth|price increases) (?:do|does|are|did) "+expectationAudiencePattern+
+      " (?:currently )?(?:expect|expecting|forecast|forecasting|project|projecting|anticipate|anticipating|price in|pricing in)(?: .*)?$"),
+    new RegExp("^(?:are|do|does|did) "+expectationAudiencePattern+
+      " (?:currently )?(?:expect|expecting|forecast|forecasting|anticipate|anticipating) (?:inflation|prices) (?:to )?(?:rise|fall|increase|decrease|go up|go down|stay high|stay low|come down|pick up)$"),
+  ];
   function indicatorTopicKey(key,stripSuffix=true) {
     const plain=key
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|(?:id|we would|i would) like to know|(?:i|we) (?:want to know|was wondering|am curious|are curious)|tell me|show me|quick question|just wondering) )+/,"")
@@ -333,13 +360,11 @@ const ChartCommands = (() => {
     if (economyQuestions.some(pattern=>pattern.test(plain))) return "total activity";
     const everyday=everydayTopics.find(([pattern])=>pattern.test(plain));
     if (everyday) return everyday[1];
-    const expected=plain.match(/^(?:what|how much) (?:do|does|are) (consumers|households|businesses|firms|markets|investors|professional forecasters|economists) (?:currently )?(?:expect|expecting|forecast|forecasting) .*\b(?:inflation|prices)\b/);
-    if (expected) {
-      const audience=expected[1];
-      if (["consumers","households"].includes(audience)) return "consumer inflation expectations";
-      if (["businesses","firms"].includes(audience)) return "business inflation expectations";
-      if (["markets","investors"].includes(audience)) return "market inflation expectations";
-      return "professional inflation forecasts";
+    const expectation=plain.match(generalExpectationQuestion);
+    if (expectation) return expectationAudienceNames.get(expectation[1]) || "inflation expectations";
+    for (const pattern of expectationAudienceQuestions) {
+      const audience=plain.match(pattern)?.[1];
+      if (audience) return expectationAudienceNames.get(audience);
     }
     const topic=key
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you) )+/,"")
@@ -430,7 +455,18 @@ const ChartCommands = (() => {
   const companionSeparator=new RegExp("\\s+"+companionPattern+"\\s+","i");
   const comparisonPattern=new RegExp("^(?:show(?: me)?|compare) (.+?) "+companionPattern+" (.+)$","i");
   const wantComparisonLead=new RegExp("^"+politeLead+"i want\\s+(?=.+? "+companionPattern+" )","i");
+  const chartComparisonLead=new RegExp("^"+politeLead+"(?:(?:can|could|would|should) we )?(?:compare|contrast) (?:"+
+    chartBreakdownSubject+" )?(?:to|"+companionPattern+") +","i");
+  function chartComparisonOperand(text) {
+    const corrected=correctRequestVerb(text);
+    const lead=corrected.match(chartComparisonLead)?.[0];
+    if (!lead) return null;
+    const offset=lead.length+text.length-corrected.length;
+    return [text.slice(0,offset),text.slice(offset)];
+  }
   function comparisonOperand(text) {
+    const current=chartComparisonOperand(text);
+    if (current) return current;
     const view=viewOperand(text);
     const corrected=correctRequestVerb(text);
     const compared=corrected.match(new RegExp("^"+politeLead+"compare\\s+","i"))?.[0];
@@ -1555,29 +1591,42 @@ const ChartCommands = (() => {
   function plottedRemoval(target) {
     return target.replace(plotHead,"").replace(plotBeforeNext,"").replace(plotTail,"").trim() || target;
   }
-  const colorValue="(?:(?:light|dark|pale|deep) )?(?:[a-z]+|#[0-9a-f]{3,6}|(?:rgb|hsl)\\([^)]*\\))";
-  const colorChange=new RegExp("^(?:change|set|make|switch|update|adjust) (?:(?:the|its) )?(?:(?:plot|line|bar|series) )?colou?r(?: (?:of|for|on) (.+?))?(?: (?:to|as) (?:the colou?r )?("+colorValue+"))?$","i");
-  const colorPossessive=new RegExp("^(?:change|set|make|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) ("+colorValue+"))?$","i");
-  const paintColor=new RegExp("^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|render|draw|show|display|i want|i'd like|i would like|let's make) (.+?) (?:to (?:be )?|in |as |with |look |be |the colou?r |an? shade of )*("+colorValue+")$","i");
-  const useColor=new RegExp("^(?:use|apply|give) (?:the colou?r )?("+colorValue+") (?:for|to|on) (.+)$","i");
+  const colorValue="(?:(?:"+colorStrength+" )?"+colorTone+" (?:shade of )?)?(?:[a-z]+|#[0-9a-f]{3,6}|(?:rgb|hsl)\\([^)]*\\))";
+  const colorChange=new RegExp("^(?:change|set|make|switch|update|adjust) (?:(?:the|its) )?(?:(?:plot|line|bar|series) )?colou?r(?: (?:of|for|on) (.+?))?(?: (?:to|as) (?:an? |the )?(?:colou?r )?("+colorValue+"))?$","i");
+  const colorPossessive=new RegExp("^(?:change|set|make|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) (?:an? )?("+colorValue+"))?$","i");
+  const paintColor=new RegExp("^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|render|draw|show|display|i want|i'd like|i would like|let's make) (.+?) (?:to (?:be )?|in |as |with |look |be |the colou?r |an? shade of )*(?:an? )?("+colorValue+")$","i");
+  const useColor=new RegExp("^(?:use|apply|give|pick|choose|switch to|go with) (?:an? |the )?(?:colou?r )?("+colorValue+")(?: (?:shade|tone|colou?r))?(?: (?:for|to|on) (.+))?$","i");
   const styleChange=/^(?:make|turn|set|change|adjust|render|give) (.+?) (?:(?:to|as|in) )?(?:a (?:bit|little) |slightly |much |an? )?(lighter|darker|brighter|paler|deeper|thicker|thinner|bolder|wider|narrower|heavier|slimmer|more .+?)(?: (?:colou?r|shade|tone|hue))?(?: by (\d+(?:\.\d+)?) ?%)?$/i;
+  const widthTerms="(?:thicker|thinner|bolder|wider|narrower|heavier|slimmer|finer|skinnier|bold)";
+  const widthChoice=new RegExp("^(?:(?:use|apply|give|pick|choose|draw|switch to|go with) )?(?:an? )?(?:(?:slightly|much|a little|a bit) )?("+widthTerms+") (lines?|bars?|columns?)(?: (?:for|on|to) (.+))?$","i");
+  const widthNamed=new RegExp("^(?:give|draw|render) (.+?) (?:an? )?("+widthTerms+") (lines?|bars?|columns?)$","i");
+  const widthChange=/^(increase|raise|reduce|decrease|lower|cut) (?:the )?(?:(line|bar|column) )?(?:width|weight|thickness)(?: (?:of|for|on) (.+?))?(?: by (\d+(?:\.\d+)?) ?%)?$/i;
+  const styleTargetType=target=>/\b(?:bars?|columns?)\b/i.test(target) ? "bar" : /\blines?\b/i.test(target) ? "line" : undefined;
   function styleAdjustment(text) {
+    text=text.replace(new RegExp(" (\\d+(?:\\.\\d+)?) ?% ("+widthTerms+"|lighter|darker)$","i")," $2 by $1%");
     const phrase=text.match(styleChange);
-    const short=text.match(/^(lighten|darken|thicken|thin) (.+)$/i);
-    if (!phrase && !short) return null;
-    const [,target,term,percentage]=phrase || [null,short[2],({lighten:"lighter",darken:"darker",thicken:"thicker",thin:"thinner"})[short[1].toLowerCase()]];
+    const short=text.match(/^(lighten|darken|thicken|thin(?: out)?|widen|narrow|bolden) (.+)$/i);
+    const named=text.match(widthNamed);
+    const choice=text.match(widthChoice) || (named && [null,named[2],named[3],named[1]]);
+    const change=text.match(widthChange);
+    if (!phrase && !short && !choice && !change) return null;
+    const [,target,term,percentage]=phrase || (short && [null,short[2],({lighten:"lighter",darken:"darker",thicken:"thicker",thin:"thinner","thin out":"thinner",widen:"wider",narrow:"narrower",bolden:"bolder"})[short[1].toLowerCase()]])
+      || (choice && [null,choice[3] || choice[2],choice[1]])
+      || [null,change[3] || change[2] || "it",/^(?:increase|raise)$/i.test(change[1]) ? "wider" : "narrower",change[4]];
     const intent=term.toLowerCase();
-    const generic=/^(?:(?:the|this|that|its) )?(?:(?:line |bar )?colou?r|(?:line )?(?:weight|width|thickness)|lines?|bars?|series|curve|plot)$/i;
+    const generic=/^(?:(?:all|both|every|the|this|these|those|that|its|plotted) )*(?:(?:line |bar )?colou?r|(?:line )?(?:weight|width|thickness)|lines?|bars?|columns?|series|curve|plot|chart|it|them)$/i;
     const series=generic.test(target) ? "it" : plottedRemoval(target
       .replace(/^(?:the )?(?:(?:line |bar )?colou?r|(?:line )?(?:weight|width|thickness)) (?:of|for) /i,"")
       .replace(/(?:'s)? (?:line colou?r|bar colou?r|colou?r|line width|line weight)$/i,""));
     const factor=percentage===undefined ? .25 : Math.max(.01,Math.min(1,Number(percentage)/100));
-    const width=/^(?:thicker|thinner|bolder|wider|narrower|heavier|slimmer)$/.test(intent);
+    const width=new RegExp("^"+widthTerms+"$").test(intent);
     const color=/^(?:lighter|brighter|paler)$/.test(intent) ? "#ffffff" : /^(?:darker|deeper)$/.test(intent) ? "#000000"
       : intent.startsWith("more ") ? commandColor(intent.slice(5)) : undefined;
     if (!width && !color) return null;
-    const adjustment=width ? {widthFactor:/^(?:thinner|narrower|slimmer)$/.test(intent) ? 1-factor : 1+factor} : {color,factor};
-    return {action:"color",series,adjustment,styleLabel:intent};
+    const adjustment=width ? {widthFactor:/^(?:thinner|narrower|slimmer|finer|skinnier)$/.test(intent) ? 1-factor : 1+factor} : {color,factor};
+    const targetType=width && styleTargetType(choice?.[2] || change?.[2] || target);
+    const allTargets=width && generic.test(target) && /\b(?:all|both|every|lines|bars|columns|them)\b/i.test(choice?.[2] || target);
+    return {action:"color",series,adjustment,styleLabel:intent,...(targetType ? {targetType} : {}),...(allTargets ? {allTargets} : {})};
   }
   function colorRequest(text) {
     const explicit=text.match(colorChange) || text.match(colorPossessive);
@@ -1585,7 +1634,8 @@ const ChartCommands = (() => {
     const give=text.match(new RegExp("^give (.+?) (?:an? )?("+colorValue+") (?:line|bars?|colou?r|shade|tone)$","i"));
     const passive=text.match(new RegExp("^(.+?) (?:should be|should look|needs? to be|would look better in) ("+colorValue+")$","i"));
     const paint=text.match(paintColor);
-    const matched=explicit || (reversed && [reversed[0],reversed[2],reversed[1]]) || give || passive || paint;
+    const shade=text.match(new RegExp("^(?:an? )?((?:"+colorStrength+" )?"+colorTone+" (?:shade of )?.+)$","i"));
+    const matched=explicit || (reversed && [reversed[0],reversed[2],reversed[1]]) || give || passive || paint || (shade && [shade[0],undefined,shade[1]]);
     if (!matched) return null;
     let [,series,name]=matched;
     if (explicit && series && !name) {
@@ -1640,6 +1690,18 @@ const ChartCommands = (() => {
     "(?:show(?: me)?|make|plot|draw|display|switch) "+plottedStackSubject+" (?:as|to|in|into) (?:a )?stacked (?:bars?|bar chart|columns?))$","i");
   const unstackPlotted=new RegExp("^"+politeLead+"(?:(?:unstack|separate) "+plottedStackSubject+"|"+
     "(?:show(?: me)?|put|lay|plot|display) "+plottedStackSubject+" side[- ]by[- ]side)$","i");
+  function stackContributionAdd(text) {
+    const position="(?:on top(?: of (?:the )?(?:current |existing )?(?:bars?|stack|chart))?|onto (?:the )?(?:current |existing )?(?:bars?|stack|chart)|into (?:the )?(?:current |existing )?stack)";
+    const match=text.match(new RegExp("^(?:stack (?:on|onto|in)|add to (?:the )?stack) (.+?)(?: "+position+")?$","i"))
+      || text.match(new RegExp("^(?:stack|layer|add|include) (.+?) "+position+"$","i"));
+    if (!match) return null;
+    const parts=match[1].split(/\s*,\s*(?:and )?|\s+(?:and|plus|along with)\s+|\s*&\s*/i).map(name=>{
+      const key=name.toLowerCase().replace(/\bnon[ -]?cyclical\b/g,"acyclical").replace(/-/g," ");
+      const part=key.match(/^(?:(?:the|core|headline|pce) )*(supply|demand|ambiguous|cyclical|acyclical)(?: driven)?(?: (?:inflation|core|headline|pce|contributions?|series|components?|parts?|bars?))*$/);
+      return part && {group:part[1],basis:key.match(/\b(?:core|headline)\b/)?.[0]};
+    });
+    return parts.every(Boolean) ? {action:"stackContributionAdd",parts} : null;
+  }
   const axisDescription="(?:(?:(?:right|left)(?:[- ]hand(?:[- ]side)?|[- ]side)?|primary|secondary|first|second)(?:[- ](?:(?:y[- ]?)?axis|scale))?|[rl]hs|[rl]ha|y[12]|(?:y[- ]?)?axis [12])";
   const axisMove="(?:put|place|move|shift|send|switch|change|set|assign|map|plot|draw|display|show|add|use|keep|have|make)";
   function axisRequest(text) {
@@ -1801,6 +1863,8 @@ const ChartCommands = (() => {
     if (shading) return shading;
     if (stackPlotted.test(candidate)) return {action:"stackPlotted",enabled:true};
     if (unstackPlotted.test(candidate)) return {action:"stackPlotted",enabled:false};
+    const addToStack=stackContributionAdd(candidate);
+    if (addToStack) return addToStack;
     const axis=axisRequest(candidate);
     if (axis) return axis;
     const referenceInput=candidate
@@ -1892,6 +1956,17 @@ const ChartCommands = (() => {
     }
     const cyclical=cyclicalPceRequest(text,period,recentMonths);
     if (cyclical) return cyclical;
+    const againstCurrent=chartComparisonOperand(text)?.[1];
+    if (againstCurrent) {
+      const target=againstCurrent.replace(/^(?:its |their |the )/i,"");
+      const reference=percentReference(target);
+      if (reference) return {action:"referenceLine",...reference};
+      const average=target.match(new RegExp("^"+averageReference+"$","i"));
+      if (average) return {action:"overlay",kind:"benchmark",series:"this series",period:averagePeriod(...average.slice(1),period)};
+      const style=analyzeStyle(againstCurrent);
+      return {action:style.type ? "addChartSeries" : "select",series:style.name,period,
+        ...(recentMonths===undefined ? {} : {months:recentMonths}),...(style.type ? {type:style.type} : {})};
+    }
     if (/^how many (?:job )?(?:openings|vacancies) (?:per|for every|for each) (?:a )?(?:job seeker|unemployed (?:person|worker))$/i.test(text))
       text="show vacancy unemployment ratio";
     const pairQuestion=text.match(/^how (?:do|did|have) (.+?) (?:compare|stack up|differ|move together)(?: (?:over time|historically))?$/i);

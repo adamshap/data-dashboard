@@ -61,7 +61,7 @@ if(savedView) {
   if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
@@ -242,6 +242,9 @@ function seriesLineStyle(s) {
 }
 function lineStyleFor(style,width) {
   return { width: width ?? (style === "bold" ? 4 : 2.4), dash: style === "dashed" ? [8, 5] : [] };
+}
+function barWidthOptions(barWidth=.72) {
+  return {barPercentage:barWidth,maxBarThickness:32*barWidth/.72};
 }
 function chartInputIds(ids=selected, catalog) {
   const hasAnalysis=typeof chartAnalysis!=="undefined" && chartAnalysis.length;
@@ -1638,6 +1641,40 @@ function setContributionStack(enabled) {
   draw();
   return {message:enabled ? "Stacked the contribution bars." : "Separated the contribution bars."};
 }
+async function addToContributionStack(requested) {
+  const bars=chartSeries().filter(item=>seriesChartType(item.id)==="bar");
+  const existing=bars.filter(item=>contributionScope(item));
+  const cyclicalRates=existing.length ? [] : bars.filter(item=>/^(?:cyclical|acyclical)_pce$/.test(item.id));
+  const source=existing[0] || cyclicalRates[0];
+  if (!source) return {error:"Plot a contribution as bars before adding to the stack."};
+  const scope=contributionScope(source) || "cyclicalCore";
+  const basis=scope.endsWith("Core") ? "core" : "headline";
+  if (existing.some(item=>contributionScope(item)!==scope)) return {error:"Choose one contribution breakdown to stack."};
+  const catalog=data.series.filter(item=>contributionScope(item)===scope);
+  const component=group=>catalog.find(item=>contributionGroup(item)===group);
+  const extras=requested.map(part=>(!part.basis || part.basis===basis) && component(part.group));
+  if (extras.some(item=>!item)) return {error:"Choose contributions from the breakdown already on the chart."};
+  const converted=cyclicalRates.map(item=>[item,component(item.id.split("_")[0])]);
+  if (converted.some(([,item])=>!item)) return {error:"The cyclical PCE contributions are unavailable."};
+  const rate=selectedSeriesRate(source,"series"),axis=axisSide(source);
+  if ([...existing,...cyclicalRates].some(item=>selectedSeriesRate(item,"series")!==rate || axisSide(item)!==axis))
+    return {error:"Use the same rate and axis for the contributions you want to stack."};
+  const replacements=new Map(converted.map(([before,after])=>[before.id,after.id]));
+  const parts=[...new Set([...existing,...converted.map(([,item])=>item),...extras])];
+  if (parts.length<2) return {error:"Choose another contribution to add to the stack."};
+  const next=[...new Set([...selected.map(id=>replacements.get(id) || id),...parts.map(item=>item.id)])];
+  if (next.length>7) return {error:"Remove a plotted series before adding more contributions."};
+  if (!await changeSelection(next)) return {error:"Could not load the requested contributions."};
+  for (const [before,after] of converted) chartStyles[after.id]={...chartStyles[after.id],...chartStyles[before.id]};
+  for (const item of parts) {
+    chartRates[item.id]=rate;
+    chartAxes[item.id]=axis;
+    chartStyles[item.id]={...chartStyles[item.id],type:"bar"};
+  }
+  contributionStack={key:contributionStackKey(parts),enabled:true};
+  draw();renderSources();
+  return {message:"Stacked "+new Intl.ListFormat("en").format(parts.map(contributionLabel))+" contributions."};
+}
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
   const type = seriesChartType(s.id, chartType);
@@ -1661,9 +1698,8 @@ function chartDataset(s,dates,rate,chartType,j) {
     pointRadius: 0,
     pointHoverRadius: 0,
     skipNull: false,
-    barPercentage: .72,
+    ...barWidthOptions(typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.barWidth),
     categoryPercentage: .9,
-    maxBarThickness: 32,
     pointHitRadius: 12,
     tension: 0,
     spanGaps: s.frequency === "Quarterly" || s.observation_schedule === "beige_book",
@@ -4192,6 +4228,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       ...original,label,type,order:type==="bar" ? 1 : 0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,spanGaps:false,
+      ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
   });
@@ -4495,7 +4532,8 @@ async function addChartSeries(command,input) {
   const rates=requested.map(match=>chartOverlayRate(match,stackRate,quarterly,snapshot));
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
-  const range=command.period ? ChartCommands.bounds(command.period) : [$("start").value,$("end").value];
+  const period=command.period || (command.months && recentCommandPeriod(command.months));
+  const range=period ? ChartCommands.bounds(period) : [$("start").value,$("end").value];
   if (!range || range[1]<$("start").min || range[0]>snapshot.dates.at(-1))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(next)) return {error:"Could not add the requested series."};
@@ -4503,7 +4541,7 @@ async function addChartSeries(command,input) {
     if (command.type) applyChartOverlay(id,command.type,rates[i].resolved,total);
     else if (rates[i].resolved) chartRates[id]=rates[i].resolved;
   }
-  if (command.period || $("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
+  if (period || $("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
   lastChartPlot={kind:"series",ids:[...new Set(ids)]};
   draw();renderSources();
   const names=requested.map(({series})=>legendSeriesName(series));
@@ -5515,8 +5553,9 @@ function applyPlotStyleRequest(command,target) {
 }
 function requestPlotColor(command,target) {
   if (command.colorName && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
-  const targets=plottedStyleTargets();
-  if (!targets.length) return {error:"Plot a series before changing its color."};
+  const targets=plottedStyleTargets().filter(option=>!command.targetType || option.dataset.type===command.targetType);
+  if (!targets.length) return {error:command.targetType ? "There are no "+(command.targetType==="bar" ? "bars" : "lines")+" on the chart."
+    : "Plot a series before styling it."};
   if (!target && command.series && !genericColorTarget.test(command.series)) {
     const matches=matchPlottedStyleTarget(command.series,targets);
     if (matches.length>1) return {message:"Which series should I change?",stylePrompt:{command,targets:matches}};
@@ -5531,21 +5570,23 @@ function requestPlotColor(command,target) {
   if (target) {
     target=targets.find(option=>target.id ? option.id===target.id : option.analysis===target.analysis);
     if (!target) return {error:"That series is no longer on the chart."};
-  } else if (targets.length>1) {
+  } else if (targets.length>1 && !command.allTargets) {
     return {message:"Which series should I change?",stylePrompt:{command,targets}};
   } else target=targets[0];
   if (command.adjustment) {
     const {widthFactor,color,factor}=command.adjustment;
-    const dataset=target.dataset;
-    if (widthFactor!==undefined && dataset.type!=="line")
-      return {error:"Choose a line to change its thickness."};
-    const style=widthFactor!==undefined
-      ? {width:Math.max(1,Math.min(10,dataset.borderWidth*widthFactor))}
-      : {color:ChartCommands.blendColor(dataset.borderColor,color,factor)};
-    if (target.analysis) target.analysis.style={...target.analysis.style,...style};
-    else chartStyles[target.id]={...chartStyles[target.id],...style};
+    const matches=command.allTargets ? targets : [target];
+    for (const match of matches) {
+      const {dataset}=match;
+      const style=widthFactor===undefined ? {color:ChartCommands.blendColor(dataset.borderColor,color,factor)}
+        : dataset.type==="bar" ? {barWidth:Math.max(.15,Math.min(1,dataset.barPercentage*widthFactor))}
+        : {width:Math.max(1,Math.min(10,dataset.borderWidth*widthFactor))};
+      if (match.analysis) match.analysis.style={...match.analysis.style,...style};
+      else chartStyles[match.id]={...chartStyles[match.id],...style};
+    }
     draw();
-    return {message:"Made "+target.label+" "+command.styleLabel+"."};
+    const label=matches.length===1 ? matches[0].label : matches.length+" "+({line:"lines",bar:"bar series"}[command.targetType] || "series");
+    return {message:"Made "+label+" "+command.styleLabel+"."};
   }
   if (!command.color)
     return {message:"What color should "+target.label+" be?",stylePrompt:{command,target}};
@@ -5608,6 +5649,7 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="labelSeries") return requestPlotLabel(command);
   if (command.action==="color" && command.adjustment) return requestPlotColor(command);
   if (command.action==="stackPlotted") return setContributionStack(command.enabled);
+  if (command.action==="stackContributionAdd") return addToContributionStack(command.parts);
   if (command.action==="reorderStack") return reorderStack(command);
   if (command.action==="repeatChart") return repeatChart(command,input);
   if (command.action==="recessionCompare") return showRecessionComparison(command,input);
