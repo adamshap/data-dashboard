@@ -1339,9 +1339,10 @@ const ChartCommands = (() => {
   const referenceValue="([+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+))(?:\\s*-?\\s*)(?:%|percent|per cent|pct\\.?)";
   const referenceIssuer="(?:(?:fed(?:eral reserve)?|fomc)(?:'s)? )?";
   const targetNoun="(?:(?:long(?:er)?[- ]run )?(?:inflation |price stability )?(?:target|goal|objective|aim)(?: (?:line|marker))?)";
-  const referenceNoun="(?:(?:horizontal|flat|dashed) )*(?:"+targetNoun+"|(?:benchmark|reference)(?: (?:line|marker))?|line|like|marker)";
+  const referenceNoun="(?:(?:horizontal|flat|dashed) )*(?:"+targetNoun+
+    "|(?:inflation(?: rate)? )?(?:(?:benchmark|reference|threshold)(?: (?:line|marker|level))?|line|like|marker))";
   const referenceAfterValue=new RegExp("^"+referenceIssuer+"(?:(?:horizontal|flat|dashed) )*"+referenceValue+"(?: "+referenceNoun+")?$","i");
-  const referenceBeforeValue=new RegExp("^"+referenceIssuer+referenceNoun+"(?: (?:at|of|for|on|set at|drawn at|is))? "+referenceValue+"$","i");
+  const referenceBeforeValue=new RegExp("^"+referenceIssuer+referenceNoun+"(?: (?:at|of|for|on|set at|drawn at|is))? "+referenceValue+"(?: inflation)?$","i");
   const referenceLabel=new RegExp("^(?:the )?"+referenceIssuer+targetNoun+"$","i");
   const targetWords=/\b(?:target|goal|objective|aim)\b/i;
   function percentReference(text) {
@@ -1580,6 +1581,11 @@ const ChartCommands = (() => {
           (["range","style"].includes(command.action) && !command.series)) return null;
       return {...command,action:command.action==="style" ? "range" : command.action,replaceSelection:true};
     }
+    const labelLead=plottedLabelPrefix(raw);
+    if (labelLead) {
+      const series=raw.slice(labelLead.length).trim();
+      if (series) return {action:"labelSeries",series,reference:percentReference(series)};
+    }
     const namedEvent=raw.match(/\s+(?:label(?:l)?ed|called|named|titled|(?:and )?label(?: it| this)?(?: as)?)(?:\s+(.+))?$/i);
     const candidate=normalize(namedEvent ? raw.slice(0,namedEvent.index) : raw);
     const cyclicalStack=candidate.match(/^stack (.+ (?:and|alongside|with) .+)$/i);
@@ -1591,7 +1597,7 @@ const ChartCommands = (() => {
     const axis=axisRequest(candidate);
     if (axis) return axis;
     const referenceInput=candidate
-      .replace(/^(?:add|include|put|show|draw|plot|insert|overlay|place|mark|display|superimpose|keep)(?: me)? /i,"")
+      .replace(/^(?:add(?: in)?|include|put(?: in)?|show|draw|plot|insert|overlay|place|mark|display|superimpose|keep|create|set|give|i want|i'd like)(?: me)? /i,"")
       .replace(/ (?:(?:on|onto|in|over|on top of) (?:(?:the|this|my) )?(?:(?:existing|current) )?(?:chart|plot|graph)|on top)$/i,"");
     const reference=percentReference(referenceInput);
     if (reference) return {action:"referenceLine",...reference,label:namedEvent?.[1] ? cleanLabel(namedEvent[1]) : null};
@@ -1706,6 +1712,8 @@ const ChartCommands = (() => {
     if (plotStatistic) return {action:"plottedStatistic",kind:plotStatistic[1]?.toLowerCase() || "correlation",period,
       ...(recentMonths===undefined ? {} : {months:recentMonths})};
     if (selectedGap.test(text)) return {action:"selectedGap",period,...(recentMonths===undefined ? {} : {months:recentMonths})};
+    const plottedRelative=relativeToPlottedSeries(text,period);
+    if (plottedRelative) return plottedRelative;
     const namedDifference=text.match(namedGap);
     if (namedDifference && !/\b(?:average|mean)$/i.test(namedDifference[2]))
       return {...namedGapCommand(namedDifference,period),...(recentMonths===undefined ? {} : {months:recentMonths})};
@@ -1825,7 +1833,7 @@ const ChartCommands = (() => {
   const plottedCount="(?:both|two|three|four|five|six|seven|[1-7])";
   const plottedNoun="(?:series|charts?|plots?|graphs?|datasets?|indicators?|measures?|(?:lines?|bars?)(?! (?:charts?|plots?|graphs?)(?: |$)))";
   const plottedModifiers="(?:(?:the|this|these|those|my|our|current|selected|plotted|shown|visible|displayed) )*";
-  const plottedScope="(?:(?:both (?:of )?|all (?:of )?)?"+plottedModifiers+
+  const plottedScope="(?:(?:both (?:of )?|all (?:of )?|each |every )?"+plottedModifiers+
     "(?:"+plottedCount+" )?"+plottedModifiers+plottedNoun+
     "|them(?: both| all)?|(?:both|all) of them|it|these|those|everything|(?:the |this )?data|all|both)";
   const scopePattern=new RegExp("^"+plottedScope+"$","i");
@@ -1837,6 +1845,20 @@ const ChartCommands = (() => {
   const formatFirst=new RegExp("^"+plottedFormatLead+" (.+?) (?:for|on|across|to) ("+plottedScope+")$","i");
   const passiveFormat=new RegExp("^("+plottedScope+") (?:(?:should|must|can) be )?(.+)$","i");
   const chartFormat=new RegExp("^"+plottedFormatLead+" ((?:(?:to|as|into|in) )?.+)$","i");
+  const plottedRelativeLead="^(?:(?:to be|to|as) )?(?:relative to|less|minus|compared with|compared to) (?:their own |their |its own |its |the )?";
+  const plottedRelativeAverage=new RegExp(plottedRelativeLead+averageReference+"$","i");
+  const plottedRelativeTrailing=new RegExp(plottedRelativeLead+"(\\d+)[ -]year trailing (?:average|mean)$","i");
+  function relativeToPlottedSeries(text,period) {
+    const scoped=text.match(formatScope) || text.match(passiveFormat);
+    if (!scoped || !/\b(?:all|both|each|every|everything|them|these|those)\b/i.test(scoped[1])) return null;
+    const [,scope,operand]=scoped;
+    const trailing=operand.match(plottedRelativeTrailing);
+    const average=operand.match(plottedRelativeAverage);
+    if (!trailing && !average) return null;
+    return {action:"overlay",kind:trailing ? "relativeTrailing" : "relative",allPlotted:true,
+      ...(trailing ? {years:Number(trailing[1]),period} : {period:averagePeriod(...average.slice(1),period)}),
+      count:plottedRequestedCount(scope)};
+  }
   function plottedRequestedCount(scope) {
     const match=scope?.match(/\b(both|two|three|four|five|six|seven|[1-7])\b/i)?.[1].toLowerCase();
     return match && ({both:2,two:2,three:3,four:4,five:5,six:6,seven:7}[match] || Number(match));
@@ -2081,6 +2103,9 @@ const ChartCommands = (() => {
         return target.slice(input.length);
     }
     return "";
+  }
+  function plottedLabelPrefix(text) {
+    return text.match(new RegExp("^"+politeLead+"(?:label|lable|add (?:an?|the) label (?:to|for)) +","i"))?.[0];
   }
   function referenceSuggestions(typed) {
     const partial=typed.match(/^(.*(?:%|percent|per cent|pct\.?))(\s*)([a-z]*)$/i);
@@ -2447,6 +2472,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,referenceSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
