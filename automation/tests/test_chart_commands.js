@@ -1146,3 +1146,10 @@ for (const [request,operation] of [
   ["Reorganise these layers: goods, housing, services","list"],
   ["Put goods at the very top","position"],
 ]) assert.equal(commands.parse(request)?.operation,operation,request);
+
+for (const phrase of [
+  "Put services on top","Place services at the top","Please place services on top of the stack",
+  "Make services the top layer","Use services as the top segment","Services should go on top",
+  "Services on top","Raise services to the top","Move services all the way up",
+  "Put services above the rest","Top the stack with services","Have services sit on top",
+]) assert.deepEqual(commands.parse(phrase.toLowerCase()),{action:"reorderStack",operation:"position",series:"services",position:-1},phrase);

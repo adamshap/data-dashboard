@@ -1491,7 +1491,8 @@ const ChartCommands = (() => {
     const body=text.replace(new RegExp(" "+stackPlacement+"$","i"),"");
     const swap=body.match(/^(?:swap|switch|exchange|trade)(?: (?:the )?(?:places|positions) (?:of|for|between))? (?:(?:the )?order of |(?:the )?positions? of )?(.+ (?:and|with|for) .+)$/i);
     if (swap) return {action,operation:"swap",names:swap[1]};
-    const positions={first:0,bottom:0,base:0,front:0,second:1,third:2,fourth:3,fifth:4,last:-1,top:-1,back:-1};
+    const positions={first:0,bottom:0,base:0,front:0,lowest:0,second:1,third:2,fourth:3,fifth:4,
+      last:-1,top:-1,back:-1,highest:-1};
     const positionList=body.match(/^(?:put|place|move|set|position) (.+)$/i)?.[1];
     if (positionList) {
       const marks=[...positionList.matchAll(/(.+?) (first|second|third|fourth|fifth|last|top|bottom)(?:\s*(?:,\s*(?:(?:and |then )+)?| and (?:then )?| then )|$)/gi)];
@@ -1501,10 +1502,18 @@ const ChartCommands = (() => {
         }))};
       }
     }
-    const move=body.match(/^(?:put|place|move|shift|bring|send|set|stack|position|make|keep) (.+?) (?:(?:to|at|on|in|as) (?:the )?|the )?(?:very )?(first|last|bottom|top|base|front|back|second|third|fourth|fifth)(?: (?:layer|bar|segment|component|position))?$/i);
+    const move=body.match(/^(?:put|place|move|shift|bring|send|set|stack|position|make|keep|use|leave|have|raise|lower|elevate|drop|push|pull) (.+?) (?:(?:sit|go) )?(?:(?:to|at|on|in|as) (?:the )?|the )?(?:very )?(first|last|bottom|top|base|front|back|second|third|fourth|fifth|highest|lowest)(?: (?:layer|bar|segment|component|position))?$/i)
+      || (!viewOperand(body) && !/^(?:add|include|overlay|superimpose|superpose|layer) /i.test(body) &&
+        body.match(/^(.+?) (?:(?:should (?:be|go|sit)|goes|belongs|sits) )?(?:on|at) (?:the )?(?:very )?(top|bottom|base)$/i));
     if (move) {
       return {action,operation:"position",series:move[1],position:positions[move[2].toLowerCase()]};
     }
+    const endPosition=body.match(/^(?:move|shift|send|bring|push|pull|raise|lower|bump) (.+?) all the way (up|down)$/i)
+      || body.match(/^(?:keep|put|place|leave) (.+?) (above|below) (?:all the others|everything else|the rest)$/i);
+    if (endPosition)
+      return {action,operation:"position",series:endPosition[1],position:/up|above/i.test(endPosition[2]) ? -1 : 0};
+    const topWith=body.match(/^top (?:(?:it|this|the stack) )?with (.+)$/i);
+    if (topWith) return {action,operation:"position",series:topWith[1],position:-1};
     const step=body.match(/^(?:move|shift|bump|bring) (.+?) (?:(?:one|a) (?:place|spot|position|layer) (up|down)|(up|down) (?:one|a)(?: (?:place|spot|position|layer))?)$/i);
     if (step) return {action,operation:"step",series:step[1],direction:/up/i.test(step[2] || step[3]) ? 1 : -1};
     const end=body.match(/^(?:start|begin|end|finish|open|close) (?:(?:the )?(?:stack|bars|chart) )?with (.+)$/i);
