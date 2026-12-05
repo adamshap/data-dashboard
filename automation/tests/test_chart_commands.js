@@ -1067,6 +1067,9 @@ for (const key of ["hows the supply side doing","are supply chains still getting
   "is shipping still constrained","whats going on with shipping delays","are material shortages getting worse",
   "is manufacturing constrained by shortages","how constrained are supply chains","are materials in short supply",
   "are supply shocks hitting the economy","is the economy being hit by negative supply shocks","are supply constraints affecting the economy",
+  "are supply constraints increasing inflation","are supply chain disruptions increasing inflation",
+  "are supply shortages making inflation worse","could improving supply chains lower inflation",
+  "can production constraints explain why prices are still high","what role are shipping delays playing in higher prices",
   "how much is inflation high because of supply constraints","what share of inflation stems from supply shocks",
   "how much have shipping delays pushed up inflation","how much has inflation risen because of supply shocks",
   "to what extent are supply bottlenecks driving higher prices","what is the impact of supply shocks on the us economy"])
