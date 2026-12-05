@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 BASE_URL = 'https://adamshap.github.io/data-dashboard/'
-TITLE = 'Economic Dashboard'
+TITLE = 'Data Dashboard'
 DESCRIPTION = 'Explore inflation, real activity, labor markets, and expectations.'
 
 
@@ -95,7 +95,7 @@ def generate(site):
 def generate_spending(site):
     site=Path(site)
     content=json.loads((site/'spending-data.json').read_text(encoding='utf8'))
-    png,through=preview_png(content,site/'assets/source-sans-3-preview.ttf',series_id='real_pce',title='Real activity dashboard',description='Households, business investment, government, foreign trade and sentiment.')
+    png,through=preview_png(content,site/'assets/source-sans-3-preview.ttf',series_id='real_pce',description='Households, business investment, government, foreign trade and sentiment.')
     filename='spending-preview-'+sha256(png).hexdigest()[:20]+'.png'
     (site/filename).write_bytes(png)
     (site/'spending-preview.png').write_bytes(png)
@@ -104,7 +104,7 @@ def generate_spending(site):
 
 def generate_labor(site):
     site=Path(site);content=json.loads((site/'labor-data.json').read_text(encoding='utf8'))
-    png,through=preview_png(content,site/'assets/source-sans-3-preview.ttf',series_id='unrate',title='Labor market dashboard',description='Wages, employment, unemployment, vacancies, labor flows and shortages.',rate='reported',rate_label='Percent',provider='BLS')
+    png,through=preview_png(content,site/'assets/source-sans-3-preview.ttf',series_id='unrate',description='Wages, employment, unemployment, vacancies, labor flows and shortages.',rate='reported',rate_label='Percent',provider='BLS')
     filename='labor-preview-'+sha256(png).hexdigest()[:20]+'.png'
     (site/filename).write_bytes(png);(site/'labor-preview.png').write_bytes(png)
     (site/'labor-preview-release.json').write_text(json.dumps(dict(data_version=json.loads((site/'labor-manifest.json').read_text())['version'],data_through=through,image=filename,width=1200,height=630,series=['Unemployment Rate'],rate='Published percent'))+'\n',encoding='utf8')
