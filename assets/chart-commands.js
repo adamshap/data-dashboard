@@ -50,9 +50,9 @@ const ChartCommands = (() => {
     "How do SERIES and SERIES compare over time?",
   ];
   const commandColors = {
-    blue:"#174f7c", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
+    blue:"#174f7c", brown:"#855c4a", burgundy:"#8b4857", teal:"#669c99", ochre:"#a88340",
     violet:"#6974a0", purple:"#6974a0", green:"#447457", red:"#ad4a48",
-    orange:"#b56f4d", gray:"#647783", grey:"#647783", black:"#243640",
+    orange:"#b56f4d", pink:"#b65b83", navy:"#173861", gray:"#647783", grey:"#647783", black:"#243640",
   };
   const colorTone="(?:light(?:er)?|dark(?:er)?|pale(?:r)?|deep(?:er)?|soft(?:er)?|bright(?:er)?)";
   const colorStrength="(?:slightly|somewhat|a bit|a little|much|even)";
@@ -1117,14 +1117,14 @@ const ChartCommands = (() => {
     const part=request[1]
       .replace(/^(?:me )?(?:both )?(?:(?:the |this |that )?(?:detrended |adjusted )(?:series|data|chart|plot|result)|it) (?:and|with|alongside) /i,"")
       .replace(/^(?:(?:me|a|an|the|that|this|its|their) )+/i,"")
-      .replace(/ (?:on(?:to)?|in) (?:the |this |my |same )*(?:chart|graph|plot)$/i,"")
+      .replace(/ (?:on(?:to)?|to|in) (?:the |this |my |same )*(?:chart|graph|plot)$/i,"")
       .replace(/ (?:too|also|back|on top|as well)$/i,"")
       .replace(/ as (?:a |an |the )?(?:dashed |horizontal |reference |separate )*line$/i,"")
       .replace(/ (?:dashed )?line$/i,"");
     const subtractedSeries=part.match(/^subtracted series \((.+)\)$/i)?.[1];
     if (subtractedSeries) return {action,subtractedSeries};
     const dated=part.match(new RegExp("^"+averageReference+"$","i")) ||
-      part.match(new RegExp("^(?:historical )?(?:average|mean|benchmark|baseline)(?: line)? (?:from|between|over|for|of) "+baseDate+
+      part.match(new RegExp("^(?:historical )?(?:average|mean|benchmark|baseline)(?: line)? (?:(?:from|between|over|for|of) )?"+baseDate+
         "\\s*(?:and|to|through|until|[–—-])\\s*"+baseDate+"$","i"));
     if (dated) return {action,component:"average",period:dated[1] || dated[3]==="pre-pandemic"
       ? averagePeriod(dated[1],dated[2],dated[3]?.toLowerCase()) : undefined};
@@ -1822,13 +1822,21 @@ const ChartCommands = (() => {
     });
     return parts.every(Boolean) ? {action:"stackContributionAdd",parts} : null;
   }
+  function plottedPosition(text,total) {
+    const key=(text || "").replace(/^(?:the |number |series |line |bar )+/i,"")
+      .replace(/ (?:one|series|lines?|bars?|curve|trace|plot)$/i,"").trim().toLowerCase();
+    if (key==="last" || key==="final") return total-1;
+    const order=["first","second","third","fourth","fifth"].indexOf(key);
+    if (order>=0) return order;
+    return /^(?:[1-5]|1st|2nd|3rd|4th|5th)$/.test(key) ? Number(key[0])-1 : undefined;
+  }
   const axisDescription="(?:(?:(?:right|left)(?:[- ]hand(?:[- ]side)?|[- ]side)?|primary|secondary|first|second)(?:[- ](?:(?:y[- ]?)?axis|scale))?|[rl]hs|[rl]ha|y[12]|(?:y[- ]?)?axis [12])";
   const axisMove="(?:put|place|move|shift|send|switch|change|set|assign|map|plot|draw|display|show|add|use|keep|have|make)";
   function axisRequest(text) {
     const phrase=text.replace(/ (?:on|in) (?:the |this |my )?(?:chart|plot|graph)$/i,"");
-    const after=phrase.match(new RegExp("^(?:"+axisMove+" )?(.+?) (?:on|onto|to|over to|over on|on to|against|using|with|over onto|on the side of|→) (?:the |a |its )?("+axisDescription+")$","i"));
-    const before=!after && phrase.match(new RegExp("^(?:(?:use|put|set|make|choose|select|assign|switch to|change to) )?(?:the )?("+axisDescription+") (?:for|to|with) (.+)$","i"));
-    const generic=!after && !before && phrase.match(new RegExp("^"+axisMove+" (?:(?:it )?(?:on|onto|to) )?(?:the )?("+axisDescription+")$","i"));
+    const generic=phrase.match(new RegExp("^(?:"+axisMove+" )?(?:(?:it |this |that )?(?:on|onto|to) )?(?:the )?("+axisDescription+")$","i"));
+    const after=!generic && phrase.match(new RegExp("^(?:"+axisMove+" )?(.+?) (?:on|onto|to|over to|over on|on to|against|using|with|over onto|on the side of|→) (?:the |a |its )?("+axisDescription+")$","i"));
+    const before=!generic && !after && phrase.match(new RegExp("^(?:(?:use|put|set|make|choose|select|assign|switch to|change to) )?(?:the )?("+axisDescription+") (?:for|to|with) (.+)$","i"));
     const side=after?.[2] || before?.[1] || generic?.[1];
     if (!side) return null;
     const axis=/^(?:right|secondary|second|rh[sa]|y2|(?:y[- ]?)?axis 2)/i.test(side) ? "right" : "left";
@@ -2464,6 +2472,40 @@ const ChartCommands = (() => {
     [/^(?:how much (?:revenue|money) does the (?:federal )?government (?:take in|collect|raise)|what are federal receipts)$/, "[federal_receipts]"],
     [/^(?:how much (?:does|is) the (?:federal )?government (?:pay|paying) in interest|what are federal net interest costs)$/, "[federal_net_interest]"],
   ];
+  const sourceAwareQuestions=[
+    [/^(?:how tight is (?:the )?(?:job|labor|labour) market|are there more (?:openings|vacancies) than unemployed (?:people|workers)|(?:jobs|openings|vacancies) per (?:unemployed (?:person|worker)|job seeker))$/, "[vacancy_unemployment]"],
+    [/^(?:how many jobs (?:were )?added after (?:adjusting for (?:the )?weather|weather adjustment)|which payrolls are weather adjusted|what does (?:the )?(?:sf|san francisco) fed say about weather adjusted (?:jobs|payrolls))$/, "[sf_fed_weather_payrolls]"],
+    [/^(?:what (?:are|does) (?:the )?atlanta fed (?:numbers|tracker|say) for (?:people|workers) (?:switching|changing) jobs|how fast (?:is|are) pay (?:rising|growing) for (?:people|workers) (?:changing|switching) jobs|atlanta fed pay for job changers)$/, "[wgt_data_overall_job_switcher]"],
+    [/^(?:what (?:are|does) (?:the )?atlanta fed (?:numbers|tracker|say) for (?:people|workers) (?:staying in|keeping) (?:their )?jobs|how fast is pay (?:rising|growing) for (?:people|workers) (?:staying in|keeping) (?:their )?jobs|atlanta fed pay for job stayers)$/, "[wgt_data_overall_job_stayer]"],
+    [/^(?:how many (?:people|workers) are filing for (?:the first time|unemployment for the first time)|are first time jobless claims (?:rising|falling)|new filings for unemployment insurance)$/, "[icsa]"],
+    [/^(?:how many (?:people|workers) are still (?:receiving|collecting) unemployment benefits|are continuing claims (?:rising|falling)|ongoing unemployment insurance claims)$/, "[ccsa]"],
+    [/^(?:what share of unemployed (?:people|workers) (?:have been out of work|have been unemployed) for (?:six months|27 weeks) or (?:longer|more)|long term share of unemployment|how common is long term unemployment)$/, "[longterm_share]"],
+    [/^(?:what share of prime age (?:people|workers|adults) are employed|how many prime age adults are employed as a share of population|prime age share with a job)$/, "[lns12300060]"],
+    [/^(?:what share of prime age (?:people|workers|adults) are working or looking for work|what is prime age labor force participation|prime age share in labor force)$/, "[lns11300060]"],
+    [/^(?:are firms struggling to (?:hire|find workers)|are employers having trouble (?:hiring|finding workers)|are there (?:staffing|worker|labor) shortages)$/, "labor shortages"],
+    [/^(?:how are workers moving between employment and unemployment|what are the main ways workers move in and out of jobs|how do people move between labor market states)$/, "labor flows"],
+    [/^(?:how much are wages rising|is wage growth cooling|what is happening to worker pay)$/, "main wage indicators"],
+    [/^(?:what does (?:the )?(?:new york|ny) fed say about (?:the )?underlying (?:inflation )?trend|how high is (?:the )?(?:new york|ny) fed trend inflation estimate|ny fed underlying price trend)$/, "[mct]"],
+    [/^(?:how high is inflation after trimming (?:the )?biggest price moves|what does (?:the )?dallas fed say about underlying inflation|dallas fed inflation without the extremes)$/, "[trimmed]"],
+    [/^(?:what price change is in the middle of the cpi basket|what is (?:the )?cleveland fed middle cpi reading|cleveland fed median consumer price growth)$/, "[median_cpi]"],
+    [/^(?:which inflation series tracks slow moving prices|what are sticky prices doing|what does (?:the )?atlanta fed say about slow changing prices)$/, "[sticky_cpi]"],
+    [/^(?:what is inflation in services excluding housing and energy|how fast are core services prices rising outside housing|pce services inflation without housing or energy)$/, "[pce_nonhousing_services]"],
+    [/^(?:what do markets think inflation will be|what inflation are markets pricing|how high are market implied inflation expectations)$/, "market inflation expectations"],
+    [/^(?:what are consumers expecting for inflation|what inflation do households expect|how high are household inflation expectations)$/, "household inflation expectations"],
+    [/^how high are inflation expectations$/, "inflation expectations"],
+    [/^(?:what inflation do michigan households expect next year|what do michigan consumers expect for inflation over the next year|michigan expected inflation next year)$/, "[exp_mich_1]"],
+    [/^(?:what do ny fed consumers expect for inflation over the next year|what inflation do new york fed households expect next year|ny fed consumer inflation expectations next year)$/, "[exp_ny_1]"],
+    [/^(?:where is (?:the )?economy relative to cbo potential|how far is output from cbo potential|cbo how far economy from potential)$/, "[output_gap]"],
+    [/^(?:what is (?:the )?atlanta fed tracking for gdp|what does gdpnow say about growth|what is (?:the )?atlanta fed gdp nowcast)$/, "[gdpnow_atlanta]"],
+    [/^(?:how much are supply chains still strained|what does (?:the )?(?:new york|ny) fed say about global supply chain pressures|new york fed measure of global shipping pressure)$/, "[gscpi]"],
+    [/^(?:what is (?:the )?fed watching for inflation pressure|what is the chance of pce inflation topping 2 5 percent|how likely is inflation to exceed 2 5 percent)$/, "[stl_price_pressures]"],
+    [/^(?:hows hiring rate|how is (?:the )?hiring rate|hiring share of jobs|jolts hires as share of jobs)$/, "[jtshir]"],
+    [/^(?:people quitting rate|how is (?:the )?quits rate|whats share of workers quitting)$/, "[jtsqur]"],
+    [/^(?:gdp growth how much|real gdp how fast|economy growth what rate)$/, "[real_gdp]"],
+    [/^(?:households spending real|wheres consumers real spending|consumer spending adjusted for prices)$/, "[real_pce]"],
+    [/^(?:dollars people save share of income|saving out of income how much|savings share of after tax income)$/, "[personal_saving_rate]"],
+    [/^(?:layoff rate whats|are employers laying off a higher share|jolts layoffs as share of jobs)$/, "[jtsldr]"],
+  ];
   function chartForPlainQuestion(text,period,months) {
     const question=text.replace(/\s+/g," ")
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i,"")
@@ -2474,7 +2516,8 @@ const ChartCommands = (() => {
     if (recessionQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"real GDP",recessionOverlay:true};
     const topic=topicQuestionText(question).replace(/^show (?=how |what |is )/,"");
     const series=headlineChartQuestions.find(([pattern])=>pattern.test(topic))?.[1] ??
-      financeChartQuestions.find(([pattern])=>pattern.test(topic))?.[1];
+      financeChartQuestions.find(([pattern])=>pattern.test(topic))?.[1] ??
+      sourceAwareQuestions.find(([pattern])=>pattern.test(topic))?.[1];
     if (series) return {action:"catalogQuestion",series,period,months};
   }
   const chartHelpQuestion=new RegExp("^(?:help(?: with (?:chart genie|(?:the )?charts?|(?:chart )?commands))?"+
@@ -2490,7 +2533,10 @@ const ChartCommands = (() => {
     "styleAll","rateAll","axis","addChartSeries","select","plottedStatistic","selectedGap","namedGap","overlay"]);
   const windowedRequests=new Map();
   function parse(input) {
-    const suffix=input.trim().match(isoChartWindow);
+    input=input.trim().replace(/^(?:pls|plz)\b\s*/i,"please ").replace(/^(can|could|would|will) u\b/i,"$1 you");
+    const chartNeed=input.match(new RegExp("^("+politeLead+")(?:i )?need (?:a )?(?:chart|graph|plot) (?:of|for|showing) (.+)$","i"));
+    if (chartNeed) input=chartNeed[1]+"show "+chartNeed[2];
+    const suffix=input.match(isoChartWindow);
     if (!suffix || suffix[2]>suffix[3]) return parseUncached(input);
     const [,request,start,end]=suffix;
     if (!windowedRequests.has(request)) {
@@ -2514,9 +2560,11 @@ const ChartCommands = (() => {
       return {action:"chartHelp"};
     const chartStart=chartStartRequest(withoutPunctuation.replace(/[’‘]/g,"'").replace(/\s+/g," "));
     if (chartStart) return chartStart;
-    const dateChange=helpRequest.match(/^(?:(?:can|could|may) (?:i|we) )?(?:change|set|switch|adjust|reset|move) (?:the |this |my )?(?:(?:chart|plot|graph) )?(?:dates|date range|time range|date window|time window|x[- ]axis) (?:to|from|between|over) (.+)$/i);
+    const dateChange=helpRequest.match(/^(?:(?:can|could|may) (?:i|we) )?(?:change|set|switch|adjust|reset|move) (?:the |this |my )?(?:(?:chart|plot|graph) )?(?:dates|date range|time range|date window|time window|x[- ]axis) (?:(?:to|from|between|over) )?(.+)$/i);
+    const afterDate=helpRequest.match(/^(?:show(?: me)?|plot|display) after (.+)$/i);
     const dateRange=dateOnlyRequest(withoutPunctuation.replace(/\s+/g," ")) ||
-      (dateChange && dateOnlyRequest("show "+dateChange[1]));
+      (dateChange && dateOnlyRequest("show "+dateChange[1])) ||
+      (afterDate && dateOnlyRequest("show since "+afterDate[1]));
     if (dateRange) return dateRange;
     if (fullHistoryOnly.test(withoutPunctuation)) return {action:"range",years:"all"};
     const history=withoutPunctuation.match(fullHistoryTail);
@@ -2692,6 +2740,11 @@ const ChartCommands = (() => {
     if (housingLevels) return housingLevels;
     const levelRequest=text.match(/^(?:show(?: me)?|plot|chart|display|give me) (?:the )?levels? (?:of|for) (.+)$/i);
     if (levelRequest) return {action:"range",series:levelRequest[1],rate:"level",period,months:recentMonths};
+    const shorthandColor=text.match(/^(?:change to|make it|use|(?:the )?(?:line|bar)(?: in| as| to)?) (.+)$/i);
+    const color=shorthandColor && commandColor(shorthandColor[1]);
+    if (color) return {action:"color",series:"it",colorName:shorthandColor[1].toLowerCase(),color,period};
+    const shorthandStatistic=text.match(/^(?:(?:show|calculate|find) )?(correlation|covariance) (?:both|these two|those two|two lines)$/i);
+    if (shorthandStatistic) return {action:"plottedStatistic",kind:shorthandStatistic[1].toLowerCase(),period};
     const plainPeriodQuestion=chartForPlainQuestion(text,period,recentMonths);
     if (plainPeriodQuestion) return plainPeriodQuestion;
     const catalog=catalogQuestion(text,period,recentMonths);
@@ -3550,6 +3603,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,industryJoin,industrySearchNames,industryCompletionOperand,demographicOperand,demographicGroups,demographicKey,demographicGroupJoin,housingSeries,housingSeriesKey,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,plottedPosition,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,industryJoin,industrySearchNames,industryCompletionOperand,demographicOperand,demographicGroups,demographicKey,demographicGroupJoin,housingSeries,housingSeriesKey,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

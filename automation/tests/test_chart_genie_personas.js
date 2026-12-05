@@ -5,6 +5,7 @@
 const assert = require("node:assert/strict");
 const { Worker, isMainThread, workerData } = require("node:worker_threads");
 const grammar = require("../../assets/chart-commands.js");
+const {profiles,professionalInitial,professionalFollowup}=require("./chart_genie_professional_fixtures.js");
 
 const corpusSize = 10_000_000;
 const roles = {
@@ -258,8 +259,11 @@ function followup(voice,finance) {
 
 function prepare(corpus,finance) {
   const [role,kind]=corpus.split("/");
-  const voice=(finance ? financeVoices : roles)[role];
-  const groups=kind==="initial" ? finance ? financeInitial(voice) : initial(voice) : followup(voice,finance);
+  const profile=profiles[role];
+  const voice=profile || (finance ? financeVoices : roles)[role];
+  const groups=profile
+    ? kind==="initial" ? professionalInitial(voice,fixture) : professionalFollowup(voice,fixture,followup(voice,true))
+    : kind==="initial" ? finance ? financeInitial(voice) : initial(voice) : followup(voice,finance);
   const seen=new Set();
   return Object.entries(groups).map(([name,entries])=>({
     name,
@@ -292,8 +296,11 @@ function verify(entry,period) {
   const gdpAndSpending=entry.expected.action==="compare" && !entry.expected.types &&
     entry.expected.series==="Real GDP" && entry.expected.other==="Real consumer spending" &&
     command?.action==="briefingChart" && command.broadTopics?.join()==="real_gdp,real_pce";
+  const inflationAndUnemployment=entry.expected.action==="compare" && !entry.expected.types &&
+    entry.expected.series==="inflation" && entry.expected.other==="unemployment" &&
+    command?.action==="briefingChart" && command.broadTopics?.join()==="headline,unrate";
   for (const [key,desired] of Object.entries(entry.expected)) {
-    if (gdpAndSpending && ["action","series","other"].includes(key)) continue;
+    if ((gdpAndSpending || inflationAndUnemployment) && ["action","series","other"].includes(key)) continue;
     const actual=key==="series" && command?.series==="[real_pce]" && desired==="Real consumer spending"
       ? desired : command?.[key];
     if (key==="action" && Array.isArray(desired) ? !desired.includes(actual) :
@@ -309,6 +316,8 @@ function verify(entry,period) {
   } else if (entry.style==="anchor") {
     if (command.base!==period[0] || command.end!==period[1]) fail("anchor",[command.base,command.end],period);
   } else if (command.period?.join()!==period.join()) fail("period",command.period,period);
+  if (entry.position!==undefined && grammar.plottedPosition(command.series,4)!==entry.position)
+    fail("plotted position",grammar.plottedPosition(command.series,4),entry.position);
   if (entry.intent) {
     const intent=grammar.chartRequestIntent(command,parts[0]);
     // A named catalog question is routed via the same replacement chart
@@ -321,7 +330,9 @@ function verify(entry,period) {
     if (actual.join()!==expected.join()) fail("chart selection",actual,expected);
   }
 }
-const names=["economist/initial","economist/followup","student/initial","student/followup"];
+const names=process.argv.includes("--professionals")
+  ? Object.keys(profiles).flatMap(role=>[role+"/initial",role+"/followup"])
+  : ["economist/initial","economist/followup","student/initial","student/followup"];
 function run({corpus,shard,shards,total,smoke,finance}) {
   const periods=windows(), groups=prepare(corpus,finance);
   let finished=0;
@@ -366,6 +377,6 @@ if (!isMainThread) {
       assert.equal(count,total,corpus);
       console.log(corpus+": "+count.toLocaleString()+" distinct requests passed");
     }
-    console.log((total*names.length).toLocaleString()+" requests passed across four corpora.");
+    console.log((total*names.length).toLocaleString()+" requests passed across "+names.length+" corpora.");
   }).catch(error=>{console.error(error);process.exit(1);});
 }

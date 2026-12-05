@@ -990,6 +990,16 @@ for (const phrase of ["What kind of edits can I make?", "What can I do with this
   assert.deepEqual(commands.parse(phrase),{action:"chartHelp"},phrase);
 }
 assert.equal(commands.parse("How hot is inflation?").series,"[headline]");
+assert.equal(commands.parse("What are the Atlanta Fed numbers for people changing jobs?").series,"[wgt_data_overall_job_switcher]");
+assert.equal(commands.parse("What do markets think inflation will be?").series,"market inflation expectations");
+assert.equal(commands.parse("What are consumers expecting for inflation?").series,"household inflation expectations");
+assert.deepEqual(commands.parse("pls put on right axis"),{action:"axis",axis:"right",series:"it"});
+assert.deepEqual(commands.parse("set dates 2018 to 2024").period,["2018","2024"]);
+assert.equal(commands.parse("can u change to blue").series,"it");
+assert.deepEqual(commands.parse("add average 2016-19 to chart"),{action:"showRemovedComponent",component:"average",period:["2016","19"]});
+assert.equal(commands.plottedPosition("second line",3),1);
+assert.equal(commands.plottedPosition("last series",3),2);
+assert.equal(commands.plottedPosition("series",3),undefined);
 assert.deepEqual(commands.parse("Add deficit to GDP"),{action:"select",series:"deficit to GDP",period:undefined});
 assert.equal(commands.parse("Is the yield curve inverted?").series,"[treasury_10y_2y]");
 assert.equal(commands.parse("How much revenue does the federal government collect?").series,"[federal_receipts]");
