@@ -3553,7 +3553,8 @@ const indicatorBreakdowns=[
   ...Object.keys({...wageTrackerDimensions,...adpDimensions}).map(dimension=>
     [["wage growth","wages","pay growth"],dimension,s=>s.group==="Wages · Atlanta tracker: "+wageTrackerDimensions[dimension] ||
       s.group==="Wages · ADP: "+adpDimensions[dimension] ||
-      dimension==="industry" && s.id.startsWith("indeed_") && !s.id.startsWith("indeed_overall") && !s.id.endsWith("_3ma")]),
+      dimension==="industry" && (/^Average Hourly Earnings of All Employees, (?!Total Private)/i.test(s.name) ||
+        s.id.startsWith("indeed_") && !s.id.startsWith("indeed_overall") && !s.id.endsWith("_3ma"))]),
   [["posted wages","indeed wages","indeed wage growth","indeed wage tracker"],"industry",
     s=>s.id.startsWith("indeed_") && !s.id.startsWith("indeed_overall") && !s.id.endsWith("_3ma")],
   [["consumer spending","consumption","real pce","real consumer spending","household spending"],"category",
@@ -4682,6 +4683,43 @@ function relationshipSeries(command,catalog) {
   }
   return incomplete || [{error:"Name two indicators to compare."}];
 }
+function showIndustryChart(command) {
+  const catalog=ChartCommands.laborIndustryCatalog(data.series);
+  const sectorKey=ChartCommands.industryKey(command.sector);
+  const splitSectors=command.sector.split(/\s+(?:and|versus|vs\.?|against|alongside)\s+|\s*,\s*/i);
+  const sectors=catalog.has(sectorKey) ? [command.sector] : splitSectors.length>1 &&
+    splitSectors.every(sector=>catalog.has(ChartCommands.industryKey(sector))) ? splitSectors : [command.sector];
+  const {measure,rate}=command;
+  const provider=command.provider || (measure==="posted" ? "indeed" : ["base","gross"].includes(measure) ? "adp" : undefined);
+  const employment=measure==="employment";
+  if (employment && rate==="level") return {error:"Industry payrolls are available as monthly changes. Try ‘jobs added in "+command.sector+"’."};
+  if (employment && rate && !["monthly","change"].includes(rate)) return {error:"Industry payrolls are available as monthly job changes in thousands."};
+  const measures=measure==="both" ? ["wages","employment"] : [measure];
+  const requests=sectors.flatMap(sector=>measures.map(measure=>({sector,measure})));
+  const matches=requests.map(({sector,measure})=>{
+    const key=ChartCommands.industryKey(sector);
+    // These published Atlanta Fed categories combine multiple industries.
+    const atlantaFallback={construction:"construction and mining","mining and logging":"construction and mining",
+      "leisure and hospitality":"leisure and hospitality and other services","other services":"leisure and hospitality and other services"};
+    const eligible=(catalog.get(key) || []).filter(item=>!provider || item.provider===provider);
+    const options=eligible.length || provider!=="atlanta" ? eligible :
+      (catalog.get(atlantaFallback[key]) || []).filter(item=>item.provider==="atlanta");
+    if (measure==="employment") return (catalog.get(key) || []).find(item=>item.measure==="employment" && (!provider || provider==="bls" || measures.length>1));
+    if (measure==="posted") return options.find(item=>item.provider==="indeed");
+    if (measure!=="wages") return options.find(item=>item.measure===measure);
+    if (rate==="level") return options.find(item=>item.provider==="bls" && item.measure==="hourly");
+    return options.find(item=>item.measure==="hourly") || options.find(item=>item.provider==="eci") ||
+      options.find(item=>item.provider==="atlanta") || options.find(item=>item.provider==="indeed") || options.find(item=>item.measure==="base");
+  });
+  const missing=matches.indexOf(undefined);
+  if (missing>=0) {
+    const request=requests[missing];
+    const label=request.measure==="employment" ? "payroll change" : request.measure==="wages" ? "wage" : request.measure+" wage";
+    return {error:"No matching "+label+" series is available for "+request.sector+"."};
+  }
+  return showBriefingChart({...command,broadTopics:[...new Set(matches.map(item=>item.id))],
+    rate:employment ? undefined : rate,type:employment ? "bar" : "line"});
+}
 async function showBriefingChart(command) {
   const snapshot=data;
   const combined=command.series && ChartCommands.seriesQuery(command.series);
@@ -5682,7 +5720,7 @@ async function executeChartCommand(input,prepared) {
   const parsed=prepared || ChartCommands.parse(input);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    gdpContributions || parsed?.broadTopics || parsed?.relationship ? parsed : plotRequestForTopic(input) || parsed;
+    gdpContributions || parsed?.broadTopics || parsed?.relationship || parsed?.action==="industry" ? parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
@@ -5858,6 +5896,7 @@ async function executeChartCommand(input,prepared) {
       ...(command.label ? {} : {referencePrompt:{line,label}})};
   }
   if (command.action==="briefingChart") return showBriefingChart(command);
+  if (command.action==="industry") return showIndustryChart(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
   if (command.action==="selectedAverages") return showSelectedAverages(command);
   if (command.action==="range") {
