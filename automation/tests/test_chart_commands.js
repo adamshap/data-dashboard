@@ -863,6 +863,35 @@ for (const [phrase,first,other] of [
 }
 assert.deepEqual(commands.parse("What is the connection between core PCE and wages from 2016 to 2019").period,["2016","2019"]);
 assert.equal(commands.parse("Do these two series move in opposite directions?").action,"plottedStatistic");
+for (const [phrase,sector,measure,provider,rate] of [
+  ["Show me wages in the construction industry","construction","wages"],
+  ["How much do construction workers make?","construction","hourly",undefined,"level"],
+  ["How many jobs did the construction sector add last month?","construction","employment"],
+  ["Is manufacturing losing jobs?","manufacturing","employment"],
+  ["What do wages look like in retail?","retail trade","wages"],
+  ["ADP gross pay in finance","financial activities","gross","adp"],
+  ["Wages in manufacturing according to the Atlanta Fed","manufacturing","wages","atlanta"],
+  ["Construction wages and employment","construction","both"],
+  ["Show me wages in construction in m/m","construction","wages",undefined,"monthly"],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.action,"industry",phrase);
+  assert.equal(commands.industryKey(command.sector),sector,phrase);
+  assert.equal(command.measure,measure,phrase);
+  assert.equal(command.provider,provider,phrase);
+  assert.equal(command.rate,rate,phrase);
+}
+assert.equal(commands.parse("Show me employment by industry").action,"range");
+assert.deepEqual(commands.parse("Wages in manufacturing from 2016 to 2019").period,["2016","2019"]);
+const constructionCatalog=commands.laborIndustryCatalog([
+  {id:"ces2000000003",name:"Average Hourly Earnings of All Employees, Construction"},
+  {id:"uscons",name:"All Employees, Construction"},
+  {id:"uscons_change",name:"All Employees, Construction · Monthly change"},
+  {id:"indeed_construction",name:"Indeed Wage Tracker: Construction (monthly)"},
+]);
+assert.deepEqual(constructionCatalog.get("construction").map(s=>[s.id,s.measure,s.provider]),[
+  ["ces2000000003","hourly","bls"],["uscons_change","employment","bls"],["indeed_construction","wages","indeed"],
+]);
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");

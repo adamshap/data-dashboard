@@ -1880,6 +1880,127 @@ const ChartCommands = (() => {
     if (!direct && !/\s+(?:and|with|against|versus|vs\.?)\s+|\s*[,&]\s*/i.test(series)) return null;
     return {action:"briefingChart",series,other:direct?.[2],relationship:true,kind:"correlation",type:"line",period,months};
   }
+  const industryAliases=[
+    ["goods producing","goods producers","goods sector","goods production"],
+    ["mining and logging","mining","mining logging","logging and mining","mines"],
+    ["natural resources and mining","natural resources and mines","resources and mining"],
+    ["construction","building construction","building trades","builders","building industry","constrution","constuction"],
+    ["manufacturing","factories","factory workers","factory","manufacturers","manufacturing plants","manufaturing"],
+    ["trade transportation and utilities","trade transport and utilities","trade transportation utilities","trade transport utilities","transportation trade and utilities","ttu"],
+    ["information","information services","information industry","information sector"],
+    ["financial activities","finance","financial sector","financial services","finance and insurance"],
+    ["professional and business services","business and professional services","professional business services","professional services","business services"],
+    ["private education and health services","education and health services","education and health","education and healthcare","education health and social services","private education and health","health and education"],
+    ["leisure and hospitality","hospitality and leisure","leisure hospitality","hospitality","leisure"],
+    ["other services","miscellaneous services"],
+    ["temporary help services","temporary help","temp help","temp agencies","staffing agencies"],
+    ["durable goods","durable manufacturing","durable goods manufacturing","durables"],
+    ["nondurable goods","non durable goods","nondurable manufacturing","nondurable goods manufacturing","nondurables"],
+    ["wholesale trade","wholesale","wholesalers"],
+    ["retail trade","retail","retailers","retail stores"],
+    ["health care and social assistance","healthcare and social assistance","health care","healthcare","health care sector"],
+    ["private educational services","private education","private schooling","private education services"],
+    ["federal","federal government","federal agencies","federal civilian government"],
+    ["state government","state agencies","state public sector"],
+    ["local government","municipal government","local public sector","municipalities"],
+    ["government","public sector","government sector","public employment"],
+    ["state and local government","state and local","state local government"],
+    ["total private","private sector","private industry","private businesses","all private industry"],
+    ["total nonfarm","all nonfarm","nonfarm","non farm","all industries","overall nonfarm"],
+    ["service providing industries","service providing","service sector","services sector","private services"],
+    ["construction and mining","mining and construction"],
+    ["finance and business services","financial and business services"],
+    ["leisure and hospitality and other services","leisure hospitality and other services"],
+    ["public administration","public admin"],
+    ["trade and transportation","trade and transport"],
+    ["production and manufacturing","production manufacturing"],
+    ["administrative assistance","admin assistants"],["childcare","child care"],["cleaning and sanitation","cleaning"],
+    ["community and social service","community and social services"],["customer service","customer support"],
+    ["dental","dentistry"],["education and instruction","teaching"],["food preparation and service","food service"],
+    ["installation and maintenance","maintenance"],["loading and stocking","stocking"],["management","managers"],
+    ["medical technician","medical technicians"],["nursing","nurses"],["personal care and home health","home health"],
+    ["security and public safety","public safety"],["therapy","therapists"],["overall"],["all civilian","civilian workers"],
+  ];
+  const industryNames=new Map(industryAliases.flatMap(([canonical,...aliases])=>[canonical,...aliases].map(alias=>[alias,canonical])));
+  function industryKey(value) {
+    const key=value.toLowerCase().replace(/’/g,"'").replace(/\s*&\s*/g," and ").replace(/['.]/g,"")
+      .replace(/[^a-z0-9]+/g," ").trim().replace(/^(?:(?:the|for the|u s|us|usa|american|domestic) )+/,"");
+    const short=key.replace(/ (?:industry|sector|workers|employees|firms|companies|businesses)$/,"");
+    return industryNames.get(key) || industryNames.get(short) || short;
+  }
+  function laborIndustryCatalog(items) {
+    const sectors=new Map();
+    function add(s,sector,measure,provider) {
+      const key=industryKey(sector);
+      if (!sectors.has(key)) sectors.set(key,[]);
+      sectors.get(key).push({id:s.id,sector,measure,provider});
+    }
+    for (const s of items) {
+      const hourly=s.name.match(/^Average Hourly Earnings of All Employees, (.+)$/i);
+      const weekly=s.name.match(/^Average Weekly Earnings of All Employees, (.+)$/i);
+      const real=s.name.match(/^Real Average (Hourly|Weekly) Earnings of All Employees, (.+?) \(CPI-adjusted\)$/i);
+      const jobs=s.name.match(/^All Employees, (.+?) · Monthly change$/i);
+      const eci=s.name.match(/^Employment Cost Index: Wages and Salaries(?: for |: )(.+)$/i);
+      const atlanta=s.id.startsWith("wgt_industry_") && s.name.match(/^Wage Growth Tracker: (.+)$/i);
+      const adp=s.id.startsWith("adp_sector_") && s.name.match(/^ADP Pay Insights: (.+) \((base|gross) pay\)$/i);
+      const indeed=s.id.startsWith("indeed_") && s.name.match(/^Indeed Wage Tracker: (.+) \(monthly\)$/i);
+      if (hourly) add(s,hourly[1],"hourly","bls");
+      if (weekly) add(s,weekly[1],"weekly","bls");
+      if (real) add(s,real[2],"real "+real[1].toLowerCase(),"bls");
+      if (jobs && s.id.endsWith("_change")) add(s,jobs[1],"employment","bls");
+      if (eci) add(s,eci[1].replace(/^Private industry workers in /i,"").replace(/: All Workers$/i,"")
+        .replace(/^Private Industry Workers$/i,"Total private").replace(/^All Civilian workers in All industries and occupations$/i,"All civilian"),"wages","eci");
+      if (atlanta) add(s,atlanta[1],"wages","atlanta");
+      if (adp) add(s,adp[1],adp[2].toLowerCase(),"adp");
+      if (indeed) add(s,indeed[1],"wages","indeed");
+    }
+    return sectors;
+  }
+  const industryWageWords="(?:average hourly earnings|average weekly earnings|hourly (?:wages?|earnings|pay)|weekly (?:wages?|earnings|pay)|(?:wages?|pay|earnings|salar(?:y|ies)) (?:growth|levels?)|wages and salaries|wage growth tracker|wages?|earnings|pay|salar(?:y|ies))";
+  const industryJobWords="(?:nonfarm payrolls|payroll jobs|payroll employment|employment growth|employment levels?|job growth|job gains?|job loss(?:es)?|job changes?|jobs added|jobs lost|jobs created|employment|payrolls?|jobs|headcount)";
+  const industryJoint="(?:"+industryJobWords+" and "+industryWageWords+"|"+industryWageWords+" and "+industryJobWords+")";
+  const industryMeasure="("+industryJoint+"|(?:(?:real|nominal|posted|base|gross) )?"+industryWageWords+"|"+industryJobWords+")";
+  const industryFirst=new RegExp("^"+industryMeasure+" (?:in|for|within|across|among|of|at|from) (.+)$","i");
+  const industryLast=new RegExp("^(.+?) "+industryMeasure+"$","i");
+  const industryJobs=new RegExp("^"+industryJobWords+"$","i");
+  const industryBoth=new RegExp("^"+industryJoint+"$","i");
+  const industryProvider=/\b(?:adp(?: pay insights)?|atlanta(?: fed)?(?: wage growth tracker)?|indeed(?: wage tracker)?|bls|employment cost index|eci)\b/gi;
+  function industryRequest(text,period,months) {
+    let phrase=text.toLowerCase().replace(/^what(?:'s| is) /i,"what is ");
+    const providerName=phrase.match(industryProvider)?.[0];
+    const provider=providerName && ({employment:"eci",eci:"eci"}[providerName.split(" ")[0]] || providerName.split(" ")[0]);
+    if (provider) phrase=phrase.replace(industryProvider,(word,offset,full)=>
+      /^(?: |$)(?:in|for|within|of)\b/i.test(full.slice(offset+word.length)) ? "wages" : "").replace(/ +/g," ").trim()
+      .replace(/ (?:according to|as measured by|from|using|via|data from)(?: the)?$/i,"");
+    const payQuestion=phrase.match(/^(?:how much|show) (?:do|did|are|were) (?:people (?:working )?in (.+?)|(.+?) (?:workers|employees|staff)) (?:earn|make|paid|get paid)(?: per hour| per week)?$/i)
+      || phrase.match(/^what (?:do|did|are) (.+?) (?:workers|employees) (?:earn|make|paid|get paid)$/i)
+      || phrase.match(/^(?:what|show) (?:does|did) (.+?) pay(?: per hour| per week)?$/i);
+    const jobsQuestion=phrase.match(/^how many jobs (?:did|has|have|does) (.+?) (?:add|lose|gain|shed|create)(?: last month)?$/i)
+      || phrase.match(/^how many jobs (?:were|are) (?:added|lost|created) (?:in|by|across) (.+)$/i)
+      || phrase.match(/^(?:is|was|are|were) (.+?) (?:adding|losing|shedding|creating|gaining) jobs$/i);
+    const headcount=phrase.match(/^how many (?:people|workers|employees) (?:work|are employed) (?:in|for|across) (.+)$/i);
+    const leading=phrase.replace(/^(?:what (?:is|are|were|was|about|do|did)|how (?:is|are|were|was)|(?:show|give|tell|plot|graph|chart|display|compare|pull up|bring up)(?: me| us)?|(?:i want|i'd like|i would like) to see|let me see)\s+/i,"")
+      .replace(/^(?:(?:the |a |some )?(?:data|figures|numbers|trends|chart|graph) (?:on|for|of|about) |the )/i,"")
+      .replace(/ (?:look like|like) (?=(?:in|for|within|across|among|at) )/i," ")
+      .replace(/ (?:looking like|doing|looking|so far|these days|currently|recently|lately|right now|today|last month|please)$/i,"");
+    const trend=leading.match(/^(?:are|is|have|has) (.+?) (?:up|down|growing|rising|falling|increasing|decreasing|gone up|gone down|changed)$/i);
+    const query=seriesQuery(trend?.[1] || leading);
+    const name=query.name.replace(/ (?:in|at|on|as)$/i,"");
+    const first=name.match(industryFirst), last=!first && name.match(industryLast);
+    const sector=payQuestion?.[1] || payQuestion?.[2] || jobsQuestion?.[1] || headcount?.[1] || first?.[2] || last?.[1];
+    if (!sector || /^(?:what|which|how|is|are|by|compare|show)\b|\b(?:on the chart|per unemployed|and salaries)$|\b(?:the economy|the data|this chart|this series|these series|levels|its|their)\b/i.test(sector)) return null;
+    if (/^(?:(?:the|different|various) )*(?:industry|industries|sectors?)$/i.test(sector)) return null;
+    if (last && !industryNames.has(industryKey(sector)) && !sector.split(/\s+(?:and|versus|vs\.?)\s+|\s*,\s*/i)
+      .every(part=>industryNames.has(industryKey(part)))) return null;
+    const label=first?.[1] || last?.[2] || "";
+    const employment=Boolean(jobsQuestion || headcount || industryJobs.test(label));
+    const weekly=/\bweekly\b/.test(label) || /per week$/.test(phrase);
+    const measure=industryBoth.test(label) ? "both" : employment ? "employment" : /^real\b/.test(label) ? "real "+(weekly ? "weekly" : "hourly") :
+      weekly ? "weekly" : /\bhourly\b/.test(label) || payQuestion ? "hourly" : /\bposted\b/.test(label) ? "posted" :
+        /\bbase\b/.test(label) ? "base" : /\bgross\b/.test(label) ? "gross" : "wages";
+    const rate=payQuestion || headcount || /\blevels?\b/.test(label) ? "level" : query.rate;
+    return {action:"industry",sector,measure,provider,rate,period,months};
+  }
   function chartForPlainQuestion(text) {
     const question=text.replace(/\s+/g," ")
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i,"")
@@ -2049,6 +2170,8 @@ const ChartCommands = (() => {
     }
     const relationship=relationshipRequest(text,period,recentMonths);
     if (relationship) return relationship;
+    const industry=industryRequest(text,period,recentMonths);
+    if (industry) return industry;
     const cyclical=cyclicalPceRequest(text,period,recentMonths);
     if (cyclical) return cyclical;
     const againstCurrent=chartComparisonOperand(text)?.[1];
@@ -2893,6 +3016,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
