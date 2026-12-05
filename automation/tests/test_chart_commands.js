@@ -936,6 +936,25 @@ const mixedPay=commands.parse("Compare unemployment with ADP gross pay for women
 assert.equal(mixedPay.measures[1].source,"adp");
 assert.equal(mixedPay.measures[1].pay,"gross");
 assert.deepEqual(commands.parse("Compare wage growth and unemployment for prime-age workers from 2016 to 2019").period,["2016","2019"]);
+for (const [phrase,measure,groups] of [
+  ["Show wage growth for high school or less and college graduates","wages",["high school or less","bachelor's degree or higher"]],
+  ["Compare wage growth between job stayers and job leavers","wages",["job stayers","job switchers"]],
+  ["Show the 25th and 75th percentiles of weekly earnings","weekly earnings",["25th percentile","75th percentile"]],
+  ["Show unemployment rates for Black and Hispanic workers","unemployment",["black","hispanic"]],
+  ["Show wage growth for White and non-White workers","wages",["white","non-white"]],
+  ["Show ADP gross pay for the bottom quartile","wages",["bottom quartile"]],
+  ["Show weekly earnings across percentiles","weekly earnings",["10th percentile","25th percentile","median","75th percentile","90th percentile"]],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.action,"demographics",phrase);
+  assert.equal(command.measure,measure,phrase);
+  assert.deepEqual(command.groups,groups,phrase);
+}
+assert.equal(commands.indicatorBreakdownKey("how do unemployment rates vary by race and ethnicity"),"unemployment rates by race");
+assert.equal(commands.parse("How many people were laid off?").series,"[jtsldl]");
+assert.equal(commands.parse("Are layoffs increasing?").series,"[jtsldr]");
+assert.equal(commands.parse("Could I see Hires: Total Nonfarm in the Flows · JOLTS rates group over time?").series,
+  "Hires: Total Nonfarm in the Flows · JOLTS rates group");
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");

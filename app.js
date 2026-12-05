@@ -4768,7 +4768,9 @@ function groupComparisonSuggestions(typed,operand,available,{keyFor,names,limit=
 }
 const demographicLabels=new Map(ChartCommands.demographicGroups.map(([key,label])=>[key,label]));
 const demographicAliases=new Map(ChartCommands.demographicGroups.map(([key,,aliases])=>[key,aliases]));
-function demographicSeries({measure,source,pay,ratioOnly,changesOnly}) {
+const earningsPercentiles=new Map([["leu0252911200q","10th percentile"],["leu0252911300q","25th percentile"],
+  ["leu0252881500q","median"],["leu0252881600q","median"],["leu0252911400q","75th percentile"],["leu0252911500q","90th percentile"]]);
+function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
   const bySource=new Map();
   const blsPrefix={unemployment:"lns140",employment:"lns123",participation:"lns113"}[measure];
   for (const item of data.series) {
@@ -4780,10 +4782,15 @@ function demographicSeries({measure,source,pay,ratioOnly,changesOnly}) {
       provider="bls";
       seriesGroup="bls employment changes";
       name=item.id.startsWith("lns125") ? "full-time workers" : "part-time workers";
-    } else if (measure==="wages" && /^wgt_(?:age_|sex_|race_|education_|full_time_or_part_time_)/.test(item.id)) {
+    } else if (["weekly earnings","wages"].includes(measure) && earningsPercentiles.has(item.id) &&
+      Boolean(real)===(item.id==="leu0252881600q")) {
+      provider="bls";
+      seriesGroup="bls earnings percentiles";
+      name=earningsPercentiles.get(item.id);
+    } else if (measure==="wages" && /^wgt_(?:age_|sex_|race_|education_|full_time_or_part_time_|job_switcher_|average_wage_quartile_|occupation_|census_divisions_|msa_or_non_msa_|paid_hourly_)/.test(item.id)) {
       provider="atlanta";
       name=item.name.replace(/^Wage Growth Tracker: /i,"");
-    } else if (measure==="wages" && /^adp_(?:age_group_|gender_)/.test(item.id) && item.id.endsWith("_"+pay)) {
+    } else if (measure==="wages" && /^adp_(?:age_group_|gender_|pay_quartile_|worker_type_|firm_size_)/.test(item.id) && item.id.endsWith("_"+pay)) {
       provider="adp";
       name=item.name.replace(/^ADP Pay Insights: /i,"").replace(/ \((?:base|gross) pay\)$/i,"");
     }
@@ -4794,7 +4801,7 @@ function demographicSeries({measure,source,pay,ratioOnly,changesOnly}) {
     if (!bySource.has(group)) bySource.set(group,new Map());
     bySource.get(group).set(key,item.id);
   }
-  return ["bls","bls employment changes","atlanta","adp"].filter(group=>bySource.has(group)).map(group=>bySource.get(group));
+  return ["bls","bls employment changes","bls earnings percentiles","atlanta","adp"].filter(group=>bySource.has(group)).map(group=>bySource.get(group));
 }
 function demographicSuggestions(typed) {
   const operand=ChartCommands.demographicOperand(typed);
@@ -4810,20 +4817,24 @@ function demographicSuggestions(typed) {
 }
 function showDemographicChart(command) {
   const {groups}=command;
-  const ids=new Set();
+  const ids=new Set(),seriesRates={};
   for (const measure of command.measures || [command]) {
     const sources=demographicSeries(measure);
     const sameSource=sources.find(source=>groups.every(group=>source.has(group)));
     if (!sameSource) {
       const missing=groups.find(group=>!sources.some(source=>source.has(group)));
-      const name=command.measures ? {wages:"Wage growth",unemployment:"Unemployment",employment:"Employment",
+      const name=command.measures ? {wages:"Wage growth","weekly earnings":"Weekly earnings",unemployment:"Unemployment",employment:"Employment",
         participation:"Labor force participation"}[measure.measure] : "That measure";
       if (missing) return {error:name+" is unavailable for "+demographicLabels.get(missing)+"."};
       return {error:"There is no comparable series for every requested group from one source. Try a different group or choose a source."};
     }
-    for (const group of groups) ids.add(sameSource.get(group));
+    for (const group of groups) {
+      const id=sameSource.get(group);
+      ids.add(id);
+      if (earningsPercentiles.has(id)) seriesRates[id]=measure.growth ? "year" : "level";
+    }
   }
-  return showBriefingChart({...command,broadTopics:[...ids],type:"line"});
+  return showBriefingChart({...command,broadTopics:[...ids],seriesRates,type:"line"});
 }
 function showIndustryChart(command) {
   const catalog=ChartCommands.laborIndustryCatalog(data.series);
@@ -4841,6 +4852,23 @@ function showIndustryChart(command) {
   }
   return showBriefingChart({...command,broadTopics:[...new Set(matches.map(({item})=>item.id))],
     rate:employment ? undefined : rate,type:employment ? "bar" : "line"});
+}
+function catalogQuestionSeries(text) {
+  const scope=text.match(/^(.+) (?:in|within|from|under) (?:the )?(.+?) (?:group|category|section)$/i);
+  const subject=scope ? scope[1] : text;
+  const key=commandSeriesKey(subject);
+  const group=scope && commandSeriesKey(scope[2]);
+  const catalog=group ? data.series.filter(series=>series.group && commandSeriesKey(series.group)===group) : data.series;
+  const exact=catalog.filter(series=>commandSeriesKey(series.name)===key);
+  if (exact.length<=1) return exact.length===1 ? {series:exact[0]} : findCommandSeries(subject,catalog);
+  const choiceKey="catalog question:"+key+":"+(group || "");
+  const selected=exact.find(series=>series.id===commandChoiceOverrides?.get(choiceKey));
+  return selected ? {series:selected} : {error:"Which series?",candidates:exact,choiceKey};
+}
+function showCatalogQuestion(command) {
+  const match=catalogQuestionSeries(command.series);
+  if (match.error) return match;
+  return showBriefingChart({...command,broadTopics:[match.series.id],rate:match.rate,type:"line"});
 }
 async function showBriefingChart(command) {
   const snapshot=data;
@@ -4866,7 +4894,7 @@ async function showBriefingChart(command) {
     return {error:"Choose one series to chart at two rates."};
   const freshDefaults=command.broadTopics || command.relationship;
   const defaultRate=freshDefaults ? "year" : combined?.rate || targetRate;
-  const rates=requested.map(match=>chartOverlayRate({...match,rate:command.rate || match.rate},defaultRate,quarterly,snapshot));
+  const rates=requested.map(match=>chartOverlayRate({...match,rate:command.rate || command.seriesRates?.[match.series.id] || match.rate},defaultRate,quarterly,snapshot));
   const alternate=analysis?.kind==="alternateRate"
     ? chartOverlayRate({...requested[0],rate:analysis.rate},undefined,quarterly,snapshot) : undefined;
   if (alternate?.error) return alternate;
@@ -4879,12 +4907,14 @@ async function showBriefingChart(command) {
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(ids)) return {error:"Could not load those series."};
   chartAnalysis.length=0;
+  const mixedLevels=command.seriesRates && rates.some(rate=>rate.resolved==="level") && rates.some(rate=>rate.resolved!=="level");
   for (const [i,{series}] of requested.entries()) {
     if (freshDefaults) {
       delete chartRates[series.id];
       delete chartAxes[series.id];
     }
     if (rates[i].resolved) chartRates[series.id]=rates[i].resolved;
+    if (mixedLevels && rates[i].resolved==="level") chartAxes[series.id]="right";
     if (command.type) chartStyles[series.id]={...chartStyles[series.id],type:command.type};
   }
   if (analysis) {
@@ -6021,6 +6051,7 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="industry") return showIndustryChart(command);
   if (command.action==="demographics") return showDemographicChart(command);
+  if (command.action==="catalogQuestion") return showCatalogQuestion(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
   if (command.action==="selectedAverages") return showSelectedAverages(command);
   if (command.action==="range") {
