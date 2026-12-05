@@ -1191,3 +1191,17 @@ for (const phrase of [
   "Put in an inflation rate line at 3.5 percent","Draw an inflation line for 3.5% inflation",
   "Show a line at 3.5%","Give me a 3.5% inflation marker","Put a 3.5% inflation line on the existing chart",
 ]) assert.deepEqual(commands.parse(phrase),{action:"referenceLine",level:3.5,target:false,label:null},phrase);
+
+const averagePrompt="Make all series relative to";
+assert.deepEqual(commands.plottedAverageSuggestions(averagePrompt).map(choice=>choice.label),[
+  "their pre-pandemic average","Custom date range"
+]);
+assert.equal(commands.inlineSuffix(averagePrompt,commands.predictivePhrases(averagePrompt))," their pre-pandemic average");
+assert.deepEqual(commands.plottedAverageSuggestions(averagePrompt+" their 2018").map(choice=>choice.label),["to"]);
+assert.deepEqual(commands.plottedAverageSuggestions(averagePrompt+" their 2018 to 2020 a").map(choice=>choice.label),["average"]);
+assert.deepEqual(commands.parse(averagePrompt+" their 2018 to 2020 average").period,["2018","2020"]);
+assert.deepEqual(commands.parse(averagePrompt+" their January 12, 2018 to 2020-02-15 average").period,["2018-01","2020-02"]);
+for (const suffix of ["for all time","all years","over all available observations","over the entire dataset",
+  "for every recorded month","from the beginning","from start to finish","since records began","as far back as possible"
+]) assert.equal(commands.parse("Show US GDP "+suffix)?.fullHistory,true,suffix);
+assert.deepEqual(commands.parse("Show me all years"),{action:"range",years:"all"});

@@ -1544,8 +1544,20 @@ const ChartCommands = (() => {
     const topFirst=/top[- ](?:to|up to)[- ](?:bottom|base)/i.test(text);
     return {action,operation:"list",names,topFirst};
   }
+  const fullHistoryWindow="(?:all (?:time|(?:(?:available|historical|recorded) )?(?:data|history|years|months|dates|periods|observations))|(?:the )?(?:entire|full|whole) (?:data ?set|history|series|sample|period|time span)|every (?:available |recorded )?(?:observation|year|month|data point))";
+  const fullHistoryOrigin="(?:from the (?:beginning|start)|from start to finish|since inception|since (?:the )?(?:series|data|records) (?:began|started)|as far back as (?:possible|it goes))";
+  const fullHistoryTail=new RegExp(" (?:(?:(?:for|over|across|using|with) )?"+fullHistoryWindow+"|"+fullHistoryOrigin+")$","i");
+  const fullHistoryOnly=new RegExp("^"+politeLead+"(?:(?:show(?: me)?|plot|display|view) )?(?:(?:(?:for|over|using) )?"+fullHistoryWindow+"|"+fullHistoryOrigin+")$","i");
   function parse(input) {
     const raw=input.trim();
+    const withoutPunctuation=raw.replace(/[.!?]+$/,"");
+    if (fullHistoryOnly.test(withoutPunctuation)) return {action:"range",years:"all"};
+    const history=withoutPunctuation.match(fullHistoryTail);
+    if (history) {
+      const request=parse(withoutPunctuation.slice(0,history.index));
+      if (["range","compare","briefingChart","style","select","addChartSeries","contributions"].includes(request?.action))
+        return {...request,fullHistory:true};
+    }
     const timed=leadingChartWindow(raw);
     if (timed) return parse(timed.body+timed.suffix);
     const frame=raw.replace(/[’‘ʼ]/g,"'").match(chartFrame);
@@ -1848,15 +1860,21 @@ const ChartCommands = (() => {
   const plottedRelativeLead="^(?:(?:to be|to|as) )?(?:relative to|less|minus|compared with|compared to) (?:their own |their |its own |its |the )?";
   const plottedRelativeAverage=new RegExp(plottedRelativeLead+averageReference+"$","i");
   const plottedRelativeTrailing=new RegExp(plottedRelativeLead+"(\\d+)[ -]year trailing (?:average|mean)$","i");
+  const customPlottedAverage=new RegExp(plottedRelativeLead+"(?:from |between )?"+rangeDate+
+    "(?: +"+rangeConnector+" +| *[–—-] *)"+rangeDate+" (?:averages?|means?)$","i");
+  function isCollectiveSeries(scope) {
+    return /\b(?:all|both|each|every|everything|them|these|those)\b/i.test(scope);
+  }
   function relativeToPlottedSeries(text,period) {
     const scoped=text.match(formatScope) || text.match(passiveFormat);
-    if (!scoped || !/\b(?:all|both|each|every|everything|them|these|those)\b/i.test(scoped[1])) return null;
+    if (!scoped || !isCollectiveSeries(scoped[1])) return null;
     const [,scope,operand]=scoped;
     const trailing=operand.match(plottedRelativeTrailing);
     const average=operand.match(plottedRelativeAverage);
-    if (!trailing && !average) return null;
+    const custom=!average && operand.match(customPlottedAverage)?.slice(1).map(dateOnlyEndpoint);
+    if (!trailing && !average && !custom?.every(Boolean)) return null;
     return {action:"overlay",kind:trailing ? "relativeTrailing" : "relative",allPlotted:true,
-      ...(trailing ? {years:Number(trailing[1]),period} : {period:averagePeriod(...average.slice(1),period)}),
+      ...(trailing ? {years:Number(trailing[1]),period} : {period:average ? averagePeriod(...average.slice(1),period) : custom}),
       count:plottedRequestedCount(scope)};
   }
   function plottedRequestedCount(scope) {
@@ -2115,7 +2133,42 @@ const ChartCommands = (() => {
       .filter(choice=>choice.length>typed.length && choice.toLowerCase().startsWith(typed.toLowerCase()) &&
         parse(choice)?.action==="referenceLine");
   }
+  function plottedAverageSuggestions(typed) {
+    const scope=typed.match(formatPrefix);
+    if (!scope || !isCollectiveSeries(scope[2])) return [];
+    const relation=scope[3].match(/^( +(?:(?:to be|to|as) )?(?:relative to|less|minus))( *)(.*)$/i);
+    if (!relation || (relation[3] && !relation[2])) return [];
+    const stem=scope[1]+relation[1]+(relation[2] || " ");
+    const operand=relation[3];
+    const options=[{label:"their pre-pandemic average",value:stem+"their pre-pandemic average"},
+      {label:"Custom date range",value:stem+"their START"}];
+    const prefix=operand.match(/^(?:(?:their own|their|its own|its|the) +)?/i)[0];
+    const dates=operand.slice(prefix.length);
+    const lead=stem+prefix;
+    const end=dates.match(new RegExp("^((?:from |between )?"+rangeDate+
+      "(?: +"+rangeConnector+" +| *[–—-] *)"+rangeDate+")( *)([a-z]*)$","i"));
+    if (end && dateOnlyEndpoint(end[2]) && dateOnlyEndpoint(end[3])) {
+      options.push({label:"average",value:lead+end[1]+(end[4] || " ")+"average"});
+    } else if (dates) {
+      const opener=dates.match(rangeOpener);
+      const start=dates.match(rangeStart);
+      if (opener) options.push(...rangeDateSuggestions(dates,lead,opener));
+      else if (start && dateOnlyEndpoint(start[1])) {
+        const [,date,space,tail]=start;
+        if ("to".startsWith(tail.toLowerCase()))
+          options.push({label:"to",value:lead+date+(space || " ")+"to "});
+        else {
+          const connector=tail.match(/^(?:(?:to|through|until|and)(?: +|$)|[–—-] *)(.*)$/i);
+          if (connector) options.push(...dateInputSuggestions(lead+date+space+
+            tail.slice(0,tail.length-connector[1].length),connector[1],"End date"));
+        }
+      } else options.push(...dateInputSuggestions(lead,dates,"Start date"));
+    }
+    return options.filter(({value})=>value.length>typed.length && value.toLowerCase().startsWith(typed.toLowerCase()));
+  }
   function predictivePhrases(text,ratesFor) {
+    const averages=plottedAverageSuggestions(text);
+    if (averages.length) return averages.map(choice=>choice.value);
     const references=referenceSuggestions(text);
     if (references.length) return references;
     const front=shadePrefixSuggestions(text);
@@ -2472,6 +2525,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
