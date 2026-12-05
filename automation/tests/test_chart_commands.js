@@ -1038,10 +1038,18 @@ for (const phrase of [
   "Are workers struggling to find work?", "Are people having a harder time finding jobs?",
   "Could you tell me whether jobs are getting harder to get lately?",
 ]) {
-  const command=commands.parse(phrase);
-  assert.deepEqual(command,{action:"range",series:"vacancy unemployment ratio"},phrase);
-  assert.equal(commands.chartRequestIntent(command,phrase),"replace",phrase);
+  const key=phrase.toLowerCase().replace(/[’']/g,"").replace(/[^a-z0-9]+/g," ").trim();
+  assert.equal(commands.indicatorTopicKey(key,false),"job finding conditions",phrase);
 }
+for (const key of ["hows the supply side doing","are supply chains still getting worse","are supply issues driving inflation",
+  "are shortages holding back output","how much of inflation comes from supply constraints","show supply constraints",
+  "is shipping still constrained","whats going on with shipping delays","are material shortages getting worse",
+  "is manufacturing constrained by shortages","how constrained are supply chains","are materials in short supply"])
+  assert.equal(commands.indicatorTopicKey(key,false),"supply conditions",key);
+for (const [phrase,dimension] of [["Show me this chart by age group","age"],["How does this vary across age cohorts?","age"],
+  ["Break it down by gender","sex"],["Can you split these series by ethnicity?","race"],
+  ["What’s the demographics breakdown for this chart?","demographics"],["Show employment by age group",null],
+  ["Plot core PCE by age group",null]]) assert.equal(commands.plottedBreakdownDimension(phrase),dimension,phrase);
 for (const prefix of ["Are we in a rec","Is it getting harder to find a j"]) {
   assert.equal(commands.parse(prefix),null,prefix);
   assert.deepEqual(commands.predictivePhrases(prefix),[],prefix);
@@ -1289,6 +1297,6 @@ for (const [phrase,topic] of [
   ["are employers laying people off lately","labor flow rates"],
   ["how do people feel about the economy","household confidence"],
   ["how is manufacturing doing now","industrial output"],
-  ["whats happening with supply chains","supply chain indicators"]
+  ["whats happening with supply chains","supply conditions"]
 ]) assert.equal(commands.indicatorTopicKey(phrase,false),topic,phrase);
 assert.equal(commands.indicatorTopicKey("how is core pce doing relative to its average",false),"how is core pce doing relative to its average");

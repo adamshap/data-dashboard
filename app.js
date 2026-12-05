@@ -3412,6 +3412,8 @@ function commandBreadthAliases(series) {
 const unemploymentNames=["unemployment","unemployment rate","unemployment rates","jobless rate","jobless rates","joblessness"];
 const participationNames=["participation","participation rate","participation rates","labor force participation","labor force participation rate","lfpr"];
 const epopNames=["epop","employment population ratio","employment to population ratio","employment population ratios"];
+const payrollNames=["payrolls","payroll growth","employment","jobs","job growth","payroll employment","nonfarm payrolls","nonfarm payroll employment"];
+const householdDemographicRate=s=>/^lns(?:113|123|140)000\d{2}$/.test(s.id);
 const wageTrackerNames=["wage tracker","wage growth tracker","atlanta tracker","atlanta wage tracker","atlanta fed wage tracker","atlanta fed wage growth tracker","wage growth tracker atlanta fed"];
 const wageTrackerDimensions={
   age:"Age",sex:"Sex",race:"Race",education:"Education",occupation:"Occupation",industry:"Industry",
@@ -3430,7 +3432,13 @@ const indicatorBreakdowns=[
   [unemploymentNames,"duration",s=>s.group==="Unemployment · Duration & reasons" && /weeks|long.term/i.test(s.name)],
   [participationNames,"sex",s=>/^Labor Force Participation Rate - (Men|Women)$/i.test(s.name)],
   [epopNames,"sex",s=>/^Employment[–-]Population Ratio - (Men|Women)$/i.test(s.name)],
-  [["payrolls","payroll growth","employment","jobs","job growth","payroll employment","nonfarm payrolls"],"industry",
+  [epopNames,"demographics",s=>householdDemographicRate(s) && s.id.startsWith("lns123")],
+  [participationNames,"demographics",s=>householdDemographicRate(s) && s.id.startsWith("lns113")],
+  [payrollNames,"age",s=>householdDemographicRate(s) && /Yrs\./i.test(s.name)],
+  [payrollNames,"sex",s=>householdDemographicRate(s) && / - (Men|Women)$/i.test(s.name)],
+  [payrollNames,"race",s=>householdDemographicRate(s) && / - (White|Black|Hispanic)/i.test(s.name)],
+  [payrollNames,"demographics",householdDemographicRate],
+  [payrollNames,"industry",
     s=>s.id.endsWith("_change") && s.group==="Employment · Monthly job changes" && !/^(?:payems|uspriv|usgovt)_change$/.test(s.id)],
   [["hourly earnings","hourly wages","average hourly earnings","hourly pay","ahe"],"industry",
     s=>/^Average Hourly Earnings of All Employees, (?!Total Private)/i.test(s.name)],
@@ -3475,6 +3483,21 @@ const indicatorTopicQuestions={
   "main job market indicators":"Which job market measure?",
   "main wage indicators":"Which wage measure?",
   "main inflation readings":"Which inflation measure?",
+  "supply conditions":"Which supply measure would you like to chart?",
+  "job finding conditions":"Which measure of job-finding conditions?",
+};
+const indicatorTopicChoices={
+  "supply conditions":{
+    "Supply constraints":{gscpi:"Global Supply Chain Pressure Index",bbscdi:"Beige Book supply chain disruptions",
+      scb_sentiment:"Supply chain bottleneck sentiment",census_materials:"Insufficient supply of materials (Census)",
+      shortage:"Shortage Index (Caldara et al.)"},
+    "Supply-driven inflation":{supply_headline_pce:"Supply-driven PCE (SF Fed)",supply_core_pce:"Supply-driven core PCE (SF Fed)"},
+  },
+  "job finding conditions":{
+    "Openings and hiring":{vacancy_unemployment:"Job openings per unemployed person",jtsjor:"Job openings rate",
+      jtshir:"Hires rate",lns17100000:"Unemployed workers moving into jobs (count)"},
+    "Unemployment":{unrate:"Unemployment rate",longterm_share:"Long-term unemployed (% of unemployed)"},
+  },
 };
 const dropdownTopicAliases={
   "underlying measures":["trend inflation","inflation trend","underlying inflation","underlying price pressures","core trend inflation",
@@ -3651,11 +3674,15 @@ function commandGroups(groups,entries) {
     include(name,entries.filter(({item})=>belongs(item)).map(({item})=>item.id));
   include("main job market indicators",["payems_change","unrate","jtsjor","vacancy_unemployment","emratio"]);
   include("main wage indicators",["ces0500000003","eciwag","wgt_data_overall_overall","adp_worker_type_all_workers_base"]);
+  for (const [topic,groups] of Object.entries(indicatorTopicChoices))
+    include(topic,Object.values(groups).flatMap(group=>Object.keys(group)));
   const shortcuts={"ahe":"average hourly earnings","eci":"employment cost index","wage tracker":"atlanta tracker",
     "atlanta fed wage tracker":"atlanta tracker","adp":"adp wage measures","expectations":"inflation expectations",
     "spread of inflation":"breadth","price breadth":"breadth","breadth of price increases":"breadth",
     "price expectations":"inflation expectations","expected price growth":"inflation expectations",
-    "treasury breakeven":"breakeven","breakevens":"breakeven"};
+    "treasury breakeven":"breakeven","breakevens":"breakeven",
+    "supply":"supply conditions","supply constraints":"supply conditions","supply side conditions":"supply conditions",
+    "job search conditions":"job finding conditions","job finding":"job finding conditions"};
   include("adp wage measures",entries.filter(({item})=>/^adp_/.test(item.id)).map(({item})=>item.id));
   for (const [name,topic] of Object.entries(shortcuts)) include(name,[...(topics.get(topic) || [])]);
   return new Map([...topics].filter(([,ids])=>ids.size));
@@ -3774,6 +3801,29 @@ function matchingTopicKey(query) {
   return [false,true].map(strip=>ChartCommands.indicatorBreakdownKey(ChartCommands.indicatorTopicKey(query,strip)))
     .find(key=>commandGroupNames.has(key));
 }
+function plottedBreakdown(dimension) {
+  commandCatalog();
+  const subjects=new Set(chartSeries().flatMap(item=>{
+    if (item.id==="unrate" || /^Unemployment Rate - /i.test(item.name)) return ["unemployment rate"];
+    if (item.id==="emratio" || /^Employment[–-]Population Ratio - /i.test(item.name)) return ["employment population ratio"];
+    if (item.id==="civpart" || /^Labor Force Participation Rate - /i.test(item.name)) return ["labor force participation rate"];
+    if (item.id==="ce16ov_change" || item.group==="Employment · Monthly job changes") return ["employment"];
+    if (item.id.startsWith("wgt_")) return ["wage tracker"];
+    if (item.id.startsWith("adp_")) return ["adp"];
+    return [];
+  }));
+  const ids=new Set([...subjects].flatMap(subject=>[...(commandGroupNames.get(subject+" by "+dimension) || [])]));
+  const candidates=data.series.filter(item=>ids.has(item.id));
+  if (!candidates.length) return {error:"There’s no "+dimension+" breakdown available for the plotted series."};
+  const choiceKey="plotted-breakdown:"+dimension+":"+selected.join(",");
+  const chosen=commandChoiceOverrides?.get(choiceKey);
+  if (candidates.length===1 || ids.has(chosen)) return {series:"["+(chosen && ids.has(chosen) ? chosen : candidates[0].id)+"]"};
+  const household=subjects.has("employment") && ["age","sex","race","demographics"].includes(dimension);
+  const error=household ? "Which household survey measure would you like to chart?" : indicatorBreakdownQuestions[dimension];
+  return {error,candidates,choiceKey,
+    choiceLabels:candidates.map(item=>item.id.startsWith("lns") ? pickerSeriesName(item) : legendSeriesName(item)),
+    choiceGroups:household ? candidates.map(item=>({lns123:"Employment-to-population ratio",lns113:"Labor force participation rate",lns140:"Unemployment rate"})[item.id.slice(0,6)]) : undefined};
+}
 function indicatorGroupSuggestions(typed) {
   const operand=ChartCommands.viewOperand(typed)?.operand ?? typed;
   const key=ChartCommands.indicatorTopicKey(commandSeriesKey(operand),false);
@@ -3850,6 +3900,14 @@ function findCommandSeries(text,items) {
   if (candidates.length===1) return {series:candidates[0],rate};
   if (candidates.length>1) {
     const dimension=group?.match(/ by (.+)$/)?.[1];
+    const topic=indicatorTopicChoices[group];
+    if (topic) {
+      const available=new Map(candidates.map(item=>[item.id,item]));
+      const options=Object.entries(topic).flatMap(([heading,group])=>Object.entries(group)
+        .filter(([id])=>available.has(id)).map(([id,label])=>({item:available.get(id),label,heading})));
+      return {error:indicatorTopicQuestions[group],choiceKey:query,candidates:options.map(option=>option.item),
+        choiceLabels:options.map(option=>option.label),choiceGroups:options.map(option=>option.heading)};
+    }
     const headings=group && candidates.map(item=>commandGroupHeadings.get(item.id));
     const underlying=headings?.every(title=>title?.endsWith("Underlying measures"));
     const error=indicatorBreakdownQuestions[dimension] || indicatorTopicQuestions[group] || (underlying ? "Which underlying inflation measure?" :
@@ -5455,7 +5513,10 @@ async function assignChartAxis(command) {
 }
 async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
-  let command=plotRequestForTopic(input) || prepared || ChartCommands.parse(input);
+  const dimension=ChartCommands.plottedBreakdownDimension(input);
+  const breakdown=dimension && plottedBreakdown(dimension);
+  if (breakdown?.error) return breakdown;
+  let command=breakdown ? {action:"range",series:breakdown.series} : plotRequestForTopic(input) || prepared || ChartCommands.parse(input);
   if (!command) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
