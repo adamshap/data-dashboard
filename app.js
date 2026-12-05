@@ -6613,7 +6613,7 @@ function initChartCommands() {
       submit.disabled=false;
       if (completion) complete(completion);
       else if (completedChart && !referencePrompt) {
-        input.placeholder="Try detrending, comparing with a historical average, or making a new chart.";
+        input.placeholder="Edit this chart, add shading or event dates, detrend, compare with past averages, or make a new chart.";
         followupHint.textContent=input.placeholder;
         input.dataset.followup="";
         input.value="";
