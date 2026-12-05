@@ -496,6 +496,15 @@ assert.deepEqual(commands.parse("headline PCE inflation minus its 2015–2019 av
   {action:"overlay",kind:"relative",series:"headline PCE inflation",period:["2015","2019"]});
 assert.deepEqual(commands.parse("Can you add recession bars"),{action:"recessions",enabled:true});
 assert.deepEqual(commands.parse("Remove recession shading"),{action:"recessions",enabled:false});
+for (const phrase of ["Make the shading dark blue","Change the shading color to dark blue","Recolour this shaded region dark blue"]) {
+  assert.deepEqual(commands.parse(phrase),
+    {action:"recolorShading",label:"",color:"#174f7c",shadeTone:"dark",shadeStyle:"dark blue"},phrase);
+}
+for (const phrase of ["Rename the COVID shading to Recovery","Change the COVID shading label to Recovery",
+  "Change the label of the shaded area called COVID to Recovery","Relabel the shading labeled COVID as Recovery"]) {
+  assert.deepEqual(commands.parse(phrase),{action:"renameShading",label:"COVID",newLabel:"Recovery"},phrase);
+}
+assert.deepEqual(commands.parse("Call this shaded area Recovery"),{action:"renameShading",label:"",newLabel:"Recovery"});
 assert.deepEqual(commands.parse("I want an event bar on September 2001"),
   {action:"event",date:"September 2001",label:""});
 assert.deepEqual(commands.parse("Add an event on September 2001 labeled Sept 11th 2001"),
