@@ -2450,6 +2450,20 @@ const ChartCommands = (() => {
     [/^(?:how (?:fast|quickly|much) (?:is|was) (?:the )?(?:(?:us|u s|american|overall) )?economy (?:growing|expanding)|what is (?:the )?(?:economy s |us )?economic growth rate|what is the growth rate of the economy)$/,"[real_gdp]"],
     [/^(?:what is (?:the )?(?:us |u s )?(?:unemployment|jobless) rate|(?:is|was) (?:the )?unemployment(?: rate)? (?:getting (?:better|worse)|still rising|improving|deteriorating|ticking (?:up|down)))$/,"[unrate]"],
   ];
+  const financeChartQuestions=[
+    [/^(?:what is (?:the )?(?:effective )?(?:federal |fed )?funds rate|how high (?:is|are) (?:the )?(?:fed funds|federal funds) rates?)$/, "[effective_fed_funds]"],
+    [/^(?:where (?:is|are) (?:the )?fed (?:target|policy) rate|what is (?:the )?fed (?:policy rate|target rate)|what rate is the fed targeting)$/, "[fed_funds_midpoint]"],
+    [/^(?:how high (?:is|are) (?:the )?mortgage rates?|what (?:is|are) (?:the )?(?:current )?mortgage rates?)$/, "[mortgage_rate_30y]"],
+    [/^(?:is (?:the )?(?:treasury )?yield curve inverted|has (?:the )?(?:treasury )?yield curve inverted|how steep is (?:the )?(?:treasury )?yield curve)$/, "[treasury_10y_2y]"],
+    [/^(?:are (?:corporate )?credit spreads (?:widening|narrowing)|how (?:wide|high) are (?:corporate )?credit spreads|what is (?:the )?corporate bond spread)$/, "[gz_credit_spread]"],
+    [/^(?:how (?:tight|loose) are financial conditions|are financial conditions (?:tightening|easing)|how tight are credit conditions)$/, "[nfci]"],
+    [/^(?:is financial stress (?:rising|falling)|how much stress is there in financial markets|how high is financial stress)$/, "[ofr_financial_stress]"],
+    [/^(?:how big is (?:the )?(?:(?:federal|us|budget) )?deficit|what is (?:the )?(?:(?:federal|us|budget) )?deficit|is (?:the )?(?:federal )?(?:budget )?deficit (?:growing|rising|shrinking))$/, "[federal_deficit]"],
+    [/^(?:how much (?:national|federal) debt (?:is there|does the government owe)|how much (?:does the federal government owe|is the national debt)|what is (?:the )?(?:national|federal) debt)$/, "[federal_debt_gross]"],
+    [/^(?:how much (?:does|is) the (?:federal )?government (?:spend|spending)|what are federal outlays)$/, "[federal_outlays]"],
+    [/^(?:how much (?:revenue|money) does the (?:federal )?government (?:take in|collect|raise)|what are federal receipts)$/, "[federal_receipts]"],
+    [/^(?:how much (?:does|is) the (?:federal )?government (?:pay|paying) in interest|what are federal net interest costs)$/, "[federal_net_interest]"],
+  ];
   function chartForPlainQuestion(text,period,months) {
     const question=text.replace(/\s+/g," ")
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i,"")
@@ -2459,7 +2473,8 @@ const ChartCommands = (() => {
       .replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i,"is $1 ");
     if (recessionQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"real GDP",recessionOverlay:true};
     const topic=topicQuestionText(question).replace(/^show (?=how |what |is )/,"");
-    const series=headlineChartQuestions.find(([pattern])=>pattern.test(topic))?.[1];
+    const series=headlineChartQuestions.find(([pattern])=>pattern.test(topic))?.[1] ??
+      financeChartQuestions.find(([pattern])=>pattern.test(topic))?.[1];
     if (series) return {action:"catalogQuestion",series,period,months};
   }
   const chartHelpQuestion=new RegExp("^(?:help(?: with (?:chart genie|(?:the )?charts?|(?:chart )?commands))?"+
@@ -2791,6 +2806,8 @@ const ChartCommands = (() => {
       [/^detrend (.+?)(?: using (?:a )?(linear|quadratic|cubic|exponential|logarithmic|power) trend)?$/i,
         m=>({action:"overlay",kind:"detrend",series:m[1],trend:m[2]?.toLowerCase() || "linear",period})],
       [/^(standardize|difference) (.+)$/i, m=>({action:"overlay",kind:m[1].toLowerCase(),series:m[2],period})],
+      [/^add (?:the )?((?:federal |public )?(?:debt|(?:budget )?deficit|budget balance|receipts|revenue|outlays|spending|(?:net )?interest)(?: ratio)? to GDP)(?: to (?:this|the|my) chart)?$/i,
+        m=>({action:"select",series:m[1],period})],
       [/^(multiply|divide|add|subtract) (.+?) (by|to|from) (.+)$/i, m=>{
         const kind=m[1].toLowerCase();
         if ({multiply:"by",divide:"by",add:"to",subtract:"from"}[kind] !== m[3].toLowerCase()) return null;

@@ -990,6 +990,9 @@ for (const phrase of ["What kind of edits can I make?", "What can I do with this
   assert.deepEqual(commands.parse(phrase),{action:"chartHelp"},phrase);
 }
 assert.equal(commands.parse("How hot is inflation?").series,"[headline]");
+assert.deepEqual(commands.parse("Add deficit to GDP"),{action:"select",series:"deficit to GDP",period:undefined});
+assert.equal(commands.parse("Is the yield curve inverted?").series,"[treasury_10y_2y]");
+assert.equal(commands.parse("How much revenue does the federal government collect?").series,"[federal_receipts]");
 assert.equal(commands.parse("Would you show me how hot is inflation?").series,"[headline]");
 const datedChart = commands.parse("Plot Core PCE as bars from 2016-01 to 2019-12");
 assert.deepEqual(datedChart.period,["2016-01","2019-12"]);

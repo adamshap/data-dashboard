@@ -10,7 +10,9 @@ const dataPrefix = laborView ? "labor-" : spendingView ? "spending-" : "";
 const dashboardSources = [
   {prefix:"",origin:"Inflation",page:"index.html"},
   {prefix:"spending-",origin:"Real Activity",page:"spending.html"},
-  {prefix:"labor-",origin:"Labor Market",page:"labor.html"}
+  {prefix:"labor-",origin:"Labor Market",page:"labor.html"},
+  {prefix:"financial-",origin:"Financial",genieOnly:true},
+  {prefix:"fiscal-",origin:"Fiscal",genieOnly:true}
 ];
 const foreignCatalogs=new Map();
 let catalogRequest, includeCommandCatalogs=chartGenie, appliedCatalogs=[];
@@ -213,9 +215,11 @@ function seriesAxis(s) {
   }
   const borrowedLaborUnits=s.dashboardOrigin==="Labor Market" && !isLaborView() &&
     ["ratio","thousands","persons","weeks","hours","per_1000","index_level"].includes(s.unit);
-  if (!choice && (borrowedLaborUnits || ["real_flow","activity_level","probability"].includes(s.measure_type))) {
+  const secondaryFinanceUnit=s.measure_type==="published_finance" && ["usd_billions","index_level"].includes(s.unit);
+  if (!choice && (borrowedLaborUnits || secondaryFinanceUnit || ["real_flow","activity_level","probability"].includes(s.measure_type))) {
     const ids=chartInputIds();
     const primary=data.series.find(other=>ids.includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum" &&
+      (!secondaryFinanceUnit || (other.unit || "percent")!==s.unit) &&
       (!borrowedLaborUnits || other.dashboardOrigin!=="Labor Market" || other.unit==="percent"));
     if (primary && ((primary.unit || "percent") !== s.unit || (s.measure_type === "probability" && primary.measure_type !== "probability"))) return "right";
   }
@@ -290,7 +294,9 @@ function asQuarterlySeries(s, dates) {
       if (s.observation_schedule === "beige_book") {
         const releases=values.filter(Number.isFinite);
         if (date<=s.through && releases.length>=2) levels[i]=releases.reduce((a,b)=>a+b,0)/releases.length;
-      } else if (values.length === 3 && values.every(Number.isFinite)) levels[i] = values.reduce((a, b) => a + b, 0) / 3;
+      } else if (s.quarter_aggregation==="last") levels[i]=values[2] ?? null;
+      else if (values.length === 3 && values.every(Number.isFinite))
+        levels[i]=values.reduce((a,b)=>a+b,0)/(s.quarter_aggregation==="sum" ? 1 : 3);
     });
     if (s.rates.reported || s.measure_type === "labor_level") rates.reported = levels;
     else if (!raw) for (const h of ["three","six","year"])
@@ -298,11 +304,14 @@ function asQuarterlySeries(s, dates) {
     else for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]])
       rates[h] = levels.map((v,i) => Number.isFinite(v) && Number.isFinite(levels[i-lag]) && levels[i-lag] > 0 ? ((v/levels[i-lag])**power-1)*100 : null);
     const last = dates.findLastIndex((_,i)=>Number.isFinite(levels[i]) || Object.values(rates).some(values=>Number.isFinite(values[i])));
-    quarterly = {levels, rates, through:last < 0 ? "" : dates[last], aggregation:s.observation_schedule === "beige_book" ? "Quarterly average of Beige Book releases" : "Quarterly average of monthly levels"};
+    const aggregation=s.observation_schedule === "beige_book" ? "Quarterly average of Beige Book releases" :
+      s.quarter_aggregation==="last" ? "Quarter-end observation" :
+      s.quarter_aggregation==="sum" ? "Sum of monthly amounts" : "Quarterly average of monthly levels";
+    quarterly = {levels, rates, through:last < 0 ? "" : dates[last], aggregation};
   }
   return {...s, ...quarterly, frequency:"Quarterly", source_as_of:undefined,
     source_period:quarterly.through ? `${quarterly.through.slice(0,4)} Q${+quarterly.through.slice(5)/3}` : "Unavailable",
-    horizon:isIndexMeasure(s) ? "Quarterly average · index" : undefined};
+    horizon:s.measure_type==="published_finance" ? s.horizon : isIndexMeasure(s) ? "Quarterly average · index" : undefined};
 }
 function chartSeries(ids=selected) {
   const items = ids.map(id => data.series.find(s => s.id === id));
@@ -621,6 +630,8 @@ function displayValue(s, value) {
   if (isLaborView() || s.dashboardOrigin==="Labor Market") return laborDisplay(s,value,$("rate").value);
   if (value === null || value === undefined) return "—";
   if (s.unit === "billions") return format(value)+" bn";
+  if (s.unit === "usd_billions") return format(value)+" $bn";
+  if (s.unit === "index_level") return format(value);
   if (s.measure_type === "activity_level") return new Intl.NumberFormat("en-US",{maximumFractionDigits:s.unit === "thousands" ? 0 : 2}).format(value)+(s.unit === "thousands" ? " thousand" : " mn");
   if (s.unit === "index") return s.id === "scb_sentiment" ? value.toFixed(3) : format(value);
   return s.unit === "share"
@@ -1126,6 +1137,10 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
+  for (const [unit,label] of [["usd_billions","Billions of current dollars"],["index_level","Index"]]) {
+    if (items.some(s=>s.measure_type==="published_finance" && s.unit===unit))
+      return items.every(s=>s.unit===unit) ? label : "Mixed units";
+  }
   if (items.some(isActivityLevel)) {
     if (!items.every(isActivityLevel) || new Set(items.map(activityLevelUnits)).size>1) return "Mixed units";
     return items.every(s=>s.level_unit===items[0].level_unit) ? items[0].level_unit : "Thousands of units (SA or SAAR)";
@@ -1535,8 +1550,9 @@ function chartContextNote(text) {
 }
 function renderSources() {
   const sources=chartInputIds();
+  const staticCredits=sources.filter(id=>data.series.find(s=>s.id===id)?.measure_type!=="published_finance");
   document.querySelectorAll("[data-source-series]").forEach(entry => {
-    entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, sources);
+    entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, staticCredits);
   });
   if (isLaborView()) {
     const host=$("labor-source-summary");host.replaceChildren();
@@ -1566,8 +1582,17 @@ function renderSources() {
     host.replaceChildren();
     const documented=new Set([...document.querySelectorAll("[data-source-series]")].flatMap(entry=>entry.dataset.sourceSeries.split(/\s+/)));
     for (const source of dashboardSources) {
-      const members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id) && !documented.has(s.id));
+      const members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id) && (source.genieOnly || !documented.has(s.id)));
       if (!members.length) continue;
+      if (source.genieOnly) {
+        for (const s of members) {
+          const p=document.createElement("p"),link=document.createElement("a");
+          link.href=s.source_url;link.textContent=s.source;
+          p.append(legendSeriesName(s)+": "+s.definition+" ",link);
+          host.append(p);
+        }
+        continue;
+      }
       const p=document.createElement("p"),link=document.createElement("a");
       link.href=source.page;link.textContent=source.origin;
       p.append(members.map(s=>legendSeriesName(s)+" ("+s.source+")").join(", ")+". ",link);
@@ -2598,7 +2623,7 @@ function readDashboardManifest(prefix) {
 }
 function refreshCommandCatalogs() {
   if (!catalogRequest) {
-    const sources=dashboardSources.filter(source=>source.prefix!==dataPrefix);
+    const sources=dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie));
     catalogRequest=Promise.all(sources.map(async source=>{
       const current=foreignCatalogs.get(source.prefix);
       try {
@@ -2627,7 +2652,10 @@ async function load(initial = false) {
   const native=await DashboardData.load(m,dataPrefix,needed);
   if (initial && savedView && needed.some(id=>!native.series.some(series=>series.id===id))) includeCommandCatalogs=true;
   const catalogs=includeCommandCatalogs && initial && !refreshed.length ? await refreshCommandCatalogs() : refreshed;
-  const next=catalogs.length ? DashboardData.combine(native,catalogs) : native;
+  // Prefer the direct Freddie Mac series when the Financial catalog is available.
+  const financial=catalogs.find(catalog=>catalog.origin==="Financial");
+  const joined=financial ? [financial,...catalogs.filter(catalog=>catalog!==financial)] : catalogs;
+  const next=joined.length ? DashboardData.combine(native,joined) : native;
   if(initial) {
     const ids=new Set(next.series.map(s=>s.id)),hadSelection=selected.length>0;
     selected=selected.filter(id=>ids.has(id));
@@ -2666,7 +2694,7 @@ async function load(initial = false) {
   $("excel").href = (isLaborView() ? "labor.xlsx?v=" : spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
   if (typeof chartGenie!=="undefined" && chartGenie) {
     for (const {prefix,version:released} of catalogs)
-      $(prefix+"excel").href=prefix.slice(0,-1)+".xlsx?v="+released;
+      if ($(prefix+"excel")) $(prefix+"excel").href=prefix.slice(0,-1)+".xlsx?v="+released;
   }
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
@@ -2907,7 +2935,7 @@ function pngHorizon(rate,quarterly) {
 }
 function pngUnitLabel(unit) {
   return {percent:"%",pp:"pp",share:"share",ratio:"ratio",zscore:"std. dev.",labor_zscore:"std. dev.",
-    cumulative_percent:"% cumulative",normalized_index:"index (base 100)",index_level:"index",
+    cumulative_percent:"% cumulative",normalized_index:"index (base 100)",index_level:"index",usd_billions:"$bn",
     per_1000:"per 1,000",thousands:"thousands",millions:"millions","percent change at annual rate":"% ann."}[unit?.toLowerCase()] || unit;
 }
 function pngAnalysisUnits(command,dataset) {
@@ -2947,6 +2975,7 @@ function pngDatasetUnits(dataset) {
   if (["real_flow","activity_level","probability"].includes(series.measure_type) || rate==="change")
     return {unit:displayed};
   if (series.measure_type==="breadth") return {unit:"% share",horizon:"12-month inflation",displayed};
+  if (series.measure_type==="published_finance") return {unit:displayed};
   const unit=["zscore","labor_zscore","pp"].includes(dataset.unit) || !horizon ? pngUnitLabel(dataset.unit) : "%";
   return {unit,horizon: horizon || (rate==="reported" ? series.horizon : ""),displayed};
 }
@@ -3373,6 +3402,13 @@ const preferredCommandSeries=new Map([
   ...cyclicalRateAliases,
   ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
   ["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
+  ["federal debt","federal_debt_gross"],["budget balance","federal_budget_balance"],
+  ["federal receipts","federal_receipts"],["federal outlays","federal_outlays"],
+  ["federal deficit","federal_deficit"],["federal deficit to gdp","federal_deficit_gdp"],
+  ["public debt to gdp","federal_debt_public_gdp"],["federal debt to gdp","federal_debt_public_gdp"],
+  ["federal receipts to gdp","federal_receipts_gdp"],["federal outlays to gdp","federal_outlays_gdp"],
+  ["federal net interest to gdp","federal_net_interest_gdp"],
+  ["mortgage rates","mortgage_rate_30y"],["financial conditions","nfci"],
   ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],["producer prices","ppi"],
   ["pce","headline"],["headline pce","headline"],["headline pce inflation","headline"],
   ["core pce","core"],["core pce inflation","core"],["core inflation","core"],
@@ -3509,7 +3545,7 @@ function detailedIndicatorNames(series) {
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
-    series.name,series.provider_name,series.code,series.id,
+    series.name,series.provider_name,series.code,series.id,...(series.aliases || []),
     ...detailedIndicatorNames(series),
     series.id==="headline" ? "inflation" : "",
     ...(series.measure_type==="breadth" ? commandBreadthAliases(series) : []),
@@ -3707,6 +3743,12 @@ const indicatorTopicChoices={
   },
 };
 const dropdownTopicAliases={
+  "financial":["financial data","financial market indicators","markets","financial markets"],
+  "fiscal":["fiscal data","fiscal indicators","federal budget","budget indicators"],
+  "policy funding rates":["monetary policy rates","fed rates","overnight rates","policy rates"],
+  "treasury yields":["treasury rates","government bond yields","treasury maturities","yield curve"],
+  "yield curve spreads":["curve spreads","treasury spreads"],
+  "share of gdp":["fiscal ratios","fiscal shares of gdp","budget as share of gdp"],
   "underlying measures":["trend inflation","inflation trend","underlying inflation","underlying price pressures","core trend inflation",
     "persistent inflation","persistent price growth","trend price growth","underlying price growth","trend measures","inflation persistence",
     "underlying inflation measures","measures of trend inflation","trend in inflation","underlying trend in inflation"],
@@ -3934,15 +3976,20 @@ function laborChoiceLabel(item) {
     census_labor_shortage:"Labor shortages (Census)",shortage_labor:"Labor shortages (Caldara et al.)",
   })[item.id] || pickerSeriesName(item);
 }
-let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookups, commandLookup, commandGroupNames, commandGroupHeadings, commandChoiceOverrides;
+let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookups, commandLookup, commandGroupNames, commandGroupHeadings, commandChoiceOverrides, financeSeriesNames;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
     commandCatalogSource=data.series;
     commandAliasCounts=new Map();
+    financeSeriesNames=new Map();
     commandCatalogEntries=data.series.map(item=>{
       const aliases=commandAliases(item);
       const keys=[...new Set(aliases.map(commandSeriesKey))];
-      for (const key of keys) commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
+      for (const key of keys) {
+        commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
+        if (item.measure_type==="published_finance")
+          financeSeriesNames.set(key,financeSeriesNames.has(key) ? null : item);
+      }
       return {item,aliases,keys};
     });
     const groups=typeof chartGenie!=="undefined" && chartGenie ? chartGenieGroups(pickerContributionGroups()) :
@@ -4063,6 +4110,9 @@ function findCommandSeries(text,items) {
   const operand=source ? text.slice(0,source.index) : text;
   commandCatalog();
   const rawKey=commandSeriesKey(operand);
+  // A Treasury maturity identifies the instrument, so leave it intact before parsing rates.
+  const instrument=financeSeriesNames.get(rawKey);
+  if (instrument && items.includes(instrument)) return {series:instrument};
   const rawTopic=matchingTopicKey(rawKey);
   const {name,rate,conflictingRates}=rawTopic ? {name:operand} : ChartCommands.seriesQuery(operand);
   if (conflictingRates) return {error:"Choose one rate per series."};
@@ -6950,7 +7000,7 @@ function initChartCommands() {
       catalogWarmup=startup.then(async()=>{
         if (!data) return;
         includeCommandCatalogs=true;
-        if (appliedCatalogs.length<2) await load();
+        if (appliedCatalogs.length<dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie)).length) await load();
       }).catch(error=>console.error("Chart series catalog unavailable",error));
     }
     return catalogWarmup;

@@ -62,11 +62,12 @@ def stage(output,prefix):
     for series in data['series']:
         packed=history(series)
         metadata={k:v for k,v in series.items() if k not in ('rates','levels','quarterly')}
-        metadata.update(rates={k:[] for k in series['rates']},history_url=write_content(output,packed),heatmap_preview=heatmap(series,data['dates']))
+        metadata.update(rates={k:[] for k in series['rates']},history_url=write_content(output,packed))
+        if prefix in DEFAULTS:metadata['heatmap_preview']=heatmap(series,data['dates'])
         metadata['available_rates']=[rate for rate,values in series['rates'].items() if any(value is not None for value in values)]
         if 'levels' in series:metadata['levels']=[]
         if 'quarterly' in series:metadata['quarterly']={**series['quarterly'],'levels':[],'rates':{k:[] for k in series['quarterly']['rates']}}
-        if series['id'] in DEFAULTS[prefix]:metadata['history']=packed
+        if series['id'] in DEFAULTS.get(prefix, ()):metadata['history']=packed
         preview['series'].append(metadata)
     manifest.update(browser_schema=1,browser_data=write_content(output,preview))
     manifest_path.write_text(json.dumps(manifest,separators=(',',':'))+'\n',encoding='utf-8')
