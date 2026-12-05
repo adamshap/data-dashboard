@@ -96,8 +96,19 @@ function hasReportedMeasures() {
 function isLaborView() { return typeof laborView !== "undefined" && laborView; }
 function isLaborSeries(s) { return isLaborView() || s.dashboardOrigin==="Labor Market"; }
 const housingLevelSeries=new Set(["real_residential","housing_starts","housing_permits","housing_under_construction","housing_completions","new_home_sales"]);
-function supportsSeriesLevels(s) { return isLaborSeries(s) || housingLevelSeries.has(s.id); }
-function isHousingLevel(s) { return housingLevelSeries.has(s.id) && typeof chartRates!=="undefined" && chartRates[s.id]==="level"; }
+function supportsActivityLevels(s) {
+  return housingLevelSeries.has(s.id) || (s.chart_only && s.measure_type==="nominal_activity") ||
+    (s.measure_type==="real_activity" && ["Households","Businesses"].includes(s.family) && /dollars/.test(s.level_unit || ""));
+}
+function supportsSeriesLevels(s) { return isLaborSeries(s) || supportsActivityLevels(s); }
+function isActivityLevel(s) {
+  return supportsActivityLevels(s) && (s.chart_only
+    ? Boolean(s.rates.reported) || selectedSeriesRate(s,"series")==="level"
+    : typeof chartRates!=="undefined" && chartRates[s.id]==="level");
+}
+function activityLevelUnits(s) {
+  return housingLevelSeries.has(s.id) && s.id!=="real_residential" ? "housing units" : s.level_unit;
+}
 function isEmploymentCount(s) {
   return isLaborSeries(s) && s.measure_type === "labor_level" && s.unit === "thousands" && !s.id.endsWith("_change") &&
     ["Employment · Payroll levels","Employment · Household survey"].includes(s.group) && data.series.some(item=>item.id === s.id+"_change");
@@ -113,7 +124,7 @@ function selectedSeriesRate(s, rate) {
   if (rate !== "series" && rate !== "heatmap") return rate;
   if (isEmploymentCount(s)) return rate === "heatmap" ? "reported" : chartRates[s.id] === "change" ? "change" : "level";
   if (!hasSeriesRates(s)) return "reported";
-  const value = rate === "series" ? chartRates[s.id] || "year" : "year";
+  const value = rate === "series" ? chartRates[s.id] || (s.chart_only && s.price_basis==="Nominal" ? "level" : "year") : "year";
   const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
   if (supportsSeriesLevels(s) && resolved === "level" && s.levels?.some(Number.isFinite)) return resolved;
   if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
@@ -194,11 +205,11 @@ function seriesAxis(s) {
   if (s.measure_type === "momentum") return "ismi";
   const choice=typeof chartAxes !== "undefined" ? chartAxes[s.id] : null;
   if (isIndexMeasure(s)) return choice === "left" ? "sentimentLeft" : "sentiment";
-  if (!choice && isHousingLevel(s)) {
+  if (!choice && isActivityLevel(s)) {
     const peers=chartInputIds().map(id=>data.series.find(series=>series.id===id))
       .filter(item=>item && !isIndexMeasure(item) && item.measure_type!=="momentum");
-    if (peers.some(item=>!isHousingLevel(item))) return "right";
-    if (peers.length && (peers[0].id==="real_residential")!==(s.id==="real_residential")) return "right";
+    if (peers.some(item=>!isActivityLevel(item))) return "right";
+    if (peers.length && activityLevelUnits(peers[0])!==activityLevelUnits(s)) return "right";
   }
   const borrowedLaborUnits=s.dashboardOrigin==="Labor Market" && !isLaborView() &&
     ["ratio","thousands","persons","weeks","hours","per_1000","index_level"].includes(s.unit);
@@ -685,7 +696,7 @@ function rateChoices(forced, items = chartSeries()) {
   if (forced === "reported") return [["reported", "As reported"]];
   const activity = items.filter(s => !isIndexMeasure(s)),
     quarterly = activity.some(s => s.frequency === "Quarterly");
-  const levels=activity.length && activity.every(s=>housingLevelSeries.has(s.id)) ? [["level","Level"]] : [];
+  const levels=activity.length && activity.every(s=>supportsActivityLevels(s)) ? [["level","Level"]] : [];
   if (quarterly) return [
     ["year", "Year-over-year"],
     ["six", "2-quarter (ann.)"],
@@ -704,7 +715,7 @@ function rateChoices(forced, items = chartSeries()) {
 function seriesRateLabel(s, rate) {
   rate=selectedSeriesRate(s,rate);
   if (isEmploymentCount(s)) return rate === "change" ? (s.frequency === "Quarterly" ? "Quarterly" : "Monthly")+" change (thousands)" : rate === "level" ? "Level (thousands)" : s.level_unit;
-  if (rate==="level" && housingLevelSeries.has(s.id)) return s.level_unit;
+  if (rate==="level" && supportsActivityLevels(s)) return s.level_unit;
   if (isLaborView() && (rate === "level" || s.measure_type === "labor_level")) return s.level_unit;
   if (!hasSeriesRates(s)) return s.horizon || (s.measure_type === "momentum" ? "Published share" : isIndexMeasure(s) ? "Published index" : "Published annual rate");
   if (s.frequency === "Quarterly" && ["three", "six"].includes(rate))
@@ -713,7 +724,7 @@ function seriesRateLabel(s, rate) {
 }
 function compactTableNote(items, rate, dates) {
   if (rate === "series") return Array.from(new Set(items.flatMap(s=>compactTableNote([s],selectedSeriesRate(s,rate),dates).split(/(?<=\.) /)))).join(" ");
-  if (rate==="level" && items.every(s=>housingLevelSeries.has(s.id))) return "";
+  if (rate==="level" && items.every(s=>supportsActivityLevels(s))) return "";
   if (typeof laborView !== "undefined" && laborView) return "Units and observation dates are shown for each series. Wage growth is nominal unless labeled real. Rates and job counts are never shown as percentage growth.";
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
     prices = shown.filter(s => !s.rates.reported && !["expectation", "trend", "momentum", "sentiment", "index", "gap", "breadth"].includes(s.measure_type)),
@@ -1115,12 +1126,9 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
-  if (items.some(isHousingLevel)) {
-    if (!items.every(isHousingLevel)) return "Mixed units";
-    const dollars=items.filter(s=>s.id==="real_residential");
-    if (dollars.length) return dollars.length===items.length ? items[0].level_unit : "Mixed units";
-    const units=new Set(items.map(s=>s.level_unit));
-    return units.size===1 ? items[0].level_unit : "Thousands of units (SA or SAAR)";
+  if (items.some(isActivityLevel)) {
+    if (!items.every(isActivityLevel) || new Set(items.map(activityLevelUnits)).size>1) return "Mixed units";
+    return items.every(s=>s.level_unit===items[0].level_unit) ? items[0].level_unit : "Thousands of units (SA or SAAR)";
   }
   if (items.length && items.every(s=>s.dashboardOrigin==="Labor Market" && s.unit===items[0].unit)) {
     const unit={ratio:"Ratio",thousands:"Thousands",persons:"People",weeks:"Weeks",hours:"Hours",per_1000:"Per 1,000",index_level:"Index"}[items[0].unit];
@@ -1704,7 +1712,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
     isBls: s.source === "BLS via FRED",
-    unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
+    unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
     seriesId:s.id,
     chartLabel:typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.chartLabel,
     type,
@@ -1746,8 +1754,9 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
     : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
     : c.dataset.unit === "share" ? raw==null ? "—" : raw.toFixed(3)+" share"
-    : housingLevelSeries.has(s.id) && selectedSeriesRate(s,rate)==="level" ? raw==null ? "—" : format(raw)+" "+
-      (s.id==="real_residential" ? "mn chained $ (SAAR)" : /SAAR$/.test(s.level_unit) ? "k units (SAAR)" : "k units (SA)")
+    : isActivityLevel(s) ? raw==null ? "—" : format(raw)+" "+
+      (activityLevelUnits(s)==="housing units" ? /SAAR$/.test(s.level_unit) ? "k units (SAAR)" : "k units (SA)"
+        : s.level_unit.replace(/^Millions of /,"mn ").replace(/^Billions of /,"bn ").replace(/dollars/,"$"))
     : s.measure_type === "activity_level" ? displayValue(s,raw)
     : c.dataset.unit === "billions" ? raw==null ? "—" : format(raw)+" bn"
     : c.raw==null ? "—" : format(c.raw)+(c.dataset.unit === "pp" ? " pp" : "%");
@@ -3159,7 +3168,8 @@ async function loadOverview() {
   const request=++loadRequest;
   const manifest=await readDashboardManifest(dataPrefix);
   if (version===manifest.version) return;
-  const next=await DashboardData.load(manifest,dataPrefix,[]);
+  const snapshot=await DashboardData.load(manifest,dataPrefix,[]);
+  const next={...snapshot,series:snapshot.series.filter(series=>!series.chart_only)};
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through!==manifest.bea_through) throw Error("Incomplete data snapshot");
   data=next;
@@ -3363,7 +3373,7 @@ const preferredCommandSeries=new Map([
   ...cyclicalRateAliases,
   ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
   ["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
-  ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],
+  ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],["producer prices","ppi"],
   ["pce","headline"],["headline pce","headline"],["headline pce inflation","headline"],
   ["core pce","core"],["core pce inflation","core"],["core inflation","core"],
   ["core cpi","core_cpi"],["core cpi inflation","core_cpi"],
@@ -3466,8 +3476,18 @@ function detailedIndicatorNames(series) {
   const tracker=series.name.match(/^Wage Growth Tracker: (.+)$/i);
   const adp=series.name.match(/^ADP Pay Insights: (.+)$/i);
   const indeed=series.name.match(/^Indeed Wage Tracker: (.+)$/i);
-  const main=[series.name,series.provider_name].filter((name,index,names)=>name && names.indexOf(name)===index);
+  const main=[series.name,series.provider_name,displaySeriesName(series),legendSeriesName(series)]
+    .filter((name,index,names)=>name && names.indexOf(name)===index);
   const variants=main.flatMap(ChartCommands.indicatorNameVariants);
+  if (series.chart_only && series.real_counterpart) {
+    const real=data.series.find(item=>item.id===series.real_counterpart);
+    if (real) {
+      for (const name of [displaySeriesName(real),...(commonIndicatorNames[real.id] || [])]) {
+        const subject=name.replace(/^real /i,"");
+        variants.push("nominal "+subject,subject+" in current dollars");
+      }
+    }
+  }
   if (demographic) {
     const [,metric,group]=demographic;
     const population=group.match(/^25-54/i) ? ["prime age","prime aged","age 25-54","ages 25-54","25-54","25 to 54","ages 25 to 54"]
@@ -3615,8 +3635,49 @@ const indicatorTopicQuestions={
   "supply conditions":"Which supply measure would you like to chart?",
   "job finding conditions":"Which measure of job-finding conditions?",
   "housing market":"Which housing measure would you like to chart?",
+  "consumer activity choices":"Which measure of household activity?",
+  "business activity choices":"Which measure of business activity?",
+  "consumer mood":"Which measure of consumer sentiment?",
+  "consumer purchases":"Which consumer spending measure?",
+  "business mood":"Which measure of business sentiment?",
+  "business investment choices":"Which business investment measure?",
+  "business output choices":"Which measure of business activity?",
 };
 const indicatorTopicChoices={
+  "consumer activity choices":{
+    "Spending, income & saving":{real_pce:"Consumer spending (PCE)",real_disposable_income:"Disposable personal income",
+      personal_saving_rate:"Personal saving rate"},
+    "Sentiment":{consumer_sentiment:"Consumer sentiment (Michigan)",consumer_expectations:"Consumer expectations (Michigan)"},
+  },
+  "business activity choices":{
+    "Production & investment":{industrial_production:"Industrial production",real_business:"Business fixed investment",
+      real_manufacturing_orders:"Manufacturers' new orders"},
+    "Sentiment":{business_conditions:"Current activity (Philadelphia Fed)",business_outlook:"Activity outlook (Philadelphia Fed)"},
+  },
+  "consumer mood":{
+    "University of Michigan":{consumer_sentiment:"Overall sentiment",consumer_conditions:"Current conditions",
+      consumer_expectations:"Expectations"},
+  },
+  "consumer purchases":{
+    "Spending":{real_pce:"Total (PCE)",real_goods:"Goods",real_durables:"Durable goods",real_nondurables:"Nondurable goods"},
+    "Services":{real_services:"All services",real_services_housing:"Housing & utilities",real_services_health:"Health care",
+      real_services_transport:"Transportation",real_services_recreation:"Recreation",real_services_food:"Food services & accommodations",
+      real_services_finance:"Finance & insurance",real_services_other:"Other services"},
+  },
+  "business mood":{
+    "Philadelphia Fed":{business_conditions:"Current activity",business_outlook:"Activity outlook",business_capex_outlook:"Capital spending outlook"},
+  },
+  "business investment choices":{
+    "Fixed investment":{real_business:"Total nonresidential",real_equipment:"Equipment",real_structures:"Structures",
+      real_data_centers:"Data centers",real_intellectual:"Intellectual property"},
+    "Inventories":{real_inventory_investment:"Inventory investment"},
+  },
+  "business output choices":{
+    "Production":{industrial_production:"Industrial production",manufacturing_production:"Manufacturing output",
+      capacity_utilization:"Capacity utilization"},
+    "Sales & orders":{real_manufacturing_trade_sales:"Manufacturing & trade sales",real_manufacturing_orders:"New orders",
+      real_manufacturing_shipments:"Shipments"},
+  },
   "main wage indicators":{
     "Wage measures":{ces0500000003:"Average hourly earnings (BLS)",leu0252881500q:"Median weekly earnings (BLS)",
       eciwag:"Employment Cost Index wages (BLS)",wgt_data_overall_overall:"Wage Growth Tracker (Atlanta Fed)",
@@ -3917,7 +3978,7 @@ function commandRatesFor(name) {
     if (!s.available_rates && s.history_url && !s.historyLoaded) return null;
     const available=s.available_rates || Object.keys(s.rates).filter(rate=>s.rates[rate]?.some(Number.isFinite));
     const rates=available.filter(rate=>s.frequency!=="Quarterly" || !["monthly","annualized"].includes(rate));
-    return housingLevelSeries.has(s.id) && s.levels ? [...rates,"level"] : rates;
+    return supportsActivityLevels(s) && s.levels ? [...rates,"level"] : rates;
   }).filter(rates=>rates!==null);
   return known.length ? known[0].filter(rate=>known.every(rates=>rates.includes(rate))) : null;
 }
@@ -4838,8 +4899,9 @@ function housingSuggestions(typed) {
   });
   return options?.length ? options : null;
 }
-const demographicLabels=new Map(ChartCommands.demographicGroups.map(([key,label])=>[key,label]));
-const demographicAliases=new Map(ChartCommands.demographicGroups.map(([key,,aliases])=>[key,aliases]));
+const commandDemographics=typeof ChartCommands==="undefined" ? [] : ChartCommands.demographicGroups;
+const demographicLabels=new Map(commandDemographics.map(([key,label])=>[key,label]));
+const demographicAliases=new Map(commandDemographics.map(([key,,aliases])=>[key,aliases]));
 const earningsPercentiles=new Map([["leu0252911200q","10th percentile"],["leu0252911300q","25th percentile"],
   ["leu0252881500q","median"],["leu0252881600q","median"],["leu0252911400q","75th percentile"],["leu0252911500q","90th percentile"]]);
 function earningsPercentileSuggestions(typed) {
@@ -4952,8 +5014,9 @@ function catalogQuestionSeries(text) {
 }
 function showCatalogQuestion(command) {
   const match=catalogQuestionSeries(command.series);
-  if (match.error) return match;
-  return showBriefingChart({...command,broadTopics:[match.series.id],rate:match.rate,type:"line"});
+  if (match.error) return command.unavailableActivity ? {...match,
+    error:"No separate series for "+command.unavailableActivity+". "+match.error} : match;
+  return showBriefingChart({...command,broadTopics:[match.series.id],rate:command.rate || match.rate,type:"line"});
 }
 async function showBriefingChart(command) {
   const snapshot=data;
@@ -5959,7 +6022,7 @@ async function executeChartCommand(input,prepared) {
   const parsed=prepared || ChartCommands.parse(input);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    gdpContributions || parsed?.broadTopics || parsed?.relationship || ["industry","demographics"].includes(parsed?.action) ?
+    gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || ["industry","demographics"].includes(parsed?.action) ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
@@ -6781,7 +6844,7 @@ function initChartCommands() {
         const action=verb.toLowerCase();
         const availableItems=/^(?:add|hp filter|filter|smooth|detrend|show(?: me)?)$/.test(action)?data.series:chartSeries();
         const items=parsed.rate && action==="show" ? availableItems.filter(item=>
-          (parsed.rate==="level" && housingLevelSeries.has(item.id) && item.levels) ||
+          (parsed.rate==="level" && supportsActivityLevels(item) && item.levels) ||
           item.available_rates?.includes(parsed.rate) || item.rates[parsed.rate]?.some(Number.isFinite)) : availableItems;
         let tail=({set:" to year-over-year",put:" on the right axis",rebase:" to 100",make:" m/m",change:" to monthly",
           "i want":" green",smooth:" with a 5-year trailing average",filter:" using "})[action] || "";

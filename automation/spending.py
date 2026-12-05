@@ -4,6 +4,7 @@ Quarterly observations stay quarterly. Sentiment retains its index units; it is
 never treated as a spending growth rate. No missing-month interpolation.
 """
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -146,6 +147,38 @@ GROUPS=[
  ['Sentiment · News',['news_sentiment'],'Sentiment']]
 ALL_IDS={key for _,keys,_ in GROUPS for key in keys}
 
+# Current-dollar counterparts verified against the corresponding BEA table lines.
+NOMINAL_PCE_CODES={
+    'real_pce':'DPCERC','real_goods':'DGDSRC','real_durables':'DDURRC','real_nondurables':'DNDGRC',
+    'real_services':'DSERRC','real_services_housing':'DHUTRC','real_services_health':'DHLCRC',
+    'real_services_transport':'DTRSRC','real_services_recreation':'DRCARC','real_services_food':'DFSARC',
+    'real_services_finance':'DIFSRC','real_services_other':'DOTSRC','real_services_nonprofit':'DNPIRC',
+}
+NOMINAL_GDP_CODES={
+    'real_business':'A008RC','real_structures':'B009RC','real_equipment':'Y033RC','real_intellectual':'Y001RC',
+    'real_residential':'A011RC','real_exports':'B020RC','real_exports_goods':'A253RC','real_exports_services':'A646RC',
+    'real_imports':'B021RC','real_imports_goods':'A255RC','real_imports_services':'B656RC',
+    'real_government':'A822RC','real_federal':'A823RC','real_defense':'A824RC','real_nondefense':'A825RC',
+    'real_state_local':'A829RC','real_net_exports':'A019RC','real_inventory_investment':'A014RC',
+}
+NOMINAL_FINAL_SALES_CODES={
+    'real_domestic_final':'A713RC','real_private_final':'LA000003','real_final_sales':'A190RC',
+}
+NOMINAL_RETAIL_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=RSAFS'
+
+NOMINAL_PCE_SPECS=[(key,name,NOMINAL_PCE_CODES[key],'Households') for key,name,_ in PCE_SPECS]
+NOMINAL_GDP_SPECS=[(key,name,NOMINAL_GDP_CODES[key],family) for key,name,_,family in GDP_SPECS+FLOW_SPECS if key in NOMINAL_GDP_CODES]
+NOMINAL_FINAL_SALES_SPECS=[(key,name,NOMINAL_FINAL_SALES_CODES[key],family) for key,name,_,family in OVERVIEW_SPECS]
+NOMINAL_DATA_CENTER_SPEC=('real_data_centers','Real data-center structures investment','LA001282','Businesses')
+NOMINAL_RETAIL_SPEC=('real_retail','Advance Retail and Food Services Sales','RSAFS','Households')
+NOMINAL_SPECS=NOMINAL_PCE_SPECS+NOMINAL_GDP_SPECS+NOMINAL_FINAL_SALES_SPECS+[NOMINAL_DATA_CENTER_SPEC,NOMINAL_RETAIL_SPEC]
+NOMINAL_GROUPS=[
+    [family+' · Nominal spending',['nominal_'+key.removeprefix('real_') for key,_,_,group in NOMINAL_SPECS if group==family],family]
+    for family in ('Households','Businesses','Housing investment','Government','Foreign','Overview')
+]
+NOMINAL_IDS={key for _,keys,_ in NOMINAL_GROUPS for key in keys}
+
+
 
 def fetch(url, timeout=45):
     req=urllib.request.Request(url,headers={'User-Agent':'Real-spending-dashboard/1.0','Cache-Control':'no-cache'})
@@ -282,6 +315,74 @@ def parse_pce(raw):
         item['quarterly_release_date']=quarter_release
         result.append(item)
     return result
+
+
+def nominal_item(spec,values,source,definition,quarterly=False,published=None):
+    real_id,real_name,code,family=spec
+    key='nominal_'+real_id.removeprefix('real_')
+    name='Nominal '+real_name.removeprefix('Real ')
+    if real_id=='real_pce':
+        name='Nominal consumer spending (PCE)'
+    unit='Millions of current dollars, SAAR' if source.startswith('BEA') else 'Millions of current dollars, SA'
+    if real_id in {'real_net_exports','real_inventory_investment'}:
+        # Signed nominal flows are published dollar amounts, so percent changes are not meaningful.
+        values=ordered(values)
+        if not np.isfinite(values).all():
+            raise ValueError('Invalid nominal flow: '+code)
+        end=values.index[-1]
+        item=dict(id=key,name=name,provider_name=name,source=source,code=code,family=family,
+            frequency='Quarterly',through=str(end),source_period=f'{end.year} Q{end.quarter}',
+            source_release_date=published,horizon=unit,definition=definition,_levels=values,_rates={'reported':values})
+    else:
+        item=activity(key,name,source,values,family,definition,code,quarterly,published)
+    item.update(measure_type='nominal_activity',level_unit=unit,price_basis='Nominal',
+        chart_only=True,dashboard_only=True,real_counterpart=real_id)
+    return item
+
+
+def parse_nominal_pce(raw):
+    codes=[spec[2] for spec in NOMINAL_PCE_SPECS]
+    panel,published=bea_table(raw,'U20305-M',codes)
+    quarters,released=bea_table(raw,'U20305-Q',codes)
+    result=[]
+    for spec in NOMINAL_PCE_SPECS:
+        code=spec[2]
+        item=nominal_item(spec,panel[code],'BEA · Nominal household spending',
+            'BEA NIPA Table 2.3.5U. Current-dollar personal consumption expenditures, seasonally adjusted at annual rates.',
+            published=published)
+        item['_quarterly_levels']=quarters[code]
+        item['quarterly_release_date']=released
+        result.append(item)
+    return result
+
+
+def parse_nominal_investment(raw, sheet, specs, source, table):
+    panel,published=bea_table(raw,sheet,[spec[2] for spec in specs])
+    return [nominal_item(spec,panel[spec[2]],source,
+        f'BEA NIPA Table {table}. Published quarterly current dollars, seasonally adjusted at annual rates.',
+        quarterly=True,published=published) for spec in specs]
+
+
+def parse_nominal_retail(raw):
+    frame=pd.read_csv(BytesIO(raw),na_values=['.'])
+    values=pd.Series(frame.RSAFS.to_numpy(),index=pd.PeriodIndex(frame.observation_date,freq='M')).dropna()
+    item=nominal_item(NOMINAL_RETAIL_SPEC,values,'Census / FRED · Nominal retail sales',
+        'Census advance retail and food services sales in current dollars, seasonally adjusted. Monthly values.')
+    item['source_url']='https://fred.stlouisfed.org/series/RSAFS'
+    return [item]
+
+
+def nominal_source_tasks(get):
+    return [
+        ('Nominal household spending',lambda:parse_nominal_pce(get(BEA_PCE))),
+        ('Nominal GDP expenditures',lambda:parse_nominal_investment(get(BEA_GDP),'T10105-Q',NOMINAL_GDP_SPECS,
+            'BEA · Nominal GDP','1.1.5')),
+        ('Nominal final sales',lambda:parse_nominal_investment(get(BEA_GDP),'T10405-Q',NOMINAL_FINAL_SALES_SPECS,
+            'BEA · Nominal final sales','1.4.5')),
+        ('Nominal data-center investment',lambda:parse_nominal_investment(get(BEA_INVESTMENT),'U50405-Q',[NOMINAL_DATA_CENTER_SPEC],
+            'BEA · Nominal fixed investment','5.4.5U')),
+        ('Nominal retail sales',lambda:parse_nominal_retail(get(NOMINAL_RETAIL_URL))),
+    ]
 
 
 def parse_gdp_contributions(raw):
@@ -523,7 +624,7 @@ def release_dates(items,previous,downloader=fetch):
             elif source.startswith('BEA'):
                 dates={s['source_release_date'] for s in members}
                 if len(dates)!=1:raise ValueError('BEA workbook publication dates disagree')
-                url=BEA_GDP if source.endswith('GDP') else BEA_INVESTMENT if source=='BEA · Fixed investment' else BEA_PCE
+                url=BEA_GDP if source.endswith(('GDP','final sales')) else BEA_INVESTMENT if source.endswith(('Fixed investment','fixed investment')) else BEA_PCE
                 candidate=record(next(iter(dates)),period,'Released',url,now)
             elif source.startswith('Census / BLS'):
                 inputs=[]
@@ -572,12 +673,20 @@ def release_dates(items,previous,downloader=fetch):
     return records,errors
 
 
-def publish(content):
+def publish_snapshot(content):
     raw=(json.dumps(content,separators=(',',':'),allow_nan=False)+'\n').encode()
     version=hashlib.sha256(raw).hexdigest()[:16]
+    (ROOT/'spending-data.json').write_bytes(raw)
+    manifest={key:content[key] for key in ('bea_through','latest_month')}
+    (ROOT/'spending-manifest.json').write_text(json.dumps({'version':version,**manifest})+'\n',encoding='utf8')
+
+
+def publish(content):
     columns={'date':content['dates']}
     definitions=[];levels={'date':content['dates']}
-    for s in content['series']:
+    public_series=[s for s in content['series'] if not s.get('chart_only')]
+    nominal_sources={s['source'] for s in content['series'] if s.get('chart_only')}-{s['source'] for s in public_series}
+    for s in public_series:
         for h,values in s['rates'].items():
             if s.get('measure_type') not in ('sentiment','index') or h=='reported':columns[s['id']+'_'+h]=values
         if s.get('levels') is not None:levels[s['id']]=s['levels']
@@ -587,55 +696,31 @@ def publish(content):
         frame.to_excel(writer,sheet_name='Real activity and sentiment',index=False)
         pd.DataFrame(levels).to_excel(writer,sheet_name='Series levels',index=False)
         quarterly={'date':content['dates']}
-        for s in content['series']:
+        for s in public_series:
             if 'quarterly' in s:
                 quarterly[s['id']+'_level']=s['quarterly']['levels']
                 for h in ('three','six','year'):quarterly[s['id']+'_'+h]=s['quarterly']['rates'][h]
         pd.DataFrame(quarterly).to_excel(writer,sheet_name='BEA quarterly PCE',index=False)
         pd.DataFrame({'date':content['dates'],**content.get('deflators',{})}).to_excel(writer,sheet_name='Manufacturing deflators',index=False)
         pd.DataFrame(definitions).to_excel(writer,sheet_name='Definitions',index=False)
-        pd.DataFrame([{'source':k,**v} for k,v in content['source_releases'].items()]).to_excel(writer,sheet_name='Source dates',index=False)
-        census_rows=[{'series':s['name'],**row} for s in content['series'] for row in s.get('observations',[])]
+        pd.DataFrame([{'source':k,**v} for k,v in content['source_releases'].items() if k not in nominal_sources]).to_excel(writer,sheet_name='Source dates',index=False)
+        census_rows=[{'series':s['name'],**row} for s in public_series for row in s.get('observations',[])]
         if census_rows:pd.DataFrame(census_rows).to_excel(writer,sheet_name='Census QPC observations',index=False)
         for ws in writer.sheets.values():ws.freeze_panes='B2';ws.column_dimensions['A'].width=22
     # Build/validate every artifact before replacing the public snapshot.
-    (ROOT/'spending-data.json').write_bytes(raw)
     frame.to_csv(ROOT/'spending.csv',index=False,float_format='%.6f')
     (ROOT/'spending.xlsx').write_bytes(workbook.getvalue())
-    (ROOT/'spending-manifest.json').write_text(json.dumps({'version':version,'bea_through':content['bea_through'],'latest_month':content['latest_month']})+'\n',encoding='utf8')
+    publish_snapshot(content)
 
 
-def run(cache=None):
-    previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
-    gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS};errors=[]
-    cache_names={BEIGE_URL:'beige.csv',INCOME_URL:'income.csv',BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',BEA_INVESTMENT:'investment.xlsx',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
-    cache_names.update({url:'production-'+str(i)+'.csv' for i,url in enumerate(PRODUCTION_URLS)})
-    def get(url):
-        path=Path(cache)/cache_names[url] if cache and url in cache_names else None
-        return path.read_bytes() if path and path.exists() else fetch(url)
-    tasks=[('Census IDEA',lambda:parse_idea(get(IDEA_URL),get(IDEA_CALENDAR))),('Housing starts',lambda:parse_quantity(get(HOUSING_URL),'HOUST')),('Vehicle assemblies',lambda:parse_quantity(get(ASSEMBLIES_URL),'MVATOTASSS')),('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
-    tasks.append(('New York Fed Staff Nowcast',lambda:ny_nowcast(get(NY_NOWCAST_BOOK),datetime.now(timezone.utc))))
-    tasks += [(spec[1], lambda spec=spec:public_activity_item(
-        get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+spec[2]),spec)) for spec in PUBLIC_ACTIVITY_SPECS]
-    tasks += [(spec[2], lambda code=code:parse_quantity(get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+code),code)) for code,spec in HOUSING_EXTRA.items()]
-    def task(pair):
-        label,fn=pair
-        try:
-            candidates=fn()
-            for s in candidates:
-                if s['id'] in gathered and s['through']<gathered[s['id']]['through']:raise ValueError('Source vintage regressed')
-            return label,candidates,None
-        except Exception as exc:return label,[],str(exc)
-    for label,candidates,error in ThreadPoolExecutor(6).map(task,tasks):
-        if error:errors.append(label+': '+error)
-        for s in candidates:gathered[s['id']]=s
-    if set(gathered)!=ALL_IDS:raise RuntimeError('Incomplete spending dashboard: '+'; '.join(errors))
-    inflation=json.loads((ROOT/'data.json').read_text())
+def assemble_spending(gathered,previous):
     dates=pd.period_range('1959-01',max(s['through'] for s in gathered.values()),freq='M')
     items=[];deflators=previous.get('deflators',{})
     if previous and previous['dates']!=dates.astype(str).tolist():
         deflators={k:clean(pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')).reindex(dates)) for k,v in deflators.items()}
-    for _,ids,_ in GROUPS:
+    nominal_groups=[(name,[key for key in keys if key in gathered],family) for name,keys,family in NOMINAL_GROUPS]
+    groups=GROUPS+[group for group in nominal_groups if group[1]]
+    for _,ids,_ in groups:
         for key in ids:
             s=gathered[key];rr=s.get('_rates') or {h:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M')) for h,v in s['rates'].items()}
             item={k:v for k,v in s.items() if k not in ('_rates','_levels','_quarterly_levels','_deflator_levels','rates')}
@@ -653,15 +738,51 @@ def run(cache=None):
             if '_deflator_levels' in s:deflators[s['deflator_code']]=clean(s['_deflator_levels'].reindex(dates))
             if key in ('real_residential','housing_starts'):item['family']='Housing investment'
             items.append(item)
+    return dates,items,groups,deflators
+
+
+def run(cache=None):
+    previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
+    gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS|NOMINAL_IDS};errors=[];nominal_errors=[]
+    cache_names={BEIGE_URL:'beige.csv',INCOME_URL:'income.csv',BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',BEA_INVESTMENT:'investment.xlsx',NOMINAL_RETAIL_URL:'retail.csv',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
+    cache_names.update({url:'production-'+str(i)+'.csv' for i,url in enumerate(PRODUCTION_URLS)})
+    def get_source(url):
+        path=Path(cache)/cache_names[url] if cache and url in cache_names else None
+        return path.read_bytes() if path and path.exists() else fetch(url)
+    cached_workbook=lru_cache(maxsize=3)(get_source)
+    def get(url):
+        return cached_workbook(url) if url in (BEA_PCE,BEA_GDP,BEA_INVESTMENT) else get_source(url)
+    tasks=[('Census IDEA',lambda:parse_idea(get(IDEA_URL),get(IDEA_CALENDAR))),('Housing starts',lambda:parse_quantity(get(HOUSING_URL),'HOUST')),('Vehicle assemblies',lambda:parse_quantity(get(ASSEMBLIES_URL),'MVATOTASSS')),('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks.append(('New York Fed Staff Nowcast',lambda:ny_nowcast(get(NY_NOWCAST_BOOK),datetime.now(timezone.utc))))
+    tasks += [(spec[1], lambda spec=spec:public_activity_item(
+        get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+spec[2]),spec)) for spec in PUBLIC_ACTIVITY_SPECS]
+    tasks += [(spec[2], lambda code=code:parse_quantity(get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+code),code)) for code,spec in HOUSING_EXTRA.items()]
+    tasks += nominal_source_tasks(get)
+    def task(pair):
+        label,fn=pair
+        try:
+            candidates=fn()
+            for s in candidates:
+                if s['id'] in gathered and s['through']<gathered[s['id']]['through']:raise ValueError('Source vintage regressed')
+            return label,candidates,None
+        except Exception as exc:return label,[],str(exc)
+    for label,candidates,error in ThreadPoolExecutor(6).map(task,tasks):
+        if error:(nominal_errors if label.startswith('Nominal ') else errors).append(label+': '+error)
+        for s in candidates:gathered[s['id']]=s
+    if not ALL_IDS.issubset(gathered):raise RuntimeError('Incomplete spending dashboard: '+'; '.join(errors))
+    inflation=json.loads((ROOT/'data.json').read_text())
+    dates,items,groups,deflators=assemble_spending(gathered,previous)
     releases,release_errors=release_dates(items,previous.get('source_releases',{}))
     recession_release=inflation.get('source_releases',{}).get('NBER recession dates / FRED')
     if recession_release and recession_release['period']==inflation.get('recessions',{}).get('through'):releases['NBER recession dates / FRED']=recession_release
-    content=dict(dates=dates.astype(str).tolist(),series=items,groups=GROUPS,latest_month=str(dates[-1]),
+    content=dict(dates=dates.astype(str).tolist(),series=items,groups=groups,latest_month=str(dates[-1]),
         bea_through=gathered['real_pce']['through'],cpi_through='',source_releases=releases,recessions=inflation.get('recessions'),
         deflators=deflators,updated_at=datetime.now(timezone.utc).isoformat())
     if {k:v for k,v in content.items() if k!='updated_at'}!={k:v for k,v in previous.items() if k!='updated_at'}:publish(content)
-    print(f'Real activity: {len(items)} series; households through {content["bea_through"]}')
+    print(f'Real activity: {len(ALL_IDS)} series; households through {content["bea_through"]}. '
+          f'Chart Genie: {len(items)-len(ALL_IDS)} nominal spending series.')
     for error in release_errors:print('Release-date retry: '+error)
+    for error in nominal_errors:print('Chart Genie source retry: '+error)
     if errors:raise RuntimeError('; '.join(errors))
     return content
 
