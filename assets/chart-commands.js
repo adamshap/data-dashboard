@@ -254,8 +254,16 @@ const ChartCommands = (() => {
     return indicatorDimensions.find(([dimension,pattern])=>["age","sex","race","demographics","education","occupation","industry","region","firm size","pay quartile","job switching","work schedule","worker type"].includes(dimension) &&
       pattern.test(part?.replace(/^(?:the |different )/,"")))?.[0] || null;
   }
+  const economySubject="(?:(?:the )?(?:(?:overall|broader|domestic|national|us|u s|usa|u s a|united states|american) )*"+
+    "(?:economy|economic activity|economic growth|growth|economic output|economic conditions))";
+  const economyQuestions=[
+    new RegExp("^how (?:is|are|has|have) "+economySubject+"(?: (?:doing(?: overall)?|looking|performing|faring|holding up|held up|been doing|been performing|been faring|changed|tracking|shaping up))?$"),
+    new RegExp("^(?:what is (?:the )?(?:state|condition|health|status|outlook) (?:of|for)|where (?:does|is)|what is (?:going on|happening) (?:with|in|to)) "+economySubject+"(?: (?:stand|at))?$"),
+    new RegExp("^(?:what (?:shape|condition) is "+economySubject+" in|how (?:strong|weak|healthy) is "+economySubject+
+      "|is "+economySubject+" (?:growing|improving|getting (?:better|worse)|picking up|slowing(?: down)?|shrinking|weakening|strengthening|accelerating|losing momentum))$"),
+    /^(?:how (?:are things (?:going|looking)|are we (?:doing|faring)) economically|are we (?:growing|slowing down|growing or slowing down) economically)$/,
+  ];
   const everydayTopics=[
-    [/^how (?:is|are) (?:the )?(?:(?:us|u s|american) )?(?:economy|economic growth|growth)(?: (?:doing|looking|holding up))?$|^is (?:the )?economy (?:growing|slowing(?: down)?|shrinking|getting (?:better|worse))$/, "total activity"],
     [/^how (?:is|are) (?:the )?(?:job market|jobs market|labor market|labour market|employment)(?: (?:doing|looking|holding up))?$/, "main job market indicators"],
     [/^(?:are (?:prices|consumer prices|costs) (?:rising|falling|going (?:up|down)|still going up)|how (?:fast|much) are (?:prices|consumer prices|costs) (?:rising|falling|going (?:up|down)|increasing))$/, "main inflation readings"],
     [/^(?:are (?:wages|pay|salaries) (?:rising|falling|going (?:up|down)|growing)|how (?:fast|much) are (?:wages|pay|salaries) (?:rising|falling|growing)|what is happening to (?:wages|pay|salaries))$/, "main wage indicators"],
@@ -296,6 +304,7 @@ const ChartCommands = (() => {
       .replace(/ (?:right now|as of (?:now|today)|these days|at (?:the moment|present|this point)|lately|recently|today|currently|now|this month|this quarter|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/,"");
     if (supplyQuestions.some(pattern=>pattern.test(plain))) return "supply conditions";
     if (jobSearchQuestions.some(pattern=>pattern.test(plain))) return "job finding conditions";
+    if (economyQuestions.some(pattern=>pattern.test(plain))) return "total activity";
     const everyday=everydayTopics.find(([pattern])=>pattern.test(plain));
     if (everyday) return everyday[1];
     const expected=plain.match(/^(?:what|how much) (?:do|does|are) (consumers|households|businesses|firms|markets|investors|professional forecasters|economists) (?:currently )?(?:expect|expecting|forecast|forecasting) .*\b(?:inflation|prices)\b/);
