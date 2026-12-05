@@ -2035,7 +2035,7 @@ const ChartCommands = (() => {
     ["full-time workers","Usually full-time",["full time","full-time","full time workers","usually full-time","usually full time"]],
     ["part-time workers","Usually part-time",["part time","part-time","part time workers","usually part-time","usually part time"]],
     ["job stayers","Job stayers",["job stayer","job-stayers","stayers","workers who stayed","workers who stayed in the same job","workers who stayed in their jobs","people who kept the same job","people who stayed with their employer"]],
-    ["job switchers","Job switchers",["job switcher","job changers","job changer","job-changers","switchers","job leavers","leavers","people who switched jobs","workers who switched jobs","workers who changed jobs","people who changed employers"]],
+    ["job switchers","Job switchers",["job switcher","job changers","job changer","job-changers","switchers","job leavers","leavers","people who switched jobs","workers who switched jobs","workers who changed jobs","people who changed jobs","people who changed employers"]],
     ["bottom quartile","Bottom pay quartile",["bottom pay quartile","lowest quartile of wage distribution","lowest quartile","first quartile","1st quartile","bottom 25 percent","bottom 25%","lowest paid quarter"]],
     ["second quartile","Second pay quartile",["second pay quartile","2nd quartile","2nd quartile of wage distribution","25th to 50th percentile"]],
     ["third quartile","Third pay quartile",["third pay quartile","3rd quartile","3rd quartile of wage distribution","50th to 75th percentile"]],
@@ -2067,7 +2067,7 @@ const ChartCommands = (() => {
   ];
   const canonicalDemographicName=text=>text.toLowerCase().replace(/[–—]/g,"-").replace(/[’']s$/,"").replace(/[’']/g,"")
     .replace(/(\d)\s+to\s+(?=\d)/g,"$1-").replace(/\s*-\s*/g,"-").replace(/^(?:the )/,"")
-    .replace(/^(?:workers|people|adults) (?=ages? |aged |\d)/,"")
+    .replace(/^(?:workers|people|adults) (?:(?:with (?:an? )?)|(?=ages? |aged |\d))/,"")
     .replace(/\s+yrs?\.?$/,"").replace(/(?:\s+years? old|-year-olds?)$/,"").trim();
   const demographicNames=new Map(demographicGroups.flatMap(([key,,aliases])=>[key,...aliases].map(name=>[canonicalDemographicName(name),key])));
   const demographicKey=text=>demographicNames.get(canonicalDemographicName(text));
@@ -2075,6 +2075,7 @@ const ChartCommands = (() => {
   const demographicSource="bls|atlanta(?: fed)?|adp(?: pay insights)?";
   const demographicItem="(?:the )?(?:(?:"+demographicSource+") )?"+demographicMeasure;
   const demographicMeasureJoin=/\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|versus|vs\.?|against|alongside|with|plus|as well as)\s+/i;
+  const demographicGroupJoin=new RegExp(demographicMeasureJoin.source,"gi");
   const demographicMeasures="("+demographicItem+"(?:(?:"+demographicMeasureJoin.source+")"+demographicItem+"){0,4})";
   const demographicItemParts=new RegExp("^(?:the )?(?:("+demographicSource+") )?("+demographicMeasure+")$","i");
   const demographicOpener="(?:show(?: me)?|plot|graph|chart|compare|display|give me|tell me|pull up|bring up|what (?:is|are|about)|how (?:is|are|do|does)|let me see|i (?:want|would like) to see|i'd like to see)";
@@ -2105,7 +2106,7 @@ const ChartCommands = (() => {
     return measures.length===1 ? measures[0] : {measures};
   }
   function demographicOperand(text) {
-    const probe=/(?:\b(?:in|for|among|of|across|by|at|between|and|versus|against|alongside|vs)\.?|,)$/i.test(text) ? text+" " : text;
+    const probe=/(?:\b(?:in|for|among|of|across|by|at|between|and|versus|against|alongside|with|plus|as well as|vs)\.?|,)$/i.test(text) ? text+" " : text;
     const matching=probe.match(demographicLead);
     if (!matching) return null;
     return {prefix:matching[0],sector:probe.slice(matching[0].length),...demographicMeasureList(matching[1])};
@@ -2113,7 +2114,7 @@ const ChartCommands = (() => {
   function demographicList(text) {
     const single=demographicKey(text);
     if (single) return [single];
-    for (const join of [...text.matchAll(industryJoin)].reverse()) {
+    for (const join of [...text.matchAll(demographicGroupJoin)].reverse()) {
       const first=demographicKey(text.slice(0,join.index));
       if (!first) continue;
       const rest=demographicList(text.slice(join.index+join[0].length));
@@ -2349,6 +2350,8 @@ const ChartCommands = (() => {
     if (demographics) return demographics;
     const industry=industryRequest(text,period,recentMonths);
     if (industry) return industry;
+    const levelRequest=text.match(/^(?:show(?: me)?|plot|chart|display|give me) (?:the )?levels? (?:of|for) (.+)$/i);
+    if (levelRequest) return {action:"range",series:levelRequest[1],rate:"level",period,months:recentMonths};
     const catalog=catalogQuestion(text,period,recentMonths);
     if (catalog) return catalog;
     const cyclical=cyclicalPceRequest(text,period,recentMonths);
@@ -3195,6 +3198,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,industryJoin,industrySearchNames,industryCompletionOperand,demographicOperand,demographicGroups,demographicKey,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,industryJoin,industrySearchNames,industryCompletionOperand,demographicOperand,demographicGroups,demographicKey,demographicGroupJoin,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

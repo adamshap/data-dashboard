@@ -69,6 +69,23 @@ for(const horizon of ["year","six","three","annualized","monthly"]) {
 }
 assert.equal(ctx.hasSeriesRates(housing),true);
 assert.equal(ctx.legendRateLabel(housing,"year"),"12-month");ctx.selected=kept;
+for(const id of ["real_residential","housing_starts","housing_permits","housing_under_construction","housing_completions","new_home_sales"]) {
+ const series=data.series.find(s=>s.id===id);
+ assert.ok(ctx.rateChoices(null,[series]).some(([rate])=>rate==="level"),id);
+ ctx.chartRates[id]="level";
+ assert.equal(ctx.selectedSeriesRate(series,"series"),"level",id);
+ assert.deepEqual(ctx.valuesFor(series,"series"),series.levels,id);
+ assert.deepEqual(ctx.heatmapSeries(series,data.dates,"heatmap").values,series.rates.year,id);
+ assert.equal(ctx.seriesRateLabel(series,"series"),series.level_unit,id);
+ delete ctx.chartRates[id];
+}
+ctx.selected=["housing_starts","real_residential"];
+Object.assign(ctx.chartRates,{housing_starts:"level",real_residential:"level"});
+assert.equal(ctx.seriesAxis(housing),"y");
+assert.equal(ctx.seriesAxis(data.series.find(s=>s.id==="real_residential")),"right");
+ctx.selected=kept;
+delete ctx.chartRates.housing_starts;
+delete ctx.chartRates.real_residential;
 const foreign=data.groups.find(g=>g[0]==="Foreign · Net exports");
 assert.ok(foreign,"One net-exports group replaces the separate trade-balance heading");
 const trade=ctx.heatmapHierarchy(foreign[1].map(id=>data.series.find(s=>s.id===id)));
