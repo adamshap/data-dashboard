@@ -3409,7 +3409,7 @@ const preferredCommandSeries=new Map([
   ["federal receipts to gdp","federal_receipts_gdp"],["federal outlays to gdp","federal_outlays_gdp"],
   ["federal net interest to gdp","federal_net_interest_gdp"],
   ["mortgage rates","mortgage_rate_30y"],["financial conditions","nfci"],
-  ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],["producer prices","ppi"],
+  ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],["unemployment","unrate"],["producer prices","ppi"],
   ["pce","headline"],["headline pce","headline"],["headline pce inflation","headline"],
   ["core pce","core"],["core pce inflation","core"],["core inflation","core"],
   ["core cpi","core_cpi"],["core cpi inflation","core_cpi"],
@@ -3419,7 +3419,7 @@ const preferredCommandSeries=new Map([
   ["monthly payroll changes","payems_change"],["monthly payroll growth","payems_change"],["payroll change","payems_change"],
   ["job seekers","unemploy"],["number of job seekers","unemploy"],["unemployed workers","unemploy"],
   ["number of unemployed people","unemploy"],["people looking for work","unemploy"],["job openings","jtsjol"],
-  ["hiring rate","jtshir"],["hire rate","jtshir"],["hires rate","jtshir"],
+  ["hiring rate","jtshir"],["hire rate","jtshir"],["hires rate","jtshir"],["quit rate","jtsqur"],["layoff rate","jtsldr"],
   ["vacancy unemployment ratio","vacancy_unemployment"],["vacancies","jtsjol"],["number of job openings","jtsjol"],["job openings rate","jtsjor"],["vacancy rate","jtsjor"],
   ["cbo natural rate","nrou"],["natural rate of unemployment","nrou"],["cbo natural rate of unemployment","nrou"],
   ["cbo noncyclical unemployment rate","nrou"],
@@ -3542,10 +3542,47 @@ function detailedIndicatorNames(series) {
   if (series.contribution_scope) variants.push(series.name.replace(/ contribution to /i," effect on "));
   return [...aliases,...variants];
 }
+const sourceAwareAliases={
+  wgt_data_overall_job_switcher:["Atlanta Fed pay for job changers","Atlanta Fed wage growth for people who change jobs","Atlanta pay switchers","wage tracker switchers","worker pay after switching jobs"],
+  wgt_data_overall_job_stayer:["Atlanta Fed pay for job stayers","Atlanta wage growth for people who keep their jobs","Atlanta pay stayers","wage tracker stayers","workers who stayed in jobs"],
+  wgt_data_overall_overall:["Atlanta wage tracker overall","Atlanta Fed median wage growth","Atlanta Fed pay tracker overall"],
+  sf_fed_weather_payrolls:["SF Fed jobs adjusted for weather","SF Fed payrolls excluding weather","weather controlled job growth","weather adjusted job gains"],
+  vacancy_unemployment:["vacancies per job seeker","job openings for every person unemployed","vacancies per unemployed worker","openings per jobless person","jobs per unemployed person"],
+  eciwag:["BLS private sector wage cost index","private wage ECI","wages in the private ECI","private sector wage costs from BLS","employment cost wages private"],
+  jtshir:["BLS hiring rate","share of jobs hired","JOLTS hiring share","employer hiring share"],
+  jtsqur:["JOLTS quit share","share of jobs quitting","BLS quits share","share of workers quitting"],
+  jtsldr:["JOLTS layoff share","firms laying people off rate","BLS share laid off"],
+  icsa:["first time claims","first time jobless claims","new unemployment filings","DOL new jobless claims"],
+  ccsa:["still on unemployment insurance","DOL ongoing claims","ongoing unemployment claims"],
+  lns12300060:["prime age share with a job","prime age employed share","employment share age 25 to 54"],
+  lns11300060:["prime age share in labor force","prime age participation","prime age working or looking"],
+  lns17100000:["jobless to employed","unemployment to employment flow","unemployed finding jobs"],
+  lns17400000:["employed to jobless","employment to unemployment flow","workers going from jobs to unemployment"],
+  longterm_share:["long term unemployment share","long term share of unemployment","six months unemployed share","share unemployed 27 weeks or longer"],
+  nrou:["CBO full employment unemployment rate","CBO equilibrium unemployment","CBO structural jobless rate"],
+  mct:["New York Fed underlying price trend","NY Fed core inflation trend","underlying trend NY Fed","New York Fed trend estimate"],
+  trimmed:["Dallas Fed inflation without the extremes","Dallas Fed prices excluding extremes","Dallas trimmed PCE prices"],
+  median_cpi:["Cleveland middle CPI reading","Cleveland Fed median consumer price growth","Cleveland center of CPI basket"],
+  median_pce:["Cleveland median PCE prices","Cleveland Fed middle PCE reading"],
+  sticky_cpi:["sticky prices Atlanta Fed","Atlanta Fed slow moving prices","sticky inflation Atlanta","slow changing CPI"],
+  flexible_cpi:["Atlanta Fed fast moving prices","flexible prices Atlanta Fed","Atlanta flexible inflation"],
+  pce_nonhousing_services:["core services prices outside housing","PCE services without housing or energy","underlying nonhousing services prices"],
+  exp_ny_1:["NY Fed consumer inflation expectations next year","NY Fed households expected inflation next year"],
+  exp_mich_1:["Michigan expected inflation next year","Michigan households inflation next year"],
+  exp_bie:["Atlanta Fed business cost expectations","Atlanta firms unit cost expectations"],
+  gdpnow_atlanta:["Atlanta Fed tracking estimate for GDP","Atlanta GDP model","Atlanta Fed GDP nowcast"],
+  output_gap:["CBO potential gap","distance from CBO potential","output relative to CBO potential"],
+  gscpi:["New York Fed measure of global shipping pressure","NY Fed supply bottleneck measure","NY Fed global supply chain gauge"],
+  real_private_final:["private domestic final demand","domestic private sales excluding inventory"],
+  real_pce:["households spending real","inflation adjusted household spending","consumer spending adjusted for prices"],
+  personal_saving_rate:["savings share of after tax income","share of income saved","saving out of income"],
+  stl_price_pressures:["St Louis Fed chance inflation above 2.5","St Louis chance PCE exceeds 2.5","St Louis Fed inflation probability"],
+  nfci:["Chicago Fed credit conditions","Chicago Fed financial conditions gauge"],
+};
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
-    series.name,series.provider_name,series.code,series.id,...(series.aliases || []),
+    series.name,series.provider_name,series.code,series.id,...(series.aliases || []),...(sourceAwareAliases[series.id] || []),
     ...detailedIndicatorNames(series),
     series.id==="headline" ? "inflation" : "",
     ...(series.measure_type==="breadth" ? commandBreadthAliases(series) : []),
@@ -3908,6 +3945,8 @@ function commandGroups(groups,entries) {
   }
   const namedTopics={
     "inflation expectations":item=>item.measure_type==="expectation",
+    "market inflation expectations":item=>item.id.startsWith("exp_market_"),
+    "household inflation expectations":item=>/^exp_(?:mich|ny)_/.test(item.id),
     "breakeven":item=>/^exp_market_/.test(item.id),
     "treasury breakevens":item=>/^exp_market_/.test(item.id),
     "supply driven inflation":item=>/^supply_(headline|core)_pce$/.test(item.id),
@@ -4328,6 +4367,13 @@ function showRemovedComponent(command) {
     return fittedPeriod?.[0]===period[0] && fittedPeriod?.[1]===period[1];
   });
   if (!adjustment && command.namedAverage) return showHistoricalAverage({series:command.adjustedSeries,period});
+  if (!adjustment && command.component==="average" && period && !command.adjustedSeries && selected.length) {
+    const choiceKey="plotted average:"+period.join("/");
+    const plotted=chartSeries();
+    const chosen=plotted.length===1 ? plotted[0] : plotted.find(series=>series.id===commandChoiceOverrides?.get(choiceKey));
+    if (chosen) return showHistoricalAverage({series:"["+chosen.id+"]",period});
+    return {error:"Which plotted series should I average?",candidates:plotted,choiceKey};
+  }
   if (!adjustment)
     return {error:period ? "No plotted series uses that benchmark window." : "Plot a series relative to an average or detrend a series first."};
   const kind=removedComponentKinds[adjustment.kind];
@@ -4544,8 +4590,7 @@ async function showHistoricalAverage(command,intent="add") {
   try {await DashboardData.ensure(snapshot,[series.id]);}
   catch {return {error:"Could not load that series."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
-  const quarterly=(spendingView || isLaborView()) &&
-    chartInputIds(next).some(id=>snapshot.series.find(item=>item.id===id)?.frequency==="Quarterly");
+  const quarterly=chartInputIds(next).some(id=>snapshot.series.find(item=>item.id===id)?.frequency==="Quarterly");
   const item=quarterly ? asQuarterlySeries(series,snapshot.dates) : series;
   const rate=match.rate ? commandRateChoice(item,match.rate) : selectedSeriesRate(item,"series");
   if (!rate) return {error:legendSeriesName(series)+" does not offer the requested rate."};
@@ -5936,6 +5981,8 @@ function plottedStyleTargets() {
     : target);
 }
 function matchPlottedStyleTarget(text,targets) {
+  const position=ChartCommands.plottedPosition(text,targets.length);
+  if (position!==undefined) return targets[position] ? [targets[position]] : [];
   const name=text.replace(/^(?:(?:the|this|that|plotted|selected) )+/i,"").trim();
   const explicit=name.match(/\[([a-z0-9_]+)\]$/i);
   if (explicit) return targets.filter(target=>target.id===explicit[1].toLowerCase());
@@ -5980,7 +6027,26 @@ function requestPlotLabel(command,target) {
   return {message:matches.length===1 ? "Labeled the series “"+matches[0].label+"”." : "Labeled "+matches.length+" plotted series."};
 }
 function applyPlotStyleRequest(command,target) {
+  if (command.action==="axis") return assignChartAxis(command,target);
+  if (command.action==="deselect") return removeContextualSeries(command,target);
   return command.action==="labelSeries" ? requestPlotLabel(command,target) : requestPlotColor(command,target);
+}
+async function removeContextualSeries(command,chosen) {
+  const targets=plottedStyleTargets();
+  const position=ChartCommands.plottedPosition(command.series,targets.length);
+  const other=/^(?:the )?(?:other|remaining) (?:one|series|line|bar)$/i.test(command.series);
+  const prior=other && lastChartPlot?.kind==="series" && lastChartPlot.ids.length===1 ? lastChartPlot.ids[0] : null;
+  const remaining=prior && targets.length===2 && targets.some(target=>target.id===prior)
+    ? targets.find(target=>target.id!==prior) : null;
+  const match=chosen || (position!==undefined ? targets[position] : remaining || (targets.length===1 ? targets[0] : null));
+  if (match?.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(match.analysis));
+  if (match?.id) {
+    const applied=await changeSelection(selected.filter(id=>id!==match.id));
+    return applied ? {message:"Removed "+match.label+"."} : {error:"Could not update the selected series."};
+  }
+  if (position!==undefined) return {error:"There is no plotted series at that position."};
+  if (!targets.length) return {error:"There are no series to remove."};
+  return {message:"Which plotted series should I remove?",stylePrompt:{command,targets}};
 }
 function requestPlotColor(command,target) {
   if (command.colorName && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
@@ -5992,6 +6058,8 @@ function requestPlotColor(command,target) {
     if (matches.length>1) return {message:"Which series should I change?",stylePrompt:{command,targets:matches}};
     [target]=matches;
     if (!target) {
+      if (ChartCommands.plottedPosition(command.series,targets.length)!==undefined)
+        return {error:"There is no plotted series at that position."};
       const match=findCommandSeries(command.series,chartSeries());
       if (match.error) return match;
       target=targets.find(option=>option.id===match.series.id);
@@ -6026,16 +6094,19 @@ function requestPlotColor(command,target) {
   draw();
   return {message:"Changed "+target.label+" to "+command.colorName+"."};
 }
-async function assignChartAxis(command) {
+async function assignChartAxis(command,target) {
   const series=command.series.replace(/^(?:the|this|that) /i,"");
   const scope=/^(?:(?:all|both) (?:the |these |plotted |selected )?(?:series|lines|bars)|everything|these|them)$/i.test(series);
   const targets=plottedStyleTargets();
   const generic=genericColorTarget.test(series);
-  const chosen=scope ? targets : generic ? (targets.length===1 ? targets : []) : targets.filter(target=>
-    target.analysis && (commandSeriesKey(target.label)===commandSeriesKey(series) ||
-      (/^(?:gap|spread|difference)$/i.test(series) && target.analysis.selectedGap)));
-  if (generic && !chosen.length)
-    return {error:targets.length ? "Which series should move to the "+command.axis+" axis? Enter its name." : "Choose a series to plot first."};
+  const position=ChartCommands.plottedPosition(series,targets.length);
+  if (position!==undefined && !targets[position]) return {error:"There is no plotted series at that position."};
+  const chosen=target ? targets.filter(item=>target.id ? item.id===target.id : item.analysis===target.analysis)
+    : scope ? targets : generic ? (targets.length===1 ? targets : []) : matchPlottedStyleTarget(series,targets);
+  if (target && !chosen.length) return {error:"That series is no longer on the chart."};
+  if (!chosen.length && (generic || scope) && !targets.length) return {error:"Choose a series to plot first."};
+  if ((!chosen.length && generic) || (chosen.length>1 && !scope))
+    return {message:"Which series should move to the "+command.axis+" axis?",stylePrompt:{command,targets:chosen.length ? chosen : targets}};
   const plotted=targets.flatMap(({item})=>item ? [item] : []);
   const inputs=chosen.length ? chosen : chartOverlayList(series,data.series,undefined,plotted);
   const error=inputs.find(match=>match.error);
@@ -6062,6 +6133,7 @@ async function assignChartAxis(command) {
     }
   }
   draw();renderSources();
+  if (command.period && setCommandDateRange(command.period)) draw();
   const names=settings.map(({series:s,analysis})=>analysis?.label || legendSeriesName(s));
   return {message:"Put "+names.join(" and ")+" on the "+command.axis+" axis."};
 }
@@ -6191,11 +6263,7 @@ async function executeChartCommand(input,prepared) {
     if (!command.period) return {error:command.keepEnd ? "Choose a start date on or before the chart's current end date."
       : "Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
   }
-  if (command.action==="axis") {
-    const outcome=await assignChartAxis(command);
-    if (!outcome.error && setCommandDateRange(command.period)) draw();
-    return outcome;
-  }
+  if (command.action==="axis") return assignChartAxis(command);
   if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
     return {error:"Choose at least one month."};
   if (command.months && !["range","compare","namedGap"].includes(command.action))
@@ -6203,6 +6271,9 @@ async function executeChartCommand(input,prepared) {
   if (command.allPlotted) return comparePlottedSeriesWithAverages(command);
   if (command.action==="plottedStatistic") return showPlottedStatistic(command);
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
+  if (command.action==="deselect" && (ChartCommands.plottedPosition(command.series,plottedStyleTargets().length)!==undefined ||
+      /^(?:it|this(?: one)?|that(?: one)?|(?:the )?(?:other|remaining) (?:one|series|line|bar))$/i.test(command.series)))
+    return removeContextualSeries(command);
   if (["overlay","stat","deselect"].includes(command.action) && gapName.test(command.series || ""))
     return applyAnalysisSeriesCommand(command,gapIndex());
   if (command.series) {
@@ -6601,15 +6672,16 @@ function initChartCommands() {
       button.type="button";
       button.textContent=target.label;
       button.className="command-choice";
-      button.onclick=()=>{
-        const response=applyPlotStyleRequest(pendingStyle.command,target);
+      const command=pendingStyle.command;
+      button.onclick=async()=>{
+        const response=await applyPlotStyleRequest(command,target);
         showStylePrompt(response);
         if (!response.error && !response.stylePrompt) rememberViewPreferences();
       };
       result.append(" ",button);
     }
   }
-  function answerStylePrompt(text) {
+  async function answerStylePrompt(text) {
     const prompt=pendingStyle;
     if (prompt.targets) {
       const key=normalizeCommandName(text).replace(/^the /,"").replace(/ (?:one|series|line)$/,"");
@@ -7065,7 +7137,7 @@ function initChartCommands() {
     }
     pendingReference=undefined;
     if (pendingStyle && parts.length===1) {
-      const outcome=answerStylePrompt(parts[0]);
+      const outcome=await answerStylePrompt(parts[0]);
       if (outcome) {
         showStylePrompt(outcome);
         if (!outcome.error && !outcome.stylePrompt) rememberViewPreferences();
