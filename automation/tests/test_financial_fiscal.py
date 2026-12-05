@@ -45,6 +45,20 @@ class FinanceCatalogTests(unittest.TestCase):
             if None not in (lower, upper, value):
                 self.assertAlmostEqual((lower+upper)/2, value, places=5)
 
+    def test_equity_funds_use_the_last_published_share_price(self):
+        csv = b"Date,C Fund,S Fund\n" + b"".join(
+            f"2025-{month:02d}-01,10,25\n2025-{month:02d}-25,{10+month},{25+month}\n".encode()
+            for month in range(1, 10)
+        )
+        with patch.object(finance, "fetch", side_effect=[OSError("test outage"), csv]):
+            funds = {info["id"]: (info, values) for info, values in finance.stock_funds()}
+        c_fund, values = funds["tsp_c_fund"]
+        self.assertEqual(c_fund["source_as_of"], "2025-09-25")
+        self.assertEqual(c_fund["unit"], "usd_share")
+        self.assertEqual(values["2025-01"], 11)
+        self.assertEqual(values["2025-09"], 19)
+        self.assertIn("tspfolio", c_fund["source_url"])
+
     def test_fiscal_snapshot_and_identities(self):
         values = self.load("fiscal")
         for receipts, outlays, deficit, balance in zip(values["federal_receipts"], values["federal_outlays"],

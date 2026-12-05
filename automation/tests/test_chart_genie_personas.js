@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const { Worker, isMainThread, workerData } = require("node:worker_threads");
 const grammar = require("../../assets/chart-commands.js");
 const {profiles,professionalInitial,professionalFollowup}=require("./chart_genie_professional_fixtures.js");
+const newUsers=require("./chart_genie_new_user_fixtures.js");
 
 const corpusSize = 10_000_000;
 const roles = {
@@ -259,9 +260,11 @@ function followup(voice,finance) {
 
 function prepare(corpus,finance) {
   const [role,kind]=corpus.split("/");
-  const profile=profiles[role];
+  const profile=profiles[role] || ({"high-school":newUsers.student,"first-time-analyst":newUsers.analyst,"fed-question":newUsers.fed})[role];
   const voice=profile || (finance ? financeVoices : roles)[role];
-  const groups=profile
+  const groups=kind==="questions" ? {
+    questions:voice.questionsToChart.map(([question,id])=>fixture(question,{action:"catalogQuestion",series:"["+id+"]"},"question")),
+  } : profile
     ? kind==="initial" ? professionalInitial(voice,fixture) : professionalFollowup(voice,fixture,followup(voice,true))
     : kind==="initial" ? finance ? financeInitial(voice) : initial(voice) : followup(voice,finance);
   const seen=new Set();
@@ -286,6 +289,11 @@ function render(entry,period) {
   return entry.text.replace("{start}",start).replace("{end}",end);
 }
 const current=["Existing chart series","Another existing chart series"];
+const exactSeries={
+  "Real consumer spending":"[real_pce]",
+  "inflation adjusted household spending":"[real_pce]",
+  "vacancies per job seeker":"[vacancy_unemployment]",
+};
 function verify(entry,period) {
   const text=render(entry,period);
   const parts=entry.style==="chained" ? grammar.split(text) : [text];
@@ -301,7 +309,7 @@ function verify(entry,period) {
     command?.action==="briefingChart" && command.broadTopics?.join()==="headline,unrate";
   for (const [key,desired] of Object.entries(entry.expected)) {
     if ((gdpAndSpending || inflationAndUnemployment) && ["action","series","other"].includes(key)) continue;
-    const actual=key==="series" && command?.series==="[real_pce]" && desired==="Real consumer spending"
+    const actual=key==="series" && Object.hasOwn(exactSeries,desired) && command?.series===exactSeries[desired]
       ? desired : command?.[key];
     if (key==="action" && Array.isArray(desired) ? !desired.includes(actual) :
         Array.isArray(desired) ? !Array.isArray(actual) || actual.join()!==desired.join() : desired!==actual)
@@ -330,9 +338,10 @@ function verify(entry,period) {
     if (actual.join()!==expected.join()) fail("chart selection",actual,expected);
   }
 }
-const names=process.argv.includes("--professionals")
-  ? Object.keys(profiles).flatMap(role=>[role+"/initial",role+"/followup"])
-  : ["economist/initial","economist/followup","student/initial","student/followup"];
+const selectedRoles=process.argv.includes("--professionals") ? Object.keys(profiles)
+  : process.argv.includes("--new-users") ? ["high-school","first-time-analyst"] : ["economist","student"];
+const names=process.argv.includes("--fed-questions") ? ["fed-question/questions"]
+  : selectedRoles.flatMap(role=>[role+"/initial",role+"/followup"]);
 function run({corpus,shard,shards,total,smoke,finance}) {
   const periods=windows(), groups=prepare(corpus,finance);
   let finished=0;

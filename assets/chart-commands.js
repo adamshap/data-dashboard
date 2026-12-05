@@ -542,7 +542,10 @@ const ChartCommands = (() => {
     return key==="cumulative" || (/^(?:cu|com)/.test(key) && Math.abs(key.length-10)<=2 && distance(key,"cumulative")<=2);
   }
   function informalLead(input) {
-    return input.trim().replace(/^(?:pls|plz)\b\s*/i,"please ").replace(/^(can|could|would|will) u\b/i,"$1 you");
+    return input.trim().replace(/^(?:pls|plz)\b\s*/i,"please ").replace(/^(can|could|would|will) u\b/i,"$1 you")
+      .replace(/^(?:wat|wut|waht|wht)\b/i,"what")
+      .replace(/^wha?t['\u2019]?s\b/i,"what is").replace(/^how['\u2019]?s\b/i,"how is")
+      .replace(/^i(?:'d| would) like to (?!know\b|see\b|view\b|look\b|find out\b|hear\b|learn\b)/i,"");
   }
   function normalize(input) {
     const corrected=correctRequestVerb(informalLead(input).replace(/[.!?]+$/,"").replace(/\s+/g," ").replace(/[’‘ʼ]/g,"'"))
@@ -1321,8 +1324,9 @@ const ChartCommands = (() => {
     const [,,firstFamily,,secondFamily]=pair;
     return [pair[1]+" "+(firstFamily || secondFamily || "PCE").toUpperCase(),pair[3]+" "+(secondFamily || firstFamily || "PCE").toUpperCase()];
   }
+  const plainGrowthRequest=new RegExp("^(?:show (?:me )?)?how much (?:did|has|have) (.+?) (?:go up|go down|gone up|gone down|rise|risen|fall|fallen|drop|dropped|increase|increased|change|changed|grow|grown) (?:since|from) "+baseDate+"(?: (?:to|through|until) "+baseDate+")?$","i");
   function anchoredRequest(text) {
-    const growth=text.match(growthRequest) || text.match(shortGrowthRequest) || text.match(currentRangeGrowth);
+    const growth=text.match(growthRequest) || text.match(shortGrowthRequest) || text.match(currentRangeGrowth) || text.match(plainGrowthRequest);
     const match=growth || text.match(normalizeRequest);
     if (!match) return null;
     const series=/^(?:(?:the|this|these|those|all|selected|current|plotted) )*(?:series|chart|them|it)$/i.test(match[1])
@@ -2462,8 +2466,8 @@ const ChartCommands = (() => {
     [/^(?:what is (?:the )?(?:us |u s )?(?:unemployment|jobless) rate|(?:is|was) (?:the )?unemployment(?: rate)? (?:getting (?:better|worse)|still rising|improving|deteriorating|ticking (?:up|down)))$/,"[unrate]"],
   ];
   const financeChartQuestions=[
-    [/^(?:what is (?:the )?(?:effective )?(?:federal |fed )?funds rate|how high (?:is|are) (?:the )?(?:fed funds|federal funds) rates?)$/, "[effective_fed_funds]"],
-    [/^(?:where (?:is|are) (?:the )?fed (?:target|policy) rate|what is (?:the )?fed (?:policy rate|target rate)|what rate is the fed targeting)$/, "[fed_funds_midpoint]"],
+    [/^(?:(?:what(?: is| was| were| are)?|how (?:high|low|much) (?:is|was|were|are)|where (?:is|was)|tell me|give me) (?:the )?(?:actual |effective )?(?:federal |fed |feds )?funds? (?:interest )?rates?|(?:federal|fed|feds) funds? rates? (?:what is it|how high was it|what was it)|what (?:is|was) (?:the )?effr)$/, "[effective_fed_funds]"],
+    [/^(?:where (?:is|was|are) (?:the )?feds? (?:target|policy) rate|what (?:is|was) (?:the )?feds? (?:policy rate|target rate|target interest rate)|what rate (?:is|was) (?:the )?fed targeting|what (?:is|was) (?:the )?midpoint of (?:the )?fed funds target range)$/, "[fed_funds_midpoint]"],
     [/^(?:how high (?:is|are) (?:the )?mortgage rates?|what (?:is|are) (?:the )?(?:current )?mortgage rates?)$/, "[mortgage_rate_30y]"],
     [/^(?:is (?:the )?(?:treasury )?yield curve inverted|has (?:the )?(?:treasury )?yield curve inverted|how steep is (?:the )?(?:treasury )?yield curve)$/, "[treasury_10y_2y]"],
     [/^(?:are (?:corporate )?credit spreads (?:widening|narrowing)|how (?:wide|high) are (?:corporate )?credit spreads|what is (?:the )?corporate bond spread)$/, "[gz_credit_spread]"],
@@ -2476,6 +2480,17 @@ const ChartCommands = (() => {
     [/^(?:how much (?:does|is) the (?:federal )?government (?:pay|paying) in interest|what are federal net interest costs)$/, "[federal_net_interest]"],
   ];
   const sourceAwareQuestions=[
+    [/^(?:how (?:is|was) (?:the )?stock market (?:doing|doin)|how (?:are|were) (?:us )?stocks (?:doing|doin)|stock market (?:up or down|how is it doing)|are stocks (?:up or down|going up|going down)|how stock market (?:doing|doin))$/, "[tsp_c_fund]"],
+    [/^(?:what (?:does|did) (?:the )?cost of living look like|how much more does stuff cost|are prices still going up|prices people pay over time|is everything getting more expensive)$/, "[cpi]"],
+    [/^(?:how many (?:people are )?unemployed|how many people are out of work|number of jobless people|people without jobs how many)$/, "[unemploy]"],
+    [/^(?:what jobs lost|how many jobs (?:did we lose|were lost|did we add|were added)|how many jobs (?:added|lost)|jobs added how many)$/, "[payems_change]"],
+    [/^(?:what is the price change for food|how much more does food cost|are food prices (?:going up|falling)|food prices going up)$/, "food inflation"],
+    [/^(?:cost of rent going up|how fast (?:is|was) rent going up|how much (?:is|was) rent rising|are renters paying more)$/, "[cpi_rent]"],
+    [/^(?:how many new houses are getting built|how many homes are they building|are we starting more homes|new houses getting built how many)$/, "[housing_starts]"],
+    [/^(?:how fast is us output growing|what is growth in the economy|how much did the economy grow|did the economy grow much)$/, "[real_gdp]"],
+    [/^(?:what did people spend more on|what are families spending money on|where is household spending going|what do people buy with their money)$/, "consumer purchases"],
+    [/^(?:where is the fed setting rates|how high did the fed set rates|what did the fed set interest rates to)$/, "[fed_funds_midpoint]"],
+
     [/^(?:how tight is (?:the )?(?:job|labor|labour) market|are there more (?:openings|vacancies) than unemployed (?:people|workers)|(?:jobs|openings|vacancies) per (?:unemployed (?:person|worker)|job seeker))$/, "[vacancy_unemployment]"],
     [/^(?:how many jobs (?:were )?added after (?:adjusting for (?:the )?weather|weather adjustment)|which payrolls are weather adjusted|what does (?:the )?(?:sf|san francisco) fed say about weather adjusted (?:jobs|payrolls))$/, "[sf_fed_weather_payrolls]"],
     [/^(?:what (?:are|does) (?:the )?atlanta fed (?:numbers|tracker|say) for (?:people|workers) (?:switching|changing) jobs|how fast (?:is|are) pay (?:rising|growing) for (?:people|workers) (?:changing|switching) jobs|atlanta fed pay for job changers)$/, "[wgt_data_overall_job_switcher]"],
@@ -2503,7 +2518,7 @@ const ChartCommands = (() => {
     [/^(?:how much are supply chains still strained|what does (?:the )?(?:new york|ny) fed say about global supply chain pressures|new york fed measure of global shipping pressure)$/, "[gscpi]"],
     [/^(?:what is (?:the )?fed watching for inflation pressure|what is the chance of pce inflation topping 2 5 percent|how likely is inflation to exceed 2 5 percent)$/, "[stl_price_pressures]"],
     [/^(?:hows hiring rate|how is (?:the )?hiring rate|hiring share of jobs|jolts hires as share of jobs)$/, "[jtshir]"],
-    [/^(?:people quitting rate|how is (?:the )?quits rate|whats share of workers quitting)$/, "[jtsqur]"],
+    [/^(?:people quitting rate|how is (?:the )?quits rate|what is (?:the )?share of workers quitting)$/, "[jtsqur]"],
     [/^(?:gdp growth how much|real gdp how fast|economy growth what rate)$/, "[real_gdp]"],
     [/^(?:households spending real|wheres consumers real spending|consumer spending adjusted for prices)$/, "[real_pce]"],
     [/^(?:dollars people save share of income|saving out of income how much|savings share of after tax income)$/, "[personal_saving_rate]"],
@@ -2517,7 +2532,7 @@ const ChartCommands = (() => {
       .replace(/^(?:we're|we are) /i,"are we ")
       .replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i,"is $1 ");
     if (recessionQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"real GDP",recessionOverlay:true};
-    const topic=topicQuestionText(question).replace(/^show (?=how |what |is )/,"");
+    const topic=topicQuestionText(informalLead(question)).replace(/^show (?=how |what |is )/,"");
     const series=headlineChartQuestions.find(([pattern])=>pattern.test(topic))?.[1] ??
       financeChartQuestions.find(([pattern])=>pattern.test(topic))?.[1] ??
       sourceAwareQuestions.find(([pattern])=>pattern.test(topic))?.[1];
@@ -2525,6 +2540,9 @@ const ChartCommands = (() => {
   }
   const chartHelpQuestion=new RegExp("^(?:help(?: with (?:chart genie|(?:the )?charts?|(?:chart )?commands))?"+
     "|what can (?:chart genie|this tool|you) do|what are (?:my |the )?(?:chart |editing )?options"+
+    "|what (?:do|should) i type|what (?:can|should) i ask(?: it| chart genie)?|how (?:do|can) i (?:get started|use (?:this|chart genie)|make my first chart)"+
+    "|where do i start|help me (?:get started|make my first chart)|i (?:am|m) new(?: here)?"+
+    "|i (?:dont|do not) know (?:how (?:this|chart genie) works|what to (?:ask|type))"+
     "|(?:what|which) (?:(?:kinds?|types?|sorts?) of )?(?:chart )?(?:edits?|changes?|adjustments?|options?|commands?) "+
       "(?:(?:can|could|may) (?:i|we) (?:make|use|ask for|do|choose)|are (?:there|available|supported)|do you support)"+
     "|what (?:else )?(?:can|could) (?:i|we) (?:do|change|edit)"+
@@ -2561,6 +2579,7 @@ const ChartCommands = (() => {
     const helpRequest=withoutPunctuation.replace(new RegExp("^"+politeLead+"(?:(?:tell|show) me )?","i"),"");
     if (chartHelpQuestion.test(topicQuestionText(helpRequest)))
       return {action:"chartHelp"};
+    if (plainGrowthRequest.test(helpRequest)) return anchoredRequest(helpRequest);
     const chartStart=chartStartRequest(withoutPunctuation.replace(/[’‘]/g,"'").replace(/\s+/g," "));
     if (chartStart) return chartStart;
     const dateChange=helpRequest.match(/^(?:(?:can|could|may) (?:i|we) )?(?:change|set|switch|adjust|reset|move) (?:the |this |my )?(?:(?:chart|plot|graph) )?(?:dates|date range|time range|date window|time window|x[- ]axis) (?:(?:to|from|between|over) )?(.+)$/i);

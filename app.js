@@ -215,7 +215,7 @@ function seriesAxis(s) {
   }
   const borrowedLaborUnits=s.dashboardOrigin==="Labor Market" && !isLaborView() &&
     ["ratio","thousands","persons","weeks","hours","per_1000","index_level"].includes(s.unit);
-  const secondaryFinanceUnit=s.measure_type==="published_finance" && ["usd_billions","index_level"].includes(s.unit);
+  const secondaryFinanceUnit=s.measure_type==="published_finance" && ["usd_billions","index_level","usd_share"].includes(s.unit);
   if (!choice && (borrowedLaborUnits || secondaryFinanceUnit || ["real_flow","activity_level","probability"].includes(s.measure_type))) {
     const ids=chartInputIds();
     const primary=data.series.find(other=>ids.includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum" &&
@@ -631,6 +631,7 @@ function displayValue(s, value) {
   if (value === null || value === undefined) return "—";
   if (s.unit === "billions") return format(value)+" bn";
   if (s.unit === "usd_billions") return format(value)+" $bn";
+  if (s.unit === "usd_share") return "$"+format(value);
   if (s.unit === "index_level") return format(value);
   if (s.measure_type === "activity_level") return new Intl.NumberFormat("en-US",{maximumFractionDigits:s.unit === "thousands" ? 0 : 2}).format(value)+(s.unit === "thousands" ? " thousand" : " mn");
   if (s.unit === "index") return s.id === "scb_sentiment" ? value.toFixed(3) : format(value);
@@ -1137,7 +1138,7 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
-  for (const [unit,label] of [["usd_billions","Billions of current dollars"],["index_level","Index"]]) {
+  for (const [unit,label] of [["usd_billions","Billions of current dollars"],["index_level","Index"],["usd_share","Dollars per share"]]) {
     if (items.some(s=>s.measure_type==="published_finance" && s.unit===unit))
       return items.every(s=>s.unit===unit) ? label : "Mixed units";
   }
@@ -1777,6 +1778,7 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
     : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
+    : s.measure_type==="published_finance" ? displayValue(s,raw)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
     : c.dataset.unit === "share" ? raw==null ? "—" : raw.toFixed(3)+" share"
     : isActivityLevel(s) ? raw==null ? "—" : format(raw)+" "+
@@ -2935,7 +2937,7 @@ function pngHorizon(rate,quarterly) {
 }
 function pngUnitLabel(unit) {
   return {percent:"%",pp:"pp",share:"share",ratio:"ratio",zscore:"std. dev.",labor_zscore:"std. dev.",
-    cumulative_percent:"% cumulative",normalized_index:"index (base 100)",index_level:"index",usd_billions:"$bn",
+    cumulative_percent:"% cumulative",normalized_index:"index (base 100)",index_level:"index",usd_billions:"$bn",usd_share:"$/share",
     per_1000:"per 1,000",thousands:"thousands",millions:"millions","percent change at annual rate":"% ann."}[unit?.toLowerCase()] || unit;
 }
 function pngAnalysisUnits(command,dataset) {
@@ -3578,6 +3580,11 @@ const sourceAwareAliases={
   personal_saving_rate:["savings share of after tax income","share of income saved","saving out of income"],
   stl_price_pressures:["St Louis Fed chance inflation above 2.5","St Louis chance PCE exceeds 2.5","St Louis Fed inflation probability"],
   nfci:["Chicago Fed credit conditions","Chicago Fed financial conditions gauge"],
+  cpi:["overall cost of living","consumer costs","prices people pay"],
+  cpi_food:["food prices at the store","CPI food prices","food price inflation"],
+  cpi_rent:["rent people pay","apartment rent inflation","rental price inflation"],
+  unemploy:["people who are out of work","number of people with no job","number of people unemployed"],
+  housing_starts:["new homes being built","new houses getting built","new houses started"],
 };
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
@@ -3784,6 +3791,7 @@ const dropdownTopicAliases={
   "fiscal":["fiscal data","fiscal indicators","federal budget","budget indicators"],
   "policy funding rates":["monetary policy rates","fed rates","overnight rates","policy rates"],
   "treasury yields":["treasury rates","government bond yields","treasury maturities","yield curve"],
+  "stock funds":["equity funds","stock market measures","stock indicators"],
   "yield curve spreads":["curve spreads","treasury spreads"],
   "share of gdp":["fiscal ratios","fiscal shares of gdp","budget as share of gdp"],
   "underlying measures":["trend inflation","inflation trend","underlying inflation","underlying price pressures","core trend inflation",
@@ -4516,7 +4524,7 @@ function recentCommandPeriod(months) {
   return [data.dates[Math.max(0,last-months+1)],end];
 }
 function levelPathFor(series,base,kind) {
-  if (series.rates.reported && !["index","index_level","sentiment","activity_level"].includes(series.unit) &&
+  if (series.rates.reported && !["index","index_level","sentiment","activity_level","usd_share"].includes(series.unit) &&
       !["index","sentiment","activity_level"].includes(series.measure_type)) return [];
   const levels=series.levels?.some(Number.isFinite) ? series.levels : series.rates.reported;
   // A price series can be chained from genuine one-month changes if its index levels are unavailable.
