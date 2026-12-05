@@ -826,6 +826,12 @@ const gdpStack=commands.parse("Show me a stacked bar chart of the contributions 
 assert.equal(gdpStack.target,"gdp");
 assert.equal(gdpStack.barsOnly,true);
 assert.equal(commands.parse("What drove GDP growth?").target,"gdp");
+assert.equal(commands.parse("Show me the contributions to GDP").allSubcategories,undefined);
+for (const phrase of ["Show me all contributions to GDP","Show me the contributions to GDP including all subcategories"]) {
+  const request=commands.parse(phrase);
+  assert.equal(request.target,"gdp",phrase);
+  assert.equal(request.allSubcategories,true,phrase);
+}
 assert.ok(commands.contributionSuggestions("Stack contributions to G","gdp").includes("Stack contributions to GDP"));
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",

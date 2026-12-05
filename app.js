@@ -4729,6 +4729,16 @@ async function showContributions(command,intent) {
     return {error:"BEA publishes these GDP contributions at quarterly annualized rates."};
   if (config.rates && command.rate && !config.rates.includes(command.rate))
     return {error:"The SF Fed publishes cyclical contributions year-over-year and at a one-month annualized rate."};
+  let pickedPart;
+  if (scope==="gdp" && !command.component && !command.barsOnly && !command.overlaySeries && !command.allSubcategories) {
+    const parts=config.groups.map(group=>candidates.find(s=>contributionGroup(s)===group)).filter(Boolean);
+    const choiceKey="gdp-contributions:"+intent+":"+(command.period || command.months || "");
+    const choice=commandChoiceOverrides?.get(choiceKey);
+    if (!choice && parts.length>1) return {error:"Which GDP contributions?",choiceKey,
+      candidates:[{id:"all-gdp-contributions"},...parts],
+      choiceLabels:["All subcategories",...parts.map(contributionLabel)]};
+    pickedPart=parts.find(part=>part.id===choice);
+  }
   const groups=command.component ? [({
     cyclical:"cyclical", acyclical:"acyclical",
     consumption:"consumption", "consumer spending":"consumption", pce:"consumption",
@@ -4746,10 +4756,10 @@ async function showContributions(command,intent) {
     "food services and accommodations":"hospitality", "food accommodations":"hospitality",
     "transportation services":"transport", transportation:"transport", "other services":"other",
   })[normalizeCommandName(command.component)]] : config.groups;
-  const parts=groups.map(group=>candidates.find(s=>contributionGroup(s)===group));
+  const parts=pickedPart ? [pickedPart] : groups.map(group=>candidates.find(s=>contributionGroup(s)===group));
   if (parts.some(s=>!s)) return {error:"Choose a category listed under Contributions to "+config.label+"."};
   const total=config.total || scope;
-  const defaultLines=scope==="supercore" || command.component || command.barsOnly ? [] : [total];
+  const defaultLines=scope==="supercore" || command.component || pickedPart || command.barsOnly ? [] : [total];
   const partIds=parts.map(s=>s.id);
   const rate=scope==="gdp" ? "three" : horizons.includes(command.rate) ? command.rate : "year";
   const requested=command.overlaySeries ? chartOverlayList(command.overlaySeries,snapshot.series,total) : [];
@@ -4784,7 +4794,7 @@ async function showContributions(command,intent) {
   if (range) setCommandDateRange(range);
   if (lineIds.length) lastChartPlot={kind:"series",ids:lineIds};
   draw();renderSources();
-  const label=command.component ? parts[0].name : scope==="cyclicalCore"
+  const label=command.component || pickedPart ? parts[0].name : scope==="cyclicalCore"
     ? "cyclical and acyclical contributions to core PCE" : config.label+" contributions";
   return {message:"Showing "+label+(requested.length ? " with "+lineIds.map(id=>legendSeriesName(snapshot.series.find(s=>s.id===id))).join(", ")+" overlaid." : ".")};
 }
@@ -5638,7 +5648,10 @@ async function executeChartCommand(input,prepared) {
   const dimension=ChartCommands.plottedBreakdownDimension(input);
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
-  let command=breakdown ? {action:"range",series:breakdown.series} : plotRequestForTopic(input) || prepared || ChartCommands.parse(input);
+  const parsed=prepared || ChartCommands.parse(input);
+  const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
+  let command=breakdown ? {action:"range",series:breakdown.series} :
+    gdpContributions ? parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};

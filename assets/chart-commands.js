@@ -997,7 +997,10 @@ const ChartCommands = (() => {
       .replace(/^(?:show(?: me)? )?(?:the )?stacked (contributions?)\b/i,"$1")
       .replace(/ (?:by (?:spending )?categor(?:y|ies)|by component|by sector)$/i,
         /^(?:break down|decompose)\b/i.test(text) ? "" : " breakdown");
-    const rateQuery=seriesQuery(text);
+    const allContributions=/\ball (?:(?:the )?(?:(?:category|component) )?contributions?|subcategor(?:y|ies) contributions?) (?=(?:to|for|in|of)\b)/i;
+    const allSubcategoriesSuffix=/ (?:with|including|across) all (?:the )?(?:subcategories|components)$/i;
+    const allSubcategories=allContributions.test(text) || allSubcategoriesSuffix.test(text);
+    const rateQuery=seriesQuery(text.replace(allContributions,"contributions ").replace(allSubcategoriesSuffix,""));
     const lead=rateQuery.rate ? rateQuery.name.replace(/\s+(?:in|at|as)$/i,"") : rateQuery.name;
     const leading=lead.replace(/^show(?: me)? /i,"");
     const leadingRate=seriesQuery(leading);
@@ -1026,6 +1029,7 @@ const ChartCommands = (() => {
     if (!target) return null;
     const rate=rateQuery.rate || leadingRate.rate || targetQuery.rate;
     return {action:"contributions",target,component:part,rate,period,
+      ...(target==="gdp" && (allSubcategories || together || includeTotal) ? {allSubcategories:true} : {}),
       ...(namedLines ? {overlaySeries:namedLines[1],barsOnly:true}
         : bars && !includeTotal && !together ? {barsOnly:true} : {})};
   }
