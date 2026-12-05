@@ -30,7 +30,7 @@ BEA = "https://www.bea.gov/data/gdp/gross-domestic-product"
 GDP_BOOK = "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx"
 
 FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve spreads",
-                    "Credit & financial conditions", "Mortgage rates")
+                    "Credit & financial conditions", "Mortgage rates", "Stock funds")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -262,6 +262,37 @@ def mortgage_rates():
             for id, term, column in [("mortgage_rate_30y", 30, 1), ("mortgage_rate_15y", 15, 3)]]
 
 
+def stock_funds():
+    official = "https://www.tsp.gov/data/fund-price-history.csv"
+    mirror = "https://www.tspfolio.com/media/md/prices/tsp-share-prices.csv"
+    try:
+        rows = list(csv_rows(fetch(official)))
+        if not rows or "C Fund" not in rows[0] or "S Fund" not in rows[0]:
+            raise ValueError("Unrecognized TSP share price file")
+        source_url = official
+    except (OSError, ValueError):
+        rows = list(csv_rows(fetch(mirror)))
+        source_url = mirror
+
+    def observation_date(text):
+        return (datetime.strptime(text, "%m/%d/%Y").date() if "/" in text else date.fromisoformat(text)).isoformat()
+
+    return [series(id, name, "Stock funds", "Thrift Savings Plan (Federal Retirement Thrift Investment Board)",
+                   source_url,
+                   "Last published share price each month; the latest month may be partial. " + detail +
+                   (" Source file mirrored by TSPfolio." if source_url == mirror else ""),
+                   {observation_date(row["Date"]): numeric(row[column]) for row in rows},
+                   aliases=aliases, unit="usd_share", horizon="Dollars per share", aggregation="last")
+            for id, column, name, detail, aliases in [
+                ("tsp_c_fund", "C Fund", "U.S. large-cap stocks (TSP C Fund)",
+                 "Share price of the TSP fund that tracks large U.S. companies.",
+                 ("stock market", "stocks", "stock prices", "US stock market", "large company stocks", "large cap stocks",
+                  "TSP C Fund", "stock market performance", "US stocks", "large cap stock prices")),
+                ("tsp_s_fund", "S Fund", "U.S. smaller-company stocks (TSP S Fund)",
+                 "Share price of the TSP fund that tracks U.S. companies outside the large-cap benchmark.",
+                 ("smaller company stocks", "small company stocks", "small stocks", "TSP S Fund", "small cap stocks"))]]
+
+
 def budget():
     codes = {
         "1.8": ("federal_receipts", "Federal receipts", "Federal receipts", ("federal revenue", "government revenue", "tax receipts", "budget receipts")),
@@ -420,7 +451,7 @@ def main():
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
-                     ("mortgages", mortgage_rates)]
+                     ("mortgages", mortgage_rates), ("stocks", stock_funds)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
         if args.only != "financial":
             fiscal_previous = read_previous("fiscal-")

@@ -990,6 +990,15 @@ for (const phrase of ["What kind of edits can I make?", "What can I do with this
   assert.deepEqual(commands.parse(phrase),{action:"chartHelp"},phrase);
 }
 assert.equal(commands.parse("How hot is inflation?").series,"[headline]");
+assert.equal(commands.parse("what was federal funds rate").series,"[effective_fed_funds]");
+assert.deepEqual(commands.parse("wat was fed funds rate in 2019").period,["2019","2019"]);
+assert.equal(commands.parse("what was the Fed target rate").series,"[fed_funds_midpoint]");
+assert.deepEqual(commands.parse("show me the stock market since 2019"),{action:"range",series:"the stock market",period:["2019",null]});
+assert.deepEqual(commands.parse("how much did stock market go up since 2019"),{
+  action:"anchoredPath",kind:"cumulativeGrowth",series:"stock market",base:"2019",end:undefined,
+});
+for (const text of ["what do I type?", "how do I use this?", "I don't know how Chart Genie works"])
+  assert.deepEqual(commands.parse(text),{action:"chartHelp"},text);
 assert.equal(commands.parse("What are the Atlanta Fed numbers for people changing jobs?").series,"[wgt_data_overall_job_switcher]");
 assert.equal(commands.parse("What do markets think inflation will be?").series,"market inflation expectations");
 assert.equal(commands.parse("What are consumers expecting for inflation?").series,"household inflation expectations");
