@@ -34,6 +34,89 @@ const roles = {
   },
 };
 
+const financeVoices={
+  economist:{
+    ...roles.economist,
+    names:["Effective federal funds rate","Fed policy rate","SOFR","2-year Treasury yield","10-year Treasury yield",
+      "10-year real Treasury yield","2s10s","ACM term premium","Excess bond premium","GZ spread","NFCI",
+      "OFR FSI","30-year mortgage","Federal receipts","Federal outlays","Federal deficit","Federal net interest outlays",
+      "Debt held by the public","Deficit to GDP","Debt to GDP"],
+    pairs:[["Effective federal funds rate","SOFR"],["2-year Treasury yield","10-year Treasury yield"],
+      ["10-year Treasury yield","10-year real Treasury yield"],["GZ spread","Excess bond premium"],
+      ["Federal receipts","Federal outlays"],["Deficit to GDP","Debt to GDP"],["NFCI","OFR FSI"]],
+    scenarios:["FOMC tightening","Funding squeeze","Treasury selloff","Curve inversion","Bank stress",
+      "Fiscal tightening","Fiscal expansion","Tax deadline","Stimulus payments","Debt ceiling"],
+  },
+  student:{
+    ...roles.student,
+    names:["Fed funds rate","Fed target rate","SOFR","3-month Treasury yield","5-year Treasury yield",
+      "10-year Treasury yield","30-year Treasury yield","10-year term premium","Yield curve slope","Corporate credit spread",
+      "NFCI","Mortgage rate","15-year mortgage","Federal spending","Federal revenue","Federal deficit",
+      "National debt","Tariff revenue","Social Security spending","Net interest"],
+    pairs:[["Fed funds rate","10-year Treasury yield"],["5-year Treasury yield","30-year Treasury yield"],
+      ["Mortgage rate","15-year mortgage"],["Corporate credit spread","NFCI"],["Federal spending","Federal revenue"],
+      ["Federal deficit","National debt"],["Tariff revenue","Social Security spending"]],
+    scenarios:["Fed rate hikes","Low rates","Inverted yield curve","Market stress","Fiscal stimulus",
+      "Higher tariffs","Budget deadline","Debt ceiling","Recession study","Class presentation"],
+  },
+};
+
+const financeQuestions=[
+  ["what is the effective federal funds rate","effective_fed_funds"],
+  ["how high is the fed funds rate","effective_fed_funds"],
+  ["where is the fed policy rate","fed_funds_midpoint"],
+  ["what rate is the fed targeting","fed_funds_midpoint"],
+  ["how high are mortgage rates","mortgage_rate_30y"],
+  ["what is the current mortgage rate","mortgage_rate_30y"],
+  ["is the yield curve inverted","treasury_10y_2y"],
+  ["how steep is the Treasury yield curve","treasury_10y_2y"],
+  ["are credit spreads widening","gz_credit_spread"],
+  ["how wide are corporate credit spreads","gz_credit_spread"],
+  ["how tight are financial conditions","nfci"],
+  ["are financial conditions easing","nfci"],
+  ["is financial stress rising","ofr_financial_stress"],
+  ["how much stress is there in financial markets","ofr_financial_stress"],
+  ["how big is the deficit","federal_deficit"],
+  ["is the federal budget deficit growing","federal_deficit"],
+  ["what is the national debt","federal_debt_gross"],
+  ["how much does the federal government owe","federal_debt_gross"],
+  ["how much is the federal government spending","federal_outlays"],
+  ["what are federal outlays","federal_outlays"],
+  ["how much revenue does the federal government collect","federal_receipts"],
+  ["what are federal receipts","federal_receipts"],
+  ["how much is the federal government paying in interest","federal_net_interest"],
+  ["what are federal net interest costs","federal_net_interest"],
+];
+
+function financeInitial(voice) {
+  const single=[],pairs=[],questions=[],ratio=[],relative=[],historical=[],chartStyle=[],mixed=[];
+  for (const [text,id] of financeQuestions)
+    questions.push(fixture(text,{action:"catalogQuestion",series:"["+id+"]"},"question"));
+  for (const series of voice.names) {
+    for (const verb of voice.views) {
+      single.push(fixture(verb+" "+series,{action:["range","catalogQuestion"],series},"suffix","replace",[series]));
+      for (const [label,type] of [["lines","line"],["bars","bar"]])
+        chartStyle.push(fixture(verb+" "+series+" as "+label,{action:"style",series,type},"suffix","replace",[series]));
+    }
+    for (const connector of ["relative to","minus","less"]) for (const avg of ["average","mean","avg"])
+      relative.push(fixture("show "+series+" "+connector+" its {start} to {end} "+avg,
+        {action:"overlay",kind:"relative",series},"inline","transform",[series]));
+    for (const verb of ["show","plot","draw","add"])
+      historical.push(fixture(verb+" the historical average of "+series+" between {start} and {end}",
+        {action:"historicalAverage",series},"inline"));
+  }
+  for (const [series,other] of voice.pairs) for (const verb of voice.views)
+    for (const relation of ["against","versus","alongside","with"]) {
+      pairs.push(fixture(verb+" "+series+" "+relation+" "+other,{action:"compare",series,other},"suffix","replace",[series,other]));
+      mixed.push(fixture(verb+" "+series+" as bars "+relation+" "+other+" as lines",
+        {action:"compare",series,other,types:["bar","line"]},"suffix","replace",[series,other]));
+    }
+  for (const series of ["Deficit to GDP","Debt to GDP","Revenue to GDP","Spending to GDP","Interest to GDP","Budget balance to GDP"])
+    for (const verb of voice.views)
+      ratio.push(fixture(verb+" "+series,{action:"range",series},"suffix","replace",[series]));
+  return {single,pairs,questions,ratio,relative,historical,chartStyle,mixed};
+}
+
 function months() {
   const labels=[];
   for (let year=1990;year<=2026;year++)
@@ -114,7 +197,7 @@ function initial(voice) {
   return {one,pairs,decompositions,conditions,purchases,levels,relative,cumulative};
 }
 
-function followup(voice) {
+function followup(voice,finance) {
   const additions=[],axis=[],format=[],range=[],shading=[],analyses=[],relationships=[],cleanup=[];
   for (const series of voice.names) {
     for (const verb of ["add","include","overlay","layer","insert","superimpose"])
@@ -133,8 +216,11 @@ function followup(voice) {
       for (const [label,expected] of [
         ["bars",{type:"bar"}],["lines",{type:"line"}],["dashed",{line:"dashed"}],
         ["solid",{line:"regular"}],["monthly",{rate:"monthly"}],["year-over-year",{rate:"year"}],
-      ]) format.push(fixture(verb+" "+scope+(verb==="make" ? " " : " to ")+label,
+      ]) {
+        if (finance && expected.rate) continue;
+        format.push(fixture(verb+" "+scope+(verb==="make" ? " " : " to ")+label,
         {action:expected.rate ? "rateAll" : "styleAll",...expected,...(/^(?:both|the two)/.test(scope) ? {count:2} : {})},"suffix","edit"));
+      }
   for (const verb of ["show","show me","display","plot"])
     for (const [prefix,connector] of [["from","to"],["from","through"],["between","and"]])
       for (const qualifier of ["","the chart ","all data "])
@@ -170,10 +256,10 @@ function followup(voice) {
   return {additions,axis,format,range,shading,analyses,relationships,cleanup};
 }
 
-function prepare(corpus) {
+function prepare(corpus,finance) {
   const [role,kind]=corpus.split("/");
-  const voice=roles[role];
-  const groups=kind==="initial" ? initial(voice) : followup(voice);
+  const voice=(finance ? financeVoices : roles)[role];
+  const groups=kind==="initial" ? finance ? financeInitial(voice) : initial(voice) : followup(voice,finance);
   const seen=new Set();
   return Object.entries(groups).map(([name,entries])=>({
     name,
@@ -236,8 +322,8 @@ function verify(entry,period) {
   }
 }
 const names=["economist/initial","economist/followup","student/initial","student/followup"];
-function run({corpus,shard,shards,total,smoke}) {
-  const periods=windows(), groups=prepare(corpus);
+function run({corpus,shard,shards,total,smoke,finance}) {
+  const periods=windows(), groups=prepare(corpus,finance);
   let finished=0;
   for (const {name,cases} of groups) {
     if (smoke) {
@@ -263,13 +349,13 @@ if (!isMainThread) {
   const { parentPort }=require("node:worker_threads");
   parentPort.postMessage({corpus:workerData.corpus,shard:workerData.shard,passed:run(workerData)});
 } else if (process.argv.includes("--smoke")) {
-  for (const corpus of names) run({corpus,smoke:true});
+  for (const corpus of names) run({corpus,smoke:true,finance:process.argv.includes("--finance")});
 } else {
   const total=Number(process.argv[2] || corpusSize);
   const shards=Number(process.argv[3] || 3);
   assert.ok(Number.isSafeInteger(total) && total>0 && Number.isSafeInteger(shards) && shards>0);
   const results = names.flatMap(corpus=>Array.from({length:shards},(_,shard)=>new Promise((resolve,reject)=>{
-    const worker=new Worker(__filename,{workerData:{corpus,shard,shards,total}});
+    const worker=new Worker(__filename,{workerData:{corpus,shard,shards,total,finance:process.argv.includes("--finance")}});
     worker.once("message",resolve);
     worker.once("error",reject);
     worker.once("exit",code=>{if (code) reject(new Error("Worker exited with code "+code));});

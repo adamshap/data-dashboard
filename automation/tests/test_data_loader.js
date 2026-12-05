@@ -64,6 +64,16 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
    }
    console.log(prefix+' browser snapshot: every series, rate, quarterly history and heat-map statistic matches the full source.');
   }
+  for (const prefix of ['financial-','fiscal-']) {
+   const read=suffix=>JSON.parse(fs.readFileSync(path.join(staging,prefix+suffix),'utf8'));
+   const catalog=await loader.load(read('manifest.json'),prefix,[]);
+   assert.ok(catalog.series.every(item=>!item.historyLoaded && !item.heatmap_preview),prefix+' unloaded chart-only catalog');
+   await loader.ensure(catalog,catalog.series.map(item=>item.id));
+   const source=read('data.json');
+   assert.deepEqual(structuredClone(catalog.dates),source.dates);
+   assert.deepEqual(structuredClone(catalog.series.map(item=>item.rates)),source.series.map(item=>item.rates));
+   console.log(prefix+' browser snapshot: published values match the direct-source histories.');
+  }
  }
  console.log('Lazy histories, lossless decoding, cache reuse, release changes and retry behavior passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

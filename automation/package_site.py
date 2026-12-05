@@ -18,7 +18,11 @@ def package(output):
     labor=output/'labor-data.json'
     snapshot=public_labor_snapshot(json.loads(labor.read_text(encoding='utf-8')))
     labor.write_text(json.dumps(snapshot,separators=(',',':'))+'\n',encoding='utf-8')
-    for prefix in ('','spending-','labor-'):stage(output,prefix)
+    for prefix in ('financial-','fiscal-'):
+        for suffix in ('data.json','manifest.json'):
+            name=prefix+suffix
+            shutil.copy2(ROOT/name,output/name)
+    for prefix in ('','spending-','labor-','financial-','fiscal-'):stage(output,prefix)
     image_url=generate(output)
     spending_image=generate_spending(output)
     labor_image=generate_labor(output)
