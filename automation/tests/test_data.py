@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from update import rates, parse_dallas, parse_bea, SERIES, ROOT
 from release_calendar import Release, decide
 from update_all import EXTRA_IDS
+from source_status import SF_CONTRIBUTION_IDS
 
 class DataTests(unittest.TestCase):
     def make_bea(self, missing=False, revised=False):
@@ -68,7 +69,13 @@ class DataTests(unittest.TestCase):
             for values in s['rates'].values():
                 self.assertEqual(len(values),len(data['dates']))
             i=data['dates'].index(s['through'])
-            self.assertIsNotNone(s['rates']['reported' if 'reported' in s['rates'] else 'year' if s.get('frequency')=='Quarterly' else 'monthly'][i],s['id'])
+            if s['id'] in SF_CONTRIBUTION_IDS:
+                self.assertEqual(set(s['rates']), {'year', 'annualized'}, s['id'])
+                for values in s['rates'].values():
+                    self.assertIsNotNone(values[i],s['id'])
+            else:
+                rate='reported' if 'reported' in s['rates'] else 'year' if s.get('frequency')=='Quarterly' else 'monthly'
+                self.assertIsNotNone(s['rates'][rate][i],s['id'])
         trimmed=next(s for s in data['series'] if s['id']=='trimmed')
         self.assertTrue(all(v is None for v in trimmed['rates']['three']))
 

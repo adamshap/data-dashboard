@@ -1969,7 +1969,7 @@ function draw() {
 function chartHistoryStart() {
   const ids=chartInputIds();
   const calendar=data.nativeDates && !data.series.some(s=>s.dashboardOrigin && ids.includes(s.id)) ? data.nativeDates : data.dates;
-  return calendar[12] || calendar[0];
+  return calendar[0];
 }
 function chartHistoryEnd() {
   return data.nativeDates ? [data.latest_month || data.bea_through,latest()].sort().at(-1) : data.latest_month || data.bea_through;
@@ -1979,7 +1979,8 @@ function setRange(years) {
   $("end").value = end;
   $("start").value =
     years === "all"
-      ? chartHistoryStart()
+      ? chartSeries(chartInputIds()).map(item=>data.dates[valuesFor(item,"series")?.findIndex(Number.isFinite)])
+        .filter(Boolean).sort()[0] || chartHistoryStart()
       : String(Number(end.slice(0, 4)) - Number(years)) + end.slice(4);
   document
     .querySelectorAll("[data-years]")
@@ -3678,7 +3679,10 @@ function findCommandSeries(text,items) {
   commandCatalog();
   const lookupKey=ChartCommands.indicatorBreakdownKey(query);
   const lookup=origin ? commandSourceLookup(origin) : commandLookup;
-  const {ids=[],group}=query ? lookup.candidates(lookupKey) : {ids:items.map(item=>item.id)};
+  const domestic=query.replace(/^(?:us of a|u s of a|us|u s|usa|u s a|united states(?: of america)?|american) +/,"");
+  const unqualified=domestic!==query ? lookup.candidates(ChartCommands.indicatorBreakdownKey(domestic)) : null;
+  const {ids=[],group}=unqualified?.ids?.some(id=>items.some(item=>item.id===id)) ? unqualified :
+    query ? lookup.candidates(lookupKey) : {ids:items.map(item=>item.id)};
   const allowed=new Set(ids);
   let candidates=items.filter(item=>allowed.has(item.id));
   if (!origin && !group && candidates.length>1) {
@@ -5122,6 +5126,7 @@ async function runChartCommand(input,prepared) {
       if (source.series) lastChartPlot={kind:"series",ids:[source.series.id]};
     }
     else if (["clear","clearSeries"].includes(command?.action)) lastChartPlot=undefined;
+    if (command?.fullHistory) setRange("all");
     if (command?.recessionOverlay) {
       const recession=await executeChartCommand("",{action:"recessions",enabled:true});
       outcome.message+=" "+(recession.error || recession.message);
@@ -5930,6 +5935,13 @@ function initChartCommands() {
       prediction=ChartCommands.inlineSuffix(typed,choices);
       syncPrediction();
       suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,prefix)));
+      return;
+    }
+    const averageRange=failed ? [] : ChartCommands.plottedAverageSuggestions(typed);
+    if (averageRange.length) {
+      prediction=ChartCommands.inlineSuffix(typed,averageRange.map(choice=>choice.value));
+      syncPrediction();
+      suggestions.replaceChildren(...averageRange.map(choice=>buttonFor(choice.value,prefix,choice.label)));
       return;
     }
     const references=failed ? [] : ChartCommands.referenceSuggestions(typed);
