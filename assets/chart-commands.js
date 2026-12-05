@@ -242,8 +242,32 @@ const ChartCommands = (() => {
     const dimension=indicatorDimensions.find(([,aliases])=>aliases.test(part))?.[0];
     return dimension ? subject.replace(/^the /,"")+" by "+dimension : key;
   }
+  const everydayTopics=[
+    [/^how (?:is|are) (?:the )?(?:(?:us|u s|american) )?(?:economy|economic growth|growth)(?: (?:doing|looking|holding up))?$|^is (?:the )?economy (?:growing|slowing(?: down)?|shrinking|getting (?:better|worse))$/, "total activity"],
+    [/^how (?:is|are) (?:the )?(?:job market|jobs market|labor market|labour market|employment)(?: (?:doing|looking|holding up))?$/, "main job market indicators"],
+    [/^(?:are (?:prices|consumer prices|costs) (?:rising|falling|going (?:up|down)|still going up)|how (?:fast|much) are (?:prices|consumer prices|costs) (?:rising|falling|going (?:up|down)|increasing))$/, "main inflation readings"],
+    [/^(?:are (?:wages|pay|salaries) (?:rising|falling|going (?:up|down)|growing)|how (?:fast|much) are (?:wages|pay|salaries) (?:rising|falling|growing)|what is happening to (?:wages|pay|salaries))$/, "main wage indicators"],
+    [/^(?:are (?:consumers|households|people|americans) spending (?:more|less)|how much are (?:consumers|households|people|americans) spending)$/, "consumer spending components"],
+    [/^(?:are (?:businesses|companies|firms) investing (?:more|less)|how much are (?:businesses|companies|firms) investing)$/, "business capex"],
+    [/^how (?:is|are) (?:the )?(?:housing market|homebuilding|residential construction)(?: (?:doing|looking|holding up))?$|^are (?:people|builders) building (?:more|fewer) (?:homes|houses)$/, "housing activity"],
+    [/^(?:are (?:businesses|companies|employers|firms) (?:hiring|laying (?:people|workers) off)(?: (?:more|less))?|are (?:workers|people) quitting (?:more|less)|are people (?:losing|finding) (?:their )?jobs)$/, "labor flow rates"],
+    [/^(?:how many (?:jobs|open positions|job openings) are (?:there|available)|are there (?:enough|many|more|fewer) (?:jobs|job openings))$/, "job openings measures"],
+    [/^how long (?:are people (?:unemployed|out of work)|do people stay (?:unemployed|out of work))$/, "length of unemployment"],
+    [/^how (?:are|do) (?:people|households|consumers|americans) feel(?:ing)? about (?:the )?economy$/, "household confidence"],
+    [/^how (?:are|do) (?:businesses|companies|firms) feel(?:ing)? about (?:the )?economy$/, "business confidence"],
+    [/^(?:are (?:factories|manufacturers) producing (?:more|less)|how (?:are|is) (?:factories|manufacturing) (?:doing|holding up))$/, "industrial output"],
+    [/^(?:are supply chains (?:getting better|getting worse|improving|back to normal)|what is happening (?:with|to) supply chains)$/, "supply chain indicators"],
+  ];
   function indicatorTopicKey(key,stripSuffix=true) {
-    const expected=key.match(/^(?:what|how much) (?:do|does|are) (consumers|households|businesses|firms|markets|investors|professional forecasters|economists) (?:currently )?(?:expect|expecting|forecast|forecasting) .*\b(?:inflation|prices)\b/);
+    const plain=key
+      .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|(?:id|we would|i would) like to know|(?:i|we) (?:want to know|was wondering|am curious|are curious)|tell me|show me|quick question|just wondering) )+/,"")
+      .replace(/^hows /,"how is ").replace(/^whats /,"what is ")
+      .replace(/ (?:please|thanks|thank you|if you can|if possible)$/,"")
+      .replace(/ (?:and )?(?:(?:can|could|would|will) (?:you|we) (?:show|make|draw|plot|graph|chart)(?: (?:me|us))?(?: (?:it|that|this|(?:a|the) chart))?|(?:id|i would) like (?:a chart|a graph|to see a chart|to see a graph))$/,"")
+      .replace(/ (?:right now|as of (?:now|today)|these days|at (?:the moment|present|this point)|lately|recently|today|currently|now|this month|this quarter|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/,"");
+    const everyday=everydayTopics.find(([pattern])=>pattern.test(plain));
+    if (everyday) return everyday[1];
+    const expected=plain.match(/^(?:what|how much) (?:do|does|are) (consumers|households|businesses|firms|markets|investors|professional forecasters|economists) (?:currently )?(?:expect|expecting|forecast|forecasting) .*\b(?:inflation|prices)\b/);
     if (expected) {
       const audience=expected[1];
       if (["consumers","households"].includes(audience)) return "consumer inflation expectations";

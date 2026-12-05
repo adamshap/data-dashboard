@@ -1213,5 +1213,17 @@ for (const [phrase,topic] of [
   ["what are the underlying measures","underlying measures"],
   ["what do households expect inflation to be","consumer inflation expectations"],
   ["what do firms expect prices to do","business inflation expectations"],
-  ["how much do markets expect inflation to rise","market inflation expectations"]
+  ["how much do markets expect inflation to rise","market inflation expectations"],
+  ["hows the economy doing","total activity"],
+  ["could you tell me hows the u s economy looking in the latest figures can you chart it please","total activity"],
+  ["how is the job market holding up","main job market indicators"],
+  ["are prices going up today","main inflation readings"],
+  ["what is happening to pay these days","main wage indicators"],
+  ["are people spending less right now","consumer spending components"],
+  ["how is the housing market looking","housing activity"],
+  ["are employers laying people off lately","labor flow rates"],
+  ["how do people feel about the economy","household confidence"],
+  ["how is manufacturing doing now","industrial output"],
+  ["whats happening with supply chains","supply chain indicators"]
 ]) assert.equal(commands.indicatorTopicKey(phrase,false),topic,phrase);
+assert.equal(commands.indicatorTopicKey("how is core pce doing relative to its average",false),"how is core pce doing relative to its average");

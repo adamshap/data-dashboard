@@ -3478,6 +3478,12 @@ const indicatorBreakdownQuestions={
   "firm size":"Which firm size?","pay quartile":"Which pay quartile?",
   "work schedule":"Which work schedule?","worker type":"Which worker type?",
 };
+const indicatorTopicQuestions={
+  "total activity":"Which measure of economic activity?",
+  "main job market indicators":"Which job market measure?",
+  "main wage indicators":"Which wage measure?",
+  "main inflation readings":"Which inflation measure?",
+};
 const dropdownTopicAliases={
   "underlying measures":["trend inflation","inflation trend","underlying inflation","underlying price pressures","core trend inflation",
     "persistent inflation","persistent price growth","trend price growth","underlying price growth","trend measures","inflation persistence",
@@ -3610,6 +3616,7 @@ function commandGroups(groups,entries) {
     const parts=title.split("·").map(part=>part.trim());
     for (const name of [title,...parts,section,subsection,origin].filter(Boolean)) {
       include(name,ids);
+      for (const alias of dropdownTopicAliases[commandSeriesKey(name)] || []) include(alias,ids);
       const simplified=name.replace(/\s*\([^)]*\)/g,"").trim();
       if (simplified!==name) include(simplified,ids);
       const root=simplified.split(/[:—]/)[0].trim();
@@ -3650,6 +3657,8 @@ function commandGroups(groups,entries) {
   };
   for (const [name,belongs] of Object.entries(namedTopics))
     include(name,entries.filter(({item})=>belongs(item)).map(({item})=>item.id));
+  include("main job market indicators",["payems_change","unrate","jtsjor","vacancy_unemployment","emratio"]);
+  include("main wage indicators",["ces0500000003","eciwag","wgt_data_overall_overall","adp_worker_type_all_workers_base"]);
   const shortcuts={"ahe":"average hourly earnings","eci":"employment cost index","wage tracker":"atlanta tracker",
     "atlanta fed wage tracker":"atlanta tracker","adp":"adp wage measures","expectations":"inflation expectations",
     "spread of inflation":"breadth","price breadth":"breadth","breadth of price increases":"breadth",
@@ -3773,6 +3782,18 @@ function matchingTopicKey(query) {
   return [false,true].map(strip=>ChartCommands.indicatorBreakdownKey(ChartCommands.indicatorTopicKey(query,strip)))
     .find(key=>commandGroupNames.has(key));
 }
+function indicatorGroupSuggestions(typed) {
+  const operand=ChartCommands.viewOperand(typed)?.operand ?? typed;
+  const key=ChartCommands.indicatorTopicKey(commandSeriesKey(operand),false);
+  if (key.length<2) return [];
+  commandCatalog();
+  if (commandGroupNames.has(key) || commandAliasCounts.has(key) || commandDefaults().has(key)) return [];
+  const prefix=key+(operand.endsWith(" ") ? " " : "");
+  return [...commandGroupNames.keys()]
+    .filter(name=>name.startsWith(prefix) && name.length>prefix.length)
+    .sort((a,b)=>a.length-b.length || a.localeCompare(b))
+    .slice(0,5).map(name=>typed+name.slice(prefix.length));
+}
 function plotRequestForTopic(text) {
   if (!text) return null;
   commandCatalog();
@@ -3839,7 +3860,7 @@ function findCommandSeries(text,items) {
     const dimension=group?.match(/ by (.+)$/)?.[1];
     const headings=group && candidates.map(item=>commandGroupHeadings.get(item.id));
     const underlying=headings?.every(title=>title?.endsWith("Underlying measures"));
-    const error=indicatorBreakdownQuestions[dimension] || (underlying ? "Which underlying inflation measure?" :
+    const error=indicatorBreakdownQuestions[dimension] || indicatorTopicQuestions[group] || (underlying ? "Which underlying inflation measure?" :
       group?.includes("breadth") ? "Which breadth measure?" : "Which series?");
     const choiceLabels=dimension==="age" ? candidates.map(item=>{
       if (item.id==="lns14000060") return "Prime age (25–54)";
@@ -6039,19 +6060,6 @@ function initChartCommands() {
     if (!partial) return matches;
     return [...new Set([...matches,...seriesCompletionChoices(eligible,commandSeriesKey(partial),partial,true)
       .slice(0,5).map(choice=>choice.text)])];
-  }
-  function indicatorGroupSuggestions(typed) {
-    const view=ChartCommands.viewOperand(typed);
-    if (!view || !/\bby +[a-z]*$/i.test(view.operand)) return [];
-    const stem=view.operand.toLowerCase();
-    const key=commandSeriesKey(view.operand);
-    commandCatalog();
-    return [...commandGroupNames.keys()].flatMap(name=>{
-      const compare=name.replace(/\b(unemployment|jobless) rate\b/g,
-        stem.includes(" rates ") ? "$1 rates" : "$1 rate");
-      if (name.length<=key.length || !compare.startsWith(stem)) return [];
-      return [typed+compare.slice(stem.length)];
-    }).slice(0,5);
   }
   function updateSuggestions(failed, alternatives) {
     const fullInput=input.value;
