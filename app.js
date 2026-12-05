@@ -5757,15 +5757,7 @@ function showEventPeriod([from,to]) {
 const cyclicalPceChoiceKey="cyclical-pce-mode";
 async function runChartCommand(input,prepared) {
   let command=prepared || ChartCommands.parse(input);
-  if (command?.action==="chartHelp") return {
-    message:"Add or remove series, change the date range or rates, and switch between lines and bars. "+
-      "Change colors or axes, add labels, shade a date range, or mark an event. "+
-      "Compare series, add a moving or historical average, calculate a gap, or detrend a series.",
-    helpExamples:[
-      ["Add unemployment rate","Add unemployment rate"],
-      ["Shade from March 2020 to June 2020 and label it Early pandemic","Shade Mar–Jun 2020"],
-    ],
-  };
+  if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
   if (command?.action==="cyclicalPceChoice") {
     const mode=commandChoiceOverrides?.get(cyclicalPceChoiceKey);
     if (!mode) return {error:"Show cyclical and acyclical PCE as inflation rates or contributions?",
@@ -6383,7 +6375,18 @@ function initChartCommands() {
   panel.className="chart-commands";
   panel.setAttribute("aria-label","Chart commands");
   panel.innerHTML=`
-    <label class="command-label" for="chart-command">Describe the chart you want</label>
+    <div class="command-heading">
+      <label class="command-label" for="chart-command">Describe the chart you want</label>
+      <details class="command-guide">
+        <summary>Help</summary>
+        <div class="command-guide-panel">
+          <p>Add or remove series, change the date range or rates, and switch between lines and bars.
+            Change colors or axes, add labels, shade a date range, or mark an event.
+            Compare series, add a moving or historical average, calculate a gap, or detrend a series.</p>
+          <div class="command-help-examples" role="group" aria-label="Chart editing examples"></div>
+        </div>
+      </details>
+    </div>
     <form>
       <div class="command-field">
         <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Enter a request…" aria-describedby="command-help">
@@ -6399,8 +6402,7 @@ function initChartCommands() {
       <p id="command-help" class="command-keyboard" hidden>Tab to complete</p>
     </div>
     <p class="command-result" role="status"></p>
-    <div class="command-examples" aria-label="Suggested commands"></div>
-    <div class="command-help-examples" role="group" aria-label="Chart editing examples"></div>`;
+    <div class="command-examples" aria-label="Suggested commands"></div>`;
   const legend=document.createElement("ul");
   legend.id="chart-analysis-legend";
   legend.setAttribute("aria-label","Analysis overlays");
@@ -6415,7 +6417,8 @@ function initChartCommands() {
   const form=panel.querySelector("form");
   const result=panel.querySelector(".command-result");
   const suggestions=panel.querySelector(".command-examples");
-  const helpExamples=panel.querySelector(".command-help-examples");
+  const guide=panel.querySelector(".command-guide");
+  const guideToggle=guide.querySelector("summary");
   const completeButton=panel.querySelector(".command-complete");
   const keyboardHint=panel.querySelector("#command-help");
   const ghost=panel.querySelector(".command-ghost");
@@ -6550,7 +6553,7 @@ function initChartCommands() {
   }
   completeButton.addEventListener("click",acceptPrediction);
   function complete(value, prior="") {
-    helpExamples.replaceChildren();
+    guide.open=false;
     input.value=prior+value;
     input.focus();
     const blank=/\b(?:SERIES|START|END|DATE|LABEL|N)\b/.exec(value);
@@ -6568,6 +6571,10 @@ function initChartCommands() {
     button.onclick=()=>complete(value,prior);
     return button;
   }
+  guide.querySelector(".command-help-examples").append(
+    buttonFor("Add unemployment rate",""),
+    buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade Mar–Jun 2020"),
+  );
   function cumulativeChoices(typed) {
     const anchor=ChartCommands.anchoredOperand(typed);
     if (!anchor) return null;
@@ -6876,10 +6883,16 @@ function initChartCommands() {
     updateSuggestions();
     if (!catalogWarmup) void prepareCatalogs().then(()=>{if (!input.readOnly) updateSuggestions();});
   }
-  input.addEventListener("input",()=>{
-    helpExamples.replaceChildren();
-    suggestWithCatalogs();
+  for (const event of ["pointerdown","focusin"]) document.addEventListener(event,({target})=>{
+    if (guide.open && !guide.contains(target)) guide.open=false;
   });
+  guide.addEventListener("keydown",event=>{
+    if (!guide.open || event.key!=="Escape") return;
+    event.preventDefault();
+    guide.open=false;
+    guideToggle.focus();
+  });
+  input.addEventListener("input",suggestWithCatalogs);
   input.addEventListener("focus",suggestWithCatalogs);
   input.addEventListener("blur",syncPrediction);
   for (const event of ["click","keyup","select","scroll"]) input.addEventListener(event,syncPrediction);
@@ -6945,7 +6958,7 @@ function initChartCommands() {
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
     const submit=form.querySelector("button");
     if (submit.disabled) return;
-    helpExamples.replaceChildren();
+    guide.open=false;
     input.readOnly=true;
     syncPrediction();
     submit.disabled=true;
@@ -6953,7 +6966,7 @@ function initChartCommands() {
     prediction="";
     result.textContent="";
     const messages=[];
-    let completion,referencePrompt,styleOutcome,seriesOutcome,completedChart,examples;
+    let completion,referencePrompt,styleOutcome,seriesOutcome,completedChart,showHelp;
     commandChoiceOverrides=choices;
     try {
       await prepareCatalogs();
@@ -6971,7 +6984,7 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
-        examples=outcome.helpExamples;
+        showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
@@ -6996,7 +7009,10 @@ function initChartCommands() {
       if (seriesOutcome) showSeriesPrompt(seriesOutcome.outcome,seriesOutcome.parts,commandChoiceOverrides);
       else if (styleOutcome) showStylePrompt(styleOutcome);
       else if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
-      else if (examples) helpExamples.replaceChildren(...examples.map(([value,label])=>buttonFor(value,"",label)));
+      else if (showHelp) {
+        guide.open=true;
+        guideToggle.focus();
+      }
     } catch (error) {
       console.error("Chart command failed",error);
       result.textContent=[...messages,"Unable to run that command."].join(" ");
