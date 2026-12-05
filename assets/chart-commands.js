@@ -215,9 +215,9 @@ const ChartCommands = (() => {
     return [...choices].filter(choice=>choice && choice!==name);
   }
   const indicatorDimensions=[
-    ["age",/^(?:age(?:s| groups?| bands?| brackets?| cohorts?)?|age demographics)$/],
-    ["sex",/^(?:sex|gender|male and female|men and women)$/],
-    ["race",/^(?:race|ethnicity|race and ethnicity|racial groups?)$/],
+    ["age",/^(?:age(?:s| groups?| bands?| brackets?| cohorts?)?|age demographics|different ages|younger and older workers)$/],
+    ["sex",/^(?:sex(?:es)?|gender(?: groups?)?|male and female|men and women|women and men)$/],
+    ["race",/^(?:race|ethnicity|race and ethnicity|racial groups?|ethnic groups?|racial and ethnic groups?)$/],
     ["demographics",/^(?:demographics?|demographic groups?)$/],
     ["industry",/^(?:industry|industries|sectors?|lines of business)$/],
     ["category",/^(?:categor(?:y|ies)|components?|types?|products?|groups?)$/],
@@ -242,6 +242,18 @@ const ChartCommands = (() => {
     const dimension=indicatorDimensions.find(([,aliases])=>aliases.test(part))?.[0];
     return dimension ? subject.replace(/^the /,"")+" by "+dimension : key;
   }
+  const chartBreakdownSubject="(?:(?:(?:this|that|these|those|the|my|our|current|existing|plotted|selected|displayed|same) )*(?:charts?|plots?|graphs?|series|data|indicators?|measures?|numbers)|it|this|that|them|these|those)";
+  const chartBreakdownForward=new RegExp("^(?:(?:show|display|plot|split|group|break down|break|compare|disaggregate|give me|look at|see|how (?:does|do|would)|what (?:does|do)|lets (?:split|break down|compare)) )?(?:"+
+    chartBreakdownSubject+"(?: (?:vary|differ|look|split|broken down|grouped|break down|down))? )?(?:by|across|for) (.+)$");
+  const chartBreakdownReverse=new RegExp("^(?:(?:what is|what are|show|show me|give me|can i see) )?(?:the )?(.+?) (?:breakdown|split|comparison|groups) (?:for|of|on) "+chartBreakdownSubject+"$");
+  function plottedBreakdownDimension(text) {
+    if (!/\b(?:by|across|for|breakdown|split)\b/i.test(text)) return null;
+    const key=normalize(text).toLowerCase().replace(/['’]/g,"").replace(/[^a-z0-9]+/g," ").trim()
+      .replace(/ (?:please|thanks|thank you)$/,"");
+    const part=(key.match(chartBreakdownForward) || key.match(chartBreakdownReverse))?.[1];
+    return indicatorDimensions.find(([dimension,pattern])=>["age","sex","race","demographics","education","occupation","industry","region","firm size","pay quartile","job switching","work schedule","worker type"].includes(dimension) &&
+      pattern.test(part?.replace(/^(?:the |different )/,"")))?.[0] || null;
+  }
   const everydayTopics=[
     [/^how (?:is|are) (?:the )?(?:(?:us|u s|american) )?(?:economy|economic growth|growth)(?: (?:doing|looking|holding up))?$|^is (?:the )?economy (?:growing|slowing(?: down)?|shrinking|getting (?:better|worse))$/, "total activity"],
     [/^how (?:is|are) (?:the )?(?:job market|jobs market|labor market|labour market|employment)(?: (?:doing|looking|holding up))?$/, "main job market indicators"],
@@ -256,15 +268,34 @@ const ChartCommands = (() => {
     [/^how (?:are|do) (?:people|households|consumers|americans) feel(?:ing)? about (?:the )?economy$/, "household confidence"],
     [/^how (?:are|do) (?:businesses|companies|firms) feel(?:ing)? about (?:the )?economy$/, "business confidence"],
     [/^(?:are (?:factories|manufacturers) producing (?:more|less)|how (?:are|is) (?:factories|manufacturing) (?:doing|holding up))$/, "industrial output"],
-    [/^(?:are supply chains (?:getting better|getting worse|improving|back to normal)|what is happening (?:with|to) supply chains)$/, "supply chain indicators"],
+  ];
+  const supplySubject="(?:supply(?: side(?: of the economy)?| chains?| constraints?| bottlenecks?| shortages?| disruptions?| issues?| problems?)?|(?:material|product|goods) shortages?|shortages|bottlenecks|shipping(?: costs?| delays?| bottlenecks?| constraints?| disruptions?| problems?)?|shipments|freight(?: costs?| delays?| bottlenecks?)?)";
+  const supplyQuestions=[
+    new RegExp("^(?:how (?:is|are)|what is (?:(?:happening|going on) (?:with|to)|causing|behind)|what about) (?:the )?"+supplySubject+
+      "(?: (?:doing|looking|holding up|changing|evolving))?$"),
+    new RegExp("^(?:(?:is|are|do|does|have|has) (?:the )?"+supplySubject+
+      " (?:still )?(?:tight|tightening|constrained|restricted|backed up|delayed|easing|improving|worsening|rising|falling|going (?:up|down)|higher|lower|back to normal|getting (?:better|worse|tighter|looser|more constrained|less constrained)|getting in the way|(?:drive|driving|push up|pushing up|raise|raising|affect|affecting|contribute to|contributing to|keeping up) (?:prices|inflation)|(?:limit|limiting|hold back|holding back|affect|affecting|hurt|hurting) (?:production|output))|are there (?:any |still )?"+supplySubject+")$"),
+    /^(?:is (?:the )?(?:economy|production|output|manufacturing) (?:still )?constrained by (?:supply|shipping(?: delays)?|(?:material )?shortages)|how constrained (?:is|are) (?:the )?(?:supply|shipping|supply chains?|production)|are (?:materials|goods|inputs) (?:still )?in short supply)$/,
+    /^(?:is inflation (?:coming from|driven by|due to) (?:the )?supply(?: side| problems| constraints)?|how much (?:is supply (?:driving|affecting|contributing to) inflation|of inflation (?:is|comes) from (?:the )?supply(?: side| constraints)?))$/,
+  ];
+  const jobSearchQuestions=[
+    /^(?:(?:is it|has it|did it) (?:(?:getting|becoming|gotten|become|get|now|any|still) )*(?:hard(?:er)?|tough(?:er)?|more difficult|less easy|eas(?:y|ier))|how (?:hard|tough|difficult|easy) is it) to (?:find|get|land|secure) (?:a job|jobs|work|employment)$/,
+    /^(?:is|has) (?:finding|getting|landing|looking for) (?:a job|jobs|work|employment) (?:(?:getting|becoming|gotten|become|now|still) )*(?:harder|tougher|more difficult|less easy|easier|hard|difficult)$/,
+    /^(?:are|have) jobs (?:(?:getting|becoming|gotten|become|now) )*(?:harder|tougher|more difficult|less easy|easier) to (?:find|get|land)$/,
+    /^(?:are|have) (?:people|workers|job seekers|the unemployed) (?:struggling to (?:find|get|land)|(?:having|had) (?:a (?:harder|tougher|easier) time|(?:more|less) trouble|more difficulty) (?:finding|getting|landing)) (?:a job|jobs|work)$/,
+    /^(?:how (?:hard|tough|difficult|easy) is (?:finding|getting|landing) (?:a job|jobs|work)|are (?:jobs|job openings|open jobs) (?:getting|becoming) (?:scarce|scarcer|harder to come by)|how (?:hard|tough|difficult) is (?:the )?job search)$/,
   ];
   function indicatorTopicKey(key,stripSuffix=true) {
     const plain=key
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|(?:id|we would|i would) like to know|(?:i|we) (?:want to know|was wondering|am curious|are curious)|tell me|show me|quick question|just wondering) )+/,"")
+      .replace(/^(?:if|whether) /,"")
       .replace(/^hows /,"how is ").replace(/^whats /,"what is ")
+      .replace(/^(?:it is|its) /,"is it ").replace(/^jobs are /,"are jobs ")
       .replace(/ (?:please|thanks|thank you|if you can|if possible)$/,"")
       .replace(/ (?:and )?(?:(?:can|could|would|will) (?:you|we) (?:show|make|draw|plot|graph|chart)(?: (?:me|us))?(?: (?:it|that|this|(?:a|the) chart))?|(?:id|i would) like (?:a chart|a graph|to see a chart|to see a graph))$/,"")
       .replace(/ (?:right now|as of (?:now|today)|these days|at (?:the moment|present|this point)|lately|recently|today|currently|now|this month|this quarter|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/,"");
+    if (supplyQuestions.some(pattern=>pattern.test(plain))) return "supply conditions";
+    if (jobSearchQuestions.some(pattern=>pattern.test(plain))) return "job finding conditions";
     const everyday=everydayTopics.find(([pattern])=>pattern.test(plain));
     if (everyday) return everyday[1];
     const expected=plain.match(/^(?:what|how much) (?:do|does|are) (consumers|households|businesses|firms|markets|investors|professional forecasters|economists) (?:currently )?(?:expect|expecting|forecast|forecasting) .*\b(?:inflation|prices)\b/);
@@ -283,6 +314,8 @@ const ChartCommands = (() => {
       .replace(/^(?:the |u s |us |usa |u s a |american |united states(?: of america)? )+/,"")
       .replace(/ (?:are available|do you have|do we have|can i use|are there|are on the dashboard)$/,"")
       .trim();
+    if (/^(?:supply|supply constraints|supply side conditions)$/.test(topic)) return "supply conditions";
+    if (/^(?:job finding|job search conditions)$/.test(topic)) return "job finding conditions";
     return stripSuffix ? topic.replace(/ (?:data series|data|series|indicators?|measures?|metrics?|stats|statistics|indexes|indices|gauges|readings)$/,"") : topic;
   }
   function createSeriesLookup(entries, groups, defaults) {
@@ -1647,23 +1680,14 @@ const ChartCommands = (() => {
     /^(?:have we|has (?:the )?(?:economy|u\.?s\.?)) (?:entered|slipped into|gone into) (?:a )?recession$/i,
     /^(?:has (?:a|the) recession (?:started|begun)|is there (?:a )?recession)$/i,
   ];
-  const jobSearchQuestions=[
-    /^(?:(?:is it|has it|did it) (?:(?:getting|becoming|gotten|become|get|now|any|still) )*(?:hard(?:er)?|tough(?:er)?|more difficult|less easy)|how (?:hard|tough|difficult) is it) to (?:find|get|land|secure) (?:a job|jobs|work|employment)$/i,
-    /^(?:is|has) (?:finding|getting|landing) (?:a job|jobs|work|employment) (?:(?:getting|becoming|gotten|become|now) )*(?:harder|tougher|more difficult|less easy)$/i,
-    /^(?:are|have) jobs (?:(?:getting|becoming|gotten|become|now) )*(?:harder|tougher|more difficult|less easy) to (?:find|get|land)$/i,
-    /^(?:are|have) (?:people|workers|job seekers) (?:struggling to (?:find|get|land)|(?:having|had) (?:a harder time|more trouble|more difficulty) (?:finding|getting|landing)) (?:a job|jobs|work)$/i,
-  ];
   function chartForPlainQuestion(text) {
     const question=text.replace(/\s+/g," ")
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i,"")
       .replace(/^(?:if|whether) /i,"")
       .replace(/ (?:right now|at the moment|as of (?:now|today)|these days|lately|recently|today|now|yet)$/i,"")
       .replace(/^(?:we're|we are) /i,"are we ")
-      .replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i,"is $1 ")
-      .replace(/^(?:it is|it's) /i,"is it ")
-      .replace(/^jobs are /i,"are jobs ");
+      .replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i,"is $1 ");
     if (recessionQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"real GDP",recessionOverlay:true};
-    if (jobSearchQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"vacancy unemployment ratio"};
   }
   function parse(input) {
     const raw=input.trim();
@@ -2647,6 +2671,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
