@@ -237,7 +237,8 @@ const ChartCommands = (() => {
     ["worker type",/^(?:worker types?|employment types?)$/],
   ];
   function indicatorBreakdownKey(key) {
-    const wording=key.replace(/^(?:(?:what is|what are|which are) )?(?:the )?(?:breakdown|split) (?:of|for) /,"");
+    const wording=key.replace(/^(?:(?:what is|what are|which are) )?(?:the )?(?:breakdown|split) (?:of|for) /,"")
+      .replace(/^how (?:do|does|did|has|have) (.+?) (?:vary|varied|differ|differed|compare|compared) (?=by |across )/,"$1 ");
     const reverse=wording.match(/^(?:the )?(.+?) (?:breakdown|split) (?:of|for) (.+)$/);
     const forward=wording.match(/^(?:break down |split )?(.+?) (?:(?:broken down|breakdown|split|grouped|disaggregated) )?(?:by|across) (.+)$/);
     if (!reverse && !forward) return key;
@@ -2017,9 +2018,9 @@ const ChartCommands = (() => {
   const demographicGroups=[
     ["women","Women",["female","females","female workers"]],
     ["men","Men",["male","males","male workers"]],
-    ["white","White",["white workers","white americans","white people"]],
-    ["black","Black or African American",["black workers","black people","black americans","african american","african americans","black or african american"]],
-    ["hispanic","Hispanic or Latino",["latino","latinos","latina","hispanic workers","hispanic americans","hispanic or latino"]],
+    ["white","White",["white workers","white americans","white people","white workers and job seekers"]],
+    ["black","Black or African American",["black workers","black people","black americans","african american","african americans","african american workers","african-american workers","black or african american"]],
+    ["hispanic","Hispanic or Latino",["latino","latinos","latina","latino workers","hispanic workers","hispanic americans","hispanic or latino"]],
     ["non-white","Non-White",["non white","nonwhite","non-white workers"]],
     ["ages 16-19","Ages 16–19",["age 16-19","aged 16-19","16-19","teenagers","teens"]],
     ["ages 16-24","Ages 16–24",["age 16-24","aged 16-24","16-24","younger workers","young adults"]],
@@ -2028,11 +2029,41 @@ const ChartCommands = (() => {
     ["ages 35-54","Ages 35–54",["age 35-54","35-54"]],
     ["ages 55-85","Ages 55–85",["age 55-85","55-85"]],
     ["age 55+","Age 55+",["ages 55+","55+","55 and older","age 55 and older","older workers"]],
-    ["high school or less","High school or less",["high school of less","high school or below","high school or lower"]],
-    ["associate degree","Associate degree",["associates degree","associate's degree"]],
-    ["bachelor's degree or higher","Bachelor’s degree or higher",["bachelors degree or higher","bachelor degree or higher","college degree or higher"]],
+    ["high school or less","High school or less",["high school of less","high school or below","high school or lower","high school education or less","high school diploma or less","high school graduates or less"]],
+    ["associate degree","Associate degree",["associates degree","associate's degree","associate degree holders","two-year degree","two year college degree"]],
+    ["bachelor's degree or higher","Bachelor’s degree or higher",["bachelors degree or higher","bachelor degree or higher","college degree or higher","bachelors degree","bachelor's degree","college graduates","four-year degree or higher","four year degree or higher"]],
     ["full-time workers","Usually full-time",["full time","full-time","full time workers","usually full-time","usually full time"]],
     ["part-time workers","Usually part-time",["part time","part-time","part time workers","usually part-time","usually part time"]],
+    ["job stayers","Job stayers",["job stayer","job-stayers","stayers","workers who stayed","workers who stayed in the same job","workers who stayed in their jobs","people who kept the same job","people who stayed with their employer"]],
+    ["job switchers","Job switchers",["job switcher","job changers","job changer","job-changers","switchers","job leavers","leavers","people who switched jobs","workers who switched jobs","workers who changed jobs","people who changed employers"]],
+    ["bottom quartile","Bottom pay quartile",["bottom pay quartile","lowest quartile of wage distribution","lowest quartile","first quartile","1st quartile","bottom 25 percent","bottom 25%","lowest paid quarter"]],
+    ["second quartile","Second pay quartile",["second pay quartile","2nd quartile","2nd quartile of wage distribution","25th to 50th percentile"]],
+    ["third quartile","Third pay quartile",["third pay quartile","3rd quartile","3rd quartile of wage distribution","50th to 75th percentile"]],
+    ["top quartile","Top pay quartile",["top pay quartile","highest quartile of wage distribution","highest quartile","fourth quartile","4th quartile","top 25 percent","top 25%","highest paid quarter"]],
+    ["bottom half","Bottom half of wage distribution",["lowest half of wage distribution","lowest half","lower half","bottom 50 percent","bottom 50%"]],
+    ["top half","Top half of wage distribution",["upper half of wage distribution","upper half","highest half","top 50 percent","top 50%"]],
+    ["10th percentile","10th percentile",["10 percentile","p10","first decile","bottom decile cutoff"]],
+    ["25th percentile","25th percentile",["25 percentile","p25","25th percentile cutoff"]],
+    ["median","Median (50th percentile)",["50th percentile","50 percentile","p50","middle of the distribution","middle wage"]],
+    ["75th percentile","75th percentile",["75 percentile","p75","75th percentile cutoff"]],
+    ["90th percentile","90th percentile",["90 percentile","p90","ninth decile","top decile cutoff"]],
+    ["professional and management","Professional and management",["professional and managerial occupations","managers and professionals"]],
+    ["service occupations","Service occupations",["service","service jobs","service workers"]],
+    ["optics","OPTICS occupation group",["optics occupations"]],
+    ["paid hourly","Paid hourly",["hourly workers","hourly employees"]],
+    ["not paid hourly","Not paid hourly",["non-hourly workers","non hourly workers"]],
+    ["msa","Metropolitan areas",["metropolitan areas","metro areas","metropolitan workers"]],
+    ["non-msa","Nonmetropolitan areas",["nonmetropolitan areas","non-metro areas","non metro workers"]],
+    ["new england","New England",[]],["middle atlantic","Middle Atlantic",["mid-atlantic"]],
+    ["east north central","East North Central",[]],["west north central","West North Central",[]],
+    ["south atlantic","South Atlantic",[]],["east south central","East South Central",[]],
+    ["west south central","West South Central",[]],["mountain","Mountain",["mountain states"]],["pacific","Pacific",["pacific states"]],
+    ["1-19 employees","Firms with 1–19 employees",["companies with 1-19 employees","firms with 1-19 employees"]],
+    ["20-49 employees","Firms with 20–49 employees",["companies with 20-49 employees","firms with 20-49 employees"]],
+    ["50-249 employees","Firms with 50–249 employees",["companies with 50-249 employees","firms with 50-249 employees"]],
+    ["250-499 employees","Firms with 250–499 employees",["companies with 250-499 employees","firms with 250-499 employees"]],
+    ["500+ employees","Firms with 500+ employees",["500 + employees","firms with 500+ employees","companies with 500+ employees"]],
+    ["all workers","All workers",["all employees"]],
   ];
   const canonicalDemographicName=text=>text.toLowerCase().replace(/[–—]/g,"-").replace(/[’']s$/,"").replace(/[’']/g,"")
     .replace(/(\d)\s+to\s+(?=\d)/g,"$1-").replace(/\s*-\s*/g,"-").replace(/^(?:the )/,"")
@@ -2040,7 +2071,7 @@ const ChartCommands = (() => {
     .replace(/\s+yrs?\.?$/,"").replace(/(?:\s+years? old|-year-olds?)$/,"").trim();
   const demographicNames=new Map(demographicGroups.flatMap(([key,,aliases])=>[key,...aliases].map(name=>[canonicalDemographicName(name),key])));
   const demographicKey=text=>demographicNames.get(canonicalDemographicName(text));
-  const demographicMeasure="(?:unemployment(?: rates?)?|jobless(?: rates?|ness)?|employment(?:[- ]to[- ]population ratios?|[- ]population ratios?| rates?| changes?)?|epop|(?:labor|labour) force participation(?: rates?)?|participation(?: rates?)?|lfpr|(?:wage growth tracker|wage tracker|(?:wage|earnings|pay) growth|wages|earnings|(?:base|gross) pay|pay))";
+  const demographicMeasure="(?:unemployment(?: rates?)?|jobless(?: rates?|ness)?|employment(?:[- ]to[- ]population ratios?|[- ]population ratios?| rates?| changes?)?|epop|(?:labor|labour) force participation(?: rates?)?|participation(?: rates?)?|lfpr|(?:(?:real |nominal )?(?:usual )?weekly (?:earnings|pay|wages)(?: growth)?|wage growth tracker|wage tracker|(?:wage|earnings|pay) growth|wages|earnings|(?:base|gross) pay|pay))";
   const demographicSource="bls|atlanta(?: fed)?|adp(?: pay insights)?";
   const demographicItem="(?:the )?(?:(?:"+demographicSource+") )?"+demographicMeasure;
   const demographicMeasureJoin=/\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|versus|vs\.?|against|alongside|with|plus|as well as)\s+/i;
@@ -2048,18 +2079,23 @@ const ChartCommands = (() => {
   const demographicItemParts=new RegExp("^(?:the )?(?:("+demographicSource+") )?("+demographicMeasure+")$","i");
   const demographicOpener="(?:show(?: me)?|plot|graph|chart|compare|display|give me|tell me|pull up|bring up|what (?:is|are|about)|how (?:is|are|do|does)|let me see|i (?:want|would like) to see|i'd like to see)";
   const demographicLead=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(?:(?:the )?(?:data|figures|numbers|chart|an overview) (?:on|of|for) )?(?:the )?"+
-    demographicMeasures+"(?: (?:compare|stack up|together))? (?:in|for|among|of|across|by) +","i");
+    demographicMeasures+"(?: (?:compare|stack up|together))? (?:in|for|among|of|across|by|at|between) +","i");
   const demographicReverse=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(.+?)(?:['’]s)? "+demographicMeasures+"$","i");
   const demographicTrend=new RegExp("^(?:is|are|has|have) (.+?)(?:['’]s)? ("+demographicMeasure+")"+
     " (?:rising|falling|growing|going up|going down|increasing|decreasing|changed|higher|lower)$","i");
+  const earningsDistribution=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(?:the )?"+
+    "(?:(?:weekly (?:earnings|wage|pay)|wage|earnings|pay) distribution|(?:weekly (?:earnings|pay|wages)|wages) (?:across|by|at(?: different| each)?) (?:the )?percentiles)$","i");
+  const earningsCutoffs=new RegExp("^(?:"+politeLead+")(?:"+demographicOpener+" )?(?:the )?(.+?) (?:of|in) ((?:real |nominal )?(?:usual )?weekly (?:earnings|pay|wages)(?: growth)?)$","i");
   function demographicMeasureType(name) {
     return /^(?:unemployment|jobless)/.test(name) ? "unemployment" : /^(?:employment|epop)/.test(name) ? "employment" :
-      /participation|lfpr/.test(name) ? "participation" : "wages";
+      /participation|lfpr/.test(name) ? "participation" : /\bweekly\b/.test(name) ? "weekly earnings" : "wages";
   }
   function demographicMeasureOptions(name) {
     const label=name.toLowerCase();
     return {measure:demographicMeasureType(label),pay:/^gross\b/.test(label) ? "gross" : "base",
-      ratioOnly:/ratio|epop|\bemployment rates?/.test(label),changesOnly:/^employment changes?$/.test(label)};
+      ratioOnly:/ratio|epop|\bemployment rates?/.test(label),changesOnly:/^employment changes?$/.test(label),
+      ...(/\bweekly\b/.test(label) ? {real:/^real\b/.test(label),growth:/\bgrowth$/.test(label)} :
+        /^(?:wage|earnings|pay) growth$/.test(label) ? {growth:true} : {})};
   }
   function demographicMeasureList(text) {
     const measures=text.split(demographicMeasureJoin).map(item=>{
@@ -2069,7 +2105,7 @@ const ChartCommands = (() => {
     return measures.length===1 ? measures[0] : {measures};
   }
   function demographicOperand(text) {
-    const probe=/(?:\b(?:in|for|among|of|across|by|and|versus|against|alongside|vs)\.?|,)$/i.test(text) ? text+" " : text;
+    const probe=/(?:\b(?:in|for|among|of|across|by|at|between|and|versus|against|alongside|vs)\.?|,)$/i.test(text) ? text+" " : text;
     const matching=probe.match(demographicLead);
     if (!matching) return null;
     return {prefix:matching[0],sector:probe.slice(matching[0].length),...demographicMeasureList(matching[1])};
@@ -2087,7 +2123,15 @@ const ChartCommands = (() => {
   }
   function demographicRequest(text,period,months) {
     const clean=text.trim().replace(/[.!?]+$/,"").replace(/ (?:currently|recently|lately|today|right now|these days|please|doing|looking)$/i,"");
+    if (earningsDistribution.test(clean))
+      return {action:"demographics",measure:"weekly earnings",groups:["10th percentile","25th percentile","median","75th percentile","90th percentile"],period,months};
     let operand=demographicOperand(clean);
+    const cutoffs=!operand && clean.match(earningsCutoffs);
+    if (!operand && cutoffs) {
+      const sector=/\bpercentiles?$/i.test(cutoffs[1]) ? cutoffs[1].replace(/\b(\d{1,2}(?:st|nd|rd|th))\b(?! percentiles?)/gi,"$1 percentile")
+        .replace(/\bpercentiles\b/gi,"percentile") : cutoffs[1];
+      operand={sector,...demographicMeasureOptions(cutoffs[2])};
+    }
     if (!operand) {
       const reverse=clean.match(demographicTrend) || clean.match(demographicReverse);
       const share=clean.match(/^what (?:percent(?:age)?|share|fraction) of (.+?) (?:are|is|were|was) (working|employed|in the (?:labor|labour) force)$/i);
@@ -2100,8 +2144,30 @@ const ChartCommands = (() => {
     const groups=demographicList(operand.sector);
     if (!groups.length) return null;
     if (operand.measures) return {action:"demographics",groups:[...new Set(groups)],measures:operand.measures,period,months};
-    return {action:"demographics",groups:[...new Set(groups)],measure:operand.measure,source:operand.source,pay:operand.pay || "base",
-      ratioOnly:operand.ratioOnly,changesOnly:operand.changesOnly,period,months};
+    const {prefix,sector,...measure}=operand;
+    return {action:"demographics",...measure,groups:[...new Set(groups)],pay:operand.pay || "base",period,months};
+  }
+  const laborPlainQuestions=[
+    [/^how (?:many|much) (?:people|workers|employees) (?:are|were|have been) (?:being )?laid off$/i,"jtsldl"],
+    [/^(?:are|were) (?:layoffs|layoffs and discharges) (?:rising|falling|increasing|decreasing|going up|going down)$/i,"jtsldr"],
+    [/^how many (?:people|workers|employees) (?:quit|are quitting|left voluntarily|have quit)(?: (?:their )?jobs)?$/i,"jtsqul"],
+    [/^(?:are|were) (?:people|workers|employees) quitting(?: (?:their )?jobs)? (?:more|less|more often|less often)$/i,"jtsqur"],
+    [/^how many (?:people|workers|employees) (?:are|were|got) hired$/i,"jtshil"],
+    [/^how long (?:are|were|have) (?:people|workers) (?:been )?(?:unemployed|out of work)(?: on average)?$/i,"uempmean"],
+    [/^what (?:share|percentage|percent) of (?:the )?unemployed (?:are|were) long[- ]term unemployed$/i,"longterm_share"],
+    [/^how many (?:people|workers) (?:moved|went|transitioned) from (?:unemployment|being unemployed) (?:to|into) (?:employment|jobs|work)$/i,"lns17100000"],
+    [/^how many (?:people|workers) (?:moved|went|transitioned) from (?:employment|jobs|work) (?:to|into) unemployment$/i,"lns17400000"],
+  ];
+  function catalogQuestion(text,period,months) {
+    const clean=text.replace(/[.!?]+$/,"").replace(/[’‘]/g,"'").replace(new RegExp("^"+politeLead,"i"),"")
+      .replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i,"");
+    const id=laborPlainQuestions.find(([pattern])=>pattern.test(clean))?.[1];
+    if (id) return {action:"catalogQuestion",series:"["+id+"]",period,months};
+    const request=clean.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through) (.+)$/i)
+      || clean.match(/^(?:how (?:(?:has|have|did) (.+?) (?:changed?|moved?|evolved?|been changing)|(?:is|are|was|were) (.+?) (?:doing|looking|trending))|what (?:does|do) (.+?) look like)$/i);
+    const series=request?.slice(1).find(Boolean);
+    return series && !/\b(?:detrend|filter|relative to|minus|against its|by (?:age|race|education|industry|gender|sex))\b/i.test(series) ?
+      {action:"catalogQuestion",series,period,months} : null;
   }
   function chartForPlainQuestion(text) {
     const question=text.replace(/\s+/g," ")
@@ -2119,7 +2185,7 @@ const ChartCommands = (() => {
     const history=withoutPunctuation.match(fullHistoryTail);
     if (history) {
       const request=parse(withoutPunctuation.slice(0,history.index));
-      if (["range","compare","briefingChart","style","select","addChartSeries","contributions","cyclicalPceChoice","cyclicalComponentOnly","demographics"].includes(request?.action))
+      if (["range","compare","briefingChart","style","select","addChartSeries","contributions","cyclicalPceChoice","cyclicalComponentOnly","demographics","catalogQuestion"].includes(request?.action))
         return {...request,fullHistory:true};
     }
     const timed=leadingChartWindow(raw);
@@ -2128,6 +2194,11 @@ const ChartCommands = (() => {
     if (macroChart) return macroChart;
     const demographicChart=demographicRequest(withoutPunctuation);
     if (demographicChart) return demographicChart;
+    if (!/ (?:from|since|between|to|through|during|over|for|in) (?:the last|\d{4}\b|[a-z]+ \d{4}\b)/i.test(withoutPunctuation) ||
+      / (?:group|category|section)(?: (?:recently|today|over time|historically|changed|evolved|please))?$/i.test(withoutPunctuation)) {
+      const catalog=catalogQuestion(withoutPunctuation);
+      if (catalog) return catalog;
+    }
     const plainQuestion=chartForPlainQuestion(withoutPunctuation.replace(/[’‘ʼ]/g,"'"));
     if (plainQuestion) return plainQuestion;
     const frame=raw.replace(/[’‘ʼ]/g,"'").match(chartFrame);
@@ -2278,6 +2349,8 @@ const ChartCommands = (() => {
     if (demographics) return demographics;
     const industry=industryRequest(text,period,recentMonths);
     if (industry) return industry;
+    const catalog=catalogQuestion(text,period,recentMonths);
+    if (catalog) return catalog;
     const cyclical=cyclicalPceRequest(text,period,recentMonths);
     if (cyclical) return cyclical;
     const againstCurrent=chartComparisonOperand(text)?.[1];
