@@ -1771,12 +1771,43 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
   color: #526b79;
   font-size: 14px;
 }
-.command-label {
+.command-heading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-bottom: 4px;
+}
+.command-label {
+  margin: 0;
   color: #243640;
   font-size: 15px;
   font-weight: 600;
 }
+.command-guide summary {
+  display: list-item;
+  padding-block: 4px;
+  color: #174f7c;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.command-guide-panel {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  width: min(100%, 28rem);
+  padding: 10px 12px 6px;
+  border: 1px solid #d6e1e7;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 5px 16px #24364016;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.command-guide-panel p { margin: 0; }
 .chart-feedback { margin: 4px 0; color: #526b79; font-size: 14px; }
 .chart-feedback:empty { display:none; }
 .recession-comparison { margin: 0 0 16px; padding: 8px 0; border-bottom: 1px solid #e3e9ed; }
