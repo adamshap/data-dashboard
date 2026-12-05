@@ -3797,7 +3797,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     return [{
       ...original,label,type,order:type==="bar" ? 1 : 0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       stack:undefined,referenceLabel:command.referenceLabel,
-      yAxisID:sameUnits?original.yAxisID:"analysis",data:values,rawValues:values,spanGaps:false,
+      yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,spanGaps:false,
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
   });
@@ -5006,6 +5006,44 @@ function requestPlotColor(command,target) {
   draw();
   return {message:"Changed "+target.label+" to "+command.colorName+"."};
 }
+async function assignChartAxis(command) {
+  const series=command.series.replace(/^(?:the|this|that) /i,"");
+  const scope=/^(?:(?:all|both) (?:the |these |plotted |selected )?(?:series|lines|bars)|everything|these|them)$/i.test(series);
+  const targets=plottedColorTargets();
+  const generic=genericColorTarget.test(series);
+  const chosen=scope ? targets : generic ? (targets.length===1 ? targets : []) : targets.filter(target=>
+    target.analysis && (commandSeriesKey(target.label)===commandSeriesKey(series) ||
+      (/^(?:gap|spread|difference)$/i.test(series) && target.analysis.selectedGap)));
+  if (generic && !chosen.length)
+    return {error:targets.length ? "Which series should move to the "+command.axis+" axis? Enter its name." : "Choose a series to plot first."};
+  const inputs=chosen.length ? chosen : chartOverlayList(series,data.series);
+  const error=inputs.find(match=>match.error);
+  if (error) return error;
+  const settings=inputs.map(input=>({
+    ...input,series:input.series || (input.id && data.series.find(s=>s.id===input.id))
+  }));
+  if (settings.some(({series:s})=>s?.measure_type==="momentum"))
+    return {error:"ISMI uses a separate share axis."};
+  const ids=settings.flatMap(({series:s})=>s ? [s.id] : []);
+  const next=[...new Set([...selected,...ids])];
+  if (next.length>Math.max(5,selected.length)) return {error:"Remove a series to make room on the chart."};
+  if (next.length!==selected.length && !await changeSelection(next))
+    return {error:"Could not load the requested series."};
+  for (const {series:s,analysis,rate} of settings) {
+    if (analysis) analysis.axis=command.axis;
+    else {
+      chartAxes[s.id]=command.axis;
+      if (rate) {
+        const item=chartSeries().find(item=>item.id===s.id);
+        const resolved=item && commandRateChoice(item,rate);
+        if (resolved) chartRates[s.id]=resolved;
+      }
+    }
+  }
+  draw();renderSources();
+  const names=settings.map(({series:s,analysis})=>analysis?.label || legendSeriesName(s));
+  return {message:"Put "+names.join(" and ")+" on the "+command.axis+" axis."};
+}
 async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   let command=prepared || ChartCommands.parse(input);
@@ -5015,6 +5053,7 @@ async function executeChartCommand(input,prepared) {
     command={action:"range",series:input};
   }
   const intent=ChartCommands.chartRequestIntent(command,input);
+  if (command.action==="axis") return assignChartAxis(command);
   if (command.action==="stackPlotted") return setContributionStack(command.enabled);
   if (command.action==="reorderStack") return reorderStack(command);
   if (command.action==="repeatChart") return repeatChart(command,input);
@@ -5661,10 +5700,11 @@ function initChartCommands() {
     const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];
     const formatChoices=!failed && data ? ChartCommands.plottedFormatSuggestions(typed,plottedFormatContext) : null;
     const stackChoices=!failed && data ? stackOrderSuggestions(typed) : [];
+    const axes=!failed ? ChartCommands.axisSuggestions(typed) : [];
     const growthChoices=!failed && data ? cumulativeChoices(typed) : null;
     const laborChoices=!failed && data && isLaborView() ? ChartCommands.laborTopicSuggestions(typed) : [];
     const groupChoices=!failed && data ? indicatorGroupSuggestions(typed) : [];
-    const contextualChoices=componentChoices.length ? componentChoices : stackChoices.length ? stackChoices :
+    const contextualChoices=componentChoices.length ? componentChoices : axes.length ? axes : stackChoices.length ? stackChoices :
       formatChoices ?? growthChoices ?? (laborChoices.length ? laborChoices.slice(0,5) : groupChoices.length ? groupChoices : null);
     if (contextualChoices) {
       prediction=ChartCommands.inlineSuffix(typed,contextualChoices);

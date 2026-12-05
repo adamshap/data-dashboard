@@ -1078,3 +1078,25 @@ for (const lead of ["","Please ","Can you ","Could you "]) {
   for (const request of ["unstack the contributions","show the bars side by side","separate these bars"])
     assert.deepEqual(commands.parse(lead+request),{action:"stackPlotted",enabled:false},lead+request);
 }
+
+for (const lead of ["","Please ","Can you ","Could you "]) {
+  for (const [phrase,series,axis] of [
+    ["put core PCE on the right axis","core PCE","right"],
+    ["move core PCE to the right-hand side","core PCE","right"],
+    ["assign core PCE to axis 2","core PCE","right"],
+    ["set the axis for core PCE to the right scale","core PCE","right"],
+    ["switch core PCE's axis to the left","core PCE","left"],
+    ["core PCE should go on the right axis","core PCE","right"],
+    ["use the secondary y-axis for core PCE","core PCE","right"],
+    ["plot core PCE on the RHS","core PCE","right"],
+    ["core PCE on the right y axis","core PCE","right"],
+    ["move core PCE over to the left-hand axis","core PCE","left"],
+    ["use y1 for core PCE","core PCE","left"],
+    ["put core PCE and headline on the right axis","core PCE and headline","right"],
+    ["put both series on the left axis","both series","left"],
+    ["put it on the right axis","it","right"],
+  ])
+    assert.deepEqual(commands.parse(lead+phrase),{action:"axis",series,axis},lead+phrase);
+}
+assert.deepEqual(commands.axisSuggestions("Put core PCE on the r"),["Put core PCE on the right axis"]);
+assert.deepEqual(commands.axisSuggestions("Show core PCE relative to "),[]);
