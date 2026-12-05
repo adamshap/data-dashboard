@@ -6070,9 +6070,10 @@ async function executeChartCommand(input,prepared) {
   }
   if (command.period) {
     const [first,last]=command.period;
-    const end=last || (first ? latest() : data.dates.at(-1));
+    const end=last || (command.keepEnd ? $("end").value : first ? latest() : data.dates.at(-1));
     command.period=ChartCommands.bounds([first || data.dates[0],end]);
-    if (!command.period) return {error:"Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
+    if (!command.period) return {error:command.keepEnd ? "Choose a start date on or before the chart's current end date."
+      : "Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
   }
   if (command.action==="axis") {
     const outcome=await assignChartAxis(command);
@@ -6928,7 +6929,7 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=ChartCommands.parse(parts[0]);
-      const newQuestion=request?.addToChart || ["catalogQuestion","chartHelp"].includes(request?.action) ||
+      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||

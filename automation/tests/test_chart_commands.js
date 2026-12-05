@@ -275,6 +275,22 @@ assert.deepEqual(commands.dateOnlySuggestions("show since Ma"),[
 ]);
 assert.deepEqual(commands.dateOnlySuggestions("show since Q2 2024"),[]);
 assert.equal(commands.dateOnlySuggestions("show core since March"),null);
+
+for (const [phrase,start] of [
+  ["Go back to 2016","2016"],["Go all the way back to March 2020?","March 2020"],
+  ["Could you take me back to Q2 2020?","Q2 2020"],["Scroll back to 1996","1996"],
+  ["Go bcak to January 2016","January 2016"],["Show the chart going back to 2017","2017"],
+  ["Move the start date of the chart to 2019-05","2019-05"],["Set the chart's start date to 1998","1998"],
+  ["Extend the chart back to the beginning of 2018","2018"],["Show all data starting from 2001","2001"],
+  ["Please start from 2020-03-16","2020-03"],["Zoom out to May 2017","May 2017"],
+]) assert.deepEqual(commands.parse(phrase),{action:"range",period:[start,null],keepEnd:true},phrase);
+assert.equal(commands.parse("Start the line at March 2020").action,"editLineDate");
+assert.equal(commands.parse("Go back to February 30, 2020")?.keepEnd,undefined);
+assert.deepEqual(commands.dateOnlySuggestions("Go back t"),[{label:"Start date",value:"Go back to DATE"}]);
+assert.deepEqual(commands.dateOnlySuggestions("Go back to Ma"),[
+  {label:"March",value:"Go back to March "},{label:"May",value:"Go back to May "},
+]);
+
 for (const [request,end] of [
   ["Show through 2019","2019"],
   ["Could you display history through March 2020","March 2020"],
