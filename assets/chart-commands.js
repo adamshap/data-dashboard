@@ -541,8 +541,11 @@ const ChartCommands = (() => {
     const key=word.toLowerCase();
     return key==="cumulative" || (/^(?:cu|com)/.test(key) && Math.abs(key.length-10)<=2 && distance(key,"cumulative")<=2);
   }
+  function informalLead(input) {
+    return input.trim().replace(/^(?:pls|plz)\b\s*/i,"please ").replace(/^(can|could|would|will) u\b/i,"$1 you");
+  }
   function normalize(input) {
-    const corrected=correctRequestVerb(input.trim().replace(/[.!?]+$/,"").replace(/\s+/g," ").replace(/[’‘ʼ]/g,"'"))
+    const corrected=correctRequestVerb(informalLead(input).replace(/[.!?]+$/,"").replace(/\s+/g," ").replace(/[’‘ʼ]/g,"'"))
       .replace(/\b(\d{1,2})[ -]?(?:mo\.?|m) (?:ann\.?|annualized)\b/gi,"$1-month annualized")
       .replace(/\b(\d{1,3})[ -]?(?:yr|yrs)(?=\b)/gi,"$1-year")
       .replace(/^what'?s\b/i,"What is")
@@ -2533,7 +2536,7 @@ const ChartCommands = (() => {
     "styleAll","rateAll","axis","addChartSeries","select","plottedStatistic","selectedGap","namedGap","overlay"]);
   const windowedRequests=new Map();
   function parse(input) {
-    input=input.trim().replace(/^(?:pls|plz)\b\s*/i,"please ").replace(/^(can|could|would|will) u\b/i,"$1 you");
+    input=informalLead(input);
     const chartNeed=input.match(new RegExp("^("+politeLead+")(?:i )?need (?:a )?(?:chart|graph|plot) (?:of|for|showing) (.+)$","i"));
     if (chartNeed) input=chartNeed[1]+"show "+chartNeed[2];
     const suffix=input.match(isoChartWindow);
