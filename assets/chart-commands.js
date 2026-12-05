@@ -168,8 +168,61 @@ const ChartCommands = (() => {
       return corrected ? polite+corrected : matched;
     });
   }
+  const indicatorTerms=[
+    [/\bpersonal consumption expenditures\b/i,["PCE","consumer spending"]],
+    [/\bgross domestic product\b/i,["GDP"]],
+    [/\bgross domestic income\b/i,["GDI"]],
+    [/\bconsumer price index\b/i,["CPI"]],
+    [/\bproducer price index\b/i,["PPI"]],
+    [/\bemployment cost index\b/i,["ECI"]],
+    [/\baverage hourly earnings\b/i,["AHE","hourly pay"]],
+    [/\baverage weekly earnings\b/i,["AWE","weekly pay"]],
+    [/\blabor force participation rate\b/i,["LFPR","participation rate"]],
+    [/\bemployment[ -–]population ratio\b/i,["EPOP","employment to population ratio"]],
+    [/\btotal factor productivity\b/i,["TFP"]],
+    [/\bunit labor costs?\b/i,["ULC"]],
+    [/\bindustrial production\b/i,["IP","industrial output"]],
+    [/\bunemployment rate\b/i,["jobless rate","unemployment"]],
+    [/\bexcluding\b/i,["ex","without"]],
+  ];
+  function indicatorNameVariants(name) {
+    const clean=name.replace(/\s*\((?:SA|NSA|CPI-adjusted|NAICS[^)]*)\)/gi,"").trim();
+    const choices=new Set([clean]);
+    for (const [pattern,replacements] of indicatorTerms) {
+      if (pattern.test(clean)) for (const replacement of replacements) choices.add(clean.replace(pattern,replacement));
+    }
+    return [...choices].filter(choice=>choice && choice!==name);
+  }
+  const indicatorDimensions=[
+    ["age",/^(?:age(?:s| groups?| bands?| brackets?| cohorts?)?|age demographics)$/],
+    ["sex",/^(?:sex|gender|male and female|men and women)$/],
+    ["race",/^(?:race|ethnicity|race and ethnicity|racial groups?)$/],
+    ["demographics",/^(?:demographics?|demographic groups?)$/],
+    ["industry",/^(?:industry|industries|sectors?|lines of business)$/],
+    ["category",/^(?:categor(?:y|ies)|components?|types?|products?|groups?)$/],
+    ["horizon",/^(?:horizons?|forecast horizons?|maturit(?:y|ies)|terms?|time horizons?)$/],
+    ["source",/^(?:sources?|providers?|surveys?)$/],
+    ["duration",/^(?:duration|weeks|time unemployed|length of unemployment)$/],
+    ["education",/^(?:education(?: levels?)?|schooling|degree)$/],
+    ["occupation",/^(?:occupations?|job types?)$/],
+    ["region",/^(?:regions?|census divisions?|geography)$/],
+    ["firm size",/^(?:firm size|business size|employer size|company size)$/],
+    ["pay quartile",/^(?:pay quartiles?|wage quartiles?|earnings quartiles?)$/],
+    ["job switching",/^(?:job switch(?:ing|ers?)|switchers and stayers|job tenure)$/],
+    ["work schedule",/^(?:work schedule|full time and part time|full or part time|full time status)$/],
+    ["worker type",/^(?:worker types?|employment types?)$/],
+  ];
+  function indicatorBreakdownKey(key) {
+    const wording=key.replace(/^(?:(?:what is|what are|which are) )?(?:the )?(?:breakdown|split) (?:of|for) /,"");
+    const reverse=wording.match(/^(?:the )?(.+?) (?:breakdown|split) (?:of|for) (.+)$/);
+    const forward=wording.match(/^(?:break down |split )?(.+?) (?:(?:broken down|breakdown|split|grouped|disaggregated) )?(?:by|across) (.+)$/);
+    if (!reverse && !forward) return key;
+    const [,subject,part]=reverse ? [null,reverse[2],reverse[1]] : forward;
+    const dimension=indicatorDimensions.find(([,aliases])=>aliases.test(part))?.[0];
+    return dimension ? subject.replace(/^the /,"")+" by "+dimension : key;
+  }
   function createSeriesLookup(entries, groups, defaults) {
-    const exact=new Map(), deletionIndex=new Map(), catalog=new Map();
+    const exact=new Map(), deletionIndex=new Map(), catalog=new Map(), reorderedIndex=new Map();
     const add=(map,key,id)=>{
       if (!key) return;
       if (!map.has(key)) map.set(key,new Set());
@@ -183,6 +236,8 @@ const ChartCommands = (() => {
     }
     for (const [key,id] of defaults) if (catalog.has(id)) exact.set(key,new Set([id]));
     const names=new Set([...exact.keys(),...groups.keys()]);
+    const wordOrder=key=>key.split(" ").sort().join(" ");
+    for (const key of names) if (key.includes(" ")) add(reorderedIndex,wordOrder(key),key);
     // Shared deletion signatures cover a missing, inserted, substituted or swapped letter.
     for (const key of names) if (key.length>=3) {
       for (const signature of signatures(key)) add(deletionIndex,signature,key);
@@ -193,10 +248,18 @@ const ChartCommands = (() => {
     function candidates(key) {
       const known=cache.get(key);
       if (known) return known;
+      if (cache.size>=4096) cache.clear();
       const direct=groupFor(key) || exact.get(key);
       let result=direct ? {ids:[...direct],group:groupFor(key) ? key : undefined} : {};
       if (!direct && key) {
         const usable=alias=>numbers(alias)===numbers(key);
+        const reordered=[...(reorderedIndex.get(wordOrder(key)) || [])].filter(usable);
+        if (reordered.length) {
+          const group=reordered.length===1 && groupFor(reordered[0]) ? reordered[0] : undefined;
+          result={ids:[...new Set(reordered.flatMap(alias=>[...idsFor(alias)]))],group};
+          cache.set(key,result);
+          return result;
+        }
         const nearby=new Set(signatures(key).flatMap(signature=>[...(deletionIndex.get(signature) || [])]));
         const closest=[...nearby].filter(alias=>usable(alias) && distance(key,alias)===1);
         if (closest.length) {
@@ -209,11 +272,12 @@ const ChartCommands = (() => {
           else if (key.length>=8 && key.length<=160) {
             const edited=[...names].filter(alias=>Math.abs(alias.length-key.length)<=2 && usable(alias) &&
               distance(key,alias)===2);
-            result={ids:[...new Set(edited.flatMap(alias=>[...idsFor(alias)]))]};
+            const broad=edited.length===1 && groupFor(edited[0]);
+            result=broad ? {ids:[...broad],group:edited[0]} :
+              {ids:[...new Set(edited.flatMap(alias=>[...idsFor(alias)]))]};
           }
         }
       }
-      if (cache.size>=4096) cache.clear();
       cache.set(key,result);
       return result;
     }
@@ -1431,7 +1495,8 @@ const ChartCommands = (() => {
     for (let i=0;i<2;i++) {
       const rebase=/^rebase\b/i.test(text);
       const isBaseDate=rebase && /\b(?:in|at|on) (?:\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i.test(text);
-      const ageBand=/\b(?:ages?|aged) \d{2}\s*[–—-]\s*\d{2}$/i.test(text);
+      const ageBand=/\b(?:ages?|aged) \d{2}\s*[–—-]\s*\d{2}$/i.test(text) ||
+        /\b(?:unemployment|jobless|participation|epop|employment|wage|pay|tracker)\b.*\b(?:16\s*[–—-]\s*(?:19|24)|25\s*[–—-]\s*54)$/i.test(text);
       const dates=!period && (text.match(window) || (!isBaseDate && !ageBand && text.match(shortWindow)));
       const single=!period && !isBaseDate && text.match(singleWindow);
       const since=!period && text.match(sinceWindow);
@@ -2208,6 +2273,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
