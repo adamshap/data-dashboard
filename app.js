@@ -5539,15 +5539,16 @@ function formatPlottedSeries(command,items) {
   if (command.period && !setCommandDateRange(command.period))
     return {error:"That range is outside the available chart dates."};
   for (const [series,rate] of rates) chartRates[series.id]=rate;
-  if (command.type) {
-    for (const item of items) chartStyles[item.id]={...chartStyles[item.id],type:command.type};
+  if (command.type || command.line) {
+    const style=command.line ? {type:"line",line:command.line,width:undefined} : {type:command.type};
+    for (const item of items) chartStyles[item.id]={...chartStyles[item.id],...style};
     for (const {analysisIndex} of analysis) {
       const line=chartAnalysis[analysisIndex];
-      line.style={...line.style,type:command.type};
+      line.style={...line.style,...style};
     }
   }
   draw();renderSources();
-  const message=command.type ? "Showing "+total+" "+(command.type==="line" ? (total===1 ? "line" : "lines") : "bar series")+"." :
+  const message=command.line ? "Showing "+total+" "+(command.line==="regular" ? "solid" : command.line)+" "+(total===1 ? "line" : "lines")+"." : command.type ? "Showing "+total+" "+(command.type==="line" ? (total===1 ? "line" : "lines") : "bar series")+"." :
     "Updated "+rates.map(([series])=>legendSeriesName(series)).join(" and ")+".";
   const skipped=command.rate && total-rates.length;
   return {message:message+(skipped ? " "+skipped+" "+(skipped===1 ? "series does" : "series do")+" not offer that rate." : "")};

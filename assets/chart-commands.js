@@ -584,7 +584,7 @@ const ChartCommands = (() => {
       .replace(/\b(?:is|sits|stands)\s+(?=(?:relative to|compared (?:with|to)|above|below|against|from)\b)/i,"")
       .replace(/\b(?:(?:compared (?:with|to))(?= (?:its |their |the )?(?:\d{2,4}|pre-pandemic|historical|(?:average|mean)\b(?=$| (?:level|between|from|over|during|for)\b)))|in relation to|with respect to|as a deviation from)\b/gi,"relative to")
       .replace(/^(?:what is |show (?:me )?)?(?:the )?(?:gap|difference|deviation) (?:of |for |between )?(.+?) (?:and|from|versus|vs\.?|against) (?=(?:its |the )?(?:pre-pandemic|\d{4}|average|mean)\b)/i,
-        "show $1 relative to ")
+        (whole,series,offset,source)=>dateOnlyRange.test(source.slice(offset+whole.length)) ? whole : "show "+series+" relative to ")
       .replace(/^(show(?: me)? .+?) (?:above|below|off|from) (?=(?:its |the )?(?:pre-pandemic|\d{4}|average|mean)\b.*\b(?:average|mean)\b|(?:its |the )?(?:average|mean)\b)/i,
         "$1 relative to ")
       .replace(/(relative to (?:its |the )?pre-pandemic)(?: levels?)?$/i,"$1 average")
@@ -2374,7 +2374,7 @@ const ChartCommands = (() => {
     const compact=noun.match(/^(?:(?:consumer|household|family) )?(.+?) (?:spending|expenditures|outlays|pce)$/) ||
       noun.match(/^pce (.+)$/);
     if (!consumer && !business && !compact && !/^(?:spending|consumption)$/.test(noun)) return null;
-    const category=consumer?.[1] || business?.[1] || compact?.[1];
+    const category=(consumer || business || compact)?.[1];
     const choices=business ? businessInvestmentTypes : consumerPurchaseTypes;
     const key=category ? choices.find(([pattern])=>pattern.test(category))?.[1] : business ? "real_business" : "real_pce";
     if (!key) return consumer || business ? {
@@ -2389,6 +2389,8 @@ const ChartCommands = (() => {
     const clean=text
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:tell|show) (?:me|us))?|tell me|show me|quick question|just wondering|id like to know|i would like to know|i was wondering|i want to know) )+/,"")
       .replace(/^(?:if|whether) /,"").replace(/^whats /,"what is ").replace(/^hows /,"how is ")
+      .replace(/^(?:is there|do you have|are there) (?:any )?(?:data|numbers|figures) (?:on|for|about) (?=what |how )/,"")
+      .replace(new RegExp("^what ("+consumerActor+"|"+businessActor+") (buy|purchase|produce|make|invest in)$"),"what do $1 $2")
       .replace(/(?:(?: and)? (?:can|could|would|will) (?:you|we) (?:show|plot|graph|chart)(?: (?:it|this|that|a chart))?| please| thanks| thank you| if possible)+$/,"")
       .replace(/ (?:right now|as of (?:now|today)|at (?:the moment|present|this point)|these days|lately|recently|today|currently|now|this month|this quarter|over time|historically|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/,"");
     if (/\b(?:relative to|versus|against|detrend|filter|compare|normalize|by industry)\b/.test(clean)) return null;
@@ -2443,7 +2445,12 @@ const ChartCommands = (() => {
     return series && !/\b(?:detrend|filter|relative to|minus|against its|by (?:age|race|education|industry|gender|sex))\b/i.test(series) ?
       {action:"catalogQuestion",series,period,months} : null;
   }
-  function chartForPlainQuestion(text) {
+  const headlineChartQuestions=[
+    [/^(?:how (?:hot|high|cold|low|strong|weak) is (?:us |u s |american )?inflation|is inflation (?:still )?(?:hot|high|cooling|heating up|accelerating|slowing down))$/,"[headline]"],
+    [/^(?:how (?:fast|quickly|much) (?:is|was) (?:the )?(?:(?:us|u s|american|overall) )?economy (?:growing|expanding)|what is (?:the )?(?:economy s |us )?economic growth rate|what is the growth rate of the economy)$/,"[real_gdp]"],
+    [/^(?:what is (?:the )?(?:us |u s )?(?:unemployment|jobless) rate|(?:is|was) (?:the )?unemployment(?: rate)? (?:getting (?:better|worse)|still rising|improving|deteriorating|ticking (?:up|down)))$/,"[unrate]"],
+  ];
+  function chartForPlainQuestion(text,period,months) {
     const question=text.replace(/\s+/g," ")
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i,"")
       .replace(/^(?:if|whether) /i,"")
@@ -2451,6 +2458,9 @@ const ChartCommands = (() => {
       .replace(/^(?:we're|we are) /i,"are we ")
       .replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i,"is $1 ");
     if (recessionQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"real GDP",recessionOverlay:true};
+    const topic=topicQuestionText(question).replace(/^show (?=how |what |is )/,"");
+    const series=headlineChartQuestions.find(([pattern])=>pattern.test(topic))?.[1];
+    if (series) return {action:"catalogQuestion",series,period,months};
   }
   const chartHelpQuestion=new RegExp("^(?:help(?: with (?:chart genie|(?:the )?charts?|(?:chart )?commands))?"+
     "|what can (?:chart genie|this tool|you) do|what are (?:my |the )?(?:chart |editing )?options"+
@@ -2467,7 +2477,9 @@ const ChartCommands = (() => {
       return {action:"chartHelp"};
     const chartStart=chartStartRequest(withoutPunctuation.replace(/[’‘]/g,"'").replace(/\s+/g," "));
     if (chartStart) return chartStart;
-    const dateRange=dateOnlyRequest(withoutPunctuation.replace(/\s+/g," "));
+    const dateChange=helpRequest.match(/^(?:(?:can|could|may) (?:i|we) )?(?:change|set|switch|adjust|reset|move) (?:the |this |my )?(?:(?:chart|plot|graph) )?(?:dates|date range|time range|date window|time window|x[- ]axis) (?:to|from|between|over) (.+)$/i);
+    const dateRange=dateOnlyRequest(withoutPunctuation.replace(/\s+/g," ")) ||
+      (dateChange && dateOnlyRequest("show "+dateChange[1]));
     if (dateRange) return dateRange;
     if (fullHistoryOnly.test(withoutPunctuation)) return {action:"range",years:"all"};
     const history=withoutPunctuation.match(fullHistoryTail);
@@ -2643,6 +2655,8 @@ const ChartCommands = (() => {
     if (housingLevels) return housingLevels;
     const levelRequest=text.match(/^(?:show(?: me)?|plot|chart|display|give me) (?:the )?levels? (?:of|for) (.+)$/i);
     if (levelRequest) return {action:"range",series:levelRequest[1],rate:"level",period,months:recentMonths};
+    const plainPeriodQuestion=chartForPlainQuestion(text,period,recentMonths);
+    if (plainPeriodQuestion) return plainPeriodQuestion;
     const catalog=catalogQuestion(text,period,recentMonths);
     if (catalog) return catalog;
     const cyclical=cyclicalPceRequest(text,period,recentMonths);
@@ -2687,10 +2701,11 @@ const ChartCommands = (() => {
     const plotStatistic=text.match(plottedStatistic);
     if (plotStatistic) return {action:"plottedStatistic",kind:plotStatistic[1]?.toLowerCase() || "correlation",period,
       ...(recentMonths===undefined ? {} : {months:recentMonths})};
-    if (selectedGap.test(text)) return {action:"selectedGap",period,...(recentMonths===undefined ? {} : {months:recentMonths})};
+    if (selectedGap.test(text.replace(/^how (?:wide|big|large) is /i,"show ")))
+      return {action:"selectedGap",period,...(recentMonths===undefined ? {} : {months:recentMonths})};
     const plottedRelative=relativeToPlottedSeries(text,period);
     if (plottedRelative) return plottedRelative;
-    const namedDifference=text.match(namedGap);
+    const namedDifference=text.replace(/^how (?:wide|big|large) is /i,"show ").match(namedGap);
     if (namedDifference && !/\b(?:average|mean)$/i.test(namedDifference[2]))
       return {...namedGapCommand(namedDifference,period),...(recentMonths===undefined ? {} : {months:recentMonths})};
     const pairedPce=/\b(?:core|headline)\b/i.test(text) && seriesQuery(text.replace(/^(?:show|compare) /i,""));
@@ -2857,6 +2872,13 @@ const ChartCommands = (() => {
       if (!raw) continue;
       const label=raw.replace(/ (?:please|thank you|thanks|for me)$/i,"").replace(/^from .+? to /i,"")
         .replace(/^(?:(?:to be|to|into|as|with|at|on|in|using|be|both|all) )+/i,"");
+      const stroke=label.match(/^(dashed|solid|regular|bold|thick)(?: (?:lines?|line charts?))?$/i);
+      if (stroke && (scope || chartOnly)) {
+        const description=stroke[1].toLowerCase();
+        const line=description==="solid" ? "regular" : description==="thick" ? "bold" : description;
+        const count=plottedRequestedCount(scope);
+        return {action:"styleAll",line,...(count ? {count} : {}),...(period ? {period} : {})};
+      }
       const plainType=label.match(chartTypeOnly);
       const combined=!plainType && label.match(rateAndType);
       const kind=plainType?.[1] || combined?.[2];
