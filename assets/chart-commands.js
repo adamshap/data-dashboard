@@ -242,6 +242,25 @@ const ChartCommands = (() => {
     const dimension=indicatorDimensions.find(([,aliases])=>aliases.test(part))?.[0];
     return dimension ? subject.replace(/^the /,"")+" by "+dimension : key;
   }
+  function indicatorTopicKey(key,stripSuffix=true) {
+    const expected=key.match(/^(?:what|how much) (?:do|does|are) (consumers|households|businesses|firms|markets|investors|professional forecasters|economists) (?:currently )?(?:expect|expecting|forecast|forecasting) .*\b(?:inflation|prices)\b/);
+    if (expected) {
+      const audience=expected[1];
+      if (["consumers","households"].includes(audience)) return "consumer inflation expectations";
+      if (["businesses","firms"].includes(audience)) return "business inflation expectations";
+      if (["markets","investors"].includes(audience)) return "market inflation expectations";
+      return "professional inflation forecasts";
+    }
+    const topic=key
+      .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you) )+/,"")
+      .replace(/^(?:(?:what|which) (?:are |is )?|(?:list|find|display|give|show|tell|plot|view|graph|pull up|bring up) (?:me |us )?|(?:i am|im) (?:looking for|interested in) |(?:do you|does this dashboard) (?:have|track|cover) )/,"")
+      .replace(/^(?:(?:the|some|any|all|available|relevant) )+/,"")
+      .replace(/^(?:available )?(?:data series|data|series|indicators?|measures?|metrics?|stats|statistics|numbers|indexes|indices|gauges|readings)(?: (?:(?:do (?:you|we) have|are there|can i use) )?(?:of|for|on|about|related to)| (?:that |which )?(?:track|measure|capture|show|cover|gauge|reflect|describe|monitor|tell us about)) +/,"")
+      .replace(/^(?:the |u s |us |usa |u s a |american |united states(?: of america)? )+/,"")
+      .replace(/ (?:are available|do you have|do we have|can i use|are there|are on the dashboard)$/,"")
+      .trim();
+    return stripSuffix ? topic.replace(/ (?:data series|data|series|indicators?|measures?|metrics?|stats|statistics|indexes|indices|gauges|readings)$/,"") : topic;
+  }
   function createSeriesLookup(entries, groups, defaults) {
     const exact=new Map(), deletionIndex=new Map(), catalog=new Map(), reorderedIndex=new Map();
     const add=(map,key,id)=>{
@@ -2525,6 +2544,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

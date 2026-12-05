@@ -1369,11 +1369,11 @@ function chartGenieGroups(contributionGroups) {
   const choices=[];
   for (const [origin,groups] of originGroups) {
     const available=new Map(data.series.filter(s=>(s.dashboardOrigin || "Inflation")===origin).map(s=>[s.id,s]));
-    const append=(name,ids)=>{
+    const append=(name,ids,family)=>{
       const members=ids.filter(id=>available.delete(id));
-      if (members.length) choices.push([name,members,undefined,undefined,undefined,undefined,origin]);
+      if (members.length) choices.push([name,members,family,undefined,undefined,undefined,origin]);
     };
-    for (const [name,ids] of groups) append(name,ids);
+    for (const [name,ids,family] of groups) append(name,ids,family);
     const remainder=new Map();
     for (const {id,group} of available.values()) {
       const label=group || "Other measures";
@@ -1384,14 +1384,17 @@ function chartGenieGroups(contributionGroups) {
   }
   return choices;
 }
-function renderPicker() {
-  $("series-menu").replaceChildren();
-  const disclosures=new Map(),families=new Map(),subcategories=new Map(),sections=new Map();
-  const contributionGroups=Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
+function pickerContributionGroups() {
+  return Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
     const ids=data.series.filter(s=>!s.dashboardOrigin && s.contribution_scope===scope).map(s=>s.id);
     const family=config.family || "PCE";
     return ids.length && scope!=="gdp" ? [[family+" · Contributions to "+config.label,ids,family]] : [];
   });
+}
+function renderPicker() {
+  $("series-menu").replaceChildren();
+  const disclosures=new Map(),families=new Map(),subcategories=new Map(),sections=new Map();
+  const contributionGroups=pickerContributionGroups();
   const groups=chartGenie ? chartGenieGroups(contributionGroups) : laborPickerGroups([...visibleSeriesGroups(),...contributionGroups]);
   for (const [name, ids, family, manufacturing, extra, subcategory, origin] of groups) {
     const fieldset = document.createElement("fieldset"),
@@ -3285,6 +3288,8 @@ const commonIndicatorNames={
   ismi:["inflation shock momentum index","inflation momentum"],
   stl_price_pressures:["STLPPM","St Louis Fed inflation pressure probability"],
   zillow_zori:["ZORI","Zillow observed rents","Zillow market rent"],
+  exp_mich_1:["Michigan 1-year inflation expectations","Michigan one-year inflation expectations"],
+  exp_mich_5_10:["Michigan 5-to-10-year inflation expectations","Michigan long-term inflation expectations"],
   exp_bie:["BIE","Atlanta Fed business inflation expectations"],
   exp_market_5_5:["5y5y breakeven","five year five year forward inflation"],
   real_gdi:["GDI","gross domestic income"],real_gdp_per_capita:["GDP per person","per capita GDP"],
@@ -3473,24 +3478,144 @@ const indicatorBreakdownQuestions={
   "firm size":"Which firm size?","pay quartile":"Which pay quartile?",
   "work schedule":"Which work schedule?","worker type":"Which worker type?",
 };
+const dropdownTopicAliases={
+  "underlying measures":["trend inflation","inflation trend","underlying inflation","underlying price pressures","core trend inflation",
+    "persistent inflation","persistent price growth","trend price growth","underlying price growth","trend measures","inflation persistence",
+    "underlying inflation measures","measures of trend inflation","trend in inflation","underlying trend in inflation"],
+  main:["main indicators","headline and core","main inflation readings","major measures"],
+  components:["components","subcomponents","breakdown","price categories","inflation components"],
+  "supply and demand":["inflation drivers","sources of inflation","supply versus demand inflation","inflation decomposition","supply and demand pressures"],
+  "inflation momentum":["momentum of inflation","price momentum","inflation shocks","inflation shock momentum"],
+  "inflation pressure":["price pressure","price pressures","inflation pressures","inflation risk","inflation pressure probability"],
+  "breadth equal weight":["equal weight breadth","unweighted breadth","share of categories","inflation breadth equal weight"],
+  "breadth expenditure weight":["expenditure weighted breadth","spending weighted breadth","weighted inflation breadth"],
+  "market rents":["market rent growth","asking rents","new lease rents","observed rents"],
+  "sticky and flexible":["sticky and flexible prices","price stickiness","price flexibility","frequency of price changes","atlanta sticky price measures"],
+  ppi:["producer price measures","producer price inflation","producer prices","wholesale prices","output prices"],
+  "import prices":["import inflation","import price measures","prices of imports","import cost pressures"],
+  "producer and imports":["upstream prices","upstream inflation","producer and import prices","producer and import inflation"],
+  "quarterly prices":["quarterly inflation","national accounts prices","economy wide prices","quarterly price measures","price deflators"],
+  expectations:["expected inflation","inflation outlook","inflation forecasts","inflation beliefs","expected prices","expected price growth"],
+  "consumer surveys":["consumer inflation expectations","household inflation expectations","survey inflation expectations","consumer price expectations"],
+  "professional forecasts":["professional inflation forecasts","forecaster expectations","spf inflation","economist forecasts"],
+  "model estimates":["model based inflation expectations","model implied inflation expectations","cleveland fed inflation expectations"],
+  "business survey":["business inflation expectations","firm inflation expectations","business price expectations"],
+  markets:["market inflation expectations","market based inflation expectations","market implied inflation","treasury breakevens"],
+  "total activity":["overall economic activity","aggregate output","aggregate activity","economy wide activity","broad activity","national output"],
+  "gdp nowcasts":["gdp trackers","real time gdp estimates","gdp forecasts","current quarter gdp estimates","growth nowcasts"],
+  "contributions to gdp":["gdp growth contributions","gdp components","sources of gdp growth","gdp contribution measures"],
+  households:["household economy","consumer indicators","household indicators","household demand"],
+  spending:["consumer spending components","consumption categories","household spending components","consumer outlays","consumer expenditures"],
+  "income and saving":["household income","personal income measures","income and savings","consumer income and saving","income and savings"],
+  "housing investment":["housing activity","residential construction","housing construction","housing indicators","residential investment measures"],
+  "prices and financing":["home prices and mortgage rates","housing finance","housing prices","mortgage and housing prices"],
+  businesses:["business activity","business indicators","firm activity","business conditions indicators"],
+  investment:["capital spending","business capex","nonresidential investment components","private fixed investment categories","investment components"],
+  "inventory investment":["change in inventories","inventory accumulation","stockbuilding","changes in private inventories"],
+  sales:["business sales","manufacturing and trade sales","business turnover"],
+  "shipments and orders":["factory orders","manufacturing orders and shipments","manufacturing orders","manufacturers shipments","new orders","factory shipments"],
+  "shipments and orders ppi adjusted":["real shipments and orders","real factory orders","deflated orders and shipments","inflation adjusted orders"],
+  "shipments and orders nominal":["nominal factory orders","nominal shipments and orders","unadjusted orders and shipments","current dollar orders"],
+  "industrial production":["industrial output","industrial activity","factory output","manufacturing output measures","industrial production by industry"],
+  "industrial production by market":["industrial output by market","production by market","industrial end use","production by end use"],
+  "capacity utilization":["capacity usage","capacity use","utilization rates","factory capacity","industrial capacity use"],
+  productivity:["output per hour measures","efficiency indicators","labor productivity","total factor productivity measures","productivity growth"],
+  government:["public sector demand","government demand","government spending indicators","government purchases"],
+  purchases:["government expenditures","government spending components","public purchases","government consumption and investment"],
+  foreign:["international trade","external sector","trade indicators","foreign trade","trade flows"],
+  "net exports":["net trade","exports and imports","trade balance measures","foreign balance"],
+  conditions:["economic conditions","macro conditions","business constraints","operating conditions"],
+  "supply chains":["supply chain pressure","supply disruptions","supply bottlenecks","supply chain indicators","supply chain stress"],
+  "manufacturing constraints":["factory constraints","production constraints","capacity constraints","manufacturing bottlenecks","reasons for operating below capacity"],
+  shortages:["scarcity indicators","supply shortages","shortage measures"],
+  "policy uncertainty":["economic uncertainty","uncertainty about policy","epu","policy risk","economic policy uncertainty"],
+  sentiment:["confidence","surveys of sentiment","confidence indicators","economic sentiment","survey sentiment"],
+  "sentiment households":["household sentiment","household confidence","michigan sentiment measures","consumer mood","consumer attitudes","consumer sentiment measures"],
+  "sentiment businesses":["business sentiment","business confidence","firm sentiment","business outlook measures","philly fed survey"],
+  news:["news sentiment","news based sentiment","sf fed news sentiment"],
+  wages:["wage measures","wage growth measures","pay measures","wage indicators","wage pressure measures","earnings indicators","pay growth measures"],
+  "average hourly earnings":["hourly earnings measures","hourly wages","hourly pay measures","ahe indicators"],
+  "average weekly earnings":["weekly pay","mean weekly pay","average weekly pay","weekly wages"],
+  "employment cost index":["eci","employment costs","labor cost index","compensation cost index","eci components"],
+  "weekly earnings distribution":["wage distribution","weekly pay percentiles","earnings percentiles","weekly wage percentiles","distribution of pay"],
+  "atlanta tracker":["atlanta fed wage growth tracker","wage growth tracker","atlanta wage tracker","atlanta wage growth","atlanta fed pay tracker"],
+  adp:["adp earnings","adp pay tracker","adp wage tracker","adp pay growth","adp wage growth"],
+  "indeed posted wages":["posted wages","online job posting wages","advertised wages","indeed wage tracker","posted pay"],
+  "real earnings":["real wages","inflation adjusted earnings","purchasing power of wages","real pay","inflation adjusted pay"],
+  "compensation and unit labor costs":["labor costs","employer compensation","compensation and ulc","unit labor cost measures","labor compensation"],
+  employment:["labor market employment indicators","employment measures","labor market jobs","job measures"],
+  "payroll levels":["nonfarm payroll levels","employment counts by industry","payroll jobs by industry"],
+  hours:["working hours","workweek measures","hours per week","average workweek","work hours"],
+  "hours worked":["total hours worked","aggregate hours","hours input"],
+  "employment population ratios":["employment population","employment to population","employment to population ratio","epop","employment ratio measures"],
+  participation:["labor force participation","labor force participation rates","participation rates","lfpr","labor supply participation"],
+  "household survey":["cps employment measures","household employment and labor force","current population survey","household labor survey"],
+  "monthly job changes":["payroll changes by industry","jobs added by industry","employment growth by industry","monthly employment changes","job gains by industry"],
+  unemployment:["unemployment measures","joblessness","unemployment indicators","jobless measures"],
+  "main measures":["main unemployment measures","unemployment and underemployment","joblessness and underemployment","unemployment rate measures"],
+  demographics:["demographic breakdown","demographic groups","unemployment demographics"],
+  "duration and reasons":["duration of unemployment","length of unemployment","reasons for unemployment","unemployment spells","jobless duration"],
+  levels:["unemployment counts","number unemployed","counts of jobless people","unemployed people by duration"],
+  claims:["unemployment claims","jobless claims","unemployment insurance claims","claims for unemployment benefits"],
+  "real time signals":["high frequency labor measures","real time unemployment measures","unemployment signals"],
+  gap:["unemployment gaps","unemployment slack measures","natural rate and unemployment gap"],
+  vacancies:["job vacancies","vacancy measures","labor demand indicators","open jobs"],
+  "job openings":["jolts openings","vacancy rates and counts","job openings measures","open positions","jobs available"],
+  tightness:["job market tightness","vacancy to unemployment","vacancies relative to unemployment","labor demand relative to supply"],
+  flows:["labor flows","labor market flows","job flows","worker flows","labor turnover","worker movement","gross flows"],
+  "jolts rates":["job turnover rates","labor flow rates","hiring and separation rates","jolts flow rates"],
+  "jolts levels":["labor flow counts","jolts counts","hiring and separation counts","jolts flow levels"],
+  "cps transitions":["worker transitions","employment transitions","flows between labor force states","household survey transitions"],
+  "shortages census":["census labor shortages","census worker shortage","manufacturing labor shortages"],
+  "news based":["news based labor shortages","caldara labor shortages","worker shortage news index"],
+};
+function pickerTopicAliases(title) {
+  const parts=title.split("·").map(part=>part.trim());
+  const leaf=parts.at(-1).replace(/\s*\([^)]*\)\s*$/,"");
+  const family=parts.length>1 ? parts[0] : "";
+  const leafKey=commandSeriesKey(leaf);
+  const keys=[title,family+" "+leaf,parts.at(-1),leaf].map(commandSeriesKey);
+  const aliases=new Set(keys.flatMap(key=>dropdownTopicAliases[key] || []));
+  if (family) {
+    for (const name of [leaf,...aliases]) {
+      aliases.add(family+" "+name);
+      aliases.add(name+" "+family);
+    }
+    if (["PCE","CPI"].includes(family) && leafKey==="underlying measures") {
+      aliases.add("underlying "+family+" inflation");
+      aliases.add("trend "+family+" inflation");
+      aliases.add(family+" inflation trend");
+    }
+  }
+  const provider=leaf.match(/^(Atlanta tracker|ADP): +(.+)$/i);
+  if (provider) {
+    const [,name,dimension]=provider;
+    for (const subject of [name,...(dropdownTopicAliases[commandSeriesKey(name)] || [])]) {
+      for (const wording of [dimension,ChartCommands.indicatorBreakdownKey(subject+" by "+dimension).split(" by ").at(-1)])
+        aliases.add(subject+" by "+wording);
+    }
+  }
+  return aliases;
+}
 function commandGroups(groups,entries) {
   const available=new Set(entries.map(entry=>entry.item.id));
-  const topics=new Map(),breakdowns=new Set();
+  const topics=new Map();
   function include(name,ids) {
     const key=commandSeriesKey(name);
     if (!key) return;
     if (!topics.has(key)) topics.set(key,new Set());
     for (const id of ids) if (available.has(id)) topics.get(key).add(id);
   }
-  for (const [title,ids,section,,,subsection] of groups) {
+  for (const [title,ids,section,,,subsection,origin] of groups) {
     const parts=title.split("·").map(part=>part.trim());
-    for (const name of [title,...parts,section,subsection].filter(Boolean)) {
+    for (const name of [title,...parts,section,subsection,origin].filter(Boolean)) {
       include(name,ids);
       const simplified=name.replace(/\s*\([^)]*\)/g,"").trim();
       if (simplified!==name) include(simplified,ids);
       const root=simplified.split(/[:—]/)[0].trim();
       if (root!==simplified) include(root,ids);
     }
+    for (const name of pickerTopicAliases(title)) include(name,ids);
   }
   for (const [subjects,dimension,belongs] of indicatorBreakdowns) {
     const ids=entries.filter(({item})=>belongs(item)).map(({item})=>item.id);
@@ -3498,7 +3623,6 @@ function commandGroups(groups,entries) {
     for (const subject of subjects) {
       const label=subject+" by "+dimension;
       include(label,ids);
-      breakdowns.add(commandSeriesKey(label));
     }
   }
   const breadth=entries.map(({item})=>item).filter(item=>item.measure_type==="breadth");
@@ -3533,7 +3657,7 @@ function commandGroups(groups,entries) {
     "treasury breakeven":"breakeven","breakevens":"breakeven"};
   include("adp wage measures",entries.filter(({item})=>/^adp_/.test(item.id)).map(({item})=>item.id));
   for (const [name,topic] of Object.entries(shortcuts)) include(name,[...(topics.get(topic) || [])]);
-  return new Map([...topics].filter(([key,ids])=>ids.size>1 || ids.size===1 && breakdowns.has(key)));
+  return new Map([...topics].filter(([,ids])=>ids.size));
 }
 const joltsFlowLabels={
   jtshir:"Hires rate",jtstsr:"Total separations rate",jtsqur:"Quits rate",jtsldr:"Layoffs rate",jtsosr:"Other separations rate",
@@ -3576,7 +3700,7 @@ function laborChoiceLabel(item) {
     census_labor_shortage:"Labor shortages (Census)",shortage_labor:"Labor shortages (Caldara et al.)",
   })[item.id] || pickerSeriesName(item);
 }
-let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookups, commandLookup, commandGroupNames, commandChoiceOverrides;
+let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookups, commandLookup, commandGroupNames, commandGroupHeadings, commandChoiceOverrides;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
     commandCatalogSource=data.series;
@@ -3587,8 +3711,10 @@ function commandCatalog() {
       for (const key of keys) commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
       return {item,aliases,keys};
     });
-    const groups=[...seriesGroups,...appliedCatalogs.flatMap(({snapshot})=>snapshot.groups || [])];
+    const groups=typeof chartGenie!=="undefined" && chartGenie ? chartGenieGroups(pickerContributionGroups()) :
+      [...seriesGroups,...(typeof appliedCatalogs==="undefined" ? [] : appliedCatalogs.flatMap(({snapshot})=>snapshot.groups || []))];
     commandGroupNames=commandGroups(groups,commandCatalogEntries);
+    commandGroupHeadings=new Map(groups.flatMap(([name,ids])=>ids.map(id=>[id,name])));
     commandLookups=new Map();
     commandLookup=ChartCommands.createSeriesLookup(commandCatalogEntries,commandGroupNames,commandDefaults());
 
@@ -3643,6 +3769,20 @@ function seriesCompletionChoices(items,key,typedName,preferShort=false) {
   }).sort((a,b)=>Number(b.item.id===preferredCommandSeries.get(key))-Number(a.item.id===preferredCommandSeries.get(key)) ||
     a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)));
 }
+function matchingTopicKey(query) {
+  return [false,true].map(strip=>ChartCommands.indicatorBreakdownKey(ChartCommands.indicatorTopicKey(query,strip)))
+    .find(key=>commandGroupNames.has(key));
+}
+function plotRequestForTopic(text) {
+  if (!text) return null;
+  commandCatalog();
+  const query=commandSeriesKey(text);
+  const topic=matchingTopicKey(query);
+  if (!topic || /^(?:level|levels)$/.test(query)) return null;
+  const broad=/^(?:(?:what|which|list) |.*\b(?:measures|indicators|statistics|readings|metrics|gauges) (?:that |of |for |on |about |related |track |capture |measure |show |cover |gauge |monitor |describe ))/.test(query);
+  if (commandDefaults().has(topic) && !broad) return null;
+  return {action:"range",series:text};
+}
 function findCommandSeries(text,items) {
   const source=text.match(/ (?:from|on) (?:the )?(inflation|real activity|labor market|labour market)(?: (?:dashboard|tab))?$/i);
   const origin=source && {"inflation":"Inflation","real activity":"Real Activity","labor market":"Labor Market","labour market":"Labor Market"}[source[1].toLowerCase()];
@@ -3650,7 +3790,11 @@ function findCommandSeries(text,items) {
     const local=dashboardSources.find(source=>source.prefix===dataPrefix).origin;
     items=items.filter(s=>(s.dashboardOrigin || local)===origin);
   }
-  const {name,rate,conflictingRates}=ChartCommands.seriesQuery(source ? text.slice(0,source.index) : text);
+  const operand=source ? text.slice(0,source.index) : text;
+  commandCatalog();
+  const rawKey=commandSeriesKey(operand);
+  const rawTopic=matchingTopicKey(rawKey);
+  const {name,rate,conflictingRates}=rawTopic ? {name:operand} : ChartCommands.seriesQuery(operand);
   if (conflictingRates) return {error:"Choose one rate per series."};
   const query=commandSeriesKey(name);
   const horizon=ChartCommands.treasuryBreakeven.test(name) && ChartCommands.treasuryBreakevenHorizon(name);
@@ -3661,7 +3805,7 @@ function findCommandSeries(text,items) {
     return series ? {series,rate} : {error:"That series is unavailable in this selection."};
   }
   if (isLaborView() || items.some(s=>s.dashboardOrigin==="Labor Market")) {
-    const topic=ChartCommands.laborTopic(name);
+    const topic=rawTopic==="shortages" && !isLaborView() ? null : ChartCommands.laborTopic(rawTopic || name);
     const candidates=topic ? broadLaborChoices(topic,items) : [];
     if (candidates.length===1) return {series:candidates[0],rate};
     if (candidates.length>1) {
@@ -3676,13 +3820,14 @@ function findCommandSeries(text,items) {
         compactLabels:tightness ? candidates.map(item=>laborTightnessChoices[item.id].label) : undefined};
     }
   }
-  commandCatalog();
   const lookupKey=ChartCommands.indicatorBreakdownKey(query);
   const lookup=origin ? commandSourceLookup(origin) : commandLookup;
   const domestic=query.replace(/^(?:us of a|u s of a|us|u s|usa|u s a|united states(?: of america)?|american) +/,"");
+  const topicKey=matchingTopicKey(domestic);
+  const phrased=topicKey && topicKey!==lookupKey ? {ids:[...commandGroupNames.get(topicKey)],group:topicKey} : null;
   const unqualified=domestic!==query ? lookup.candidates(ChartCommands.indicatorBreakdownKey(domestic)) : null;
-  const {ids=[],group}=unqualified?.ids?.some(id=>items.some(item=>item.id===id)) ? unqualified :
-    query ? lookup.candidates(lookupKey) : {ids:items.map(item=>item.id)};
+  const {ids=[],group}=phrased || (unqualified?.ids?.some(id=>items.some(item=>item.id===id)) ? unqualified :
+    query ? lookup.candidates(lookupKey) : {ids:items.map(item=>item.id)});
   const allowed=new Set(ids);
   let candidates=items.filter(item=>allowed.has(item.id));
   if (!origin && !group && candidates.length>1) {
@@ -3692,13 +3837,17 @@ function findCommandSeries(text,items) {
   if (candidates.length===1) return {series:candidates[0],rate};
   if (candidates.length>1) {
     const dimension=group?.match(/ by (.+)$/)?.[1];
-    const error=indicatorBreakdownQuestions[dimension] || (group?.includes("breadth") ? "Which breadth measure?" : "Which series?");
+    const headings=group && candidates.map(item=>commandGroupHeadings.get(item.id));
+    const underlying=headings?.every(title=>title?.endsWith("Underlying measures"));
+    const error=indicatorBreakdownQuestions[dimension] || (underlying ? "Which underlying inflation measure?" :
+      group?.includes("breadth") ? "Which breadth measure?" : "Which series?");
     const choiceLabels=dimension==="age" ? candidates.map(item=>{
       if (item.id==="lns14000060") return "Prime age (25–54)";
       if (item.id==="lns14000012") return "Teens (16–19)";
       return legendSeriesName(item);
     }) : undefined;
-    return {error,candidates,choiceKey:query,choiceLabels};
+    return {error,candidates,choiceKey:query,choiceLabels,
+      choiceGroups:headings && new Set(headings).size>1 ? headings : undefined};
   }
   return {error:ids?.length ? "That series is unavailable in this selection." :
     name ? "Series not found here: "+name+"." : "Choose a series first."};
@@ -5284,7 +5433,7 @@ async function assignChartAxis(command) {
 }
 async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
-  let command=prepared || ChartCommands.parse(input);
+  let command=plotRequestForTopic(input) || prepared || ChartCommands.parse(input);
   if (!command) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
