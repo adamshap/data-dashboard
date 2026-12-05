@@ -114,7 +114,7 @@ const genie=fs.readFileSync(path.join(root,"chart-genie.html"),"utf8");
 const shown=[...genie.matchAll(/data-source-series="([^"]+)"/g)].flatMap(m=>m[1].split(/\s+/));
 for(const s of data.series)assert.ok(shown.includes(s.id),s.id+" selected-source explanation");
 assert.ok(html.includes('aria-current="page">Real activity'));
-assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1>Inflation dashboard</h1>'));
+assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1 class="sr-only">Inflation</h1>'));
 assert.ok(source.includes('spendingView ? ["real_pce"] : ["headline", "core"]'));
 ctx.previousRate="year";ctx.selected=["output_gap"];ctx.syncRateMode();assert.equal(rate.value,"series");
 const gap=data.series.find(s=>s.id==="output_gap");

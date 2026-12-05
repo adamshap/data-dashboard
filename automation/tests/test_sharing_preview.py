@@ -66,5 +66,5 @@ class SharingPreviewTests(unittest.TestCase):
             self.assertIn(report['image'],html)
             self.assertEqual(report['data_version'],json.loads((out/'spending-manifest.json').read_text())['version'])
             with Image.open(out/report['image']) as image:self.assertEqual(image.size,(1200,630))
-            self.assertIn('<h1>Real activity dashboard</h1>',html)
+            self.assertIn('<h1 class="sr-only">Real Activity</h1>',html)
             self.assertEqual(json.loads((out/'spending-data.json').read_text()),json.loads((ROOT/'spending-data.json').read_text()))
