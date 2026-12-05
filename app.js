@@ -52,7 +52,7 @@ if(savedView) {
   if (typeof savedView.contributionStack?.key==="string" && typeof savedView.contributionStack.enabled==="boolean")
     contributionStack=savedView.contributionStack;
   selected=[...new Set(savedView.selected)];
-  if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,5).filter(entry=>
+  if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,12).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
     entry.ids.length>=1 && entry.ids.length<=2 && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
   if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
@@ -61,7 +61,7 @@ if(savedView) {
   if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,type:["bar","line"].includes(style.type)?style.type:undefined};
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
@@ -913,23 +913,28 @@ const chartReferencePlugin = {
     ctx.save();
     const size=options.fontSize || 13;
     ctx.font="600 "+size+"px Source Sans, sans-serif";
-    ctx.textAlign="right";
     ctx.textBaseline="bottom";
     for (const [index,dataset] of instance.data.datasets.entries()) {
-      const value=dataset.data.find(Number.isFinite);
-      if (!dataset.referenceLabel || !Number.isFinite(value) || !instance.isDatasetVisible(index)) continue;
-      const axis=instance.scales[dataset.yAxisID];
-      if (!axis) continue;
-      const y=axis.getPixelForValue(value);
-      if (y<chartArea.top || y>chartArea.bottom) continue;
-      const baseline=y-size-4>=chartArea.top ? y-4 : y+size+4;
-      const x=chartArea.right-7;
+      const label=dataset.referenceLabel || dataset.chartLabel;
+      if (!label || !instance.isDatasetVisible(index)) continue;
+      const last=dataset.data.findLastIndex(Number.isFinite);
+      if (last<0) continue;
+      const point=instance.getDatasetMeta(index).data[last];
+      if (!point || !Number.isFinite(point.y) || point.y<chartArea.top || point.y>chartArea.bottom) continue;
+      const baseline=point.y-size-4>=chartArea.top ? point.y-4 : Math.min(chartArea.bottom,point.y+size+4);
+      const padding=7;
+      const right=chartArea.right-padding;
+      const start=Math.max(chartArea.left+padding,point.x+padding);
+      const roomOnRight=right-start;
+      const labelOnRight=!dataset.referenceLabel && ctx.measureText(label).width<=roomOnRight;
+      ctx.textAlign=labelOnRight ? "left" : "right";
+      const x=labelOnRight ? start : Math.min(right,Math.max(chartArea.left+2*padding,point.x));
       ctx.lineWidth=3;
       ctx.strokeStyle="#fff";
       ctx.fillStyle=dataset.borderColor;
-      const maxWidth=Math.max(1,chartArea.width-14);
-      ctx.strokeText(dataset.referenceLabel,x,baseline,maxWidth);
-      ctx.fillText(dataset.referenceLabel,x,baseline,maxWidth);
+      const maxWidth=Math.max(1,labelOnRight ? roomOnRight : x-chartArea.left-padding);
+      ctx.strokeText(label,x,baseline,maxWidth);
+      ctx.fillText(label,x,baseline,maxWidth);
     }
     ctx.restore();
   },
@@ -1640,6 +1645,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     isBls: s.source === "BLS via FRED",
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborSeries(s) && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
     seriesId:s.id,
+    chartLabel:typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.chartLabel,
     type,
     ...(stacked ? {stack:"contributions"} : {}),
     order: type === "bar" ? 1 : 0,
@@ -3891,7 +3897,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const label=command.label+(relativePercent?" (pp)":"");
     return [{
       ...original,label,type,order:type==="bar" ? 1 : 0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
-      stack:undefined,referenceLabel:command.referenceLabel,
+      stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,spanGaps:false,
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
@@ -4835,6 +4841,47 @@ function formatPlottedSeries(command,items) {
   const skipped=command.rate && total-rates.length;
   return {message:message+(skipped ? " "+skipped+" "+(skipped===1 ? "series does" : "series do")+" not offer that rate." : "")};
 }
+async function comparePlottedSeriesWithAverages(command) {
+  const eligible=new Set(plottedAnalysisDatasets());
+  const datasets=chart.data.datasets.filter(dataset=>!dataset.isAnalysis || eligible.has(dataset));
+  if (!datasets.length) return {error:"Plot at least one series first."};
+  if (command.count && datasets.length!==command.count)
+    return {error:"There are "+datasets.length+" plotted data series. Use “all series” to compare them."};
+  if (command.years!==undefined && command.years<1) return {error:"Choose a positive number of trailing years."};
+  const items=chartSeries(chartInputIds());
+  const rate=$("rate").value;
+  const adjusted=[],replacedIds=new Set(),replacedAnalysis=new Set(),missing=[];
+  for (const dataset of datasets) {
+    const source=dataset.isAnalysis ? chartAnalysis[dataset.analysisIndex] : null;
+    const item=items.find(series=>series.id===dataset.seriesId);
+    if (!source && !item) continue;
+    const name=source?.label || legendSeriesName(item);
+    const next={kind:command.kind,period:command.period,years:command.years,ids:source?.ids || [item.id],
+      quarterly:quarterlyChart(),sourceUnit:dataset.unit,
+      style:{type:dataset.type,color:dataset.borderColor,line:dataset.borderDash?.length ? "dashed" : "regular",
+        width:dataset.type==="line" ? dataset.borderWidth : undefined},
+      chartLabel:dataset.chartLabel,
+      axis:dataset.yAxisID==="right" ? "right" : dataset.yAxisID==="y" ? "left" : undefined,
+      ...(source ? {seriesInput:source} : {
+        sourceRates:[selectedSeriesRate(item,rate)],projections:[chartValueProjection(item,rate)]
+      })};
+    const result=deriveChartValues(next,items,rate);
+    if (!result?.values.some(Number.isFinite)) {missing.push(name);continue;}
+    if (next.kind==="relative") next.period=result.input.period;
+    preserveAdjustmentFit(next,result.input,items,rate);
+    next.label=analysisLabel(next,[name],next.period);
+    adjusted.push(next);
+    if (source) replacedAnalysis.add(source); else replacedIds.add(item.id);
+  }
+  if (!adjusted.length) return {error:"No plotted data series has observations for that average."};
+  const retained=chartAnalysis.filter(entry=>!replacedAnalysis.has(entry));
+  chartAnalysis.splice(0,chartAnalysis.length,...retained,...adjusted);
+  await changeSelection(selected.filter(id=>!replacedIds.has(id)));
+  const basis=command.period ? "the "+analysisPeriod(...command.period)+" average" :
+    command.years ? "the "+command.years+"-year trailing average" : "its own average";
+  const message="Subtracted "+basis+" from "+adjusted.length+" plotted series.";
+  return {message:message+(missing.length ? " No usable average for "+missing.join(", ")+ "." : "")};
+}
 async function applyToPlottedSeries(command) {
   if (command.other) return {error:"Name the series you want to compare."};
   const ids=[...selected];
@@ -5083,7 +5130,7 @@ async function runChartCommand(input,prepared) {
   return outcome;
 }
 const genericColorTarget=/^(?:(?:the|this|that|my|current|selected|plotted) )*(?:it|series|line|plot|graph|curve|bars?|columns?|chart)$/i;
-function plottedColorTargets() {
+function plottedStyleTargets() {
   const targets=new Map();
   for (const dataset of chart?.data.datasets || []) {
     if (dataset.isAnalysis) {
@@ -5122,13 +5169,41 @@ function matchPlottedStyleTarget(text,targets) {
   }
   return [];
 }
+function requestPlotLabel(command,target) {
+  if (command.reference) {
+    const {level,target:isTarget}=command.reference;
+    const line=chartAnalysis.find(entry=>entry.kind==="reference" && entry.level===level);
+    if (!line) return {error:"Add the "+level+"% line to the chart first."};
+    const label=level+"%"+(isTarget ? " target" : "");
+    line.referenceLabel=label;
+    draw();
+    return {message:"Labeled the line “"+label+"”."};
+  }
+  const targets=plottedStyleTargets();
+  const labelAll=/^(?:all (?:of )?|each |every )(?:(?:the|plotted|selected) )*(?:series|lines?|bars?)$/i.test(command.series);
+  const matches=target ? targets.filter(item=>target.id ? item.id===target.id : item.analysis===target.analysis)
+    : labelAll || genericColorTarget.test(command.series) ? targets : matchPlottedStyleTarget(command.series,targets);
+  if (!matches.length) return {error:"Choose a series already on the chart."};
+  if (matches.length>1 && !labelAll)
+    return {message:"Which series should I label?",stylePrompt:{command,targets:matches}};
+  for (const match of matches) {
+    const label=match.label.slice(0,120);
+    if (match.analysis) match.analysis.chartLabel=label;
+    else chartStyles[match.id]={...chartStyles[match.id],chartLabel:label};
+  }
+  draw();
+  return {message:matches.length===1 ? "Labeled the series “"+matches[0].label+"”." : "Labeled "+matches.length+" plotted series."};
+}
+function applyPlotStyleRequest(command,target) {
+  return command.action==="labelSeries" ? requestPlotLabel(command,target) : requestPlotColor(command,target);
+}
 function requestPlotColor(command,target) {
   if (command.colorName && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
-  const targets=plottedColorTargets();
+  const targets=plottedStyleTargets();
   if (!targets.length) return {error:"Plot a series before changing its color."};
   if (!target && command.series && !genericColorTarget.test(command.series)) {
     const matches=matchPlottedStyleTarget(command.series,targets);
-    if (matches.length>1) return {message:"Which series should I change?",colorPrompt:{command,targets:matches}};
+    if (matches.length>1) return {message:"Which series should I change?",stylePrompt:{command,targets:matches}};
     [target]=matches;
     if (!target) {
       const match=findCommandSeries(command.series,chartSeries());
@@ -5141,7 +5216,7 @@ function requestPlotColor(command,target) {
     target=targets.find(option=>target.id ? option.id===target.id : option.analysis===target.analysis);
     if (!target) return {error:"That series is no longer on the chart."};
   } else if (targets.length>1) {
-    return {message:"Which series should I change?",colorPrompt:{command,targets}};
+    return {message:"Which series should I change?",stylePrompt:{command,targets}};
   } else target=targets[0];
   if (command.adjustment) {
     const {widthFactor,color,factor}=command.adjustment;
@@ -5157,7 +5232,7 @@ function requestPlotColor(command,target) {
     return {message:"Made "+target.label+" "+command.styleLabel+"."};
   }
   if (!command.color)
-    return {message:"What color should "+target.label+" be?",colorPrompt:{command,target}};
+    return {message:"What color should "+target.label+" be?",stylePrompt:{command,target}};
   if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
   chartStyles[target.id]={...chartStyles[target.id],color:command.color};
   draw();
@@ -5166,7 +5241,7 @@ function requestPlotColor(command,target) {
 async function assignChartAxis(command) {
   const series=command.series.replace(/^(?:the|this|that) /i,"");
   const scope=/^(?:(?:all|both) (?:the |these |plotted |selected )?(?:series|lines|bars)|everything|these|them)$/i.test(series);
-  const targets=plottedColorTargets();
+  const targets=plottedStyleTargets();
   const generic=genericColorTarget.test(series);
   const chosen=scope ? targets : generic ? (targets.length===1 ? targets : []) : targets.filter(target=>
     target.analysis && (commandSeriesKey(target.label)===commandSeriesKey(series) ||
@@ -5211,6 +5286,7 @@ async function executeChartCommand(input,prepared) {
   }
   const intent=ChartCommands.chartRequestIntent(command,input);
   if (command.action==="axis" && !command.period) return assignChartAxis(command);
+  if (command.action==="labelSeries") return requestPlotLabel(command);
   if (command.action==="color" && command.adjustment) return requestPlotColor(command);
   if (command.action==="stackPlotted") return setContributionStack(command.enabled);
   if (command.action==="reorderStack") return reorderStack(command);
@@ -5309,6 +5385,7 @@ async function executeChartCommand(input,prepared) {
     return {error:"Choose at least one month."};
   if (command.months && !["range","compare","namedGap"].includes(command.action))
     command.period=recentCommandPeriod(command.months);
+  if (command.allPlotted) return comparePlottedSeriesWithAverages(command);
   if (command.action==="plottedStatistic") return showPlottedStatistic(command);
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
   if (["overlay","stat","deselect"].includes(command.action) && gapName.test(command.series || ""))
@@ -5631,7 +5708,7 @@ function initChartCommands() {
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
-  let prediction="",pendingDetrend,pendingReference,pendingColor,pendingSeries;
+  let prediction="",pendingDetrend,pendingReference,pendingStyle,pendingSeries;
   function resumeSeries(prompt,id) {
     if (input.readOnly || pendingSeries!==prompt) return;
     pendingSeries=undefined;
@@ -5682,30 +5759,30 @@ function initChartCommands() {
     suggestions.replaceChildren(list);
     list.querySelector("button")?.focus();
   }
-  function showColorPrompt(outcome) {
-    pendingColor=outcome.colorPrompt;
+  function showStylePrompt(outcome) {
+    pendingStyle=outcome.stylePrompt;
     result.textContent=outcome.message || outcome.error;
-    for (const target of pendingColor?.targets || []) {
+    for (const target of pendingStyle?.targets || []) {
       const button=document.createElement("button");
       button.type="button";
       button.textContent=target.label;
       button.className="command-choice";
       button.onclick=()=>{
-        const response=requestPlotColor(pendingColor.command,target);
-        showColorPrompt(response);
-        if (!response.error && !response.colorPrompt) rememberViewPreferences();
+        const response=applyPlotStyleRequest(pendingStyle.command,target);
+        showStylePrompt(response);
+        if (!response.error && !response.stylePrompt) rememberViewPreferences();
       };
       result.append(" ",button);
     }
   }
-  function answerColorPrompt(text) {
-    const prompt=pendingColor;
+  function answerStylePrompt(text) {
+    const prompt=pendingStyle;
     if (prompt.targets) {
       const key=normalizeCommandName(text).replace(/^the /,"").replace(/ (?:one|series|line)$/,"");
       const order=["first","second","third","fourth","fifth"].indexOf(key)+1 || Number(key);
       const matches=matchPlottedStyleTarget(text,prompt.targets);
       const target=matches.length===1 ? matches[0] : order>0 ? prompt.targets[order-1] : undefined;
-      return target && requestPlotColor(prompt.command,target);
+      return target && applyPlotStyleRequest(prompt.command,target);
     }
     const colorName=text.trim().toLowerCase().replace(/^(?:to|as|in|make it) /,"").replace(/[.!?]+$/,"");
     const color=ChartCommands.commandColor(colorName);
@@ -5836,6 +5913,22 @@ function initChartCommands() {
       prediction="";
       syncPrediction();
       suggestions.replaceChildren();
+      return;
+    }
+    const labelLead=!failed && data && ChartCommands.plottedLabelPrefix(typed);
+    if (labelLead) {
+      const subject=typed.slice(labelLead.length);
+      const article=subject.match(/^the(?: +|$)/i)?.[0] || (!subject ? "the " : "");
+      const lead=labelLead+(article && !article.endsWith(" ") ? article+" " : article);
+      const names=[...new Set([
+        ...plottedStyleTargets().map(target=>target.label),
+        ...chartAnalysis.filter(line=>line.kind==="reference").map(line=>line.level+"% "+(line.target ? "target" : "line"))
+      ])];
+      const choices=names.map(name=>lead+name)
+        .filter(choice=>choice.toLowerCase().startsWith(typed.toLowerCase())).slice(0,5);
+      prediction=ChartCommands.inlineSuffix(typed,choices);
+      syncPrediction();
+      suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,prefix)));
       return;
     }
     const references=failed ? [] : ChartCommands.referenceSuggestions(typed);
@@ -6100,20 +6193,20 @@ function initChartCommands() {
       return;
     }
     pendingReference=undefined;
-    if (pendingColor && parts.length===1) {
-      const outcome=answerColorPrompt(parts[0]);
+    if (pendingStyle && parts.length===1) {
+      const outcome=answerStylePrompt(parts[0]);
       if (outcome) {
-        showColorPrompt(outcome);
-        if (!outcome.error && !outcome.colorPrompt) rememberViewPreferences();
+        showStylePrompt(outcome);
+        if (!outcome.error && !outcome.stylePrompt) rememberViewPreferences();
         return;
       }
       if (!ChartCommands.parse(parts[0])) {
-        showColorPrompt({message:pendingColor.targets ? "Which plotted series should I change?" : "Enter a color name, hex code, or RGB value.",
-          colorPrompt:pendingColor});
+        showStylePrompt({message:pendingStyle.targets ? "Which plotted series should I change?" : "Enter a color name, hex code, or RGB value.",
+          stylePrompt:pendingStyle});
         return;
       }
     }
-    pendingColor=undefined;
+    pendingStyle=undefined;
     await submitCommands(parts);
   };
   async function submitCommands(parts,choices=new Map()) {
@@ -6127,7 +6220,7 @@ function initChartCommands() {
     prediction="";
     result.textContent="";
     const messages=[];
-    let completion,referencePrompt,colorOutcome,seriesOutcome;
+    let completion,referencePrompt,styleOutcome,seriesOutcome;
     commandChoiceOverrides=choices;
     try {
       await prepareCatalogs();
@@ -6148,7 +6241,7 @@ function initChartCommands() {
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
-        if (outcome.colorPrompt) {colorOutcome=outcome;break;}
+        if (outcome.stylePrompt) {styleOutcome=outcome;break;}
         if (outcome.completion) {
           completion=outcome.completion;
           pendingDetrend=outcome.detrend;
@@ -6166,7 +6259,7 @@ function initChartCommands() {
       }
       result.textContent=messages.join(" ");
       if (seriesOutcome) showSeriesPrompt(seriesOutcome.outcome,seriesOutcome.parts,commandChoiceOverrides);
-      else if (colorOutcome) showColorPrompt(colorOutcome);
+      else if (styleOutcome) showStylePrompt(styleOutcome);
       else if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
     } catch (error) {
       console.error("Chart command failed",error);

@@ -1170,3 +1170,24 @@ assert.deepEqual(commands.referenceSuggestions("Show the 2% t"),["Show the 2% ta
 assert.deepEqual(commands.referenceSuggestions("Plot 2 percent l"),["Plot 2 percent line"]);
 assert.deepEqual(commands.referenceSuggestions("Show the 2% line"),[]);
 assert.deepEqual(commands.referenceSuggestions("Show CPI above 2%"),[]);
+
+assert.deepEqual(commands.parse("Label the core PCE line"),{action:"labelSeries",series:"the core PCE line",reference:null});
+assert.deepEqual(commands.parse("Label the 2% target"),{action:"labelSeries",series:"the 2% target",reference:{level:2,target:true}});
+assert.equal(commands.parse("Label all series").action,"labelSeries");
+for (const phrase of [
+  "Make all series relative to their pre-pandemic avg",
+  "Show all the plotted series relative to their own pre-pandemic average",
+  "Make every series minus its pre-pandemic average",
+  "All plotted series relative to their pre-pandemic avg",
+]) {
+  const actual=commands.parse(phrase);
+  assert.equal(actual?.allPlotted,true,phrase);
+  assert.equal(actual.kind,"relative",phrase);
+  assert.deepEqual(actual.period,["2016","2019"],phrase);
+}
+assert.equal(commands.parse("Make all series minus their 10-year trailing average").years,10);
+for (const phrase of [
+  "Add a 3.5% inflation line","Overlay a flat 3.5% inflation reference line",
+  "Put in an inflation rate line at 3.5 percent","Draw an inflation line for 3.5% inflation",
+  "Show a line at 3.5%","Give me a 3.5% inflation marker","Put a 3.5% inflation line on the existing chart",
+]) assert.deepEqual(commands.parse(phrase),{action:"referenceLine",level:3.5,target:false,label:null},phrase);
