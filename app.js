@@ -4666,14 +4666,32 @@ async function showRecessionComparison(command,input) {
   return {message:"Showing "+legendSeriesName(series)+" aligned at the "+
     paths.map(path=>recessionPeakLabel(path.anchor,quarterly)).join(" and ")+" peaks."};
 }
+function relationshipSeries(command,catalog) {
+  const find=name=>{
+    const id=ChartCommands.macroTopicId(name) || (commandSeriesKey(name)==="cpi" ? "cpi" : undefined);
+    return findCommandSeries(id ? "["+id+"]" : name,catalog);
+  };
+  if (command.other) return [find(command.series),find(command.other)];
+  const text=command.series;
+  const separators=[...text.matchAll(/\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|with|against|versus|vs\.?)\s+/gi)];
+  let incomplete;
+  for (const join of separators) {
+    const pair=[find(text.slice(0,join.index)),find(text.slice(join.index+join[0].length))];
+    if (pair.every(match=>match.series)) return pair;
+    if (!incomplete && pair.some(match=>match.series)) incomplete=pair;
+  }
+  return incomplete || [{error:"Name two indicators to compare."}];
+}
 async function showBriefingChart(command) {
   const snapshot=data;
   const combined=command.series && ChartCommands.seriesQuery(command.series);
-  const requested=command.broadTopics ? command.broadTopics.map(id=>findCommandSeries("["+id+"]",snapshot.series)) :
+  const requested=command.relationship ? relationshipSeries(command,snapshot.series) :
+    command.broadTopics ? command.broadTopics.map(id=>findCommandSeries("["+id+"]",snapshot.series)) :
     chartOverlayList(command.series,snapshot.series);
   const unknown=requested.find(match=>match.error);
   if (unknown) return unknown;
   const ids=[...new Set(requested.map(match=>match.series.id))];
+  if (command.relationship && ids.length!==2) return {error:"Choose two different indicators to compare."};
   if (ids.length>5) return {error:"Choose up to five series."};
   const analysis=command.analysis;
   const quarterly=requested.some(({series})=>series.frequency==="Quarterly");
@@ -4686,7 +4704,8 @@ async function showBriefingChart(command) {
   const targetRate=analysis?.target && !spendingView && !isLaborView() ? "year" : undefined;
   if (analysis?.kind==="alternateRate" && ids.length!==1)
     return {error:"Choose one series to chart at two rates."};
-  const defaultRate=command.broadTopics ? "year" : combined?.rate || targetRate;
+  const freshDefaults=command.broadTopics || command.relationship;
+  const defaultRate=freshDefaults ? "year" : combined?.rate || targetRate;
   const rates=requested.map(match=>chartOverlayRate({...match,rate:command.rate || match.rate},defaultRate,quarterly,snapshot));
   const alternate=analysis?.kind==="alternateRate"
     ? chartOverlayRate({...requested[0],rate:analysis.rate},undefined,quarterly,snapshot) : undefined;
@@ -4701,7 +4720,7 @@ async function showBriefingChart(command) {
   if (!await changeSelection(ids)) return {error:"Could not load those series."};
   chartAnalysis.length=0;
   for (const [i,{series}] of requested.entries()) {
-    if (command.broadTopics) {
+    if (freshDefaults) {
       delete chartRates[series.id];
       delete chartAxes[series.id];
     }
@@ -4721,8 +4740,10 @@ async function showBriefingChart(command) {
   if (command.period) setCommandDateRange(command.period);
   draw();renderSources();
   lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids};
+  const relationship=command.relationship && showPlottedStatistic({kind:command.kind});
   return {message:"Showing "+requested.map(({series})=>legendSeriesName(series)).join(", ")+
-    (analysis ? " with "+chartAnalysis[0].label+"." : "."),
+    (analysis ? " with "+chartAnalysis[0].label+"." : ".")+
+    (relationship ? " "+(relationship.message || relationship.error) : ""),
     ...(analysis?.kind==="reference" ? {referencePrompt:{line:chartAnalysis[0],label:String(analysis.level)+"%"}} : {})};
 }
 async function showContributions(command,intent) {
@@ -5133,7 +5154,7 @@ function applyAnalysisSeriesCommand(command,index) {
 function showPlottedStatistic(command) {
   const plotted=chart.data.datasets.filter(dataset=>!dataset.isAnalysis || chartAnalysis[dataset.analysisIndex].kind!=="benchmark");
   if (plotted.length!==2) return {error:"Plot exactly two series or name the two series to compare."};
-  const period=command.period || [$("start").value,$("end").value];
+  const period=command.period || (command.months ? recentCommandPeriod(command.months) : [$("start").value,$("end").value]);
   const quarterly=quarterlyChart();
   const points=data.dates.map((date,i)=>({date,i})).filter(({date})=>
     date>=period[0] && date<=period[1] && (!quarterly || Number(date.slice(5))%3===0));
@@ -5661,7 +5682,7 @@ async function executeChartCommand(input,prepared) {
   const parsed=prepared || ChartCommands.parse(input);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    gdpContributions || parsed?.broadTopics ? parsed : plotRequestForTopic(input) || parsed;
+    gdpContributions || parsed?.broadTopics || parsed?.relationship ? parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};

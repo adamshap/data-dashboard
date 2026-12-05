@@ -847,6 +847,22 @@ for (const [phrase,series] of [
 assert.deepEqual(commands.parse("Inflation and the labor market from 2016 to 2019").period,["2016","2019"]);
 assert.equal(commands.parse("Show me inflation and the job market over the last five years").months,60);
 assert.equal(commands.parse("Compare core PCE with the Dallas Fed trimmed mean").broadTopics,undefined);
+for (const [phrase,first,other] of [
+  ["How do inflation and unemployment move together?","inflation and unemployment"],
+  ["What's the relationship between inflation and the labor market?","inflation and the labor market"],
+  ["Is there a link between wages and prices?","wages and prices"],
+  ["Do job openings and payrolls tend to move in tandem?","job openings and payrolls"],
+  ["How closely correlated are wages and core PCE?","wages and core PCE"],
+  ["What's the correlation between inflation and joblessness?","inflation and joblessness"],
+  ["How does unemployment relate to inflation?","unemployment","inflation"],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.relationship,true,phrase);
+  assert.equal(command.series,first,phrase);
+  assert.equal(command.other,other,phrase);
+}
+assert.deepEqual(commands.parse("What is the connection between core PCE and wages from 2016 to 2019").period,["2016","2019"]);
+assert.equal(commands.parse("Do these two series move in opposite directions?").action,"plottedStatistic");
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");
