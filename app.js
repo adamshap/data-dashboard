@@ -1,6 +1,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
+const overviewPage = document.body?.dataset.overview !== undefined;
+const chartGenie = document.body?.dataset.dashboard === "genie";
 const spendingView = document.body?.dataset.dashboard === "spending";
 const laborView = document.body?.dataset.dashboard === "labor";
 const defaultSeries = laborView ? ["unrate", "vacancy_unemployment"] : spendingView ? ["real_pce"] : ["headline", "core"];
@@ -11,8 +13,8 @@ const dashboardSources = [
   {prefix:"labor-",origin:"Labor Market",page:"labor.html"}
 ];
 const foreignCatalogs=new Map();
-let catalogRequest, includeCommandCatalogs=false, appliedCatalogs=[];
-const downloadPrefix = laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
+let catalogRequest, includeCommandCatalogs=chartGenie, appliedCatalogs=[];
+const downloadPrefix = chartGenie ? "chart-genie" : laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
 let data,
   chart,
@@ -27,7 +29,7 @@ let recessionComparisonSequence=0;
 let previousRate = "year";
 let seriesFamily = "All";
 let manufacturingBasis = "real";
-let activityChartStyle = laborView ? "line" : "bar";
+let activityChartStyle = laborView || chartGenie ? "line" : "bar";
 let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false, pendingSelection=null;
 // Keep view preferences for this tab session only; source versions always load afresh.
 const viewStorageKey="economic-dashboard:view:"+downloadPrefix+":v1";
@@ -92,8 +94,9 @@ function hasReportedMeasures() {
   );
 }
 function isLaborView() { return typeof laborView !== "undefined" && laborView; }
+function isLaborSeries(s) { return isLaborView() || s.dashboardOrigin==="Labor Market"; }
 function isEmploymentCount(s) {
-  return isLaborView() && s.measure_type === "labor_level" && s.unit === "thousands" && !s.id.endsWith("_change") &&
+  return isLaborSeries(s) && s.measure_type === "labor_level" && s.unit === "thousands" && !s.id.endsWith("_change") &&
     ["Employment · Payroll levels","Employment · Household survey"].includes(s.group) && data.series.some(item=>item.id === s.id+"_change");
 }
 function employmentChangeValues(s) {
@@ -109,7 +112,7 @@ function selectedSeriesRate(s, rate) {
   if (!hasSeriesRates(s)) return "reported";
   const value = rate === "series" ? chartRates[s.id] || "year" : "year";
   const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
-  if (isLaborView() && resolved === "level" && s.levels?.some(Number.isFinite)) return resolved;
+  if (isLaborSeries(s) && resolved === "level" && s.levels?.some(Number.isFinite)) return resolved;
   if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
   return ["year","three","six","annualized","monthly"].find(h=>s.rates[h]?.some(Number.isFinite)) || "year";
 }
@@ -180,7 +183,7 @@ function valuesFor(s, rate) {
   if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
   if (rate === "change" && isEmploymentCount(s)) return employmentChangeValues(s);
   if (s.measure_type === "labor_level") return s.rates.reported;
-  if (typeof laborView !== "undefined" && laborView && rate === "level") return s.levels;
+  if (isLaborSeries(s) && rate === "level") return s.levels;
   if (["momentum", "sentiment", "index", "gap", "real_flow", "activity_level", "probability"].includes(s.measure_type)) return s.rates.reported;
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
@@ -214,7 +217,7 @@ function seriesAxisControl(s) {
   return compactSeriesSelect(select, select.value === "right" ? "Right axis" : "Left axis");
 }
 function selectedChartType() {
-  return (typeof spendingView !== "undefined" && spendingView) || isLaborView()
+  return (typeof spendingView !== "undefined" && spendingView) || isLaborView() || (typeof chartGenie!=="undefined" && chartGenie)
     ? typeof activityChartStyle === "undefined" ? "bar" : activityChartStyle
     : "line";
 }
@@ -249,7 +252,7 @@ function chartInputIds(ids=selected, catalog) {
 function quarterlyChart() {
   const ids=chartInputIds();
   const crossDashboard=data.series.some(s=>s.dashboardOrigin && ids.includes(s.id));
-  return (crossDashboard || (typeof spendingView!=="undefined" && spendingView) || isLaborView()) &&
+  return (crossDashboard || (typeof chartGenie!=="undefined" && chartGenie) || (typeof spendingView!=="undefined" && spendingView) || isLaborView()) &&
     data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly");
 }
 function asQuarterlySeries(s, dates) {
@@ -337,7 +340,7 @@ function laborSeriesName(s, grouped = false) {
   return name;
 }
 function displaySeriesName(s, grouped = false) {
-  if (isLaborView()) return laborSeriesName(s,grouped);
+  if (isLaborSeries(s)) return laborSeriesName(s,grouped);
   if (s.measure_type === "breadth" && !grouped) {
     const threshold={ge3:">=3%",ge4:">=4%",lt0:"<0%"}[s.id.split("_").at(-1)];
     return "Share of "+s.family+" categories with inflation "+threshold+", "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equally weighted");
@@ -570,6 +573,12 @@ function manufacturingBasisSelect(context) {
   select.value = manufacturingBasis;
   select.addEventListener("change", () => {
     const nextBasis=select.value;
+    if (overviewPage) {
+      manufacturingBasis=nextBasis;
+      renderHeatmap();
+      document.querySelector(`select[aria-label="${context}"]`)?.focus();
+      return;
+    }
     for (const s of data.series) {
       const next=manufacturingVariant(s.id,nextBasis,data.series);
       if (next !== s.id) {
@@ -652,7 +661,7 @@ function syncRateMode() {
   select.closest("label").hidden=true;
 }
 function rateChoices(forced, items = chartSeries()) {
-  if (isLaborView()) {
+  if (isLaborView() || (items.length && items.every(isLaborSeries))) {
     if (items.length === 1 && isEmploymentCount(items[0])) return [["level","Level"],["change",items[0].frequency === "Quarterly" ? "Quarterly change" : "Monthly change"]];
     if (forced === "reported") return [["reported","Published values"]];
     const quarterly = items.some(s=>s.frequency === "Quarterly");
@@ -779,25 +788,27 @@ function observationLabel(s) {
   });
 }
 function renderSourceDates() {
-  const sources = new Map();
-  for (const s of data.series) {
-    if (s.dashboardOrigin) continue;
-    const key = sourceReleaseKey(s);
-    if (!sources.has(key)) sources.set(key, []);
-    sources.get(key).push(s);
+  const catalogs=[{snapshot:data},...(typeof chartGenie!=="undefined" && chartGenie ? appliedCatalogs : [])];
+  const sources=new Map();
+  for (const {snapshot,origin} of catalogs) {
+    for (const item of snapshot.series) {
+      if (!origin && item.dashboardOrigin) continue;
+      const key=sourceReleaseKey(item);
+      if (!sources.has(key)) sources.set(key,[]);
+      sources.get(key).push({item,snapshot});
+    }
   }
   if (data.recessions)
-    sources.set(
-      "NBER recession dates / FRED",
-      [{ through: data.recessions.through }],
-    );
+    sources.set("NBER recession dates / FRED",[{item:{through:data.recessions.through},snapshot:data}]);
   $("source-date-rows").replaceChildren();
-  for (const [source, members] of sources) {
-    const row = document.createElement("tr");
-    const name = document.createElement("td"), dates = document.createElement("td");
-    name.textContent = sourceDisplayName(source);
-    dates.textContent = Array.from(new Set(members.map(observationLabel))).join(" · ");
-    const dated = isLaborView() ? members.map(s=>data.series_releases?.[s.id] || matchingRelease(source,[s])).filter((r,i)=>r && r.period === (members[i]?.source_period || members[i]?.through)) : [matchingRelease(source,members)].filter(Boolean);
+  for (const [source, entries] of sources) {
+    const row=document.createElement("tr"),name=document.createElement("td"),dates=document.createElement("td");
+    name.textContent=sourceDisplayName(source);
+    dates.textContent=Array.from(new Set(entries.map(({item})=>observationLabel(item)))).join(" · ");
+    const dated=entries.flatMap(({item,snapshot})=>{
+      const release=snapshot.series_releases?.[item.id] || matchingRelease(source,[item],snapshot);
+      return release?.period===(item.source_period || item.source_as_of || item.through) && release ? [release] : [];
+    });
     const releases=Array.from(new Map(dated.map(r=>[r.kind+"/"+r.date,r])).values());
     for (const release of releases.length ? releases : [null]) {
       const note = document.createElement(release ? "a" : "span");
@@ -841,8 +852,8 @@ function sourceDisplayName(key) {
     "BLS · Import prices": "Import prices",
   })[key] || key;
 }
-function matchingRelease(key, members) {
-  const r = data.source_releases?.[key];
+function matchingRelease(key, members, snapshot=data) {
+  const r = snapshot.source_releases?.[key];
   return r && members.every(s => r.period === (s.source_period || s.source_as_of || s.through)) ? r : null;
 }
 function recessionBands(labels, periods, quarterly = false) {
@@ -1108,7 +1119,7 @@ function visibleDates() {
 }
 function syncPicker() {
   const allChoices=pendingSelection || selected;
-  const choice=allChoices.filter(id=>!data.series.find(s=>s.id===id)?.dashboardOrigin);
+  const choice=chartGenie ? allChoices : allChoices.filter(id=>!data.series.find(s=>s.id===id)?.dashboardOrigin);
   $("series-count").textContent = "Choose series";
   $("series-badge").textContent = choice.length;
   $("series-picker")
@@ -1159,14 +1170,14 @@ function filterPicker() {
     let found = 0;
     group.querySelectorAll("label").forEach((label) => {
       const text = (
-        group.querySelector("legend").textContent +
+        (group.dataset.origin || "") + " " + group.querySelector("legend").textContent +
         " " +
         label.textContent +
         " " +
         label.dataset.definition
       ).toLowerCase();
       const show =
-        (seriesFamily === "All" || group.dataset.family === seriesFamily || isLaborView() && (seriesFamily === "Pay" ? ["Wages","Compensation & unit labor costs"].includes(group.dataset.family) : seriesFamily === "Jobs" && !["Wages","Compensation & unit labor costs"].includes(group.dataset.family))) &&
+        (seriesFamily === "All" || group.dataset.origin === seriesFamily || group.dataset.family === seriesFamily || isLaborView() && (seriesFamily === "Pay" ? ["Wages","Compensation & unit labor costs"].includes(group.dataset.family) : seriesFamily === "Jobs" && !["Wages","Compensation & unit labor costs"].includes(group.dataset.family))) &&
         terms.every((term) => text.includes(term));
       label.hidden = !show;
       if (show) found++;
@@ -1184,7 +1195,7 @@ function filterPicker() {
       details.open=details.dataset.wasOpen === "true" || Boolean(details.querySelector("input:checked"));delete details.dataset.searching;delete details.dataset.wasOpen;
     }
   });
-  document.querySelectorAll("#series-menu .picker-family, #series-menu .picker-subcategory").forEach(section=>{
+  document.querySelectorAll("#series-menu .picker-family, #series-menu .picker-subcategory, #series-menu .picker-dashboard").forEach(section=>{
     section.hidden=!Array.from(section.querySelectorAll("fieldset")).some(group=>!group.hidden);
   });
   $("series-empty").hidden = shown !== 0;
@@ -1347,15 +1358,37 @@ function pickerSourceTag(ids) {
   if (sources.every(s=>s.startsWith("Caldara"))) return "Caldara et al.";
   return "";
 }
+function chartGenieGroups(contributionGroups) {
+  const originGroups=new Map([["Inflation",[...seriesGroups,...contributionGroups]],
+    ...appliedCatalogs.map(({origin,snapshot})=>[origin,snapshot.groups || []])]);
+  const choices=[];
+  for (const [origin,groups] of originGroups) {
+    const available=new Map(data.series.filter(s=>(s.dashboardOrigin || "Inflation")===origin).map(s=>[s.id,s]));
+    const append=(name,ids)=>{
+      const members=ids.filter(id=>available.delete(id));
+      if (members.length) choices.push([name,members,undefined,undefined,undefined,undefined,origin]);
+    };
+    for (const [name,ids] of groups) append(name,ids);
+    const remainder=new Map();
+    for (const {id,group} of available.values()) {
+      const label=group || "Other measures";
+      if (!remainder.has(label)) remainder.set(label,[]);
+      remainder.get(label).push(id);
+    }
+    for (const [name,ids] of remainder) append(name,ids);
+  }
+  return choices;
+}
 function renderPicker() {
   $("series-menu").replaceChildren();
-  const disclosures=new Map(),families=new Map(),subcategories=new Map();
+  const disclosures=new Map(),families=new Map(),subcategories=new Map(),sections=new Map();
   const contributionGroups=Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
     const ids=data.series.filter(s=>!s.dashboardOrigin && s.contribution_scope===scope).map(s=>s.id);
     const family=config.family || "PCE";
     return ids.length && scope!=="gdp" ? [[family+" · Contributions to "+config.label,ids,family]] : [];
   });
-  for (const [name, ids, family, manufacturing, extra, subcategory] of laborPickerGroups([...visibleSeriesGroups(),...contributionGroups])) {
+  const groups=chartGenie ? chartGenieGroups(contributionGroups) : laborPickerGroups([...visibleSeriesGroups(),...contributionGroups]);
+  for (const [name, ids, family, manufacturing, extra, subcategory, origin] of groups) {
     const fieldset = document.createElement("fieldset"),
       legend = document.createElement("legend");
     legend.textContent = isLaborView() && name.startsWith(family+" · ") ? name.slice(family.length+3) : name;
@@ -1367,6 +1400,7 @@ function renderPicker() {
       legend.append(manufacturingBasisSelect("Manufacturing values"));
     }
     fieldset.dataset.family = family || name.split(" · ")[0];
+    if (origin) fieldset.dataset.origin=origin;
     fieldset.append(legend);
     const members=ids.map(id=>data.series.find(s=>s.id === id)).filter(Boolean);
     for (const {series:s,depth,parent} of heatmapHierarchy(members)) {
@@ -1397,6 +1431,14 @@ function renderPicker() {
       });
     }
     let host=$("series-menu");
+    if (origin) {
+      if (!sections.has(origin)) {
+        const section=document.createElement("section"),heading=document.createElement("h3");
+        section.className="picker-dashboard";heading.textContent=origin;
+        section.append(heading);host.append(section);sections.set(origin,section);
+      }
+      host=sections.get(origin);
+    }
     if (isLaborView()) {
       if (!families.has(family)) {
         const section=document.createElement("section"),heading=document.createElement("h3");section.className="picker-family";heading.textContent=family === "Compensation & unit labor costs" ? "Labor costs (BLS)" : family === "Flows" ? "Hiring & separations" : family;
@@ -1482,8 +1524,9 @@ function renderSources() {
       $("source-help").after(host);
     }
     host.replaceChildren();
+    const documented=new Set([...document.querySelectorAll("[data-source-series]")].flatMap(entry=>entry.dataset.sourceSeries.split(/\s+/)));
     for (const source of dashboardSources) {
-      const members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id));
+      const members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id) && !documented.has(s.id));
       if (!members.length) continue;
       const p=document.createElement("p"),link=document.createElement("a");
       link.href=source.page;link.textContent=source.origin;
@@ -1492,6 +1535,7 @@ function renderSources() {
     }
   }
   $("recession-source").hidden = !$("recessions").checked;
+  if (chartGenie) $("adp-credit").hidden=!sources.some(id=>id.startsWith("adp_"));
   $("source-help").textContent = sources.length
     ? "Sources and brief definitions for the selected series."
     : "Choose a series to see its source and definition.";
@@ -1594,7 +1638,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
     isBls: s.source === "BLS via FRED",
-    unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborView() && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
+    unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : isLaborSeries(s) && selectedSeriesRate(s,rate) === "level" ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
     seriesId:s.id,
     type,
     ...(stacked ? {stack:"contributions"} : {}),
@@ -1971,8 +2015,8 @@ function applyDateSlider(side) {
   syncDateSlider(true);updateDateRangeLabel();
   if(!sliderDrawPending) {sliderDrawPending=true;requestAnimationFrame(()=>{sliderDrawPending=false;draw();});}
 }
-for(const side of ["start","end"]) $("slider-"+side).addEventListener("input",()=>applyDateSlider(side));
-const sliderTrack=$("date-slider").querySelector(".date-slider-track");
+for(const side of ["start","end"]) $("slider-"+side)?.addEventListener("input",()=>applyDateSlider(side));
+const sliderTrack=$("date-slider")?.querySelector(".date-slider-track");
 let sliderPointer=null;
 function moveSliderPointer(event) {
   if(!sliderPointer || event.pointerId!==sliderPointer.id) return;
@@ -1980,14 +2024,14 @@ function moveSliderPointer(event) {
   $("slider-"+sliderPointer.side).value=String(Math.round(fraction*(sliderMonths.length-1)));
   applyDateSlider(sliderPointer.side);
 }
-sliderTrack.addEventListener("pointerdown",event=>{
+sliderTrack?.addEventListener("pointerdown",event=>{
   if(event.target.tagName==="INPUT" || event.button!==0 || !sliderMonths.length) return;
   const box=sliderTrack.getBoundingClientRect(),fraction=Math.max(0,Math.min(1,(event.clientX-box.left-7)/Math.max(1,box.width-14))),value=fraction*(sliderMonths.length-1);
   sliderPointer={id:event.pointerId,side:value<=(+$("slider-start").value + +$("slider-end").value)/2 ? "start" : "end"};
   sliderTrack.setPointerCapture(event.pointerId);event.preventDefault();moveSliderPointer(event);
 });
-sliderTrack.addEventListener("pointermove",moveSliderPointer);
-for(const event of ["pointerup","pointercancel","lostpointercapture"]) sliderTrack.addEventListener(event,()=>{sliderPointer=null;});
+sliderTrack?.addEventListener("pointermove",moveSliderPointer);
+for(const event of ["pointerup","pointercancel","lostpointercapture"]) sliderTrack?.addEventListener(event,()=>{sliderPointer=null;});
 
 function validRangeMonth(value, min, max) {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= min && value <= max;
@@ -2071,65 +2115,68 @@ function closeDateRange(restoreFocus = false) {
     if (restoreFocus) button.focus();
   }
 }
-for (const [side,button] of Object.entries(rangeButtons)) button.addEventListener("click",()=>{
-  if (!data) return;
-  if (rangeAnchor===button) {closeDateRange(true);return;}
-  if (!rangeDraft) rangeDraft={start:$("start").value,end:$("end").value};
-  $("source-dates").open=false;
-  $("series-picker").open=false;
-  rangeAnchor?.setAttribute("aria-expanded","false");
-  rangeAnchor=button;
-  button.setAttribute("aria-expanded","true");
-  rangeTarget=side;
-  rangeYear=Number(rangeDraft[side].slice(0,4));
-  rangePanel.hidden=false;
-  renderDateRange();
-  $("range-"+side+"-target").focus({preventScroll:true});
-});
-for (const target of ["start", "end"])
-  $("range-" + target + "-target").onclick = () => {
-    rangeTarget = target;
-    rangeYear = Number(rangeDraft[target].slice(0, 4));
+function initDateRangeControls() {
+  for (const [side,button] of Object.entries(rangeButtons)) button.addEventListener("click",()=>{
+    if (!data) return;
+    if (rangeAnchor===button) {closeDateRange(true);return;}
+    if (!rangeDraft) rangeDraft={start:$("start").value,end:$("end").value};
+    $("source-dates").open=false;
+    $("series-picker").open=false;
+    rangeAnchor?.setAttribute("aria-expanded","false");
+    rangeAnchor=button;
+    button.setAttribute("aria-expanded","true");
+    rangeTarget=side;
+    rangeYear=Number(rangeDraft[side].slice(0,4));
+    rangePanel.hidden=false;
     renderDateRange();
-  };
-$("range-year").onchange = () => { rangeYear = Number($("range-year").value); renderDateRange(); };
-$("range-year-prev").onclick = () => { rangeYear--; renderDateRange(); };
-$("range-year-next").onclick = () => { rangeYear++; renderDateRange(); };
-$("range-months").onclick = (event) => {
-  const button = event.target.closest("button[data-month]");
-  if (!button || button.disabled || !rangeDraft) return;
-  rangeDraft = selectRangeMonth(rangeDraft, button.dataset.month, rangeTarget, $("start").min, $("end").max);
-  if (rangeTarget === "start") {
-    rangeTarget = "end";
-    rangeYear = Number(rangeDraft.end.slice(0, 4));
-  }
-  renderDateRange();
-  $("range-" + rangeTarget + "-target").focus();
-};
-$("range-cancel").onclick = () => closeDateRange(true);
-$("range-apply").onclick = () => {
-  if (!rangeDraft || !validRangeMonth(rangeDraft.start, $("start").min, $("end").max) ||
-      !validRangeMonth(rangeDraft.end, rangeDraft.start, $("end").max)) return;
-  $("start").value = rangeDraft.start;
-  $("end").value = rangeDraft.end;
-  closeDateRange(true);
-  $("end").dispatchEvent(new Event("change", { bubbles: true }));
-};
-function dismissDateRange(event) {
-  if (event.key==="Escape" && rangeDraft) {event.preventDefault();closeDateRange(true);}
-}
-for (const control of [rangePanel,...Object.values(rangeButtons)]) {
-  control.addEventListener("keydown",dismissDateRange);
-  control.addEventListener("focusout",event=>{
-    if (rangeDraft && event.relatedTarget && !dateRangeContains(event.relatedTarget)) closeDateRange();
+    $("range-"+side+"-target").focus({preventScroll:true});
   });
+  for (const target of ["start", "end"])
+    $("range-" + target + "-target").onclick = () => {
+      rangeTarget = target;
+      rangeYear = Number(rangeDraft[target].slice(0, 4));
+      renderDateRange();
+    };
+  $("range-year").onchange = () => { rangeYear = Number($("range-year").value); renderDateRange(); };
+  $("range-year-prev").onclick = () => { rangeYear--; renderDateRange(); };
+  $("range-year-next").onclick = () => { rangeYear++; renderDateRange(); };
+  $("range-months").onclick = (event) => {
+    const button = event.target.closest("button[data-month]");
+    if (!button || button.disabled || !rangeDraft) return;
+    rangeDraft = selectRangeMonth(rangeDraft, button.dataset.month, rangeTarget, $("start").min, $("end").max);
+    if (rangeTarget === "start") {
+      rangeTarget = "end";
+      rangeYear = Number(rangeDraft.end.slice(0, 4));
+    }
+    renderDateRange();
+    $("range-" + rangeTarget + "-target").focus();
+  };
+  $("range-cancel").onclick = () => closeDateRange(true);
+  $("range-apply").onclick = () => {
+    if (!rangeDraft || !validRangeMonth(rangeDraft.start, $("start").min, $("end").max) ||
+        !validRangeMonth(rangeDraft.end, rangeDraft.start, $("end").max)) return;
+    $("start").value = rangeDraft.start;
+    $("end").value = rangeDraft.end;
+    closeDateRange(true);
+    $("end").dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  function dismissDateRange(event) {
+    if (event.key==="Escape" && rangeDraft) {event.preventDefault();closeDateRange(true);}
+  }
+  for (const control of [rangePanel,...Object.values(rangeButtons)]) {
+    control.addEventListener("keydown",dismissDateRange);
+    control.addEventListener("focusout",event=>{
+      if (rangeDraft && event.relatedTarget && !dateRangeContains(event.relatedTarget)) closeDateRange();
+    });
+  }
+  document.addEventListener("pointerdown",event=>{
+    if (rangeDraft && !dateRangeContains(event.target)) closeDateRange();
+  });
+  window.addEventListener("resize",positionDateRange);
 }
-document.addEventListener("pointerdown",event=>{
-  if (rangeDraft && !dateRangeContains(event.target)) closeDateRange();
-});
+if (!overviewPage) initDateRangeControls();
 document.addEventListener("click",dismissDefinitions);
 document.addEventListener("keydown",dismissDefinitions);
-window.addEventListener("resize",positionDateRange);
 function heatmapEligible(s) {
   if (!s.rates.reported) return Boolean(s.rates[selectedSeriesRate(s, "heatmap")]);
   return ["percent","pp","ratio","share","per_1000"].includes(s.unit)
@@ -2272,7 +2319,7 @@ function heatmapGroupLabels(group, grouped = false) {
   return {family:family === "Flows" ? "Job flows" : family,title:parts.join(" · ")};
 }
 function renderHeatmap() {
-  if (!data) return;
+  if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr"), rate = "heatmap";
@@ -2364,6 +2411,7 @@ function renderHeatmap() {
 }
 let heatmapMobileView = "current";
 function syncHeatmapView() {
+  if (!$("heatmap-table")) return;
   const compact = window.matchMedia("(max-width: 640px)").matches,
     fullDesktop = window.matchMedia("(min-width: 1024px)").matches,
     currentOnly = compact && heatmapMobileView === "current";
@@ -2404,14 +2452,14 @@ function focusHeatmapCell(button) {
   button.tabIndex = 0;
   $("heatmap-detail").textContent = button.dataset.description;
 }
-$("heatmap-body").addEventListener("click", event => {
+$("heatmap-body")?.addEventListener("click", event => {
   const button = event.target.closest(".heatmap-cell");
   if (button) focusHeatmapCell(button);
 });
-$("heatmap-body").addEventListener("focusin", event => {
+$("heatmap-body")?.addEventListener("focusin", event => {
   if (event.target.matches(".heatmap-cell")) focusHeatmapCell(event.target);
 });
-$("heatmap-body").addEventListener("keydown", event => {
+$("heatmap-body")?.addEventListener("keydown", event => {
   const button = event.target.closest(".heatmap-cell");
   if (!button) return;
   let row = Number(button.dataset.row), column = Number(button.dataset.column);
@@ -2439,14 +2487,14 @@ function laborHeatmapVisible(s) {
 if (isLaborView()) $("labor-heatmap-family").addEventListener("change",()=>{renderHeatmap();syncHeatmapView();});
 // Keep native momentum scrolling inside the table. The edge guard backs up
 // overscroll containment on browsers that otherwise hand the gesture to the page.
-const heatmapScroller = $("heatmap-table").closest(".heatmap-scroll");
+const heatmapScroller = $("heatmap-table")?.closest(".heatmap-scroll");
 let heatmapTouch = null;
-heatmapScroller.addEventListener("touchstart", event => {
+heatmapScroller?.addEventListener("touchstart", event => {
   heatmapTouch = event.touches.length === 1
     ? {x: event.touches[0].clientX, y: event.touches[0].clientY, lastY: event.touches[0].clientY, axis: null}
     : null;
 }, {passive: true});
-heatmapScroller.addEventListener("touchmove", event => {
+heatmapScroller?.addEventListener("touchmove", event => {
   if (!heatmapTouch || event.touches.length !== 1) return;
   const touch = event.touches[0], dx = touch.clientX - heatmapTouch.x, dy = touch.clientY - heatmapTouch.y,
     delta = heatmapTouch.lastY - touch.clientY;
@@ -2458,8 +2506,8 @@ heatmapScroller.addEventListener("touchmove", event => {
     event.preventDefault();
 }, {passive: false});
 for (const event of ["touchend", "touchcancel"])
-  heatmapScroller.addEventListener(event, () => heatmapTouch = null, {passive: true});
-heatmapScroller.addEventListener("wheel", event => {
+  heatmapScroller?.addEventListener(event, () => heatmapTouch = null, {passive: true});
+heatmapScroller?.addEventListener("wheel", event => {
   if (!event.ctrlKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX) && event.cancelable &&
       heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, event.deltaY))
     event.preventDefault();
@@ -2538,6 +2586,10 @@ async function load(initial = false) {
     month(data.bea_through) +
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
   $("excel").href = (isLaborView() ? "labor.xlsx?v=" : spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
+  if (typeof chartGenie!=="undefined" && chartGenie) {
+    for (const {prefix,version:released} of catalogs)
+      $(prefix+"excel").href=prefix.slice(0,-1)+".xlsx?v="+released;
+  }
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
     $(id).min = chartHistoryStart();
@@ -2572,7 +2624,7 @@ function save(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 for (const id of ["start", "end", "rate"])
-  $(id).addEventListener("change", () => {
+  $(id)?.addEventListener("change", () => {
     if ($("start").value > $("end").value) $("start").value = $("end").value;
     if (id !== "rate")
       document
@@ -2584,7 +2636,7 @@ for (const id of ["start", "end", "rate"])
 document
   .querySelectorAll("[data-years]")
   .forEach((b) => (b.onclick = () => setRange(b.dataset.years)));
-$("series-search").addEventListener("input", filterPicker);
+$("series-search")?.addEventListener("input", filterPicker);
 $("source-dates").addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     $("source-dates").open = false;
@@ -2594,7 +2646,7 @@ $("source-dates").addEventListener("keydown", (event) => {
 document.addEventListener("pointerdown", (event) => {
   if (!$("source-dates").contains(event.target)) $("source-dates").open = false;
 });
-$("recessions").addEventListener("change", () => {
+$("recessions")?.addEventListener("change", () => {
   renderSources();
   draw();
 });
@@ -2613,7 +2665,7 @@ function selectFamily(family) {
 document.querySelectorAll("button[data-family]").forEach((button) => {
   button.addEventListener("click", () => selectFamily(button.dataset.family));
 });
-$("series-reset").onclick = () => {
+if (!overviewPage) $("series-reset").onclick = () => {
   $("series-search").value = "";
   if (spendingView && manufacturingBasis !== "real") {
     manufacturingBasis = "real";
@@ -2623,7 +2675,7 @@ $("series-reset").onclick = () => {
   selectFamily("All");
   changeSelection([...defaultSeries]);
 };
-$("series-done").onclick = () => {
+if (!overviewPage) $("series-done").onclick = () => {
   $("series-picker").removeAttribute("open");
   $("series-picker").querySelector("summary").focus();
 };
@@ -2636,7 +2688,7 @@ document.querySelectorAll("[data-chart-style]").forEach(button => {
   });
 });
 function positionPicker() {
-  if (!$("series-picker").open) return;
+  if (!$("series-picker")?.open) return;
   const box = $("series-picker").getBoundingClientRect();
   const top = window.visualViewport?.offsetTop || 0;
   const height = window.visualViewport?.height || window.innerHeight;
@@ -2662,7 +2714,7 @@ function positionPicker() {
   panel.style.bottom=upward ? "calc(100% + 6px)" : "auto";
   panel.style.maxHeight=Math.min(600,upward ? above : below)+"px";
 }
-$("series-picker").addEventListener("toggle", () => {
+$("series-picker")?.addEventListener("toggle", () => {
   if (!$("series-picker").open) {
     $("series-search").value = "";
     filterPicker();
@@ -2675,12 +2727,11 @@ $("series-picker").addEventListener("toggle", () => {
 });
 $("source-dates").addEventListener("toggle",()=>{
   if ($("source-dates").open) {
-    $("series-picker").open=false;
-    closeDateRange();
+    if (!overviewPage) { $("series-picker").open=false;closeDateRange(); }
     if(data) renderSourceDates();
   }
 });
-if (typeof IntersectionObserver!=="undefined") {
+if (overviewPage && typeof IntersectionObserver!=="undefined") {
   const observer=new IntersectionObserver(entries=>{
     if (entries.some(entry=>entry.isIntersecting)) {heatmapVisible=true;renderHeatmap();observer.disconnect();}
   },{rootMargin:"200px"});
@@ -2689,10 +2740,10 @@ if (typeof IntersectionObserver!=="undefined") {
 window.addEventListener("resize", positionPicker);
 window.visualViewport?.addEventListener("resize", positionPicker);
 document.addEventListener("click", (e) => {
-  if (!$("series-picker").contains(e.target))
+  if ($("series-picker") && !$("series-picker").contains(e.target))
     $("series-picker").removeAttribute("open");
 });
-$("series-picker").addEventListener("keydown", (e) => {
+$("series-picker")?.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     $("series-picker").removeAttribute("open");
     $("series-picker").querySelector("summary").focus();
@@ -2706,7 +2757,7 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
         (s) =>
           displaySeriesName(s) +
           " (" +
-          (isLaborView() ? (isEmploymentCount(s) ? seriesRateLabel(s,rate) : s.measure_type === "labor_level" || selectedSeriesRate(s,rate) === "level" ? s.level_unit : seriesRateLabel(s,rate)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on "+axisSide(s)+" axis" : s.unit === "share"
+          (isLaborSeries(s) ? (isEmploymentCount(s) ? seriesRateLabel(s,rate) : s.measure_type === "labor_level" || selectedSeriesRate(s,rate) === "level" ? s.level_unit : seriesRateLabel(s,rate)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on "+axisSide(s)+" axis" : s.unit === "share"
             ? "share; right axis"
             : seriesRateLabel(s,rate)) +
           (s.unit === "pp" ? "; pp" : "") +
@@ -2722,7 +2773,7 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
     ]),
   ];
 }
-$("csv").onclick = () => {
+if (!overviewPage) $("csv").onclick = () => {
   const rows=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
   for (const dataset of chart.data.datasets.filter(item=>item.isAnalysis)) {
     rows[0].push(dataset.label);
@@ -2752,6 +2803,12 @@ function chartTitle() {
   if (typeof chart!=="undefined" && chart?.data.datasets.some(d=>d.stack==="contributions")) {
     const breakdown=contributionBreakdowns[items.map(contributionScope).find(Boolean)];
     if (breakdown?.title) return breakdown.title;
+  }
+  if (typeof chartGenie!=="undefined" && chartGenie && items.some(s=>s.dashboardOrigin)) {
+    if (items.every(s=>s.contribution_scope==="gdp")) return "Contributions to Real GDP Growth";
+    if (items.length===1) return displaySeriesName(items[0]);
+    const topics=dashboardSources.map(({origin})=>origin).filter(origin=>items.some(s=>(s.dashboardOrigin || "Inflation")===origin));
+    return new Intl.ListFormat("en",{type:"conjunction"}).format(topics);
   }
   if (contributionScopes.size===1)
     return contributionBreakdowns[[...contributionScopes][0]].label+" Inflation Contributions";
@@ -2957,7 +3014,7 @@ function createPngTitleDialog() {
   return dialog;
 }
 let pngTitleDialog;
-$("png").onclick = event => {
+if (!overviewPage) $("png").onclick = event => {
   if (!desktopChartStyling() || event.pointerType === "touch") {
     exportChart("download");
     return;
@@ -2968,17 +3025,37 @@ $("png").onclick = event => {
   pngTitleDialog.showModal();
   input.select();
 };
-$("share").onclick = () => exportChart("share");
-const startup=load(true).catch((error) => {
+if (!overviewPage) $("share").onclick = () => exportChart("share");
+async function loadOverview() {
+  const request=++loadRequest;
+  const manifest=await readDashboardManifest(dataPrefix);
+  if (version===manifest.version) return;
+  const next=await DashboardData.load(manifest,dataPrefix,[]);
+  if (request!==loadRequest) return;
+  if (!next.series?.length || next.bea_through!==manifest.bea_through) throw Error("Incomplete data snapshot");
+  data=next;
+  if (spendingView || laborView) seriesGroups=data.groups;
+  version=manifest.version;
+  const period=month(data.bea_through);
+  $("status").textContent=laborView ? "Payrolls through "+period
+    : spendingView ? "Data through "+month(data.latest_month || data.bea_through)
+      : "PCE through "+period+(data.cpi_through ? " · CPI through "+month(data.cpi_through) : "");
+  const topic=laborView ? "labor" : spendingView ? "activity" : "inflation";
+  window.dispatchEvent(new CustomEvent(topic+"-data-updated",{detail:{version}}));
+  if ($("source-dates").open) renderSourceDates();
+  renderHeatmap();
+}
+const refreshDashboard=overviewPage ? loadOverview : load;
+const startup=refreshDashboard(true).catch((error) => {
   console.error("Dashboard load failed",error);
-  $("chart-feedback").textContent="Unable to load the data. Please refresh to try again.";
+  if ($("chart-feedback")) $("chart-feedback").textContent="Unable to load the data. Please refresh to try again.";
   $("status").textContent="Data unavailable";
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") load().catch(() => {});
+  if (document.visibilityState === "visible") refreshDashboard().catch(() => {});
 });
 setInterval(() => {
-  if (document.visibilityState === "visible") load().catch(() => {});
+  if (document.visibilityState === "visible") refreshDashboard().catch(() => {});
 }, 300000);
 
 
@@ -3104,7 +3181,7 @@ function setChartStyle(change) {
   chartStyleMenu.style.top = Math.max(12, Math.min(top, innerHeight - chartStyleMenu.offsetHeight - 12)) + "px";
 }
 
-initChartStyleMenu();
+if (!overviewPage) initChartStyleMenu();
 
 
 // Browser-only analysis uses the chart's selected rates, units and frequency.
@@ -5467,10 +5544,10 @@ function initChartCommands() {
   panel.className="chart-commands";
   panel.setAttribute("aria-label","Chart commands");
   panel.innerHTML=`
-    <label class="command-label" for="chart-command">Chart command</label>
+    <label class="command-label" for="chart-command">Describe the chart you want</label>
     <form>
       <div class="command-field">
-        <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Describe the chart you want…" aria-describedby="command-help">
+        <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Enter a request…" aria-describedby="command-help">
         <div class="command-ghost" aria-hidden="true" hidden>
           <span class="command-ghost-text"><span class="command-ghost-prefix"></span><span class="command-ghost-suffix"></span></span>
         </div>
@@ -6047,7 +6124,7 @@ function initChartCommands() {
   document.querySelector(".toolbar").before(panel);
   updateSuggestions();
 }
-initChartCommands();
+if (!overviewPage) initChartCommands();
 for (const event of ["inflation-data-updated","activity-data-updated","labor-data-updated"]) {
   window.addEventListener(event,()=>{
     const query=recessionQuery;

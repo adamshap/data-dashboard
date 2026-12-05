@@ -7,7 +7,7 @@ const condensed=ctx.chartContextNote(raw);
 assert.ok(!condensed.includes('contributions, in percentage points'));
 for(const fragment of ['unavailable','CPI gaps','incomplete quarters']) assert.ok(condensed.includes(fragment),'Keep chart-specific exceptions');
 assert.ok(raw.includes('contributions, in percentage points'),'Condensing the panel does not mutate the complete export note');
-for(const file of ['index.html','spending.html','labor.html']) {
+for(const file of ['chart-genie.html']) {
  const html=fs.readFileSync(path.join(root,file),'utf8'),panel=html.slice(html.indexOf('<details class="sources">'),html.indexOf('</details>',html.indexOf('<details class="sources">')));
  assert.ok(panel.includes('Sources &amp; notes'));
  assert.ok(!html.includes('class="chart-notes"') && !html.includes('class="source-credits"'),'One disclosure replaces the three overlapping controls');
@@ -17,9 +17,9 @@ for(const file of ['index.html','spending.html','labor.html']) {
  const entries=Array.from(panel.matchAll(/<p\b[^>]*data-source-series="([^"]+)"[^>]*>([\s\S]*?)<\/p>/g)),seen=new Set();
  for(const [,ids,body] of entries) {const key=ids+' '+body.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();assert.ok(!seen.has(key),'Remove duplicate source entries');seen.add(key);}
 }
-const inflation=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const inflation=fs.readFileSync(path.join(root,'chart-genie.html'),'utf8');
 for(const required of ['Lansing and Shapiro (2026)','Mahedy and Shapiro (2017)','CC BY-SA 4.0','FRBNY disclaims','not official estimates']) assert.ok(inflation.includes(required),'Retain attribution: '+required);
-const activity=fs.readFileSync(path.join(root,'spending.html'),'utf8');
+const activity=fs.readFileSync(path.join(root,'chart-genie.html'),'utf8');
 assert.ok(activity.includes('Buckman, Shapiro, Sudhof and Wilson (2020)'));
 assert.ok(activity.includes('University of Michigan Surveys of Consumers'));
 assert.ok(source.includes('Data © ADP; noncommercial informational use.'));

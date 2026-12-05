@@ -47,7 +47,7 @@ for (const [group,ids] of ctx.heatmapGroups(data.groups)) {
  const original=ids.map(id=>get(id).name),short=ids.map(id=>ctx.laborSeriesName(get(id),true));
  if (new Set(original).size === ids.length) assert.equal(new Set(short).size,ids.length,group+' must keep each measure distinguishable');
 }
-const html=fs.readFileSync(path.join(__dirname,'../../labor.html'),'utf8');assert.ok(html.includes('data-dashboard="labor"'));assert.ok(html.includes('id="share"'));assert.ok(html.includes('id="labor-heatmap-family"'));
+const html=fs.readFileSync(path.join(__dirname,'../../labor.html'),'utf8');assert.ok(html.includes('data-dashboard="labor"'));assert.ok(!html.includes('id="share"'));assert.ok(fs.readFileSync(path.join(__dirname,'../../chart-genie.html'),'utf8').includes('id="share"'));assert.ok(html.includes('id="labor-heatmap-family"'));
 console.log('Labor: native units, mixed-unit comparison, quarterly rates, growth/level separation, heat-map baselines and mobile sharing passed.');
 
 vm.runInContext(source.slice(source.indexOf("function laborPickerGroups("),source.indexOf("function renderPicker("))+source.slice(source.indexOf("function heatmapHierarchy("),source.indexOf("function renderHeatmap(")),ctx);

@@ -16,7 +16,7 @@ for(const [start,end] of [['1900-01','2099-12'],['2099-01','2099-12'],['1900-01'
  assert.ok(s.start>=0 && s.end<s.months.length && s.start<=s.end);
 }
 assert.equal(ctx.dateSliderState([], '2025-01','2026-10','','',false).months.length,0);
-for(const page of ['index.html','spending.html','labor.html']) {
+for(const page of ['chart-genie.html']) {
  const html=fs.readFileSync(path.join(root,page),'utf8');
  assert.ok(!html.includes('selected-table-section'),'Removed table is absent from '+page);
  assert.ok(html.indexOf('class="sources"')>html.indexOf('id="chart"') && html.indexOf('class="sources"')<html.indexOf('class="chart-actions"'),'Sources follow the chart in '+page);
@@ -31,3 +31,13 @@ for(const page of ['index.html','spending.html','labor.html']) {
   assert.ok(html.indexOf('id="'+id+'"')>footer,id+' is in the footer of '+page);
 }
 console.log('Date sliders preserve monthly/quarterly bounds. Date controls follow the chart and release details sit in the footer.');
+
+for (const page of ["index.html","spending.html","labor.html"]) {
+ const html=fs.readFileSync(path.join(root,page),"utf8");
+ assert.ok(html.includes('href="chart-genie.html">Chart Genie</a>'));
+ assert.ok(html.includes('id="heatmap-table"') && html.includes('barometer-dial'));
+ assert.ok(!html.includes('id="chart"') && !html.includes('id="series-picker"') && !html.includes('assets/chart-commands.js'));
+}
+const genie=fs.readFileSync(path.join(root,"chart-genie.html"),"utf8");
+assert.ok(genie.includes('href="chart-genie.html" aria-current="page">Chart Genie</a>'));
+assert.ok(genie.includes('id="series-picker"') && !genie.includes('id="heatmap-table"'));

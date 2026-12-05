@@ -11,7 +11,7 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   const pen={fillRect(){},drawImage(){},measureText:t=>({width:t.length*12}),fillText:t=>painted.push(t)};
   const document={fonts:{ready:Promise.resolve()},createElement:()=>({getContext:()=>pen,toBlob:fn=>fn({type:"image/png"})})};
   const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},chartAxes:{},horizons:["monthly","annualized","three","six","year"],colors:["#174f7c"],activityChartStyle:spendingView?"bar":"line",format:v=>v==null?"—":v.toFixed(2),$:id=>nodes[id],document,month:d=>d,recessionPlugin:{},recessionOptions:()=>({}),chartEvents:[],Chart:class {constructor(canvas,config){exported=config;}destroy(){}},visibleDates:()=>ctx.dates});
-  vm.runInContext(section("function hasReportedMeasures()","function latest()")+section("function axisLabel(","function syncPicker(")+section("function heatmapSeries(","function renderHeatmap(")+section("function chartValuesFor(","function draw(")+section("function chartCSVRows(",'$("csv").onclick')+section("function chartTitle()","async function exportChart("),ctx);
+  vm.runInContext(section("function hasReportedMeasures()","function latest()")+section("function axisLabel(","function syncPicker(")+section("function heatmapSeries(","function renderHeatmap(")+section("function chartValuesFor(","function draw(")+section("function chartCSVRows(",'if (!overviewPage) $("csv").onclick')+section("function chartTitle()","async function exportChart("),ctx);
   for (const raw of data.series) {
    ctx.selected=[raw.id];ctx.chartAxes={};
    const item=ctx.chartSeries()[0];
