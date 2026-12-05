@@ -1374,7 +1374,7 @@ const ChartCommands = (() => {
   const colorPossessive=new RegExp("^(?:change|set|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) ("+colorValue+"))?$","i");
   const paintColor=new RegExp("^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|i want|i'd like|i would like) (.+?) (?:to (?:be )?|in |as |with )?("+colorValue+")$","i");
   const useColor=new RegExp("^(?:use|apply|give) (?:the colou?r )?("+colorValue+") (?:for|to|on) (.+)$","i");
-  const styleChange=/^(?:make|turn|set|change|adjust|render) (.+?) (?:a (?:bit|little) |slightly |much )?(lighter|darker|brighter|thicker|thinner|bolder|wider|narrower|heavier|slimmer|more .+?)(?: by (\d+(?:\.\d+)?) ?%)?$/i;
+  const styleChange=/^(?:make|turn|set|change|adjust|render|give) (.+?) (?:(?:to|as|in) )?(?:a (?:bit|little) |slightly |much |an? )?(lighter|darker|brighter|paler|deeper|thicker|thinner|bolder|wider|narrower|heavier|slimmer|more .+?)(?: (?:colou?r|shade|tone|hue))?(?: by (\d+(?:\.\d+)?) ?%)?$/i;
   function styleAdjustment(text) {
     const phrase=text.match(styleChange);
     const short=text.match(/^(lighten|darken|thicken|thin) (.+)$/i);
@@ -1387,7 +1387,7 @@ const ChartCommands = (() => {
       .replace(/(?:'s)? (?:line colou?r|bar colou?r|colou?r|line width|line weight)$/i,""));
     const factor=percentage===undefined ? .25 : Math.max(.01,Math.min(1,Number(percentage)/100));
     const width=/^(?:thicker|thinner|bolder|wider|narrower|heavier|slimmer)$/.test(intent);
-    const color=/^(?:lighter|brighter)$/.test(intent) ? "#ffffff" : intent==="darker" ? "#000000"
+    const color=/^(?:lighter|brighter|paler)$/.test(intent) ? "#ffffff" : /^(?:darker|deeper)$/.test(intent) ? "#000000"
       : intent.startsWith("more ") ? commandColor(intent.slice(5)) : undefined;
     if (!width && !color) return null;
     const adjustment=width ? {widthFactor:/^(?:thinner|narrower|slimmer)$/.test(intent) ? 1-factor : 1+factor} : {color,factor};
@@ -1413,17 +1413,22 @@ const ChartCommands = (() => {
       (label,subject)=>/^(?:(?:the|this|that|my|current|selected|plotted) ?)+$/i.test(subject) ? label : subject);
     return {action:"color",...(series ? {series} : {}),...(name ? {colorName:name,color} : {})};
   }
-  const stackObject="(?:stack(?:ed)?(?: bar(?:s| chart| graph| plot))?|bar stacks?|stack order|stacked contributions?|contributions?|components?|segments?|layers?|bars?)";
+  const stackObject="(?:stack(?:ed)?(?: bars?| bar chart| bar graph| bar plot| columns?| chart)?|bar stacks?|stack(?:ing)? order|stacked contributions?|contributions?|components?|segments?|layers?|bars?|pieces?|sections?)";
+  const stackSubject="(?:(?:the|these|those|my|current|plotted) )?"+stackObject;
   const stackPlacement="(?:(?:in|of) (?:the )?stack|(?:on|of) (?:the |this )?(?:stacked )?(?:bar )?(?:chart|graph|plot))";
-  const stackDirection="(?:(?:from )?(top|bottom)[ -](?:to|up to)[ -](top|bottom))";
-  const stackReverse=new RegExp("^(?:(?:reverse|invert|flip|switch around) (?:the )?(?:order (?:of|in) (?:the )?)?"+stackObject+
-    "(?: order)?|(?:put|show|sort|display|reorder) (?:the )?"+stackObject+" in reverse(?: order)?)$","i");
-  const stackArrangeLead="(?:the )?(?:order (?:of|in) (?:the )?)?"+stackObject+
+  const stackDirection="(?:(?:from )?(top|bottom|base)[ -](?:to|up to)[ -](top|bottom|base))";
+  const stackArrangeVerb="(?:reorder|re-order|rearrange|re-arrange|arrange|order|organize|organise|reorganize|reorganise|sort|set|change|adjust|reshuffle|shuffle|move around|restack|re-stack|resequence|switch up|change up|use|put|stack)";
+  const stackReverse=new RegExp("^(?:(?:reverse|invert|flip|switch around|turn upside down) (?:(?:the )?(?:order (?:of|in) )?"+stackSubject+
+    "|(?:the )?order)(?: order)?|(?:put|show|sort|display|reorder|arrange|rearrange) "+stackSubject+" (?:in reverse(?: order)?|in (?:the )?opposite order|backwards?|upside down))$","i");
+  const stackArrangeLead="(?:(?:the )?order (?:of|in) )?"+stackSubject+
     "(?: order)?(?: (?:as follows|like this|in (?:this|the following) order|to read|with|as|to|in))?";
-  const stackArrange=new RegExp("^(?:reorder|rearrange|arrange|order|organize|sort|set|change|use|put|stack) "+
+  const stackArrange=new RegExp("^"+stackArrangeVerb+" "+
     stackArrangeLead+"(?: *[:=] *| )(.+)$","i");
-  const stackListPrefix=new RegExp("^"+politeLead+"(?:(?:reorder|rearrange|arrange|order|organize|set|change|stack) "+
-    stackArrangeLead+"|stack order|"+stackDirection+")(?= |[:=]|$)","i");
+  const stackListPrefix=new RegExp("^"+politeLead+"(?:"+stackArrangeVerb+" "+
+    stackArrangeLead+"|stack(?:ing)? order|"+stackDirection+")(?= |[:=]|$)","i");
+  const stackOrderPrompt=new RegExp("^(?:"+stackArrangeVerb+" "+stackSubject+
+    "|(?:change|set|adjust) (?:the )?order(?: of "+stackSubject+")?|(?:change|adjust) how (?:the |these )?bars are stacked|"+
+    "(?:rearrange|reorder|restack)(?: them| it)?)$","i");
   function stackOrderOperand(typed) {
     const head=typed.match(stackListPrefix)?.[0];
     if (!head || /;|\bthen\s+(?:show|plot|add|include|overlay|remove|change|set|make|switch|reorder|reverse|filter|detrend)\b/i.test(typed)) return null;
@@ -1437,9 +1442,10 @@ const ChartCommands = (() => {
   }
   const stackListOnly=new RegExp("^(?:stack|(?:use|set|change to) (?:this|the following) (?:stack )?order(?: *:)?|"+
     stackObject+" (?:order|in (?:this|the following) order|from bottom to top|from top to bottom)(?: *:)?)(?: | *: *)(.+)$","i");
-  const stackSort=new RegExp("^(?:sort|rank|order|arrange|reorder|show) (?:the )?"+stackObject+
-    "(?: (?:in|by|from))? (alphabetically|alphabetical(?: order)?|a[- ]?z|z[- ]?a|largest to smallest|smallest to largest|largest first|smallest first|biggest first|"+
-    "descending(?: order)?|ascending(?: order)?|by magnitude|by (?:absolute|absolute contribution)(?: size| value)?)$","i");
+  const stackSort=new RegExp("^(?:(?:sort|rank|order|arrange|reorder|rearrange|organize|organise|show) "+stackSubject+" (?:in |by |from )?|(?:sort|rank|order) by )(alphabetically|alphabetical(?: order)?|a[- ]?(?:to[- ]?)?z|z[- ]?(?:to[- ]?)?a|"+
+    "reverse alphabetical(?: order)?|largest to smallest|smallest to largest|highest to lowest|lowest to highest|"+
+    "largest first|smallest first|biggest first|descending(?: order)?|ascending(?: order)?|"+
+    "(?:by )?(?:absolute(?: contribution)?(?: size| value| magnitude)?|(?:contribution )?size|magnitude)(?: (?:largest|smallest) first)?)$","i");
   const plottedStackSubject="(?:(?:the|these|those|both|all|two|three|four|five|current|selected|plotted) )*(?:contribution (?:series|bars|components)|contributions?|series|bars|components|them)";
   const plottedStackPosition="(?:together|(?:on|over) top of (?:each other|one another)|one (?:on top of|above|over) the other|vertically|into (?:a|one) stack)";
   const stackPlotted=new RegExp("^(?:"+politeLead+")(?:stack "+plottedStackSubject+"(?: "+plottedStackPosition+")?|combine "+plottedStackSubject+" into (?:a|one) stack|"+
@@ -1475,13 +1481,15 @@ const ChartCommands = (() => {
     const sort=text.match(stackSort);
     if (sort) {
       const key=sort[1].toLowerCase();
-      const by=key.startsWith("alphabet") || /^a[- ]?z$/.test(key) ? "alphabetical" :
-        /^z[- ]?a$/.test(key) ? "reverseAlphabetical" : /magnitude|absolute/.test(key) ? "magnitude" :
-        /^(?:smallest|ascending)/.test(key) ? "ascending" : "descending";
+      const by=key.startsWith("alphabet") || /^a[- ]?(?:to[- ]?)?z$/.test(key) ? "alphabetical" :
+        /^(?:reverse alphabetical|z[- ]?(?:to[- ]?)?a)/.test(key) ? "reverseAlphabetical" :
+        /magnitude|absolute|size/.test(key) ? key.endsWith("smallest first") ? "magnitudeAscending" : "magnitude" :
+        /^(?:smallest|lowest|ascending)/.test(key) ? "ascending" : "descending";
       return {action,operation:"sort",by};
     }
+    if (stackOrderPrompt.test(text)) return {action,operation:"askOrder"};
     const body=text.replace(new RegExp(" "+stackPlacement+"$","i"),"");
-    const swap=body.match(/^(?:swap|switch|exchange|trade places for) (?:(?:the )?order of |(?:the )?positions? of )?(.+ (?:and|with|for) .+)$/i);
+    const swap=body.match(/^(?:swap|switch|exchange|trade)(?: (?:the )?(?:places|positions) (?:of|for|between))? (?:(?:the )?order of |(?:the )?positions? of )?(.+ (?:and|with|for) .+)$/i);
     if (swap) return {action,operation:"swap",names:swap[1]};
     const positions={first:0,bottom:0,base:0,front:0,second:1,third:2,fourth:3,fifth:4,last:-1,top:-1,back:-1};
     const positionList=body.match(/^(?:put|place|move|set|position) (.+)$/i)?.[1];
@@ -1493,13 +1501,15 @@ const ChartCommands = (() => {
         }))};
       }
     }
-    const move=body.match(/^(?:put|place|move|shift|bring|send|set|stack|position) (.+?) (?:(?:to|at|on|in) (?:the )?)?(first|last|bottom|top|base|front|back|second|third|fourth|fifth)$/i);
+    const move=body.match(/^(?:put|place|move|shift|bring|send|set|stack|position|make|keep) (.+?) (?:(?:to|at|on|in|as) (?:the )?|the )?(?:very )?(first|last|bottom|top|base|front|back|second|third|fourth|fifth)(?: (?:layer|bar|segment|component|position))?$/i);
     if (move) {
       return {action,operation:"position",series:move[1],position:positions[move[2].toLowerCase()]};
     }
-    const end=body.match(/^(?:start|begin|end|finish) (?:the stack )?with (.+)$/i);
-    if (end) return {action,operation:"position",series:end[1],position:/^(?:start|begin)/i.test(body)?0:-1};
-    const relative=body.match(/^(?:put|place|move|shift|bring|set|stack|position) (.+?) (?:directly |right |just )?(above|over|on top of|after|below|under|beneath|before|ahead of) (.+)$/i);
+    const step=body.match(/^(?:move|shift|bump|bring) (.+?) (?:(?:one|a) (?:place|spot|position|layer) (up|down)|(up|down) (?:one|a)(?: (?:place|spot|position|layer))?)$/i);
+    if (step) return {action,operation:"step",series:step[1],direction:/up/i.test(step[2] || step[3]) ? 1 : -1};
+    const end=body.match(/^(?:start|begin|end|finish|open|close) (?:(?:the )?(?:stack|bars|chart) )?with (.+)$/i);
+    if (end) return {action,operation:"position",series:end[1],position:/^(?:start|begin|open)/i.test(body)?0:-1};
+    const relative=body.match(/^(?:put|place|move|shift|bring|set|stack|position) (.+?) (?:directly |right |just |immediately )?(above|over|on top of|after|below|under|underneath|beneath|before|ahead of|behind) (.+)$/i);
     if (relative && !overlayPosition.test(body)) {
       const after=/^(?:above|over|on top of|after)$/i.test(relative[2]);
       return {action,operation:"move",series:relative[1],other:relative[3],after};
@@ -1507,13 +1517,13 @@ const ChartCommands = (() => {
     const qualified=body.match(new RegExp(" "+stackDirection+"$","i"));
     const ordered=qualified ? body.slice(0,qualified.index) : body;
     const prefix=ordered.match(stackArrange) || ordered.match(stackListOnly) ||
-      ordered.match(/^(?:top[- ]to[- ]bottom|bottom[- ]to[- ]top)\s*:\s*(.+)$/i);
+      ordered.match(/^(?:top[- ]to[- ](?:bottom|base)|(?:bottom|base)[- ]to[- ]top)\s*:\s*(.+)$/i);
     if (!prefix) return null;
     let names=prefix[1].replace(/^order\s*[:=]\s*/i,"");
     const leading=names.match(new RegExp("^"+stackDirection+"(?: *[:,] *)? ","i"));
     if (leading) names=names.slice(leading[0].length);
     if (!/(?:,|>|→|\b(?:and|then)\b)/i.test(names)) return null;
-    const topFirst=/top[- ]to[- ]bottom/i.test(text);
+    const topFirst=/top[- ](?:to|up to)[- ](?:bottom|base)/i.test(text);
     return {action,operation:"list",names,topFirst};
   }
   function parse(input) {

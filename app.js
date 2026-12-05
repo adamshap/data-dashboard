@@ -4465,31 +4465,45 @@ const stackCategoryAliases={
   investment:["business investment","gross private domestic investment","I"],government:["government spending","government purchases","G"],
   net_exports:["net trade","NX"],housing:["housing services","shelter"],
   supercore:["nonhousing services","non-housing services","core services excluding housing","nonhousing core services","core services excluding shelter"],
-  core_goods:["goods excluding food and energy"],food_energy:["food and energy","food energy"],
-  durables:["durable goods"],nondurables:["nondurable goods","non-durable goods"],
+  core_goods:["goods excluding food and energy"],food_energy:["food and energy","food energy","food plus energy","food and energy combined"],
+  durables:["durable goods","durable"],nondurables:["nondurable goods","non-durable goods","nondurable","non-durable"],
   health:["healthcare","health care"],hospitality:["food services","food services and accommodations"],
   transport:["transportation","transportation services"],finance:["financial services","finance and insurance"],
   supply:["supply","supply driven inflation"],demand:["demand","demand driven inflation"],
+  ambiguous:["ambiguous","unclear","unclassified"],
+  cyclical:["cyclical inflation","cyclical core"],acyclical:["acyclical inflation","acyclical core","noncyclical"],
 };
+function stackComponentAliases(item) {
+  const group=contributionGroup(item);
+  if (!group) return [];
+  const scope=contributionScope(item);
+  const label=contributionLabel(item);
+  const coreStack=["core","cpiCore"].includes(scope);
+  const coreShort=coreStack && group==="core_goods" ? ["goods","goods inflation"] :
+    coreStack && group==="supercore" ? ["services","services ex housing","services ex shelter"] : [];
+  const base=[group.replace(/_/g," "),label,...(stackCategoryAliases[group] || []),...coreShort];
+  const family=scope?.startsWith("cpi") ? "CPI" : scope==="gdp" ? "GDP" : "PCE";
+  return [...new Set([...base,...base.flatMap(name=>[family+" "+name,name+" "+family])])];
+}
 function stackedChartDatasets() {
   return (chart?.data.datasets || []).filter(dataset=>dataset.stack==="contributions");
 }
 function stackOrderSuggestions(typed) {
-  if (!/^(?:reorder|rearrange|arrange|order|reverse|flip|sort|move|put|swap|stack)\b/i.test(typed)) return [];
+  if (!/^(?:reorder|rearrange|arrange|order|reverse|flip|sort|rank|move|put|swap|stack|restack|reshuffle|organize|organise)\b/i.test(typed)) return [];
   const datasets=stackedChartDatasets();
   const parts=plottedContributionParts();
   if (datasets.length<2) return matchingContributionBars(parts) ?
     ["Stack these series","Stack the contribution bars"].filter(option=>option.toLowerCase().startsWith(typed.toLowerCase())) : [];
   const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
-  const starters=["Reverse the stack","Flip the stack","Sort the stack alphabetically","Sort the stack largest first"];
+  const starters=["Rearrange the bars from bottom to top","Restack the bars","Reverse the stack","Flip the stack",
+    "Sort the stack alphabetically","Sort by contribution size","Sort the stack largest first"];
   for (const name of labels) starters.push("Move "+name+" to the top","Put "+name+" first");
   starters.push("Swap "+labels[0]+" and "+labels[1]);
   return starters.filter(option=>option.length>typed.length && option.toLowerCase().startsWith(typed.toLowerCase())).slice(0,5);
 }
 function stackCategoryResolver(datasets,allowTypos=true) {
   const items=datasets.map(dataset=>data.series.find(series=>series.id===dataset.seriesId));
-  const aliases=items.map(item=>[contributionGroup(item),contributionLabel(item),legendSeriesName(item),
-    ...(stackCategoryAliases[contributionGroup(item)] || [])].map(commandSeriesKey));
+  const aliases=items.map(item=>[...stackComponentAliases(item),legendSeriesName(item)].map(commandSeriesKey));
   return name=>{
     const key=commandSeriesKey(name.replace(/ (?:first|second|third|fourth|fifth|last)$/i,"").trim());
     const ordinal=key.match(/^(first|second|third|fourth|fifth|last|[1-9])(?: (?:bar|segment|component|layer))?$/)?.[1];
@@ -4497,8 +4511,9 @@ function stackCategoryResolver(datasets,allowTypos=true) {
       const index=({first:0,second:1,third:2,fourth:3,fifth:4,last:items.length-1})[ordinal] ?? Number(ordinal)-1;
       return datasets[index]?.seriesId;
     }
-    const index=aliases.findIndex(keys=>keys.includes(key));
-    if (index>=0) return datasets[index].seriesId;
+    const short=key.replace(/ (?:bars?|segments?|components?|layers?|parts?|pieces?|contributions?)$/i,"");
+    const exact=aliases.flatMap((keys,i)=>keys.includes(key) || keys.includes(short) ? [i] : []);
+    if (exact.length) return exact.length===1 ? datasets[exact[0]].seriesId : undefined;
     if (!allowTypos) return undefined;
     const nearby=aliases.flatMap((keys,i)=>keys.some(alias=>key.length>=4 && ChartCommands.distance(key,alias)===1) ? [i] : []);
     return nearby.length===1 ? datasets[nearby[0]].seriesId : undefined;
@@ -4531,8 +4546,7 @@ function stackListSuggestions(typed) {
   const resolveExact=stackCategoryResolver(datasets,false);
   const labels=datasets.map(dataset=>{
     const item=data.series.find(series=>series.id===dataset.seriesId);
-    const group=contributionGroup(item);
-    return {id:dataset.seriesId,label:contributionLabel(item),aliases:[group.replace(/_/g," "),...(stackCategoryAliases[group] || [])]};
+    return {id:dataset.seriesId,label:contributionLabel(item),aliases:stackComponentAliases(item)};
   });
   const {prefix,names}=operand;
   const last=[...names.matchAll(stackListDelimiter)].at(-1);
@@ -4568,6 +4582,8 @@ function stackListSuggestions(typed) {
 function reorderStack(command) {
   const datasets=stackedChartDatasets();
   if (datasets.length<2) return {error:"Plot a stacked bar chart first."};
+  if (command.operation==="askOrder") return {message:"What order should the components go in?",
+    completion:"Rearrange the bars from bottom to top: "};
   const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
   const invalid=()=>({error:"Choose components from the stack: "+labels.join(", ")+". Use each name once."});
   const resolve=stackCategoryResolver(datasets);
@@ -4579,8 +4595,8 @@ function reorderStack(command) {
     const index=chart.data.labels.findLastIndex((_,i)=>datasets.every(dataset=>Number.isFinite(dataset.data[i])));
     if (!alphabetic && index<0) return {error:"The visible dates have no period with values for every component."};
     const ordered=datasets.map((d,i)=>({id:d.seriesId,label:labels[i],value:d.data[index]}));
-    const magnitude=command.by==="magnitude";
-    const sign=["ascending","alphabetical"].includes(command.by) ? 1 : -1;
+    const magnitude=["magnitude","magnitudeAscending"].includes(command.by);
+    const sign=["ascending","alphabetical","magnitudeAscending"].includes(command.by) ? 1 : -1;
     ordered.sort((a,b)=>sign*(alphabetic ? a.label.localeCompare(b.label) :
       (magnitude ? Math.abs(a.value)-Math.abs(b.value) : a.value-b.value)));
     next=ordered.map(item=>item.id);
@@ -4608,6 +4624,7 @@ function reorderStack(command) {
     if (!id || (command.other && (!other || id===other))) return invalid();
     next=next.filter(item=>item!==id);
     const index=command.operation==="move" ? next.indexOf(other)+Number(command.after) :
+      command.operation==="step" ? Math.max(0,Math.min(next.length,current.indexOf(id)+command.direction)) :
       command.position<0 ? next.length : Math.min(command.position,next.length);
     next.splice(index,0,id);
   }
@@ -4620,7 +4637,7 @@ function reorderStack(command) {
   applySelection(selected.map(id=>stacked.has(id) ? next[cursor++] : id));
   const names=next.map(id=>labels[current.indexOf(id)]);
   return {message:"Stack order from the base: "+names.join(", ")+
-    (["ascending","descending","magnitude"].includes(command.by) ? " (latest visible values)." : ".")};
+    (["ascending","descending","magnitude","magnitudeAscending"].includes(command.by) ? " (latest visible values)." : ".")};
 }
 function gapIndex() {
   return chartAnalysis.findLastIndex(overlay=>!overlay.gapBenchmark && (overlay.selectedGap || overlay.gapInput));
@@ -5071,26 +5088,53 @@ function plottedColorTargets() {
   for (const dataset of chart?.data.datasets || []) {
     if (dataset.isAnalysis) {
       const analysis=chartAnalysis[dataset.analysisIndex];
-      if (analysis && analysis.kind!=="reference") targets.set(analysis,{analysis,label:dataset.label,dataset});
+      if (analysis && analysis.kind!=="reference") targets.set(analysis,{analysis,label:dataset.label,dataset,
+        aliases:analysis.selectedGap ? ["gap","spread","difference"] : []});
     } else if (dataset.seriesId) {
-      const id=dataset.seriesId;
-      targets.set(id,{id,label:displaySeriesName(data.series.find(series=>series.id===id)),dataset});
+      const item=data.series.find(series=>series.id===dataset.seriesId);
+      if (!item) continue;
+      const label=contributionScope(item) ? contributionLabel(item) : displaySeriesName(item);
+      const aliases=[...commandAliases(item),tooltipSeriesName(item),...stackComponentAliases(item)];
+      targets.set(item.id,{id:item.id,item,label,dataset,aliases});
     }
   }
-  return [...targets.values()];
+  const plotted=[...targets.values()];
+  return plotted.map(target=>plotted.filter(other=>other.label===target.label).length>1 && target.item
+    ? {...target,aliases:[target.label,...target.aliases],label:target.item.name}
+    : target);
+}
+function matchPlottedStyleTarget(text,targets) {
+  const name=text.replace(/^(?:(?:the|this|that|plotted|selected) )+/i,"").trim();
+  const explicit=name.match(/\[([a-z0-9_]+)\]$/i);
+  if (explicit) return targets.filter(target=>target.id===explicit[1].toLowerCase());
+  const keys=[...new Set([name,name.replace(/ (?:bars?|lines?|series|curve|plot|trace|component|segment|layer|part|piece|contribution)$/i,"")]
+    .map(commandSeriesKey).filter(Boolean))];
+  const entries=targets.map((target,index)=>({item:{id:index},keys:[target.label,target.dataset.label,...target.aliases]
+    .filter(Boolean).map(commandSeriesKey)}));
+  const lookup=ChartCommands.createSeriesLookup(entries,new Map(),new Map());
+  for (const key of keys) {
+    const matches=entries.filter(entry=>entry.keys.includes(key));
+    if (matches.length) return matches.map(({item})=>targets[item.id]);
+  }
+  for (const key of keys) {
+    const {ids=[]}=lookup.candidates(key);
+    if (ids.length) return ids.map(index=>targets[index]);
+  }
+  return [];
 }
 function requestPlotColor(command,target) {
   if (command.colorName && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
   const targets=plottedColorTargets();
   if (!targets.length) return {error:"Plot a series before changing its color."};
   if (!target && command.series && !genericColorTarget.test(command.series)) {
-    const name=command.series.replace(/^the /i,"");
-    target=targets.find(option=>option.analysis && (commandSeriesKey(option.label)===commandSeriesKey(name) ||
-      (/^(?:gap|spread|difference)$/i.test(name) && option.analysis.selectedGap)));
+    const matches=matchPlottedStyleTarget(command.series,targets);
+    if (matches.length>1) return {message:"Which series should I change?",colorPrompt:{command,targets:matches}};
+    [target]=matches;
     if (!target) {
-      const match=findCommandSeries(name,chartSeries());
+      const match=findCommandSeries(command.series,chartSeries());
       if (match.error) return match;
       target=targets.find(option=>option.id===match.series.id);
+      if (!target) return {error:"That series is no longer on the chart."};
     }
   }
   if (target) {
@@ -5267,7 +5311,7 @@ async function executeChartCommand(input,prepared) {
     command.period=recentCommandPeriod(command.months);
   if (command.action==="plottedStatistic") return showPlottedStatistic(command);
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
-  if (["overlay","stat","color","deselect"].includes(command.action) && gapName.test(command.series || ""))
+  if (["overlay","stat","deselect"].includes(command.action) && gapName.test(command.series || ""))
     return applyAnalysisSeriesCommand(command,gapIndex());
   if (command.series) {
     const operand=ChartCommands.seriesQuery(command.series);
@@ -5275,8 +5319,7 @@ async function executeChartCommand(input,prepared) {
       return applyToPlottedSeries({...command,rate:command.rate || operand.rate,...(intent==="add" ? {addToChart:true} : {})});
   }
   if (command.action==="contributions") return showContributions(command,intent);
-  if (command.action==="color" && (!command.color || !command.series || genericColorTarget.test(command.series)))
-    return requestPlotColor(command);
+  if (command.action==="color") return requestPlotColor(command);
   if (command.action==="removeReference") {
     let references=chartAnalysis.filter(line=>line.kind==="reference" &&
       (command.level===undefined || line.level===command.level) && (!command.targetOnly || line.target));
@@ -5381,7 +5424,6 @@ async function executeChartCommand(input,prepared) {
   }
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
   if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
-  if (command.action==="color" && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
   const replacingInputs=intent==="transform" && command.action==="overlay";
   const canAdd=replacingInputs || (command.action==="style" && intent==="replace") || command.filter || ["detrend","hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series : items;
@@ -5450,10 +5492,9 @@ async function executeChartCommand(input,prepared) {
   }};
   for (const [id,value] of changes) chartRates[id]=value;
 
-  if (["rate","style","color"].includes(command.action) && command.period && !setCommandDateRange(command.period)) {
+  if (["rate","style"].includes(command.action) && command.period && !setCommandDateRange(command.period)) {
     restoreRates();return {error:"That range is outside the available chart dates."};
   }
-  if (command.action==="color") chartStyles[id]={...chartStyles[id],color:command.color};
   if (command.action==="style") chartStyles[id]={...chartStyles[id],type:command.type};
   if (command.action==="removeTrend") {
     for (let i=chartAnalysis.length-1;i>=0;i--) {
@@ -5536,7 +5577,7 @@ async function executeChartCommand(input,prepared) {
     return {message:command.label+value+"."+basis+method+filterNote};
   }
   draw();renderSources();
-  return {message:command.action==="color"?"Changed "+name+" to "+command.colorName+".":"Updated "+name+"."};
+  return {message:"Updated "+name+"."};
 }
 
 function initChartCommands() {
@@ -5651,10 +5692,8 @@ function initChartCommands() {
     if (prompt.targets) {
       const key=normalizeCommandName(text).replace(/^the /,"").replace(/ (?:one|series|line)$/,"");
       const order=["first","second","third","fourth","fifth"].indexOf(key)+1 || Number(key);
-      const byLabel=prompt.targets.find(item=>normalizeCommandName(item.label)===key);
-      const ids=prompt.targets.map(item=>item.id).filter(Boolean);
-      const series=!byLabel && !order && findCommandSeries(key,chartSeries(ids)).series;
-      const target=byLabel || (order>0 ? prompt.targets[order-1] : prompt.targets.find(item=>item.id===series?.id));
+      const matches=matchPlottedStyleTarget(text,prompt.targets);
+      const target=matches.length===1 ? matches[0] : order>0 ? prompt.targets[order-1] : undefined;
       return target && requestPlotColor(prompt.command,target);
     }
     const colorName=text.trim().toLowerCase().replace(/^(?:to|as|in|make it) /,"").replace(/[.!?]+$/,"");

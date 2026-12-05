@@ -78,4 +78,16 @@ assert.equal(grammar.stackOrderOperand("reorder the stack: Housing then make bot
 assert.equal(grammar.parse("Use bars for both").action,"styleAll");
 assert.equal(grammar.parse("Show stacked bar contributions to GDP").action,"contributions");
 assert.equal(grammar.parse("Plot the Core PCE line on top of the chart").action,"addChartSeries");
+for (const lead of openers) {
+  for (const verb of ["reorder","rearrange","reorganise","reshuffle","re-stack","move around"])
+    for (const subject of ["the bars","these layers","the pieces","the stacking order"])
+      check(lead+verb+" "+subject,{operation:"askOrder"});
+  for (const phrase of ["sort by contribution size","rank the stack by magnitude","rearrange the bars by absolute contribution"])
+    check(lead+phrase,{operation:"sort",by:"magnitude"});
+  check(lead+"organise these layers: goods, housing, services",{operation:"list",names:"goods, housing, services",topFirst:false});
+  check(lead+"bump goods up one spot",{operation:"step",series:"goods",direction:1});
+  check(lead+"make housing the bottom layer",{operation:"position",series:"housing",position:0});
+  check(lead+"put goods immediately underneath housing",{operation:"move",series:"goods",other:"housing",after:false});
+  check(lead+"switch places between housing and goods",{operation:"swap",names:"housing and goods"});
+}
 console.log(tested.size.toLocaleString("en-US")+" distinct stack-order requests passed");
