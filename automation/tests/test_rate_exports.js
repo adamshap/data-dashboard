@@ -46,7 +46,10 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     ctx.chart={data:{labels:ctx.dates.map(x=>x.d),datasets:plotted}};painted.length=0;
     await ctx.createChartPNG();
     assert.deepEqual(Array.from(exported.data.datasets[0].data),Array.from(plotted[0].data),raw.id+" "+rate+" PNG values match chart");
-    assert.equal(exported.data.datasets[0].label,plotted[0].label);
+    const png=exported.data.datasets[0];
+    assert.ok(png.pngUnit && png.label.includes(png.pngUnit),raw.id+" "+rate+" exported unit");
+    const horizon=ctx.pngHorizon(rate,item.frequency==="Quarterly");
+    if(horizon) assert.ok(png.label.includes(horizon),raw.id+" "+rate+" exported horizon");
     assert.equal(painted.some(t=>t.includes("Rates and horizons")),false);
     assert.equal(exported.options.scales[ctx.seriesAxis(item)].display,true,raw.id+" PNG axis");
    }
