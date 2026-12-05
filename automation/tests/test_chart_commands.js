@@ -989,6 +989,15 @@ for (const phrase of ["What kind of edits can I make?", "What can I do with this
   "Which chart commands are available?", "How can I customize my chart?", "Help with Chart Genie"]) {
   assert.deepEqual(commands.parse(phrase),{action:"chartHelp"},phrase);
 }
+assert.equal(commands.parse("How hot is inflation?").series,"[headline]");
+assert.equal(commands.parse("How fast is the economy growing?").series,"[real_gdp]");
+assert.equal(commands.parse("What is the unemployment rate?").series,"[unrate]");
+assert.equal(commands.parse("Is there data on what families buy?").series,"consumer purchases");
+assert.equal(commands.parse("Plot real consumer spending").series,"[real_pce]");
+assert.deepEqual(commands.parse("Can I change the dates to 2019 to 2024?"),{action:"range",period:["2019","2024"]});
+assert.deepEqual(commands.parse("Show the gap between these two series from 2016-01 to 2019-12"),
+  {action:"selectedGap",period:["2016-01","2019-12"]});
+assert.deepEqual(commands.parse("Make both series dashed"),{action:"styleAll",line:"dashed",count:2});
 const housingLevels=commands.parse("Show the level of housing starts");
 assert.equal(housingLevels.rate,"level");
 assert.equal(housingLevels.series,"housing starts");
