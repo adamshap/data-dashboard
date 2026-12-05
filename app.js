@@ -2985,7 +2985,12 @@ const normalizeCommandName = value => value.toLowerCase().normalize("NFKD")
   .replace(/[\u0300-\u036f]/g,"").replace(/\b(?:infaltoin|infaltion)\b/g,"inflation")
   .replace(/(?<=\d)\s*[- ]?\s*(?:yrs?\.?|years?)\b/g," year")
   .replace(/&/g," and ").replace(/['’]/g,"").replace(/[^a-z0-9]+/g," ").trim();
-const commandSeriesKey = value => normalizeCommandName(value).replace(/^the /,"");
+const commandSeriesKey = value => normalizeCommandName(value)
+  .replace(/^the /,"").replace(/\blabour\b/g,"labor")
+  .replace(/\butilisation\b/g,"utilization").replace(/\bnon farm\b/g,"nonfarm")
+  .replace(/\bunemployemnt\b|\bunemployement\b/g,"unemployment")
+  .replace(/\bparticpation\b/g,"participation")
+  .replace(/\b(unemployment|jobless) rates\b/g,"$1 rate");
 const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSignificantDigits:5}).format(value);
 const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
   ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
@@ -3051,10 +3056,105 @@ const preferredCommandSeries=new Map([
   ["real hourly earnings","real_ces0500000003"],["private domestic final sales","real_private_final"],
   ["private domestic final purchases","real_private_final"],["final sales to private domestic purchasers","real_private_final"],
   ...dallasCommandNames.map(name=>[normalizeCommandName(name),"trimmed"]),["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
+const commonIndicatorNames={
+  headline:["PCE price index","PCE deflator","overall PCE"],
+  core:["PCE excluding food and energy","core PCE deflator"],
+  cpi:["CPI-U","all items CPI","headline consumer prices"],
+  core_cpi:["CPI excluding food and energy","core consumer price index"],
+  cpi_oer:["OER","owners equivalent rent","imputed homeowners rent"],
+  cpi_rent:["rent of primary residence","tenant rent inflation"],
+  cpi_shelter:["shelter inflation","CPI housing shelter"],
+  cpi_ex_shelter:["CPI without shelter","CPI excluding shelter"],
+  median_cpi:["Cleveland Fed median CPI"],trimmed_cpi:["Cleveland Fed trimmed CPI","trimmed mean CPI"],
+  median_pce:["Cleveland Fed median PCE"],market_core:["market based core PCE"],
+  ppi:["producer prices","final demand PPI","producer inflation"],
+  ppi_core:["core PPI","PPI ex food energy and trade"],
+  import_prices:["import price index","import inflation"],import_nonfuel:["nonfuel import prices","import prices without fuel"],
+  gdp_prices:["GDP deflator","GDP inflation"],domestic_purchases_prices:["domestic purchases deflator"],
+  ismi:["inflation shock momentum index","inflation momentum"],
+  stl_price_pressures:["STLPPM","St Louis Fed inflation pressure probability"],
+  zillow_zori:["ZORI","Zillow observed rents","Zillow market rent"],
+  exp_bie:["BIE","Atlanta Fed business inflation expectations"],
+  exp_market_5_5:["5y5y breakeven","five year five year forward inflation"],
+  real_gdi:["GDI","gross domestic income"],real_gdp_per_capita:["GDP per person","per capita GDP"],
+  real_gdp_gdi_average:["GDP GDI average"],output_gap:["GDP gap","CBO output gap"],
+  real_income:["inflation adjusted personal income"],real_disposable_income:["real DPI","real after tax income"],
+  real_income_ex_transfers:["real income excluding transfers","real personal income less transfers"],
+  personal_saving_rate:["savings rate","personal savings rate"],
+  housing_starts:["residential construction starts","new housing starts"],housing_permits:["building permits","residential permits"],
+  housing_completions:["housing units completed"],housing_under_construction:["housing units under construction"],
+  new_home_sales:["new house sales","new homes sold"],fhfa_house_prices:["FHFA HPI","FHFA home prices"],
+  mortgage_rate_30y:["30 year mortgage rate","30y mortgage rate"],
+  real_residential:["residential fixed investment","housing investment NIPA"],
+  real_business:["business fixed investment","nonresidential fixed investment","private nonresidential investment"],
+  real_intellectual:["IP investment","intellectual property investment"],real_data_centers:["data center investment","data centre investment"],
+  real_inventory_investment:["inventory accumulation","change in private inventories","inventory investment"],
+  real_net_exports:["net exports","real net trade","NX"],real_exports:["exports","total real exports"],real_imports:["imports","total real imports"],
+  real_government:["government purchases","government spending"],real_state_local:["state and local spending"],
+  census_idea:["Census IDEA","Census activity index"],gdpnow_atlanta:["Atlanta Fed GDPNow"],gdpnow_ny:["NY Fed GDP nowcast"],
+  industrial_production:["IP index","industrial output"],vehicle_assemblies:["auto production","car production","motor vehicle output"],
+  tfp:["multifactor productivity","Solow residual"],tfp_util:["utilization adjusted TFP","adjusted TFP"],
+  gscpi:["NY Fed supply chain pressure index","global supply chain pressures"],
+  bbscdi:["Beige Book disruptions","Beige Book supply chains"],scb_sentiment:["supply bottlenecks","supply chain bottlenecks"],
+  epu:["EPU","economic policy uncertainty","policy uncertainty index"],
+  epu_monetary:["monetary policy uncertainty","monetary EPU"],epu_fiscal:["fiscal policy uncertainty","fiscal EPU"],
+  consumer_sentiment:["Michigan sentiment","UMich sentiment","Michigan consumer sentiment"],
+  consumer_conditions:["Michigan current conditions"],consumer_expectations:["Michigan consumer expectations"],
+  news_sentiment:["SF Fed news sentiment","news sentiment index"],
+  shortage:["Caldara shortage index","shortage index Caldara et al"],
+  shortage_labor:["Caldara labor shortages","Caldara labor shortage index"],
+  census_labor_shortage:["Census labor shortages","QPC labor shortage"],
+  census_materials:["QPC materials shortages","insufficient materials"],census_orders:["QPC insufficient orders","lack of orders"],
+  unrate:["U3","U-3","jobless rate","headline jobless rate"],
+  u6rate:["U6","U-6","underemployment rate","broad jobless rate","labor underutilization rate"],
+  unemployment_gap:["jobless gap","CBO unemployment gap"],nrou:["NAIRU","natural unemployment rate"],
+  emratio:["EPOP","employment to population","employment ratio"],civpart:["LFPR","participation rate"],
+  icsa:["initial jobless claims","weekly initial jobless claims","weekly initial unemployment claims","new unemployment claims"],
+  ccsa:["continuing jobless claims","continued unemployment claims"],
+  longterm_share:["long term unemployment share","long term unemployed share"],
+  sahmrealtime:["Sahm rule","Sahm recession indicator"],
+  ce16ov_change:["household survey employment change","CPS employment change","household jobs change"],
+  sf_fed_weather_payrolls:["weather adjusted payrolls","weather adjusted jobs","SF Fed weather adjusted employment"],
+  eciwag:["private ECI wages","ECI private wages and salaries"],
+  ecicom:["private ECI compensation","ECI private compensation"],
+  wgt_data_overall_overall:["Atlanta Fed overall wage growth tracker","overall wage tracker"],
+  indeed_overall:["Indeed posted wage growth","Indeed overall wage growth"],
+  jtsqur:["quit rate","resignation rate","worker quits rate"],
+  jtsldr:["layoff rate","layoffs and discharges rate"],jtstsr:["separation rate","total separation rate"],
+};
+function detailedIndicatorNames(series) {
+  const aliases=commonIndicatorNames[series.id] || [];
+  const demographic=series.name.match(/^(Unemployment Rate|Labor Force Participation Rate|Employment[–-]Population Ratio) [–-] (.+)$/i);
+  const payroll=series.name.match(/^All Employees, (.+?) · Monthly change$/i);
+  const hourly=series.name.match(/^Average Hourly Earnings of All Employees, (.+)$/i);
+  const tracker=series.name.match(/^Wage Growth Tracker: (.+)$/i);
+  const adp=series.name.match(/^ADP Pay Insights: (.+)$/i);
+  const indeed=series.name.match(/^Indeed Wage Tracker: (.+)$/i);
+  const main=[series.name,series.provider_name].filter((name,index,names)=>name && names.indexOf(name)===index);
+  const variants=main.flatMap(ChartCommands.indicatorNameVariants);
+  if (demographic) {
+    const [,metric,group]=demographic;
+    const population=group.match(/^25-54/i) ? ["prime age","prime aged","age 25-54","ages 25-54","25-54","25 to 54","ages 25 to 54"]
+      : group.match(/^16-19/i) ? ["teen","teenage","teens","age 16-19","ages 16-19","16-19","16 to 19","ages 16 to 19"]
+      : group==="Black or African American" ? ["Black","African American"]
+      : group==="Hispanic or Latino" ? ["Hispanic","Latino"] : [group];
+    const metrics=metric.startsWith("Unemployment") ? ["unemployment rate","unemployment","jobless rate"]
+      : metric.startsWith("Labor") ? ["participation rate","labor force participation","LFPR"] : ["EPOP","employment population ratio"];
+    variants.push(...population.flatMap(name=>metrics.flatMap(term=>[name+" "+term,term+" for "+name,term+" "+name])));
+  }
+  if (payroll) variants.push(payroll[1]+" payrolls",payroll[1]+" jobs",payroll[1]+" employment change");
+  if (hourly) variants.push(hourly[1]+" hourly earnings",hourly[1]+" hourly pay","AHE "+hourly[1]);
+  if (tracker) variants.push("Atlanta wage tracker "+tracker[1],"wage growth tracker "+tracker[1],"Atlanta Fed wage growth tracker "+tracker[1]);
+  if (adp) variants.push("ADP pay growth "+adp[1],"ADP wages "+adp[1]);
+  if (indeed) variants.push("Indeed posted wage growth "+indeed[1],"Indeed wages "+indeed[1]);
+  if (series.contribution_scope) variants.push(series.name.replace(/ contribution to /i," effect on "));
+  return [...aliases,...variants];
+}
 function commandAliases(series) {
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,
+    ...detailedIndicatorNames(series),
     series.id==="headline" ? "inflation" : "",
     ...(series.measure_type==="breadth" ? commandBreadthAliases(series) : []),
     ...(priceCommandAliases[series.id] || []),
@@ -3100,9 +3200,70 @@ function commandBreadthAliases(series) {
   const weight=series.id.includes("_weighted_") ? "expenditure weighted" : "equal weight";
   return [family+" breadth "+threshold+" "+weight,weight+" "+family+" breadth "+threshold];
 }
+const unemploymentNames=["unemployment","unemployment rate","unemployment rates","jobless rate","jobless rates","joblessness"];
+const participationNames=["participation","participation rate","participation rates","labor force participation","labor force participation rate","lfpr"];
+const epopNames=["epop","employment population ratio","employment to population ratio","employment population ratios"];
+const wageTrackerNames=["wage tracker","wage growth tracker","atlanta tracker","atlanta wage tracker","atlanta fed wage tracker","atlanta fed wage growth tracker","wage growth tracker atlanta fed"];
+const wageTrackerDimensions={
+  age:"Age",sex:"Sex",race:"Race",education:"Education",occupation:"Occupation",industry:"Industry",
+  region:"Census Divisions","pay quartile":"Average Wage Quartile","job switching":"Job Switcher",
+  "work schedule":"Full-Time or Part-Time",
+};
+const adpDimensions={age:"age group",sex:"gender",industry:"sector","firm size":"firm size",
+  "pay quartile":"pay quartile","worker type":"worker type"};
+const indicatorBreakdowns=[
+  [unemploymentNames,"age",s=>/^Unemployment Rate - \d/i.test(s.name)],
+  [unemploymentNames,"sex",s=>/^Unemployment Rate - (Men|Women)$/i.test(s.name)],
+  [unemploymentNames,"race",s=>/^Unemployment Rate - (White|Black|Hispanic)/i.test(s.name)],
+  [unemploymentNames,"demographics",s=>/^Unemployment Rate - /i.test(s.name)],
+  [participationNames,"age",s=>/^Labor Force Participation Rate - \d/i.test(s.name)],
+  [epopNames,"age",s=>/^Employment[–-]Population Ratio - \d/i.test(s.name)],
+  [unemploymentNames,"duration",s=>s.group==="Unemployment · Duration & reasons" && /weeks|long.term/i.test(s.name)],
+  [participationNames,"sex",s=>/^Labor Force Participation Rate - (Men|Women)$/i.test(s.name)],
+  [epopNames,"sex",s=>/^Employment[–-]Population Ratio - (Men|Women)$/i.test(s.name)],
+  [["payrolls","payroll growth","employment","jobs","job growth","payroll employment","nonfarm payrolls"],"industry",
+    s=>s.id.endsWith("_change") && s.group==="Employment · Monthly job changes" && !/^(?:payems|uspriv|usgovt)_change$/.test(s.id)],
+  [["hourly earnings","hourly wages","average hourly earnings","hourly pay","ahe"],"industry",
+    s=>/^Average Hourly Earnings of All Employees, (?!Total Private)/i.test(s.name)],
+  ...Object.entries(wageTrackerDimensions).map(([dimension,group])=>
+    [wageTrackerNames,dimension,s=>s.group==="Wages · Atlanta tracker: "+group]),
+  ...Object.entries(adpDimensions)
+    .map(([dimension,group])=>[["adp","adp wage growth","adp pay growth","adp wages"],dimension,s=>s.group==="Wages · ADP: "+group]),
+  ...Object.keys({...wageTrackerDimensions,...adpDimensions}).map(dimension=>
+    [["wage growth","wages","pay growth"],dimension,s=>s.group==="Wages · Atlanta tracker: "+wageTrackerDimensions[dimension] ||
+      s.group==="Wages · ADP: "+adpDimensions[dimension] ||
+      dimension==="industry" && s.id.startsWith("indeed_") && !s.id.startsWith("indeed_overall") && !s.id.endsWith("_3ma")]),
+  [["posted wages","indeed wages","indeed wage growth","indeed wage tracker"],"industry",
+    s=>s.id.startsWith("indeed_") && !s.id.startsWith("indeed_overall") && !s.id.endsWith("_3ma")],
+  [["consumer spending","consumption","real pce","real consumer spending","household spending"],"category",
+    s=>s.family==="Households" && /^real_(?:goods|services|durables|nondurables)(?:_|$)/.test(s.id)],
+  [["service spending","services spending","real pce services","pce services spending"],"category",
+    s=>s.id.startsWith("real_services_")],
+  [["industrial production","industrial output","ip"],"industry",
+    s=>["manufacturing_production","ip_durable","ip_nondurable","ip_mining","ip_utilities","ip_motor_vehicles"].includes(s.id)],
+  [["capacity utilization","utilization","factory utilization"],"industry",
+    s=>/^capacity_(manufacturing|mining|utilities)$/.test(s.id)],
+  [["business investment","fixed investment","nonresidential investment"],"category",
+    s=>["real_equipment","real_structures","real_intellectual","real_data_centers"].includes(s.id)],
+  [["exports","real exports"],"category",s=>/^real_exports_(goods|services)$/.test(s.id)],
+  [["imports","real imports"],"category",s=>/^real_imports_(goods|services)$/.test(s.id)],
+  [["inflation expectations","expected inflation"],"source",s=>s.measure_type==="expectation"],
+  [["inflation expectations","expected inflation"],"horizon",s=>s.measure_type==="expectation"],
+  [["breakevens","breakeven inflation","treasury breakevens"],"horizon",s=>/^exp_market_/.test(s.id)],
+  [["inflation breadth","breadth"],"category",s=>s.measure_type==="breadth"],
+];
+const indicatorBreakdownQuestions={
+  age:"Which age group?",sex:"Which series by sex?",race:"Which racial or ethnic group?",
+  demographics:"Which demographic group?",
+  industry:"Which industry or series?",category:"Which category?",horizon:"Which horizon or measure?",
+  source:"Which source or measure?",duration:"Which duration measure?",education:"Which education group?",
+  occupation:"Which occupation?",region:"Which region?","job switching":"Which worker group?",
+  "firm size":"Which firm size?","pay quartile":"Which pay quartile?",
+  "work schedule":"Which work schedule?","worker type":"Which worker type?",
+};
 function commandGroups(groups,entries) {
   const available=new Set(entries.map(entry=>entry.item.id));
-  const topics=new Map();
+  const topics=new Map(),breakdowns=new Set();
   function include(name,ids) {
     const key=commandSeriesKey(name);
     if (!key) return;
@@ -3117,6 +3278,15 @@ function commandGroups(groups,entries) {
       if (simplified!==name) include(simplified,ids);
       const root=simplified.split(/[:—]/)[0].trim();
       if (root!==simplified) include(root,ids);
+    }
+  }
+  for (const [subjects,dimension,belongs] of indicatorBreakdowns) {
+    const ids=entries.filter(({item})=>belongs(item)).map(({item})=>item.id);
+    if (!ids.length) continue;
+    for (const subject of subjects) {
+      const label=subject+" by "+dimension;
+      include(label,ids);
+      breakdowns.add(commandSeriesKey(label));
     }
   }
   const breadth=entries.map(({item})=>item).filter(item=>item.measure_type==="breadth");
@@ -3151,7 +3321,7 @@ function commandGroups(groups,entries) {
     "treasury breakeven":"breakeven","breakevens":"breakeven"};
   include("adp wage measures",entries.filter(({item})=>/^adp_/.test(item.id)).map(({item})=>item.id));
   for (const [name,topic] of Object.entries(shortcuts)) include(name,[...(topics.get(topic) || [])]);
-  return new Map([...topics].filter(([,ids])=>ids.size>1));
+  return new Map([...topics].filter(([key,ids])=>ids.size>1 || ids.size===1 && breakdowns.has(key)));
 }
 const joltsFlowLabels={
   jtshir:"Hires rate",jtstsr:"Total separations rate",jtsqur:"Quits rate",jtsldr:"Layoffs rate",jtsosr:"Other separations rate",
@@ -3194,7 +3364,7 @@ function laborChoiceLabel(item) {
     census_labor_shortage:"Labor shortages (Census)",shortage_labor:"Labor shortages (Caldara et al.)",
   })[item.id] || pickerSeriesName(item);
 }
-let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookup, commandChoiceOverrides;
+let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookup, commandGroupNames, commandChoiceOverrides;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
     commandCatalogSource=data.series;
@@ -3205,8 +3375,8 @@ function commandCatalog() {
       for (const key of keys) commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
       return {item,aliases,keys};
     });
-    commandLookup=ChartCommands.createSeriesLookup(commandCatalogEntries,
-      commandGroups(seriesGroups,commandCatalogEntries),preferredCommandSeries);
+    commandGroupNames=commandGroups(seriesGroups,commandCatalogEntries);
+    commandLookup=ChartCommands.createSeriesLookup(commandCatalogEntries,commandGroupNames,preferredCommandSeries);
   }
   return commandCatalogEntries;
 }
@@ -3274,12 +3444,21 @@ function findCommandSeries(text,items) {
     }
   }
   commandCatalog();
-  const {ids,group}=query ? commandLookup.candidates(query) : {ids:items.map(item=>item.id)};
+  const lookupKey=ChartCommands.indicatorBreakdownKey(query);
+  const {ids,group}=query ? commandLookup.candidates(lookupKey) : {ids:items.map(item=>item.id)};
   const allowed=new Set(ids);
   const candidates=items.filter(item=>allowed.has(item.id));
   if (candidates.length===1) return {series:candidates[0],rate};
-  if (candidates.length>1) return {error:group?.includes("breadth") ? "Which breadth measure?" : "Which series?",
-    candidates,choiceKey:query};
+  if (candidates.length>1) {
+    const dimension=group?.match(/ by (.+)$/)?.[1];
+    const error=indicatorBreakdownQuestions[dimension] || (group?.includes("breadth") ? "Which breadth measure?" : "Which series?");
+    const choiceLabels=dimension==="age" ? candidates.map(item=>{
+      if (item.id==="lns14000060") return "Prime age (25–54)";
+      if (item.id==="lns14000012") return "Teens (16–19)";
+      return legendSeriesName(item);
+    }) : undefined;
+    return {error,candidates,choiceKey:query,choiceLabels};
+  }
   return {error:ids?.length ? "That series is unavailable in this selection." :
     name ? "Series not found here: "+name+"." : "Choose a series first."};
 }
@@ -5287,6 +5466,19 @@ function initChartCommands() {
     return [...new Set([...matches,...seriesCompletionChoices(eligible,commandSeriesKey(partial),partial,true)
       .slice(0,5).map(choice=>choice.text)])];
   }
+  function indicatorGroupSuggestions(typed) {
+    const view=ChartCommands.viewOperand(typed);
+    if (!view || !/\bby +[a-z]*$/i.test(view.operand)) return [];
+    const stem=view.operand.toLowerCase();
+    const key=commandSeriesKey(view.operand);
+    commandCatalog();
+    return [...commandGroupNames.keys()].flatMap(name=>{
+      const compare=name.replace(/\b(unemployment|jobless) rate\b/g,
+        stem.includes(" rates ") ? "$1 rates" : "$1 rate");
+      if (name.length<=key.length || !compare.startsWith(stem)) return [];
+      return [typed+compare.slice(stem.length)];
+    }).slice(0,5);
+  }
   function updateSuggestions(failed, alternatives) {
     const fullInput=input.value;
     const stackChain=!failed && data ? fullInput.match(/^.*(?:;|\bthen\b)\s*(?=(?:reorder|rearrange|arrange|order|organize|set|change|stack)\b)/i)?.[0] || "" : "";
@@ -5333,8 +5525,9 @@ function initChartCommands() {
     const stackChoices=!failed && data ? stackOrderSuggestions(typed) : [];
     const growthChoices=!failed && data ? cumulativeChoices(typed) : null;
     const laborChoices=!failed && data && isLaborView() ? ChartCommands.laborTopicSuggestions(typed) : [];
+    const groupChoices=!failed && data ? indicatorGroupSuggestions(typed) : [];
     const contextualChoices=componentChoices.length ? componentChoices : stackChoices.length ? stackChoices :
-      formatChoices ?? growthChoices ?? (laborChoices.length ? laborChoices.slice(0,5) : null);
+      formatChoices ?? growthChoices ?? (laborChoices.length ? laborChoices.slice(0,5) : groupChoices.length ? groupChoices : null);
     if (contextualChoices) {
       prediction=ChartCommands.inlineSuffix(typed,contextualChoices);
       syncPrediction();

@@ -99,6 +99,34 @@ for (const [tab,query,expect] of [
   else if (expect===2) assert.ok(result.candidates?.length>=expect,tab+" Â· "+query);
   else assert.equal(result.candidates?.length,expect,tab+" Â· "+query);
 }
+for (const [tab,request,expected] of [
+  ["labor","Show me unemployment rates by age",["lns14000060","lns14000012"]],
+  ["labor","Show me unemploymnet rate by age groups",["lns14000060","lns14000012"]],
+  ["labor","Show the age breakdown of jobless rates",["lns14000060","lns14000012"]],
+  ["labor","What is the breakdown of unemployment by age?",["lns14000060","lns14000012"]],
+  ["labor","Show unemployment rates for ages 25 to 54","lns14000060"],
+  ["labor","Show unemployment rate 16-19","lns14000012"],
+  ["labor","Show teen unemployment","lns14000012"],
+  ["labor","Show unemployment broken down by race and ethnicity",["lns14000003","lns14000006","lns14000009"]],
+  ["labor","Show labor force participation across men and women",["lns11300001","lns11300002"]],
+  ["labor","Show jobless claims initial weekly","icsa"],
+  ["labor","Plot AHE manufacturing","ces3000000003"],
+  ["labor","Show weather adjusted payrolls","sf_fed_weather_payrolls"],
+  ["inflation","Show CPI-U","cpi"],
+  ["inflation","Plot the GDP deflator","gdp_prices"],
+  ["inflation","Show OER","cpi_oer"],
+  ["inflation","Show producer prices","ppi"],
+  ["inflation","Show treasury breakevens by maturities",["exp_market_1","exp_market_5","exp_market_10","exp_market_5_5"]],
+  ["spending","Show real DPI","real_disposable_income"],
+  ["spending","Plot auto production","vehicle_assemblies"],
+  ["spending","Show the exports breakdown by type",["real_exports_goods","real_exports_services"]],
+  ["spending","Plot industrial output grouped by sector",["manufacturing_production","ip_durable","ip_nondurable","ip_mining","ip_utilities","ip_motor_vehicles"]],
+]) {
+  const parsed=grammar.parse(request);
+  const result=views[tab].resolve(parsed?.series || request.replace(/[?!.]+$/,""));
+  if (typeof expected==="string") assert.equal(result.series?.id,expected,request);
+  else assert.deepEqual((result.candidates || []).map(item=>item.id).sort().join(),expected.sort().join(),request);
+}
 const cases=Object.fromEntries(Object.entries(views).map(([tab,view])=>{
   const cases=buildCases(view);
   console.log(tab+": "+view.entries.length+" catalog series, "+cases.length+" verified single-letter typo cases");
