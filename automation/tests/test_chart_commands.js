@@ -906,6 +906,13 @@ for (const phrase of [
   "What does employment look like after detrending?", "Show employment with its trend removed",
   "Show the detrended version of employment", "Remove the trend from employment",
 ]) assert.deepEqual(commands.parse(phrase),{action:"chooseDetrend",series:"employment",period:undefined},phrase);
+for (const phrase of ["Detrend this series", "Can you detrend it?", "Could you de-trend those data?",
+  "Take the trend out of this chart", "Strip these series of their trends", "Show me the current chart without its trend",
+  "Show me the detrended form of the plotted series", "Run detrending on these series", "Make these series trend-free"]) {
+  assert.deepEqual(commands.parse(phrase),{action:"chooseDetrend",series:"this series",period:undefined},phrase);
+}
+assert.deepEqual(commands.parse("Detrend this series using the HP filter"),
+  {action:"overlay",series:"this series",kind:"hpCycle",period:undefined});
 assert.deepEqual(commands.parse("Plot detrended employment using the HP filter"),
   {action:"overlay",series:"employment",period:undefined,kind:"hpCycle"});
 assert.deepEqual(commands.detrendMethod("a 5-year trailing average"),{kind:"trailingCycle",years:5});

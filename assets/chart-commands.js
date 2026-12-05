@@ -243,6 +243,7 @@ const ChartCommands = (() => {
     return dimension ? subject.replace(/^the /,"")+" by "+dimension : key;
   }
   const chartBreakdownSubject="(?:(?:(?:this|that|these|those|the|my|our|current|existing|plotted|selected|displayed|same) )*(?:charts?|plots?|graphs?|series|data|indicators?|measures?|numbers)|it|this|that|them|these|those)";
+  const chartSubjectOnly=new RegExp("^"+chartBreakdownSubject+"$","i");
   const chartBreakdownForward=new RegExp("^(?:(?:show|display|plot|split|group|break down|break|compare|disaggregate|give me|look at|see|how (?:does|do|would)|what (?:does|do)|lets (?:split|break down|compare)) )?(?:"+
     chartBreakdownSubject+"(?: (?:vary|differ|look|split|broken down|grouped|break down|down))? )?(?:by|across|for) (.+)$");
   const chartBreakdownReverse=new RegExp("^(?:(?:what is|what are|show|show me|give me|can i see) )?(?:the )?(.+?) (?:breakdown|split|comparison|groups) (?:for|of|on) "+chartBreakdownSubject+"$");
@@ -1225,21 +1226,24 @@ const ChartCommands = (() => {
     return trailing ? {kind:"trailingCycle",years:Number(trailing[1])} : null;
   }
   function detrendedRequest(text,period,lambda) {
-    const view=viewOperand(text)?.operand || text;
+    const view=(viewOperand(text)?.operand || text).replace(/ (?:please|thanks|thank you|for me)$/i,"");
     const method=view.match(/ (?:using|with|via|by subtracting)(?: (.*))?$/i);
-    const withoutMethod=method && !/^with (?:its|the) trend removed$/i.test(method[0].trim());
-    const subject=withoutMethod ? view.slice(0,method.index) : view;
-    const series=subject.match(/^(?:the )?(?:detrended (?:version|series|values) (?:of|for) |detrended )(.+)$/i)?.[1] ||
-      subject.match(/^(?:what (?:does|would)|how (?:does|would)) (.+?) look(?: like)? (?:after detrending|detrended|without (?:its|the) trend)$/i)?.[1] ||
-      subject.match(/^(?:remove|strip|subtract|take) (?:out )?(?:the |its )?trend (?:from|out of|in) (.+)$/i)?.[1] ||
-      subject.match(/^(?:the )?(.+?) (?:detrended|after detrending|with (?:its|the) trend removed|without (?:its|the) trend)$/i)?.[1] ||
-      subject.match(/^detrend (.+)$/i)?.[1];
+    const hasMethod=method && !/^with (?:(?:its|their|the) )?trends? (?:removed|taken out|subtracted)$/i.test(method[0].trim());
+    const subject=hasMethod ? view.slice(0,method.index) : view;
+    const series=subject.match(/^(?:the )?(?:detrended (?:version|series|values|form) (?:of|for) |detrended )(.+)$/i)?.[1] ||
+      subject.match(/^(?:what (?:does|would)|how (?:does|would)) (.+?) look(?: like)? (?:after detrending|detrended|without (?:its|their|the) trends?)$/i)?.[1] ||
+      subject.match(/^(?:remove|strip|subtract|take|filter) (?:out )?(?:(?:the|its|their|a) )?trends? (?:from|out of|in|for) (.+)$/i)?.[1] ||
+      subject.match(/^strip (.+?) of (?:(?:its|their|the) )?trends?$/i)?.[1] ||
+      subject.match(/^(?:(?:the|make) )?(.+?) (?:detrended|de[- ]trended|trend[- ]free|after detrending|with (?:(?:its|their|the) )?trends? (?:removed|taken out|subtracted)|without (?:its|their|the) trends?)$/i)?.[1] ||
+      subject.match(/^(?:detrend|de-trend|de trend|(?:perform|apply|run) detrending (?:on|to|for)|get the detrended values (?:for|of)) (.+)$/i)?.[1];
     if (!series) return null;
-    if (!withoutMethod && /^detrend /i.test(subject)) return null;
-    if (!withoutMethod || !method[1]) return {action:"chooseDetrend",series,period};
+    const contextual=scopePattern.test(series) || chartSubjectOnly.test(series);
+    if (!hasMethod && !contextual && /^detrend /i.test(subject)) return null;
+    const target=contextual ? "this series" : series;
+    if (!hasMethod || !method[1]) return {action:"chooseDetrend",series:target,period};
     const choice=detrendMethod(method[1]);
-    return choice ? {action:"overlay",series,period,...choice,...(lambda!==undefined ? {lambda} : {})}
-      : {action:"chooseDetrend",series,period};
+    return choice ? {action:"overlay",series:target,period,...choice,...(lambda!==undefined ? {lambda} : {})}
+      : {action:"chooseDetrend",series:target,period};
   }
   const overlayAction=/^(over ?lay|super ?impose|superpose|layer(?: in)?|add(?: in)?|put|place|insert|include|draw|plot|show|graph|chart|display)(?: me)? /i;
   const overlayFormat=/^(?:the |an? )?(lines?|bars?|columns?)(?:[ -](?:chart|graph|plot))? (?:of|for|showing|representing) /i;
@@ -1776,7 +1780,7 @@ const ChartCommands = (() => {
     const addedTransform=additiveTransformation(text);
     if (addedTransform) return addedTransform;
     const repeated=repeatReplacement(text) || repeatRequest(text);
-    if (repeated) return repeated;
+    if (repeated && detrendedRequest(text)?.series!=="this series") return repeated;
     const anchored=anchoredRequest(text);
     if (anchored) return anchored;
     if (reverseGap.test(text)) return {action:"flipGap"};
@@ -1798,10 +1802,11 @@ const ChartCommands = (() => {
     const averageLine=historicalAverage || possessiveAverage;
     if (averageLine) return {action:"historicalAverage",series:averageLine[1],period:averageLine.slice(2)};
     const removedComponent=removedComponentRequest(text);
-    if (removedComponent) return removedComponent;
+    if (removedComponent && detrendedRequest(text)?.series!=="this series") return removedComponent;
     const dateOnly=dateOnlyRequest(text);
     if (dateOnly) return dateOnly;
-    text=text.replace(/ (?:on|onto|in) (?:the |a |this |my )?(?:chart|plot|graph)$/i,"");
+    if (!/\b(?:perform|apply|run) detrending (?:on|in) (?:the |this |my )?(?:chart|plot|graph)$/i.test(text))
+      text=text.replace(/ (?:on|onto|in) (?:the |a |this |my )?(?:chart|plot|graph)$/i,"");
     let period, lambda;
     const window = new RegExp("\\s+(?:between|from|over|covering) "+baseDate+" (?:and|to|through|until) "+baseDate+"$","i");
     const singleWindow = /\s+(?:in|during|for) (\d{4}(?:-\d{2})?|[a-z]+ \d{4}|\d{2})$/i;

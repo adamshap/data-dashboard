@@ -5122,7 +5122,8 @@ async function applyToPlottedSeries(command) {
   if (command.action==="select") return {message:"The plotted series are already selected."};
   const outcomes=[];
   if (ids.length) {
-    const replaceSource=!command.addToChart && command.action==="overlay" && ["relative","relativeTrailing"].includes(command.kind);
+    const replaceSource=!command.addToChart && command.action==="overlay" &&
+      ["relative","relativeTrailing","detrend","hpCycle","trailingCycle"].includes(command.kind);
     const replaced=new Set();
     for (const id of ids) {
       const result=await runChartCommand("",{...command,series:"["+id+"]",keepPlottedRate:true,replaceSource});
@@ -5563,6 +5564,11 @@ async function executeChartCommand(input,prepared) {
   if (["addChartSeries","select"].includes(command.action) && command.series && !contextualSeries.test(command.series))
     return addChartSeries(command,input);
   if (command.action==="chooseDetrend") {
+    if (contextualSeries.test(command.series)) {
+      if (!selected.length && !plottedAnalysisDatasets().length) return {error:"Plot at least one series first."};
+      return {message:"Which trend should I remove from the plotted series?",detrend:command,
+        completion:"Detrend this series using "};
+    }
     const match=findCommandSeries(command.series,data.series);
     if (match.error) return match;
     const name=match.series.id==="payems_change" ? "nonfarm payrolls" : legendSeriesName(match.series);
@@ -5927,6 +5933,7 @@ function initChartCommands() {
     <form>
       <div class="command-field">
         <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Enter a request…" aria-describedby="command-help">
+        <span class="command-followup-hint" aria-hidden="true"></span>
         <div class="command-ghost" aria-hidden="true" hidden>
           <span class="command-ghost-text"><span class="command-ghost-prefix"></span><span class="command-ghost-suffix"></span></span>
         </div>
@@ -5949,6 +5956,7 @@ function initChartCommands() {
   eventLegend.hidden=true;
   $("chart").parentElement.before(legend,eventLegend);
   const input=panel.querySelector("input");
+  const followupHint=panel.querySelector(".command-followup-hint");
   const form=panel.querySelector("form");
   const result=panel.querySelector(".command-result");
   const suggestions=panel.querySelector(".command-examples");
@@ -6255,7 +6263,14 @@ function initChartCommands() {
         .map(method=>detrend[1]+" "+method);
       prediction=ChartCommands.inlineSuffix(typed,choices);
       syncPrediction();
-      suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,prefix)));
+      suggestions.replaceChildren(...choices.map(choice=>{
+        const button=buttonFor(choice,prefix,pendingDetrend ? choice.slice(detrend[1].length+1) : undefined);
+        if (pendingDetrend) button.onclick=()=>{
+          complete(choice,prefix);
+          form.requestSubmit();
+        };
+        return button;
+      }));
       return;
     }
     const view=ChartCommands.viewOperand(typed);
@@ -6466,7 +6481,7 @@ function initChartCommands() {
     prediction="";
     result.textContent="";
     const messages=[];
-    let completion,referencePrompt,styleOutcome,seriesOutcome;
+    let completion,referencePrompt,styleOutcome,seriesOutcome,completedChart;
     commandChoiceOverrides=choices;
     try {
       await prepareCatalogs();
@@ -6502,6 +6517,7 @@ function initChartCommands() {
           updateSuggestions(full,outcome.suggestions);
           break;
         }
+        if (index===parts.length-1 && chart?.data.datasets.length) completedChart=true;
       }
       result.textContent=messages.join(" ");
       if (seriesOutcome) showSeriesPrompt(seriesOutcome.outcome,seriesOutcome.parts,commandChoiceOverrides);
@@ -6515,6 +6531,13 @@ function initChartCommands() {
       input.readOnly=false;
       submit.disabled=false;
       if (completion) complete(completion);
+      else if (completedChart && !referencePrompt) {
+        input.placeholder="Enter any edits you'd like to this chart… or ask for a completely different chart";
+        followupHint.textContent=input.placeholder;
+        input.dataset.followup="";
+        input.value="";
+        syncPrediction();
+      }
     }
   }
   document.querySelector(".toolbar").before(panel);
