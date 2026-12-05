@@ -833,6 +833,20 @@ for (const phrase of ["Show me all contributions to GDP","Show me the contributi
   assert.equal(request.allSubcategories,true,phrase);
 }
 assert.ok(commands.contributionSuggestions("Stack contributions to G","gdp").includes("Stack contributions to GDP"));
+for (const [phrase,series] of [
+  ["Inflation and the labor market",["headline","unrate"]],
+  ["How are U.S. wages and inflation doing right now?",["ces0500000003","headline"]],
+  ["What about the economy, consumer spending, and job openings?",["real_gdp","real_pce","jtsjor"]],
+  ["Inflaiton and the labour makret",["headline","unrate"]],
+  ["Show me employment alongside inflation expectations",["payems_change","exp_mich_1"]],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.action,"briefingChart",phrase);
+  assert.deepEqual(command.broadTopics,series,phrase);
+}
+assert.deepEqual(commands.parse("Inflation and the labor market from 2016 to 2019").period,["2016","2019"]);
+assert.equal(commands.parse("Show me inflation and the job market over the last five years").months,60);
+assert.equal(commands.parse("Compare core PCE with the Dallas Fed trimmed mean").broadTopics,undefined);
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");

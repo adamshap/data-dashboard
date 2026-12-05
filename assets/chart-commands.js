@@ -1814,6 +1814,46 @@ const ChartCommands = (() => {
     /^(?:have we|has (?:the )?(?:economy|u\.?s\.?)) (?:entered|slipped into|gone into) (?:a )?recession$/i,
     /^(?:has (?:a|the) recession (?:started|begun)|is there (?:a )?recession)$/i,
   ];
+  const macroTopicAliases={
+    headline:["inflation","headline inflation","overall inflation","price growth","rising prices","price increases","cost of living","inflation trends","price trends","inflation rate","prices"],
+    unrate:["labor market","labour market","job market","jobs market","labor conditions","labour conditions","employment conditions","labor market conditions","unemployment","joblessness"],
+    real_gdp:["economy","overall economy","real activity","economic activity","economic growth","output growth","economic output","growth in the economy","economic performance","aggregate growth","gdp","real gdp","gdp growth"],
+    real_pce:["consumer spending","household spending","consumption","real consumer spending","household consumption","personal consumption","consumer demand","consumer outlays","household demand","personal spending"],
+    ces0500000003:["wages","pay","wage growth","earnings growth","pay growth","workers pay","worker pay","hourly earnings","hourly wages","wage trends"],
+    real_residential:["housing investment","residential investment","homebuilding","home building","housing construction","new home construction","residential construction","residential building","investment in housing","home construction"],
+    real_business:["business investment","capital spending","business spending on capital","business capex","private nonresidential investment","nonresidential investment","corporate investment","investment by businesses","business capital spending","business fixed investment"],
+    industrial_production:["industrial production","industrial output","factory output","manufacturing output","factory production","manufacturing production","industrial activity","industrial growth","factory activity","factory sector output"],
+    jtsjor:["job openings","open jobs","job vacancies","vacancies","unfilled jobs","job opening rates","open positions","job openings rate","vacant jobs","unfilled positions"],
+    payems_change:["employment","jobs","payrolls","payroll employment","job growth","employment growth","payroll growth","nonfarm jobs","job creation"],
+    exp_mich_1:["inflation expectations","expected inflation","household inflation expectations","consumer inflation expectations","expectations for inflation","expectations about prices","inflation beliefs","expectations of inflation","inflation outlook","consumer price expectations"],
+    gscpi:["supply chains","supply chain pressure","supply chain pressures","supply chain conditions","supply chain stress","supply bottlenecks","supply chain bottlenecks","supply chain disruptions","shipping bottlenecks","global supply chains"],
+  };
+  const macroTopicIds=new Map(Object.entries(macroTopicAliases).flatMap(([id,names])=>names.map(name=>[name,id])));
+  const macroJoin=/\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|annd|along with|alongside|as well as|together with|compared (?:with|to)|versus|vs\.?|against|plus|with)\s+/i;
+  const macroLead=new RegExp("^(?:(?:(?:quick question|just curious|by the way)[:,]?|please|kindly|"+
+    "(?:can|could|would|will) you|for the (?:u\\.?s\\.?|united states)) +)*(?:(?:"+
+    "(?:show|give|tell|plot|graph|chart|display|compare|pull up|bring up|let me see|let me look at)(?: (?:me|us))?"+
+    "(?: (?:a chart|the data|some numbers|a picture|an overview|an update|a quick look) (?:of|for|on|at|about))?|"+
+    "what about|how about|what do we know about|what do the (?:numbers|data) say about|what are the latest (?:numbers|figures) on|"+
+    "(?:what is|what's|whats)(?: (?:happening|going on|up) with)?|how are|how is|how's|hows|"+
+    "(?:i want|i would like|i'd like|we want) (?:to see|to look at|to know about)|"+
+    "(?:an overview|a quick look|an update|data|numbers|figures|indicators|a chart) (?:of|for|on|at|about)) +)?(?:both +)?","i");
+  const macroTail=/\s+(?:doing|looking|shaping up|trending|holding up|moving|on (?:one|the same) chart|together|side by side|right now|as of today|at the moment|these days|in the latest data|using the latest data|recently|currently|today|lately|now|please|if possible|thanks|thank you)$/i;
+  function broadMacroChart(text,period) {
+    if (text.length>320 || !macroJoin.test(text)) return null;
+    let request=text.toLowerCase().replace(/[’‘ʼ]/g,"'").replace(/\s+/g," ").replace(macroLead,"");
+    let previous;
+    do { previous=request; request=request.replace(macroTail,""); } while (request!==previous);
+    const topics=request.split(macroJoin);
+    if (topics.length<2 || topics.length>5) return null;
+    const ids=topics.map(topic=>macroTopicIds.get(topic.trim()
+      .replace(/^(?:(?:the|u\.?s\.?|usa|united states|american|domestic) +)+/,"")
+      .replace(/ (?:data|numbers|figures|indicators|statistics)$/,"")
+      .replace(/\b(?:inflaiton|infaltion|inflaton|infaltoin)\b/g,"inflation")
+      .replace(/\b(?:markte|makret)\b/g,"market")));
+    if (ids.some(id=>!id) || new Set(ids).size!==ids.length) return null;
+    return {action:"briefingChart",broadTopics:ids,type:"line",period};
+  }
   function chartForPlainQuestion(text) {
     const question=text.replace(/\s+/g," ")
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i,"")
@@ -1835,6 +1875,8 @@ const ChartCommands = (() => {
     }
     const timed=leadingChartWindow(raw);
     if (timed) return parse(timed.body+timed.suffix);
+    const macroChart=broadMacroChart(withoutPunctuation);
+    if (macroChart) return macroChart;
     const plainQuestion=chartForPlainQuestion(withoutPunctuation.replace(/[’‘ʼ]/g,"'"));
     if (plainQuestion) return plainQuestion;
     const frame=raw.replace(/[’‘ʼ]/g,"'").match(chartFrame);
@@ -1974,6 +2016,10 @@ const ChartCommands = (() => {
     } else if (recent && recent.index > 5) {
       recentMonths=monthCount(recent[1],recent[2]);
       text=text.slice(0,recent.index);
+    }
+    if (period || recentMonths) {
+      const overview=broadMacroChart(text,period);
+      if (overview) return recentMonths ? {...overview,months:recentMonths} : overview;
     }
     const cyclical=cyclicalPceRequest(text,period,recentMonths);
     if (cyclical) return cyclical;
