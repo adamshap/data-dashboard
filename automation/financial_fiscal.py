@@ -134,7 +134,7 @@ def treasury_yields(previous):
                                  if month < f"{first_year}-01"})
         url = f"{TREASURY}/TextView?type={real_kind}" if dates is real else page
         label = "Percentage points" if unit == "pp" else "Percent"
-        out.append(series(id, name, group, "U.S. Treasury ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Par yield curves", url,
+        out.append(series(id, name, group, "U.S. Treasury · Par yield curves", url,
                           definition + " Monthly average of published trading days.",
                           observations, aliases=aliases, unit=unit, horizon=label))
 
@@ -165,9 +165,9 @@ def policy_rates():
     for key, path, start, specs in [
         ("effr", "unsecured/effr", "1993-01-01", [
             ("effective_fed_funds", "Effective federal funds rate", "percentRate", ("fed funds", "fed funds rate", "EFFR", "federal funds rate", "effective funds rate")),
-            ("fed_funds_lower", "Fed funds target range ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Lower bound", "targetRateFrom", ("target rate lower bound", "fed funds target lower limit")),
-            ("fed_funds_upper", "Fed funds target range ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Upper bound", "targetRateTo", ("target rate upper bound", "fed funds target upper limit")),
-            ("fed_funds_midpoint", "Fed funds target range ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Midpoint", "midpoint", ("Fed policy rate", "Fed target rate", "federal funds target midpoint", "FOMC target midpoint"))]),
+            ("fed_funds_lower", "Fed funds target range · Lower bound", "targetRateFrom", ("target rate lower bound", "fed funds target lower limit")),
+            ("fed_funds_upper", "Fed funds target range · Upper bound", "targetRateTo", ("target rate upper bound", "fed funds target upper limit")),
+            ("fed_funds_midpoint", "Fed funds target range · Midpoint", "midpoint", ("Fed policy rate", "Fed target rate", "federal funds target midpoint", "FOMC target midpoint"))]),
         ("sofr", "secured/sofr", "2018-04-01", [
             ("sofr", "Secured Overnight Financing Rate (SOFR)", "percentRate", ("SOFR rate", "overnight repo rate", "secured overnight rate"))])]:
         records = json.loads(fetch(f"{NYFED_API}{path}/search.json?startDate={start}"))["refRates"]
@@ -178,7 +178,7 @@ def policy_rates():
                 row["targetRateTo"] = upper = lower
             row["midpoint"] = mean((lower, upper)) if None not in (lower, upper) else None
         for id, name, field, aliases in specs:
-            out.append(series(id, name, FINANCIAL_GROUPS[0], "New York Fed ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Reference rates", NYFED + "/" + key,
+            out.append(series(id, name, FINANCIAL_GROUPS[0], "New York Fed · Reference rates", NYFED + "/" + key,
                               "Monthly average of the FOMC target. Before a range was used, both bounds equal the single target." if field != "percentRate"
                               else "Monthly average of the New York Fed's published daily reference rate.",
                               monthly_average({row["effectiveDate"]: numeric(row.get(field)) for row in records}), aliases=aliases))
@@ -187,22 +187,22 @@ def policy_rates():
 
 def corporate_credit():
     rows = list(csv_rows(fetch("https://www.federalreserve.gov/econresdata/notes/feds-notes/2016/files/ebp_csv.csv")))
-    return [series(id, name, FINANCIAL_GROUPS[3], "Federal Reserve Board ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Corporate credit", FED_RESEARCH,
+    return [series(id, name, FINANCIAL_GROUPS[3], "Federal Reserve Board · Corporate credit", FED_RESEARCH,
                    definition, {row["date"][:7]: numeric(row[field]) for row in rows},
                    aliases=aliases, unit="pp", horizon="Percentage points")
             for id, name, field, definition, aliases in [
-                ("gz_credit_spread", "Corporate credit spread (GilchristÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œZakrajÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ek)", "gz_spread",
-                 "GilchristÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œZakrajÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ek spread on U.S. nonfinancial corporate bonds over comparable Treasury securities.",
+                ("gz_credit_spread", "Corporate credit spread (Gilchrist–Zakrajšek)", "gz_spread",
+                 "Gilchrist–Zakrajšek spread on U.S. nonfinancial corporate bonds over comparable Treasury securities.",
                  ("credit spread", "corporate credit spread", "GZ spread", "corporate bond spread")),
                 ("excess_bond_premium", "Excess bond premium", "ebp",
-                 "Part of the GilchristÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œZakrajÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ek spread beyond the component explained by expected defaults.",
+                 "Part of the Gilchrist–Zakrajšek spread beyond the component explained by expected defaults.",
                  ("EBP", "excess premium", "corporate bond risk premium"))]]
 
 
 def financial_conditions():
     rows = csv_rows(fetch("https://www.federalreserve.gov/econres/notes/feds-notes/fci_g_public_monthly_3yr.csv"))
     return [series("fci_growth", "Financial Conditions Impulse on Growth (FCI-G)", FINANCIAL_GROUPS[3],
-                   "Federal Reserve Board ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Financial conditions", FED_RESEARCH,
+                   "Federal Reserve Board · Financial conditions", FED_RESEARCH,
                    "Estimated effect of financial conditions on real GDP growth over the next year, using the three-year lookback. Positive readings indicate a drag on growth.",
                    {row["date"][:7]: numeric(row["FCI-G Index (baseline)"]) for row in rows},
                    aliases=("financial conditions impulse", "FCI-G", "Fed financial conditions impulse"),
@@ -213,7 +213,7 @@ def term_premium():
     page = "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs"
     rows = csv_rows(fetch("https://www.newyorkfed.org/medialibrary/media/research/data_indicators/acmPlot_data.csv"))
     return [series("treasury_term_premium_10y", "10-year Treasury term premium (ACM)", FINANCIAL_GROUPS[2],
-                   "New York Fed Ã‚Â· ACM Treasury term premium", page,
+                   "New York Fed · ACM Treasury term premium", page,
                    "End-of-month 10-year term premium estimated by Adrian, Crump, and Moench.",
                    {datetime.strptime(row["RunDates"], "%d-%b-%Y").date().isoformat(): numeric(row["TERMYld"]) for row in rows},
                    aliases=("term premium", "ACM term premium", "10-year term premium", "10y term premium"),
@@ -224,7 +224,7 @@ def chicago_conditions():
     page = "https://www.chicagofed.org/research/data/nfci/current-data"
     data = fetch("https://api.data.chicagofed.org/NFCI/nfci-data-series-csv.csv")
     rows = list(csv_rows(data))
-    return [series(id, name, FINANCIAL_GROUPS[3], "Chicago Fed Ã‚Â· NFCI", page,
+    return [series(id, name, FINANCIAL_GROUPS[3], "Chicago Fed · NFCI", page,
                    description + " Monthly average of weekly readings. Positive readings indicate tighter conditions.",
                    monthly_average({datetime.strptime(row["Friday_of_Week"], "%m/%d/%Y").date().isoformat():
                                     numeric(row[column]) for row in rows}), aliases=aliases,
@@ -241,7 +241,7 @@ def financial_stress():
     data = json.loads(fetch(page + "data/fsi.json"))["OFRFSI"]["data"]
     values = {datetime.fromtimestamp(timestamp / 1000, UTC).date().isoformat(): numeric(value) for timestamp, value in data}
     return [series("ofr_financial_stress", "OFR Financial Stress Index", FINANCIAL_GROUPS[3],
-                   "Office of Financial Research Ã‚Â· Financial Stress Index", page,
+                   "Office of Financial Research · Financial Stress Index", page,
                    "Monthly average of the daily global financial stress index. Positive values indicate above-average stress.",
                    monthly_average(values), aliases=("financial stress", "market stress", "financial stress index", "OFR FSI"),
                    unit="index_level", horizon="Index")]
@@ -254,7 +254,7 @@ def mortgage_rates():
     finally:
         book.close()
     return [series(id, f"{term}-year fixed mortgage rate", FINANCIAL_GROUPS[4],
-                   "Freddie Mac ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Primary Mortgage Market Survey", MORTGAGE,
+                   "Freddie Mac · Primary Mortgage Market Survey", MORTGAGE,
                    "Monthly average of Freddie Mac's weekly U.S. conforming fixed-rate mortgage rates.",
                    monthly_average({row[0].date().isoformat(): numeric(row[column]) for row in rows}),
                    aliases=(f"{term}yr mortgage", f"{term}y mortgage rate", f"{term}-year mortgage",
@@ -295,7 +295,7 @@ def budget():
     codes["balance"] = ("federal_budget_balance", "Federal budget balance", "Budget balance", ("budget balance", "federal surplus or deficit", "surplus"))
     values["deficit"] = {day: -value for day, value in values["balance"].items()}
     codes["deficit"] = ("federal_deficit", "Federal budget deficit", "Budget balance", ("deficit", "budget deficit", "federal deficit"))
-    return [series(id, name, group, "U.S. Treasury ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Monthly Treasury Statement", MTS_PAGE,
+    return [series(id, name, group, "U.S. Treasury · Monthly Treasury Statement", MTS_PAGE,
                    ("Receipts minus outlays. A surplus is positive." if code == "balance" else
                     "Outlays minus receipts. A deficit is positive." if code == "deficit" else
                     "Monthly Treasury Statement, Table 9. Current-month amount.") + " Billions of current dollars, not seasonally adjusted.",
@@ -306,7 +306,7 @@ def budget():
 def federal_debt():
     fields = ["record_date", "debt_held_public_amt", "intragov_hold_amt", "tot_pub_debt_out_amt"]
     rows = list(fiscal_rows("v2/accounting/od/debt_to_penny", fields))
-    return [series(id, name, "Federal debt", "U.S. Treasury ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Debt to the Penny", DEBT_PAGE,
+    return [series(id, name, "Federal debt", "U.S. Treasury · Debt to the Penny", DEBT_PAGE,
                    "Outstanding Treasury debt in billions of current dollars. Uses the last available business day of each month.",
                    {row["record_date"]: float(row[field]) / 1e9 for row in rows if numeric(row[field]) is not None},
                    aliases=aliases, unit="usd_billions", horizon="$ billions", aggregation="last")
@@ -351,7 +351,7 @@ def fiscal_ratios(gdp, members):
             if None not in observations_needed:
                 denominator = mean(gdp[q] for q in quarters[i - 3:i + 1])
                 observations[quarter] = 100 * sum(observations_needed) / denominator
-        out.append(series(key + "_gdp", name, "Share of GDP", "U.S. Treasury and BEA ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Fiscal ratios", DEBT_PAGE if stock else MTS_PAGE,
+        out.append(series(key + "_gdp", name, "Share of GDP", "U.S. Treasury and BEA · Fiscal ratios", DEBT_PAGE if stock else MTS_PAGE,
                           ("Quarter-end debt held by the public" if stock else "Sum over the 12 months ending in the quarter") +
                           " divided by four-quarter average nominal GDP at an annual rate. Updated when both inputs are available.",
                           observations, aliases=aliases, horizon="% of GDP", frequency="Quarterly"))
