@@ -981,6 +981,31 @@ assert.equal(investment.component,"investment");
 assert.equal(commands.parse("Break down headline PCE inflation by spending category").target,"headline");
 assert.equal(commands.parse("How does unemployment compare with the CBO natural rate?").other,"the CBO natural rate");
 assert.equal(commands.parse("How many openings per job seeker?").series,"vacancy unemployment ratio");
+for (const phrase of [
+  "Are we in a recession?", "Is the U.S. economy currently in recession?", "Is there a recession right now?",
+  "Have we entered a recession?", "Are we heading into a recession?", "Has a recession started yet?",
+  "Can you tell me if we’re already in a recession today?",
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command?.action,"range",phrase);
+  assert.equal(command.series,"real GDP",phrase);
+  assert.equal(command.recessionOverlay,true,phrase);
+  assert.equal(commands.chartRequestIntent(command,phrase),"replace",phrase);
+}
+for (const phrase of [
+  "Is it getting harder to find a job?", "Is finding work getting tougher?", "Are jobs getting harder to find these days?",
+  "Has it gotten more difficult to land a job?", "How hard is it to get a job right now?",
+  "Are workers struggling to find work?", "Are people having a harder time finding jobs?",
+  "Could you tell me whether jobs are getting harder to get lately?",
+]) {
+  const command=commands.parse(phrase);
+  assert.deepEqual(command,{action:"range",series:"vacancy unemployment ratio"},phrase);
+  assert.equal(commands.chartRequestIntent(command,phrase),"replace",phrase);
+}
+for (const prefix of ["Are we in a rec","Is it getting harder to find a j"]) {
+  assert.equal(commands.parse(prefix),null,prefix);
+  assert.deepEqual(commands.predictivePhrases(prefix),[],prefix);
+}
 assert.equal(commands.seriesQuery("real GDP 4-quarter growth").rate,"year");
 assert.ok(commands.repeatSuggestions("Show me the sa").includes("Show me the same for SERIES"));
 assert.deepEqual(commands.parse("Show me 5yr minus 1yr breakevens"),
