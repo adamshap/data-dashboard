@@ -2469,7 +2469,29 @@ const ChartCommands = (() => {
     "|what (?:else )?(?:can|could) (?:i|we) (?:do|change|edit)"+
     "|how (?:can|could|do) (?:i|we) (?:edit|customize|modify|change) (?:(?:this|the|my|a|an existing) )?(?:chart|plot|graph))"+
     "(?: (?:on|to|in|with) (?:(?:this|the|my|a|an existing) )?(?:chart|plot|graph|commands?|data|chart genie))?$");
+  // Compatible requests can share an interpretation while carrying independent date windows.
+  const isoChartWindow=/^(.+?) from (\d{4}-(?:0[1-9]|1[0-2])) to (\d{4}-(?:0[1-9]|1[0-2]))[.!?]*$/i;
+  const windowedChartActions=new Set(["range","catalogQuestion","compare","briefingChart","contributions","style",
+    "styleAll","rateAll","axis","addChartSeries","select","plottedStatistic","selectedGap","namedGap","overlay"]);
+  const windowedRequests=new Map();
   function parse(input) {
+    const suffix=input.trim().match(isoChartWindow);
+    if (!suffix || suffix[2]>suffix[3]) return parseUncached(input);
+    const [,request,start,end]=suffix;
+    if (!windowedRequests.has(request)) {
+      const command=parseUncached(request);
+      const canUseWindow=windowedChartActions.has(command?.action) && !command.period && !command.months &&
+        !command.years && !command.fullHistory && !command.replaceSelection && !command.recessionOverlay &&
+        !(command.action==="range" && (!command.series || /^(?:the )?(?:current )?(?:chart|graph|plot|view)$/i.test(command.series))) && !command.unavailableActivity &&
+        !(command.action==="compare" && broadMacroChart(normalize(request),[start,end])) &&
+        !(command.action==="overlay" && !["rolling","rollingMedian","ema","detrend"].includes(command.kind));
+      if (windowedRequests.size>=2048) windowedRequests.delete(windowedRequests.keys().next().value);
+      windowedRequests.set(request,canUseWindow ? command : null);
+    }
+    const command=windowedRequests.get(request);
+    return command ? {...structuredClone(command),period:[start,end]} : parseUncached(input);
+  }
+  function parseUncached(input) {
     const raw=input.trim();
     const withoutPunctuation=raw.replace(/[.!?]+$/,"");
     const helpRequest=withoutPunctuation.replace(new RegExp("^"+politeLead+"(?:(?:tell|show) me )?","i"),"");
@@ -2496,13 +2518,13 @@ const ChartCommands = (() => {
     if (activityQuestion) return activityQuestion;
     const demographicChart=demographicRequest(withoutPunctuation);
     if (demographicChart) return demographicChart;
+    const plainQuestion=chartForPlainQuestion(withoutPunctuation.replace(/[’‘ʼ]/g,"'"));
+    if (plainQuestion) return plainQuestion;
     if (!/ (?:from|since|between|to|through|during|over|for|in) (?:the last|\d{4}\b|[a-z]+ \d{4}\b)/i.test(withoutPunctuation) ||
       / (?:group|category|section)(?: (?:recently|today|over time|historically|changed|evolved|please))?$/i.test(withoutPunctuation)) {
       const catalog=catalogQuestion(withoutPunctuation);
       if (catalog) return catalog;
     }
-    const plainQuestion=chartForPlainQuestion(withoutPunctuation.replace(/[’‘ʼ]/g,"'"));
-    if (plainQuestion) return plainQuestion;
     const frame=raw.replace(/[’‘ʼ]/g,"'").match(chartFrame);
     if (frame && raw.length>frame[0].length) {
       const command=parse("show "+raw.slice(frame[0].length));
