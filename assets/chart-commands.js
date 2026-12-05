@@ -1659,6 +1659,16 @@ const ChartCommands = (() => {
   const stackPlacement="(?:(?:in|of) (?:the )?stack|(?:on|of) (?:the |this )?(?:stacked )?(?:bar )?(?:chart|graph|plot))";
   const stackDirection="(?:(?:from )?(top|bottom|base)[ -](?:to|up to)[ -](top|bottom|base))";
   const stackArrangeVerb="(?:reorder|re-order|rearrange|re-arrange|arrange|order|organize|organise|reorganize|reorganise|sort|set|change|adjust|reshuffle|shuffle|move around|restack|re-stack|resequence|switch up|change up|use|put|stack)";
+  const stackMoveVerb="(?:put|place|move|shift|bring|send|set|stack|position|make|keep|use|leave|have|raise|lower|elevate|drop|push|pull|order|re-?order|arrange|re-?arrange|organi[sz]e|restack|slot|bump)";
+  const stackOrdinal="(?:first|second|third|fourth|fifth|sixth|seventh|1st|2nd|3rd|[4-7]th)";
+  const stackPosition="("+stackOrdinal+"|last|bottom|top|base|front|back|highest|lowest)";
+  const stackSlot="(?:layer|bar|segment|component|position|spot|place|slot)";
+  const stackOrdinalDirection="(?: (?:from|counting from) (?:the )?(top|bottom|base))?$";
+  const stackMove=new RegExp("^"+stackMoveVerb+" (.+?) (?:(?:so (?:that )?it (?:is|goes|sits|comes)|sit|go|be) )?(?:(?:to|at|on|in|as|into) (?:the )?|the )?(?:very )?(?:"+stackSlot+" )?"+stackPosition+
+    "(?: "+stackSlot+")?"+stackOrdinalDirection,"i");
+  const stackNumberedMove=new RegExp("^"+stackMoveVerb+" (.+?) (?:to|at|in|into) (?:the )?(?:"+stackSlot+"|number) ([1-7]|one|two|three|four|five|six|seven)"+stackOrdinalDirection,"i");
+  const stackStatedPosition=new RegExp("^(.+?) (?:should (?:be|go|sit|come)|goes|belongs|sits|comes) (?:on |at |in )?(?:the )?"+stackPosition+stackOrdinalDirection,"i");
+  const stackPositionFirst=new RegExp("^"+stackMoveVerb+" (?:the )?"+stackPosition+" (?:"+stackSlot+" )?(?:for|to|with) (.+)$","i");
   const stackReverse=new RegExp("^(?:(?:reverse|invert|flip|switch around|turn upside down) (?:(?:the )?(?:order (?:of|in) )?"+stackSubject+
     "|(?:the )?order)(?: order)?|(?:put|show|sort|display|reorder|arrange|rearrange) "+stackSubject+" (?:in reverse(?: order)?|in (?:the )?opposite order|backwards?|upside down))$","i");
   const stackArrangeLead="(?:(?:the )?order (?:of|in) )?"+stackSubject+
@@ -1744,8 +1754,10 @@ const ChartCommands = (() => {
     const body=text.replace(new RegExp(" "+stackPlacement+"$","i"),"");
     const swap=body.match(/^(?:swap|switch|exchange|trade)(?: (?:the )?(?:places|positions) (?:of|for|between))? (?:(?:the )?order of |(?:the )?positions? of )?(.+ (?:and|with|for) .+)$/i);
     if (swap) return {action,operation:"swap",names:swap[1]};
-    const positions={first:0,bottom:0,base:0,front:0,lowest:0,second:1,third:2,fourth:3,fifth:4,
+    const positions={first:0,bottom:0,base:0,front:0,lowest:0,second:1,third:2,fourth:3,fifth:4,sixth:5,seventh:6,
       last:-1,top:-1,back:-1,highest:-1};
+    const positionIndex=value=>positions[value.toLowerCase()] ??
+      (/^[1-7]/.test(value) ? Number(value[0])-1 : ["one","two","three","four","five","six","seven"].indexOf(value.toLowerCase()));
     const positionList=body.match(/^(?:put|place|move|set|position) (.+)$/i)?.[1];
     if (positionList) {
       const marks=[...positionList.matchAll(/(.+?) (first|second|third|fourth|fifth|last|top|bottom)(?:\s*(?:,\s*(?:(?:and |then )+)?| and (?:then )?| then )|$)/gi)];
@@ -1755,12 +1767,17 @@ const ChartCommands = (() => {
         }))};
       }
     }
-    const move=body.match(/^(?:put|place|move|shift|bring|send|set|stack|position|make|keep|use|leave|have|raise|lower|elevate|drop|push|pull) (.+?) (?:(?:sit|go) )?(?:(?:to|at|on|in|as) (?:the )?|the )?(?:very )?(first|last|bottom|top|base|front|back|second|third|fourth|fifth|highest|lowest)(?: (?:layer|bar|segment|component|position))?$/i)
+    const move=body.match(stackMove) || body.match(stackNumberedMove)
       || (!viewOperand(body) && !/^(?:add|include|overlay|superimpose|superpose|layer) /i.test(body) &&
-        body.match(/^(.+?) (?:(?:should (?:be|go|sit)|goes|belongs|sits) )?(?:on|at) (?:the )?(?:very )?(top|bottom|base)$/i));
+        (body.match(stackStatedPosition) || body.match(/^(.+?) (?:on|at) (?:the )?(?:very )?(top|bottom|base)$/i)))
+      || body.match(new RegExp("^i(?: want| would like|'d like) (.+?) (?:to be |to go )?(?:on |at |in )?(?:the )?"+stackPosition+stackOrdinalDirection,"i"));
     if (move) {
-      return {action,operation:"position",series:move[1],position:positions[move[2].toLowerCase()]};
+      const position=positionIndex(move[2]);
+      const series=move[1].replace(/^i (?:want|would like) |^i'd like /i,"");
+      return {action,operation:"position",series,position:/^top$/i.test(move[3]) && position>=0 ? -1-position : position};
     }
+    const positionFirst=body.match(stackPositionFirst);
+    if (positionFirst) return {action,operation:"position",series:positionFirst[2],position:positionIndex(positionFirst[1])};
     const endPosition=body.match(/^(?:move|shift|send|bring|push|pull|raise|lower|bump) (.+?) all the way (up|down)$/i)
       || body.match(/^(?:keep|put|place|leave) (.+?) (above|below) (?:all the others|everything else|the rest)$/i);
     if (endPosition)
@@ -1771,7 +1788,7 @@ const ChartCommands = (() => {
     if (step) return {action,operation:"step",series:step[1],direction:/up/i.test(step[2] || step[3]) ? 1 : -1};
     const end=body.match(/^(?:start|begin|end|finish|open|close) (?:(?:the )?(?:stack|bars|chart) )?with (.+)$/i);
     if (end) return {action,operation:"position",series:end[1],position:/^(?:start|begin|open)/i.test(body)?0:-1};
-    const relative=body.match(/^(?:put|place|move|shift|bring|set|stack|position) (.+?) (?:directly |right |just |immediately )?(above|over|on top of|after|below|under|underneath|beneath|before|ahead of|behind) (.+)$/i);
+    const relative=body.match(new RegExp("^"+stackMoveVerb+" (.+?) (?:directly |right |just |immediately )?(above|over|on top of|after|below|under|underneath|beneath|before|ahead of|behind) (.+)$","i"));
     if (relative && !overlayPosition.test(body)) {
       const after=/^(?:above|over|on top of|after)$/i.test(relative[2]);
       return {action,operation:"move",series:relative[1],other:relative[3],after};

@@ -4809,9 +4809,10 @@ function removeChartAnalysis(index) {
   }
 }
 const stackCategoryAliases={
-  consumption:["consumer spending","real consumer spending","household spending","PCE","C"],
-  investment:["business investment","gross private domestic investment","I"],government:["government spending","government purchases","G"],
-  net_exports:["net trade","NX"],housing:["housing services","shelter"],
+  consumption:["consumer spending","real consumer spending","household spending","personal consumption","PCE","C"],
+  investment:["business investment","domestic investment","gross private domestic investment","I"],
+  government:["government spending","government purchases","government consumption","public spending","G"],
+  net_exports:["net trade","exports minus imports","exports less imports","NX"],housing:["housing services","shelter"],
   supercore:["nonhousing services","non-housing services","core services excluding housing","nonhousing core services","core services excluding shelter"],
   core_goods:["goods excluding food and energy"],food_energy:["food and energy","food energy","food plus energy","food and energy combined"],
   durables:["durable goods","durable"],nondurables:["nondurable goods","non-durable goods","nondurable","non-durable"],
@@ -4829,7 +4830,8 @@ function stackComponentAliases(item) {
   const coreStack=["core","cpiCore"].includes(scope);
   const coreShort=coreStack && group==="core_goods" ? ["goods","goods inflation"] :
     coreStack && group==="supercore" ? ["services","services ex housing","services ex shelter"] : [];
-  const base=[group.replace(/_/g," "),label,...(stackCategoryAliases[group] || []),...coreShort];
+  const base=[group.replace(/_/g," "),label,...(scope==="gdp" && item.provider_name ? [item.provider_name] : []),
+    ...(stackCategoryAliases[group] || []),...coreShort];
   const family=scope?.startsWith("cpi") ? "CPI" : scope==="gdp" ? "GDP" : "PCE";
   return [...new Set([...base,...base.flatMap(name=>[family+" "+name,name+" "+family])])];
 }
@@ -4845,7 +4847,8 @@ function stackOrderSuggestions(typed) {
   const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
   const starters=["Rearrange the bars from bottom to top","Restack the bars","Reverse the stack","Flip the stack",
     "Sort the stack alphabetically","Sort by contribution size","Sort the stack largest first"];
-  for (const name of labels) starters.push("Move "+name+" to the top","Put "+name+" first");
+  for (const name of labels) starters.push("Move "+name+" to the top","Move "+name+" to the bottom",
+    "Put "+name+" first","Put "+name+" second","Order "+name+" on top");
   starters.push("Swap "+labels[0]+" and "+labels[1]);
   return starters.filter(option=>option.length>typed.length && option.toLowerCase().startsWith(typed.toLowerCase())).slice(0,5);
 }
@@ -4863,7 +4866,7 @@ function stackCategoryResolver(datasets,allowTypos=true) {
     const exact=aliases.flatMap((keys,i)=>keys.includes(key) || keys.includes(short) ? [i] : []);
     if (exact.length) return exact.length===1 ? datasets[exact[0]].seriesId : undefined;
     if (!allowTypos) return undefined;
-    const nearby=aliases.flatMap((keys,i)=>keys.some(alias=>key.length>=4 && ChartCommands.distance(key,alias)===1) ? [i] : []);
+    const nearby=aliases.flatMap((keys,i)=>keys.some(alias=>short.length>=4 && ChartCommands.distance(short,alias)===1) ? [i] : []);
     return nearby.length===1 ? datasets[nearby[0]].seriesId : undefined;
   };
 }
@@ -4973,7 +4976,8 @@ function reorderStack(command) {
     next=next.filter(item=>item!==id);
     const index=command.operation==="move" ? next.indexOf(other)+Number(command.after) :
       command.operation==="step" ? Math.max(0,Math.min(next.length,current.indexOf(id)+command.direction)) :
-      command.position<0 ? next.length : Math.min(command.position,next.length);
+      command.position<0 ? current.length+command.position : command.position;
+    if (index<0 || index>next.length) return {error:"That stack has "+current.length+" components. Choose a position within the stack."};
     next.splice(index,0,id);
   }
   if (next.every((id,index)=>id===current[index])) return {message:"The stack already uses that order."};

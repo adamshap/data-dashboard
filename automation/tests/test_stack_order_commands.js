@@ -84,10 +84,20 @@ for (const lead of openers) {
       check(lead+verb+" "+subject,{operation:"askOrder"});
   for (const phrase of ["sort by contribution size","rank the stack by magnitude","rearrange the bars by absolute contribution"])
     check(lead+phrase,{operation:"sort",by:"magnitude"});
+  for (const series of ["consumer spending","personal consumption expenditures","private investment","government spending","net exports"]) {
+    for (const verb of ["order","reorder","arrange","rearrange","put","place","move","slot"])
+      for (const [phrase,position] of [["on top",-1],["on the bottom",0],["second",1],["so it is second",1],
+        ["in position 2",1],["in the 2nd spot",1],["at number two",1],["second from the top",-2],["3rd from the bottom",2]])
+        check(lead+verb+" "+series+" "+phrase,{operation:"position",series,position});
+    check(lead+series+" should be second",{operation:"position",series,position:1});
+    check(lead+"Put the top spot for "+series,{operation:"position",series,position:-1});
+  }
   check(lead+"organise these layers: goods, housing, services",{operation:"list",names:"goods, housing, services",topFirst:false});
   check(lead+"bump goods up one spot",{operation:"step",series:"goods",direction:1});
   check(lead+"make housing the bottom layer",{operation:"position",series:"housing",position:0});
   check(lead+"put goods immediately underneath housing",{operation:"move",series:"goods",other:"housing",after:false});
   check(lead+"switch places between housing and goods",{operation:"swap",names:"housing and goods"});
 }
+check("I want government on top",{operation:"position",series:"government",position:-1});
+check("I'd like consumer spending to go second",{operation:"position",series:"consumer spending",position:1});
 console.log(tested.size.toLocaleString("en-US")+" distinct stack-order requests passed");
