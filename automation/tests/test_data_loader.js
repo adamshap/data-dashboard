@@ -28,6 +28,20 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
  const legacy=await loader.load({version:'legacy'},'',['old']);
  assert.equal(legacy.series[0].rates.year[0],2,'Older manifests retain their complete-snapshot fallback');
  assert.ok(calls.every(c=>c.cache==='force-cache'),'Only content/version-addressed payloads reuse the HTTP cache');
+ files['foreign.json']={browser_schema:1,version:'f1',dates:['c','d','e','f'],
+   series:[{...series('borrowed'),history_url:'borrowed.json'}]};
+ files['borrowed.json']=packed('borrowed',8);
+ const foreign=await loader.load({browser_schema:1,browser_data:'foreign.json',version:'f1'},'labor-',[]);
+ const joined=loader.combine(first,[{origin:'Labor Market',snapshot:foreign}]);
+ assert.deepEqual([...joined.dates],['a','b','c','d','e','f']);
+ assert.deepEqual([...joined.series[0].rates.year],[null,2,null,3,null,null]);
+ assert.equal(joined.series.at(-1).dashboardOrigin,'Labor Market');
+ assert.ok(!calls.some(c=>c.url==='borrowed.json'),'Joining catalogs leaves unselected histories unloaded');
+ await loader.ensure(joined,['borrowed']);
+ assert.deepEqual([...joined.series.at(-1).rates.year],[null,null,null,8,null,9]);
+ assert.deepEqual([...joined.series.at(-1).levels],[null,null,1,2,3,4]);
+ assert.equal(first.series[0].rates.year.length,4,'Combining calendars preserves the native snapshot');
+ assert.equal(foreign.series[0].rates.year.length,0,'Hydration does not mutate the cached foreign catalog');
  if(staging){
   const app=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
   for(const [prefix,laborView,spendingView,ids] of [['',false,false,['headline','core']],['spending-',false,true,['real_pce']],['labor-',true,false,['unrate','vacancy_unemployment']]]){

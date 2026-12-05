@@ -5,6 +5,13 @@ const spendingView = document.body?.dataset.dashboard === "spending";
 const laborView = document.body?.dataset.dashboard === "labor";
 const defaultSeries = laborView ? ["unrate", "vacancy_unemployment"] : spendingView ? ["real_pce"] : ["headline", "core"];
 const dataPrefix = laborView ? "labor-" : spendingView ? "spending-" : "";
+const dashboardSources = [
+  {prefix:"",origin:"Inflation",page:"index.html"},
+  {prefix:"spending-",origin:"Real Activity",page:"spending.html"},
+  {prefix:"labor-",origin:"Labor Market",page:"labor.html"}
+];
+const foreignCatalogs=new Map();
+let catalogRequest, includeCommandCatalogs=false, appliedCatalogs=[];
 const downloadPrefix = laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
 let data,
@@ -14,7 +21,7 @@ let data,
 const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
 const chartAnalysis = [];
 const chartEvents = [];
-let lastChartPlot, recentEventLine;
+let lastChartPlot, recentEventLine, contributionStack;
 let recessionChart, recessionQuery;
 let recessionComparisonSequence=0;
 let previousRate = "year";
@@ -40,6 +47,8 @@ if(savedView) {
   if (typeof savedView.recessionQuery==="string" && savedView.recessionQuery.length<=600)
     recessionQuery=savedView.recessionQuery;
   lastChartPlot=savedView.lastChartPlot;
+  if (typeof savedView.contributionStack?.key==="string" && typeof savedView.contributionStack.enabled==="boolean")
+    contributionStack=savedView.contributionStack;
   selected=[...new Set(savedView.selected)];
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,5).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
@@ -58,7 +67,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,recessionQuery,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,recessionQuery,contributionStack,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -67,7 +76,7 @@ function restoreViewRange(saved) {
   if(["1","2","5","10","20","all"].includes(quick)) return setRange(quick);
   const valid=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value || "");
   if(range && valid(range.start) && valid(range.end)) {
-    const min=data.dates[12],max=latest(),end=range.followLatest ? max : range.end<min ? min : range.end>max ? max : range.end;
+    const min=$("start").min || data.dates[12],max=latest(),end=range.followLatest ? max : range.end<min ? min : range.end>max ? max : range.end;
     $("end").value=end;$("start").value=range.start<min ? min : range.start>end ? end : range.start;
     document.querySelectorAll('[data-years]').forEach(b=>b.setAttribute('aria-pressed','false'));
     draw();return;
@@ -179,9 +188,12 @@ function seriesAxis(s) {
   if (s.measure_type === "momentum") return "ismi";
   const choice=typeof chartAxes !== "undefined" ? chartAxes[s.id] : null;
   if (isIndexMeasure(s)) return choice === "left" ? "sentimentLeft" : "sentiment";
-  if (!choice && ["real_flow","activity_level","probability"].includes(s.measure_type)) {
+  const borrowedLaborUnits=s.dashboardOrigin==="Labor Market" && !isLaborView() &&
+    ["ratio","thousands","persons","weeks","hours","per_1000","index_level"].includes(s.unit);
+  if (!choice && (borrowedLaborUnits || ["real_flow","activity_level","probability"].includes(s.measure_type))) {
     const ids=chartInputIds();
-    const primary=data.series.find(other=>ids.includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum");
+    const primary=data.series.find(other=>ids.includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum" &&
+      (!borrowedLaborUnits || other.dashboardOrigin!=="Labor Market" || other.unit==="percent"));
     if (primary && ((primary.unit || "percent") !== s.unit || (s.measure_type === "probability" && primary.measure_type !== "probability"))) return "right";
   }
   return choice === "right" ? "right" : "y";
@@ -234,9 +246,10 @@ function chartInputIds(ids=selected, catalog) {
   return [...new Set([...ids,...dependencies])].filter(id=>!catalog || catalog.some(series=>series.id===id));
 }
 function quarterlyChart() {
-  if (!((typeof spendingView !== "undefined" && spendingView) || isLaborView())) return false;
   const ids=chartInputIds();
-  return data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly");
+  const crossDashboard=data.series.some(s=>s.dashboardOrigin && ids.includes(s.id));
+  return (crossDashboard || (typeof spendingView!=="undefined" && spendingView) || isLaborView()) &&
+    data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly");
 }
 function asQuarterlySeries(s, dates) {
   if (s.frequency === "Quarterly") return s;
@@ -253,9 +266,11 @@ function asQuarterlySeries(s, dates) {
       } else if (values.length === 3 && values.every(Number.isFinite)) levels[i] = values.reduce((a, b) => a + b, 0) / 3;
     });
     if (s.rates.reported || s.measure_type === "labor_level") rates.reported = levels;
+    else if (!raw) for (const h of ["three","six","year"])
+      rates[h]=dates.map((date,i)=>+date.slice(5)%3===0 ? s.rates[h]?.[i] ?? null : null);
     else for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]])
       rates[h] = levels.map((v,i) => Number.isFinite(v) && Number.isFinite(levels[i-lag]) && levels[i-lag] > 0 ? ((v/levels[i-lag])**power-1)*100 : null);
-    const last = levels.findLastIndex(Number.isFinite);
+    const last = dates.findLastIndex((_,i)=>Number.isFinite(levels[i]) || Object.values(rates).some(values=>Number.isFinite(values[i])));
     quarterly = {levels, rates, through:last < 0 ? "" : dates[last], aggregation:s.observation_schedule === "beige_book" ? "Quarterly average of Beige Book releases" : "Quarterly average of monthly levels"};
   }
   return {...s, ...quarterly, frequency:"Quarterly", source_as_of:undefined,
@@ -570,7 +585,7 @@ function manufacturingBasisSelect(context) {
   return select;
 }
 function displayValue(s, value) {
-  if (isLaborView()) return laborDisplay(s,value,$("rate").value);
+  if (isLaborView() || s.dashboardOrigin==="Labor Market") return laborDisplay(s,value,$("rate").value);
   if (value === null || value === undefined) return "—";
   if (s.unit === "billions") return format(value)+" bn";
   if (s.measure_type === "activity_level") return new Intl.NumberFormat("en-US",{maximumFractionDigits:s.unit === "thousands" ? 0 : 2}).format(value)+(s.unit === "thousands" ? " thousand" : " mn");
@@ -765,6 +780,7 @@ function observationLabel(s) {
 function renderSourceDates() {
   const sources = new Map();
   for (const s of data.series) {
+    if (s.dashboardOrigin) continue;
     const key = sourceReleaseKey(s);
     if (!sources.has(key)) sources.set(key, []);
     sources.get(key).push(s);
@@ -1065,6 +1081,10 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
+  if (items.length && items.every(s=>s.dashboardOrigin==="Labor Market" && s.unit===items[0].unit)) {
+    const unit={ratio:"Ratio",thousands:"Thousands",persons:"People",weeks:"Weeks",hours:"Hours",per_1000:"Per 1,000",index_level:"Index"}[items[0].unit];
+    if (unit) return unit;
+  }
   if (items.length && items.every(s=>s.measure_type === "probability")) return "Probability (%)";
   if (items.length && items.every(s=>s.measure_type === "activity_level")) return items.some(s=>s.unit === "millions") ? (items.length>1 ? "Millions of units (SAAR)" : "Millions of vehicles (SAAR)") : "Thousands of housing units (SAAR)";
   if (items.some(s=>s.unit === "billions")) return items.every(s=>s.unit === "billions") ? "Billions of chained 2017 dollars" : "Percent / billions of 2017 dollars";
@@ -1086,7 +1106,8 @@ function visibleDates() {
     .filter((x) => x.d >= $("start").value && x.d <= $("end").value && (!quarterlyChart() || +x.d.slice(5) % 3 === 0));
 }
 function syncPicker() {
-  const choice=pendingSelection || selected;
+  const allChoices=pendingSelection || selected;
+  const choice=allChoices.filter(id=>!data.series.find(s=>s.id===id)?.dashboardOrigin);
   $("series-count").textContent = "Choose series";
   $("series-badge").textContent = choice.length;
   $("series-picker")
@@ -1097,7 +1118,7 @@ function syncPicker() {
     );
   document.querySelectorAll("#series-menu input").forEach((input) => {
     input.checked = choice.includes(input.value);
-    input.disabled = choice.length >= 5 && !input.checked;
+    input.disabled = allChoices.length >= 5 && !input.checked;
   });
   const selectedHost=$("picker-selected-list");
   selectedHost.replaceChildren();
@@ -1121,8 +1142,8 @@ function syncPicker() {
     selectedHost.append(button);
   });
   $("selection-status").textContent =
-    choice.length >= 5
-      ? "Remove one to add another"
+    allChoices.length >= 5
+      ? "Remove one from the chart to add another"
       : "Up to 5 series";
   positionPicker();
 }
@@ -1195,6 +1216,10 @@ function applySelection(next) {
   $("chart-feedback").textContent="";
   const followLatest = $("end").value === latest();
   selected = next;
+  if (data.nativeDates) for (const side of ["start","end"]) {
+    $(side).min=chartHistoryStart();
+    $(side).max=chartHistoryEnd();
+  }
   syncRateMode();
   if (followLatest) $("end").value = latest();
   if ($("start").value > $("end").value) $("start").value = $("end").value;
@@ -1325,7 +1350,7 @@ function renderPicker() {
   $("series-menu").replaceChildren();
   const disclosures=new Map(),families=new Map(),subcategories=new Map();
   const contributionGroups=Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
-    const ids=data.series.filter(s=>s.contribution_scope===scope).map(s=>s.id);
+    const ids=data.series.filter(s=>!s.dashboardOrigin && s.contribution_scope===scope).map(s=>s.id);
     const family=config.family || "PCE";
     return ids.length && scope!=="gdp" ? [[family+" · Contributions to "+config.label,ids,family]] : [];
   });
@@ -1449,6 +1474,22 @@ function renderSources() {
     }
     if(items.some(s=>s.id.startsWith("adp_"))) {const p=document.createElement("p");p.textContent="Data © ADP; noncommercial informational use.";host.append(p);}
   }
+  if (!isLaborView() && data.nativeDates) {
+    let host=$("borrowed-sources");
+    if (!host) {
+      host=document.createElement("div");host.id="borrowed-sources";
+      $("source-help").after(host);
+    }
+    host.replaceChildren();
+    for (const source of dashboardSources) {
+      const members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id));
+      if (!members.length) continue;
+      const p=document.createElement("p"),link=document.createElement("a");
+      link.href=source.page;link.textContent=source.origin;
+      p.append(members.map(s=>legendSeriesName(s)+" ("+s.source+")").join(", ")+". ",link);
+      host.append(p);
+    }
+  }
   $("recession-source").hidden = !$("recessions").checked;
   $("source-help").textContent = sources.length
     ? "Sources and brief definitions for the selected series."
@@ -1514,14 +1555,35 @@ const contributionScope=s=>s.contribution_scope || ({headline:"supplyDemandHeadl
 const contributionGroup=s=>s.contribution_group || s.id.match(supplyDemandPart)?.[1];
 const contributionLabel=s=>({supply:"Supply-driven",demand:"Demand-driven",ambiguous:"Ambiguous"})[s.id.match(supplyDemandPart)?.[1]]
   || s.name.split(" contribution to ")[0];
+function contributionStackKey(parts) {
+  return parts.map(s=>s.id).sort().join(",");
+}
+function matchingContributionBars(parts) {
+  if (parts.length<2) return false;
+  const [first]=parts;
+  const scope=contributionScope(first), axis=seriesAxis(first), rate=selectedSeriesRate(first,"series");
+  return Boolean(scope) && parts.every(s=>contributionScope(s)===scope && seriesAxis(s)===axis &&
+    selectedSeriesRate(s,"series")===rate);
+}
 function canStackContributions() {
   const parts=data.series.filter(s=>selected.includes(s.id) && contributionScope(s) && seriesChartType(s.id)==="bar");
-  const scope=parts[0] && contributionScope(parts[0]);
-  const expected=contributionBreakdowns[scope]?.groups;
-  return expected && parts.length===expected.length &&
-    parts.every(s=>contributionScope(s)===scope && expected.includes(contributionGroup(s)) &&
-      seriesChartType(s.id)==="bar" && seriesAxis(s)==="y" &&
-      selectedSeriesRate(s,"series")===selectedSeriesRate(parts[0],"series"));
+  if (!matchingContributionBars(parts)) return false;
+  if (typeof contributionStack!=="undefined" && contributionStack?.key===contributionStackKey(parts))
+    return contributionStack.enabled;
+  const expected=contributionBreakdowns[contributionScope(parts[0])]?.groups;
+  return expected?.length===parts.length && parts.every(s=>expected.includes(contributionGroup(s)) && seriesAxis(s)==="y");
+}
+function plottedContributionParts() {
+  return chartSeries().filter(s=>contributionScope(s));
+}
+function setContributionStack(enabled) {
+  const parts=plottedContributionParts();
+  if (!matchingContributionBars(parts))
+    return {error:"Choose at least two contributions to the same total, with the same rate and axis."};
+  if (enabled) for (const {id} of parts) chartStyles[id]={...chartStyles[id],type:"bar"};
+  contributionStack={key:contributionStackKey(parts),enabled};
+  draw();
+  return {message:enabled ? "Stacked the contribution bars." : "Separated the contribution bars."};
 }
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
@@ -1570,6 +1632,7 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   if (c.dataset.isAnalysis) return c.dataset.label + ": " + formatAnalysisValue(c.raw);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
+    : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
     : c.dataset.unit === "share" ? raw==null ? "—" : raw.toFixed(3)+" share"
     : s.measure_type === "activity_level" ? displayValue(s,raw)
@@ -1852,12 +1915,20 @@ function draw() {
     },
   });
 }
+function chartHistoryStart() {
+  const ids=chartInputIds();
+  const calendar=data.nativeDates && !data.series.some(s=>s.dashboardOrigin && ids.includes(s.id)) ? data.nativeDates : data.dates;
+  return calendar[12] || calendar[0];
+}
+function chartHistoryEnd() {
+  return data.nativeDates ? [data.latest_month || data.bea_through,latest()].sort().at(-1) : data.latest_month || data.bea_through;
+}
 function setRange(years) {
   const end = latest();
   $("end").value = end;
   $("start").value =
     years === "all"
-      ? data.dates[12]
+      ? chartHistoryStart()
       : String(Number(end.slice(0, 4)) - Number(years)) + end.slice(4);
   document
     .querySelectorAll("[data-years]")
@@ -1878,7 +1949,7 @@ let sliderMonths=[],sliderDrawPending=false;
 function syncDateSlider(hasDatasets) {
   const host=$("date-slider");
   if(!host) return;
-  const state=dateSliderState(data.dates,data.dates[12] || data.dates[0],latest(),$("start").value,$("end").value,quarterlyChart());
+  const state=dateSliderState(data.dates,chartHistoryStart(),latest(),$("start").value,$("end").value,quarterlyChart());
   host.hidden=!hasDatasets || state.months.length<2;
   sliderMonths=host.hidden ? [] : state.months;
   if (host.hidden) {closeDateRange();return;}
@@ -2203,7 +2274,7 @@ function renderHeatmap() {
   if (!data) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
-  const months = data.dates.slice(-12), head = document.createElement("tr"), rate = "heatmap";
+  const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr"), rate = "heatmap";
   $("heatmap-rate-note").textContent = "Year-over-year growth where applicable. Rates, shares and ratios keep their published units.";
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
@@ -2392,16 +2463,44 @@ heatmapScroller.addEventListener("wheel", event => {
       heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, event.deltaY))
     event.preventDefault();
 }, {passive: false});
+function readDashboardManifest(prefix) {
+  return fetch(prefix+"manifest.json?t="+Date.now(),{cache:"no-store"}).then(response=>{
+    if (!response.ok) throw Error("Manifest unavailable");
+    return response.json();
+  });
+}
+function refreshCommandCatalogs() {
+  if (!catalogRequest) {
+    const sources=dashboardSources.filter(source=>source.prefix!==dataPrefix);
+    catalogRequest=Promise.all(sources.map(async source=>{
+      const current=foreignCatalogs.get(source.prefix);
+      try {
+        const manifest=await readDashboardManifest(source.prefix);
+        if (current?.version===manifest.version) return current;
+        const snapshot=await DashboardData.load(manifest,source.prefix,[]);
+        const catalog={...source,version:manifest.version,snapshot};
+        foreignCatalogs.set(source.prefix,catalog);
+        return catalog;
+      } catch {
+        return current;
+      }
+    })).then(catalogs=>catalogs.filter(Boolean)).finally(()=>{catalogRequest=null;});
+  }
+  return catalogRequest;
+}
 async function load(initial = false) {
   const request=++loadRequest;
-  const m = await fetch(dataPrefix + "manifest.json?t=" + Date.now(), {
-    cache: "no-store",
-  }).then((r) => {
-    if (!r.ok) throw Error("Manifest unavailable");
-    return r.json();
-  });
-  if (version === m.version) return;
-  const next = await DashboardData.load(m,dataPrefix,chartInputIds(pendingSelection || selected));
+  const [m,refreshed]=await Promise.all([
+    readDashboardManifest(dataPrefix),
+    includeCommandCatalogs ? refreshCommandCatalogs() : []
+  ]);
+  if (version===m.version && refreshed.length===appliedCatalogs.length &&
+      refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) return;
+  const needed=chartInputIds(pendingSelection || selected);
+  const native=await DashboardData.load(m,dataPrefix,needed);
+  if (initial && savedView && needed.some(id=>!native.series.some(series=>series.id===id))) includeCommandCatalogs=true;
+  const catalogs=includeCommandCatalogs && initial && !refreshed.length ? await refreshCommandCatalogs() : refreshed;
+  const next=catalogs.length ? DashboardData.combine(native,catalogs) : native;
   if(initial) {
     const ids=new Set(next.series.map(s=>s.id)),hadSelection=selected.length>0;
     selected=selected.filter(id=>ids.has(id));
@@ -2419,6 +2518,7 @@ async function load(initial = false) {
     throw Error("Incomplete data snapshot");
   const followLatest = !data || $("end").value === latest();
   data = next;
+  appliedCatalogs=catalogs;
   selected=pendingSelection || selected;
   pendingSelection=null;
   selectionRequest++;
@@ -2439,8 +2539,8 @@ async function load(initial = false) {
   $("excel").href = (isLaborView() ? "labor.xlsx?v=" : spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
-    $(id).min = data.dates[12];
-    $(id).max = data.latest_month || data.bea_through;
+    $(id).min = chartHistoryStart();
+    $(id).max = chartHistoryEnd();
   }
   syncRateMode();
   pickerVersion=null;
@@ -2868,7 +2968,7 @@ $("png").onclick = event => {
   input.select();
 };
 $("share").onclick = () => exportChart("share");
-load(true).catch((error) => {
+const startup=load(true).catch((error) => {
   console.error("Dashboard load failed",error);
   $("chart-feedback").textContent="Unable to load the data. Please refresh to try again.";
   $("status").textContent="Data unavailable";
@@ -2894,9 +2994,14 @@ function initChartStyleMenu() {
   chartStyleMenu=document.createElement("dialog");
   chartStyleMenu.className="chart-style-menu";
   chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");
-  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Series color"></div><div class="style-lines" role="group" aria-label="Line style"></div><button type="button" class="style-remove">Remove series</button>';
+  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Series color"></div><div class="style-lines" role="group" aria-label="Line style"></div><button type="button" class="style-stack style-remove" hidden>Stack contribution bars</button><button type="button" class="style-remove">Remove series</button>';
   chartStyleMenu.querySelector("button").onclick=()=>chartStyleMenu.close();
-  chartStyleMenu.querySelector(".style-remove").onclick=async ()=>{
+  chartStyleMenu.querySelector(".style-stack").onclick=()=>{
+    const enabled=!stackedChartDatasets().some(d=>d.seriesId===styledSeries);
+    setContributionStack(enabled);
+    refreshChartStyleMenu();
+  };
+  chartStyleMenu.querySelector(".style-remove:not(.style-stack)").onclick=async ()=>{
     const target=styledSeries;
     chartStyleMenu.close();
     if (typeof target==="number") {
@@ -2955,6 +3060,10 @@ function refreshChartStyleMenu() {
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button =>
     button.setAttribute("aria-pressed",String(button.dataset.chartStyle===dataset.type)));
   chartStyleMenu.querySelector(".style-lines").hidden=dataset.type!=="line";
+  const stackButton=chartStyleMenu.querySelector(".style-stack");
+  const parts=dataset.type==="bar" && !analysis ? plottedContributionParts() : [];
+  stackButton.hidden=!parts.some(s=>s.id===styledSeries) || !matchingContributionBars(parts);
+  stackButton.textContent=dataset.stack==="contributions" ? "Separate contribution bars" : "Stack contribution bars";
   return true;
 }
 function openChartStyle(target,box) {
@@ -3364,7 +3473,7 @@ function laborChoiceLabel(item) {
     census_labor_shortage:"Labor shortages (Census)",shortage_labor:"Labor shortages (Caldara et al.)",
   })[item.id] || pickerSeriesName(item);
 }
-let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookup, commandGroupNames, commandChoiceOverrides;
+let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookups, commandLookup, commandGroupNames, commandChoiceOverrides;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
     commandCatalogSource=data.series;
@@ -3375,10 +3484,25 @@ function commandCatalog() {
       for (const key of keys) commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
       return {item,aliases,keys};
     });
-    commandGroupNames=commandGroups(seriesGroups,commandCatalogEntries);
-    commandLookup=ChartCommands.createSeriesLookup(commandCatalogEntries,commandGroupNames,preferredCommandSeries);
+    const groups=[...seriesGroups,...appliedCatalogs.flatMap(({snapshot})=>snapshot.groups || [])];
+    commandGroupNames=commandGroups(groups,commandCatalogEntries);
+    commandLookups=new Map();
+    commandLookup=ChartCommands.createSeriesLookup(commandCatalogEntries,commandGroupNames,commandDefaults());
+
   }
   return commandCatalogEntries;
+}
+function commandDefaults() {
+  return typeof spendingView!=="undefined" && spendingView
+    ? new Map([...preferredCommandSeries,["pce","real_pce"]])
+    : preferredCommandSeries;
+}
+function commandSourceLookup(origin) {
+  if (!commandLookups.has(origin)) {
+    const entries=commandCatalogEntries.filter(({item})=>(item.dashboardOrigin || dashboardSources.find(source=>source.prefix===dataPrefix).origin)===origin);
+    commandLookups.set(origin,ChartCommands.createSeriesLookup(entries,commandGroupNames,commandDefaults()));
+  }
+  return commandLookups.get(origin);
 }
 function commandCatalogMatches(name) {
   const match=findCommandSeries(name,data.series);
@@ -3417,7 +3541,13 @@ function seriesCompletionChoices(items,key,typedName,preferShort=false) {
     a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)));
 }
 function findCommandSeries(text,items) {
-  const {name,rate,conflictingRates}=ChartCommands.seriesQuery(text);
+  const source=text.match(/ (?:from|on) (?:the )?(inflation|real activity|labor market|labour market)(?: (?:dashboard|tab))?$/i);
+  const origin=source && {"inflation":"Inflation","real activity":"Real Activity","labor market":"Labor Market","labour market":"Labor Market"}[source[1].toLowerCase()];
+  if (origin) {
+    const local=dashboardSources.find(source=>source.prefix===dataPrefix).origin;
+    items=items.filter(s=>(s.dashboardOrigin || local)===origin);
+  }
+  const {name,rate,conflictingRates}=ChartCommands.seriesQuery(source ? text.slice(0,source.index) : text);
   if (conflictingRates) return {error:"Choose one rate per series."};
   const query=commandSeriesKey(name);
   const horizon=ChartCommands.treasuryBreakeven.test(name) && ChartCommands.treasuryBreakevenHorizon(name);
@@ -3427,7 +3557,7 @@ function findCommandSeries(text,items) {
     const series=items.find(item=>item.id===id);
     return series ? {series,rate} : {error:"That series is unavailable in this selection."};
   }
-  if (isLaborView()) {
+  if (isLaborView() || items.some(s=>s.dashboardOrigin==="Labor Market")) {
     const topic=ChartCommands.laborTopic(name);
     const candidates=topic ? broadLaborChoices(topic,items) : [];
     if (candidates.length===1) return {series:candidates[0],rate};
@@ -3445,9 +3575,14 @@ function findCommandSeries(text,items) {
   }
   commandCatalog();
   const lookupKey=ChartCommands.indicatorBreakdownKey(query);
-  const {ids,group}=query ? commandLookup.candidates(lookupKey) : {ids:items.map(item=>item.id)};
+  const lookup=origin ? commandSourceLookup(origin) : commandLookup;
+  const {ids=[],group}=query ? lookup.candidates(lookupKey) : {ids:items.map(item=>item.id)};
   const allowed=new Set(ids);
-  const candidates=items.filter(item=>allowed.has(item.id));
+  let candidates=items.filter(item=>allowed.has(item.id));
+  if (!origin && !group && candidates.length>1) {
+    const local=candidates.filter(s=>!s.dashboardOrigin);
+    if (local.length) candidates=local;
+  }
   if (candidates.length===1) return {series:candidates[0],rate};
   if (candidates.length>1) {
     const dimension=group?.match(/ by (.+)$/)?.[1];
@@ -3786,7 +3921,7 @@ async function showAnchoredPath(command) {
   catch { return {error:"Could not load the requested series."}; }
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   const series=ids.map(id=>snapshot.series.find(s=>s.id===id));
-  const quarterly=(spendingView || isLaborView()) && series.some(s=>s.frequency==="Quarterly");
+  const quarterly=series.some(s=>s.frequency==="Quarterly");
   const inputs=quarterly ? series.map(s=>asQuarterlySeries(s,snapshot.dates)) : series;
   const bounds=command.base ? commandBaseBounds(command.base,quarterly) : [$("start").value,$("end").value];
   const ending=command.end ? commandBaseBounds(command.end,quarterly) : null;
@@ -3927,7 +4062,7 @@ function chartOverlayList(text,catalog,total) {
 }
 function chartOverlayRate(match,stackRate,quarterly,snapshot) {
   const {series,rate}=match;
-  const item=(spendingView || isLaborView()) && quarterly ? asQuarterlySeries(series,snapshot.dates) : series;
+  const item=quarterly ? asQuarterlySeries(series,snapshot.dates) : series;
   const resolved=(rate || stackRate) && commandRateChoice(item,rate || stackRate);
   return rate && !resolved ? {error:legendSeriesName(series)+" does not offer that rate in this view."} : {resolved};
 }
@@ -4108,7 +4243,7 @@ async function showBriefingChart(command) {
   const ids=[...new Set(requested.map(match=>match.series.id))];
   if (ids.length>5) return {error:"Choose up to five series."};
   const analysis=command.analysis;
-  const quarterly=(spendingView || isLaborView()) && requested.some(({series})=>series.frequency==="Quarterly");
+  const quarterly=requested.some(({series})=>series.frequency==="Quarterly");
   if (analysis?.kind==="rolling" && (ids.length!==1 || analysis.window<2 ||
       (analysis.frequency==="month" && quarterly) || (analysis.frequency==="quarter" && !quarterly)))
     return {error:"Choose one series and a moving average that matches its chart frequency."};
@@ -4247,7 +4382,9 @@ function stackedChartDatasets() {
 function stackOrderSuggestions(typed) {
   if (!/^(?:reorder|rearrange|arrange|order|reverse|flip|sort|move|put|swap|stack)\b/i.test(typed)) return [];
   const datasets=stackedChartDatasets();
-  if (datasets.length<2) return [];
+  const parts=plottedContributionParts();
+  if (datasets.length<2) return matchingContributionBars(parts) ?
+    ["Stack these series","Stack the contribution bars"].filter(option=>option.toLowerCase().startsWith(typed.toLowerCase())) : [];
   const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
   const starters=["Reverse the stack","Flip the stack","Sort the stack alphabetically","Sort the stack largest first"];
   for (const name of labels) starters.push("Move "+name+" to the top","Put "+name+" first");
@@ -4414,7 +4551,7 @@ async function showGap(command) {
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load both series. Try again."};}
   if (snapshot!==data) return {error:"The data just updated. Run the command again."};
-  const quarterly=(spendingView || isLaborView()) && inputs.some(input=>input.series.frequency==="Quarterly");
+  const quarterly=inputs.some(input=>input.series.frequency==="Quarterly");
   const items=inputs.map(({series})=>quarterly ? asQuarterlySeries(series,snapshot.dates) : series);
   const sourceRates=[];
   for (const [i,item] of items.entries()) {
@@ -4747,7 +4884,7 @@ async function repeatChart(command,input) {
   const groups=paired ? [ids] : ids.map(id=>[id]);
   const items=dependencies.map(id=>snapshot.series.find(s=>s.id===id));
   const quarterly=quarterlyChart();
-  if ((spendingView || isLaborView()) && !quarterly && items.some(s=>s.frequency==="Quarterly"))
+  if (!quarterly && items.some(s=>s.frequency==="Quarterly"))
     return {error:"Switch the chart to quarterly data before combining it with a quarterly series."};
   const inputs=quarterly ? items.map(s=>asQuarterlySeries(s,snapshot.dates)) : items;
   const additions=[];
@@ -4878,6 +5015,7 @@ async function executeChartCommand(input,prepared) {
     command={action:"range",series:input};
   }
   const intent=ChartCommands.chartRequestIntent(command,input);
+  if (command.action==="stackPlotted") return setContributionStack(command.enabled);
   if (command.action==="reorderStack") return reorderStack(command);
   if (command.action==="repeatChart") return repeatChart(command,input);
   if (command.action==="recessionCompare") return showRecessionComparison(command,input);
@@ -4948,7 +5086,7 @@ async function executeChartCommand(input,prepared) {
     if (!period) return {error:shade?"Give a start and end date, such as March 2020 to June 2020.":"Use a year, month, or date, such as 2016, May 2016, or 2001-09-11."};
     if (!command.label || command.label==="LABEL") return {
       message:shade?"What should the shaded range be called?":"What should the event be called?",
-      completion:shade?"Shade from "+command.dates+(command.shadeStyle?" in "+command.shadeStyle:"")+" and label it "
+      completion:shade?"Shade "+command.dates+(command.shadeStyle?" in "+command.shadeStyle:"")+" and label it "
         :"Add an event "+(/^\d{2,4}$/.test(command.date)?"in ":"on ")+command.date+" labeled ",
     };
     if (command.label.length>80) return {error:"Use an event label of 80 characters or fewer."};
@@ -5112,7 +5250,7 @@ async function executeChartCommand(input,prepared) {
     catch {return {error:"Could not load the inputs for the calculation."};}
     if (data!==snapshot) return {error:"The data just updated. Run the command again."};
     const raw=inputIds.map(key=>snapshot.series.find(item=>item.id===key));
-    command.quarterly=(spendingView || isLaborView()) && (raw.some(s=>s.frequency==="Quarterly") ||
+    command.quarterly=(raw.some(s=>s.frequency==="Quarterly") ||
       (inputIds.every(key=>selected.includes(key)) && quarterlyChart()));
     items=command.quarterly ? raw.map(item=>asQuarterlySeries(item,snapshot.dates)) : raw;
     primary.series=items[0];
@@ -5693,8 +5831,23 @@ function initChartCommands() {
     syncPrediction();
     suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
   }
-  input.addEventListener("input",()=>updateSuggestions());
-  input.addEventListener("focus",()=>updateSuggestions());
+  let catalogWarmup;
+  function prepareCatalogs() {
+    if (!catalogWarmup) {
+      catalogWarmup=startup.then(async()=>{
+        if (!data) return;
+        includeCommandCatalogs=true;
+        if (appliedCatalogs.length<2) await load();
+      }).catch(error=>console.error("Chart series catalog unavailable",error));
+    }
+    return catalogWarmup;
+  }
+  function suggestWithCatalogs() {
+    updateSuggestions();
+    if (!catalogWarmup) void prepareCatalogs().then(()=>{if (!input.readOnly) updateSuggestions();});
+  }
+  input.addEventListener("input",suggestWithCatalogs);
+  input.addEventListener("focus",suggestWithCatalogs);
   input.addEventListener("blur",syncPrediction);
   for (const event of ["click","keyup","select","scroll"]) input.addEventListener(event,syncPrediction);
   input.addEventListener("keydown",event=>{
@@ -5765,6 +5918,7 @@ function initChartCommands() {
     let completion,referencePrompt,colorOutcome,seriesOutcome;
     commandChoiceOverrides=choices;
     try {
+      await prepareCatalogs();
       let lastDetrendedSeries;
       for (const [index,part] of parts.entries()) {
         const followUp=part.match(/^(?:\.\.\.)?using (.+)$/i);

@@ -28,10 +28,13 @@
     delete series.history;
   }
   async function ensure(snapshot,ids) {
-    if (snapshot.browser_schema!==1) return;
-    const members=snapshot.series.filter(s=>ids.includes(s.id) && !s.historyLoaded);
+    const members=snapshot.series.filter(s=>ids.includes(s.id) && s.history_url && !s.historyLoaded);
     const histories=await Promise.all(members.map(s=>read(s.history_url)));
-    members.forEach((s,i)=>hydrate(s,histories[i],snapshot.dates.length));
+    members.forEach((s,i)=>{
+      const dates=s.historyDates || snapshot.dates;
+      hydrate(s,histories[i],dates.length);
+      alignHistory(s,datePositions(dates,snapshot.dates),snapshot.dates.length);
+    });
   }
   async function load(manifest,prefix,ids) {
     if (manifest.browser_schema!==1) return read(prefix+"data.json?v="+manifest.version);
@@ -41,5 +44,47 @@
     await ensure(snapshot,ids);
     return snapshot;
   }
-  window.DashboardData={load,ensure};
+  function datePositions(source,dates) {
+    if (source===dates) return null;
+    const indices=new Map(dates.map((date,index)=>[date,index]));
+    return source.map(date=>indices.get(date));
+  }
+  function alignHistory(series,positions,length) {
+    if (!positions) return;
+    function align(values) {
+      if (!values?.length) return values;
+      const result=Array(length).fill(null);
+      values.forEach((value,i)=>{result[positions[i]]=value;});
+      return result;
+    }
+    function alignRates(rates) {
+      return Object.fromEntries(Object.entries(rates).map(([rate,values])=>[rate,align(values)]));
+    }
+    series.rates=alignRates(series.rates);
+    if (series.levels) series.levels=align(series.levels);
+    if (series.quarterly) series.quarterly={
+      ...series.quarterly,levels:align(series.quarterly.levels),rates:alignRates(series.quarterly.rates)
+    };
+  }
+  function combine(native,others) {
+    if (!others.length) return native;
+    const dates=[...new Set([...native.dates,...others.flatMap(({snapshot})=>snapshot.dates)])].sort();
+    const known=new Set();
+    const series=[{snapshot:native},...others].flatMap(({snapshot,origin})=>{
+      const positions=datePositions(snapshot.dates,dates);
+      return snapshot.series.filter(s=>!known.has(s.id) && known.add(s.id)).map(s=>{
+        const member={...s,historyDates:snapshot.dates};
+        if (origin) member.dashboardOrigin=origin;
+        alignHistory(member,positions,dates.length);
+        if (s.heatmap_preview) {
+          const {latestIndex,points}=s.heatmap_preview;
+          member.heatmap_preview={...s.heatmap_preview,latestIndex:positions[latestIndex] ?? -1,
+            points:points.map(([index,value])=>[positions[index],value])};
+        }
+        return member;
+      });
+    });
+    return {...native,dates,nativeDates:native.dates,series};
+  }
+  window.DashboardData={load,ensure,combine};
 })();
