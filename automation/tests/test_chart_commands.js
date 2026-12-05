@@ -955,6 +955,12 @@ assert.equal(commands.parse("How many people were laid off?").series,"[jtsldl]")
 assert.equal(commands.parse("Are layoffs increasing?").series,"[jtsldr]");
 assert.equal(commands.parse("Could I see Hires: Total Nonfarm in the Flows · JOLTS rates group over time?").series,
   "Hires: Total Nonfarm in the Flows · JOLTS rates group");
+assert.deepEqual(commands.parse("Unemployment for Black with Hispanic workers").groups,["black","hispanic"]);
+assert.deepEqual(commands.parse("Show wage growth for workers with a high school or less").groups,["high school or less"]);
+assert.deepEqual(commands.parse("Show weekly earnings at the 25th percentile with the 75th percentile").groups,["25th percentile","75th percentile"]);
+const housingLevels=commands.parse("Show the level of housing starts");
+assert.equal(housingLevels.rate,"level");
+assert.equal(housingLevels.series,"housing starts");
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");
