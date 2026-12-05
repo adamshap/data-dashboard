@@ -4503,23 +4503,24 @@ function showSelectedAverages(command) {
   const unavailable=missing.length ? " No observations for "+missing.join(", ")+"." : "";
   return {message:"Showing "+overlays.length+" dashed "+(command.period ? analysisPeriod(...period) : "historical")+" average "+(overlays.length===1?"line.":"lines.")+unavailable};
 }
-function findChartOverlay(query,catalog,total) {
+function findChartOverlay(query,catalog,total,preferred) {
   const target=total && /^(?:the )?(?:total|overall)(?: line)?$/i.test(query) ? "["+total+"]" : query;
-  return findCommandSeries(target,catalog);
+  const plotted=preferred?.length && findCommandSeries(target,preferred);
+  return plotted?.series || plotted?.candidates?.length ? plotted : findCommandSeries(target,catalog);
 }
-function chartOverlayList(text,catalog,total) {
+function chartOverlayList(text,catalog,total,preferred) {
   // Prefer complete series names before treating a conjunction as a list separator.
   const separators=[...text.matchAll(/\s*,\s*(?:(?:and|plus)\s+)?|\s+(?:and|plus)\s+/gi)];
   const cache=new Map();
   function resolve(start,index) {
     if (cache.has(start)) return cache.get(start);
     const query=text.slice(start).trim();
-    const full=findChartOverlay(query,catalog,total);
+    const full=findChartOverlay(query,catalog,total,preferred);
     if (full.series) return [full];
     let error=[{...full,query}];
     for (let i=separators.length-1;i>=index;i--) {
       const separator=separators[i];
-      const match=findChartOverlay(text.slice(start,separator.index).trim(),catalog,total);
+      const match=findChartOverlay(text.slice(start,separator.index).trim(),catalog,total,preferred);
       if (match.error) continue;
       const rest=resolve(separator.index+separator[0].length,i+1);
       if (rest.every(item=>item.series)) {
@@ -5921,7 +5922,8 @@ async function assignChartAxis(command) {
       (/^(?:gap|spread|difference)$/i.test(series) && target.analysis.selectedGap)));
   if (generic && !chosen.length)
     return {error:targets.length ? "Which series should move to the "+command.axis+" axis? Enter its name." : "Choose a series to plot first."};
-  const inputs=chosen.length ? chosen : chartOverlayList(series,data.series);
+  const plotted=targets.flatMap(({item})=>item ? [item] : []);
+  const inputs=chosen.length ? chosen : chartOverlayList(series,data.series,undefined,plotted);
   const error=inputs.find(match=>match.error);
   if (error) return error;
   const settings=inputs.map(input=>({
@@ -6934,7 +6936,7 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=ChartCommands.parse(parts[0]);
-      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp"].includes(request?.action) ||
+      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
