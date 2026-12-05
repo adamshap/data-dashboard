@@ -2200,7 +2200,9 @@ const ChartCommands = (() => {
         wageQuestionTopic(topicQuestionText(request))==="weekly earnings distribution"))
       return {action:"demographics",measure:"weekly earnings",groups:["10th percentile","25th percentile","median","75th percentile","90th percentile"],period,months};
     let operand=demographicOperand(clean);
-    const cutoffs=!operand && clean.match(earningsCutoffs);
+    const additiveCutoffs=request.match(additiveRequest);
+    const cutoffRequest=additiveCutoffs ? request.slice(additiveCutoffs[0].length).trimStart() : clean;
+    const cutoffs=!operand && cutoffRequest.match(earningsCutoffs);
     if (!operand && cutoffs) {
       const sector=/\bpercentiles?$/i.test(cutoffs[1]) ? cutoffs[1].replace(/\b(\d{1,2}(?:st|nd|rd|th))\b(?! percentiles?)/gi,"$1 percentile")
         .replace(/\bpercentiles\b/gi,"percentile") : cutoffs[1];
@@ -2219,7 +2221,8 @@ const ChartCommands = (() => {
     if (!groups.length) return null;
     if (operand.measures) return {action:"demographics",groups:[...new Set(groups)],measures:operand.measures,period,months};
     const {prefix,sector,...measure}=operand;
-    return {action:"demographics",...measure,groups:[...new Set(groups)],pay:operand.pay || "base",period,months};
+    return {action:"demographics",...measure,groups:[...new Set(groups)],pay:operand.pay || "base",period,months,
+      ...(cutoffs && additiveCutoffs ? {addToChart:true} : {})};
   }
   const laborPlainQuestions=[
     [/^how (?:many|much) (?:people|workers|employees) (?:are|were|have been) (?:being )?laid off$/i,"jtsldl"],
