@@ -1769,6 +1769,21 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
   font-size:16px;
 }
 .command-field input::placeholder { color:#60727d; }
+.command-followup-hint { display:none; }
+@media (max-width: 640px) {
+  .command-field input[data-followup]:placeholder-shown { height:64px; }
+  .command-field input[data-followup]:placeholder-shown::placeholder { color:transparent; }
+  .command-field input[data-followup]:placeholder-shown + .command-followup-hint {
+    position:absolute;
+    inset:1px 12px;
+    display:grid;
+    align-content:center;
+    color:#60727d;
+    font-size:14px;
+    line-height:1.25;
+    pointer-events:none;
+  }
+}
 .command-ghost {
   position: absolute;
   inset: 1px;
