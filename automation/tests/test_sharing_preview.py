@@ -46,11 +46,13 @@ class SharingPreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)
             package(out)
-            html=(out/'index.html').read_text(encoding='utf-8')
-            original=(ROOT/'index.html').read_text(encoding='utf-8')
-            self.assertEqual(html.split('<body>')[1],original.split('<body>')[1])
             report=json.loads((out/'preview-release.json').read_text())
-            self.assertIn(report['image'],html)
+            for page in ('index.html','chart-genie.html'):
+                with self.subTest(page=page):
+                    html=(out/page).read_text(encoding='utf-8')
+                    original=(ROOT/page).read_text(encoding='utf-8')
+                    self.assertEqual(html.split('<body',1)[1],original.split('<body',1)[1])
+                    self.assertIn(report['image'],html)
             self.assertEqual((out/report['image']).read_bytes(),(out/'preview.png').read_bytes())
             self.assertEqual(report['data_through'],self.content['bea_through'])
             self.assertEqual(report['data_version'],json.loads((out/'manifest.json').read_text())['version'])
