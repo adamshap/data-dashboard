@@ -1153,3 +1153,13 @@ for (const phrase of [
   "Services on top","Raise services to the top","Move services all the way up",
   "Put services above the rest","Top the stack with services","Have services sit on top",
 ]) assert.deepEqual(commands.parse(phrase.toLowerCase()),{action:"reorderStack",operation:"position",series:"services",position:-1},phrase);
+
+for (const phrase of [
+  "Show the 2% target","Show the target","Show the goal","Inflation target","Plot the Fed target",
+  "Overlay the Fed's 2-percent inflation goal","Display the inflation target at 2%",
+  "Add the two percent target line","Draw the FOMC's long-run inflation objective",
+  "Put the 2% target on top of the existing chart","Put the 2% goal on top",
+]) assert.deepEqual(commands.parse(phrase),{action:"referenceLine",level:2,target:true,label:null},phrase);
+for (const phrase of ["Show the 2% line","Put a dashed horizontal line at 2 pct","Overlay a horizontal line at 2 percent"])
+  assert.deepEqual(commands.parse(phrase),{action:"referenceLine",level:2,target:false,label:null},phrase);
+assert.deepEqual(commands.parse("Show core PCE with the inflation target").analysis,{kind:"reference",level:2,target:true});

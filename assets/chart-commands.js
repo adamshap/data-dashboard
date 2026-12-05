@@ -1206,13 +1206,10 @@ const ChartCommands = (() => {
       return {action:"briefingChart",series:style.name,type:style.type,period,months,
         analysis:{kind:"rolling",window:Number(average[1]),frequency}};
     }
-    const reference=detail.match(/^(?:(?:a )?dashed )?(?:horizontal (?:line )?at )?(?:the )?(?:(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) )?(-?\d+(?:\.\d+)?)\s*(?:%|percent)(?: (?:inflation )?(?:target|goal|benchmark|reference)(?: line)?| line)?$/i);
-    const fedTarget=/^(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) (?:long(?:er)?[- ]run )?inflation (?:target|goal)$/i.test(detail);
-    if (!reference && !fedTarget) return null;
-    const level=fedTarget ? 2 : Number(reference[1]);
-    const target=fedTarget || /\b(?:target|goal)\b/i.test(detail);
+    const reference=percentReference(detail);
+    if (!reference) return null;
     return {action:"briefingChart",series:style.name,type:style.type,period,months,
-      analysis:{kind:"reference",level,target}};
+      analysis:{kind:"reference",...reference}};
   }
   const recessionAliases=[
     [/\b(?:the )?(?:great recession|global financial crisis|financial crisis|gfc|housing bust)\b/i,"2007"],
@@ -1339,12 +1336,23 @@ const ChartCommands = (() => {
     return {body,prefix:text.slice(0,-body.length),suffix};
   }
   const directRemoval=new RegExp("^"+removalVerb+" (.+)$","i");
-  const referenceValue="([+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+))\\s*(?:%|percent|per cent)";
-  const referenceNoun="(?:(?:horizontal|flat|dashed) )*(?:(?:inflation )?(?:target|goal|benchmark|reference)(?: (?:line|marker))?|line|marker)";
-  const referenceAfterValue=new RegExp("^(?:(?:fed(?:eral reserve)?|fomc)(?:'s)? )?(?:(?:horizontal|flat|dashed) )*"+referenceValue+"(?: (?:"
-    +referenceNoun+"))?$","i");
-  const referenceBeforeValue=new RegExp("^(?:(?:dashed|horizontal) )?(?:"+referenceNoun+") (?:at|of|for|on|set at|drawn at) "+referenceValue+"$","i");
-  const referenceLabel=/^(?:(?:the )?(?:fed(?:eral reserve)?|fomc)(?:'s)? )?(?:inflation )?(?:target|goal)(?: (?:line|marker))?$/i;
+  const referenceValue="([+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+))(?:\\s*-?\\s*)(?:%|percent|per cent|pct\\.?)";
+  const referenceIssuer="(?:(?:fed(?:eral reserve)?|fomc)(?:'s)? )?";
+  const targetNoun="(?:(?:long(?:er)?[- ]run )?(?:inflation |price stability )?(?:target|goal|objective|aim)(?: (?:line|marker))?)";
+  const referenceNoun="(?:(?:horizontal|flat|dashed) )*(?:"+targetNoun+"|(?:benchmark|reference)(?: (?:line|marker))?|line|like|marker)";
+  const referenceAfterValue=new RegExp("^"+referenceIssuer+"(?:(?:horizontal|flat|dashed) )*"+referenceValue+"(?: "+referenceNoun+")?$","i");
+  const referenceBeforeValue=new RegExp("^"+referenceIssuer+referenceNoun+"(?: (?:at|of|for|on|set at|drawn at|is))? "+referenceValue+"$","i");
+  const referenceLabel=new RegExp("^(?:the )?"+referenceIssuer+targetNoun+"$","i");
+  const targetWords=/\b(?:target|goal|objective|aim)\b/i;
+  function percentReference(text) {
+    const detail=text.trim().replace(/^(?:an? |the )/i,"")
+      .replace(/\btwo[ -](?=(?:percent|per cent|pct)\b)/gi,"2 ")
+      .replace(/ (?:as (?:an? )?(?:(?:horizontal|flat|dashed) )?line|overlaid)$/i,"");
+    const match=detail.match(referenceAfterValue) || detail.match(referenceBeforeValue);
+    if (match && Number.isFinite(Number(match[1]))) return {level:Number(match[1]),target:targetWords.test(detail)};
+    if (referenceLabel.test(detail)) return {level:2,target:true};
+    return null;
+  }
   const chartPositionTail=/ (?:off|from|out of) (?:(?:of )?(?:the |this |my |current |plotted )*)(?:chart|plot|graph|display|view)$/i;
   const plotNoun="(?:plot|graph|line|bars?|columns?|series|curve|trace)";
   const plotHead=new RegExp("^(?:"+plotNoun+") (?:of|for|showing|representing|tracking) (?:the )?","i");
@@ -1359,7 +1367,7 @@ const ChartCommands = (() => {
   function referenceRemoval(target) {
     const value=target.match(referenceAfterValue) || target.match(referenceBeforeValue);
     if (value && Number.isFinite(Number(value[1])))
-      return {action:"removeReference",level:Number(value[1]),targetOnly:/\b(?:goal|target)\b/i.test(target)};
+      return {action:"removeReference",level:Number(value[1]),targetOnly:targetWords.test(target)};
     if (referenceLabel.test(target)) return {action:"removeReference",targetOnly:true};
     if (/^(?:(?:all |every )?)(?:horizontal|reference|benchmark) lines?$/i.test(target))
       return {action:"removeReference",all:/^(?:all |every )/i.test(target)};
@@ -1582,15 +1590,13 @@ const ChartCommands = (() => {
     if (unstackPlotted.test(candidate)) return {action:"stackPlotted",enabled:false};
     const axis=axisRequest(candidate);
     if (axis) return axis;
+    const referenceInput=candidate
+      .replace(/^(?:add|include|put|show|draw|plot|insert|overlay|place|mark|display|superimpose|keep)(?: me)? /i,"")
+      .replace(/ (?:(?:on|onto|in|over|on top of) (?:(?:the|this|my) )?(?:(?:existing|current) )?(?:chart|plot|graph)|on top)$/i,"");
+    const reference=percentReference(referenceInput);
+    if (reference) return {action:"referenceLine",...reference,label:namedEvent?.[1] ? cleanLabel(namedEvent[1]) : null};
     const order=stackOrderRequest(candidate);
     if (order) return order;
-    const reference=candidate.match(/^(?:add|include|put|show|draw|plot|insert|overlay|place|mark)(?: me)? (?:(?:an?|the) )?(?:dashed )?(?:(?:horizontal |flat )?(?:line|like|reference line|benchmark line) (?:at|on|of) )?(?:(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) )?([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent)(?:(?: inflation)? (?:goal|target|benchmark|reference)(?: line)?| line)?$/i);
-    if (reference) {
-      const level=Number(reference[1]);
-      if (!Number.isFinite(level)) return null;
-      return {action:"referenceLine",level,target:/\b(?:goal|target)\b/i.test(candidate),
-        label:namedEvent && cleanLabel(namedEvent[1])};
-    }
     const fullEvent=candidate.match(eventPattern) || candidate.match(eventReverse);
     const directEvent=candidate.match(/^(?:annotate|mark|pin|flag|highlight) (?:(?:on|at|in) )?(.+)$/i);
     const event=fullEvent || (directEvent && eventPeriod(directEvent[1]) ? directEvent : null);
@@ -2082,7 +2088,7 @@ const ChartCommands = (() => {
     const choices=[];
     if (/^(?:add|include|put|draw|show) /i.test(text) && /(?:hor|lin|goal|target|^include )/i.test(text)) {
       const verb=text.split(" ")[0];
-      choices.push(verb+" the 2% goal",verb+" a horizontal line at ");
+      choices.push(verb+" the 2% goal",verb+" the 2% inflation target",verb+" the 2% line",verb+" a horizontal line at ");
     }
     if (/\b(?:recessions?|downturns?|great recession|gfc|covid|pandemic|recession peaks?)\b/i.test(text) ||
         /^(?:compare|overlay|align|line up) /i.test(text)) {
