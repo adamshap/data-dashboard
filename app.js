@@ -2689,14 +2689,6 @@ if (!overviewPage) $("series-done").onclick = () => {
   $("series-picker").removeAttribute("open");
   $("series-picker").querySelector("summary").focus();
 };
-document.querySelectorAll("[data-chart-style]").forEach(button => {
-  button.setAttribute("aria-pressed",String(button.dataset.chartStyle === activityChartStyle));
-  button.addEventListener("click", () => {
-    activityChartStyle = button.dataset.chartStyle;
-    document.querySelectorAll("[data-chart-style]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
-    draw();
-  });
-});
 function positionPicker() {
   if (!$("series-picker")?.open) return;
   const box = $("series-picker").getBoundingClientRect();
@@ -4604,8 +4596,9 @@ async function showContributions(command,intent) {
   const ids=[...defaultLines,...partIds,...lineIds];
   const next=ChartCommands.chartSelectionAfter(intent,selected,ids);
   if (next.length>7) return {error:"Choose fewer lines for this contribution chart."};
-  const range=command.period && ChartCommands.bounds(command.period);
-  if (command.period) {
+  const period=command.period || (command.months && recentCommandPeriod(command.months));
+  const range=period && ChartCommands.bounds(period);
+  if (period) {
     const last=snapshot.series.filter(s=>ids.includes(s.id)).map(s=>s.through).sort().at(-1);
     if (!range || range[1]<$("start").min || range[0]>last) return {error:"That range is outside the available chart dates."};
   }
@@ -5281,8 +5274,16 @@ function showEventPeriod([from,to]) {
   if (to<start || from>end) setCommandDateRange([from<start ? from : start,to>end ? to : end]);
   return true;
 }
+const cyclicalPceChoiceKey="cyclical-pce-mode";
 async function runChartCommand(input,prepared) {
-  const command=prepared || ChartCommands.parse(input);
+  let command=prepared || ChartCommands.parse(input);
+  if (command?.action==="cyclicalPceChoice") {
+    const mode=commandChoiceOverrides?.get(cyclicalPceChoiceKey);
+    if (!mode) return {error:"Show cyclical and acyclical PCE as inflation rates or contributions?",
+      candidates:[{id:"rates"},{id:"contributions"}],choiceLabels:["Inflation rates","Contributions"],choiceKey:cyclicalPceChoiceKey};
+    command=ChartCommands.cyclicalPceChart(command,mode);
+    input="";
+  }
   const before=new Set(chartAnalysis);
   const outcome=await executeChartCommand(input,command);
   if (!outcome.error && !outcome.completion) {
@@ -5305,7 +5306,7 @@ async function runChartCommand(input,prepared) {
   }
   return outcome;
 }
-const genericColorTarget=/^(?:(?:the|this|that|my|current|selected|plotted) )*(?:it|series|line|plot|graph|curve|bars?|columns?|chart)$/i;
+const genericColorTarget=/^(?:(?:the|this|that|my|current|selected|plotted) )*(?:it|this|that|series|lines?|plot|graph|curve|bars?|columns?|chart)$/i;
 function plottedStyleTargets() {
   const targets=new Map();
   for (const dataset of chart?.data.datasets || []) {
@@ -6138,9 +6139,10 @@ function initChartCommands() {
     const axes=!failed ? ChartCommands.axisSuggestions(typed) : [];
     const growthChoices=!failed && data ? cumulativeChoices(typed) : null;
     const laborChoices=!failed && data && isLaborView() ? ChartCommands.laborTopicSuggestions(typed) : [];
+    const cyclicalChoices=!failed && data?.series.some(s=>s.id==="cyclical_pce") ? ChartCommands.cyclicalPceSuggestions(typed) : [];
     const groupChoices=!failed && data ? indicatorGroupSuggestions(typed) : [];
     const contextualChoices=componentChoices.length ? componentChoices : axes.length ? axes : stackChoices.length ? stackChoices :
-      formatChoices ?? growthChoices ?? (laborChoices.length ? laborChoices.slice(0,5) : groupChoices.length ? groupChoices : null);
+      formatChoices ?? growthChoices ?? (laborChoices.length ? laborChoices.slice(0,5) : cyclicalChoices.length ? cyclicalChoices : groupChoices.length ? groupChoices : null);
     if (contextualChoices) {
       prediction=ChartCommands.inlineSuffix(typed,contextualChoices);
       syncPrediction();
@@ -6354,7 +6356,8 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
-        prompt.items[labelIndex] || prompt.items[compactIndex] || findCommandSeries(answer,prompt.items).series;
+        prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
+        findCommandSeries(answer,prompt.items).series;
       if (match) {resumeSeries(prompt,match.id);return;}
     }
     pendingSeries=undefined;

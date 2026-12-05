@@ -219,6 +219,12 @@ assert.deepEqual(commands.parse("Use m/m on all the plotted series"),{action:"ra
 assert.deepEqual(commands.parse("Turn both from lines to monthly bars"),{action:"rateAll",rate:"monthly",type:"bar",count:2});
 assert.deepEqual(commands.parse("Convert the three plotted series to y/y"),{action:"rateAll",rate:"year",count:3});
 assert.deepEqual(commands.parse("Switch to a line chart"),{action:"styleAll",type:"line"});
+for (const [type,label] of [["bar","bar chart"],["line","line chart"]]) {
+  for (const phrase of ["Make this "+label,"Make this a "+label,"Make that a "+label,
+    "Turn this into a "+label,"This should be a "+label,"Use a "+label+" for this"]) {
+    assert.deepEqual(commands.parse(phrase),{action:"styleAll",type},phrase);
+  }
+}
 for (const verb of ["Include","Add","Overlay","Could you please include","Put in","Append"]) {
   for (const phrase of ["cumulative growth of","cumulative change in","compounded growth for","cumualtive gorwth of"]) {
     for (const [spelling,series] of [["non-housing services","non-housing services"],["supercore","supercore"],["super core","super core"],["nonhousing services","nonhousing services"]]) {
@@ -395,6 +401,14 @@ assert.equal(commands.parse("Could you please show Hiring rate as bars compared 
 assert.deepEqual(commands.parse("change to monthly"),{action:"rateAll",rate:"monthly"});
 assert.deepEqual(commands.parse("make Core PCE m/m"),{action:"rate",series:"Core PCE",rate:"monthly"});
 assert.deepEqual(commands.parse("change the color to green"),{action:"color",colorName:"green",color:"#447457"});
+for (const phrase of ["Make the line blue","Let’s make the line blue","Paint the line blue",
+  "Make the line look blue","Render the line in blue","The line should be blue","Use blue for the line",
+  "Give the line a blue color","Give the line a blue shade","Make the color of the line blue"]) {
+  const command=commands.parse(phrase);
+  assert.deepEqual({...command,series:command?.series?.toLowerCase()},
+    {action:"color",series:"the line",colorName:"blue",color:"#174f7c"},phrase);
+}
+assert.deepEqual(commands.parse("Make its colour blue"),{action:"color",colorName:"blue",color:"#174f7c"});
 assert.deepEqual(commands.parse("i want the core series green"),
   {action:"color",series:"the core series",colorName:"green",color:"#447457"});
 assert.equal(commands.parse("show the last 123456 months").months,123456);
@@ -652,7 +666,24 @@ assert.equal(commands.parse("Show cyclical and acyclical as stacked bars in 1m a
 assert.equal(commands.parse("Show cyclical contribution to core PCE").component,"cyclical");
 assert.equal(commands.parse("Show contributions of cyclical and acyclical to core PCE").target,"cyclicalCore");
 assert.equal(commands.parse("Show core PCE split into cyclical and acyclical").target,"cyclicalCore");
-assert.equal(commands.parse("Show cyclical and acyclical").action,"range");
+for (const phrase of ["Show cyclical and acyclical","cyclical and acyclical PCE",
+  "acyclical and cyclical PCE","Plot cyclical core PCE alongside acyclical PCE","core cyclical & core acyclical"]) {
+  const parsed=commands.parse(phrase);
+  assert.equal(parsed.action,"cyclicalPceChoice",phrase);
+  const rates=commands.cyclicalPceChart(parsed,"rates");
+  assert.equal(rates.action,"compare",phrase);
+  assert.deepEqual([rates.series,rates.other].sort(),["[acyclical_pce]","[cyclical_pce]"],phrase);
+  const parts=commands.cyclicalPceChart(parsed,"contributions");
+  assert.equal(parts.target,"cyclicalCore",phrase);
+  assert.equal(parts.barsOnly,true,phrase);
+}
+for (const [partial,suffix] of [["cyclical"," and acyclical"],["acyclical"," and cyclical"],
+  ["Plot cyclical and acy","clical"],["Show acyclical PCE and c","yclical"]])
+  assert.equal(commands.inlineSuffix(partial,commands.cyclicalPceSuggestions(partial)),suffix,partial);
+assert.equal(commands.parse("cyclical and acyclical inflation rates").action,"compare");
+assert.equal(commands.parse("Show acyclical and cyclical y/y").rate,"year");
+assert.equal(commands.parse("Show a stacked bar chart of cyclical and acyclical").target,"cyclicalCore");
+assert.equal(commands.parse("Show cyclical and acyclical over the entire history").fullHistory,true);
 assert.ok(commands.contributionSuggestions("Show cyclical and acyclical as st").includes("Show cyclical and acyclical as stacked bars"));
 const cyclicalStack="show cyclical and acyclical as stacked bars";
 const lookupOverlay=(target,partial)=>["core PCE","headline CPI"].filter(name=>

@@ -795,9 +795,40 @@ const ChartCommands = (() => {
   function cyclicalPart(name) {
     return name.toLowerCase().trim().replace(/-/g," ").match(/^(?:(?:the|core|pce) )*(cyclical|acyclical)(?: (?:core|pce|inflation|components?|contributions?|rates?))*$/)?.[1];
   }
-  function cyclicalPair(name) {
+  function cyclicalPairParts(name) {
     const parts=name.replace(/ together$/i,"").split(/\s+(?:and|alongside|against|with|versus|vs\.?|on top of|over)\s+|\s*&\s*/i).map(cyclicalPart);
-    return parts.length===2 && parts.includes("cyclical") && parts.includes("acyclical");
+    return parts.length===2 && parts.includes("cyclical") && parts.includes("acyclical") ? parts : null;
+  }
+  const cyclicalPair=name=>Boolean(cyclicalPairParts(name));
+  function cyclicalPceChart(request,mode) {
+    const {series,other,rate,period,months,fullHistory,recessionOverlay}=request;
+    const window={period,months,fullHistory,recessionOverlay};
+    return mode==="contributions" ?
+      {action:"contributions",target:"cyclicalCore",barsOnly:true,rate,...window} :
+      {action:"compare",series:"["+series+"_pce]",other:"["+other+"_pce]",rate,types:["line","line"],...window};
+  }
+  function cyclicalPceRequest(text,period,months) {
+    const operand=text.replace(/^(?:show|compare|display|plot|graph|chart)(?: me)? /i,"");
+    const {name,rate,conflictingRates}=seriesQuery(operand);
+    if (conflictingRates) return null;
+    const pair=cyclicalPairParts(name.replace(/ (?:as|in) (?:lines|(?:inflation )?rates)$/i,""));
+    if (!pair) return null;
+    const [series,other]=pair;
+    const request={action:"cyclicalPceChoice",series,other,rate,period,months};
+    if (/\bcontributions?\b/i.test(name)) return cyclicalPceChart(request,"contributions");
+    if (/\b(?:rates?|lines)\b/i.test(name) || rate) return cyclicalPceChart(request,"rates");
+    return request;
+  }
+  function cyclicalPceSuggestions(input) {
+    const view=viewOperand(input);
+    const operand=view?.operand ?? input;
+    const match=operand.match(/^(?:(?:the|core|pce) )*(cyclical|acyclical)(?: (?:core|pce|inflation)\b)*/i);
+    if (!match) return [];
+    const complement=match[1].toLowerCase()==="cyclical" ? "acyclical" : "cyclical";
+    const stem=(view?.lead || "")+match[0];
+    const join=operand.slice(match[0].length).trimStart().startsWith("&") ? " & " : " and ";
+    return [stem+join+complement,stem+join+complement+" PCE"]
+      .filter(choice=>choice.length>input.length && choice.toLowerCase().startsWith(input.toLowerCase()));
   }
   function contributionTarget(name) {
     const cleaned=name.toLowerCase().trim().replace(/-/g," ").replace(/\s*&\s*/g," and ")
@@ -1422,9 +1453,9 @@ const ChartCommands = (() => {
     return target.replace(plotHead,"").replace(plotBeforeNext,"").replace(plotTail,"").trim() || target;
   }
   const colorValue="(?:(?:light|dark|pale|deep) )?(?:[a-z]+|#[0-9a-f]{3,6}|(?:rgb|hsl)\\([^)]*\\))";
-  const colorChange=new RegExp("^(?:change|set|make|switch|update|adjust) (?:the )?(?:(?:plot|line|bar|series) )?colou?r(?: (?:of|for|on) (.+?))?(?: (?:to|as) (?:the colou?r )?("+colorValue+"))?$","i");
-  const colorPossessive=new RegExp("^(?:change|set|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) ("+colorValue+"))?$","i");
-  const paintColor=new RegExp("^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|i want|i'd like|i would like) (.+?) (?:to (?:be )?|in |as |with )?("+colorValue+")$","i");
+  const colorChange=new RegExp("^(?:change|set|make|switch|update|adjust) (?:(?:the|its) )?(?:(?:plot|line|bar|series) )?colou?r(?: (?:of|for|on) (.+?))?(?: (?:to|as) (?:the colou?r )?("+colorValue+"))?$","i");
+  const colorPossessive=new RegExp("^(?:change|set|make|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) ("+colorValue+"))?$","i");
+  const paintColor=new RegExp("^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|render|draw|show|display|i want|i'd like|i would like|let's make) (.+?) (?:to (?:be )?|in |as |with |look |be |the colou?r |an? shade of )*("+colorValue+")$","i");
   const useColor=new RegExp("^(?:use|apply|give) (?:the colou?r )?("+colorValue+") (?:for|to|on) (.+)$","i");
   const styleChange=/^(?:make|turn|set|change|adjust|render|give) (.+?) (?:(?:to|as|in) )?(?:a (?:bit|little) |slightly |much |an? )?(lighter|darker|brighter|paler|deeper|thicker|thinner|bolder|wider|narrower|heavier|slimmer|more .+?)(?: (?:colou?r|shade|tone|hue))?(?: by (\d+(?:\.\d+)?) ?%)?$/i;
   function styleAdjustment(text) {
@@ -1448,19 +1479,20 @@ const ChartCommands = (() => {
   function colorRequest(text) {
     const explicit=text.match(colorChange) || text.match(colorPossessive);
     const reversed=text.match(useColor);
-    const give=text.match(/^give (.+?) (?:an? )?([a-z]+) (?:line|bars?|colou?r)$/i);
+    const give=text.match(new RegExp("^give (.+?) (?:an? )?("+colorValue+") (?:line|bars?|colou?r|shade|tone)$","i"));
+    const passive=text.match(new RegExp("^(.+?) (?:should be|should look|needs? to be|would look better in) ("+colorValue+")$","i"));
     const paint=text.match(paintColor);
-    const matched=explicit || (reversed && [reversed[0],reversed[2],reversed[1]]) || give || paint;
+    const matched=explicit || (reversed && [reversed[0],reversed[2],reversed[1]]) || give || passive || paint;
     if (!matched) return null;
     let [,series,name]=matched;
     if (explicit && series && !name) {
-      const tail=series.match(/^(.+?) ([a-z]+)$/i);
+      const tail=series.match(new RegExp("^(.+?) ("+colorValue+")$","i"));
       if (tail && commandColor(tail[2].toLowerCase())) [,series,name]=tail;
     }
     name=name?.toLowerCase();
     const color=name && commandColor(name);
     if (!explicit && !color) return null;
-    if (series && /^(?:the )?(?:(?:plot|line|bar|series) )?colou?r$/i.test(series)) series=undefined;
+    if (series && /^(?:(?:the|its) )?(?:(?:plot|line|bar|series) )?colou?r$/i.test(series)) series=undefined;
     series=series?.replace(/^(.+)'s$/i,"$1").replace(/^(.+?) (?:plot|graph|line|curve|bars?|columns?)$/i,
       (label,subject)=>/^(?:(?:the|this|that|my|current|selected|plotted) ?)+$/i.test(subject) ? label : subject);
     return {action:"color",...(series ? {series} : {}),...(name ? {colorName:name,color} : {})};
@@ -1621,7 +1653,7 @@ const ChartCommands = (() => {
     const history=withoutPunctuation.match(fullHistoryTail);
     if (history) {
       const request=parse(withoutPunctuation.slice(0,history.index));
-      if (["range","compare","briefingChart","style","select","addChartSeries","contributions"].includes(request?.action))
+      if (["range","compare","briefingChart","style","select","addChartSeries","contributions","cyclicalPceChoice"].includes(request?.action))
         return {...request,fullHistory:true};
     }
     const timed=leadingChartWindow(raw);
@@ -1632,6 +1664,7 @@ const ChartCommands = (() => {
     if (frame && raw.length>frame[0].length) {
       const command=parse("show "+raw.slice(frame[0].length));
       const type=/^time/i.test(frame[1]) ? "line" : typeFor(frame[1]);
+      if (command?.action==="cyclicalPceChoice") return cyclicalPceChart(command,type==="bar" ? "contributions" : "rates");
       if (command?.action==="compare")
         return {...command,types:[command.types?.[0] || type,command.types?.[1] || type]};
       if (command?.action==="range" && scopePattern.test(command.series || "")) {
@@ -1657,7 +1690,7 @@ const ChartCommands = (() => {
     if (prefix) {
       const requested=raw.slice(prefix.length);
       const command=viewOperand(requested) && parse(requested);
-      if (!command || !["range","style","compare","contributions","anchoredPath"].includes(command.action) ||
+      if (!command || !["range","style","compare","contributions","anchoredPath","cyclicalPceChoice"].includes(command.action) ||
           (["range","style"].includes(command.action) && !command.series)) return null;
       return {...command,action:command.action==="style" ? "range" : command.action,replaceSelection:true};
     }
@@ -1762,6 +1795,8 @@ const ChartCommands = (() => {
       recentMonths=monthCount(recent[1],recent[2]);
       text=text.slice(0,recent.index);
     }
+    const cyclical=cyclicalPceRequest(text,period,recentMonths);
+    if (cyclical) return cyclical;
     if (/^how many (?:job )?(?:openings|vacancies) (?:per|for every|for each) (?:a )?(?:job seeker|unemployed (?:person|worker))$/i.test(text))
       text="show vacancy unemployment ratio";
     const pairQuestion=text.match(/^how (?:do|did|have) (.+?) (?:compare|stack up|differ|move together)(?: (?:over time|historically))?$/i);
@@ -1915,7 +1950,7 @@ const ChartCommands = (() => {
   const plottedModifiers="(?:(?:the|this|these|those|my|our|current|selected|plotted|shown|visible|displayed) )*";
   const plottedScope="(?:(?:both (?:of )?|all (?:of )?|each |every )?"+plottedModifiers+
     "(?:"+plottedCount+" )?"+plottedModifiers+plottedNoun+
-    "|them(?: both| all)?|(?:both|all) of them|it|these|those|everything|(?:the |this )?data|all|both)";
+    "|them(?: both| all)?|(?:both|all) of them|it|this|that|these|those|everything|(?:the |this )?data|all|both)";
   const scopePattern=new RegExp("^"+plottedScope+"$","i");
   const plottedChartType="(?:lines?(?:[ -](?:charts?|plots?|graphs?))?|(?:bars?|columns?)(?:[ -](?:charts?|plots?|graphs?))?)";
   const plottedFormatLead="(?:(?:can|could|would|should) we )?(?:show|plot|replot|make|set|switch|change|convert|turn|format|reformat|adjust|modify|draw|display|use|apply|put|render|keep|i want|i'd like|i would like|let's (?:make|plot|switch|change))";
@@ -2593,6 +2628,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
