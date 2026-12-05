@@ -958,6 +958,17 @@ assert.equal(commands.parse("Could I see Hires: Total Nonfarm in the Flows · JO
 assert.deepEqual(commands.parse("Unemployment for Black with Hispanic workers").groups,["black","hispanic"]);
 assert.deepEqual(commands.parse("Show wage growth for workers with a high school or less").groups,["high school or less"]);
 assert.deepEqual(commands.parse("Show weekly earnings at the 25th percentile with the 75th percentile").groups,["25th percentile","75th percentile"]);
+for (const [phrase,groups,period] of [
+  ["Add the 75th percentile of weekly earnings",["75th percentile"]],
+  ["Include the 25th and 75th percentiles of weekly earnings",["25th percentile","75th percentile"]],
+  ["Could you add the 50th percentile of weekly earnings from 2019 to 2024",["median"],["2019","2024"]],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.measure,"weekly earnings",phrase);
+  assert.deepEqual(command.groups,groups,phrase);
+  assert.deepEqual(command.period,period,phrase);
+  assert.equal(commands.chartRequestIntent(command,phrase),"add",phrase);
+}
 const housingLevels=commands.parse("Show the level of housing starts");
 assert.equal(housingLevels.rate,"level");
 assert.equal(housingLevels.series,"housing starts");

@@ -4559,7 +4559,8 @@ async function addChartSeries(command,input) {
   const scope=stack.length ? contributionScope(stack[0]) : null;
   const summary=contributionBreakdowns[scope];
   const total=summary && (summary.total || scope);
-  const requested=chartOverlayList(command.series,snapshot.series,total);
+  const requested=command.broadTopics ? command.broadTopics.map(id=>findCommandSeries("["+id+"]",snapshot.series)) :
+    chartOverlayList(command.series,snapshot.series,total);
   const unknown=requested.find(match=>match.error);
   if (unknown) return repeatChoiceError(unknown,unknown.query,input);
   const ids=requested.map(({series})=>series.id);
@@ -4571,7 +4572,8 @@ async function addChartSeries(command,input) {
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   const quarterly=requested.some(({series})=>series.frequency==="Quarterly") || quarterlyChart();
   const stackRate=scope==="gdp" ? "three" : scope ? selectedSeriesRate(stack[0],"series") : undefined;
-  const rates=requested.map(match=>chartOverlayRate(match,stackRate,quarterly,snapshot));
+  const rates=requested.map(match=>chartOverlayRate({...match,rate:command.seriesRates?.[match.series.id] || match.rate},
+    stackRate,quarterly,snapshot));
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
   const period=command.period || (command.months && recentCommandPeriod(command.months));
@@ -4840,7 +4842,7 @@ const demographicAliases=new Map(ChartCommands.demographicGroups.map(([key,,alia
 const earningsPercentiles=new Map([["leu0252911200q","10th percentile"],["leu0252911300q","25th percentile"],
   ["leu0252881500q","median"],["leu0252881600q","median"],["leu0252911400q","75th percentile"],["leu0252911500q","90th percentile"]]);
 function earningsPercentileSuggestions(typed) {
-  const match=typed.match(/^((?:show(?: me)?|plot|compare|chart|give me) (?:the )?)(\d{1,2}(?:st|nd|rd|th).*)$/i);
+  const match=typed.match(/^((?:(?:please|(?:can|could|would|will) you|kindly) )*(?:show(?: me)?|plot|compare|chart|give me|add(?: in)?|include|append|overlay) (?:the )?)(\d{1,2}.*)$/i);
   if (!match) return null;
   const [,prefix,partial]=match;
   const groups=[...new Set([...earningsPercentiles].filter(([id])=>data.series.some(item=>item.id===id))
@@ -4895,7 +4897,7 @@ function demographicSuggestions(typed) {
     joiner:ChartCommands.demographicGroupJoin,qualifier:/^(?:workers|people|adults) (?:with (?:an? )?|(?=ag|\d))/i});
   return suggestion?.length ? suggestion : null;
 }
-function showDemographicChart(command) {
+function showDemographicChart(command,intent,input) {
   const {groups}=command;
   const ids=new Set(),seriesRates={};
   for (const measure of command.measures || [command]) {
@@ -4914,7 +4916,9 @@ function showDemographicChart(command) {
       if (earningsPercentiles.has(id)) seriesRates[id]=measure.growth ? "year" : "level";
     }
   }
-  return showBriefingChart({...command,broadTopics:[...ids],seriesRates,type:"line"});
+  const chartCommand={...command,broadTopics:[...ids],seriesRates,type:"line"};
+  if (intent==="add") return addChartSeries({...chartCommand,action:"select"},input);
+  return showBriefingChart(chartCommand);
 }
 function showIndustryChart(command) {
   const catalog=ChartCommands.laborIndustryCatalog(data.series);
@@ -6130,7 +6134,7 @@ async function executeChartCommand(input,prepared) {
   }
   if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="industry") return showIndustryChart(command);
-  if (command.action==="demographics") return showDemographicChart(command);
+  if (command.action==="demographics") return showDemographicChart(command,intent,input);
   if (command.action==="catalogQuestion") return showCatalogQuestion(command);
   if (command.action==="anchoredPath") return showAnchoredPath(command);
   if (command.action==="selectedAverages") return showSelectedAverages(command);
@@ -6893,7 +6897,7 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=ChartCommands.parse(parts[0]);
-      const newQuestion=request?.action==="catalogQuestion" ||
+      const newQuestion=request?.addToChart || request?.action==="catalogQuestion" ||
         (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
