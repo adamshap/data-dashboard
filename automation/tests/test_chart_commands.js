@@ -1163,3 +1163,10 @@ for (const phrase of [
 for (const phrase of ["Show the 2% line","Put a dashed horizontal line at 2 pct","Overlay a horizontal line at 2 percent"])
   assert.deepEqual(commands.parse(phrase),{action:"referenceLine",level:2,target:false,label:null},phrase);
 assert.deepEqual(commands.parse("Show core PCE with the inflation target").analysis,{kind:"reference",level:2,target:true});
+
+assert.deepEqual(commands.predictivePhrases("show the 2%"),["show the 2% target","show the 2% line"]);
+assert.equal(commands.inlineSuffix("Show the 2%",commands.referenceSuggestions("Show the 2%"))," target");
+assert.deepEqual(commands.referenceSuggestions("Show the 2% t"),["Show the 2% target"]);
+assert.deepEqual(commands.referenceSuggestions("Plot 2 percent l"),["Plot 2 percent line"]);
+assert.deepEqual(commands.referenceSuggestions("Show the 2% line"),[]);
+assert.deepEqual(commands.referenceSuggestions("Show CPI above 2%"),[]);
