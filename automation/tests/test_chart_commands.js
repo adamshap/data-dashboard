@@ -903,6 +903,23 @@ for (const [text,prefix,sector,measure] of [
   assert.deepEqual([completion.prefix,completion.sector,completion.command.measure],[prefix,sector,measure],text);
 }
 assert.equal(commands.industryCompletionOperand("show core PCE"),null);
+for (const [phrase,measure,groups] of [
+  ["Show me wages for age 25 to 54","wages",["prime age"]],
+  ["Compare unemployment for women and men","unemployment",["women","men"]],
+  ["What share of women are employed?","employment",["women"]],
+  ["Are women’s wages rising?","wages",["women"]],
+  ["How fast are wages growing for women?","wages",["women"]],
+  ["Show employment for full-time and part-time workers","employment",["full-time workers","part-time workers"]],
+  ["Show labor force participation among prime-age workers","participation",["prime age"]],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.action,"demographics",phrase);
+  assert.equal(command.measure,measure,phrase);
+  assert.deepEqual(command.groups,groups,phrase);
+}
+const demographicCompletion=commands.demographicOperand("show unemployment for women and");
+assert.deepEqual([demographicCompletion.prefix,demographicCompletion.sector],["show unemployment for ","women and "]);
+assert.deepEqual(commands.parse("Show unemployment for aged 25-54 from 2016 to 2019").period,["2016","2019"]);
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");
