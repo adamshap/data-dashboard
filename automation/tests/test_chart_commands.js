@@ -892,6 +892,17 @@ const constructionCatalog=commands.laborIndustryCatalog([
 assert.deepEqual(constructionCatalog.get("construction").map(s=>[s.id,s.measure,s.provider]),[
   ["ces2000000003","hourly","bls"],["uscons_change","employment","bls"],["indeed_construction","wages","indeed"],
 ]);
+for (const [text,prefix,sector,measure] of [
+  ["show me wages in constr","show me wages in ","constr","wages"],
+  ["show me wages in construction and","show me wages in ","construction and ","wages"],
+  ["show me wages in construction and man","show me wages in ","construction and man","wages"],
+  ["Could you plot employment in manuf","Could you plot employment in ","manuf","employment"],
+  ["Show me ADP gross pay in constr","Show me ADP gross pay in ","constr","gross"],
+]) {
+  const completion=commands.industryCompletionOperand(text);
+  assert.deepEqual([completion.prefix,completion.sector,completion.command.measure],[prefix,sector,measure],text);
+}
+assert.equal(commands.industryCompletionOperand("show core PCE"),null);
 const isVU=name=>name.toLowerCase()==="vu ratio";
 assert.equal(commands.inlineSuffix("Show VU ratio, both as b",
   commands.seriesRequestSuggestions("Show VU ratio, both as b",isVU,true)),"ars");

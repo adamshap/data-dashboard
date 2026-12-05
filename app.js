@@ -4683,41 +4683,99 @@ function relationshipSeries(command,catalog) {
   }
   return incomplete || [{error:"Name two indicators to compare."}];
 }
-function showIndustryChart(command) {
-  const catalog=ChartCommands.laborIndustryCatalog(data.series);
-  const sectorKey=ChartCommands.industryKey(command.sector);
-  const splitSectors=command.sector.split(/\s+(?:and|versus|vs\.?|against|alongside)\s+|\s*,\s*/i);
-  const sectors=catalog.has(sectorKey) ? [command.sector] : splitSectors.length>1 &&
-    splitSectors.every(sector=>catalog.has(ChartCommands.industryKey(sector))) ? splitSectors : [command.sector];
+function industrySelection(catalog,key,command) {
   const {measure,rate}=command;
   const provider=command.provider || (measure==="posted" ? "indeed" : ["base","gross"].includes(measure) ? "adp" : undefined);
-  const employment=measure==="employment";
-  if (employment && rate==="level") return {error:"Industry payrolls are available as monthly changes. Try ‘jobs added in "+command.sector+"’."};
-  if (employment && rate && !["monthly","change"].includes(rate)) return {error:"Industry payrolls are available as monthly job changes in thousands."};
+  const items=catalog.get(key) || [];
   const measures=measure==="both" ? ["wages","employment"] : [measure];
-  const requests=sectors.flatMap(sector=>measures.map(measure=>({sector,measure})));
-  const matches=requests.map(({sector,measure})=>{
-    const key=ChartCommands.industryKey(sector);
+  return measures.map(measure=>{
     // These published Atlanta Fed categories combine multiple industries.
     const atlantaFallback={construction:"construction and mining","mining and logging":"construction and mining",
       "leisure and hospitality":"leisure and hospitality and other services","other services":"leisure and hospitality and other services"};
-    const eligible=(catalog.get(key) || []).filter(item=>!provider || item.provider===provider);
+    const eligible=items.filter(item=>!provider || item.provider===provider);
     const options=eligible.length || provider!=="atlanta" ? eligible :
       (catalog.get(atlantaFallback[key]) || []).filter(item=>item.provider==="atlanta");
-    if (measure==="employment") return (catalog.get(key) || []).find(item=>item.measure==="employment" && (!provider || provider==="bls" || measures.length>1));
-    if (measure==="posted") return options.find(item=>item.provider==="indeed");
-    if (measure!=="wages") return options.find(item=>item.measure===measure);
-    if (rate==="level") return options.find(item=>item.provider==="bls" && item.measure==="hourly");
-    return options.find(item=>item.measure==="hourly") || options.find(item=>item.provider==="eci") ||
+    const item=measure==="employment" ? items.find(item=>item.measure==="employment" && (!provider || provider==="bls" || measures.length>1)) :
+      measure==="posted" ? options.find(item=>item.provider==="indeed") :
+      measure!=="wages" ? options.find(item=>item.measure===measure) :
+      rate==="level" ? options.find(item=>item.provider==="bls" && item.measure==="hourly") :
+      options.find(item=>item.measure==="hourly") || options.find(item=>item.provider==="eci") ||
       options.find(item=>item.provider==="atlanta") || options.find(item=>item.provider==="indeed") || options.find(item=>item.measure==="base");
+    return {measure,item};
   });
-  const missing=matches.indexOf(undefined);
-  if (missing>=0) {
-    const request=requests[missing];
-    const label=request.measure==="employment" ? "payroll change" : request.measure==="wages" ? "wage" : request.measure+" wage";
-    return {error:"No matching "+label+" series is available for "+request.sector+"."};
+}
+function listedIndustries(sector,available) {
+  function resolve(text) {
+    const key=ChartCommands.industryKey(text);
+    if (available.has(key)) return {keys:[key],aliases:Number(commandSeriesKey(text)!==key)};
+    let best;
+    for (const join of [...text.matchAll(ChartCommands.industryJoin)].reverse()) {
+      const first=text.slice(0,join.index);
+      const key=ChartCommands.industryKey(first);
+      if (!available.has(key)) continue;
+      const rest=resolve(text.slice(join.index+join[0].length));
+      if (!rest || rest.keys.includes(key)) continue;
+      const aliases=rest.aliases+Number(commandSeriesKey(first)!==key);
+      if (!best || aliases<best.aliases) best={keys:[key,...rest.keys],aliases};
+    }
+    return best;
   }
-  return showBriefingChart({...command,broadTopics:[...new Set(matches.map(item=>item.id))],
+  return resolve(sector)?.keys || [];
+}
+function industrySuggestions(typed) {
+  const operand=ChartCommands.industryCompletionOperand(typed);
+  if (!operand) return null;
+  const {command,sector}=operand;
+  const catalog=ChartCommands.laborIndustryCatalog(data.series);
+  const available=new Map([...catalog.keys()].flatMap(key=>{
+    const matches=industrySelection(catalog,key,command);
+    return matches.every(({item})=>item) ? [[key,matches[0].item.sector]] : [];
+  }));
+  if (!available.size) return null;
+  const completed=listedIndustries(sector,available);
+  const limit=command.measure==="both" ? 2 : 5;
+  if (completed.length) return completed.length<limit ?
+    [{label:"Add another industry",value:typed+(/\s$/.test(typed) ? "and " : " and ")}] : [];
+  let prefix=operand.prefix, partial=sector, used=[];
+  for (const join of [...sector.matchAll(ChartCommands.industryJoin)].reverse()) {
+    const prior=listedIndustries(sector.slice(0,join.index),available);
+    if (!prior.length) continue;
+    used=prior;
+    const offset=join.index+join[0].length;
+    prefix+=sector.slice(0,offset);
+    partial=sector.slice(offset);
+    break;
+  }
+  if (used.length>=limit) return [];
+  const article=partial.match(/^(?:(?:the|u\.?s\.?|american|domestic) +)+/i)?.[0] || "";
+  const query=partial.slice(article.length).toLowerCase().trimEnd();
+  const usedLabels=new Set(used.map(key=>available.get(key)));
+  const matches=[];
+  for (const [key,label] of available) {
+    if (usedLabels.has(label)) continue;
+    const names=[key,...(ChartCommands.industrySearchNames.get(key) || [])];
+    const term=names.find(name=>name.startsWith(query));
+    if (term) matches.push({label,value:prefix+article+term,rank:term===key ? 0 : 1});
+  }
+  matches.sort((a,b)=>a.rank-b.rank || a.label.localeCompare(b.label));
+  const seen=new Set();
+  return matches.filter(({label})=>!seen.has(label) && seen.add(label)).slice(0,5);
+}
+function showIndustryChart(command) {
+  const catalog=ChartCommands.laborIndustryCatalog(data.series);
+  const {measure,rate}=command;
+  const employment=measure==="employment";
+  if (employment && rate==="level") return {error:"Industry payrolls are available as monthly changes. Try ‘jobs added in "+command.sector+"’."};
+  if (employment && rate && !["monthly","change"].includes(rate)) return {error:"Industry payrolls are available as monthly job changes in thousands."};
+  const keys=listedIndustries(command.sector,catalog);
+  const matches=(keys.length ? keys : [ChartCommands.industryKey(command.sector)])
+    .flatMap(key=>industrySelection(catalog,key,command).map(match=>({...match,key})));
+  const missing=matches.find(match=>!match.item);
+  if (missing) {
+    const label=missing.measure==="employment" ? "payroll change" : missing.measure==="wages" ? "wage" : missing.measure+" wage";
+    return {error:"No matching "+label+" series is available for "+(keys.length>1 ? missing.key : command.sector)+"."};
+  }
+  return showBriefingChart({...command,broadTopics:[...new Set(matches.map(({item})=>item.id))],
     rate:employment ? undefined : rate,type:employment ? "bar" : "line"});
 }
 async function showBriefingChart(command) {
@@ -6418,6 +6476,13 @@ function initChartCommands() {
       prediction=ChartCommands.inlineSuffix(typed,dateChoices.map(choice=>choice.value));
       syncPrediction();
       suggestions.replaceChildren(...dateChoices.map(choice=>buttonFor(choice.value,prefix,choice.label)));
+      return;
+    }
+    const industries=!failed && data ? industrySuggestions(typed) : null;
+    if (industries) {
+      prediction=ChartCommands.inlineSuffix(typed,industries.map(choice=>choice.value));
+      syncPrediction();
+      suggestions.replaceChildren(...industries.map(choice=>buttonFor(choice.value,prefix,choice.label)));
       return;
     }
     const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];

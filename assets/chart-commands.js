@@ -1922,6 +1922,8 @@ const ChartCommands = (() => {
     ["security and public safety","public safety"],["therapy","therapists"],["overall"],["all civilian","civilian workers"],
   ];
   const industryNames=new Map(industryAliases.flatMap(([canonical,...aliases])=>[canonical,...aliases].map(alias=>[alias,canonical])));
+  const industrySearchNames=new Map(industryAliases.map(names=>[names[0],names]));
+  const industryJoin=/\s*,\s*(?:and\s+)?|\s+(?:and|versus|vs\.?|against|alongside)\s+/gi;
   function industryKey(value) {
     const key=value.toLowerCase().replace(/’/g,"'").replace(/\s*&\s*/g," and ").replace(/['.]/g,"")
       .replace(/[^a-z0-9]+/g," ").trim().replace(/^(?:(?:the|for the|u s|us|usa|american|domestic) )+/,"");
@@ -2000,6 +2002,17 @@ const ChartCommands = (() => {
         /\bbase\b/.test(label) ? "base" : /\bgross\b/.test(label) ? "gross" : "wages";
     const rate=payQuestion || headcount || /\blevels?\b/.test(label) ? "level" : query.rate;
     return {action:"industry",sector,measure,provider,rate,period,months};
+  }
+  function industryCompletionOperand(input) {
+    const unfinished=/(?:\b(?:in|for|within|across|among|of|at|from|and|versus|against|alongside)|\bvs\.?|,)\s*$/i.test(input);
+    const placeholder="industryplaceholder";
+    const probe=unfinished ? input.trimEnd()+" "+placeholder : input.trimEnd();
+    const command=industryRequest(probe.replace(new RegExp("^"+politeLead,"i"),""));
+    if (!command) return null;
+    const sector=command.sector;
+    if (!probe.toLowerCase().endsWith(sector)) return null;
+    const prefix=probe.slice(0,probe.length-sector.length);
+    return {command,prefix,sector:unfinished ? probe.slice(prefix.length,-placeholder.length) : input.slice(prefix.length)};
   }
   function chartForPlainQuestion(text) {
     const question=text.replace(/\s+/g," ")
@@ -3016,6 +3029,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,industryKey,industryJoin,industrySearchNames,industryCompletionOperand,laborIndustryCatalog,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
