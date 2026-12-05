@@ -1406,6 +1406,28 @@ const ChartCommands = (() => {
     "(?:show(?: me)?|make|plot|draw|display|switch) "+plottedStackSubject+" (?:as|to|in|into) (?:a )?stacked (?:bars?|bar chart|columns?))$","i");
   const unstackPlotted=new RegExp("^"+politeLead+"(?:(?:unstack|separate) "+plottedStackSubject+"|"+
     "(?:show(?: me)?|put|lay|plot|display) "+plottedStackSubject+" side[- ]by[- ]side)$","i");
+  const axisDescription="(?:(?:(?:right|left)(?:[- ]hand(?:[- ]side)?|[- ]side)?|primary|secondary|first|second)(?:[- ](?:(?:y[- ]?)?axis|scale))?|[rl]hs|[rl]ha|y[12]|(?:y[- ]?)?axis [12])";
+  const axisMove="(?:put|place|move|shift|send|switch|change|set|assign|map|plot|draw|display|show|add|use|keep|have|make)";
+  function axisRequest(text) {
+    const phrase=text.replace(/ (?:on|in) (?:the |this |my )?(?:chart|plot|graph)$/i,"");
+    const after=phrase.match(new RegExp("^(?:"+axisMove+" )?(.+?) (?:on|onto|to|over to|over on|on to|against|using|with|over onto|on the side of|→) (?:the |a |its )?("+axisDescription+")$","i"));
+    const before=!after && phrase.match(new RegExp("^(?:(?:use|put|set|make|choose|select|assign|switch to|change to) )?(?:the )?("+axisDescription+") (?:for|to|with) (.+)$","i"));
+    const generic=!after && !before && phrase.match(new RegExp("^"+axisMove+" (?:(?:it )?(?:on|onto|to) )?(?:the )?("+axisDescription+")$","i"));
+    const side=after?.[2] || before?.[1] || generic?.[1];
+    if (!side) return null;
+    const axis=/^(?:right|secondary|second|rh[sa]|y2|(?:y[- ]?)?axis 2)/i.test(side) ? "right" : "left";
+    const series=(after?.[1] || before?.[2] || "it")
+      .replace(/^(?:the )?(?:y[- ]?)?axis (?:for|of) /i,"")
+      .replace(/'s (?:y[- ]?)?axis$/i,"")
+      .replace(/ (?:goes|belongs|should (?:go|be))$/i,"");
+    return {action:"axis",axis,series};
+  }
+  function axisSuggestions(typed) {
+    const direction=typed.match(new RegExp("^("+politeLead+"(?:put|place|move|shift|send|switch|assign|set) .+? (?:on|onto|to|over to|over on|using|with) (?:the )?)([a-z- ]*)$","i"));
+    if (!direction) return [];
+    return ["right axis","left axis","secondary axis","primary axis"].map(side=>direction[1]+side)
+      .filter(choice=>choice.length>typed.length && choice.toLowerCase().startsWith(typed.toLowerCase()));
+  }
   function stackOrderRequest(text) {
     const action="reorderStack";
     if (stackReverse.test(text)) return {action,operation:"reverse"};
@@ -1498,6 +1520,8 @@ const ChartCommands = (() => {
     if (shading) return shading;
     if (stackPlotted.test(candidate)) return {action:"stackPlotted",enabled:true};
     if (unstackPlotted.test(candidate)) return {action:"stackPlotted",enabled:false};
+    const axis=axisRequest(candidate);
+    if (axis) return axis;
     const order=stackOrderRequest(candidate);
     if (order) return order;
     const reference=candidate.match(/^(?:add|include|put|show|draw|plot|insert|overlay|place|mark)(?: me)? (?:(?:an?|the) )?(?:dashed )?(?:(?:horizontal |flat )?(?:line|like|reference line|benchmark line) (?:at|on|of) )?(?:(?:Fed(?:eral Reserve)?(?:'s)?|FOMC(?:'s)?) )?([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent)(?:(?: inflation)? (?:goal|target|benchmark|reference)(?: line)?| line)?$/i);
@@ -2347,6 +2371,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
