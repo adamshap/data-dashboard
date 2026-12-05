@@ -1829,6 +1829,13 @@ const ChartCommands = (() => {
     gscpi:["supply chains","supply chain pressure","supply chain pressures","supply chain conditions","supply chain stress","supply bottlenecks","supply chain bottlenecks","supply chain disruptions","shipping bottlenecks","global supply chains"],
   };
   const macroTopicIds=new Map(Object.entries(macroTopicAliases).flatMap(([id,names])=>names.map(name=>[name,id])));
+  function macroTopicId(topic) {
+    return macroTopicIds.get(topic.toLowerCase().trim()
+      .replace(/^(?:(?:the|u\.?s\.?|usa|united states|american|domestic) +)+/,"")
+      .replace(/ (?:data|numbers|figures|indicators|statistics)$/,"")
+      .replace(/\b(?:inflaiton|infaltion|inflaton|infaltoin)\b/g,"inflation")
+      .replace(/\b(?:markte|makret)\b/g,"market"));
+  }
   const macroJoin=/\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|annd|along with|alongside|as well as|together with|compared (?:with|to)|versus|vs\.?|against|plus|with)\s+/i;
   const macroLead=new RegExp("^(?:(?:(?:quick question|just curious|by the way)[:,]?|please|kindly|"+
     "(?:can|could|would|will) you|for the (?:u\\.?s\\.?|united states)) +)*(?:(?:"+
@@ -1846,13 +1853,32 @@ const ChartCommands = (() => {
     do { previous=request; request=request.replace(macroTail,""); } while (request!==previous);
     const topics=request.split(macroJoin);
     if (topics.length<2 || topics.length>5) return null;
-    const ids=topics.map(topic=>macroTopicIds.get(topic.trim()
-      .replace(/^(?:(?:the|u\.?s\.?|usa|united states|american|domestic) +)+/,"")
-      .replace(/ (?:data|numbers|figures|indicators|statistics)$/,"")
-      .replace(/\b(?:inflaiton|infaltion|inflaton|infaltoin)\b/g,"inflation")
-      .replace(/\b(?:markte|makret)\b/g,"market")));
+    const ids=topics.map(macroTopicId);
     if (ids.some(id=>!id) || new Set(ids).size!==ids.length) return null;
     return {action:"briefingChart",broadTopics:ids,type:"line",period};
+  }
+  const relationshipNoun="(?:relationship|link|connection|association|correlation|co[ -]?movement|(?:how )?closely related)";
+  const relationshipBetween=new RegExp("^(?:(?:what is|show(?: me)?|tell me|explain|describe|plot|chart|is there|has there been|can i see) )?"+
+    "(?:(?:an?|the|any|some|much of a) )?(?:(?:positive|negative|inverse|linear|strong|weak|historical|statistical) )?"+
+    relationshipNoun+" (?:between|among|of|for|across|linking) (.+)$","i");
+  const relationshipMove=/^(?:(?:how(?: closely| often)? (?:do|did|does|are|were|have|has)|do|did|does|are|were|have|has|whether) )?(.+?) (?:(?:tend|trend) to |usually |typically |generally |historically )?(?:mov(?:e|ed|ing) together(?: or (?:in )?opposite directions)?|move in (?:the (?:same|opposite)|opposite) directions?|co[ -]?move|track (?:each other|one another)|go together|go hand in hand|rise and fall together|go up and down together|rise together|fall together|move in sync|move in tandem|follow (?:each other|one another)|correlate(?:d)?(?: with (?:each other|one another))?|(?:related|linked|connected|associated)(?: (?:to )?(?:each other|one another))?)$/i;
+  const relationshipTo=/^(?:(?:how(?: closely)? (?:is|are|was|were|does|do|did)|is|are|was|were|does|do|did|show(?: me)? how|tell me how) )?(.+?) (?:relate(?:s|d)? to|link(?:s|ed)? to|connected (?:to|with)|associated with|correlat(?:e|ed|es) with|tracks with|moves? with|tied to|inversely related to) (.+)$/i;
+  const correlationQuestion=/^(?:how (?:closely )?correlated (?:are|were)|how (?:closely )?related are|what does the relationship look like for) (.+)$/i;
+  const relationshipContext=new RegExp("^(?:"+pairReference+"|they|both of them)$","i");
+  function relationshipRequest(text,period,months) {
+    const phrase=text.replace(/^(?:(?:i(?:'d| would) like to know|i wonder|i(?:'m| am) curious|can you tell me)(?: whether| if)? )/i,"")
+      .replace(/ (?:historically|over time|in the data|on average|in the same chart|in general|in recent years|right now|please)$/i,"");
+    // Explicit statistical commands retain their existing behavior on the plotted series.
+    if (/^(?:calculate|compute|find|report|work out) (?:the )?(?:pearson )?correlation (?:between|of|for|across|among) /i.test(phrase))
+      return null;
+    const pair=phrase.match(relationshipBetween)?.[1] || phrase.match(relationshipMove)?.[1] || phrase.match(correlationQuestion)?.[1];
+    const direct=!pair && phrase.match(relationshipTo);
+    const series=pair || direct?.[1];
+    if (!series) return null;
+    if (!direct && relationshipContext.test(series)) return {action:"plottedStatistic",kind:"correlation",period,
+      ...(months===undefined ? {} : {months})};
+    if (!direct && !/\s+(?:and|with|against|versus|vs\.?)\s+|\s*[,&]\s*/i.test(series)) return null;
+    return {action:"briefingChart",series,other:direct?.[2],relationship:true,kind:"correlation",type:"line",period,months};
   }
   function chartForPlainQuestion(text) {
     const question=text.replace(/\s+/g," ")
@@ -2021,6 +2047,8 @@ const ChartCommands = (() => {
       const overview=broadMacroChart(text,period);
       if (overview) return recentMonths ? {...overview,months:recentMonths} : overview;
     }
+    const relationship=relationshipRequest(text,period,recentMonths);
+    if (relationship) return relationship;
     const cyclical=cyclicalPceRequest(text,period,recentMonths);
     if (cyclical) return cyclical;
     const againstCurrent=chartComparisonOperand(text)?.[1];
@@ -2865,6 +2893,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,plottedLabelPrefix,referenceSuggestions,plottedAverageSuggestions,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,cyclicalPceChart,cyclicalPceSuggestions,indicatorNameVariants,indicatorBreakdownKey,indicatorTopicKey,macroTopicId,plottedBreakdownDimension,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;
