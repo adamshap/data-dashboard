@@ -693,6 +693,19 @@ assert.equal(commands.parse("cyclical and acyclical inflation rates").action,"co
 assert.equal(commands.parse("Show acyclical and cyclical y/y").rate,"year");
 assert.equal(commands.parse("Show a stacked bar chart of cyclical and acyclical").target,"cyclicalCore");
 assert.equal(commands.parse("Show cyclical and acyclical over the entire history").fullHistory,true);
+for (const [phrase,groups,basis] of [
+  ["Stack on supply driven inflation contribution",["supply"]],
+  ["Stack on supply and the ambiguous contribution",["supply","ambiguous"]],
+  ["Layer headline supply on top of the existing bars",["supply"],"headline"],
+  ["Add the acyclical contribution on top",["acyclical"]],
+  ["Add to the stack the cyclical part",["cyclical"]],
+]) {
+  const command=commands.parse(phrase);
+  assert.equal(command.action,"stackContributionAdd",phrase);
+  assert.deepEqual(command.parts.map(part=>part.group),groups,phrase);
+  assert.equal(command.parts[0].basis,basis,phrase);
+}
+assert.equal(commands.parse("Put supply on top").action,"reorderStack");
 for (const [input,component,mode] of [
   ["Show me just the cyclical series","cyclical"], ["Just show acyclical","acyclical"],
   ["Keep only the acyclical contribution","acyclical","contributions"],
@@ -1042,6 +1055,16 @@ assert.equal(investment.component,"investment");
 assert.equal(commands.parse("Break down headline PCE inflation by spending category").target,"headline");
 assert.equal(commands.parse("How does unemployment compare with the CBO natural rate?").other,"the CBO natural rate");
 assert.equal(commands.parse("How many openings per job seeker?").series,"vacancy unemployment ratio");
+for (const phrase of ["Compare this with 1yr breakevens","Compare that with 1yr breakevens","Compare to 1yr breakevens",
+  "Compare the current chart to 1yr breakevens","Can we compare this against 1yr breakevens?"]) {
+  const command=commands.parse(phrase);
+  assert.equal(command?.action,"select",phrase);
+  assert.equal(commands.treasuryBreakevenHorizon(command.series),1,phrase);
+  assert.equal(commands.chartRequestIntent(command,phrase),"add",phrase);
+}
+assert.deepEqual(commands.parse("Compare this to the 2% goal"),{action:"referenceLine",level:2,target:true});
+assert.equal(commands.parse("Compare this with its pre-pandemic average").kind,"benchmark");
+assert.equal(commands.parse("Compare core PCE against headline PCE").action,"compare");
 for (const phrase of [
   "Are we in a recession?", "Is the U.S. economy currently in recession?", "Is there a recession right now?",
   "Have we entered a recession?", "Are we heading into a recession?", "Has a recession started yet?",
@@ -1225,6 +1248,23 @@ assert.equal(commands.commandColor("invalid"),undefined);
 assert.equal(commands.parse("Make the color lighter").series,"it");
 assert.equal(commands.parse("Make the line thicker").series,"it");
 assert.equal(commands.parse("Make the core PCE line heavier").series,"the core PCE");
+for (const phrase of ["Use a lighter red","Apply a lighter red","Go with a lighter shade of red","Pick a lighter red tone"]) {
+  const result=commands.parse(phrase);
+  assert.equal(result.action,"color",phrase);
+  assert.equal(result.color,commands.commandColor("light red"),phrase);
+}
+assert.equal(commands.parse("Apply a darker red").color,commands.commandColor("dark red"));
+assert.equal(commands.parse("Change the color of Core PCE to a darker red").series,"Core PCE");
+for (const [phrase,type,factor,all] of [
+  ["Use bolder lines","line",1.25,true], ["Give core PCE a bolder line","line",1.25,undefined],
+  ["Use thinner bars on this chart","bar",.75,true], ["Reduce bar width by 20%","bar",.8,undefined],
+  ["Make these bars 25% thinner","bar",.75,true], ["Apply narrower bars to Core PCE","bar",.75,undefined],
+]) {
+  const result=commands.parse(phrase);
+  assert.equal(result.targetType,type,phrase);
+  assert.equal(result.adjustment.widthFactor,factor,phrase);
+  assert.equal(result.allTargets,all,phrase);
+}
 
 for (const [phrase,series,color] of [
   ["Make food and energy a lighter color","food and energy","#ffffff"],
@@ -1315,6 +1355,16 @@ for (const [phrase,topic] of [
   ["what do households expect inflation to be","consumer inflation expectations"],
   ["what do firms expect prices to do","business inflation expectations"],
   ["how much do markets expect inflation to rise","market inflation expectations"],
+  ["how high are inflation expectations","inflation expectations"],
+  ["are expectations going up or down","inflation expectations"],
+  ["how far above target are inflation expectations","inflation expectations"],
+  ["have expectations for inflation risen","inflation expectations"],
+  ["what inflation do consumers expect","consumer inflation expectations"],
+  ["what price increases do households expect","consumer inflation expectations"],
+  ["where do consumers see inflation going","consumer inflation expectations"],
+  ["what are investors pricing in for inflation","market inflation expectations"],
+  ["are businesses expecting prices to rise","business inflation expectations"],
+  ["what are economists projecting for prices","professional inflation forecasts"],
   ["hows the economy doing","total activity"],
   ["hows the overall economy doing","total activity"],
   ["hows the us economy doing","total activity"],
