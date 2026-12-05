@@ -54,7 +54,28 @@ const ChartCommands = (() => {
     violet:"#6974a0", purple:"#6974a0", green:"#447457", red:"#ad4a48",
     orange:"#b56f4d", gray:"#647783", grey:"#647783", black:"#243640",
   };
-  const commandColor = name => Object.hasOwn(commandColors,name) ? commandColors[name] : undefined;
+  function blendColor(from,to,weight) {
+    const parts=color=>color.slice(1).match(/../g).map(channel=>parseInt(channel,16));
+    const target=parts(to);
+    return "#"+parts(from).map((channel,i)=>Math.round(channel+(target[i]-channel)*weight).toString(16).padStart(2,"0")).join("");
+  }
+  function commandColor(value) {
+    const name=value.trim().toLowerCase().replace(/^the colou?r /,"");
+    if (Object.hasOwn(commandColors,name)) return commandColors[name];
+    if (/^#[0-9a-f]{6}$/.test(name)) return name;
+    if (/^#[0-9a-f]{3}$/.test(name)) return name.replace(/[0-9a-f]/g,digit=>digit+digit);
+    const rgb=name.match(/^rgb\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)$/);
+    if (rgb && rgb.slice(1).every(channel=>Number(channel)<=255))
+      return "#"+rgb.slice(1).map(channel=>Number(channel).toString(16).padStart(2,"0")).join("");
+    const shade=name.match(/^(light|dark|pale|deep) (.+)$/);
+    if (shade) {
+      const base=commandColor(shade[2]);
+      if (base) return blendColor(base,/light|pale/.test(shade[1]) ? "#ffffff" : "#000000",.28);
+    }
+    if (typeof Chart==="undefined") return;
+    const hex=Chart.helpers?.color(/^[a-z ]+$/.test(name) ? name.replace(/ /g,"") : name)?.hexString?.()?.toLowerCase();
+    if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/.test(hex)) return commandColor(hex);
+  }
   const yearOverYear = "(?:(?:4|four)[ -]quarter(?:s)?|y/y|yo/y|yoy|y[ -]o[ -]y|y over y|yr/yr|yr(?:[ -]over[ -]|[ -]on[ -])yr|year(?:[ -]over[ -]|[ -]on[ -])year|yearly|annual|12[ -]?(?:months?|mos?|m)|(?:1|one)[ -]year)(?: (?:percent )?(?:change|growth|rate|inflation)(?: rate)?)?";
   const annualSuffix = "(?:ann\\.?|annualized|annualised|at an annual rate)";
   const monthUnit = "(?:months?|mos?\\.?|m)";
@@ -131,7 +152,7 @@ const ChartCommands = (() => {
   const vocabulary = ("later please show plot display visualize graph compare compared against relative series average mean median annual monthly " +
     "shown percentile standard deviation covariance correlation variance filter overlay superimpose superpose layer detrend detrended detrending removed trailing smooth rebase " +
     "trend between through since year years month months quarter quarters period periods change remove clear divide multiply subtract " +
-    "logarithmic exponential quadratic linear cubic right left green blue burgundy orange inflation").split(" ");
+    "logarithmic exponential quadratic linear cubic right left axis green blue burgundy orange inflation").split(" ");
   const shorthand = {
     realitve:"relative",realtive:"relative",relaitve:"relative",
     serise:"series",sereis:"series",sreis:"series",serries:"series",
@@ -1348,10 +1369,30 @@ const ChartCommands = (() => {
   function plottedRemoval(target) {
     return target.replace(plotHead,"").replace(plotBeforeNext,"").replace(plotTail,"").trim() || target;
   }
-  const colorChange= /^(?:change|set|make|switch|update|adjust) (?:the )?(?:(?:plot|line|bar|series) )?colou?r(?: (?:of|for|on) (.+?))?(?: (?:to|as) (?:the colou?r )?([a-z]+))?$/i;
-  const colorPossessive=/^(?:change|set|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) ([a-z]+))?$/i;
-  const paintColor=/^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|i want|i'd like|i would like) (.+?) (?:to (?:be )?|in |as |with )?([a-z]+)$/i;
-  const useColor=/^(?:use|apply|give) (?:the colou?r )?([a-z]+) (?:for|to|on) (.+)$/i;
+  const colorValue="(?:(?:light|dark|pale|deep) )?(?:[a-z]+|#[0-9a-f]{3,6}|(?:rgb|hsl)\\([^)]*\\))";
+  const colorChange=new RegExp("^(?:change|set|make|switch|update|adjust) (?:the )?(?:(?:plot|line|bar|series) )?colou?r(?: (?:of|for|on) (.+?))?(?: (?:to|as) (?:the colou?r )?("+colorValue+"))?$","i");
+  const colorPossessive=new RegExp("^(?:change|set|switch|update|adjust) (?:the )?(.+?)(?:'s)? (?:line |bar )?colou?r(?: (?:to|as) ("+colorValue+"))?$","i");
+  const paintColor=new RegExp("^(?:colou?r|recolou?r|paint|make|turn|set|change|switch|i want|i'd like|i would like) (.+?) (?:to (?:be )?|in |as |with )?("+colorValue+")$","i");
+  const useColor=new RegExp("^(?:use|apply|give) (?:the colou?r )?("+colorValue+") (?:for|to|on) (.+)$","i");
+  const styleChange=/^(?:make|turn|set|change|adjust|render) (.+?) (?:a (?:bit|little) |slightly |much )?(lighter|darker|brighter|thicker|thinner|bolder|wider|narrower|heavier|slimmer|more .+?)(?: by (\d+(?:\.\d+)?) ?%)?$/i;
+  function styleAdjustment(text) {
+    const phrase=text.match(styleChange);
+    const short=text.match(/^(lighten|darken|thicken|thin) (.+)$/i);
+    if (!phrase && !short) return null;
+    const [,target,term,percentage]=phrase || [null,short[2],({lighten:"lighter",darken:"darker",thicken:"thicker",thin:"thinner"})[short[1].toLowerCase()]];
+    const intent=term.toLowerCase();
+    const generic=/^(?:(?:the|this|that|its) )?(?:(?:line |bar )?colou?r|(?:line )?(?:weight|width|thickness)|lines?|bars?|series|curve|plot)$/i;
+    const series=generic.test(target) ? "it" : plottedRemoval(target
+      .replace(/^(?:the )?(?:(?:line |bar )?colou?r|(?:line )?(?:weight|width|thickness)) (?:of|for) /i,"")
+      .replace(/(?:'s)? (?:line colou?r|bar colou?r|colou?r|line width|line weight)$/i,""));
+    const factor=percentage===undefined ? .25 : Math.max(.01,Math.min(1,Number(percentage)/100));
+    const width=/^(?:thicker|thinner|bolder|wider|narrower|heavier|slimmer)$/.test(intent);
+    const color=/^(?:lighter|brighter)$/.test(intent) ? "#ffffff" : intent==="darker" ? "#000000"
+      : intent.startsWith("more ") ? commandColor(intent.slice(5)) : undefined;
+    if (!width && !color) return null;
+    const adjustment=width ? {widthFactor:/^(?:thinner|narrower|slimmer)$/.test(intent) ? 1-factor : 1+factor} : {color,factor};
+    return {action:"color",series,adjustment,styleLabel:intent};
+  }
   function colorRequest(text) {
     const explicit=text.match(colorChange) || text.match(colorPossessive);
     const reversed=text.match(useColor);
@@ -1662,7 +1703,9 @@ const ChartCommands = (() => {
     if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return {action:"clear"};
     if (/^show (?:all|full) (?:history|data)$/i.test(text)) return {action:"range", years:"all"};
     if (period && /^show(?: me)?(?: (?:the |selected )?(?:dates|data|history|series|chart))?$/i.test(text)) return {action:"range", period};
-    const recolorLine=colorRequest(text);
+    const datedAxis=period && axisRequest(text);
+    if (datedAxis) return {...datedAxis,period};
+    const recolorLine=styleAdjustment(text) || colorRequest(text);
     if (recolorLine) return recolorLine;
     const patterns = [
       [/^show(?: me)? (?:the )?last (\d+(?:\.\d+)?) ?(?:years?|y|-year)$/i, m=>({action:"range", years:String(Number(m[1]))})],
@@ -1724,7 +1767,6 @@ const ChartCommands = (() => {
       [/^show (.+?) (?:as|using|in) (bars?|columns?|lines?)$/i,m=>({action:"style",series:m[1],type:typeFor(m[2])})],
       [/^show (.+?) (?:as|using|on|in) (?:a |an )?(line|bar|column)[ -](?:chart|plot|graph)$/i,
         m=>({action:"range",series:m[1],type:typeFor(m[2]),period})],
-      [/^(?:put|move) (.+?) on (?:the )?(left|right) axis$/i,m=>({action:"axis",series:m[1],side:m[2].toLowerCase()})],
       [new RegExp("^(?:change|set|make) (?:(?:all |the )?(?:selected )?series )?(?:to )?"+ratePhrase+"$", "i"),
         m=>({action:"rateAll",rate:rateToken(m[1])})],
       [new RegExp("^(?:set|make|change|i want) (.+?) (?:to (?:be )?)?"+ratePhrase+"$", "i"),
@@ -2039,8 +2081,7 @@ const ChartCommands = (() => {
       .map(example=>question[0]+example.slice(7)));
     const statLead=text.match(/^((?:(?:what is|what['’]s|show(?: me)?|calculate|compute|find) )?(?:the )?(?:pearson )?(?:correlation|covariance))\b/i);
     if (statLead) choices.push(...["between","of","for","across","among"].map(link=>statLead[1]+" "+link+" these two series"));
-    const axes=text.match(/^((?:put|move) .+? on)(?: .*?)?$/i);
-    if (axes) choices.push(axes[1]+" the right axis",axes[1]+" the left axis");
+    choices.push(...axisSuggestions(text));
     const style=text.match(/^((?:show(?: me)?|plot) .+? as)(?: .*?)?$/i);
     if (style && !analyzeStyle((viewOperand(text)?.operand ?? text).trim()).type)
       choices.push(style[1]+" bars",style[1]+" lines");
@@ -2371,6 +2412,6 @@ const ChartCommands = (() => {
       return Number.isFinite(multiplier) ? (multiplier-(growth?1:0))*100 : null;
     });
   }
-  return {examples,filterOptions,commandColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
+  return {examples,filterOptions,commandColor,blendColor,findRecession,alignRecessionPaths,detrendMethod,detrendMethods,split,parse,normalize,chartRequestIntent,chartSelectionAfter,suggest,distance,createSeriesLookup,seriesQuery,viewOperand,comparisonOperand,repeatOperand,overlayOperand,repeatSuggestions,replacementPrefix,seriesRequestSuggestions,plottedFormatSuggestions,axisSuggestions,stackOrderOperand,selectedAverageSuggestions,selectedGapSuggestions,treasuryBreakeven,treasuryBreakevenHorizon,anchoredOperand,anchoredSuggestions,dateOnlySuggestions,recentWindowSuggestions,bounds,eventPeriod,shadePeriod,inlineSuffix,predictivePhrases,starterSuggestions,afterSeries,dateAnnotationIntent,contributionSuggestions,contributionOverlayChoices,indicatorNameVariants,indicatorBreakdownKey,laborTopic,laborTopicSuggestions,statistic,transform,anchoredPath};
 })();
 if (typeof module !== "undefined") module.exports = ChartCommands;

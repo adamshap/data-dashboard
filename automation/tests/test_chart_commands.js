@@ -1100,3 +1100,27 @@ for (const lead of ["","Please ","Can you ","Could you "]) {
 }
 assert.deepEqual(commands.axisSuggestions("Put core PCE on the r"),["Put core PCE on the right axis"]);
 assert.deepEqual(commands.axisSuggestions("Show core PCE relative to "),[]);
+
+for (const [request,color] of [
+  ["Change the color of core to #abc","#aabbcc"],
+  ["Make core #3265b1","#3265b1"],
+  ["Set core to rgb(12, 34, 56)","#0c2238"],
+  ["Use rgb(0 100 200) for core","#0064c8"],
+  ["Change core's color to light blue",commands.blendColor("#174f7c","#ffffff",.28)],
+]) {
+  assert.equal(commands.parse(request)?.color,color,request);
+}
+for (const [request,adjustment] of [
+  ["Make the color lighter",{color:"#ffffff",factor:.25}],
+  ["Make it more red",{color:"#ad4a48",factor:.25}],
+  ["Make the color of core darker by 20%",{color:"#000000",factor:.2}],
+  ["Make the line thicker",{widthFactor:1.25}],
+  ["Can you make core a little thinner",{widthFactor:.75}],
+  ["Thicken core",{widthFactor:1.25}],
+]) assert.deepEqual(commands.parse(request)?.adjustment,adjustment,request);
+assert.equal(commands.commandColor("rgb(999, 0, 0)"),undefined);
+assert.equal(commands.commandColor("invalid"),undefined);
+
+assert.equal(commands.parse("Make the color lighter").series,"it");
+assert.equal(commands.parse("Make the line thicker").series,"it");
+assert.equal(commands.parse("Make the core PCE line heavier").series,"the core PCE");

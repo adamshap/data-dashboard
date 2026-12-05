@@ -59,7 +59,7 @@ if(savedView) {
   if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:"regular",type:["bar","line"].includes(style.type)?style.type:undefined};
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,type:["bar","line"].includes(style.type)?style.type:undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
@@ -234,10 +234,11 @@ function seriesChartType(id, defaultType = selectedChartType()) {
   return typeof chartStyles === "undefined" ? preferred : chartStyles[id]?.type || preferred;
 }
 function seriesLineStyle(s) {
-  return lineStyleFor(typeof chartStyles !== "undefined" ? chartStyles[s.id]?.line : undefined);
+  const style=typeof chartStyles!=="undefined" ? chartStyles[s.id] : undefined;
+  return lineStyleFor(style?.line,style?.width);
 }
-function lineStyleFor(style) {
-  return { width: style === "bold" ? 4 : 2.4, dash: style === "dashed" ? [8, 5] : [] };
+function lineStyleFor(style,width) {
+  return { width: width ?? (style === "bold" ? 4 : 2.4), dash: style === "dashed" ? [8, 5] : [] };
 }
 function chartInputIds(ids=selected, catalog) {
   const hasAnalysis=typeof chartAnalysis!=="undefined" && chartAnalysis.length;
@@ -2994,7 +2995,7 @@ function initChartStyleMenu() {
   chartStyleMenu=document.createElement("dialog");
   chartStyleMenu.className="chart-style-menu";
   chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");
-  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Series color"></div><div class="style-lines" role="group" aria-label="Line style"></div><button type="button" class="style-stack style-remove" hidden>Stack contribution bars</button><button type="button" class="style-remove">Remove series</button>';
+  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Series color"></div><form class="style-custom-color"><input type="text" aria-label="Custom series color" placeholder="Color name or hex" maxlength="48"><button type="submit">Apply</button></form><div class="style-lines" role="group" aria-label="Line style"></div><button type="button" class="style-stack style-remove" hidden>Stack contribution bars</button><button type="button" class="style-remove">Remove series</button>';
   chartStyleMenu.querySelector("button").onclick=()=>chartStyleMenu.close();
   chartStyleMenu.querySelector(".style-stack").onclick=()=>{
     const enabled=!stackedChartDatasets().some(d=>d.seriesId===styledSeries);
@@ -3024,9 +3025,23 @@ function initChartStyleMenu() {
     button.onclick=()=>setChartStyle({color});
     chartStyleMenu.querySelector(".style-colors").append(button);
   });
+  const customColor=chartStyleMenu.querySelector(".style-custom-color");
+  const colorInput=customColor.querySelector("input");
+  colorInput.addEventListener("input",()=>colorInput.setCustomValidity(""));
+  customColor.addEventListener("submit",event=>{
+    event.preventDefault();
+    const color=ChartCommands.commandColor(colorInput.value);
+    if (!color) {
+      colorInput.setCustomValidity("Enter a color name, hex code, or RGB value.");
+      colorInput.reportValidity();
+      return;
+    }
+    setChartStyle({color});
+    colorInput.value=color;
+  });
   for (const line of ["regular","bold","dashed"]) {
     const button=document.createElement("button");button.type="button";button.dataset.line=line;
-    button.textContent=line[0].toUpperCase()+line.slice(1);button.onclick=()=>setChartStyle({line});
+    button.textContent=line[0].toUpperCase()+line.slice(1);button.onclick=()=>setChartStyle(line==="dashed" ? {line} : {line,width:undefined});
     chartStyleMenu.querySelector(".style-lines").append(button);
   }
   chartStyleMenu.addEventListener("click",event=>{
@@ -3069,6 +3084,9 @@ function refreshChartStyleMenu() {
 function openChartStyle(target,box) {
   if (!desktopChartStyling()) return;
   styledSeries=target;
+  const colorInput=chartStyleMenu.querySelector(".style-custom-color input");
+  colorInput.value="";
+  colorInput.setCustomValidity("");
   if (!refreshChartStyleMenu()) return;
   chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
   chartStyleMenu.showModal();
@@ -3789,8 +3807,8 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
     const isGap=!command.gapBenchmark && (command.selectedGap || command.gapInput);
-    const line=["regular","bold","dashed"].includes(style?.line) ? lineStyleFor(style.line)
-      : isGap ? lineStyleFor("regular") : {width:1.8,dash:[5,4]};
+    const line=["regular","bold","dashed"].includes(style?.line) ? lineStyleFor(style.line,style.width)
+      : isGap ? lineStyleFor("regular",style?.width) : {width:style?.width ?? 1.8,dash:[5,4]};
     const unit=command.sourceUnit || original.unit;
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
     const label=command.label+(relativePercent?" (pp)":"");
@@ -4602,7 +4620,7 @@ function applyAnalysisSeriesCommand(command,index) {
     return {message:gap ? "Removed the gap." : "Removed "+name+"."};
   }
   if (command.action==="color" || command.action==="style") {
-    if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
+    if (command.action==="color" && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
     series.style={...series.style,...(command.action==="color" ? {color:command.color} : {type:command.type})};
     draw();
     return {message:"Updated "+name+"."};
@@ -4976,22 +4994,27 @@ function plottedColorTargets() {
   for (const dataset of chart?.data.datasets || []) {
     if (dataset.isAnalysis) {
       const analysis=chartAnalysis[dataset.analysisIndex];
-      if (analysis && analysis.kind!=="reference") targets.set(analysis,{analysis,label:dataset.label});
+      if (analysis && analysis.kind!=="reference") targets.set(analysis,{analysis,label:dataset.label,dataset});
     } else if (dataset.seriesId) {
       const id=dataset.seriesId;
-      targets.set(id,{id,label:displaySeriesName(data.series.find(series=>series.id===id))});
+      targets.set(id,{id,label:displaySeriesName(data.series.find(series=>series.id===id)),dataset});
     }
   }
   return [...targets.values()];
 }
 function requestPlotColor(command,target) {
-  if (command.colorName && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
+  if (command.colorName && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
   const targets=plottedColorTargets();
   if (!targets.length) return {error:"Plot a series before changing its color."};
   if (!target && command.series && !genericColorTarget.test(command.series)) {
-    const match=findCommandSeries(command.series,chartSeries());
-    if (match.error) return match;
-    target=targets.find(option=>option.id===match.series.id);
+    const name=command.series.replace(/^the /i,"");
+    target=targets.find(option=>option.analysis && (commandSeriesKey(option.label)===commandSeriesKey(name) ||
+      (/^(?:gap|spread|difference)$/i.test(name) && option.analysis.selectedGap)));
+    if (!target) {
+      const match=findCommandSeries(name,chartSeries());
+      if (match.error) return match;
+      target=targets.find(option=>option.id===match.series.id);
+    }
   }
   if (target) {
     target=targets.find(option=>target.id ? option.id===target.id : option.analysis===target.analysis);
@@ -4999,6 +5022,19 @@ function requestPlotColor(command,target) {
   } else if (targets.length>1) {
     return {message:"Which series should I change?",colorPrompt:{command,targets}};
   } else target=targets[0];
+  if (command.adjustment) {
+    const {widthFactor,color,factor}=command.adjustment;
+    const dataset=target.dataset;
+    if (widthFactor!==undefined && dataset.type!=="line")
+      return {error:"Choose a line to change its thickness."};
+    const style=widthFactor!==undefined
+      ? {width:Math.max(1,Math.min(10,dataset.borderWidth*widthFactor))}
+      : {color:ChartCommands.blendColor(dataset.borderColor,color,factor)};
+    if (target.analysis) target.analysis.style={...target.analysis.style,...style};
+    else chartStyles[target.id]={...chartStyles[target.id],...style};
+    draw();
+    return {message:"Made "+target.label+" "+command.styleLabel+"."};
+  }
   if (!command.color)
     return {message:"What color should "+target.label+" be?",colorPrompt:{command,target}};
   if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
@@ -5053,7 +5089,8 @@ async function executeChartCommand(input,prepared) {
     command={action:"range",series:input};
   }
   const intent=ChartCommands.chartRequestIntent(command,input);
-  if (command.action==="axis") return assignChartAxis(command);
+  if (command.action==="axis" && !command.period) return assignChartAxis(command);
+  if (command.action==="color" && command.adjustment) return requestPlotColor(command);
   if (command.action==="stackPlotted") return setContributionStack(command.enabled);
   if (command.action==="reorderStack") return reorderStack(command);
   if (command.action==="repeatChart") return repeatChart(command,input);
@@ -5141,6 +5178,11 @@ async function executeChartCommand(input,prepared) {
     const end=last || (first ? latest() : data.dates.at(-1));
     command.period=ChartCommands.bounds([first || data.dates[0],end]);
     if (!command.period) return {error:"Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
+  }
+  if (command.action==="axis") {
+    const outcome=await assignChartAxis(command);
+    if (!outcome.error && setCommandDateRange(command.period)) draw();
+    return outcome;
   }
   if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
     return {error:"Choose at least one month."};
@@ -5262,7 +5304,7 @@ async function executeChartCommand(input,prepared) {
   }
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
   if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
-  if (command.action==="color" && !command.color) return {error:"Choose a color such as green, blue, burgundy, teal, violet, or gray."};
+  if (command.action==="color" && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
   const replacingInputs=intent==="transform" && command.action==="overlay";
   const canAdd=replacingInputs || (command.action==="style" && intent==="replace") || command.filter || ["detrend","hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series : items;
@@ -5331,15 +5373,11 @@ async function executeChartCommand(input,prepared) {
   }};
   for (const [id,value] of changes) chartRates[id]=value;
 
-  if (["rate","style","axis","color"].includes(command.action) && command.period && !setCommandDateRange(command.period)) {
+  if (["rate","style","color"].includes(command.action) && command.period && !setCommandDateRange(command.period)) {
     restoreRates();return {error:"That range is outside the available chart dates."};
   }
   if (command.action==="color") chartStyles[id]={...chartStyles[id],color:command.color};
   if (command.action==="style") chartStyles[id]={...chartStyles[id],type:command.type};
-  if (command.action==="axis") {
-    if (primary.series.measure_type==="momentum") {restoreRates();return {error:"ISMI uses its own right axis."};}
-    chartAxes[id]=command.side;
-  }
   if (command.action==="removeTrend") {
     for (let i=chartAnalysis.length-1;i>=0;i--) {
       const overlay=chartAnalysis[i];
@@ -5936,7 +5974,7 @@ function initChartCommands() {
         return;
       }
       if (!ChartCommands.parse(parts[0])) {
-        showColorPrompt({message:pendingColor.targets ? "Which plotted series should I change?" : "Choose a color such as blue, green, or red.",
+        showColorPrompt({message:pendingColor.targets ? "Which plotted series should I change?" : "Enter a color name, hex code, or RGB value.",
           colorPrompt:pendingColor});
         return;
       }
