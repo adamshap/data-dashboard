@@ -2260,9 +2260,19 @@ const ChartCommands = (() => {
       .replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i,"is $1 ");
     if (recessionQuestions.some(pattern=>pattern.test(question))) return {action:"range",series:"real GDP",recessionOverlay:true};
   }
+  const chartHelpQuestion=new RegExp("^(?:help(?: with (?:chart genie|(?:the )?charts?|(?:chart )?commands))?"+
+    "|what can (?:chart genie|this tool|you) do|what are (?:my |the )?(?:chart |editing )?options"+
+    "|(?:what|which) (?:(?:kinds?|types?|sorts?) of )?(?:chart )?(?:edits?|changes?|adjustments?|options?|commands?) "+
+      "(?:(?:can|could|may) (?:i|we) (?:make|use|ask for|do|choose)|are (?:there|available|supported)|do you support)"+
+    "|what (?:else )?(?:can|could) (?:i|we) (?:do|change|edit)"+
+    "|how (?:can|could|do) (?:i|we) (?:edit|customize|modify|change) (?:(?:this|the|my|a|an existing) )?(?:chart|plot|graph))"+
+    "(?: (?:on|to|in|with) (?:(?:this|the|my|a|an existing) )?(?:chart|plot|graph|commands?|data|chart genie))?$");
   function parse(input) {
     const raw=input.trim();
     const withoutPunctuation=raw.replace(/[.!?]+$/,"");
+    const helpRequest=withoutPunctuation.replace(new RegExp("^"+politeLead+"(?:(?:tell|show) me )?","i"),"");
+    if (chartHelpQuestion.test(topicQuestionText(helpRequest)))
+      return {action:"chartHelp"};
     if (fullHistoryOnly.test(withoutPunctuation)) return {action:"range",years:"all"};
     const history=withoutPunctuation.match(fullHistoryTail);
     if (history) {

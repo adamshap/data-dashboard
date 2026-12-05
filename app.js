@@ -5757,6 +5757,11 @@ function showEventPeriod([from,to]) {
 const cyclicalPceChoiceKey="cyclical-pce-mode";
 async function runChartCommand(input,prepared) {
   let command=prepared || ChartCommands.parse(input);
+  if (command?.action==="chartHelp") return {message:
+    "Add or remove series, change the date range or rates, and switch between lines and bars. "+
+    "Change colors or axes, add labels, shade a date range, or mark an event. "+
+    "Compare series, add a moving or historical average, calculate a gap, or detrend a series. "+
+    "Try “Add unemployment rate” or “Shade from March 2020 to June 2020.”"};
   if (command?.action==="cyclicalPceChoice") {
     const mode=commandChoiceOverrides?.get(cyclicalPceChoiceKey);
     if (!mode) return {error:"Show cyclical and acyclical PCE as inflation rates or contributions?",
@@ -6897,7 +6902,7 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=ChartCommands.parse(parts[0]);
-      const newQuestion=request?.addToChart || request?.action==="catalogQuestion" ||
+      const newQuestion=request?.addToChart || ["catalogQuestion","chartHelp"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
@@ -6973,7 +6978,7 @@ function initChartCommands() {
           updateSuggestions(full,outcome.suggestions);
           break;
         }
-        if (index===parts.length-1 && chart?.data.datasets.length) completedChart=true;
+        if (index===parts.length-1 && parsed?.action!=="chartHelp" && chart?.data.datasets.length) completedChart=true;
       }
       result.textContent=messages.join(" ");
       if (seriesOutcome) showSeriesPrompt(seriesOutcome.outcome,seriesOutcome.parts,commandChoiceOverrides);

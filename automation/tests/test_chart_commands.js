@@ -969,6 +969,10 @@ for (const [phrase,groups,period] of [
   assert.deepEqual(command.period,period,phrase);
   assert.equal(commands.chartRequestIntent(command,phrase),"add",phrase);
 }
+for (const phrase of ["What kind of edits can I make?", "What can I do with this chart?",
+  "Which chart commands are available?", "How can I customize my chart?", "Help with Chart Genie"]) {
+  assert.deepEqual(commands.parse(phrase),{action:"chartHelp"},phrase);
+}
 const housingLevels=commands.parse("Show the level of housing starts");
 assert.equal(housingLevels.rate,"level");
 assert.equal(housingLevels.series,"housing starts");
