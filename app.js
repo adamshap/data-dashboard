@@ -3613,8 +3613,15 @@ const indicatorTopicQuestions={
   "main inflation readings":"Which inflation measure?",
   "supply conditions":"Which supply measure would you like to chart?",
   "job finding conditions":"Which measure of job-finding conditions?",
+  "housing market":"Which housing measure would you like to chart?",
 };
 const indicatorTopicChoices={
+  "housing market":{
+    "Construction":{housing_starts:"Starts",housing_permits:"Permits",housing_under_construction:"Under construction",
+      housing_completions:"Completions",real_residential:"Residential investment"},
+    "Sales, prices & financing":{new_home_sales:"New home sales",fhfa_house_prices:"House prices (FHFA)",
+      mortgage_rate_30y:"30-year mortgage rate"},
+  },
   "supply conditions":{
     "Supply constraints":{gscpi:"Global Supply Chain Pressure Index",bbscdi:"Beige Book supply chain disruptions",
       scb_sentiment:"Supply chain bottleneck sentiment",census_materials:"Insufficient supply of materials (Census)",
@@ -4789,6 +4796,34 @@ function groupComparisonSuggestions(typed,operand,available,{keyFor,names,limit=
   matches.sort((a,b)=>a.rank-b.rank || a.label.localeCompare(b.label));
   const seen=new Set();
   return matches.filter(({label})=>!seen.has(label) && seen.add(label)).slice(0,5);
+}
+function housingSuggestions(typed) {
+  const view=ChartCommands.viewOperand(typed);
+  if (!view) return null;
+  const joiner=ChartCommands.demographicGroupJoin;
+  const available=new Map(ChartCommands.housingSeries
+    .filter(([,id])=>data.series.some(item=>item.id===id))
+    .map(([key])=>[key,key[0].toUpperCase()+key.slice(1)]));
+  const keys=sector=>listedComparisonGroups(sector,available,ChartCommands.housingSeriesKey,joiner);
+  const level=view.operand.match(/^(.+?)\s+(in|as)(?:\s+(l(?:e(?:v(?:e(?:l)?)?)?)?)?)?$/i);
+  if (level && keys(level[1]).length) {
+    const partial=level[3] || "";
+    const suffix=partial || /\s$/.test(typed) ? "" : " ";
+    return [{label:"In levels",value:typed+suffix+"levels".slice(partial.length)}];
+  }
+  const completed=keys(view.operand);
+  if (completed.length) {
+    const prefix=typed+(/\s$/.test(typed) ? "" : " ");
+    return [{label:"In levels",value:prefix+"in levels"},
+      ...(completed.length<5 ? [{label:"Add another housing series",value:prefix+"and "}] : [])];
+  }
+  const sector=view.operand.replace(/(\s(?:and|with|plus|against|alongside))$/i,"$1 ");
+  if (!/^(?:the )?(?:hous|resid|building p|new (?:hou|hom)|units under|perm|complet|starts\b)/i.test(sector)) return null;
+  const options=groupComparisonSuggestions(typed,{prefix:view.lead,sector},available,{
+    keyFor:ChartCommands.housingSeriesKey,names:new Map(ChartCommands.housingSeries.map(([key,,aliases])=>[key,aliases])),
+    joiner,addLabel:"Add another housing series",
+  });
+  return options?.length ? options : null;
 }
 const demographicLabels=new Map(ChartCommands.demographicGroups.map(([key,label])=>[key,label]));
 const demographicAliases=new Map(ChartCommands.demographicGroups.map(([key,,aliases])=>[key,aliases]));
@@ -6610,7 +6645,7 @@ function initChartCommands() {
       suggestions.replaceChildren(...dateChoices.map(choice=>buttonFor(choice.value,prefix,choice.label)));
       return;
     }
-    const groups=!failed && data ? demographicSuggestions(typed) ?? earningsPercentileSuggestions(typed) ?? industrySuggestions(typed) : null;
+    const groups=!failed && data ? housingSuggestions(typed) ?? demographicSuggestions(typed) ?? earningsPercentileSuggestions(typed) ?? industrySuggestions(typed) : null;
     if (groups) {
       prediction=ChartCommands.inlineSuffix(typed,groups.map(choice=>choice.value));
       syncPrediction();
