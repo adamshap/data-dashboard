@@ -205,6 +205,13 @@ const ChartCommands = (() => {
     [/\bemployment[ -–]population ratio\b/i,["EPOP","employment to population ratio"]],
     [/\btotal factor productivity\b/i,["TFP"]],
     [/\bunit labor costs?\b/i,["ULC"]],
+    [/\bpersonal consumption expenditures\b/i,["PCE","consumer spending","household spending"]],
+    [/\bcapital expenditures\b/i,["capex","capital spending"]],
+    [/\bprivate nonresidential fixed investment\b/i,["business fixed investment","business investment"]],
+    [/\bcurrent economic conditions\b/i,["current conditions"]],
+    [/\bconsumer sentiment\b/i,["consumer confidence","household sentiment"]],
+    [/\bjob openings\b/i,["vacancies","open jobs"]],
+    [/\byear over year\b/i,["year-over-year","y/y"]],
     [/\bindustrial production\b/i,["IP","industrial output"]],
     [/\bunemployment rate\b/i,["jobless rate","unemployment"]],
     [/\bexcluding\b/i,["ex","without"]],
@@ -2288,6 +2295,136 @@ const ChartCommands = (() => {
     [/^how many (?:people|workers) (?:moved|went|transitioned) from (?:unemployment|being unemployed) (?:to|into) (?:employment|jobs|work)$/i,"lns17100000"],
     [/^how many (?:people|workers) (?:moved|went|transitioned) from (?:employment|jobs|work) (?:to|into) unemployment$/i,"lns17400000"],
   ];
+  const consumerSubject="(?:consumers?|households?|famil(?:y|ies)|shoppers?|people|americans?|buyers?|customers?|the public)";
+  const businessSubject="(?:business(?:es)?|firms?|compan(?:y|ies)|corporations?|enterprises?|employers?|manufacturers?|factories|commercial establishments?|retailers?)";
+  const activityActor="(?:the |u s |us |american |domestic |private |ordinary |average )*";
+  const consumerActor=activityActor+consumerSubject;
+  const businessActor=activityActor+businessSubject;
+  const questionAux="(?:do|does|did|are|is|were|was|have|has)";
+  const activitySpending="(?:spend(?:s|ing)?|spent|buy(?:s|ing)?|bought|purchas(?:e|es|ed|ing)|pay(?:s|ing)?|paid|shell(?:s|ed|ing)? out|put(?:ting)?(?: their)? money)";
+  const businessSpending="(?:"+activitySpending+"|invest(?:s|ed|ing)?)";
+  const activityChange="(?:more or less|more|less|faster|slower|as much|again)";
+  const activityMood="(?:feel(?:ing)?|faring|doing|hold(?:ing)? up|confident|optimistic|pessimistic|worried|upbeat|downbeat|optimism|confidence|sentiment)";
+  const activityHorizon="(?:the economy|the outlook|the future|the current economy|business conditions|economic conditions|economic prospects|their finances|their prospects|sales|demand|economic growth|the job market)";
+  const activityQuestionRules=[
+    [new RegExp("^(?:(?:do you have|is there|can i see) (?:any )?(?:data|numbers|indicators) (?:on|for|about) "+consumerActor+
+      "|how "+questionAux+" "+consumerActor+" (?:doing|faring|holding up))$"),"consumer activity choices"],
+    [new RegExp("^(?:(?:do you have|is there|can i see) (?:any )?(?:data|numbers|indicators) (?:on|for|about) "+businessActor+
+      "|how "+questionAux+" "+businessActor+" (?:doing|faring|holding up))$"),"business activity choices"],
+    [new RegExp("^how "+questionAux+" "+consumerActor+" "+activityMood+"(?: (?:about|on|with) "+activityHorizon+")?$"),"consumer mood"],
+    [new RegExp("^how "+questionAux+" "+businessActor+" "+activityMood+"(?: (?:about|on|with) "+activityHorizon+")?$"),"business mood"],
+    [new RegExp("^"+questionAux+" "+consumerActor+" (?:feel(?:ing)? )?(?:confident|optimistic|pessimistic|worried|upbeat|downbeat)(?: about "+activityHorizon+")?$"),"consumer mood"],
+    [new RegExp("^"+questionAux+" "+businessActor+" (?:feel(?:ing)? )?(?:confident|optimistic|pessimistic|worried|upbeat|downbeat)(?: about "+activityHorizon+")?$"),"business mood"],
+    [new RegExp("^(?:how (?:confident|optimistic|pessimistic|worried|upbeat|downbeat) "+questionAux+"|how is(?: the)? sentiment among) "+consumerActor+"(?: about "+activityHorizon+")?$"),"consumer mood"],
+    [new RegExp("^(?:how (?:confident|optimistic|pessimistic|worried|upbeat|downbeat) "+questionAux+"|how is(?: the)? sentiment among) "+businessActor+"(?: about "+activityHorizon+")?$"),"business mood"],
+    [new RegExp("^what "+questionAux+" "+consumerActor+" (?:expect(?:ing)?|anticipat(?:e|ing)|think(?:ing)? will happen)(?: (?:about|for|in|to) "+activityHorizon+")?$"),"[consumer_expectations]"],
+    [new RegExp("^what "+questionAux+" "+businessActor+" (?:expect(?:ing)?|anticipat(?:e|ing)|think(?:ing)? will happen)(?: (?:about|for|in|to) "+activityHorizon+")?$"),"[business_outlook]"],
+    [new RegExp("^(?:what|where) "+questionAux+" "+consumerActor+" (?:(?:been|mostly|actually) )?(?:buy(?:ing)?|bought|purchas(?:e|ed|ing)|spend(?:ing)?(?: their money)?(?: on)?|spent(?: their money)? on|pay(?:ing)? for|shop(?:ping)? for)(?: (?:the )?most)?$"),"consumer purchases"],
+    [new RegExp("^(?:what|where) "+questionAux+" "+businessActor+" (?:(?:been|mostly|actually) )?(?:buy(?:ing)?|bought|purchas(?:e|ed|ing)|spend(?:ing)?(?: their money)?(?: on)?|invest(?:ed|ing)? in|put(?:ting)? their money|pay(?:ing)? for)(?: (?:the )?most)?$"),"business investment choices"],
+    [new RegExp("^"+questionAux+" "+consumerActor+" "+activitySpending+" "+activityChange+"$"),"[real_pce]"],
+    [new RegExp("^"+questionAux+" "+businessActor+" "+businessSpending+" "+activityChange+"$"),"[real_business]"],
+    [new RegExp("^how (?:much|fast) "+questionAux+" "+consumerActor+" sav(?:e|ing)$"),"[personal_saving_rate]"],
+    [new RegExp("^"+questionAux+" "+consumerActor+" sav(?:e|ing) (?:more|less)$"),"[personal_saving_rate]"],
+    [new RegExp("^how much "+questionAux+" "+consumerActor+" (?:earn(?:ing)?|mak(?:e|ing))$"),"[real_income]","level"],
+    [new RegExp("^what "+questionAux+" "+businessActor+" (?:sell(?:ing)?|ship(?:ping)?|produc(?:e|ing)|mak(?:e|ing)|order(?:ing)?)$"),"business output choices"],
+    [new RegExp("^how (?:is|are) (?:the )?(?:activity|production|output|sales|orders) (?:at|among|for) "+businessActor+" (?:doing|looking|holding up|trending)$"),"business output choices"],
+    [new RegExp("^(?:how much "+questionAux+" "+businessActor+" (?:produc(?:e|ing)|mak(?:e|ing))|"+questionAux+" "+businessActor+" (?:produc(?:e|ing)|mak(?:e|ing)) (?:more|less))$"),"[industrial_production]"],
+    [new RegExp("^(?:how much "+questionAux+" "+businessActor+" sell(?:ing)?|"+questionAux+" "+businessActor+" sell(?:ing)? (?:more|less))$"),"[real_manufacturing_trade_sales]"],
+    [new RegExp("^"+questionAux+" "+businessActor+" (?:order(?:ing)?|ship(?:ping)?) (?:more|less)$"),"business output choices"],
+  ];
+  const spendingAmountQuestion=(actor,spending,nouns)=>new RegExp(
+    "^(?:(how much(?: money)?|how fast|how quickly|what amount|what dollar amount) "+questionAux+" "+actor+
+    " (?:(?:currently|now|still|typically|been) )?("+spending+")"+
+    "|("+questionAux+") "+actor+" (?:(?:currently|now|still|typically) )?("+spending+") "+activityChange+
+    "|(what (?:is|are)) "+actor+" (?:total |real )?("+nouns+"))"+
+    "(?: (?:on|for|in|into|toward|towards) (.+))?$");
+  const consumerSpendingQuestion=spendingAmountQuestion(consumerActor,activitySpending,"spending|purchases|outlays|expenditures");
+  const businessSpendingQuestion=spendingAmountQuestion(businessActor,businessSpending,"spending|purchases|outlays|expenditures|investment|capex");
+  const consumerPurchaseTypes=[
+    [/^(?:durable goods|durables|long lasting goods)$/,"real_durables"],
+    [/^(?:nondurable goods|non durable goods|nondurables|non durables|perishable goods)$/,"real_nondurables"],
+    [/^(?:goods|products|physical goods|merchandise)$/,"real_goods"],
+    [/^(?:services|consumer services)$/,"real_services"],
+    [/^(?:housing and utilities|housing|utilities|housing costs|rent and utilities)$/,"real_services_housing"],
+    [/^(?:health care|healthcare|health services|medical care|medical services|medical expenses|health costs|health care costs|healthcare costs)$/,"real_services_health"],
+    [/^(?:transportation services|transport services|transportation|transit|public transport)$/,"real_services_transport"],
+    [/^(?:recreation|recreational services|recreation services|leisure services|entertainment services)$/,"real_services_recreation"],
+    [/^(?:food services and accommodations?|food services|restaurants?|restaurants and hotels|dining(?: out)?|restaurants and accommodation|food away from home)$/,"real_services_food"],
+    [/^(?:financial services and insurance|financial services|financial services insurance|finance and insurance)$/,"real_services_finance"],
+    [/^(?:retail|retail and food services|retail stores)$/,"real_retail"],
+  ];
+  const businessInvestmentTypes=[
+    [/^(?:equipment|machinery|capital equipment|plant equipment|business equipment)$/,"real_equipment"],
+    [/^(?:structures|buildings|facilities|offices|business structures|nonresidential construction|non residential construction)$/,"real_structures"],
+    [/^(?:data cent(?:er|re)s?|data cent(?:er|re) structures)$/,"real_data_centers"],
+    [/^(?:intellectual property(?: products)?|ip products|ip|intangibles|intangible capital)$/,"real_intellectual"],
+    [/^(?:capital|capital goods|business investment|capex|fixed investment|nonresidential fixed investment)$/,"real_business"],
+    [/^(?:inventor(?:y|ies)|stockbuilding|stocks of goods)$/,"real_inventory_investment"],
+  ];
+  const spendingRequestPrefix=/^(?:(?:show|plot|graph|chart|display|give me|pull up|let me see|can i see|do you have|what is|what are)(?: me)? )?(?:(?:the |data (?:for|on) )+)?(?:(nominal|current dollars?|real|inflation adjusted) )?/;
+  const spendingBasis=/(?: (?:in|at) (?:nominal|current)(?: dollar)?(?: terms| dollars| values)?| in current prices)$/;
+  const consumerSpendingNoun=/^(?:(?:consumers?|households?|famil(?:y|ys|ies)|personal) (?:spending|consumption|purchases|expenditures|outlays)|pce)(?: (?:on|in|for) (.+))?$/;
+  const businessSpendingNoun=/^(?:(?:business|firm|corporate|company|nonresidential) (?:spending|investment|fixed investment|capex)|capex)(?: (?:on|in|for) (.+))?$/;
+  function simpleActivitySpending(text) {
+    const prefix=text.match(spendingRequestPrefix);
+    const nominal=/^(?:nominal|current dollars?)$/.test(prefix[1] || "") || spendingBasis.test(text);
+    const noun=text.slice(prefix[0].length).replace(spendingBasis,"");
+    const consumer=noun.match(consumerSpendingNoun);
+    const business=noun.match(businessSpendingNoun);
+    const compact=noun.match(/^(?:(?:consumer|household|family) )?(.+?) (?:spending|expenditures|outlays|pce)$/) ||
+      noun.match(/^pce (.+)$/);
+    if (!consumer && !business && !compact && !/^(?:spending|consumption)$/.test(noun)) return null;
+    const category=consumer?.[1] || business?.[1] || compact?.[1];
+    const choices=business ? businessInvestmentTypes : consumerPurchaseTypes;
+    const key=category ? choices.find(([pattern])=>pattern.test(category))?.[1] : business ? "real_business" : "real_pce";
+    if (!key) return consumer || business ? {
+      series:business ? "business investment choices" : "consumer purchases",unavailableActivity:category,
+    } : null;
+    // Leave unqualified “PCE” to the existing headline-inflation shorthand.
+    if (noun==="pce" && !nominal && !prefix[1]) return null;
+    const id=nominal ? key.replace(/^real_/,"nominal_") : key;
+    return {series:"["+id+"]",rate:nominal && id!=="nominal_inventory_investment" ? "level" : undefined};
+  }
+  function plainActivityQuestion(text) {
+    const clean=text
+      .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:tell|show) (?:me|us))?|tell me|show me|quick question|just wondering|id like to know|i would like to know|i was wondering|i want to know) )+/,"")
+      .replace(/^(?:if|whether) /,"").replace(/^whats /,"what is ").replace(/^hows /,"how is ")
+      .replace(/(?:(?: and)? (?:can|could|would|will) (?:you|we) (?:show|plot|graph|chart)(?: (?:it|this|that|a chart))?| please| thanks| thank you| if possible)+$/,"")
+      .replace(/ (?:right now|as of (?:now|today)|at (?:the moment|present|this point)|these days|lately|recently|today|currently|now|this month|this quarter|over time|historically|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/,"");
+    if (/\b(?:relative to|versus|against|detrend|filter|compare|normalize|by industry)\b/.test(clean)) return null;
+    const simple=simpleActivitySpending(clean);
+    if (simple) return simple;
+    const rule=activityQuestionRules.find(([pattern])=>pattern.test(clean));
+    if (rule) {
+      const id=rule[1]==="[industrial_production]" && /\b(?:manufacturers?|factories)\b/.test(clean)
+        ? "[manufacturing_production]" : rule[1];
+      return {series:id,rate:rule[2]};
+    }
+    const consumer=clean.match(consumerSpendingQuestion);
+    const match=consumer || clean.match(businessSpendingQuestion);
+    if (!match) return null;
+    const operation=consumer ? consumerPurchaseTypes : businessInvestmentTypes;
+    const category=match[7]?.replace(/^(?:the |their |real |inflation adjusted )+/,"").replace(/(?: goods and services| spending)$/,"");
+    const id=category ? operation.find(([pattern])=>pattern.test(category))?.[1] : consumer ? "real_pce" : "real_business";
+    if (!id) return {series:consumer ? "consumer purchases" : "business investment choices",unavailableActivity:category};
+    const rate=/^(?:how fast|how quickly)$/.test(match[1] || "") || match[3] || id==="real_inventory_investment" ? undefined : "level";
+    return {series:"["+id+"]",rate};
+  }
+  const activityQuestionSubject=new RegExp("\\b(?:"+consumerSubject+"|"+businessSubject+")\\b","i");
+  const activityWindow=new RegExp("\\s+(?:from|between|over|during) "+rangeDate+" (?:to|through|until|and) "+rangeDate+"$","i");
+  const activitySince=new RegExp("\\s+"+openStart+" +"+rangeDate+"(?: +"+onwards+")?$","i");
+  function activityCatalogQuestion(text,period,months) {
+    if (!activityQuestionSubject.test(text) && !/\b(?:spending|outlays|expenditures|consumption|capex|investment|nominal pce|real pce)\b/i.test(text))
+      return null;
+    const window=!period && text.match(activityWindow);
+    const start=!period && !window && text.match(activitySince);
+    const dates=window || start;
+    const question=plainActivityQuestion(topicQuestionText(dates ? text.slice(0,dates.index) : text));
+    if (!question) return null;
+    const limits=window ? window.slice(1).map(dateOnlyEndpoint) : start ? [dateOnlyEndpoint(start[1]),null] : period;
+    if (dates && (!limits[0] || (window && !limits[1]))) return null;
+    return {action:"catalogQuestion",...question,activityQuestion:true,period:limits,months};
+  }
   function catalogQuestion(text,period,months) {
     const clean=text.replace(/[.!?]+$/,"").replace(/[’‘]/g,"'").replace(new RegExp("^"+politeLead,"i"),"")
       .replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i,"");
@@ -2296,9 +2433,11 @@ const ChartCommands = (() => {
       if (["housing market","main wage indicators","weekly earnings distribution"].includes(topic))
         return {action:"catalogQuestion",series:topic,period,months};
     }
+    const activity=activityCatalogQuestion(clean,period,months);
+    if (activity) return activity;
     const id=laborPlainQuestions.find(([pattern])=>pattern.test(clean))?.[1];
     if (id) return {action:"catalogQuestion",series:"["+id+"]",period,months};
-    const request=clean.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through) (.+)$/i)
+    const request=clean.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through|do you (?:have|track|cover)(?: (?:any )?data (?:on|for|about))?|is there (?:any )?data (?:on|for|about)|what(?:'s| is) the latest (?:reading|number) (?:on|for)|how (?:high|low) is) (.+)$/i)
       || clean.match(/^(?:how (?:(?:has|have|did) (.+?) (?:changed?|moved?|evolved?|been changing)|(?:is|are|was|were) (.+?) (?:doing|looking|trending))|what (?:does|do) (.+?) look like)$/i);
     const series=request?.slice(1).find(Boolean);
     return series && !/\b(?:detrend|filter|relative to|minus|against its|by (?:age|race|education|industry|gender|sex))\b/i.test(series) ?
@@ -2341,6 +2480,8 @@ const ChartCommands = (() => {
     if (timed) return parse(timed.body+timed.suffix);
     const macroChart=broadMacroChart(withoutPunctuation);
     if (macroChart) return macroChart;
+    const activityQuestion=activityCatalogQuestion(withoutPunctuation);
+    if (activityQuestion) return activityQuestion;
     const demographicChart=demographicRequest(withoutPunctuation);
     if (demographicChart) return demographicChart;
     if (!/ (?:from|since|between|to|through|during|over|for|in) (?:the last|\d{4}\b|[a-z]+ \d{4}\b)/i.test(withoutPunctuation) ||

@@ -19,11 +19,13 @@ function createView(tab,dir) {
   const sliceFunction=(name,next)=>section("function "+name+"(","function "+next+"(");
   vm.runInContext([
     section("let seriesGroups = [","const month = (s)"),
+    source.match(/^function isLaborSeries\(s\).*$/m)[0],
     sliceFunction("laborSeriesName","displaySeriesName"),
     source.slice(source.indexOf("function displaySeriesName("),source.indexOf("\n}",source.indexOf("function displaySeriesName("))+2),
     sliceFunction("pickerSeriesName","pickerSourceTag"),
     sliceFunction("legendSeriesName","legendRateLabel"),
     section("const normalizeCommandName =","function analysisLabel("),
+    section("const earningsPercentiles=","function demographicSuggestions("),
     tab==="inflation" ? "" : "seriesGroups=data.groups;",
     "commandCatalog();",
   ].join("\n"),ctx);
@@ -32,7 +34,19 @@ function createView(tab,dir) {
     if (!cache.has(operand)) cache.set(operand,ctx.findCommandSeries(operand,data.series));
     return cache.get(operand);
   }
-  return {entries:ctx.commandCatalog(),resolve};
+  function resolveRequest(phrase) {
+    const parsed=grammar.parse(phrase);
+    if (parsed?.action==="demographics") {
+      const ids=(parsed.measures || [parsed]).flatMap(measure=>{
+        const source=ctx.demographicSeries(measure).find(choices=>parsed.groups.every(group=>choices.has(group)));
+        return source ? parsed.groups.map(group=>source.get(group)) : [];
+      });
+      const candidates=[...new Set(ids)].map(id=>data.series.find(item=>item.id===id));
+      return candidates.length===1 ? {series:candidates[0]} : {candidates};
+    }
+    return resolve(parsed?.series || phrase.replace(/[?!.]+$/,""));
+  }
+  return {entries:ctx.commandCatalog(),resolve,resolveRequest};
 }
 function* mutations(alias) {
   for (const match of alias.matchAll(/[a-z]{4,}/gi)) {
@@ -122,10 +136,17 @@ for (const [tab,request,expected] of [
   ["spending","Show the exports breakdown by type",["real_exports_goods","real_exports_services"]],
   ["spending","Plot industrial output grouped by sector",["manufacturing_production","ip_durable","ip_nondurable","ip_mining","ip_utilities","ip_motor_vehicles"]],
 ]) {
-  const parsed=grammar.parse(request);
-  const result=views[tab].resolve(parsed?.series || request.replace(/[?!.]+$/,""));
+  const result=views[tab].resolveRequest(request);
   if (typeof expected==="string") assert.equal(result.series?.id,expected,request);
   else assert.deepEqual((result.candidates || []).map(item=>item.id).sort().join(),expected.sort().join(),request);
+}
+for (const [tab,view] of Object.entries(views)) {
+  for (const {item,aliases} of view.entries) {
+    const plain=aliases.filter(alias=>alias!==item.id && alias!==item.code && /[a-z]{2}/i.test(alias))
+      .sort((a,b)=>a.length-b.length);
+    assert.ok(plain.some(alias=>matches(view.resolveRequest("Show "+alias),item.id)),tab+" · "+item.name);
+  }
+  console.log(tab+": "+view.entries.length+" series verified with a readable request");
 }
 const cases=Object.fromEntries(Object.entries(views).map(([tab,view])=>{
   const cases=buildCases(view);

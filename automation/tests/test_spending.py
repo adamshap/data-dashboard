@@ -158,7 +158,19 @@ class SpendingTests(unittest.TestCase):
 
     def test_snapshot_complete_consistent_units_and_real_history(self):
         d=json.loads((sp.ROOT/'spending-data.json').read_text())
-        self.assertEqual({s['id'] for s in d['series']},sp.ALL_IDS)
+        self.assertEqual({s['id'] for s in d['series'] if not s.get('chart_only')},sp.ALL_IDS)
+        nominal=[s for s in d['series'] if s.get('chart_only')]
+        self.assertEqual({s['id'] for s in nominal},sp.NOMINAL_IDS)
+        for s in nominal:
+            self.assertTrue(s['dashboard_only'])
+            self.assertEqual(s['price_basis'],'Nominal')
+            self.assertIn('current dollars',s['level_unit'])
+            self.assertIsNotNone(s['levels'][d['dates'].index(s['through'])])
+            self.assertIn(s['source'],d['source_releases'])
+            if s['id'] in ('nominal_inventory_investment','nominal_net_exports'):
+                self.assertEqual(set(s['rates']),{'reported'})
+                self.assertTrue(any(x<0 for x in s['levels'] if x is not None))
+        d['series']=[s for s in d['series'] if not s.get('chart_only')]
         ids=[key for _,keys,_ in d['groups'] for key in keys]
         self.assertEqual(len(ids),len(set(ids)))
         self.assertEqual(len(d['series']),len(sp.ALL_IDS))
@@ -211,7 +223,10 @@ class SpendingTests(unittest.TestCase):
             self.assertIsNone(current['industrial_production']['levels'][-1])
             self.assertEqual(new['dates'][-1],str(next_month))
             self.assertAlmostEqual(current['real_pce']['rates']['year'][i],pce[0]['rates']['year'][i],places=6)
-            self.assertEqual(len(new['series']),len(sp.ALL_IDS))
+            self.assertEqual(set(current),sp.ALL_IDS | (set(by)&sp.NOMINAL_IDS))
+            for key in set(by)&sp.NOMINAL_IDS:
+                self.assertEqual(current[key]['levels'][:-1],by[key]['levels'])
+                self.assertIsNone(current[key]['levels'][-1])
 
     def test_manufacturing_nominal_growth_and_separate_price_adjustment(self):
         f=pd.DataFrame({'observation_date':['2016-01-01','2016-02-01']})
