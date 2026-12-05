@@ -1714,6 +1714,23 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .barometer-grid .barometer-method { margin: 6px auto 0; max-width: 400px; }
 .barometer-grid .barometer-method summary { margin-inline: auto; }
 
+/* Keep the dashboard headings and barometers close to the section navigation. */
+body[data-overview] > main { padding-top:12px; }
+body[data-overview] .dashboard-navigation { margin-bottom:10px; }
+body[data-overview] .heading { margin-bottom:9px; }
+body[data-overview] .heading h1 { margin-bottom:0; }
+body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
+body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
+body[data-overview] .inflation-barometer { padding-block:9px 12px; }
+body[data-overview] .barometer-grid { margin-top:9px; gap:14px; }
+body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
+#inflation-barometer > h3 { margin:0; font-size:17px; font-weight:500; line-height:1.25; }
+#inflation-barometer > .barometer-method { margin-top:3px; }
+#activity-pressure-heading + .barometer-grid > .inflation-barometer { padding-top:0; }
+@media (max-width:850px) {
+  body[data-overview] .dashboard-related { margin-top:3px; }
+}
+
 .png-title-dialog {
   width: min(400px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);

@@ -68,5 +68,19 @@ assert.ok(boxes[0][0]>=100 && boxes[0][1]>=80,"Legend stays inside the plot");
 assert.ok(boxes[0][0]+boxes[0][2]<1900 && boxes[0][1]+boxes[0][3]<1080,"Legend remains within the chart bounds");
 assert.equal(texts.join(" "),labels.join(" "),"Wrapped legend retains every word");
 assert.deepEqual(strokes[0],[14,8],"Legend shows the exported line style");
+ctx.selectedSeriesRate=()=>"monthly";
+ctx.chartAnalysis=[
+  {kind:"relative",ids:["core"],sourceRates:["year"],sourceUnit:"percent"},
+  {kind:"hpCycle",ids:["core"],sourceRates:["three"],sourceUnit:"percent"},
+  {kind:"cumulativeGrowth",ids:["core"],sourceUnit:"cumulative_percent"},
+];
+for (const [index,label,expected] of [
+  [0,"Core PCE minus its 2016–2019 average (pp)","Core PCE minus its 2016–2019 average · pp (y/y basis)"],
+  [1,"Core PCE · HP cycle","Core PCE · HP cycle · pp (3-mo. ann. basis)"],
+  [2,"Core PCE · Cumulative growth","Core PCE · Cumulative growth · % cumulative"],
+]) assert.equal(ctx.pngDataset({label,isAnalysis:true,analysisIndex:index,data:[1,2],borderWidth:2}).label,expected);
+ctx.chartAnalysis.push({kind:"standardize",ids:["core"],seriesInput:ctx.chartAnalysis[0]});
+assert.equal(ctx.pngDataset({label:"Core PCE gap · z-score",isAnalysis:true,analysisIndex:3,data:[1,2],borderWidth:2}).label,
+  "Core PCE gap · z-score · std. dev. (y/y basis)");
 console.log("Chart styles stay independent; formal titles and inset legends preserve labels and dash styles.");
 

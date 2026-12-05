@@ -2831,6 +2831,66 @@ function chartTitle() {
   if (items.every(s=>s.family === "Broad economy")) return "Broad Inflation Measures";
   return "Inflation Indicators";
 }
+function pngHorizon(rate,quarterly) {
+  return {year:"y/y",monthly:"m/m",annualized:"1-mo. ann.",
+    three:quarterly ? "q/q ann." : "3-mo. ann.",six:quarterly ? "2-qtr. ann." : "6-mo. ann."}[rate];
+}
+function pngUnitLabel(unit) {
+  return {percent:"%",pp:"pp",share:"share",ratio:"ratio",zscore:"std. dev.",labor_zscore:"std. dev.",
+    cumulative_percent:"% cumulative",normalized_index:"index (base 100)",index_level:"index",
+    per_1000:"per 1,000",thousands:"thousands",millions:"millions","percent change at annual rate":"% ann."}[unit?.toLowerCase()] || unit;
+}
+function pngAnalysisUnits(command,dataset) {
+  // Nested transformations use the basis of their input, even after changing the original chart's rate.
+  const origin=command.seriesInput || command.gapInput;
+  const inherited=origin && pngAnalysisUnits(origin,dataset);
+  const inputs=command.ids.map(id=>data.series.find(series=>series.id===id));
+  const rates=inputs.map((series,i)=>{
+    const rate=command.sourceRates?.[i] || (series && selectedSeriesRate(series,"series"));
+    return pngHorizon(rate,series?.frequency==="Quarterly");
+  });
+  const horizon=inherited ? inherited.horizon : [...new Set(rates.filter(Boolean))].join(" / ");
+  const publishedUnit=command.sourceUnit || dataset.unit;
+  const unit=inherited?.unit || (horizon && rates.every(Boolean) && !["pp","zscore","labor_zscore"].includes(publishedUnit) ? "%" : pngUnitLabel(publishedUnit));
+  if (command.kind==="rebase") return {unit:"index (base 100)"};
+  if (!origin && ["cumulative_percent","normalized_index"].includes(publishedUnit)) return {unit:pngUnitLabel(publishedUnit)};
+  if (command.kind==="standardize") return {unit:"std. dev.",horizon};
+  if (command.kind==="log") return {unit:"log units",horizon};
+  if (command.kind==="reference") return {unit:"%"};
+  if (["divide","multiply"].includes(command.kind)) {
+    const [left,right]=inputs.map((series,i)=>rates[i] && series?.unit!=="pp" ? "%" : pngUnitLabel(series?.unit));
+    if (command.kind==="multiply") return {unit:left && right ? left+" × "+right : "product",horizon};
+    return {unit:left && right && left!==right ? left+" per "+right : "ratio",horizon};
+  }
+  const deviation=["relative","relativeTrailing","detrend","hpCycle","trailingCycle","bandpass","difference","subtract"].includes(command.kind);
+  const differenceUnit={"%":"pp","% cumulative":"pp","index (base 100)":"index points"}[unit];
+  return {unit:deviation && differenceUnit ? differenceUnit : unit,horizon};
+}
+function pngDatasetUnits(dataset) {
+  const analysis=dataset.isAnalysis && typeof chartAnalysis!=="undefined" && chartAnalysis[dataset.analysisIndex];
+  if (analysis) return pngAnalysisUnits(analysis,dataset);
+  const series=data.series.find(item=>item.id===dataset.seriesId);
+  if (!series) return {unit:pngUnitLabel(dataset.unit)};
+  const rate=selectedSeriesRate(series,"series");
+  const horizon=pngHorizon(rate,series.frequency==="Quarterly");
+  const displayed=legendRateLabel(series,"series");
+  if (["real_flow","activity_level","probability"].includes(series.measure_type) || rate==="change")
+    return {unit:displayed};
+  if (series.measure_type==="breadth") return {unit:"% share",horizon:"12-month inflation",displayed};
+  const unit=["zscore","labor_zscore","pp"].includes(dataset.unit) || !horizon ? pngUnitLabel(dataset.unit) : "%";
+  return {unit,horizon: horizon || (rate==="reported" ? series.horizon : ""),displayed};
+}
+function pngDataset(dataset) {
+  const {unit,horizon,displayed}=pngDatasetUnits(dataset);
+  const label=unit==="pp" ? dataset.label.replace(/ \(pp\)$/i,"") : dataset.label;
+  const parts=label.split(" · ");
+  const index=displayed ? parts.lastIndexOf(displayed) : -1;
+  if (index>0) parts.splice(index,1);
+  const suffix=[unit,dataset.isAnalysis && horizon ? "("+horizon+" basis)" : horizon].filter(Boolean).join(" ");
+  if (suffix && !parts.includes(suffix)) parts.push(suffix);
+  return {...dataset,label:parts.join(" · "),pngUnit:unit,data:[...dataset.data],
+    borderWidth:dataset.borderWidth*1.75,borderDash:dataset.borderDash?.map(value=>value*1.75) || []};
+}
 function canvasLines(ctx, text, width) {
   const lines = [];
   let line = "";
@@ -2903,14 +2963,20 @@ async function createChartPNG(title = chartTitle()) {
   const plot = document.createElement("canvas");
   plot.width = 2200;
   plot.height = plotHeight;
+  const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
+  const scales=valueScales(40,datasets);
+  for (const [id,scale] of Object.entries(scales)) {
+    const units=new Set(datasets.filter(d=>d.yAxisID===id).map(d=>d.pngUnit).filter(Boolean));
+    if (units.size && [...units].every(unit=>unit==="pp" || unit==="%"))
+      scale.title.text=units.size===2 ? "Percent / percentage points" : units.has("pp") ? "Percentage points" : "Percent";
+    else if (units.size===1 && /^(?:Percent|Derived values|Value)$/.test(scale.title.text)) scale.title.text=[...units][0];
+  }
   const c = new Chart(plot, {
     plugins: [recessionPlugin,exportInsetLegend,chartEventPlugin,chartReferencePlugin],
     type: selectedChartType(),
     data: {
       labels: [...chart.data.labels],
-      datasets: chart.data.datasets
-        .filter((d) => d.data.some((v) => v !== null))
-        .map((d) => ({ ...d, data: [...d.data], borderWidth: d.borderWidth * 1.75, borderDash: d.borderDash?.map(v=>v*1.75) || [] })),
+      datasets,
     },
     options: {
       responsive: false,
@@ -2937,7 +3003,7 @@ async function createChartPNG(title = chartTitle()) {
             },
           },
         },
-        ...valueScales(40,chart.data.datasets),
+        ...scales,
       },
     },
   });
