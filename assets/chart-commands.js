@@ -761,13 +761,32 @@ const ChartCommands = (() => {
     return {action:"shade",dates:!range && /^(?:from|between)$/.test(anchor) ? anchor+" "+dates : dates,label:cleanLabel(named.text),
       ...(style ? {shadeStyle:style.shadeStyle,color:style.color,shadeTone:style.shadeTone} : {})};
   }
-  function recolorShading(input) {
-    const change=input.match(/^(?:make|change|set|recolor|recolour) (?:the )?(?:shading|shaded (?:area|region|band|range)) (?:for|labeled|labelled|called|named) (.+?) (?:to|as|in|with) (.+)$/i)
-      || input.match(/^(?:make|change|set|turn|recolor|recolour|color|colour) (?:the )?(?:colou?r of (?:the )?)?(.+?) (?:shading|shaded (?:area|region|band|range))(?: (?:to be|to|as|in|with))? (.+)$/i);
-    if (!change) return null;
-    const style=extractShadeColor(" in "+change[2]);
-    return !style.text.trim() && style.shadeStyle
-      ? {action:"recolorShading",label:cleanLabel(change[1]),color:style.color,shadeTone:style.shadeTone,shadeStyle:style.shadeStyle} : null;
+  const shadingSubject="(?:shading|shaded (?:area|region|band|range|period|window))";
+  const shadingObject="(?:(?:the|this|that|current|existing) )*(?:(?:.+? )?"+shadingSubject+
+    "(?: (?:for|label(?:l)?ed|called|named) .+?)?)";
+  const shadingRename=new RegExp("^(?:rename|relabel|label|call|name) ("+shadingObject+") (?:to|as) (.+)$","i");
+  const shadingRenameShort=new RegExp("^(?:rename|relabel|label|call|name) ("+shadingObject+") ((?!(?:for|label(?:l)?ed|called|named) ).+)$","i");
+  const shadingLabelChange=new RegExp("^(?:change|set|update|edit) (?:the )?(?:(?:label|name) (?:of|for|on) ("+shadingObject+")|("+
+    shadingObject+") (?:label|name)) (?:to|as) (.+)$","i");
+  const shadingRecolor=new RegExp("^(?:make|change|set|turn|recolou?r|colou?r|paint|update|adjust) (?:the )?(?:colou?r (?:of|for|on) )?("+
+    shadingObject+")(?: colou?r)?(?: (?:to be|to|as|in|with))? ("+shadeColorWords+")$","i");
+  function shadingTargetLabel(subject) {
+    const name=subject.replace(/^(?:(?:the|this|that|current|existing) )+/i,"");
+    const target=name.match(new RegExp("^(?:(.+?) )?"+shadingSubject+"(?: (?:for|label(?:l)?ed|called|named) (.+))?$","i"));
+    return cleanLabel(target?.[2] || target?.[1] || "");
+  }
+  function editShading(input) {
+    const rename=input.match(shadingLabelChange);
+    const direct=input.match(shadingRename) || input.match(shadingRenameShort);
+    if (rename || direct) {
+      const label=shadingTargetLabel(rename ? rename[1] || rename[2] : direct[1]);
+      const newLabel=cleanLabel(rename ? rename[3] : direct[2]);
+      return {action:"renameShading",label,newLabel};
+    }
+    const recolor=input.match(shadingRecolor);
+    const style=recolor && shadeStyleFor(recolor[2]);
+    if (!style) return null;
+    return {action:"recolorShading",label:shadingTargetLabel(recolor[1]),...style};
   }
   const eventVerb = "(?:add|put|place|insert|set|position|draw|drop|pin|flag|mark|highlight|annotate|make|create|show(?: me)?|i want|i would like)";
   const eventNoun = "(?:event(?: (?:bar|line|date|marker|annotation|band|flag|highlight))?|(?:vertical|reference|event|date|timeline) (?:line|marker|bar|band|annotation|flag)|marker|annotation|highlight|flag|tick)";
@@ -1679,8 +1698,8 @@ const ChartCommands = (() => {
     }
     const recession=recessionRequest(raw);
     if (recession) return recession;
-    const recolor=recolorShading(raw.replace(/^(?:(?:can|could|would) you |please )+/i,"").replace(/[.!?]+$/,""));
-    if (recolor) return recolor;
+    const shadingEdit=editShading(raw.replace(new RegExp("^"+politeLead,"i"),"").replace(/[.!?]+$/,""));
+    if (shadingEdit) return shadingEdit;
     const recessionOverlay=raw.match(/ (?:with|plus|including) (?:the )?(?:NBER )?(?:recession (?:bars|shading|bands)|recessions shaded)$/i);
     if (recessionOverlay) {
       const chart=parse(raw.slice(0,recessionOverlay.index));

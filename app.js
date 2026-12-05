@@ -5477,11 +5477,23 @@ async function executeChartCommand(input,prepared) {
     return showRemovedComponent(command);
   }
   if (command.action==="editLineDate") return editChartLineDate(command);
-  if (command.action==="recolorShading") {
-    const matches=chartEvents.filter(event=>event.shaded && event.label.toLowerCase()===command.label.toLowerCase());
-    if (!matches.length) return {error:"No shaded area is labeled "+command.label+"."};
-    if (matches.length>1) return {error:"More than one shaded area is labeled "+command.label+"."};
-    const [event]=matches;
+  if (["recolorShading","renameShading"].includes(command.action)) {
+    const target=commandSeriesKey(command.label);
+    const matches=chartEvents.flatMap((event,index)=>event.shaded && (!target || commandSeriesKey(event.label)===target)
+      ? [{event,id:String(index)}] : []);
+    if (!matches.length) return {error:target ? "No shaded area is labeled "+command.label+"." : "Add shading to the chart first."};
+    const choiceKey=["shade-edit",command.action,target,command.newLabel || command.shadeStyle].join(":");
+    const choice=commandChoiceOverrides?.get(choiceKey);
+    const event=matches.length===1 ? matches[0].event : matches.find(match=>match.id===choice)?.event;
+    if (!event) return {error:"Which shaded area?",candidates:matches,choiceKey,
+      choiceLabels:matches.map(({event},i)=>(i+1)+". "+event.label+" · "+eventPeriodLabel(event.period))};
+    if (command.action==="renameShading") {
+      if (!command.newLabel || command.newLabel.length>80) return {error:"Use a shading label of 1 to 80 characters."};
+      const previous=event.label;
+      event.label=command.newLabel;
+      draw();
+      return {message:"Renamed "+previous+" shading to "+event.label+"."};
+    }
     if (command.color) event.color=command.color;
     if (command.shadeTone) event.shadeTone=command.shadeTone;
     draw();
