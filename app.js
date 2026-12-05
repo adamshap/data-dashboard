@@ -3610,12 +3610,23 @@ const indicatorTopicQuestions={
   "total activity":"Which measure of economic activity?",
   "main job market indicators":"Which job market measure?",
   "main wage indicators":"Which wage measure?",
+  "weekly earnings distribution":"Which weekly earnings percentile?",
   "main inflation readings":"Which inflation measure?",
   "supply conditions":"Which supply measure would you like to chart?",
   "job finding conditions":"Which measure of job-finding conditions?",
   "housing market":"Which housing measure would you like to chart?",
 };
 const indicatorTopicChoices={
+  "main wage indicators":{
+    "Wage measures":{ces0500000003:"Average hourly earnings (BLS)",leu0252881500q:"Median weekly earnings (BLS)",
+      eciwag:"Employment Cost Index wages (BLS)",wgt_data_overall_overall:"Wage Growth Tracker (Atlanta Fed)",
+      adp_worker_type_all_workers_base:"Pay growth (ADP)"},
+  },
+  "weekly earnings distribution":{
+    "Nominal weekly earnings (BLS)":{leu0252911200q:"10th percentile",leu0252911300q:"25th percentile",
+      leu0252881500q:"50th percentile (median)",leu0252911400q:"75th percentile",leu0252911500q:"90th percentile"},
+    "Real weekly earnings (BLS)":{leu0252881600q:"Median"},
+  },
   "housing market":{
     "Construction":{housing_starts:"Starts",housing_permits:"Permits",housing_under_construction:"Under construction",
       housing_completions:"Completions",real_residential:"Residential investment"},
@@ -3808,7 +3819,6 @@ function commandGroups(groups,entries) {
   for (const [name,belongs] of Object.entries(namedTopics))
     include(name,entries.filter(({item})=>belongs(item)).map(({item})=>item.id));
   include("main job market indicators",["payems_change","unrate","jtsjor","vacancy_unemployment","emratio"]);
-  include("main wage indicators",["ces0500000003","eciwag","wgt_data_overall_overall","adp_worker_type_all_workers_base"]);
   for (const [topic,groups] of Object.entries(indicatorTopicChoices))
     include(topic,Object.values(groups).flatMap(group=>Object.keys(group)));
   const shortcuts={"ahe":"average hourly earnings","eci":"employment cost index","wage tracker":"atlanta tracker",
@@ -6882,9 +6892,12 @@ function initChartCommands() {
       const answerKey=commandSeriesKey(answer);
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
+      const request=ChartCommands.parse(parts[0]);
+      const newQuestion=request?.action==="catalogQuestion" ||
+        (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
-        findCommandSeries(answer,prompt.items).series;
+        (!newQuestion && findCommandSeries(answer,prompt.items).series);
       if (match) {resumeSeries(prompt,match.id);return;}
     }
     pendingSeries=undefined;
@@ -6971,7 +6984,7 @@ function initChartCommands() {
       submit.disabled=false;
       if (completion) complete(completion);
       else if (completedChart && !referencePrompt) {
-        input.placeholder="Edit this chart, add shading or event dates, detrend, compare with past averages, or make a new chart.";
+        input.placeholder="Add a series, edit this chart, or request a new one.";
         followupHint.textContent=input.placeholder;
         input.dataset.followup="";
         input.value="";

@@ -357,6 +357,37 @@ const ChartCommands = (() => {
     "|(?:give me (?:an overview|an update)|an overview|an update|look) (?:on|of|at|about) "+housingMarketSubject+
     "|(?:about )?"+housingMarketSubject+"(?: (?:activity|conditions|outlook|trends|overview|update|snapshot|indicators|data))?)$");
   const housingConstructionQuestion=/^(?:(?:are|were) (?:people|developers|builders|homebuilders|contractors) (?:building|starting|finishing|constructing) (?:more|fewer|less) (?:new )?(?:homes|houses|housing units)|(?:is|was) (?:homebuilding|home building|house building|residential construction|housing construction) (?:picking up|slowing(?: down)?|increasing|decreasing|cooling(?: off)?|heating up|accelerating|recovering|weakening|rebounding|improving)|how (?:busy are (?:homebuilders|builders)|much (?:new )?housing is being built))$/;
+  const wageSubject="(?:(?:usual |full time |worker |employee )?(?:weekly (?:wages?|earnings?|pay|salar(?:y|ies))|wages?|earnings?|pay|salar(?:y|ies)))";
+  const wageDistribution="(?:distribution|distributions|distrubution|spread|range|breakdown)";
+  const wageRank="(?:percentiles?|percentils?|percentlie?s?|precentiles?|deciles?|quantiles?|quartiles?|percentile ranks?|pay brackets?|earnings brackets?|pay levels?)";
+  const wageData="(?:data|data series|series|numbers|figures|stats|statistics|measures|indicators|readings|time series|history|trends)";
+  const wageDistributionSubject="(?:(?:the )?"+wageDistribution+" (?:of|in|for|across) (?:the )?"+wageSubject+
+    "|"+wageSubject+"(?: "+wageData+")? (?:by|across|for|at|split by|broken down by|grouped by) (?:the |different )?"+wageRank+
+    "|"+wageSubject+" "+wageDistribution+"(?: (?:by|across) "+wageRank+")?"+
+    "|"+wageSubject+" "+wageRank+
+    "|"+wageRank+" (?:of|for|in|across) (?:the )?"+wageSubject+")";
+  const wageDistributionQuestion=new RegExp("^(?:(?:what (?:does|did) (?:the )?"+wageDistributionSubject+" look like)"+
+    "|(?:how (?:are|were) (?:the )?"+wageSubject+" (?:distributed|spread(?: out)?|split up|broken down))"+
+    "|(?:how (?:do|did) (?:the )?"+wageSubject+" (?:vary|differ|compare) (?:by|across) (?:the |different )?"+wageRank+")"+
+    "|(?:how (?:wide|large|big) is (?:the )?"+wageDistribution+" (?:of|in) "+wageSubject+")"+
+    "|(?:(?:a |the )?(?:chart|graph|plot|breakdown|overview) (?:of|for|on) )?"+wageDistributionSubject+")$");
+  const wageDataQuestion=new RegExp("^(?:(?:any |some |available )?"+wageData+" (?:about|on|for|of|related to|that track|that measure) (?:the )?)?"+
+    wageSubject+"(?: (?:growth|changes?))?(?: "+wageData+")?$");
+  const wageQuestionLead=/^(?:(?:can|could|would|will|may) (?:i|you|we) (?:see|get|have|find|access|show|provide|chart|plot|look at)|(?:do|did|don t) (?:you|we)(?: (?:have|track|cover|offer|publish|collect|include))?|(?:is|are) there|does (?:this|the) dashboard (?:have|track|cover|include)|i(?:d| would) like(?: to see)?|i (?:want|need)(?: to see)?|(?:show|tell|give|list|provide|plot|chart|graph|display|pull up|find|view|look up|let me see|what about|what data is there on|what data do you have on))(?= |$) *(?:(?:me|us) )?/;
+  function topicQuestionText(text) {
+    return text.toLowerCase().replace(/[’']/g,"").replace(/[^a-z0-9]+/g," ").trim();
+  }
+  const wageDistributionPlotLead=/^(?:show|plot|chart|graph|display|pull up|give me|let me see) /i;
+  function wageQuestionTopic(text) {
+    const subject=text.replace(wageQuestionLead,"")
+      .replace(/^(?:which|what) (?=(?:wages?|earnings?|pay|salar(?:y|ies)|weekly) )/,"")
+      .replace(/^(?:(?:any|some|the|available|latest|historical|u s|us|american) )+/,"")
+      .replace(new RegExp("^"+wageData+" (?:on|about|for|of|related to) "),"")
+      .replace(/^(?:the )?(?:u s|us|american|national) /,"")
+      .replace(/ (?:are (?:there|available)|(?:do (?:you|we) have)|over time|historically|for workers)$/,"");
+    if (wageDistributionQuestion.test(subject)) return "weekly earnings distribution";
+    if (wageDataQuestion.test(subject)) return "main wage indicators";
+  }
   function indicatorTopicKey(key,stripSuffix=true) {
     const plain=key
       .replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|(?:id|we would|i would) like to know|(?:i|we) (?:want to know|was wondering|am curious|are curious)|tell me|show me|quick question|just wondering) )+/,"")
@@ -367,6 +398,8 @@ const ChartCommands = (() => {
       .replace(/ (?:and )?(?:(?:can|could|would|will) (?:you|we) (?:show|make|draw|plot|graph|chart)(?: (?:me|us))?(?: (?:it|that|this|(?:a|the) chart))?|(?:id|i would) like (?:a chart|a graph|to see a chart|to see a graph))$/,"")
       .replace(/ (?:right now|as of (?:now|today)|these days|at (?:the moment|present|this point)|lately|recently|today|currently|now|this month|this quarter|over the past (?:few|several) months|in the latest (?:figures|data|numbers)|based on the latest (?:figures|data|numbers))$/,"");
     if (housingMarketQuestion.test(plain) || housingConstructionQuestion.test(plain)) return "housing market";
+    const wages=wageQuestionTopic(plain);
+    if (wages) return wages;
     if (supplyQuestions.some(pattern=>pattern.test(plain))) return "supply conditions";
     if (jobSearchQuestions.some(pattern=>pattern.test(plain))) return "job finding conditions";
     if (economyQuestions.some(pattern=>pattern.test(plain))) return "total activity";
@@ -2162,7 +2195,9 @@ const ChartCommands = (() => {
   }
   function demographicRequest(text,period,months) {
     const clean=text.trim().replace(/[.!?]+$/,"").replace(/ (?:currently|recently|lately|today|right now|these days|please|doing|looking)$/i,"");
-    if (earningsDistribution.test(clean))
+    const request=clean.replace(new RegExp("^"+politeLead,"i"),"");
+    if (earningsDistribution.test(clean) || (wageDistributionPlotLead.test(request) &&
+        wageQuestionTopic(topicQuestionText(request))==="weekly earnings distribution"))
       return {action:"demographics",measure:"weekly earnings",groups:["10th percentile","25th percentile","median","75th percentile","90th percentile"],period,months};
     let operand=demographicOperand(clean);
     const cutoffs=!operand && clean.match(earningsCutoffs);
@@ -2200,9 +2235,11 @@ const ChartCommands = (() => {
   function catalogQuestion(text,period,months) {
     const clean=text.replace(/[.!?]+$/,"").replace(/[’‘]/g,"'").replace(new RegExp("^"+politeLead,"i"),"")
       .replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i,"");
-    if (/\b(?:housing|real estate|property market|homebuild(?:ers|ing)|home building|house building|residential construction|home sales market|market for homes|builders|developers|contractors)\b/i.test(text) &&
-        indicatorTopicKey(text.toLowerCase().replace(/[’']/g,"").replace(/[^a-z0-9]+/g," ").trim())==="housing market")
-      return {action:"catalogQuestion",series:"housing market",period,months};
+    if (/\b(?:housing|real estate|property market|homebuild(?:ers|ing)|home building|house building|residential construction|home sales market|market for homes|builders|developers|contractors|wages?|earnings?|pay|salar(?:y|ies))\b/i.test(text)) {
+      const topic=indicatorTopicKey(topicQuestionText(text));
+      if (["housing market","main wage indicators","weekly earnings distribution"].includes(topic))
+        return {action:"catalogQuestion",series:topic,period,months};
+    }
     const id=laborPlainQuestions.find(([pattern])=>pattern.test(clean))?.[1];
     if (id) return {action:"catalogQuestion",series:"["+id+"]",period,months};
     const request=clean.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through) (.+)$/i)
