@@ -9,7 +9,7 @@
   const gdp = activity || forecast;
   const employment = root.id === "employment-barometer";
   const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness || employment;
-  const barometerName = forecast ? "Next-Quarter GDP Barometer" : employment ? "Employment Barometer" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
+  const barometerName = forecast ? "Next-Quarter GDP Forecast" : employment ? "Employment Barometer" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
   const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(2) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + (Math.round(value / 10) * 10).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
