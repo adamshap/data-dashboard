@@ -6258,7 +6258,7 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const benchmarks=Array.from(String(input).matchAll(/\b(s\s*(?:&|and)\s*p(?:\s*(?:500|index))?|sp500|spx|nasdaq(?:[ -]?(?:composite|100))?|ndx)\b/gi),match=>match[0]);
-  if (benchmarks.length && !/\b(?:fund|proxy|tsp)\b/i.test(input)) {
+  if (benchmarks.length && !/\b(?:fund|tracker|proxy|tsp)\b/i.test(input)) {
     const references=new Map();
     for (const benchmark of benchmarks) {
       const sp=/^s/i.test(benchmark), ndx=/100$|^ndx$/i.test(benchmark);
@@ -6266,7 +6266,8 @@ async function executeSubmittedChartCommand(input,prepared) {
       references.set(label,sp ? "https://www.spglobal.com/spdji/en/indices/equity/sp-500/" :
         "https://indexes.nasdaqomx.com/Index/Overview/"+(ndx ? "NDX" : "COMP"));
     }
-    return {message:"Open the official index "+(references.size===1 ? "chart." : "charts."),links:[...references]};
+    const tracker=references.has("S&P 500") ? " To plot fund performance here, ask “show the S&P 500 tracker”." : "";
+    return {message:"Open the official index "+(references.size===1 ? "chart." : "charts.")+tracker,links:[...references]};
   }
   let command=prepared!==undefined ? prepared : await interpretChartGenie(input);
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
@@ -6546,6 +6547,17 @@ async function executeChartCommand(input,prepared) {
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
   const parsed=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsed?.action==="alignDataStart") {
+    const datasets=chart?.data.datasets.filter((line,index)=>chart.isDatasetVisible(index) &&
+      !["benchmark","reference"].includes(chartAnalysis[line.analysisIndex]?.kind)) || [];
+    const first=chart?.data.labels.find((date,index)=>/^\d{4}-\d{2}$/.test(date) &&
+      datasets.some(line=>Number.isFinite(line.data[index])));
+    if (!first) return {error:"No plotted observations in the selected date range."};
+    if (first===$("start").value) return {message:"The chart already starts at the first plotted observation."};
+    if (!setCommandDateRange([first,$("end").value])) return {error:"No applicable chart date range."};
+    draw();
+    return {message:"Moved the start date to "+first+", the first plotted observation."};
+  }
   if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :

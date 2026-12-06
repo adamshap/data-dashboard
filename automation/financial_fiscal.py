@@ -287,10 +287,10 @@ def stock_funds():
                    {observation_date(row["Date"]): numeric(row[column]) for row in rows},
                    aliases=aliases, unit="usd_share", horizon="Dollars per share", aggregation="last")
             for id, column, name, detail, aliases in [
-                ("tsp_c_fund", "C Fund", "U.S. large-cap stocks (TSP C Fund)",
-                 "Share price of the TSP fund that tracks large U.S. companies.",
+                ("tsp_c_fund", "C Fund", "S&P 500 tracker (TSP C Fund)",
+                 "Month-end fund share price in dollars. The C Fund tracks the S&P 500 and reinvests dividends. Official S&P 500 price index levels are quoted in index points.",
                  ("stock market", "stocks", "stock prices", "US stock market", "large company stocks", "large cap stocks",
-                  "TSP C Fund", "stock market performance", "US stocks", "large cap stock prices")),
+                  "S&P 500", "S&P", "SP500", "S and P 500", "S&P 500 tracker", "U.S. large-cap stocks (TSP C Fund)", "TSP C Fund", "stock market performance", "US stocks", "large cap stock prices")),
                 ("tsp_s_fund", "S Fund", "U.S. smaller-company stocks (TSP S Fund)",
                  "Share price of the TSP fund that tracks U.S. companies outside the large-cap benchmark.",
                  ("smaller company stocks", "small company stocks", "small stocks", "TSP S Fund", "small cap stocks"))]]
