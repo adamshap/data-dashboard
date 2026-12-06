@@ -3112,6 +3112,14 @@ if (!overviewPage) $("csv").onclick = () => {
 };
 function chartTitle() {
   const items=selected.map(id=>data.series.find(s=>s.id===id));
+  if (typeof chartGenie!=="undefined" && chartGenie && !chartAnalysis.length) {
+    const ids=items.map(item=>item.id);
+    if (ids.length===1 && ids[0]==="civpart") return "U.S. Labor Force Participation Rate";
+    if (ids.length===2 && ids.includes("supply_headline_pce") && ids.includes("demand_headline_pce"))
+      return "Supply and Demand Contributions to Headline PCE Inflation";
+    if (ids.length===2 && ids.includes("cpi_contrib_headline_housing") && ids.includes("cpi_contrib_headline_energy"))
+      return "Shelter and Energy Contributions to Headline CPI Inflation";
+  }
   if (!items.length && typeof chartAnalysis!=="undefined" && chartAnalysis.length===1) return chartAnalysis[0].label;
   if (isLaborView()) return "Labor Market";
   if (spendingView) return items.some(s=>s.contribution_scope==="gdp") ? "Contributions to Real GDP Growth" : "Real Activity";
@@ -6518,6 +6526,17 @@ async function executeSubmittedChartCommand(input,prepared) {
     return StockIndexes.show(parsedCommand,context);
   }
   let command=parsedCommand;
+  if (command?.action==="catalogSeriesChoice") {
+    const key="catalog:"+input.toLowerCase();
+    const id=commandChoiceOverrides?.get(key);
+    if (!id || !command.candidates.includes(id)) {
+      const candidates=command.candidates.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+      return {error:command.reason,candidates,choiceKey:key,
+        choiceLabels:candidates.map(s=>s.name+" · "+[s.unit,s.code || s.id].filter(Boolean).join(" · "))};
+    }
+    command={action:"range",series:"["+id+"]"};
+    input="";
+  }
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
   if (command?.action==="categoryPriceIndex") return categoryPriceChoice(command);
   if (command?.action==="treasuryCurve") return showTreasuryCurve(command);
@@ -6555,6 +6574,21 @@ async function executeSubmittedChartCommand(input,prepared) {
     else if (["clear","clearSeries"].includes(command?.action)) lastChartPlot=undefined;
     if (command?.fullHistory) setRange("all");
     if (command?.action==="compare" && command.compareMovement) outcome.message+=comparePlottedMovement(chartSeries());
+    if (command?.action==="compare" && command.compareContributions) {
+      const lines=chart.data.datasets.filter(line=>line.seriesId && !line.isAnalysis);
+      if (lines.length===2) {
+        const [a,b]=lines;
+        const common=a.data.map((v,i)=>Number.isFinite(v) && Number.isFinite(b.data[i]) ? i : -1).filter(i=>i>=0);
+        if (common.length) {
+          const mean=line=>common.reduce((sum,i)=>sum+line.data[i],0)/common.length;
+          const shelter=mean(lines.find(line=>line.seriesId==="cpi_contrib_headline_housing"));
+          const energy=mean(lines.find(line=>line.seriesId==="cpi_contrib_headline_energy"));
+          outcome.message+=" Average contributions to 12-month headline CPI inflation over "+common.length+
+            " shared months were "+shelter.toFixed(2)+" percentage points for shelter and "+energy.toFixed(2)+
+            " for energy. "+(shelter===energy ? "Their averages were equal." : (shelter>energy ? "Shelter" : "Energy")+" contributed more on average.");
+        } else outcome.message+=" There are no shared observations in that period.";
+      }
+    }
     if (command?.recessionOverlay) {
       const recession=await executeChartCommand("",{action:"recessions",enabled:true});
       outcome.message+=" "+(recession.error || recession.message);
@@ -6792,7 +6826,8 @@ async function assignChartAxis(command,target) {
 }
 async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
-  const dimension=ChartCommands.plottedBreakdownDimension(input);
+  const explicitSeries=prepared?.action==="range" && /^\[[\w-]+\]$/.test(prepared.series);
+  const dimension=!explicitSeries && ChartCommands.plottedBreakdownDimension(input);
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
   const parsed=prepared!==undefined ? prepared : await interpretChartGenie(input);
@@ -6811,7 +6846,7 @@ async function executeChartCommand(input,prepared) {
   if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || ["industry","demographics"].includes(parsed?.action) ?
+    explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || ["industry","demographics"].includes(parsed?.action) ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
@@ -6926,7 +6961,8 @@ async function executeChartCommand(input,prepared) {
   }
   if (command.period) {
     const [first,last]=command.period;
-    const end=last || (command.keepEnd ? $("end").value : first ? latest() : data.dates.at(-1));
+    const replacingDatedSeries=first && !command.keepEnd && ["compare","range"].includes(command.action) && command.series;
+    const end=last || (command.keepEnd ? $("end").value : first && !replacingDatedSeries ? latest() : data.dates.at(-1));
     command.period=ChartCommands.bounds([first || data.dates[0],end]);
     if (!command.period) return {error:command.keepEnd ? "Choose a start date on or before the chart's current end date."
       : "Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
@@ -7273,6 +7309,13 @@ function initChartCommands() {
   const followupHint=panel.querySelector(".command-followup-hint");
   const form=panel.querySelector("form");
   const result=panel.querySelector(".command-result");
+  const unanswered=$("unanswered-chart");
+  function markUnanswered(value) {
+    if (!unanswered) return;
+    unanswered.hidden=!value;
+    document.body.classList.toggle("unanswered-chart",value);
+  }
+  unanswered?.querySelector("button").addEventListener("click",()=>markUnanswered(false));
   const suggestions=panel.querySelector(".command-examples");
   const guide=panel.querySelector(".command-guide");
   const guideToggle=guide.querySelector("summary");
@@ -7529,10 +7572,10 @@ function initChartCommands() {
     if (!submitted.trim() || input.readOnly) return;
     let interpretation;
     try {interpretation=await requestChartGenie("interpret",submitted);}
-    catch {result.textContent="Chart Genie is temporarily unavailable. Try again.";return;}
+    catch {if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent="Chart Genie is temporarily unavailable. Try again.";}return;}
     if (submitted!==input.value || input.readOnly) return;
     const parts=interpretation.commands.map(command=>command.text);
-    if (!parts.length) return;
+    if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return;}
     if (pendingSeries && parts.length===1 && parts[0]!==pendingSeries.parts[0]) {
       const prompt=pendingSeries;
       const answer=parts[0].replace(/^the /i,"").replace(/ (?:one|please)$/i,"");
@@ -7603,6 +7646,7 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
+        if (outcome.error) markUnanswered(true);
         showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
@@ -7614,7 +7658,7 @@ function initChartCommands() {
           pendingDetrend=outcome.detrend;
           break;
         }
-        if (outcome.candidates?.length>1 && outcome.choiceKey) {
+        if (outcome.candidates?.length && outcome.choiceKey) {
           seriesOutcome={outcome,parts:[full,...parts.slice(index+1)]};
           break;
         }
@@ -7640,6 +7684,7 @@ function initChartCommands() {
         guideToggle.focus();
       }
     } catch (error) {
+      markUnanswered(true);
       console.error("Chart command failed",error);
       result.textContent=[...messages,"Unable to run that command."].join(" ");
     } finally {
@@ -7648,6 +7693,7 @@ function initChartCommands() {
       submit.disabled=false;
       if (completion) complete(completion);
       else if (completedChart && !referencePrompt) {
+        markUnanswered(false);
         input.placeholder="Add a series, edit this chart, or request a new one.";
         followupHint.textContent=input.placeholder;
         input.dataset.followup="";
