@@ -4358,6 +4358,11 @@ function plotRequestForTopic(text) {
   return {action:"range",series:text};
 }
 function findCommandSeries(text,items) {
+  const exactId=text.match(/^\[([\w-]+)\]$/)?.[1];
+  if (exactId) {
+    const series=items.find(s=>s.id===exactId);
+    if (series) return {series};
+  }
   const source=text.match(/ (?:from|on) (?:the )?(inflation|real activity|labor market|labour market)(?: (?:dashboard|tab))?$/i);
   const origin=source && {"inflation":"Inflation","real activity":"Real Activity","labor market":"Labor Market","labour market":"Labor Market"}[source[1].toLowerCase()];
   if (origin) {
@@ -6526,6 +6531,32 @@ async function executeSubmittedChartCommand(input,prepared) {
     return StockIndexes.show(parsedCommand,context);
   }
   let command=parsedCommand;
+  if (command?.comparisonOperands) {
+    const resolved=[];
+    for (const [index,original] of command.comparisonOperands.entries()) {
+      const key="comparison:"+index+":"+input.toLowerCase();
+      const operand=commandChoiceOverrides?.get(key+":replacement") || original;
+      const choice=commandChoiceOverrides?.get(key);
+      if (operand.candidates) {
+        const candidates=operand.candidates.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+        if (!choice || !candidates.some(s=>s.id===choice)) return {
+          error:"For “"+operand.label+"”: "+operand.reason,candidates,choiceKey:key,
+          choiceLabels:candidates.map(s=>s.name+" · "+[s.unit,s.code || s.id].filter(Boolean).join(" · "))
+        };
+        resolved.push("["+choice+"]");
+      } else {
+        const name=operand.series;
+        if (operand.label && /^[a-z]$/i.test(name))
+          return {error:"Which series do you mean by “"+operand.label+"”? Enter its name.",missingOperand:key};
+        const match=findCommandSeries(choice ? "["+choice+"]" : name,data.series);
+        if (match.error) return {...match,error:"For “"+(operand.label || name)+"”: "+match.error+
+          (match.candidates?.length ? "" : " Enter another name for this series."),choiceKey:key,
+          missingOperand:match.candidates?.length ? undefined : key};
+        resolved.push(operand.label && match.rate && !choice ? name : "["+match.series.id+"]");
+      }
+    }
+    command={...command,series:resolved[0],other:resolved[1]};
+  }
   if (command?.action==="catalogSeriesChoice") {
     const key="catalog:"+input.toLowerCase();
     const id=commandChoiceOverrides?.get(key);
@@ -6826,7 +6857,7 @@ async function assignChartAxis(command,target) {
 }
 async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
-  const explicitSeries=prepared?.action==="range" && /^\[[\w-]+\]$/.test(prepared.series);
+  const explicitSeries=(prepared?.action==="range" && /^\[[\w-]+\]$/.test(prepared.series)) || prepared?.action==="compare";
   const dimension=!explicitSeries && ChartCommands.plottedBreakdownDimension(input);
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
@@ -7325,7 +7356,7 @@ function initChartCommands() {
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
-  let prediction="",pendingDetrend,pendingReference,pendingStyle,pendingSeries;
+  let prediction="",pendingDetrend,pendingReference,pendingStyle,pendingSeries,pendingOperand;
   function resumeSeries(prompt,id) {
     if (input.readOnly || pendingSeries!==prompt) return;
     pendingSeries=undefined;
@@ -7576,6 +7607,18 @@ function initChartCommands() {
     if (submitted!==input.value || input.readOnly) return;
     const parts=interpretation.commands.map(command=>command.text);
     if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return;}
+    if (pendingOperand) {
+      const prompt=pendingOperand;
+      pendingOperand=undefined;
+      const answer=interpretation.commands[0]?.command;
+      if (parts.length===1 && !/^(?:show|plot|graph|compare|add|remove|chart)\s/i.test(submitted) &&
+          (!answer || ["catalogSeriesChoice","range","catalogQuestion","stockIndex"].includes(answer.action))) {
+        const operand=answer?.action==="catalogSeriesChoice" ? {...answer,label:submitted} :
+          {label:submitted,series:answer?.series || (answer?.indexes?.length===1 ? "["+answer.indexes[0]+"]" : submitted)};
+        await submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key+":replacement",operand));
+        return;
+      }
+    }
     if (pendingSeries && parts.length===1 && parts[0]!==pendingSeries.parts[0]) {
       const prompt=pendingSeries;
       const answer=parts[0].replace(/^the /i,"").replace(/ (?:one|please)$/i,"");
@@ -7663,6 +7706,11 @@ function initChartCommands() {
           break;
         }
         if (outcome.error) {
+          if (outcome.missingOperand) {
+            pendingOperand={key:outcome.missingOperand,choices:new Map(choices),parts:[full,...parts.slice(index+1)]};
+            input.value="";
+            break;
+          }
           messages.push("Closest suggestions below.");
           updateSuggestions(full,outcome.suggestions);
           break;
