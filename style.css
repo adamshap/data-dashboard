@@ -1977,6 +1977,18 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
 }
 
 
-@media (min-width: 800px) {
-  #inflation-barometer > .barometer-grid { grid-template-columns: repeat(3,minmax(0,1fr)); max-width: 1050px; }
+#inflation-barometer > .barometer-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 1020px;
+  gap: 20px;
+  align-items: start;
+}
+#inflation-barometer .barometer-dial { width: 100%; max-width: 280px; }
+#inflation-barometer .barometer-period { display: block; margin-top: 2px; }
+#inflation-barometer .nowcast-details .note { max-width: 34em; margin: 8px auto; text-align: left; }
+@media (max-width: 700px) {
+  #inflation-barometer > .barometer-grid { grid-template-columns: 1fr; gap: 0; }
+  #inflation-barometer .barometer-grid > section { padding: 14px 0; }
+  #inflation-barometer .barometer-grid > section + section { border-top: 1px solid #dae3e8; }
+  #inflation-barometer .barometer-dial { max-width: 250px; }
 }
