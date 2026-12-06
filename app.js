@@ -8396,7 +8396,7 @@ function initChartCommands() {
     buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
     buttonFor("Show PCE excluding gasoline","","PCE without gasoline"),
     buttonFor("Make this a bar chart","","Use bars"),
-    buttonFor("Scatter CPI inflation vs unemployment with a regression line","","Scatter with regression"),
+    ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
     buttonFor("Go back to January 2020","","Start in Jan 2020"),
     buttonFor("Add recession bars","","Recession bars"),
