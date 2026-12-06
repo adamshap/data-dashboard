@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -r automation/requirements.txt requests
+      - run: pip install -r automation/requirements.txt
       - run: python automation/cpi_detail.py
       - run: python automation/treasury_curves.py
       - run: python automation/pce_wti.py
