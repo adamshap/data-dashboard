@@ -1923,6 +1923,7 @@ async function addToContributionStack(requested) {
 }
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
+  const visibleValues=dates.map(x=>plottedValues[x.i]);
   const type = seriesChartType(s.id, chartType);
   const stacked=type==="bar" && contributionScope(s) && canStackContributions();
   return {
@@ -1936,12 +1937,12 @@ function chartDataset(s,dates,rate,chartType,j) {
     ...(stacked ? {stack:"contributions"} : {}),
     order: type === "bar" ? 1 : 0,
     rawValues: dates.map(x => rawValues[x.i]),
-    data: dates.map((x) => plottedValues[x.i]),
+    data: visibleValues,
     borderColor: seriesColor(s, j),
     backgroundColor: seriesColor(s, j),
     borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
     borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
-    pointRadius: 0,
+    pointRadius: type==="line" && visibleValues.filter(Number.isFinite).length===1 ? 3 : 0,
     pointHoverRadius: 0,
     skipNull: false,
     ...barWidthOptions(typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.barWidth),
