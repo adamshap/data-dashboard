@@ -4679,6 +4679,11 @@ function deriveChartValues(command, items, rate) {
   if (command.kind==="pceExclusion") {
     const quarterly=command.quarterly;
     const points=data.dates.map((day,i)=>({day,i})).filter(({day})=>!quarterly || +day.slice(5)%3===0);
+    if (command.exclusionOfficialId) {
+      const series=items.find(item=>item.id===command.ids[0]);
+      const values=series?.rates[command.exclusionRate];
+      return values ? {input:{dates:points.map(({day})=>day)},values:points.map(({i})=>values[i])} : null;
+    }
     const histories=command.ids.map(id=>items.find(s=>s.id===id)?.levels);
     if (histories.some(history=>!history?.length)) return null;
     const [prices,spending,...rows]=histories.map(history=>points.map(({i})=>history[i]));
@@ -5839,7 +5844,23 @@ function isBasketLine(entry) {
 function basketLineStyle(command) {
   return {type:"line",line:command.addToChart && chartAnalysis.some(isBasketLine) ? "dashed" : "regular"};
 }
-async function showPceBasket(command) {
+function applyBasketEdit(entry,edit) {
+  if (edit.entry) {
+    const {style,axis,chartLabel}=edit.entry;
+    Object.assign(edit.entry,entry,{style,axis,chartLabel});
+    return;
+  }
+  entry.style={...entry.style,...chartStyles[edit.selectedId]};
+  entry.chartLabel=chartStyles[edit.selectedId]?.chartLabel;
+  entry.axis=chartAxes[edit.selectedId];
+  chartAnalysis.push(entry);
+  const start=$("start").value,end=$("end").value;
+  applySelection(selected.filter(id=>id!==edit.selectedId));
+  $("start").value=start;
+  $("end").value=end;
+}
+
+async function showPceBasket(command,edit) {
   if (command.categoryUnavailable==="laundry equipment")
     return {error:"BEA publishes this component within major household appliances. Try PCE excluding major household appliances."};
   const snapshot=data;
@@ -5862,43 +5883,51 @@ async function showPceBasket(command) {
   });
   const problem=chosen.find(option=>option.error);
   if (problem) return problem;
-  const plan=ChartCommands.pceExclusionPlan(rows,chosen.map(({row})=>row.detail_line),command.basis);
+  const requested=chosen.map(({row})=>row.detail_line);
+  const categoryIds=[...new Set([...(edit?.categoryIds || []),...requested])];
+  if (edit && categoryIds.length===edit.categoryIds.length)
+    return {message:"The requested category is already excluded."};
+  const plan=ChartCommands.pceExclusionPlan(rows,categoryIds,command.basis);
   if (plan.error) return plan;
-  if (plan.official) {
+  if (plan.official && !edit) {
     const id="pce_detail_price_"+plan.official;
     const request={...command,broadTopics:[id],type:"line"};
     return command.addToChart ? addChartSeries({...request,action:"select",series:"["+id+"]"},"") : showBriefingChart(request);
   }
-  const ids=[plan.base,...plan.components.map(({line})=>line)].flatMap(line=>["pce_detail_price_"+line,"pce_detail_nominal_"+line]);
+  const ids=(plan.official ? [plan.official] : [plan.base,...plan.components.map(({line})=>line)])
+    .flatMap(line=>["pce_detail_price_"+line,"pce_detail_nominal_"+line]);
   if (ids.some(id=>!snapshot.series.some(s=>s.id===id))) return {error:"BEA does not publish both prices and spending for every requested category."};
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the BEA component histories. Try again."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
-  const quarterly=command.addToChart && quarterlyChart();
+  const quarterly=edit?.quarterly ?? (command.addToChart && quarterlyChart());
   const rate=command.rate || "year";
   if (!["monthly","annualized","three","six","year"].includes(rate) ||
       quarterly && ["monthly","annualized"].includes(rate)) return {error:"Choose a growth rate that matches the chart frequency."};
   const label=({core:"Core PCE",headline:"PCE",market:"Market-based PCE",marketCore:"Core market-based PCE"})[command.basis]+" excluding "+
-    new Intl.ListFormat("en").format(chosen.map(({row})=>row.detail_label));
+    new Intl.ListFormat("en").format(categoryIds.map(id=>rows.find(row=>row.detail_line===id)?.detail_label ||
+      chosen.find(({row})=>row.detail_line===id)?.row.detail_label));
   const entry={kind:"pceExclusion",ids,quarterly,exclusionRate:rate,sourceUnit:"percent",
-    exclusionSigns:plan.components.map(({sign})=>sign),
+    basketBasis:command.basis,basketCategories:categoryIds,exclusionOfficialId:plan.official,
+    exclusionSigns:plan.components?.map(({sign})=>sign),
     label:label+" · "+({monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized",year:"y/y"})[rate],
     style:basketLineStyle(command)};
   const inputs=ids.map(id=>snapshot.series.find(s=>s.id===id)).map(s=>quarterly ? asQuarterlySeries(s,data.dates) : s);
   const result=deriveChartValues(entry,inputs,"series");
-  const period=command.period || (command.months ? recentCommandPeriod(command.months) : null);
+  const period=edit ? [$("start").value,$("end").value] : command.period || (command.months ? recentCommandPeriod(command.months) : null);
   if (!result?.values.some((value,i)=>Number.isFinite(value) &&
       (!period?.[0] || result.input.dates[i]>=period[0]) && (!period?.[1] || result.input.dates[i]<=period[1])))
     return {error:"These exclusions have no usable BEA price and spending overlap for the requested dates."};
-  if (command.addToChart && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
-  if (!command.addToChart) {
+  if ((command.addToChart || edit) && !edit?.entry && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  if (edit) applyBasketEdit(entry,edit);
+  else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
     await changeSelection([]);
   } else chartAnalysis.push(entry);
-  if (period) setCommandDateRange(period);
+  if (period && !edit) setCommandDateRange(period);
   draw();renderSources();
-  const description=command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
-  return {message:description+" (Chart Genie estimate)."+
+  const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
+  return {message:description+(plan.official ? " (published by BEA)." : " (Chart Genie estimate).")+
     (command.broaderCategory ? " The published category includes other major appliances." : "")};
 }
 
@@ -5907,7 +5936,13 @@ function cpiCategoryKey(text) {
     .replace(/^the /,"").replace(/ (?:cpi|inflation|prices|price index)$/,"");
 }
 
-async function showCpiBasket(command) {
+const publishedCpiExclusions={
+  cpi_detail_sa0l1:["cpi_detail_saf1"], cpi_detail_sa0le:["cpi_detail_sa0e"],
+  cpi_detail_sa0l1e:["cpi_detail_saf1","cpi_detail_sa0e"],
+  cpi_detail_sa0l2:["cpi_detail_sah1"], cpi_detail_sa0l5:["cpi_detail_sam"]
+};
+
+async function showCpiBasket(command,edit) {
   const snapshot=data, cpi= snapshot.series.filter(s=>s.measure_type==="cpi_detail");
   const available=cpi.filter(item=>item.exclusion_category);
   if (!available.length) return {error:"Weighted CPI category histories are temporarily unavailable."};
@@ -5916,7 +5951,7 @@ async function showCpiBasket(command) {
     : command.categoryChoices?.length ? available.filter(item=>command.categoryChoices.includes(item.id))
     : available.filter(item=>[item.exclusion_category,item.price_category,item.code,item.id].some(name=>cpiCategoryKey(name)===query));
   const key="cpi-basket:"+query;
-  const series=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(key));
+  let series=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(key));
   if (!series) {
     if (matches.length>1) return {error:"Which CPI category should I exclude?",candidates:matches,choiceKey:key,
       choiceLabels:matches.map(item=>item.exclusion_category+" · "+item.code)};
@@ -5928,6 +5963,18 @@ async function showCpiBasket(command) {
     return {error:unweighted ? "“"+unweighted.price_category+"” has no separate published weight for this calculation."
       : "No weighted BLS CPI category matches “"+command.exclude+"”. Try a published category name."};
   }
+  const requested=publishedCpiExclusions[series.id] || [series.id];
+  const categoryIds=[...new Set([...(edit?.categoryIds || []),...requested])];
+  if (edit && categoryIds.length===edit.categoryIds.length)
+    return {message:"The requested category is already excluded."};
+  if (edit?.categoryIds.length) {
+    const combined=Object.keys(publishedCpiExclusions).find(id=>{
+      const parts=publishedCpiExclusions[id];
+      return parts.length===categoryIds.length && parts.every(part=>categoryIds.includes(part));
+    });
+    series=available.find(item=>item.id===combined);
+    if (!series) return {error:"Chart Genie can combine these CPI exclusions when BLS publishes the combined series. The current exclusion is still on the chart."};
+  }
   const rate=command.rate || "year";
   const horizons={year:"y/y",monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"};
   if (!horizons[rate] || command.addToChart && quarterlyChart())
@@ -5936,24 +5983,76 @@ async function showCpiBasket(command) {
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the weighted CPI history. Try again."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
-  const entry={kind:"cpiExclusion",ids,exclusionRate:rate,exclusionOfficial:Boolean(series.exclusion_official),
+  const entry={kind:"cpiExclusion",ids,basketCategories:categoryIds,exclusionRate:rate,exclusionOfficial:Boolean(series.exclusion_official),
     sourceUnit:"percent",label:"CPI excluding "+series.exclusion_category+" · "+horizons[rate]+" (unadjusted)",
     style:basketLineStyle(command)};
   const result=deriveChartValues(entry,[series],"series");
-  const period=command.period || (command.months ? recentCommandPeriod(command.months) : null);
+  const period=edit ? [$("start").value,$("end").value] : command.period || (command.months ? recentCommandPeriod(command.months) : null);
   if (!result?.values.some((value,i)=>Number.isFinite(value) &&
       (!period?.[0] || result.input.dates[i]>=period[0]) && (!period?.[1] || result.input.dates[i]<=period[1])))
     return {error:"This exclusion has no weighted CPI data for the requested dates."};
-  if (command.addToChart && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
-  if (!command.addToChart) {
+  if ((command.addToChart || edit) && !edit?.entry && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  if (edit) applyBasketEdit(entry,edit);
+  else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
     await changeSelection([]);
   } else chartAnalysis.push(entry);
-  if (period) setCommandDateRange(period);
+  if (period && !edit) setCommandDateRange(period);
   draw();renderSources();
-  const description=command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
+  const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
   return {message:description+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")+
     (command.broaderCategory ? " The published category includes other major appliances." : "")};
+}
+
+async function extendInflationExclusion(command) {
+  const plotted=findCommandSeries(command.category,chartSeries());
+  const isCategory=[command.pce,command.cpi].some(part=>part?.categoryId || part?.categoryGroups || part?.categoryChoices);
+  const removePlotted=()=>removeContextualSeries({action:"deselect"},
+    {id:plotted.series.id,label:legendSeriesName(plotted.series)});
+  if (!isCategory && plotted.series)
+    return removePlotted();
+  const pceBaseIds={1:"headline",374:"core",377:"market",402:"marketCore"};
+  const publishedPce={
+    pce_detail_price_2:["headline",[150]],pce_detail_price_150:["headline",[2]],
+    pce_detail_price_372:["headline",[73]],pce_detail_price_373:["headline",[371]],
+    pce_detail_price_374:["headline",[370]],pce_detail_price_375:["core",[150]],
+    pce_detail_price_376:["core",[2]],pce_detail_price_400:["market",[380]],pce_detail_price_402:["market",[399]]
+  };
+  const baskets=chartAnalysis.flatMap(entry=>{
+    if (entry.kind==="pceExclusion") return [{
+      kind:"pce",entry,basis:entry.basketBasis || pceBaseIds[entry.ids[0].split("_").at(-1)] || "headline",
+      categoryIds:entry.basketCategories || entry.ids.filter((_,i)=>i>=2 && i%2===0)
+        .map(id=>Number(id.split("_").at(-1))),rate:entry.exclusionRate,quarterly:entry.quarterly,label:entry.label
+    }];
+    if (entry.kind==="cpiExclusion") return [{
+      kind:"cpi",entry,categoryIds:entry.basketCategories || publishedCpiExclusions[entry.ids[0]] || entry.ids,
+      rate:entry.exclusionRate,label:entry.label
+    }];
+    return [];
+  });
+  if (!baskets.length) {
+    for (const series of chartSeries()) {
+      const id=series.id, rate=selectedSeriesRate(series,$("rate").value);
+      const pce=publishedPce[id] || (id==="headline" ? ["headline",[]] : id==="core" ? ["core",[]] : null);
+      if (pce) baskets.push({kind:"pce",selectedId:id,basis:pce[0],categoryIds:pce[1],rate,
+        quarterly:quarterlyChart(),label:legendSeriesName(series)});
+      else if (id==="cpi" || id==="cpi_detail_sa0" || publishedCpiExclusions[id])
+        baskets.push({kind:"cpi",selectedId:id,categoryIds:publishedCpiExclusions[id] || [],rate:rate==="reported" ? "year" : rate,
+          label:legendSeriesName(series)});
+    }
+  }
+  if (!baskets.length) {
+    if (plotted.series) return removePlotted();
+    return {error:"Plot a PCE or CPI inflation basket before excluding another category.",keepChart:true};
+  }
+  const key="exclusion-basket:"+command.category;
+  const choices=baskets.map((basket,i)=>({id:"basket-"+i,name:basket.label}));
+  const choice=choices.findIndex(item=>item.id===commandChoiceOverrides?.get(key));
+  const current=baskets.length===1 ? baskets[0] : baskets[choice];
+  if (!current) return {error:"Which plotted basket should I edit?",candidates:choices,choiceKey:key,keepChart:true};
+  const request={...command[current.kind],rate:current.rate,basis:current.basis};
+  const result=await (current.kind==="pce" ? showPceBasket(request,current) : showCpiBasket(request,current));
+  return result.error ? {...result,keepChart:true} : result;
 }
 
 async function showGap(command) {
@@ -7191,6 +7290,7 @@ async function executeChartCommand(input,prepared) {
   }
   if (command.action==="pceBasket") return showPceBasket(command);
   if (command.action==="cpiBasket") return showCpiBasket(command);
+  if (command.action==="extendInflationExclusion") return extendInflationExclusion(command);
   if (command.action==="expectationsSpread") return showExpectationsSpread(command);
   if (command.action==="contributions") return showContributions(command,intent);
   if (command.action==="removeReference") {
@@ -7233,6 +7333,25 @@ async function executeChartCommand(input,prepared) {
     draw();renderSources();
     return {message:"Added a "+(command.target ? line.label : label)+" line.",
       ...(line.referenceLabel ? {} : {referencePrompt:{line,label}})};
+  }
+  if (command.action==="changeReference") {
+    const matches=chartAnalysis.filter(line=>line.kind==="reference" && (!command.targetOnly || line.target) &&
+      (command.previousLevel===undefined || line.level===command.previousLevel));
+    if (!matches.length) return {error:"There is no matching reference line on the current chart.",keepChart:true};
+    const key="change-reference:"+command.level;
+    const candidates=matches.map((line,i)=>({id:"reference-"+i,name:line.label}));
+    const choice=candidates.findIndex(item=>item.id===commandChoiceOverrides?.get(key));
+    const line=matches.length===1 ? matches[0] : matches[choice];
+    if (!line) return {error:"Which reference line should I change?",candidates,choiceKey:key,keepChart:true};
+    if (line.level===command.level) return {message:"The "+line.label+" line is already on the chart."};
+    if (chartAnalysis.some(other=>other!==line && other.kind==="reference" && other.level===command.level))
+      return {error:"A "+command.level+"% reference line is already on the chart.",keepChart:true};
+    if (line.referenceLabel===line.label || line.referenceLabel===line.level+"%")
+      line.referenceLabel=command.level+"%"+(line.referenceLabel===line.label && line.target ? " target" : "");
+    line.level=command.level;
+    line.label=command.level+"% "+(line.target ? "target" : "reference");
+    draw();renderSources();
+    return {message:"Changed the line to "+line.label+"."};
   }
   if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="industry") return showIndustryChart(command);
@@ -7897,7 +8016,7 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
-        if (outcome.error) markUnanswered(true);
+        if (outcome.error && !outcome.keepChart) markUnanswered(true);
         showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
