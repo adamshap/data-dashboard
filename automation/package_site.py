@@ -28,8 +28,13 @@ def package(output):
     with gzip.open(ROOT/'pce-detail-data.json.gz','rt',encoding='utf-8') as source:
         detail.write_text(json.dumps(add_rates(json.load(source)),separators=(',',':'),ensure_ascii=False),encoding='utf-8')
     shutil.copy2(ROOT/'pce-detail-manifest.json',output/'pce-detail-manifest.json')
-    for prefix in ('','spending-','labor-','financial-','fiscal-','pce-detail-'):stage(output,prefix)
+    cpi=output/'cpi-detail-data.json'
+    cpi.write_bytes(gzip.decompress((ROOT/'cpi-detail-data.json.gz').read_bytes()))
+    shutil.copy2(ROOT/'cpi-detail-manifest.json',output/'cpi-detail-manifest.json')
+    for prefix in ('','spending-','labor-','financial-','fiscal-','pce-detail-','cpi-detail-'):stage(output,prefix)
     detail.unlink()
+    cpi.unlink()
+    (output/'treasury-curves.json').write_bytes(gzip.decompress((ROOT/'treasury-curves.json.gz').read_bytes()))
     image_url=generate(output)
     spending_image=generate_spending(output)
     labor_image=generate_labor(output)
