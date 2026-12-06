@@ -37,6 +37,7 @@ jobs:
           node automation/tests/test_barometer_rendering.js
           node automation/tests/test_chart_styles.js
           node automation/tests/test_chart_commands.js
+          node automation/tests/test_chart_switches.js 10000
           node automation/tests/test_chart_genie_pce.js 4000
           node automation/tests/test_chart_axes.js
           node automation/tests/test_y_axis_commands.js

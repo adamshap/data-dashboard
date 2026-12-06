@@ -1553,15 +1553,18 @@ function renderPicker() {
       input.setAttribute("aria-label", "Compare " + seriesLabel(s));
       label.append(input, document.createTextNode(pickerSeriesName(s)+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "")));
       fieldset.append(label);
-      input.addEventListener("change", () => {
+      input.addEventListener("change", async () => {
         const choice=pendingSelection || selected;
         if (input.checked && choice.length >= 5) {
           input.checked = false;
           return;
         }
-        changeSelection(
-          input.checked ? [...choice, id] : choice.filter((x) => x !== id),
-        );
+        const before=(treasuryCurveQuery || recessionQuery) ? captureChartEdit() : null;
+        const changed=await changeSelection(input.checked ? [...choice,id] : choice.filter(item=>item!==id));
+        if (changed && before) {
+          showPrimaryChart();
+          rememberChartEdit(before);
+        }
       });
     }
     let host=$("series-menu");
@@ -6380,13 +6383,43 @@ async function undoChartEdit() {
   rememberViewPreferences();
   return {message:"Undid the last chart change."};
 }
+const primaryPlotCommands=new Set([
+  "range","compare","briefingChart","catalogQuestion","categoryPriceIndex","contributions","pceBasket",
+  "expectationsSpread","cyclicalPceChoice","cyclicalComponentOnly","addChartSeries","select","repeatChart","anchoredPath",
+]);
+function showPrimaryChart() {
+  if (treasuryCurveQuery) clearTreasuryCurve();
+  if (recessionQuery) clearRecessionComparison();
+  rememberViewPreferences();
+}
+function primaryChartView({treasuryCurveQuery,recessionQuery,lastChartPlot,eventLineIndex,...view}) {
+  return JSON.stringify(view);
+}
 async function runChartCommand(input,prepared) {
   const command=prepared || ChartCommands.parse(input);
   if (command?.action==="undoChart") return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
-  try {return await executeSubmittedChartCommand(input,command);}
-  finally {chartEditDepth--;rememberChartEdit(before);}
+  try {
+    const outcome=await executeSubmittedChartCommand(input,command);
+    if (before && !outcome.error && !outcome.completion && !outcome.stylePrompt && !outcome.showHelp && !outcome.links) {
+      if (command?.action==="treasuryCurve" && recessionQuery) {
+        clearRecessionComparison();
+        rememberViewPreferences();
+      } else if (command?.action==="recessionCompare" && treasuryCurveQuery) {
+        clearTreasuryCurve();
+        rememberViewPreferences();
+      } else if (!["treasuryCurve","recessionCompare"].includes(command?.action) &&
+          (treasuryCurveQuery || recessionQuery) &&
+          (!command || primaryPlotCommands.has(command.action) || primaryChartView(before)!==primaryChartView(chartViewSnapshot()))) {
+        showPrimaryChart();
+      }
+    }
+    return outcome;
+  } finally {
+    chartEditDepth--;
+    rememberChartEdit(before);
+  }
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const benchmarks=Array.from(String(input).matchAll(/\b(s\s*(?:&|and)\s*p(?:\s*(?:500|index))?|sp500|spx|nasdaq(?:[ -]?(?:composite|100))?|ndx)\b/gi),match=>match[0]);
