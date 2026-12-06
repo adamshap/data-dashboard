@@ -113,7 +113,7 @@
       if (labor && result.units !== (employment ? "thousands" : wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
       if (employment && (result.estimator_method !== "xgboost-payroll-consensus-residual-v2" || result.kind !== "employment")) throw Error("Employment model updating");
       if (labor && !employment && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== (wage ? "wage" : "tightness"))) throw Error("Labor model updating");
-      if (activity && result.estimator_method !== "xgboost-direct-gdp-v3") throw Error("Activity model updating");
+      if (activity && (result.estimator_method !== "xgboost-direct-nowcast-consensus-v1" || !Number.isFinite(result.consensus))) throw Error("Activity model updating");
       if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(gdp || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
       if (forecast && (result.kind !== "next_quarter_gdp" || result.estimator_method !== "xgboost-direct-gdp-consensus-v1" ||
@@ -147,7 +147,7 @@
         root.querySelector(".barometer-period").textContent = formatMonth(firstForecastMonth)+" – "+formatMonth(result.target_end);
       }
       root.querySelector(".barometer-instrument").removeAttribute("hidden");
-      if (forecast) {
+      if (gdp) {
         const detail = "Survey consensus "+displayValue(result.consensus);
         root.querySelector(".barometer-reading").setAttribute("title",detail);
         const dial = root.querySelector(".barometer-dial");

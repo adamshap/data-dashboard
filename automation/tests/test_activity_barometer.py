@@ -1,11 +1,12 @@
 from pathlib import Path
 import sys, unittest
+from datetime import date
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from activity_barometer import dataset,training_indices,potential,dial_position,quarter_momentum,fit,predict,PARAMETERS,validate_input_vintage,run
 from unittest.mock import patch
-from activity_barometer import publication_lag
+from activity_barometer import publication_lag, CONSENSUS_ID
 
 class ActivityBarometerTests(unittest.TestCase):
     def test_source_reordering_preserves_trained_feature_positions(self):
@@ -62,6 +63,28 @@ class ActivityBarometerTests(unittest.TestCase):
         self.assertNotIn(origin,training_indices(dates,y,available,dates.get_loc('2026-09')))
         self.assertIn(origin,training_indices(dates,y,available,dates.get_loc('2026-10')))
         self.assertTrue(np.isnan(y[-1]),'The next quarter has no realized GDP at the live origin')
+
+    def test_consensus_is_only_available_after_its_public_release(self):
+        q=pd.Period('2026Q4',freq='Q')
+        surveys=pd.DataFrame([
+            dict(target=q,released=date(2026,8,14),consensus=2.1),
+            dict(target=q,released=date(2026,11,16),consensus=2.3),
+            dict(target=q+1,released=date(2026,11,16),consensus=8.0),
+        ])
+        for origin,expected in [('2026-11-15',2.1),('2026-11-16',2.3),('2026-12-01',2.3)]:
+            _,X,_,_,features,specs=dataset(self.fixture(),origin,surveys=surveys)
+            self.assertEqual(X[-1,features.index(CONSENSUS_ID)],expected)
+            self.assertEqual(specs[-1]['id'],CONSENSUS_ID)
+
+    def test_training_can_exclude_2020_gdp_outcomes(self):
+        dates=pd.period_range('2019-01','2021-06',freq='M')
+        for horizon in (0,1):
+            quarters=dates.asfreq('Q-DEC')+horizon
+            available=quarters.asfreq('M','end')+1
+            ix=training_indices(dates,np.ones(len(dates)),available,len(dates)-1,(2020,))
+            self.assertTrue(all(quarters[ix].year!=2020))
+            self.assertIn(2019,quarters[ix].year)
+            self.assertIn(2021,quarters[ix].year)
 
     def test_housing_uses_year_over_year_growth_and_twelve_lags(self):
         data=self.fixture()
