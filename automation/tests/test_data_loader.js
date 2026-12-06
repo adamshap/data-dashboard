@@ -4,9 +4,12 @@ const packed=(id,value)=>({id,rates:{year:{start:1,values:[value,null,value+1]}}
 const series=(id)=>({id,rates:{year:[]},levels:[],history_url:id+'.json'});
 const snapshot=(version,value)=>({browser_schema:1,version,dates:['a','b','c','d'],series:[{...series('default'),history:packed('default',value)},series('extra')]});
 const files={'first.json':snapshot('v1',2),'second.json':snapshot('v2',7),'extra.json':packed('extra',5)};
-const staging=process.argv[2],calls=[],window={};let fail=false;
+const staging=process.argv[2],calls=[],window={},faults=[];let fail=false;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader.js'),'utf8'),{window,fetch:async(url,options)=>{
  calls.push({url,cache:options.cache});if(fail)throw Error('offline');
+ const fault=faults.shift();
+ if(fault instanceof Error)throw fault;
+ if(fault)return {ok:false,status:fault};
  const payload=files[url] || (staging && fs.existsSync(path.join(staging,url)) ? JSON.parse(fs.readFileSync(path.join(staging,url),'utf8')) : null);
  return {ok:!!payload,json:async()=>structuredClone(payload)};
 }});
@@ -28,6 +31,18 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
  const legacy=await loader.load({version:'legacy'},'',['old']);
  assert.equal(legacy.series[0].rates.year[0],2,'Older manifests retain their complete-snapshot fallback');
  assert.ok(calls.every(c=>c.cache==='force-cache'),'Only content/version-addressed payloads reuse the HTTP cache');
+ for(const fault of [503,new TypeError('network')]){
+  faults.push(fault);
+  const start=calls.length;
+  await Promise.all([loader.load(m,'',[]),loader.load(m,'',[])]);
+  assert.deepEqual(calls.slice(start).map(c=>c.cache),['force-cache','reload']);
+ }
+ for(const statuses of [[404],[503,503]]){
+  faults.push(...statuses);
+  const start=calls.length;
+  await assert.rejects(()=>loader.load(m,'',[]),new RegExp('HTTP '+statuses.at(-1)));
+  assert.equal(calls.length-start,statuses.length);
+ }
  files['foreign.json']={browser_schema:1,version:'f1',dates:['c','d','e','f'],
    series:[{...series('borrowed'),history_url:'borrowed.json'}]};
  files['borrowed.json']=packed('borrowed',8);

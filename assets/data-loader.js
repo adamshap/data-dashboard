@@ -2,12 +2,22 @@
 (() => {
   "use strict";
   const pending=new Map();
+  async function download(url) {
+    let response;
+    try {
+      response=await fetch(url,{cache:"force-cache"});
+    } catch (error) {
+      if (error.name!=="TypeError") throw error;
+    }
+    if (!response || [408,500,502,503,504].includes(response.status)) {
+      response=await fetch(url,{cache:"reload"});
+    }
+    if (!response.ok) throw Error("Data unavailable (HTTP "+response.status+")");
+    return response.json();
+  }
   async function read(url) {
     if (!pending.has(url)) {
-      const request=fetch(url,{cache:"force-cache"}).then(r=>{
-        if (!r.ok) throw Error("Data unavailable");
-        return r.json();
-      });
+      const request=download(url);
       pending.set(url,request);
       request.finally(()=>pending.delete(url)).catch(()=>{});
     }
