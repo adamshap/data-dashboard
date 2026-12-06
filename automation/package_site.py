@@ -71,10 +71,6 @@ def package(output):
                         .replace('NOWCAST_READING',f'{value:.2f}% ({monthly:.2f}% m/m)')
                         .replace('<!-- PCE release status -->', f'<p class="note">{status}</p>' if status else '').replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
-                for j, later, release_status in forecasts[1:]:
-                    pace = 100*math.expm1(math.log1p(later/100)/12)
-                    suffix = " · "+release_status if release_status else ""
-                    readings += f'<p class="note">{inflation_dates[j]}: {later:.2f}% annualized ({pace:.2f}% m/m){suffix}</p>'
             else:
                 html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('<!-- PCE release status -->','<p class="note">No current estimate available.</p>')
                 html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')
@@ -88,9 +84,8 @@ def package(output):
                     history.append(dict(date=day, value=round(value,4), position=max(0,min(1,0.5+(value-2)/12))))
                 html = html.replace('id="pce-nowcast-history">[]', 'id="pce-nowcast-history">'+json.dumps(history,separators=(',',':')))
                 error = mean(abs(monthly) for _, monthly, _ in complete)
-                readings += (f'<p class="note">After CPI and PPI, the average absolute error was {error:.2f} percentage point '
-                             f'month-over-month across {len(complete)} months ({complete[0][0]} to {complete[-1][0]}), '
-                             'tested against the first published PCE reading.</p>')
+                readings = (f'<p class="note">Average monthly error after both releases was {error:.2f} percentage point '
+                            f'across {len(complete)} months, measured against first-release PCE.</p>')
             html = html.replace('<!-- PCE nowcast readings -->', readings)
         for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js'):
             version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
