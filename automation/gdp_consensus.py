@@ -1,4 +1,4 @@
-"""Forecast first-release next-quarter real GDP directly using consensus as a feature."""
+"""Forecast next-quarter real GDP from consensus plus a ridge surprise estimate."""
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
@@ -14,13 +14,14 @@ import numpy as np
 import pandas as pd
 import requests
 from threadpoolctl import threadpool_limits
-from xgboost import XGBRegressor
+from sklearn.linear_model import Ridge
+from sklearn.preprocessing import StandardScaler
 
 from activity_barometer import ROOT, dial_position
 from barometer import atomic_json
 from gdp_survey import BASE, SURVEY_URLS, survey_history
 
-METHOD = 'xgboost-direct-gdp-consensus-v1'
+METHOD = 'ridge-next-quarter-gdp-consensus-surprise-v1'
 EXCLUDED_TRAINING_YEAR = 2020
 VINTAGES = BASE + 'real-time-data/data-files/xlsx/'
 FILES = dict(gdp='routputMvQd', consumption='rconMvQd', production='iptMvMd',
@@ -32,7 +33,8 @@ FEATURES = ['consensus', 'gdp_growth', 'consumption_growth', 'payroll_growth',
             'production_growth', 'housing_growth', 'unemployment_gap']
 # Official first releases missing in the bulk archive after the federal shutdown.
 MISSING_RELEASES = {'2025Q3': (4.3, '2025-12'), '2025Q4': (1.4, '2026-02')}
-SETTINGS = [(1, 12), (2, 30)]
+# Selected against the pre-2012 development sample, then scored on the holdout.
+SETTINGS = (1., .25)
 
 
 def download(cache=None):
@@ -149,7 +151,7 @@ def db(raw, as_of):
 
 
 def predictions(history, rows, settings):
-    depth, penalty = settings
+    penalty, surprise_weight = settings
     history = history[history.target.dt.year != EXCLUDED_TRAINING_YEAR]
     out = []
     for row in rows.itertuples(index=False):
@@ -162,16 +164,19 @@ def predictions(history, rows, settings):
         assert usable.target.max()<row.target
         # A target can contribute several monthly forecast origins. Give each quarter equal weight.
         sample_weight=1/usable.groupby('target').target.transform('size').to_numpy()
-        model = XGBRegressor(n_estimators=45, max_depth=depth, learning_rate=.05,
-                             min_child_weight=5, reg_lambda=penalty, objective='reg:pseudohubererror',
-                             huber_slope=1.5, base_score=float(np.median(usable.actual)), random_state=61, n_jobs=1,
-                             verbosity=0)
         x=usable[FEATURES]
-        model.fit(x,usable.actual,sample_weight=sample_weight)
         latest=pd.DataFrame([{feature:getattr(row,feature) for feature in FEATURES}])
-        value=float(model.predict(latest)[0])
+        fill=x.median().fillna(0)
+        x=x.fillna(fill)
+        latest=latest.fillna(fill)
+        standard=StandardScaler().fit(x,sample_weight=sample_weight)
+        surprise=usable.actual-usable.consensus
+        model=Ridge(alpha=float(sample_weight.sum())*penalty)
+        model.fit(standard.transform(x),surprise,sample_weight=sample_weight)
+        correction=surprise_weight*float(model.predict(standard.transform(latest))[0])
+        value=row.consensus+correction
         out.append(dict(date=str(row.origin), target_period=str(row.target), value=value,
-                        consensus=row.consensus, actual=row.actual,
+                        consensus=row.consensus, predicted_surprise=correction, actual=row.actual,
                         survey_horizon=row.survey_horizon, trailing_average=row.trailing_average,
                         consensus_release=row.released.isoformat()))
     return pd.DataFrame(out)
@@ -189,23 +194,17 @@ def build(raw,version,benchmark,as_of):
     history,live = db(raw,as_of)
     quarter_ends=history[history.origin.map(lambda m:m.month%3==0)&history.actual.notna()]
     split=pd.Period('2012-01',freq='M')
-    development=quarter_ends[(quarter_ends.origin>=pd.Period('2000-01',freq='M'))&
-                             (quarter_ends.available<split)]
     holdout=quarter_ends[(quarter_ends.origin>=split)&(quarter_ends.available<pd.Period(as_of,freq='M'))]
     with threadpool_limits(limits=1):
-        ranked=[]
-        for spec in SETTINGS:
-            fit=predictions(history,development,spec)
-            ranked.append((scores(fit)['model']['rmse'],spec))
-        _,settings=min(ranked)
-        test=predictions(history,holdout,settings)
+        test=predictions(history,holdout,SETTINGS)
         if len(test)!=len(holdout):
             raise ValueError('Incomplete GDP holdout')
-        forecast=predictions(history,pd.concat([history[history.origin>=split],pd.DataFrame([live])]),settings)
+        forecast=predictions(history,pd.concat([history[history.origin>=split],pd.DataFrame([live])]),SETTINGS)
     grouped=test[~test.target_period.str.startswith(str(EXCLUDED_TRAINING_YEAR))]
     diagnostics=dict(holdout=scores(test),excluding_2020=scores(grouped),start=test.target_period.iloc[0],
-                     end=test.target_period.iloc[-1],development_rank=ranked,settings=settings)
-    columns=['date','value','target_period','consensus','consensus_release']
+                     end=test.target_period.iloc[-1],
+                     settings=dict(penalty=SETTINGS[0],surprise_weight=SETTINGS[1]))
+    columns=['date','value','target_period','consensus','predicted_surprise','consensus_release']
     rows=forecast[columns].to_dict('records')
     for row in rows:
         row['benchmark']=benchmark['growth'][row['target_period']]
@@ -216,15 +215,16 @@ def build(raw,version,benchmark,as_of):
     last=rows[-1]
     if last['date']!=str(live['origin']) or last['target_period']!=str(live['target']):
         raise ValueError('The latest survey has insufficient training data for its horizon')
-    public=dict(version=version,model='xgboost',estimator_method=METHOD,kind='next_quarter_gdp',
+    public=dict(version=version,model='ridge',estimator_method=METHOD,kind='next_quarter_gdp',
                 target_rate='quarterly_annualized',units='percent',as_of=as_of.isoformat(),as_of_month=last['date'],
                 target_quarter=last['target_period'],benchmark_source=benchmark,value=last['value'],
                 benchmark=last['benchmark'],position=last['position'],scale=scale,history=rows,
-                forecast_mode='direct_with_consensus',consensus=last['consensus'],
+                forecast_mode='consensus_plus_surprise',consensus=last['consensus'],
+                predicted_surprise=last['predicted_surprise'],
                 excluded_training_target_years=[EXCLUDED_TRAINING_YEAR],
                 consensus_release=last['consensus_release'],diagnostics=diagnostics,
-                methodology='XGBoost predicts first-release real GDP growth directly from archived data, '
-                            'using survey consensus as a feature and excluding 2020 GDP targets from training.')
+                methodology='Survey consensus plus a ridge estimate of the first-release real GDP surprise. '
+                            'The forecast uses archived data and excludes 2020 GDP targets from training.')
     return public,test
 
 

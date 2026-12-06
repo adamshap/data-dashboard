@@ -107,19 +107,18 @@
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
       if (employment ? result.target_rate !== "monthly_change" : wage || gdp ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== horizon) throw Error("Barometer horizon unavailable");
-      const expectedModel = forecast || labor ? "xgboost" : "ridge";
+      const expectedModel = labor ? "xgboost" : "ridge";
       if (result.model !== expectedModel) throw Error("Barometer model updating");
       if (!gdp && !labor && result.target_rate !== (horizon === 12 ? "forward_twelve_month" : "forward_three_month_annualized")) throw Error("Forecast rate unavailable");
       if (labor && result.units !== (employment ? "thousands" : wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
       if (employment && (result.estimator_method !== "xgboost-payroll-consensus-residual-v2" || result.kind !== "employment")) throw Error("Employment model updating");
       if (labor && !employment && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== (wage ? "wage" : "tightness"))) throw Error("Labor model updating");
-      if (activity && (result.estimator_method !== "ridge-gdp-consensus-surprise-v1" ||
-        !Number.isFinite(result.consensus) || !Number.isFinite(result.predicted_surprise) ||
-        Math.abs(result.value - result.consensus - result.predicted_surprise)>1e-8)) throw Error("Activity model updating");
+      if (activity && result.estimator_method !== "ridge-gdp-consensus-surprise-v1") throw Error("Activity model updating");
+      if (gdp && (![result.value,result.consensus,result.predicted_surprise].every(Number.isFinite) ||
+        Math.abs(result.value - result.consensus - result.predicted_surprise)>1e-8)) throw Error("GDP model updating");
       if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(gdp || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
-      if (forecast && (result.kind !== "next_quarter_gdp" || result.estimator_method !== "xgboost-direct-gdp-consensus-v1" ||
-        !Number.isFinite(result.consensus) || !Number.isFinite(result.value) ||
+      if (forecast && (result.kind !== "next_quarter_gdp" || result.estimator_method !== "ridge-next-quarter-gdp-consensus-surprise-v1" ||
         !/^\d{4}Q[1-4]$/.test(result.target_quarter) || result.history.some(row=>!/^\d{4}Q[1-4]$/.test(row.target_period))))
         throw Error("Next-quarter GDP forecast unavailable");
       const latestValue = result.history.at(-1).value;

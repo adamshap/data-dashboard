@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pandas as pd
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from gdp_consensus import opportunity, predictions, FEATURES
+from gdp_consensus import opportunity, predictions, FEATURES, SETTINGS
 
 
 class GDPConsensusTests(unittest.TestCase):
@@ -40,13 +40,14 @@ class GDPConsensusTests(unittest.TestCase):
         live=pd.DataFrame([dict(origin=origin,target=pd.Period('2027Q2',freq='Q'),
                                 survey_horizon=1,actual=float('nan'),trailing_average=2.2,
                                 released=date(2026,11,16),**inputs)])
-        reference=predictions(pd.DataFrame(rows),live,(1,12))
+        reference=predictions(pd.DataFrame(rows),live,SETTINGS)
         for excluded in (withheld,covid):
-            with_extra=predictions(pd.DataFrame([*rows,excluded]),live,(1,12))
+            with_extra=predictions(pd.DataFrame([*rows,excluded]),live,SETTINGS)
             pd.testing.assert_frame_equal(reference,with_extra)
-        self.assertAlmostEqual(reference.value.iloc[0],2.5)
-        changed_consensus=predictions(pd.DataFrame(rows),live.assign(consensus=4.),(1,12))
-        self.assertAlmostEqual(changed_consensus.value.iloc[0],reference.value.iloc[0])
+        self.assertAlmostEqual(reference.predicted_surprise.iloc[0],.125)
+        self.assertAlmostEqual(reference.value.iloc[0],2.125)
+        changed_consensus=predictions(pd.DataFrame(rows),live.assign(consensus=4.),SETTINGS)
+        self.assertAlmostEqual(changed_consensus.value.iloc[0],4.125)
 
 
 if __name__=='__main__':
