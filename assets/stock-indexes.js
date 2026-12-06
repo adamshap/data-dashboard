@@ -1,13 +1,5 @@
 "use strict";
 const StockIndexes = (() => {
-  function choose(command={}) {
-    const choiceKey="stock-market-index";
-    const id=commandChoiceOverrides?.get(choiceKey);
-    if (id) return show({...command,indexes:[id]});
-    return {error:"Choose a stock market index.",choiceKey,
-      candidates:[{id:"SP500"},{id:"NASDAQCOM"},{id:"RUT"}],
-      choiceLabels:["S&P 500","Nasdaq Composite","Russell 2000"]};
-  }
   async function show(command,context=[]) {
     if (command.indexes.includes("NASDAQ100"))
       return {message:"Nasdaq-100 history is available from FRED.",links:[["Nasdaq-100 at FRED","https://fred.stlouisfed.org/series/NASDAQ100"]]};
@@ -38,5 +30,5 @@ const StockIndexes = (() => {
     draw();
     return {message};
   }
-  return {choose,show};
+  return {show};
 })();
