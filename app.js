@@ -7529,6 +7529,7 @@ function initChartCommands() {
     const current=input.value;
     clearTimeout(suggestionTimer);
     suggestionRequest?.abort();
+    if (pendingSeries && current.trim()===pendingSeries.parts[0]) return;
     prediction="";
     syncPrediction();
     suggestions.replaceChildren();
@@ -7662,6 +7663,8 @@ function initChartCommands() {
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
     const submit=form.querySelector("button");
     if (submit.disabled) return;
+    clearTimeout(suggestionTimer);
+    suggestionRequest?.abort();
     guide.open=false;
     input.readOnly=true;
     syncPrediction();
