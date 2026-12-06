@@ -4178,10 +4178,13 @@ function findCommandSeries(text,items) {
   // A Treasury maturity identifies the instrument, so leave it intact before parsing rates.
   const instrument=financeSeriesNames.get(rawKey);
   if (instrument && items.includes(instrument)) return {series:instrument};
+  const exactAggregate={cpi:"cpi","industrial production":"industrial_production"};
   const rawTopic=matchingTopicKey(rawKey);
-  const {name,rate,conflictingRates}=rawTopic ? {name:operand} : ChartCommands.seriesQuery(operand);
+  const {name,rate,conflictingRates}=rawTopic && !exactAggregate[rawKey] ? {name:operand} : ChartCommands.seriesQuery(operand);
   if (conflictingRates) return {error:"Choose one rate per series."};
   const query=commandSeriesKey(name);
+  const aggregate=items.find(item=>item.id===exactAggregate[query]);
+  if (aggregate) return {series:aggregate,rate};
   const horizon=ChartCommands.treasuryBreakeven.test(name) && ChartCommands.treasuryBreakevenHorizon(name);
   const id=name.match(/\[([a-z0-9_]+)\]$/i)?.[1]?.toLowerCase() || commandChoiceOverrides?.get(query) ||
     (horizon ? "exp_market_"+horizon : undefined);
