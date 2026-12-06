@@ -1,6 +1,8 @@
 """Stage public files with content-versioned styles and scripts."""
 from pathlib import Path
 import argparse
+import math
+from datetime import date
 import hashlib
 import gzip
 import json
@@ -55,10 +57,24 @@ def package(output):
         if page in ('index.html','chart-genie.html'):html=html.replace(BASE_URL+'preview.png',image_url)
         elif page=='spending.html':html=html.replace(BASE_URL+'spending-preview.png',spending_image)
         else:html=html.replace(BASE_URL+'labor-preview.png',labor_image)
-        if page == 'chart-genie.html':
-            readings = ''.join(f'<p><strong>{inflation_dates[i]} &nbsp; {value:.2f}% annualized ({100*((1+value/100)**(1/12)-1):.2f}% m/m)</strong> · {status}</p>'
-                               for i, value, status in reversed(forecasts))
-            html = html.replace('<!-- PCE nowcast readings -->', readings or '<p>No current estimate available.</p>')
+        if page == 'index.html':
+            readings = ''
+            if forecasts:
+                i, value, status = forecasts[-1]
+                monthly = 100*math.expm1(math.log1p(value/100)/12)
+                # The dial spans +/- 6 annualized percentage points around the 2% target.
+                angle = math.pi * (1-max(0,min(1,0.5+(value-2)/12)))
+                html = (html.replace('NOWCAST_PERIOD',date.fromisoformat(inflation_dates[i]+'-01').strftime('%B %Y'))
+                        .replace('NOWCAST_READING',f'{value:.2f}% ({monthly:.2f}% m/m)')
+                        .replace('NOWCAST_STAGE',status).replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
+                        .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
+                for j, prior, stage in forecasts[:-1]:
+                    pace = 100*math.expm1(math.log1p(prior/100)/12)
+                    readings += f'<p class="note">{inflation_dates[j]}: {prior:.2f}% annualized ({pace:.2f}% m/m) · {stage}</p>'
+            else:
+                html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('NOWCAST_STAGE','No current estimate available.')
+                html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')
+            html = html.replace('<!-- PCE nowcast readings -->', readings)
         for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js'):
             version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')

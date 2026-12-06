@@ -53,9 +53,28 @@
           <h3 id="barometer-heading">The Inflation Barometer</h3>
           <details class="barometer-method"><summary>How it works</summary>
               <p class="note">The barometer starts with core PCE inflation over the past year. Ridge regression adjusts that pace using 80 indicators, based on their recent momentum and how far they are from their own trends.</p>
-              <p class="note">Each barometer shows the model's forecast for headline PCE inflation over the next 3 or 12 months. The 3-month forecast is annualized. The midpoint is 2%.</p>
+              <p class="note">The 3-month and 12-month barometers show the model's forecast for headline PCE inflation over the next 3 or 12 months. The 3-month forecast is annualized. The midpoint is 2%.</p>
             </details>
           <div class="barometer-grid">
+          <section id="pce-nowcast-barometer" aria-labelledby="pce-nowcast-heading">
+            <h4 id="pce-nowcast-heading">Monthly headline PCE nowcast</h4>
+            <span class="barometer-period">NOWCAST_PERIOD</span>
+            <div class="barometer-pair"><div class="barometer-visual">
+              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Monthly headline PCE inflation nowcast relative to the 2% target">
+                <defs><linearGradient id="pce-nowcast-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#pce-nowcast-temperature)" stroke-width="12" stroke-linecap="round"/>
+                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label">2% target</text>
+                <line class="barometer-needle" x1="240" y1="207" x2="NOWCAST_X" y2="NOWCAST_Y"/>
+                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                <text x="52" y="245" class="barometer-dial-label">Below target</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above target</text>
+                <text x="240" y="248" text-anchor="middle" class="barometer-reading">NOWCAST_READING</text>
+                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Annualized (monthly change)</text>
+              </svg>
+            </div></div>
+            <p class="note">NOWCAST_STAGE</p>
+            <!-- PCE nowcast readings -->
+          </section>
           <section id="inflation-3-barometer" aria-labelledby="inflation-3-heading">
             <h4 id="inflation-3-heading">3-month forecast</h4>
             <span class="barometer-period"></span>
