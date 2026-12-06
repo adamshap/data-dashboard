@@ -6446,6 +6446,7 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="chooseStockIndex") return StockIndexes.choose();
   if (parsedCommand?.action==="stockIndex") {
     const requested=parsedCommand.macro || [];
     const items=parsedCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);

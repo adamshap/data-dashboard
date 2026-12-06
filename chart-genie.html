@@ -185,11 +185,13 @@
         <details id="stock-indexes">
           <summary>Stock indexes</summary>
           <div class="stock-index-controls" aria-label="Stock index">
-            <button type="button" data-index="NASDAQCOM">Nasdaq Composite</button>
-            <button type="button" data-index="NASDAQ100">Nasdaq-100</button>
             <button type="button" data-index="SP500">S&amp;P 500</button>
+            <button type="button" data-index="NASDAQCOM">Nasdaq Composite</button>
+            <button type="button" data-index="RUT">Russell 2000</button>
           </div>
-          <p id="stock-index-caption"></p>
+          <p id="stock-index-caption" role="status"></p>
+          <div class="index-history-plot" hidden><canvas aria-label="Historical stock index levels" role="img"></canvas></div>
+          <p id="stock-index-credit" hidden></p>
           <iframe title="Stock index chart from FRED" hidden></iframe>
           <a id="stock-index-source" hidden>Open this graph on FRED</a>
         </details>
