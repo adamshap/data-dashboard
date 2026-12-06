@@ -1481,10 +1481,10 @@ function changeSelection(next) {
   applySelection(next);
   return true;
 }
-function applySelection(next) {
+function applySelection(next,{preserveDateRange=false}={}) {
   pendingSelection=null;
   $("chart-feedback").textContent="";
-  const followLatest = $("end").value === latest();
+  const followLatest = !preserveDateRange && $("end").value === latest();
   selected = next;
   if (spendingRankingContext && !selected.includes(spendingRankingContext.id)) spendingRankingContext=undefined;
   if (data.nativeDates) for (const side of ["start","end"]) {
@@ -2165,10 +2165,13 @@ function scatterAxis(ref,quarterly) {
 function scatterAxes(view) {
   return view.secondY ? [view.y,view.x,view.secondY] : [view.y,view.x];
 }
+function scatterQuarterly(refs) {
+  return refs.some(ref=>ref.id ? data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
+    : chartAnalysis.some(line=>line.label===ref.analysis && line.quarterly));
+}
 function scatterModel(view,start,end) {
   const refs=scatterAxes(view);
-  const quarterly=refs.some(ref=>ref.id ? data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
-    : chartAnalysis.some(line=>line.label===ref.analysis && line.quarterly));
+  const quarterly=scatterQuarterly(refs);
   const [y,x,secondY]=refs.map(ref=>scatterAxis(ref,quarterly));
   if (!x || !y || (view.secondY && !secondY)) return null;
   const daily=Boolean(x.stock && y.stock && (!secondY || secondY.stock) && !quarterly);
@@ -2339,6 +2342,46 @@ async function showScatter(command) {
   draw();renderSources();
   return {message:"Showing "+model.title+" as a scatter plot."+
     (view.regression && model.plots.some(plot=>!plot.regression) ? " A regression is unavailable for one or more series." : "")};
+}
+async function setScatterXAxis(command) {
+  if (!scatterView) return {error:"Open a scatter plot before changing its X axis.",keepChart:true};
+  const snapshot=data, previous=scatterView;
+  const axes=scatterAxes(previous);
+  const analysis=axes.find(ref=>ref.analysis && commandSeriesKey(ref.analysis)===commandSeriesKey(command.series));
+  const match=analysis ? null : findCommandSeries(command.series,snapshot.series);
+  if (match?.error) return {...match,keepChart:true};
+  const id=match?.series.id;
+  const existing=axes.findIndex(ref=>analysis ? ref===analysis : ref.id===id);
+  const horizontal=existing<0 ? {id} : {...axes[existing]};
+  const oldX=axes[1];
+  axes[1]=horizontal;
+  if (existing>=0 && existing!==1) axes[existing]=oldX;
+  const requested=command.rate || match?.rate;
+  if (requested && match) {
+    const quarterly=scatterQuarterly(axes);
+    const item=quarterly ? asQuarterlySeries(match.series,snapshot.dates) : match.series;
+    horizontal.rate=commandRateChoice(item,requested,quarterly);
+    if (!horizontal.rate) return {error:"That series does not publish the requested rate at this frequency.",keepChart:true};
+  }
+  if (existing===1 && horizontal.rate===oldX.rate) return {message:"That series is already on the X axis."};
+  if (existing<0) {
+    try {await DashboardData.ensure(snapshot,[id]);}
+    catch {return {error:"Could not load that series.",keepChart:true};}
+    if (data!==snapshot || scatterView!==previous)
+      return {error:"The chart changed while loading the series. Try again.",keepChart:true};
+  }
+  const [y,x,secondY]=axes;
+  const view={...previous,x,y,secondY};
+  const model=scatterModel(view,$("start").value,$("end").value);
+  if (!model || model.plots.some(plot=>plot.points.length<2))
+    return {error:"That X axis leaves fewer than two paired observations for a series in this date range.",keepChart:true};
+  scatterView=view;
+  if (existing<0) {
+    const keepOld=chartAnalysis.some(entry=>entry.ids?.includes(oldX.id));
+    const next=keepOld ? selected : selected.filter(seriesId=>seriesId!==oldX.id);
+    applySelection([...new Set([...next,id])],{preserveDateRange:true});
+  } else {draw();renderSources();}
+  return {message:"Put "+model.x.name+" on the X axis."};
 }
 function setScatterRegression(enabled) {
   if (!scatterView) return {error:"Open a scatter plot before adding a regression.",keepChart:true};
@@ -7294,6 +7337,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     }
     command={...command,series:resolved[0],other:resolved[1],...(resolved[2] ? {secondY:resolved[2]} : {})};
   }
+  if (command?.action==="scatterXAxis") return setScatterXAxis(command);
   if (command?.action==="keepPlotted") {
     const items=chartSeries(), key="keep:"+input.toLowerCase();
     const chosen=commandChoiceOverrides?.get(key);
