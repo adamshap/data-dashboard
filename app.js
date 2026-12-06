@@ -6765,20 +6765,85 @@ async function showTreasuryCurve(command) {
 }
 
 const chartUndoHistory=[];
-let chartEditDepth=0;
+let chartEditDepth=0, correctableEdit;
+function isTargetCorrection(text) {
+  return /^(?:(?:no|nope|sorry|actually|wait)[,!.]?\s*)*(?:(?:i meant|i mean|make that)\s+)?(?:the other|the opposite) (?:one|line|series)(?: instead)?[.!?]*$/i.test(text.trim());
+}
+function correctionTargets(before,target) {
+  return before.selected.filter(id=>id!==target);
+}
+function correctedSeriesView(before,command,id) {
+  const view={...before};
+  if (command.action==="select") view.selected=[...before.selected,id];
+  else if (command.action==="deselect") view.selected=before.selected.filter(item=>item!==id);
+  else if (command.action==="axis") view.axes={...before.axes,[id]:command.axis};
+  else if (command.action==="style") view.styles={...before.styles,[id]:{...before.styles[id],type:command.type}};
+  else return;
+  view.lastChartPlot=command.action==="deselect" ? undefined : {kind:"series",ids:[id]};
+  return view;
+}
+async function correctLastSeriesEdit(input) {
+  const edit=correctableEdit;
+  if (!edit || edit.after!==JSON.stringify(chartViewSnapshot()))
+    return {error:"Which line and edit did you mean? The chart is unchanged.",keepChart:true};
+  const replacing=edit.command.action==="select";
+  const options=replacing ? edit.replacements || [] : correctionTargets(edit.before,edit.target);
+  if (replacing && !options.length) {
+    edit.awaitingName=input;
+    return {error:"Which series did you want to add instead? Type its name.",keepChart:true};
+  }
+  const key="correct-target:"+input.toLowerCase();
+  const choice=options.length===1 ? options[0] : commandChoiceOverrides?.get(key);
+  if (!options.includes(choice)) return {error:"Which line did you mean instead?",choiceKey:key,keepChart:true,
+    candidates:options.map(id=>data.series.find(item=>item.id===id))};
+  const item=data.series.find(row=>row.id===choice);
+  if (!item) return {error:"That series is no longer available.",keepChart:true};
+  if (edit.command.action==="axis" && item.measure_type==="momentum")
+    return {error:"ISMI uses a separate share axis.",keepChart:true};
+  const corrected=correctedSeriesView(edit.before,edit.command,choice);
+  const restored=await restoreChartEdit(corrected);
+  if (restored.error) return restored;
+  if (chartUndoHistory.at(-1)!==edit.before) {
+    chartUndoHistory.push(edit.before);
+    if (chartUndoHistory.length>30) chartUndoHistory.shift();
+  }
+  correctableEdit={before:edit.before,command:edit.command,target:choice,after:JSON.stringify(chartViewSnapshot())};
+  return {message:"Applied the correction to "+legendSeriesName(item)+"."};
+}
 function captureChartEdit() {
   return data && chart ? structuredClone(chartViewSnapshot()) : null;
 }
-function rememberChartEdit(before) {
+function rememberChartEdit(before,command,chosen) {
   if (!before) return;
   const visual=({lastChartPlot,eventLineIndex,...view})=>JSON.stringify(view);
-  if (visual(before)===visual(chartViewSnapshot())) return;
+  // Keep the original view so undo skips the edit the user disavowed.
+  correctableEdit=undefined;
+  const after=chartViewSnapshot();
+  if (["axis","style","deselect"].includes(command?.action) && !command.period && !command.rate &&
+      before.selected.length>1 && !before.analysis.length && !before.treasuryCurveQuery && !before.recessionQuery) {
+    const target=chosen || before.selected[ChartCommands.plottedPosition((command.series || "").replace(/^(this|that) /i,""),before.selected.length)] ||
+      (command.action==="deselect" ? before.selected.find(id=>!after.selected.includes(id)) :
+        findCommandSeries(command.series || "",chartSeries()).series?.id);
+    if (before.selected.includes(target) && (command.action==="deselect" ?
+        after.selected.join()===before.selected.filter(id=>id!==target).join() : after.selected.join()===before.selected.join()))
+      correctableEdit={before,command,target,after:JSON.stringify(after)};
+  }
+  if (command?.action==="select" && !command.type && !command.rate && !command.period && !before.analysis.length &&
+      !before.treasuryCurveQuery && !before.recessionQuery && after.selected.length===before.selected.length+1 &&
+      before.selected.every((id,i)=>after.selected[i]===id))
+    correctableEdit={before,command,target:after.selected.at(-1),after:JSON.stringify(after)};
+  if (visual(before)===visual(after)) return;
   chartUndoHistory.push(before);
   if (chartUndoHistory.length>30) chartUndoHistory.shift();
 }
 async function undoChartEdit() {
   const previous=chartUndoHistory.at(-1);
   if (!previous) return {error:"There is no chart change to undo."};
+  const outcome=await restoreChartEdit(previous);
+  if (!outcome.error) {chartUndoHistory.pop();correctableEdit=undefined}
+  return outcome;
+}
+async function restoreChartEdit(previous) {
   if (pendingSelection) return {error:"Wait for the chart to finish loading before undoing."};
   const snapshot=data, request=selectionRequest;
   const ids=[...new Set([...previous.selected,...previous.analysis.flatMap(entry=>entry.ids)])];
@@ -6808,7 +6873,6 @@ async function undoChartEdit() {
   document.querySelectorAll("[data-years]").forEach(button=>
     button.setAttribute("aria-pressed",String(button.dataset.years===years)));
   draw();
-  chartUndoHistory.pop();
   if (JSON.stringify(treasuryCurveQuery)!==JSON.stringify(previous.treasuryCurveQuery)) {
     clearTreasuryCurve();
     if (previous.treasuryCurveQuery) {
@@ -6840,12 +6904,14 @@ function primaryChartView({treasuryCurveQuery,recessionQuery,lastChartPlot,event
   return JSON.stringify(view);
 }
 async function runChartCommand(input,prepared) {
+  if (isTargetCorrection(input) && (correctableEdit || /^(?:no|sorry|actually|wait|i meant)/i.test(input.trim()))) return correctLastSeriesEdit(input);
   const command=prepared!==undefined ? prepared : await interpretChartGenie(input);
   if (command?.action==="undoChart") return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
+  let outcome;
   try {
-    const outcome=await executeSubmittedChartCommand(input,command);
+    outcome=await executeSubmittedChartCommand(input,command);
     if (before && !outcome.error && !outcome.completion && !outcome.stylePrompt && !outcome.showHelp && !outcome.links) {
       if (command?.action==="treasuryCurve" && recessionQuery) {
         clearRecessionComparison();
@@ -6862,7 +6928,7 @@ async function runChartCommand(input,prepared) {
     return outcome;
   } finally {
     chartEditDepth--;
-    rememberChartEdit(before);
+    rememberChartEdit(before,outcome && !outcome.error && !outcome.stylePrompt ? command : undefined);
   }
 }
 async function executeSubmittedChartCommand(input,prepared) {
@@ -7894,7 +7960,7 @@ function initChartCommands() {
       button.onclick=async()=>{
         const before=captureChartEdit();
         const response=await applyPlotStyleRequest(command,target);
-        rememberChartEdit(before);
+        rememberChartEdit(before,!response.error && command,target.id);
         showStylePrompt(response);
         if (!response.error && !response.stylePrompt) rememberViewPreferences();
       };
@@ -7923,7 +7989,8 @@ function initChartCommands() {
       if (reply.retry) return {message:"Choose one of the plotted series, or enter a new chart request.",stylePrompt:prompt};
       const matches=matchPlottedStyleTarget(reply.name,prompt.targets);
       const target=reply.index!==undefined ? prompt.targets[reply.index] : matches.length===1 ? matches[0] : undefined;
-      return target && applyPlotStyleRequest(prompt.command,target);
+      if (target) return {...await applyPlotStyleRequest(prompt.command,target),chosenId:target.id};
+      return;
     }
     const colorName=text.trim().toLowerCase().replace(/^(?:to|as|in|make it) /,"").replace(/[.!?]+$/,"");
     const color=ChartCommands.commandColor(colorName);
@@ -8097,6 +8164,18 @@ function initChartCommands() {
     if (submitted!==input.value || input.readOnly) return;
     const parts=interpretation.commands.map(command=>command.text);
     if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return;}
+    if (correctableEdit?.awaitingName && parts.length===1 &&
+        !/^(?:plot|show|compare|undo|scratch|remove|add|drop|make|put|change|graph|chart)\b/i.test(submitted)) {
+      const edit=correctableEdit, answer=interpretation.commands[0]?.command;
+      const match=findCommandSeries(answer?.action==="range" ? answer.series : submitted,data.series);
+      const ids=answer?.candidates || (match.series ? [match.series.id] : (match.candidates || []).map(item=>item.id));
+      edit.replacements=ids.filter(id=>id!==edit.target && !edit.before.selected.includes(id));
+      if (!edit.replacements.length) {result.textContent="Enter a different series to add in its place.";return;}
+      const request=edit.awaitingName;
+      delete edit.awaitingName;
+      await submitCommands([request]);
+      return;
+    }
     if (pendingOperand) {
       const prompt=pendingOperand;
       pendingOperand=undefined;
@@ -8140,7 +8219,7 @@ function initChartCommands() {
       const before=captureChartEdit();
       const outcome=await answerStylePrompt(parts[0]);
       if (outcome) {
-        rememberChartEdit(before);
+        rememberChartEdit(before,!outcome.error && !outcome.stylePrompt && pendingStyle.command,outcome.chosenId);
         showStylePrompt(outcome);
         if (!outcome.error && !outcome.stylePrompt) rememberViewPreferences();
         return;
