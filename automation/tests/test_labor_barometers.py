@@ -24,7 +24,9 @@ class LaborBarometerTests(unittest.TestCase):
     def test_productivity_retries_repeated_403_then_recovers(self):
         from labor_barometers import fetch_productivity, PRODUCTIVITY_URL
         denied = HTTPError(PRODUCTIVITY_URL, 403, "Forbidden", {}, BytesIO())
-        with patch("labor_barometers.fetch", side_effect=[denied, denied, b"series"]) as fetch, patch("labor_barometers.sleep") as sleep:
+        with patch("labor_barometers.fetch_bls_productivity",side_effect=OSError("Unavailable")), \
+             patch("labor_barometers.fetch", side_effect=[denied, denied, b"series"]) as fetch, \
+             patch("labor_barometers.sleep") as sleep:
             self.assertEqual(fetch_productivity(), b"series")
             self.assertEqual(fetch.call_args_list, [call(PRODUCTIVITY_URL), call(PRODUCTIVITY_URL+"&cosd=1947-01-01"), call(PRODUCTIVITY_URL)])
             self.assertEqual(sleep.call_args_list, [call(5), call(15)])
@@ -32,13 +34,28 @@ class LaborBarometerTests(unittest.TestCase):
     def test_productivity_retry_limits(self):
         from labor_barometers import fetch_productivity, PRODUCTIVITY_URL
         for status, attempts, exception in [(403, 5, RuntimeError), (404, 1, HTTPError)]:
-            with self.subTest(status=status), patch("labor_barometers.sleep") as sleep, patch(
+            with self.subTest(status=status), patch("labor_barometers.sleep") as sleep, \
+                 patch("labor_barometers.fetch_bls_productivity",side_effect=OSError("Unavailable")), patch(
                 "labor_barometers.fetch", side_effect=HTTPError(PRODUCTIVITY_URL, status, "unavailable", {}, BytesIO())
             ) as fetch:
                 with self.assertRaises(exception):
                     fetch_productivity()
                 self.assertEqual(fetch.call_count, attempts)
                 self.assertEqual(sleep.call_count, attempts-1)
+
+    def test_productivity_uses_latest_bls_levels_when_fred_is_forbidden(self):
+        from labor_barometers import fetch_productivity, PRODUCTIVITY_URL, PRODUCTIVITY_BLS_ID
+        denied=HTTPError(PRODUCTIVITY_URL,403,"Forbidden",{},BytesIO())
+        bulk='series_id\tyear\tperiod\tvalue\n'+''.join(
+            f'{PRODUCTIVITY_BLS_ID}\t1947\tQ0{q}\t{q}\n' for q in range(1,5))
+        recent=json.dumps(dict(status='REQUEST_SUCCEEDED',Results={'series':[{
+            'seriesID':PRODUCTIVITY_BLS_ID,'data':[{'year':'1947','period':'Q04','value':'4.1'},
+                                                 {'year':'1948','period':'Q01','value':'5'}]}]}))
+        with patch("labor_barometers.fetch",side_effect=[denied,bulk.encode(),recent.encode()]), \
+             patch("labor_barometers.sleep") as sleep:
+            self.assertEqual(fetch_productivity().decode().splitlines()[-2:],
+                             ['1947-10-01,4.1','1948-01-01,5.0'])
+            sleep.assert_not_called()
 
     def test_eci_targets_next_released_quarter_and_live_vintage(self):
         d=self.fixture();dates=pd.period_range('2025-01','2026-12',freq='M')

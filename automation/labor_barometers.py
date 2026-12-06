@@ -8,7 +8,8 @@ from time import sleep
 from urllib.error import HTTPError
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from io import BytesIO
+from io import BytesIO, StringIO
+import csv
 import argparse, hashlib, json, sys
 import numpy as np
 import pandas as pd
@@ -22,6 +23,9 @@ from model_input_order import ordered_snapshot
 ROOT=Path(__file__).resolve().parents[1]
 METHOD='xgboost-labor-v1'
 PRODUCTIVITY_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=OPHNFB'
+PRODUCTIVITY_BLS_ID='PRS85006093'
+PRODUCTIVITY_BLS_HISTORY='https://downloadt.bls.gov/pub/time.series/pr/pr.data.1.AllData'
+PRODUCTIVITY_BLS_RECENT='https://api.bls.gov/publicAPI/v2/timeseries/data/'+PRODUCTIVITY_BLS_ID
 
 
 def publication_lag(s):
@@ -195,11 +199,43 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
     return reports
 
 
+def fetch_bls_productivity():
+    bulk=csv.DictReader(StringIO(fetch(PRODUCTIVITY_BLS_HISTORY).decode()),delimiter='\t')
+    observations={}
+    for row in bulk:
+        row={key.strip():value.strip() for key,value in row.items() if key and value}
+        if row.get('series_id')==PRODUCTIVITY_BLS_ID and row['period'] in {'Q01','Q02','Q03','Q04'}:
+            observations[row['year'],row['period']]=float(row['value'])
+    # The API can carry revisions newer than the bulk file, including historical ones.
+    year=datetime.now(ZoneInfo('America/New_York')).year
+    response=json.loads(fetch(f'{PRODUCTIVITY_BLS_RECENT}?startyear={year-9}&endyear={year}'))
+    if response['status']!='REQUEST_SUCCEEDED':
+        raise ValueError(f"BLS productivity API failed: {response.get('message')}")
+    recent=next(row['data'] for row in response['Results']['series'] if row['seriesID']==PRODUCTIVITY_BLS_ID)
+    updates={(row['year'],row['period']):float(row['value'])
+             for row in recent if row['period'] in {'Q01','Q02','Q03','Q04'}}
+    if not observations.keys() & updates.keys() or max(updates)<max(observations):
+        raise ValueError('Recent BLS productivity observations do not connect to the published history')
+    observations.update(updates)
+    quarters=sorted(observations)
+    expected=pd.period_range('1947Q1',quarters[-1][0]+'Q'+quarters[-1][1][-1],freq='Q')
+    if quarters!=[(str(q.year),f'Q{q.quarter:02d}') for q in expected] or not all(
+            np.isfinite(value) and value>0 for value in observations.values()):
+        raise ValueError('Incomplete BLS productivity index history')
+    out=StringIO()
+    writer=csv.writer(out,lineterminator='\n')
+    writer.writerow(('observation_date','OPHNFB'))
+    for quarter,(year,period) in zip(expected,quarters):
+        writer.writerow((quarter.start_time.date(),observations[year,period]))
+    return out.getvalue().encode()
+
+
 def fetch_productivity():
     # Keep both FRED requests for the same full OPHNFB history.
     urls = (PRODUCTIVITY_URL, PRODUCTIVITY_URL + "&cosd=1947-01-01")
     delays = (5, 15, 30, 60)
     attempts = len(delays) + 1
+    bls_error = None
     for attempt in range(attempts):
         try:
             return fetch(urls[attempt % len(urls)])
@@ -207,9 +243,17 @@ def fetch_productivity():
             if error.code not in (403, 429, 500, 502, 503, 504):
                 raise
             error.close()
+            if (error.code == 403 or attempt + 1 == attempts) and bls_error is None:
+                try:
+                    raw=fetch_bls_productivity()
+                    print('Using the BLS productivity index directly after FRED download failed.',flush=True)
+                    return raw
+                except (OSError, ValueError, KeyError, StopIteration) as fallback_error:
+                    bls_error=fallback_error
+                    print(f'BLS productivity download unavailable: {fallback_error}',flush=True)
             if attempt + 1 == attempts:
                 raise RuntimeError(
-                    f"FRED OPHNFB productivity download failed after {attempts} attempts: {error}"
+                    f"FRED OPHNFB productivity download failed after {attempts} attempts: {error}; BLS: {bls_error}"
                 ) from error
             delay = delays[attempt]
             print(f"FRED OPHNFB returned HTTP {error.code} on attempt {attempt + 1}/{attempts}; "

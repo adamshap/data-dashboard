@@ -56,7 +56,7 @@ class SharingPreviewTests(unittest.TestCase):
                         pattern=r'<section id="pce-nowcast-barometer"[^>]*>.*?</section>'
                         rendered=re.search(pattern,html,flags=re.S)[0]
                         self.assertNotIn('NOWCAST_READING',rendered)
-                        self.assertIn('Monthly headline PCE nowcast',rendered)
+                        self.assertIn('<h3 id="pce-nowcast-heading">Monthly PCE nowcast</h3>',rendered)
                         html=re.sub(pattern,'',html,flags=re.S)
                         original=re.sub(pattern,'',original,flags=re.S)
                     self.assertEqual(html.split('<body',1)[1],original.split('<body',1)[1])
