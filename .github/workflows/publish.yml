@@ -36,12 +36,8 @@ jobs:
           python -m unittest discover -s automation/tests -p test_browser_data.py
           node automation/tests/test_barometer_rendering.js
           node automation/tests/test_chart_styles.js
-          node automation/tests/test_chart_commands.js
-          node automation/tests/test_chart_switches.js 10000
-          node automation/tests/test_chart_genie_pce.js 4000
           node automation/tests/test_chart_axes.js
-          node automation/tests/test_y_axis_commands.js
-          node automation/tests/test_treasury_curves.js 5000
+          node automation/tests/test_chart_renderer.js
           node automation/tests/test_date_range_picker.js
           node automation/tests/test_date_slider.js
           node automation/tests/test_source_details.js
@@ -53,6 +49,7 @@ jobs:
           node automation/tests/test_rate_exports.js
           python automation/package_site.py --output _site
           node automation/tests/test_data_loader.js _site
+          node automation/tests/test_chart_renderer.js _site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

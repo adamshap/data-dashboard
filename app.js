@@ -1,4 +1,18 @@
 "use strict";
+const chartGenieEngineURL="https://chart-genie-engine.chart-genie-engine.workers.dev";
+async function requestChartGenie(operation,text,context,signal) {
+  const response=await fetch(chartGenieEngineURL+"/v1/"+operation,{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,context}),
+    credentials:"omit",cache:"no-store",signal:signal || AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error("Chart Genie is temporarily unavailable. Try again.");
+  return response.json();
+}
+async function interpretChartGenie(text) {
+  if (!text.trim()) return null;
+  const reply=await requestChartGenie("interpret",text);
+  return reply.commands[0]?.command ?? null;
+}
 const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
 const overviewPage = document.body?.dataset.overview !== undefined;
@@ -4144,17 +4158,15 @@ function laborChoiceLabel(item) {
     census_labor_shortage:"Labor shortages (Census)",shortage_labor:"Labor shortages (Caldara et al.)",
   })[item.id] || pickerSeriesName(item);
 }
-let commandCatalogSource, commandCatalogEntries, commandAliasCounts, commandLookups, commandLookup, commandGroupNames, commandGroupHeadings, commandChoiceOverrides, financeSeriesNames;
+let commandCatalogSource, commandCatalogEntries, commandLookups, commandLookup, commandGroupNames, commandGroupHeadings, commandChoiceOverrides, financeSeriesNames;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
     commandCatalogSource=data.series;
-    commandAliasCounts=new Map();
     financeSeriesNames=new Map();
     commandCatalogEntries=data.series.map(item=>{
       const aliases=commandAliases(item);
       const keys=[...new Set(aliases.map(commandSeriesKey))];
       for (const key of keys) {
-        commandAliasCounts.set(key,(commandAliasCounts.get(key)||0)+1);
         if (item.measure_type==="published_finance")
           financeSeriesNames.set(key,financeSeriesNames.has(key) ? null : item);
       }
@@ -4182,43 +4194,6 @@ function commandSourceLookup(origin) {
   }
   return commandLookups.get(origin);
 }
-function commandCatalogMatches(name) {
-  const match=findCommandSeries(name,data.series);
-  const ids=new Set((match.series ? [match.series] : match.candidates || []).map(item=>item.id));
-  return commandCatalog().filter(entry=>ids.has(entry.item.id));
-}
-function commandRatesFor(name) {
-  const known=commandCatalogMatches(name).map(({item:s})=>{
-    if (!hasSeriesRates(s)) return [];
-    if (!s.available_rates && s.history_url && !s.historyLoaded) return null;
-    const available=s.available_rates || Object.keys(s.rates).filter(rate=>s.rates[rate]?.some(Number.isFinite));
-    const rates=available.filter(rate=>s.frequency!=="Quarterly" || !["monthly","annualized"].includes(rate));
-    return supportsActivityLevels(s) && s.levels ? [...rates,"level"] : rates;
-  }).filter(rates=>rates!==null);
-  return known.length ? known[0].filter(rate=>known.every(rates=>rates.includes(rate))) : null;
-}
-function seriesCompletionChoices(items,key,typedName,preferShort=false) {
-  const ids=new Set(items.map(item=>item.id));
-  return commandCatalog().flatMap(entry=>{
-    if (!ids.has(entry.item.id)) return [];
-    const {item,aliases,keys}=entry;
-    const score=keys.includes(key)?0:keys.some(name=>name.startsWith(key))?1
-      : keys.some(name=>name.includes(key))?2:3;
-    if (score===3) return [];
-    const matching=typedName===undefined ? [] : aliases.filter(name=>name.toLowerCase().startsWith(typedName.toLowerCase()));
-    if (preferShort) matching.sort((a,b)=>a.length-b.length);
-    const preferred=typedName===undefined ? aliases[0] : matching[0];
-    if (!preferred) return [];
-    const keyName=normalizeCommandName(preferred);
-    const parsedName=ChartCommands.seriesQuery(preferred).name;
-    // A trailing age band such as 25–54 would otherwise parse as a two-digit year range.
-    const endsInAgeBand=/\s\d{2}\s*[–—-]\s*\d{2}$/.test(preferred);
-    const suffix=commandAliasCounts.get(keyName)>1 || normalizeCommandName(parsedName)!==keyName || endsInAgeBand
-      ? " ["+item.id+"]" : "";
-    return [{item,score,text:preferred+suffix}];
-  }).sort((a,b)=>Number(b.item.id===preferredCommandSeries.get(key))-Number(a.item.id===preferredCommandSeries.get(key)) ||
-    a.score-b.score || Number(selected.includes(b.item.id))-Number(selected.includes(a.item.id)));
-}
 function matchingTopicKey(query) {
   return [false,true].map(strip=>ChartCommands.indicatorBreakdownKey(ChartCommands.indicatorTopicKey(query,strip)))
     .find(key=>commandGroupNames.has(key));
@@ -4245,18 +4220,6 @@ function plottedBreakdown(dimension) {
   return {error,candidates,choiceKey,
     choiceLabels:candidates.map(item=>item.id.startsWith("lns") ? pickerSeriesName(item) : legendSeriesName(item)),
     choiceGroups:household ? candidates.map(item=>({lns123:"Employment-to-population ratio",lns113:"Labor force participation rate",lns140:"Unemployment rate"})[item.id.slice(0,6)]) : undefined};
-}
-function indicatorGroupSuggestions(typed) {
-  const operand=ChartCommands.viewOperand(typed)?.operand ?? typed;
-  const key=ChartCommands.indicatorTopicKey(commandSeriesKey(operand),false);
-  if (key.length<2) return [];
-  commandCatalog();
-  if (commandGroupNames.has(key) || commandAliasCounts.has(key) || commandDefaults().has(key)) return [];
-  const prefix=key+(operand.endsWith(" ") ? " " : "");
-  return [...commandGroupNames.keys()]
-    .filter(name=>name.startsWith(prefix) && name.length>prefix.length)
-    .sort((a,b)=>a.length-b.length || a.localeCompare(b))
-    .slice(0,5).map(name=>typed+name.slice(prefix.length));
 }
 function plotRequestForTopic(text) {
   if (!text) return null;
@@ -5085,94 +5048,10 @@ function listedComparisonGroups(sector,available,keyFor=ChartCommands.industryKe
   }
   return resolve(sector)?.keys || [];
 }
-function industrySuggestions(typed) {
-  const operand=ChartCommands.industryCompletionOperand(typed);
-  if (!operand) return null;
-  const {command}=operand;
-  const catalog=ChartCommands.laborIndustryCatalog(data.series);
-  const available=new Map([...catalog.keys()].flatMap(key=>{
-    const matches=industrySelection(catalog,key,command);
-    return matches.every(({item})=>item) ? [[key,matches[0].item.sector]] : [];
-  }));
-  return groupComparisonSuggestions(typed,operand,available,{keyFor:ChartCommands.industryKey,
-    names:ChartCommands.industrySearchNames,limit:command.measure==="both" ? 2 : 5,addLabel:"Add another industry"});
-}
-function groupComparisonSuggestions(typed,operand,available,{keyFor,names,limit=5,addLabel,compatible,qualifier,joiner=ChartCommands.industryJoin}) {
-  if (!available.size) return null;
-  const {sector}=operand;
-  const completed=listedComparisonGroups(sector,available,keyFor,joiner);
-  if (completed.length) return completed.length<limit ?
-    [{label:addLabel,value:typed+(/\s$/.test(typed) ? "and " : " and ")}] : [];
-  let prefix=operand.prefix, partial=sector, used=[];
-  for (const join of [...sector.matchAll(joiner)].reverse()) {
-    const prior=listedComparisonGroups(sector.slice(0,join.index),available,keyFor,joiner);
-    if (!prior.length) continue;
-    used=prior;
-    const offset=join.index+join[0].length;
-    prefix+=sector.slice(0,offset);
-    partial=sector.slice(offset);
-    break;
-  }
-  if (used.length>=limit) return [];
-  const article=partial.match(/^(?:(?:the|u\.?s\.?|american|domestic) +)+/i)?.[0] || "";
-  const subject=partial.slice(article.length);
-  const modifier=qualifier ? subject.match(qualifier)?.[0] || "" : "";
-  const query=subject.slice(modifier.length).toLowerCase().trimEnd();
-  const usedLabels=new Set(used.map(key=>available.get(key)));
-  const matches=[];
-  for (const [key,label] of available) {
-    if (usedLabels.has(label) || (compatible && !compatible([...used,key]))) continue;
-    const term=[key,...(names.get(key) || [])].find(name=>name.startsWith(query));
-    if (term) matches.push({label,value:prefix+article+modifier+term,rank:term===key ? 0 : 1});
-  }
-  matches.sort((a,b)=>a.rank-b.rank || a.label.localeCompare(b.label));
-  const seen=new Set();
-  return matches.filter(({label})=>!seen.has(label) && seen.add(label)).slice(0,5);
-}
-function housingSuggestions(typed) {
-  const view=ChartCommands.viewOperand(typed);
-  if (!view) return null;
-  const joiner=ChartCommands.demographicGroupJoin;
-  const available=new Map(ChartCommands.housingSeries
-    .filter(([,id])=>data.series.some(item=>item.id===id))
-    .map(([key])=>[key,key[0].toUpperCase()+key.slice(1)]));
-  const keys=sector=>listedComparisonGroups(sector,available,ChartCommands.housingSeriesKey,joiner);
-  const level=view.operand.match(/^(.+?)\s+(in|as)(?:\s+(l(?:e(?:v(?:e(?:l)?)?)?)?)?)?$/i);
-  if (level && keys(level[1]).length) {
-    const partial=level[3] || "";
-    const suffix=partial || /\s$/.test(typed) ? "" : " ";
-    return [{label:"In levels",value:typed+suffix+"levels".slice(partial.length)}];
-  }
-  const completed=keys(view.operand);
-  if (completed.length) {
-    const prefix=typed+(/\s$/.test(typed) ? "" : " ");
-    return [{label:"In levels",value:prefix+"in levels"},
-      ...(completed.length<5 ? [{label:"Add another housing series",value:prefix+"and "}] : [])];
-  }
-  const sector=view.operand.replace(/(\s(?:and|with|plus|against|alongside))$/i,"$1 ");
-  if (!/^(?:the )?(?:hous|resid|building p|new (?:hou|hom)|units under|perm|complet|starts\b)/i.test(sector)) return null;
-  const options=groupComparisonSuggestions(typed,{prefix:view.lead,sector},available,{
-    keyFor:ChartCommands.housingSeriesKey,names:new Map(ChartCommands.housingSeries.map(([key,,aliases])=>[key,aliases])),
-    joiner,addLabel:"Add another housing series",
-  });
-  return options?.length ? options : null;
-}
 const commandDemographics=typeof ChartCommands==="undefined" ? [] : ChartCommands.demographicGroups;
 const demographicLabels=new Map(commandDemographics.map(([key,label])=>[key,label]));
-const demographicAliases=new Map(commandDemographics.map(([key,,aliases])=>[key,aliases]));
 const earningsPercentiles=new Map([["leu0252911200q","10th percentile"],["leu0252911300q","25th percentile"],
   ["leu0252881500q","median"],["leu0252881600q","median"],["leu0252911400q","75th percentile"],["leu0252911500q","90th percentile"]]);
-function earningsPercentileSuggestions(typed) {
-  const match=typed.match(/^((?:(?:please|(?:can|could|would|will) you|kindly) )*(?:show(?: me)?|plot|compare|chart|give me|add(?: in)?|include|append|overlay) (?:the )?)(\d{1,2}.*)$/i);
-  if (!match) return null;
-  const [,prefix,partial]=match;
-  const groups=[...new Set([...earningsPercentiles].filter(([id])=>data.series.some(item=>item.id===id))
-    .map(([,group])=>group==="median" ? "50th" : group.split(" ")[0]))];
-  const endings=groups.flatMap(group=>[`${group} percentile of weekly earnings`,
-    ...groups.filter(other=>other!==group).map(other=>`${group} and ${other} percentiles of weekly earnings`)]);
-  const choices=endings.filter(text=>text.length>partial.length && text.startsWith(partial.toLowerCase()));
-  return choices.length ? choices.slice(0,5).map(text=>({label:text,value:prefix+text})) : null;
-}
 function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
   const bySource=new Map();
   const blsPrefix={unemployment:"lns140",employment:"lns123",participation:"lns113"}[measure];
@@ -5205,18 +5084,6 @@ function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
     bySource.get(group).set(key,item.id);
   }
   return ["bls","bls employment changes","bls earnings percentiles","atlanta","adp"].filter(group=>bySource.has(group)).map(group=>bySource.get(group));
-}
-function demographicSuggestions(typed) {
-  const operand=ChartCommands.demographicOperand(typed);
-  if (!operand) return null;
-  if (!operand.sector.trim() && / in $/i.test(operand.prefix) && ["employment","wages"].includes(operand.measure)) return null;
-  const choices=(operand.measures || [operand]).map(demographicSeries);
-  const compatible=groups=>choices.every(sources=>sources.some(source=>groups.every(key=>source.has(key))));
-  const available=new Map([...demographicLabels].filter(([key])=>compatible([key])));
-  const suggestion=groupComparisonSuggestions(typed,operand,available,{keyFor:ChartCommands.demographicKey,
-    names:demographicAliases,limit:Math.floor(5/choices.length),addLabel:"Add another group",compatible,
-    joiner:ChartCommands.demographicGroupJoin,qualifier:/^(?:workers|people|adults) (?:with (?:an? )?|(?=ag|\d))/i});
-  return suggestion?.length ? suggestion : null;
 }
 function showDemographicChart(command,intent,input) {
   const {groups}=command;
@@ -5362,7 +5229,7 @@ async function showContributions(command,intent) {
       choiceLabels:["All subcategories",...parts.map(contributionLabel)]};
     pickedPart=parts.find(part=>part.id===choice);
   }
-  const groups=command.component ? [({
+  const aliases={
     cyclical:"cyclical", acyclical:"acyclical",
     consumption:"consumption", "consumer spending":"consumption", pce:"consumption",
     investment:"investment", "private investment":"investment", "gross private domestic investment":"investment",
@@ -5378,9 +5245,27 @@ async function showContributions(command,intent) {
     "health care":"health", healthcare:"health", "finance insurance":"finance", "financial services and insurance":"finance",
     "food services and accommodations":"hospitality", "food accommodations":"hospitality",
     "transportation services":"transport", transportation:"transport", "other services":"other",
-  })[normalizeCommandName(command.component)]] : config.groups;
+  };
+  const componentGroup=part=>{
+    const name=normalizeCommandName(part).replace(/^the /,"");
+    return Object.hasOwn(aliases,name) ? aliases[name] : undefined;
+  };
+  function resolveComponents(part) {
+    const exact=componentGroup(part);
+    if (exact) return [exact];
+    const parts=part.split(/,\s*(?:and\s+)?|\s+(?:and|plus|&)\s+/i);
+    if (parts.length===1) return [];
+    for (let split=parts.length-1;split>0;split--) {
+      const group=componentGroup(parts.slice(0,split).join(" and "));
+      if (!group) continue;
+      const rest=resolveComponents(parts.slice(split).join(" and "));
+      if (rest.length) return [...new Set([group,...rest])];
+    }
+    return [];
+  }
+  const groups=command.component ? resolveComponents(command.component) : config.groups;
   const parts=pickedPart ? [pickedPart] : groups.map(group=>candidates.find(s=>contributionGroup(s)===group));
-  if (parts.some(s=>!s)) return {error:"Choose a category listed under Contributions to "+config.label+"."};
+  if (!parts.length || parts.some(s=>!s)) return {error:"Choose the categories listed under Contributions to "+config.label+"."};
   const total=config.total || scope;
   const defaultLines=scope==="supercore" || command.component || pickedPart || command.barsOnly ? [] : [total];
   const partIds=parts.map(s=>s.id);
@@ -5414,10 +5299,12 @@ async function showContributions(command,intent) {
     chartStyles[id]={...chartStyles[id],type:partIds.includes(id)?"bar":"line"};
   }
   for (const [i,{series}] of requested.entries()) applyChartOverlay(series.id,"line",rates[i].resolved,total);
+  if (command.component && command.barsOnly && parts.length>1)
+    contributionStack={key:contributionStackKey(parts),enabled:true};
   if (range) setCommandDateRange(range);
   if (lineIds.length) lastChartPlot={kind:"series",ids:lineIds};
   draw();renderSources();
-  const label=command.component || pickedPart ? parts[0].name : scope==="cyclicalCore"
+  const label=(command.component || pickedPart) && parts.length===1 ? parts[0].name : scope==="cyclicalCore"
     ? "cyclical and acyclical contributions to core PCE" : config.label+" contributions";
   return {message:"Showing "+label+(requested.length ? " with "+lineIds.map(id=>legendSeriesName(snapshot.series.find(s=>s.id===id))).join(", ")+" overlaid." : ".")};
 }
@@ -5463,20 +5350,6 @@ function stackComponentAliases(item) {
 function stackedChartDatasets() {
   return (chart?.data.datasets || []).filter(dataset=>dataset.stack==="contributions");
 }
-function stackOrderSuggestions(typed) {
-  if (!/^(?:reorder|rearrange|arrange|order|reverse|flip|sort|rank|move|put|swap|stack|restack|reshuffle|organize|organise)\b/i.test(typed)) return [];
-  const datasets=stackedChartDatasets();
-  const parts=plottedContributionParts();
-  if (datasets.length<2) return matchingContributionBars(parts) ?
-    ["Stack these series","Stack the contribution bars"].filter(option=>option.toLowerCase().startsWith(typed.toLowerCase())) : [];
-  const labels=datasets.map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId)));
-  const starters=["Rearrange the bars from bottom to top","Restack the bars","Reverse the stack","Flip the stack",
-    "Sort the stack alphabetically","Sort by contribution size","Sort the stack largest first"];
-  for (const name of labels) starters.push("Move "+name+" to the top","Move "+name+" to the bottom",
-    "Put "+name+" first","Put "+name+" second","Order "+name+" on top");
-  starters.push("Swap "+labels[0]+" and "+labels[1]);
-  return starters.filter(option=>option.length>typed.length && option.toLowerCase().startsWith(typed.toLowerCase())).slice(0,5);
-}
 function stackCategoryResolver(datasets,allowTypos=true) {
   const items=datasets.map(dataset=>data.series.find(series=>series.id===dataset.seriesId));
   const aliases=items.map(item=>[...stackComponentAliases(item),legendSeriesName(item)].map(commandSeriesKey));
@@ -5512,48 +5385,6 @@ function stackOrderList(text,resolve,swapping=false) {
   const parts=text.split(stackListDelimiter).filter(Boolean);
   const groups=parts.map(resolvePart);
   return groups.every(group=>group.length) ? groups.flat() : [];
-}
-function stackListSuggestions(typed) {
-  const operand=ChartCommands.stackOrderOperand(typed);
-  if (!operand) return null;
-  const datasets=stackedChartDatasets();
-  if (datasets.length<2) return null;
-  const resolve=stackCategoryResolver(datasets);
-  const resolveExact=stackCategoryResolver(datasets,false);
-  const labels=datasets.map(dataset=>{
-    const item=data.series.find(series=>series.id===dataset.seriesId);
-    return {id:dataset.seriesId,label:contributionLabel(item),aliases:stackComponentAliases(item)};
-  });
-  const {prefix,names}=operand;
-  const last=[...names.matchAll(stackListDelimiter)].at(-1);
-  let position=last ? last.index+last[0].length : 0;
-  let partial=names.slice(position);
-  let leading=names.slice(0,position);
-  if (partial && !resolveExact(partial)) {
-    for (const connector of [...partial.matchAll(/ and /gi)].reverse()) {
-      const boundary=position+connector.index;
-      if (!stackOrderList(names.slice(0,boundary),resolve).length) continue;
-      position=boundary+connector[0].length;
-      partial=names.slice(position);
-      leading=names.slice(0,position);
-      break;
-    }
-  }
-  const complete=partial && resolveExact(partial);
-  const listed=complete ? names : leading.replace(/(?:\s+(?:and then|then|and)\s*|\s*(?:,|->|→|>)\s*)$/i,"");
-  const used=new Set(stackOrderList(listed.trim(),resolve));
-  if (listed.trim() && !used.size) return [];
-  const remaining=labels.filter(item=>!used.has(item.id));
-  const completionPrefix=prefix+(complete ? names.trimEnd()+", " : leading);
-  const search=complete ? "" : commandSeriesKey(partial);
-  const matchesPrefix=remaining.filter(({label,aliases})=>[label,...aliases].some(name=>commandSeriesKey(name).startsWith(search)));
-  const candidates=matchesPrefix.length ? matchesPrefix :
-    remaining.filter(({label,aliases})=>[label,...aliases].some(name=>commandSeriesKey(name).includes(search)));
-  return candidates.map(({label,aliases})=>{
-    const wording=search && !label.toLowerCase().startsWith(partial.toLowerCase())
-      ? aliases.find(alias=>alias.toLowerCase().startsWith(partial.toLowerCase())) || label : label;
-    return {label,value:completionPrefix+wording+(remaining.length>1 ? ", " : "")};
-  });
 }
 function reorderStack(command) {
   const datasets=stackedChartDatasets();
@@ -6217,7 +6048,11 @@ function categoryPriceChoice(command) {
     {error:"Which "+kind+" category should I show?",choiceKey:categoryKey,candidates:matches,
       choiceLabels:matches.map(row=>row.price_category || row.detail_label)} :
     {error:"There is no standalone "+kind+" price index for "+command.category+" in the published catalog."};
-  return showBriefingChart({...command,broadTopics:[chosen.id],type:"line",rate:kind==="PCE" ? "level" : undefined});
+  const period=command.period && ChartCommands.bounds([command.period[0] || data.dates[0],command.period[1] || latest()]);
+  if (command.period && !period) return {error:"Choose a valid date range."};
+  if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
+    return {error:"Choose at least one month."};
+  return showBriefingChart({...command,period,broadTopics:[chosen.id],type:"line",rate:kind==="PCE" ? "level" : undefined});
 }
 
 function clearTreasuryCurve() {
@@ -6374,7 +6209,7 @@ async function undoChartEdit() {
   }
   if (recessionQuery!==previous.recessionQuery) {
     clearRecessionComparison();
-    const command=previous.recessionQuery && ChartCommands.parse(previous.recessionQuery);
+    const command=previous.recessionQuery && await interpretChartGenie(previous.recessionQuery);
     if (command?.action==="recessionCompare") {
       const restored=await showRecessionComparison(command,previous.recessionQuery);
       if (restored.error) return {message:"Undid the last chart change. The recession comparison is unavailable."};
@@ -6396,7 +6231,7 @@ function primaryChartView({treasuryCurveQuery,recessionQuery,lastChartPlot,event
   return JSON.stringify(view);
 }
 async function runChartCommand(input,prepared) {
-  const command=prepared || ChartCommands.parse(input);
+  const command=prepared!==undefined ? prepared : await interpretChartGenie(input);
   if (command?.action==="undoChart") return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
@@ -6433,7 +6268,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     }
     return {message:"Open the official index "+(references.size===1 ? "chart." : "charts."),links:[...references]};
   }
-  let command=prepared || ChartCommands.parse(input);
+  let command=prepared!==undefined ? prepared : await interpretChartGenie(input);
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
   if (command?.action==="categoryPriceIndex") return categoryPriceChoice(command);
   if (command?.action==="treasuryCurve") return showTreasuryCurve(command);
@@ -6710,7 +6545,7 @@ async function executeChartCommand(input,prepared) {
   const dimension=ChartCommands.plottedBreakdownDimension(input);
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
-  const parsed=prepared || ChartCommands.parse(input);
+  const parsed=prepared!==undefined ? prepared : await interpretChartGenie(input);
   if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
@@ -7349,305 +7184,34 @@ function initChartCommands() {
     buttonFor("Detrend this series using a linear trend","","Detrend"),
     buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
   );
-  function cumulativeChoices(typed) {
-    const anchor=ChartCommands.anchoredOperand(typed);
-    if (!anchor) return null;
-    const [,lead,operand]=anchor;
-    if (/\b(?:normali[sz]e|rebase|index)\b/i.test(lead)) return null;
-    const since=operand.match(/^(.*?\S)(?: +(s|si|sin|sinc|since))? *$/i);
-    if (!since || /\b(?:since|from|starting (?:at|in|from)) +\S/i.test(operand)) return [];
-    const key=commandSeriesKey(since[1]);
-    const known=name=>isContextualSeries(name) || commandCatalog().some(entry=>entry.keys.includes(commandSeriesKey(name)));
-    if (known(since[1])) return [lead+since[1]+" since START"];
-    const query=operand.trimEnd();
-    return seriesCompletionChoices(data.series,key,query,true).slice(0,5).map(choice=>lead+choice.text);
-  }
-  function stackedOverlaySeries(target,partial,previous) {
-    const breakdown=contributionBreakdowns[target];
-    const total=breakdown.total || target;
-    const lines=previous ? chartOverlayList(previous,data.series,total) : [];
-    if (lines.some(match=>!match.series)) return null;
-    const used=new Set(lines.map(match=>match.series.id));
-    const eligible=data.series.filter(item=>contributionScope(item)!==target && !used.has(item.id));
-    const aggregate=eligible.find(item=>item.id===total);
-    const name=aggregate && (target==="cyclicalCore" ? "core PCE" : legendSeriesName(aggregate));
-    const matches=name?.toLowerCase().startsWith(partial.toLowerCase()) ? [name] : [];
-    if (!partial && previous) {
-      const common=spendingView ? ["real_gdp","real_pce","real_business"] : ["headline","core","cpi","core_cpi","trimmed"];
-      return [...new Set([...matches,...common.map(id=>eligible.find(item=>item.id===id))
-        .filter(Boolean).map(legendSeriesName)])];
-    }
-    if (!partial) return matches;
-    return [...new Set([...matches,...seriesCompletionChoices(eligible,commandSeriesKey(partial),partial,true)
-      .slice(0,5).map(choice=>choice.text)])];
-  }
+
+  let suggestionTimer, suggestionRequest;
   function updateSuggestions(failed, alternatives) {
-    const fullInput=input.value;
-    const stackChain=!failed && data ? fullInput.match(/^.*(?:;|\bthen\b)\s*(?=(?:reorder|rearrange|arrange|order|organize|set|change|stack)\b)/i)?.[0] || "" : "";
-    const stackInput=fullInput.slice(stackChain.length);
-    const stackTyped=stackInput.trimStart();
-    const chain=failed?"":fullInput.match(/^.*(?:;|\bthen\b)\s*/i)?.[0] || "";
-    const remainder=fullInput.slice(chain.length);
-    const ready=remainder.trimStart();
-    const replacement=failed?"":ChartCommands.replacementPrefix(ready);
-    const prefix=chain+(replacement ? remainder.slice(0,remainder.length-ready.length)+replacement : "");
-    const typed=input.value.slice(prefix.length).trimStart();
-    if (!typed.trim() && !failed) {
-      prediction="";
-      syncPrediction();
-      suggestions.replaceChildren();
-      return;
-    }
-    const yAxisLimits=failed ? null : ChartCommands.yAxisLimitSuggestions(typed);
-    if (yAxisLimits) {
-      prediction=ChartCommands.inlineSuffix(typed,yAxisLimits);
-      syncPrediction();
-      suggestions.replaceChildren(...yAxisLimits.map(choice=>buttonFor(choice,prefix)));
-      return;
-    }
-    const labelLead=!failed && data && ChartCommands.plottedLabelPrefix(typed);
-    if (labelLead) {
-      const subject=typed.slice(labelLead.length);
-      const article=subject.match(/^the(?: +|$)/i)?.[0] || (!subject ? "the " : "");
-      const lead=labelLead+(article && !article.endsWith(" ") ? article+" " : article);
-      const names=[...new Set([
-        ...plottedStyleTargets().map(target=>target.label),
-        ...chartAnalysis.filter(line=>line.kind==="reference").map(line=>line.level+"% "+(line.target ? "target" : "line"))
-      ])];
-      const choices=names.map(name=>lead+name)
-        .filter(choice=>choice.toLowerCase().startsWith(typed.toLowerCase())).slice(0,5);
-      prediction=ChartCommands.inlineSuffix(typed,choices);
-      syncPrediction();
-      suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,prefix)));
-      return;
-    }
-    const averageRange=failed ? [] : ChartCommands.plottedAverageSuggestions(typed);
-    if (averageRange.length) {
-      prediction=ChartCommands.inlineSuffix(typed,averageRange.map(choice=>choice.value));
-      syncPrediction();
-      suggestions.replaceChildren(...averageRange.map(choice=>buttonFor(choice.value,prefix,choice.label)));
-      return;
-    }
-    const references=failed ? [] : ChartCommands.referenceSuggestions(typed);
-    if (references.length) {
-      prediction=ChartCommands.inlineSuffix(typed,references);
-      syncPrediction();
-      suggestions.replaceChildren(...references.map(choice=>buttonFor(choice,prefix,choice.split(" ").at(-1))));
-      return;
-    }
-    const overlayChoices=!failed && data && !isLaborView()
-      ? ChartCommands.contributionOverlayChoices(typed,stackedOverlaySeries) : null;
-    if (overlayChoices) {
-      prediction=ChartCommands.inlineSuffix(typed,overlayChoices.map(choice=>choice.value));
-      syncPrediction();
-      suggestions.replaceChildren(...overlayChoices.map(choice=>buttonFor(choice.value,prefix,choice.label)));
-      return;
-    }
-    const stackList=!failed && data ? stackListSuggestions(stackTyped) : null;
-    if (stackList) {
-      prediction=ChartCommands.inlineSuffix(stackTyped,stackList.map(choice=>choice.value));
-      syncPrediction();
-      const prior=stackChain+stackInput.slice(0,stackInput.length-stackTyped.length);
-      suggestions.replaceChildren(...stackList.map(choice=>buttonFor(choice.value,prior,choice.label)));
-      return;
-    }
-    const dateChoices=!failed && data
-      ? ChartCommands.dateOnlySuggestions(typed) ?? ChartCommands.recentWindowSuggestions(typed) : null;
-    if (dateChoices) {
-      prediction=ChartCommands.inlineSuffix(typed,dateChoices.map(choice=>choice.value));
-      syncPrediction();
-      suggestions.replaceChildren(...dateChoices.map(choice=>buttonFor(choice.value,prefix,choice.label)));
-      return;
-    }
-    const groups=!failed && data ? housingSuggestions(typed) ?? demographicSuggestions(typed) ?? earningsPercentileSuggestions(typed) ?? industrySuggestions(typed) : null;
-    if (groups) {
-      prediction=ChartCommands.inlineSuffix(typed,groups.map(choice=>choice.value));
-      syncPrediction();
-      suggestions.replaceChildren(...groups.map(choice=>buttonFor(choice.value,prefix,choice.label)));
-      return;
-    }
-    const componentChoices=!failed && data ? removedComponentSuggestions(typed) : [];
-    const formatChoices=!failed && data ? ChartCommands.plottedFormatSuggestions(typed,plottedFormatContext) : null;
-    const stackChoices=!failed && data ? stackOrderSuggestions(typed) : [];
-    const axes=!failed ? ChartCommands.axisSuggestions(typed) : [];
-    const growthChoices=!failed && data ? cumulativeChoices(typed) : null;
-    const laborChoices=!failed && data && isLaborView() ? ChartCommands.laborTopicSuggestions(typed) : [];
-    const cyclicalChoices=!failed && data?.series.some(s=>s.id==="cyclical_pce") ? ChartCommands.cyclicalPceSuggestions(typed) : [];
-    const groupChoices=!failed && data ? indicatorGroupSuggestions(typed) : [];
-    const contextualChoices=componentChoices.length ? componentChoices : axes.length ? axes : stackChoices.length ? stackChoices :
-      formatChoices ?? growthChoices ?? (laborChoices.length ? laborChoices.slice(0,5) : cyclicalChoices.length ? cyclicalChoices : groupChoices.length ? groupChoices : null);
-    if (contextualChoices) {
-      prediction=ChartCommands.inlineSuffix(typed,contextualChoices);
-      syncPrediction();
-      suggestions.replaceChildren(...contextualChoices.map(choice=>buttonFor(choice,prefix)));
-      return;
-    }
-    const text=ChartCommands.normalize(failed || typed);
-    const inline=[];
-    const query=normalizeCommandName(text);
-    const followUp=ChartCommands.repeatOperand(typed) || ChartCommands.overlayOperand(typed);
-    const repeatHints=ChartCommands.repeatSuggestions(typed,Boolean(repeatSource(true)));
-    if (!failed && data && repeatSource() && (followUp || repeatHints.length)) {
-      const choices=followUp ? (() => {
-        const [lead,operand]=followUp;
-        const pair=operand.match(/^(.*? (?:against|versus|vs\.?|with|and) )(.*)$/i);
-        const operandName=pair?.[2] ?? operand;
-        const article=operandName.match(/^(?:the|teh|hte) +/i)?.[0] || "";
-        const name=operandName.slice(article.length);
-        const stem=lead+(pair?.[1] || "")+article;
-        const key=normalizeCommandName(name);
-        return key ? seriesCompletionChoices(data.series,key,name).slice(0,5).map(({text})=>stem+text)
-          : [stem+"SERIES"];
-      })() : repeatHints;
-      prediction=ChartCommands.inlineSuffix(typed,choices);
-      syncPrediction();
-      suggestions.replaceChildren(...choices.slice(0,5).map(example=>buttonFor(example,prefix)));
-      return;
-    }
-    const words=query.split(" ").filter(Boolean);
-    let matches=ChartCommands.examples.filter(example=>normalizeCommandName(example).startsWith(query));
-    if (!matches.length && words.length) matches=ChartCommands.examples.filter(example=>words.every(word=>normalizeCommandName(example).includes(word)));
-    const detrend=typed.match(/^((?:detrend .+?|.*\bdetrended .+?) using)(?: +(.*))?$/i);
-    if (!failed && detrend) {
-      const methodWords=normalizeCommandName(detrend[2] || "").split(" ").filter(Boolean);
-      const choices=ChartCommands.detrendMethods
-        .filter(method=>methodWords.every(word=>normalizeCommandName(method).includes(word)))
-        .map(method=>detrend[1]+" "+method);
-      prediction=ChartCommands.inlineSuffix(typed,choices);
-      syncPrediction();
-      suggestions.replaceChildren(...choices.map(choice=>{
-        const button=buttonFor(choice,prefix,pendingDetrend ? choice.slice(detrend[1].length+1) : undefined);
-        if (pendingDetrend) button.onclick=()=>{
-          complete(choice,prefix);
-          form.requestSubmit();
-        };
-        return button;
-      }));
-      return;
-    }
-    const view=ChartCommands.viewOperand(typed);
-    const companion=ChartCommands.comparisonOperand(typed);
-    const pairPattern=/^((?:(?:what is|what['’]s|show|calculate|compute|find) (?:the )?)?(?:pearson )?(?:correlation|covariance) (?:between|of|for|across|among) .+? (?:and|with|versus|vs\.?)\s+)(.*)$/i;
-    const pair=companion ? [null,...companion] : typed.match(pairPattern) || text.match(pairPattern);
-    if (pair && data) {
-      const candidates=/(?:correlation|covariance)/i.test(pair[1]) ? chartSeries() : data.series;
-      const name=ChartCommands.seriesQuery(pair[2]).name;
-      const key=normalizeCommandName(name);
-      const start=name ? pair[2].toLowerCase().lastIndexOf(name.toLowerCase()) : 0;
-      const aligned=seriesCompletionChoices(candidates,key,name).map(({text})=>pair[1]+pair[2].slice(0,start)+text);
-      matches=aligned.length ? aligned : seriesCompletionChoices(candidates,key).map(({text})=>pair[1]+text);
-      inline.push(...aligned);
-    }
-    const positionText=view ? "show "+view.operand : text;
-    const seriesPosition=positionText.match(/^(add|remove|show(?: me)?|set|put|make|change|i want|rebase|detrend|HP filter|filter|smooth|standardize|difference|(?:take the )?log(?: of)?|(?:what is the )?(?:standard deviation|average) of)\s+([^;]*?)(?:\s+(as|to|on|using)\b.*)?$/i);
-    const seriesSuggestions=(items,key,prefix,tail="",typedName)=>
-      seriesCompletionChoices(items,key,typedName).map(({text})=>prefix+text+tail);
-    if (!pair && !detrend && seriesPosition && !seriesPosition[3] && data) {
-      const [,verb,operand]=seriesPosition;
-      const parsed=ChartCommands.seriesQuery(operand);
-      const key=normalizeCommandName(parsed.name);
-      if (key && !parsed.conflictingRates) {
-        const action=verb.toLowerCase();
-        const availableItems=/^(?:add|hp filter|filter|smooth|detrend|show(?: me)?)$/.test(action)?data.series:chartSeries();
-        const items=parsed.rate && action==="show" ? availableItems.filter(item=>
-          (parsed.rate==="level" && supportsActivityLevels(item) && item.levels) ||
-          item.available_rates?.includes(parsed.rate) || item.rates[parsed.rate]?.some(Number.isFinite)) : availableItems;
-        let tail=({set:" to year-over-year",put:" on the right axis",rebase:" to 100",make:" m/m",change:" to monthly",
-          "i want":" green",smooth:" with a 5-year trailing average",filter:" using "})[action] || "";
-        if (["set","make","change"].includes(action)) {
-          const available=commandRatesFor(operand);
-          const desired=action==="set" ? "year" : "monthly";
-          if (available && !available.includes(desired)) {
-            const label=({year:"year-over-year",monthly:"monthly",annualized:"1m annualized",three:"3m annualized",six:"6m annualized"})[available[0]];
-            tail=label ? " to "+label : "";
-          }
-        }
-        // Preserve an alias such as “plot” or “I want to see” in the actual input.
-        const rawName=ChartCommands.seriesQuery(view?.operand ?? typed.slice(verb.length).trimStart()).name;
-        const nameStart=rawName ? typed.toLowerCase().lastIndexOf(rawName.toLowerCase()) : -1;
-        const aligned=nameStart>=0 ? seriesSuggestions(items,key,typed.slice(0,nameStart),"",rawName) : [];
-        inline.push(...aligned);
-        const suggestions=aligned.length ? aligned.map(choice=>choice+tail) : seriesSuggestions(items,key,verb+" ",tail);
-        matches=[...new Set([...suggestions,...matches])];
-      }
-    } else if (data && query && !pair && !detrend && !seriesPosition) {
-      inline.push(...seriesSuggestions(data.series,query,"","",typed.trimEnd()));
-      matches=[...new Set([...seriesSuggestions(data.series,query,"Plot "),...matches])];
-    }
-    const filter=text.match(/^(filter .+? (?:using|with|via))(?: (.*))?$/i);
-    if (filter) {
-      const terms=normalizeCommandName(filter[2] || "").split(" ").filter(Boolean);
-      const options=ChartCommands.filterOptions.filter(method=>terms.every(term=>normalizeCommandName(method).includes(term)));
-      matches=options.map(method=>filter[1]+" "+method);
-    } else if (/^filter$/i.test(text)) {
-      const current=selected.length===1 && data ? legendSeriesName(chartSeries()[0]) : "SERIES";
-      matches=ChartCommands.filterOptions.map(method=>"Filter "+current+" using "+method);
-    }
-    const event=ChartCommands.parse(text);
-    const annotation=ChartCommands.dateAnnotationIntent(typed);
-    const labelChoices=[];
-    if (!failed && event?.action==="event" && !event.label && ChartCommands.eventPeriod(event.date))
-      labelChoices.push(text+" labeled ");
-    if (!failed && event?.action==="shade" && !event.label && ChartCommands.shadePeriod(event.dates))
-      labelChoices.push(text+" and label it ");
-    if (failed) matches=[...new Set([...(alternatives || []),...matches,...ChartCommands.suggest(text)])];
-    else if (query && !matches.length) matches=ChartCommands.suggest(text);
-    if (!query && !failed) matches=[];
-    const starter=ChartCommands.starterSuggestions(typed);
-    if (!failed && starter.length) matches=starter;
-    const contributions=!isLaborView() && data?.series.some(s=>s.contribution_scope)
-      ? ChartCommands.contributionSuggestions(typed,spendingView ? "gdp" : "pce") : [];
-    const continuations=ChartCommands.predictivePhrases(typed,data ? commandRatesFor : undefined);
-    const averageChoices=ChartCommands.selectedAverageSuggestions(typed);
-    const gapChoices=ChartCommands.selectedGapSuggestions(typed,gapIndex()>=0);
-    const anchoredChoices=ChartCommands.anchoredSuggestions(typed);
-    const anchored=ChartCommands.anchoredOperand(typed);
-    if (!failed && data && anchored) {
-      const [,lead,name]=anchored;
-      const key=normalizeCommandName(name);
-      const setter=/^(?:normali[sz]e|rebase|index)/i.test(lead);
-      if (key && !/\b(?:since|from|to|using)\b/i.test(name)) {
-        const operand=(pair?.[2] || name).trimEnd();
-        const stem=pair?.[1] || lead;
-        const suffix=setter ? " to START" : " since START";
-        if (/^(?:the |these |selected )?series$/i.test(operand) || commandCatalogMatches(operand).length===1) {
-          anchoredChoices.unshift(stem+operand+suffix);
-          if (!setter && !pair) anchoredChoices.push(stem+operand+" against SERIES since START");
-        } else for (const {text} of seriesCompletionChoices(data.series,normalizeCommandName(operand),operand).slice(0,5))
-          anchoredChoices.push(stem+text+suffix);
-      }
-    }
-    const catalogMatches=name=>commandCatalogMatches(name).length===1;
-    const requests=failed || !data || anchored ? [] : pair
-      ? ChartCommands.seriesRequestSuggestions("Show "+pair[2],catalogMatches,true,commandRatesFor)
-        .map(choice=>pair[1]+choice.slice(5))
-      : ChartCommands.seriesRequestSuggestions(typed,catalogMatches,false,commandRatesFor);
-    const nextSteps=[];
-    if (!failed && data) {
-      const operand=typed.match(/^(?:(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) )?(.+)$/i)?.[1];
-      if (operand) {
-        const parsed=ChartCommands.seriesQuery(operand);
-        const query=parsed.name;
-        const uid=query.match(/\[([a-z0-9_]+)\]$/i)?.[1];
-        const exact=uid ? data.series.filter(item=>item.id===uid.toLowerCase())
-          : commandCatalogMatches(query);
-        if (!parsed.conflictingRates && exact.length===1 && (/^(?:show(?: me)?|plot|display|view|i want to see|detrend|filter) /i.test(typed) || /\s$/.test(typed))) {
-          const base=typed.trimEnd();
-          nextSteps.push(...ChartCommands.afterSeries(base,commandRatesFor(operand)));
-        }
-      }
-    }
-    if (anchored) matches=[...new Set([...anchoredChoices,...continuations,...inline])];
-    else if (annotation) matches=[...new Set([...labelChoices,...continuations,...starter])];
-    else if (!failed) matches=[...new Set(starter.length
-      ? [...matches.slice(0,6),...contributions.slice(0,2),...matches.slice(6)]
-      : [...contributions,...averageChoices,...gapChoices,...anchoredChoices,...continuations,...nextSteps,...requests,...matches])];
-    const limit=!query || filter || /^filter$/i.test(text) || starter.length || nextSteps.length ? 8 : 5;
-    const predictions=annotation ? matches : anchored ? [...inline,...matches]
-      : [...inline,...contributions,...averageChoices,...gapChoices,...requests,...continuations,...nextSteps,...matches];
-    prediction=failed ? "" : ChartCommands.inlineSuffix(typed,predictions);
+    const current=input.value;
+    clearTimeout(suggestionTimer);
+    suggestionRequest?.abort();
+    prediction="";
     syncPrediction();
-    suggestions.replaceChildren(...matches.slice(0,limit).map(example=>buttonFor(example,prefix)));
+    suggestions.replaceChildren();
+    if (!current.trim()) return;
+    const request=new AbortController();
+    suggestionRequest=request;
+    suggestionTimer=setTimeout(async()=>{
+      try {
+        const plotted=data ? plottedFormatContext() : {};
+        const stack=data ? stackedChartDatasets().map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId))) : [];
+        const removed=data ? removedComponentSuggestions("Add the").map(value=>value.slice(8)) : [];
+        const signal=AbortSignal.any([request.signal,AbortSignal.timeout(4000)]);
+        const reply=await requestChartGenie("complete",current,{...plotted,stack,removed,hasGap:gapIndex()>=0},signal);
+        if (request.signal.aborted || input.readOnly || input.value!==current) return;
+        prediction=failed ? "" : reply.suffix;
+        syncPrediction();
+        const choices=[...new Set([...(alternatives || []),...reply.choices])];
+        suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,reply.prefix)));
+      } catch {
+        if (!request.signal.aborted) suggestions.replaceChildren();
+      }
+    },150);
   }
   let catalogWarmup;
   function prepareCatalogs() {
@@ -7696,7 +7260,13 @@ function initChartCommands() {
   });
   form.onsubmit=async event=>{
     event.preventDefault();
-    const parts=ChartCommands.split(input.value);
+    const submitted=input.value;
+    if (!submitted.trim() || input.readOnly) return;
+    let interpretation;
+    try {interpretation=await requestChartGenie("interpret",submitted);}
+    catch {result.textContent="Chart Genie is temporarily unavailable. Try again.";return;}
+    if (submitted!==input.value || input.readOnly) return;
+    const parts=interpretation.commands.map(command=>command.text);
     if (!parts.length) return;
     if (pendingSeries && parts.length===1 && parts[0]!==pendingSeries.parts[0]) {
       const prompt=pendingSeries;
@@ -7705,7 +7275,7 @@ function initChartCommands() {
       const answerKey=commandSeriesKey(answer);
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
-      const request=ChartCommands.parse(parts[0]);
+      const request=interpretation.commands[0]?.command;
       const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds","undoChart","categoryPriceIndex","treasuryCurve"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
@@ -7728,16 +7298,16 @@ function initChartCommands() {
         if (!outcome.error && !outcome.stylePrompt) rememberViewPreferences();
         return;
       }
-      if (!ChartCommands.parse(parts[0])) {
+      if (!interpretation.commands[0]?.command) {
         showStylePrompt({message:pendingStyle.targets ? "Which plotted series should I change?" : "Enter a color name, hex code, or RGB value.",
           stylePrompt:pendingStyle});
         return;
       }
     }
     pendingStyle=undefined;
-    await submitCommands(parts);
+    await submitCommands(parts,new Map(),new Map(interpretation.commands.map(command=>[command.text,command.command])));
   };
-  async function submitCommands(parts,choices=new Map()) {
+  async function submitCommands(parts,choices=new Map(),interpreted=new Map()) {
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
     const submit=form.querySelector("button");
     if (submit.disabled) return;
@@ -7758,7 +7328,7 @@ function initChartCommands() {
       for (const [index,part] of parts.entries()) {
         const followUp=part.match(/^(?:\.\.\.)?using (.+)$/i);
         const full=followUp && lastDetrendedSeries ? "Detrend "+lastDetrendedSeries+" using "+followUp[1] : part;
-        let parsed=ChartCommands.parse(full);
+        let parsed=interpreted.has(full) ? interpreted.get(full) : await interpretChartGenie(full);
         if (pendingDetrend) {
           const method=ChartCommands.detrendMethod(full);
           if (method) parsed={...pendingDetrend,action:"overlay",...method};
@@ -7829,9 +7399,9 @@ for (const event of ["inflation-data-updated","activity-data-updated","labor-dat
   window.addEventListener(event,()=>{
     const query=recessionQuery;
     if (!query) return;
-    requestAnimationFrame(()=>{
+    requestAnimationFrame(async()=>{
       if (query!==recessionQuery) return;
-      const command=ChartCommands.parse(query);
+      const command=await interpretChartGenie(query).catch(()=>null);
       if (command?.action==="recessionCompare") void showRecessionComparison(command,query);
     });
   });

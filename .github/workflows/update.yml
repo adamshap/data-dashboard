@@ -47,12 +47,12 @@ jobs:
       - run: python -m unittest discover -s automation/tests
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_chart_axes.js
+      - run: node automation/tests/test_chart_renderer.js
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_date_range_picker.js
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_mobile_table_note.js
         if: steps.calendar.outputs.fetch_sources == 'true'
-      - run: node automation/tests/test_chart_commands.js
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_heatmap.js
         if: steps.calendar.outputs.fetch_sources == 'true'
@@ -118,6 +118,7 @@ jobs:
       - run: pip install -r automation/preview-requirements.txt
       - run: python automation/package_site.py --output _site
       - run: node automation/tests/test_data_loader.js _site
+      - run: node automation/tests/test_chart_renderer.js _site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
