@@ -28,17 +28,18 @@ jobs:
       - run: pip install openpyxl==3.1.5 requests
       - run: python automation/cpi_detail.py
       - run: python automation/treasury_curves.py
+      - run: python automation/pce_wti.py
       - run: python automation/stock_indexes.py
       - name: Save changed source data
         id: commit
         run: |
-          git add cpi-detail-data.json.gz cpi-detail-manifest.json treasury-curves.json.gz stock-closes.json.gz
+          git add cpi-detail-data.json.gz cpi-detail-manifest.json treasury-curves.json.gz stock-closes.json.gz automation/pce-wti-daily.csv
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Update CPI indexes and Treasury curves'
+            git commit -m 'Refresh published price and market data'
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi

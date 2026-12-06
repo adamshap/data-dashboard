@@ -1,12 +1,14 @@
 """Walk forward through release dates and score against first-published headline PCE."""
-from datetime import date
+from datetime import date, timedelta
+from pce_wti import load_prices, oil_signal
 import statistics
 
 from pce_nowcast import CPI, PPI, annualize, fit_prediction, historical_example, load_first_releases
 
 
-def evaluate(start="2020-01"):
+def evaluate(start="2020-01", include_wti=True):
     history = load_first_releases()
+    oil_prices = load_prices() if include_wti else None
     stages = {"Prior PCE": (), "CPI": CPI, "PPI": PPI, "CPI and PPI": CPI+PPI}
     errors = {stage: [] for stage in stages}
     misses = []
@@ -33,7 +35,14 @@ def evaluate(start="2020-01"):
             example = historical_example(history,period,gap,signals)
             if example is None or example[3]>origin:
                 break
-            prediction = fit_prediction(history,period,gap,signals,origin,example[0])
+            features = example[0]
+            if include_wti:
+                cutoff = (date.fromisoformat(origin)-timedelta(days=7)).isoformat()
+                oil = oil_signal(oil_prices, period, cutoff)
+                if oil is None:
+                    break
+                features = [*features, oil[0]]
+            prediction = fit_prediction(history,period,gap,signals,origin,features,oil_prices)
             if prediction is None:
                 break
             comparison[stage] = prediction

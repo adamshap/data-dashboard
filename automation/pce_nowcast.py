@@ -1,10 +1,12 @@
 """Monthly headline PCE bridge regressions conditional on released CPI and PPI."""
-from datetime import date
+from datetime import date, timedelta
 import json
 from pathlib import Path
 import math
 
 import numpy as np
+
+from pce_wti import load_prices, oil_signal
 
 
 CPI = ("cpi", "core_cpi")
@@ -33,14 +35,23 @@ def load_first_releases():
     return {key: series["observations"] for key, series in raw.items()}
 
 
-def fit_prediction(history, period, gap, signals, origin, now):
+def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None):
     x, y = [], []
     for past in sorted(history["headline"]):
         if past >= period:
             break
         example = historical_example(history, past, gap, signals)
         if example and example[2] <= origin:
-            x.append(example[0])
+            features = example[0]
+            if oil_prices is not None:
+                # Historical daily prices have trade dates, so allow a week for
+                # publication and cap partial-month fits at the observed day count.
+                cutoff = (date.fromisoformat(example[2])-timedelta(days=8)).isoformat()
+                oil = oil_signal(oil_prices, past, cutoff, oil_days)
+                if oil is None:
+                    continue
+                features = [*features, oil[0]]
+            x.append(features)
             y.append(example[1])
     if len(x) < 48:
         return None
@@ -63,6 +74,7 @@ def forecast(snapshot, today=None):
     monthly = {s["id"]: s["rates"]["monthly"] for s in snapshot["series"]
                if s["id"] in ("headline", *CPI, *PPI)}
     history = load_first_releases()
+    oil_prices = load_prices()
     as_of = (today or date.today()).isoformat()
     def available(key, pos):
         archived = history[key].get(dates[pos])
@@ -84,10 +96,17 @@ def forecast(snapshot, today=None):
         if any(v is None for v in lags):
             continue
         now = [lags[-1], sum(lags)/3, *[available(key,i) for key in signals]]
-        value = fit_prediction(history, dates[i], i-latest, signals, as_of, now)
+        oil = oil_signal(oil_prices, dates[i], as_of)
+        if oil:
+            now.append(oil[0])
+        oil_days = oil[1] if oil and dates[i] == month else None
+        value = fit_prediction(history, dates[i], i-latest, signals, as_of, now,
+                               oil_prices if oil else None, oil_days)
         if value is not None:
             inputs = [title for keys, title in ((CPI,"CPI"), (PPI,"PPI")) if any(k in signals for k in keys)]
-            status = "Includes same-month " + " and ".join(inputs) if inputs else ""
+            if oil:
+                inputs.append("daily WTI through " + oil[2])
+            status = "Includes " + " and ".join(inputs) if inputs else ""
             estimates.append((i, annualize(value), status))
     return estimates
 
@@ -106,7 +125,7 @@ def add_nowcast(snapshot):
         horizon="Month-over-month annualized", measure_type="forecast", chart_only=True,
         aliases=["PCE nowcast","current month PCE nowcast","headline PCE nowcast","PCE inflation nowcast"],
         definition="Model estimate of headline PCE inflation, month-over-month compounded at an annual rate. "
-                   "The model trains on dated first-release observations and uses available same-month CPI and PPI changes. "
+                   "The model trains on dated first-release observations and uses available same-month CPI and PPI changes and daily WTI spot prices. "
                    + " ".join(f"{dates[i]}: {status}." for i, _, status in estimates if status),
         rates={"reported":values}))
     return estimates
