@@ -233,10 +233,52 @@ function valuesFor(s, rate) {
   if (["momentum", "sentiment", "index", "gap", "real_flow", "activity_level", "probability"].includes(s.measure_type)) return s.rates.reported;
   return rate === "reported" ? s.rates.reported || s.rates.year : s.rates[rate];
 }
+function plottedUnit(s) {
+  const rate=selectedSeriesRate(s,"series");
+  if (s.measure_type==="published_finance") {
+    if (s.unit==="usd_billions") return "Billions of current dollars";
+    return s.horizon || s.unit;
+  }
+  if (s.unit==="pp") return "Percentage points";
+  if (s.measure_type==="breadth") return "Share of categories (%)";
+  if (rate==="level" || s.measure_type==="labor_level" || s.measure_type==="real_flow" || s.measure_type==="activity_level")
+    return s.level_unit || s.horizon || s.unit || "Level";
+  if (rate==="reported" && s.unit && s.unit!=="percent")
+    return s.level_unit || s.horizon || s.unit;
+  return "Percent";
+}
+let unitAxesCache;
+function chartUnitAxes() {
+  const key=JSON.stringify(selected.map(id=>[id,chartRates[id],chartAxes[id]]));
+  if (unitAxesCache?.key===key && unitAxesCache.catalog===data.series) return unitAxesCache.axes;
+  const items=selected.map(id=>data.series.find(s=>s.id===id)).filter(s=>s && !isIndexMeasure(s) && s.measure_type!=="momentum");
+  const axes=new Map(), defaults=new Map(), used=new Set();
+  for (const s of items) {
+    const choice=chartAxes[s.id];
+    if (!choice) continue;
+    const axis=choice==="right" ? "right" : "y";
+    axes.set(s.id,axis);
+    if (!defaults.has(plottedUnit(s))) defaults.set(plottedUnit(s),axis);
+    used.add(axis);
+  }
+  for (const s of items) {
+    if (axes.has(s.id)) continue;
+    const unit=plottedUnit(s);
+    if (!defaults.has(unit)) {
+      const axis=!used.has("y") ? "y" : !used.has("right") ? "right" : "unit"+(used.size+1);
+      defaults.set(unit,axis);
+      used.add(axis);
+    }
+    axes.set(s.id,defaults.get(unit));
+  }
+  unitAxesCache={key,catalog:data.series,axes};
+  return axes;
+}
 function seriesAxis(s) {
   if (s.measure_type === "momentum") return "ismi";
   const choice=typeof chartAxes !== "undefined" ? chartAxes[s.id] : null;
   if (isIndexMeasure(s)) return choice === "left" ? "sentimentLeft" : "sentiment";
+  if (typeof chartGenie!=="undefined" && chartGenie) return chartUnitAxes().get(s.id) || (choice==="right" ? "right" : "y");
   if (!choice && isActivityLevel(s)) {
     const peers=chartInputIds().map(id=>data.series.find(series=>series.id===id))
       .filter(item=>item && !isIndexMeasure(item) && item.measure_type!=="momentum");
@@ -255,7 +297,7 @@ function seriesAxis(s) {
   }
   return choice === "right" ? "right" : "y";
 }
-function axisSide(s) { return ["right","sentiment","ismi"].includes(seriesAxis(s)) ? "right" : "left"; }
+function axisSide(s) { return ["y","sentimentLeft"].includes(seriesAxis(s)) ? "left" : "right"; }
 function seriesAxisControl(s) {
   const select=document.createElement("select");select.className="series-axis";
   select.setAttribute("aria-label","Chart axis: "+s.name);select.dataset.axisSeries=s.id;
@@ -733,6 +775,32 @@ function chartManualYScales(scales,datasets,barAxes,preferences) {
   }
   return {bounds};
 }
+function assignAnalysisUnits(series,overlays) {
+  const axisUnits=new Map();
+  for (const d of series) {
+    const item=data.series.find(s=>s.id===d.seriesId);
+    if (item) axisUnits.set(d.yAxisID,plottedUnit(item));
+  }
+  for (const d of overlays) {
+    const line=chartAnalysis[d.analysisIndex];
+    const measured=pngAnalysisUnits(line,d).unit;
+    const units={"%":"Percent",pp:"Percentage points","std. dev.":"Standard deviations"};
+    const label=units[measured] || measured || d.unit;
+    d.axisUnitLabel=label;
+    let axis=d.yAxisID;
+    if (!line.axis && axisUnits.has(axis) && axisUnits.get(axis)!==label) {
+      const match=[...axisUnits].find(([,unit])=>unit===label);
+      axis=match?.[0] || ["y","right","analysis"].find(id=>!axisUnits.has(id));
+      if (!axis) {
+        let n=3;
+        while(axisUnits.has("unit"+n)) n++;
+        axis="unit"+n;
+      }
+    }
+    d.yAxisID=axis;
+    axisUnits.set(axis,label);
+  }
+}
 function valueScales(size, datasets = [], preferences = {}) {
   const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
   const scales={
@@ -742,6 +810,9 @@ function valueScales(size, datasets = [], preferences = {}) {
   };
   scales.right={...scales.y,axis:"y",display:items.some(s=>seriesAxis(s)==="right"),position:"right",title:{display:true,text:axisLabel("right"),font},grid:{drawOnChartArea:false}};
   scales.sentimentLeft={...scales.sentiment,display:items.some(s=>seriesAxis(s)==="sentimentLeft"),position:"left"};
+  for (const id of new Set(datasets.map(d=>d.yAxisID).filter(id=>/^unit\d+$/.test(id)))) {
+    scales[id]={...scales.right,display:true,title:{display:true,text:axisLabel(id),font}};
+  }
   if (datasets.some(d=>d.yAxisID==="analysis")) {
     const derivedUnits=new Set(datasets.filter(d=>d.yAxisID==="analysis").map(d=>d.unit));
     const derivedUnit=derivedUnits.size===1 ? {percent:"Percent",pp:"Percentage points"}[[...derivedUnits][0]] : undefined;
@@ -759,6 +830,10 @@ function valueScales(size, datasets = [], preferences = {}) {
       if (plotted.every(dataset=>dataset.unit==="cumulative_percent")) scale.title.text="Cumulative change (%)";
       if (plotted.every(dataset=>dataset.unit==="normalized_index")) scale.title.text="Index (base = 100)";
       if (!items.length && id==="analysis") scale.position="left";
+    }
+    if (plotted.some(d=>d.axisUnitLabel)) {
+      const units=items.filter(s=>seriesAxis(s)===id).map(plottedUnit);
+      scale.title.text=[...new Set([...units,...plotted.map(d=>d.axisUnitLabel).filter(Boolean)])].join(" / ");
     }
     scale.beginAtZero=barAxes.has(id);
   }
@@ -1224,6 +1299,10 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
+  if (typeof chartGenie!=="undefined" && chartGenie) {
+    const units=[...new Set(items.filter(s=>selected.includes(s.id)).map(plottedUnit))];
+    if (units.length) return units.join(" / ");
+  }
   if (items.some(s=>["commodity_price","exchange_rate"].includes(s.unit))) {
     const units=new Set(items.map(s=>s.horizon));
     return units.size===1 ? items[0].horizon : "Mixed units";
@@ -1951,6 +2030,7 @@ function draw() {
     rate = $("rate").value;
   const datasets=chartDatasets(items,dates,rate,chartType);
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
+  if (typeof chartGenie!=="undefined" && chartGenie) assignAnalysisUnits(datasets,overlays);
   const hasDatasets=Boolean(datasets.length || overlays.length);
   syncDateSlider(hasDatasets);
   for (const id of ["csv","png","share"]) $(id).disabled=!hasDatasets;
@@ -2104,6 +2184,8 @@ function draw() {
     const scales = valueScales(12,cfg.datasets,chartYBounds);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
     if (!scales.analysis && chart.options.scales.analysis) delete chart.options.scales.analysis;
+    for (const id of Object.keys(chart.options.scales))
+      if (/^unit\d+$/.test(id) && !scales[id]) delete chart.options.scales[id];
     chart.options.scales.x.offset = hasBars;
     chart.options.scales.x.stacked = hasContributionStack;
     chart.config.type = chartType;
@@ -3045,6 +3127,7 @@ function pngUnitLabel(unit) {
 }
 function pngAnalysisUnits(command,dataset) {
   // Nested transformations use the basis of their input, even after changing the original chart's rate.
+  if (command.kind==="periodGrowth") return {unit:"%",horizon:{year:"y/y",month:"m/m",quarter:"q/q"}[command.growth]};
   const origin=command.seriesInput || command.gapInput;
   const inherited=origin && pngAnalysisUnits(origin,dataset);
   if (command.kind==="pceExclusion") return {unit:"%",horizon:pngHorizon(command.exclusionRate,command.quarterly)};
@@ -3054,15 +3137,17 @@ function pngAnalysisUnits(command,dataset) {
     return pngHorizon(rate,series?.frequency==="Quarterly");
   });
   const horizon=inherited ? inherited.horizon : [...new Set(rates.filter(Boolean))].join(" / ");
+  const inputUnit=(item,unit)=>item?.measure_type==="published_finance" && item.unit===unit
+    ? plottedUnit(item) : pngUnitLabel(unit);
   const publishedUnit=command.sourceUnit || dataset.unit;
-  const unit=inherited?.unit || (horizon && rates.every(Boolean) && !["pp","zscore","labor_zscore"].includes(publishedUnit) ? "%" : pngUnitLabel(publishedUnit));
+  const unit=inherited?.unit || (horizon && rates.every(Boolean) && !["pp","zscore","labor_zscore"].includes(publishedUnit) ? "%" : inputUnit(inputs[0],publishedUnit));
   if (command.kind==="rebase") return {unit:"index (base 100)"};
   if (!origin && ["cumulative_percent","normalized_index"].includes(publishedUnit)) return {unit:pngUnitLabel(publishedUnit)};
   if (command.kind==="standardize") return {unit:"std. dev.",horizon};
   if (command.kind==="log") return {unit:"log units",horizon};
   if (command.kind==="reference") return {unit:"%"};
   if (["divide","multiply"].includes(command.kind)) {
-    const [left,right]=inputs.map((series,i)=>rates[i] && series?.unit!=="pp" ? "%" : pngUnitLabel(series?.unit));
+    const [left,right]=inputs.map((series,i)=>rates[i] && series?.unit!=="pp" ? "%" : inputUnit(series,series?.unit));
     if (command.kind==="multiply") return {unit:left && right ? left+" × "+right : "product",horizon};
     return {unit:left && right && left!==right ? left+" per "+right : "ratio",horizon};
   }
@@ -4382,7 +4467,7 @@ function periodGrowthValues(command) {
   if (command.seriesInput) {
     const series=command.ids.map(id=>data.series.find(s=>s.id===id)).map(s=>
       command.sourceQuarterly ? asQuarterlySeries(s,dates) : s);
-    const derived=deriveChartValues(command.seriesInput,series,"series");
+    const derived=deriveChartValues({...command.seriesInput,quarterly:command.sourceQuarterly},series,"series");
     if (!derived) return null;
     const lookup=new Map(derived.input.dates.map((date,i)=>[date,derived.values[i]]));
     levels=dates.map(date=>lookup.get(date) ?? null);
