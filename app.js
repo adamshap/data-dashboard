@@ -5300,7 +5300,7 @@ function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
   }
   return ["bls","bls employment changes","bls earnings percentiles","atlanta","adp"].filter(group=>bySource.has(group)).map(group=>bySource.get(group));
 }
-function showDemographicChart(command,intent,input) {
+async function showDemographicChart(command,intent,input) {
   const {groups}=command;
   const ids=new Set(),seriesRates={};
   for (const measure of command.measures || [command]) {
@@ -5322,7 +5322,16 @@ function showDemographicChart(command,intent,input) {
   }
   const chartCommand={...command,broadTopics:[...ids],seriesRates,type:"line"};
   if (intent==="add") return addChartSeries({...chartCommand,action:"select"},input);
-  return showBriefingChart(chartCommand);
+  const item=ids.size===1 && data.series.find(series=>ids.has(series.id));
+  const current=item?.education_group && !command.period && !command.months &&
+    /^(?:what|how)\b/i.test(input.trim());
+  if (!current) return showBriefingChart(chartCommand);
+  const outcome=await showBriefingChart({...chartCommand,months:60});
+  if (outcome.error) return outcome;
+  const series=chartSeries()[0];
+  const value=valuesFor(series,"series").findLast(Number.isFinite);
+  if (!Number.isFinite(value)) return outcome;
+  return {message:series.name+" was "+laborDisplay(series,value,"series")+" in "+observationLabel(series)+"."};
 }
 function showIndustryChart(command) {
   const catalog=ChartCommands.laborIndustryCatalog(data.series);
