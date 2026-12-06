@@ -30,6 +30,7 @@ def package(output):
     inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     manifest_path = output/'manifest.json'
     manifest = json.loads(manifest_path.read_bytes())
+    manifest['barometer_version'] = manifest['version']
     manifest['version'] = hashlib.sha256(inflation.read_bytes()).hexdigest()[:16]
     manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
     labor=output/'labor-data.json'

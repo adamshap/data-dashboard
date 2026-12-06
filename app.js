@@ -2927,7 +2927,7 @@ async function load(initial = false) {
   }
   if (isLaborView()) window.dispatchEvent(new CustomEvent("labor-data-updated", {detail:{version}}));
   if (spendingView) window.dispatchEvent(new CustomEvent("activity-data-updated", {detail:{version}}));
-  if (!spendingView && !isLaborView()) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version}}));
+  if (!spendingView && !isLaborView()) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version,barometerVersion:m.barometer_version || version}}));
   // Let the main chart paint before building secondary UI.
   requestAnimationFrame(()=>setTimeout(()=>{
     if (data!==next) return;
@@ -3456,7 +3456,7 @@ async function loadOverview() {
     : spendingView ? "Data through "+month(data.latest_month || data.bea_through)
       : "PCE through "+period+(data.cpi_through ? " · CPI through "+month(data.cpi_through) : "");
   const topic=laborView ? "labor" : spendingView ? "activity" : "inflation";
-  window.dispatchEvent(new CustomEvent(topic+"-data-updated",{detail:{version}}));
+  window.dispatchEvent(new CustomEvent(topic+"-data-updated",{detail:{version,barometerVersion:manifest.barometer_version || version}}));
   if ($("source-dates").open) renderSourceDates();
   renderHeatmap();
 }

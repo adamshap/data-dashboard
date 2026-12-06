@@ -151,7 +151,7 @@
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState === "visible") load(sourceVersion);});
     setInterval(()=>{if(document.visibilityState === "visible") load(sourceVersion);},300000);
   }
-  window.addEventListener(labor ? "labor-data-updated" : (activity || consumption) ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.version));
-  document.addEventListener("DOMContentLoaded",() => load(typeof version === "string" ? version : undefined),{once:true});
+  window.addEventListener(labor ? "labor-data-updated" : (activity || consumption) ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.barometerVersion || event.detail.version));
+  document.addEventListener("DOMContentLoaded",() => load(sourceVersion),{once:true});
   }
 })();
