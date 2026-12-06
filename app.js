@@ -2218,6 +2218,7 @@ function drawScatter() {
   $("scatter-edit-dots").hidden=model.plots.length>1;
   const equation=$("scatter-equation");
   equation.hidden=!scatterView.regression && model.plots.length===1;
+  equation.classList.toggle("scatter-series-key",model.plots.length>1);
   equation.replaceChildren(...model.plots.map((plot,index)=>{
     const row=document.createElement("div");
     if (model.plots.length>1) {
@@ -2229,8 +2230,14 @@ function drawScatter() {
       button.onclick=()=>openScatterStyle(index);
       row.append(button);
     }
-    if (scatterView.regression) row.append(plot.regression ? [plot.regression.equation,plot.regression.statistic].filter(Boolean).join("   ·   ")
-      : "Regression needs three paired observations with different X values.");
+    if (scatterView.regression) {
+      if (plot.regression) {
+        const fit=document.createElement("span");
+        fit.className="scatter-fit-label";
+        fit.textContent=[plot.regression.equation,plot.regression.statistic].filter(Boolean).join("   ·   ");
+        row.append(fit);
+      } else row.append("Regression needs three paired observations with different X values.");
+    }
     return row;
   }));
   $("empty-chart").hidden=true;

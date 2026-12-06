@@ -2009,6 +2009,7 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
   background:var(--dot-color); margin-right:.4rem;
 }
 .scatter-key:hover { text-decoration:underline; }
+.scatter-fit-label { display:inline-block; white-space:nowrap; }
 .scatter-style-inputs { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:.8rem 1.1rem; }
 .scatter-style-inputs input[type="color"] { width:3rem; height:2rem; padding:0; cursor:pointer; }
 #scatter-equation {
@@ -2024,6 +2025,7 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
   font-size:.93rem;
 }
 .canvas-wrap.scatter-active { height:clamp(390px,48vw,545px); margin-top:.45rem; }
+#scatter-equation.scatter-series-key { background:#f1f6f7; border-color:#b9ced3; color:#203942; }
 body[data-dashboard="genie"] .chart-legend-row:has(#legend[hidden]) { display:none; }
 body[data-dashboard="genie"] .recession-option[hidden] { display:none; }
 @media (max-width:600px) {
