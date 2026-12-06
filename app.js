@@ -6423,8 +6423,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     return {message:"Showing daily closing prices for the Nasdaq Composite and Nasdaq-100 trackers."};
   }
   const benchmarks=Array.from(String(input).matchAll(/\b(s\s*(?:&|and)\s*p(?:\s*(?:500|index))?|sp500|spx|nasdaq(?:[ -]?(?:composite|100))?|ndx)\b/gi),match=>match[0]);
-  const plotsTracker=[parsedCommand?.series,parsedCommand?.other].some(id=>id==="[oneq_total_return]" || id==="[qqqm_total_return]");
-  if (!plotsTracker && benchmarks.length && !/\b(?:fund|tracker|proxy|tsp)\b/i.test(input)) {
+  if (benchmarks.length && /\b(?:official|link|website|index page)\b/i.test(input)) {
     const references=new Map();
     for (const benchmark of benchmarks) {
       const sp=/^s/i.test(benchmark), ndx=/100$|^ndx$/i.test(benchmark);
