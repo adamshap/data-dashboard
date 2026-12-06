@@ -69,6 +69,11 @@ jobs:
           else
             python automation/update_all.py
           fi
+      - name: Refresh first-release PCE model training data
+        id: vintages
+        if: steps.calendar.outputs.fetch_sources == 'true'
+        continue-on-error: true
+        run: python automation/pce_vintages.py
       - name: Refresh the Inflation Barometer from validated data
         id: barometer
         if: steps.calendar.outputs.fetch_sources == 'true'
@@ -79,7 +84,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group inflation
-          git add data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json automation/barometer-state.json
+          git add automation/pce-first-releases.json data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json automation/barometer-state.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi
           git add automation/expectations-state.json automation/cpi-breadth-weights.json automation/cpi-breadth-prices.csv.gz automation/breadth-api-state.json
@@ -93,7 +98,7 @@ jobs:
             echo "changed=$public_changed" >> "$GITHUB_OUTPUT"
           fi
       - name: Report unavailable data for the next retry
-        if: steps.fetch.outcome == 'failure' || steps.barometer.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.vintages.outcome == 'failure'
         run: |
           echo '::error::A source is not ready. Existing validated data are preserved; the next scheduled check will retry.'
           exit 1

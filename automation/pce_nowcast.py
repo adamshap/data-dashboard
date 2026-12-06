@@ -1,36 +1,50 @@
 """Monthly headline PCE bridge regressions conditional on released CPI and PPI."""
 from datetime import date
+import json
+from pathlib import Path
 import math
 
 import numpy as np
 
 
-CPI = ("cpi", "core_cpi", "cpi_food", "cpi_energy", "cpi_shelter")
-PPI = ("ppi", "ppi_core")
+CPI = ("cpi", "core_cpi")
+PPI = ("ppi", "ppi_ex_food_energy")
 
 
-def fit_prediction(monthly, index, gap, signals):
-    """Use the same PCE publication lag and predictor set throughout the fit."""
-    target = monthly["headline"]
-
-    def features(i):
-        history = target[i-gap-2:i-gap+1]
-        if len(history) != 3 or any(v is None for v in history):
-            return None
-        observed = [monthly[k][i] for k in signals]
-        if any(v is None for v in observed):
-            return None
-        return [history[-1], sum(history)/3, *observed]
-
-    x, y = [], []
-    for i in range(max(gap+2, index-180), index-gap+1):
-        row = features(i)
-        if row is not None and target[i] is not None:
-            x.append(row)
-            y.append(target[i])
-    now = features(index)
-    if now is None or len(x) < 48:
+def historical_example(history, period, gap, signals):
+    """A training row uses only first prints available before its target release."""
+    target = history["headline"].get(period)
+    if target is None:
         return None
+    y, m = map(int, period.split("-"))
+    def earlier(lag):
+        year, month = divmod(y*12+m-1-lag, 12)
+        return f"{year}-{month+1:02}"
+    lags = [history["headline"].get(earlier(lag)) for lag in range(gap, gap+3)]
+    observations = [history[k].get(period) for k in signals]
+    if any(row is None or row[0] >= target[0] for row in lags+observations):
+        return None
+    values = [lags[0][1], sum(row[1] for row in lags)/3, *[row[1] for row in observations]]
+    return values, target[1], target[0], max(row[0] for row in lags+observations)
+
+
+def load_first_releases():
+    raw = json.loads(Path(__file__).with_name("pce-first-releases.json").read_bytes())
+    return {key: series["observations"] for key, series in raw.items()}
+
+
+def fit_prediction(history, period, gap, signals, origin, now):
+    x, y = [], []
+    for past in sorted(history["headline"]):
+        if past >= period:
+            break
+        example = historical_example(history, past, gap, signals)
+        if example and example[2] <= origin:
+            x.append(example[0])
+            y.append(example[1])
+    if len(x) < 48:
+        return None
+    x, y = x[-180:], y[-180:]
     x, y = np.array(x), np.array(y)
     mean, scale = x.mean(axis=0), x.std(axis=0)
     scale[scale < 1e-10] = 1
@@ -48,14 +62,29 @@ def forecast(snapshot, today=None):
     month = (today or date.today()).strftime("%Y-%m")
     monthly = {s["id"]: s["rates"]["monthly"] for s in snapshot["series"]
                if s["id"] in ("headline", *CPI, *PPI)}
-    target = monthly["headline"]
-    latest = max(i for i, value in enumerate(target) if value is not None)
+    history = load_first_releases()
+    as_of = (today or date.today()).isoformat()
+    def available(key, pos):
+        archived = history[key].get(dates[pos])
+        if archived and archived[0] <= as_of:
+            return archived[1]
+        # New dashboard releases can arrive before the archival calendar updates.
+        # Match the one-decimal precision of the official release headlines.
+        values = monthly.get(key)
+        if values and values[pos] is not None and snapshot["updated_at"][:10] <= as_of:
+            return round(values[pos], 1)
+        return None
+    latest = max(i for i in range(len(dates)) if available("headline", i) is not None)
     estimates = []
     for i in range(latest+1, len(dates)):
         if dates[i] > month or i-latest > 3:
             break
-        signals = [key for key in (*CPI, *PPI) if monthly[key][i] is not None]
-        value = fit_prediction(monthly, i, i-latest, signals)
+        signals = [key for key in (*CPI, *PPI) if available(key,i) is not None]
+        lags = [available("headline", pos) for pos in range(latest-2,latest+1)]
+        if any(v is None for v in lags):
+            continue
+        now = [lags[-1], sum(lags)/3, *[available(key,i) for key in signals]]
+        value = fit_prediction(history, dates[i], i-latest, signals, as_of, now)
         if value is not None:
             inputs = [title for keys, title in ((CPI,"CPI"), (PPI,"PPI")) if any(k in signals for k in keys)]
             status = "Includes same-month " + " and ".join(inputs) if inputs else "Awaiting same-month CPI and PPI"
@@ -77,7 +106,7 @@ def add_nowcast(snapshot):
         horizon="Month-over-month annualized", measure_type="forecast", chart_only=True,
         aliases=["PCE nowcast","current month PCE nowcast","headline PCE nowcast","PCE inflation nowcast"],
         definition="Model estimate of headline PCE inflation, month-over-month compounded at an annual rate. "
-                   "The regression uses recent PCE and available same-month CPI and PPI changes. "
+                   "The model trains on dated first-release observations and uses available same-month CPI and PPI changes. "
                    + ". ".join(f"{dates[i]}: {status}" for i, _, status in estimates)+".",
         rates={"reported":values}))
     return estimates
