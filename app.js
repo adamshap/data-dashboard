@@ -1790,6 +1790,23 @@ function renderSources() {
         host.append(p);
         members=members.filter(s=>selected.includes(s.id));
       }
+      if (source.origin==="CPI Detail" && chartAnalysis.some(item=>item.kind==="cpiExclusion")) {
+        const p=document.createElement("p"),link=document.createElement("a");
+        link.href="https://www.bls.gov/cpi/tables/relative-importance/";
+        link.textContent="BLS CPI-U relative importance tables";
+        p.append("CPI exclusions use unadjusted indexes. Custom estimates remove the category using BLS December weights and link the remaining basket across years. ",link);
+        host.append(p);
+        for (const entry of chartAnalysis.filter(item=>item.kind==="cpiExclusion" && item.exclusionOfficial)) {
+          const series=members.find(item=>item.id===entry.ids[0]);
+          if (!series) continue;
+          const published=document.createElement("p"),sourceLink=document.createElement("a");
+          sourceLink.href="https://data.bls.gov/timeseries/"+series.code.replace(/^CUSR/,"CUUR");
+          sourceLink.textContent=series.price_category+" · published unadjusted CPI-U";
+          published.append(sourceLink);
+          host.append(published);
+        }
+        members=members.filter(s=>selected.includes(s.id));
+      }
       if (!members.length) continue;
       if (source.genieOnly) {
         for (const s of members) {
@@ -3230,7 +3247,7 @@ function pngAnalysisUnits(command,dataset) {
   if (command.kind==="periodGrowth") return {unit:"%",horizon:{year:"y/y",month:"m/m",quarter:"q/q"}[command.growth]};
   const origin=command.seriesInput || command.gapInput;
   const inherited=origin && pngAnalysisUnits(origin,dataset);
-  if (command.kind==="pceExclusion") return {unit:"%",horizon:pngHorizon(command.exclusionRate,command.quarterly)};
+  if (["pceExclusion","cpiExclusion"].includes(command.kind)) return {unit:"%",horizon:pngHorizon(command.exclusionRate,command.quarterly)};
   const inputs=command.ids.map(id=>data.series.find(series=>series.id===id));
   const rates=inputs.map((series,i)=>{
     const rate=command.sourceRates?.[i] || (series && selectedSeriesRate(series,"series"));
@@ -4651,6 +4668,11 @@ async function takePeriodGrowth(growth) {
 }
 function deriveChartValues(command, items, rate) {
   if (command.kind==="periodGrowth") return periodGrowthValues(command);
+  if (command.kind==="cpiExclusion") {
+    const series=items.find(item=>item.id===command.ids[0]);
+    const values=series?.rates["exclusion_"+command.exclusionRate];
+    return values?.length ? {input:{dates:data.dates},values} : null;
+  }
   if (command.kind==="pceExclusion") {
     const quarterly=command.quarterly;
     const points=data.dates.map((day,i)=>({day,i})).filter(({day})=>!quarterly || +day.slice(5)%3===0);
@@ -5810,7 +5832,8 @@ function pceBasketCategories(text,snapshot) {
 
 async function showPceBasket(command) {
   const snapshot=data;
-  const {rows,categories}=pceBasketCategories(command.exclude,snapshot);
+  const category=Number.isInteger(command.categoryId) ? "BEA line "+command.categoryId : command.exclude;
+  const {rows,categories}=pceBasketCategories(category,snapshot);
   if (!rows.length) return {error:"Detailed BEA PCE data are temporarily unavailable."};
   const chosen=categories.map(({rows:choices,text},i)=>{
     const key="pce-basket:"+command.exclude+":"+i;
@@ -5850,7 +5873,8 @@ async function showPceBasket(command) {
   const inputs=ids.map(id=>snapshot.series.find(s=>s.id===id)).map(s=>quarterly ? asQuarterlySeries(s,data.dates) : s);
   const result=deriveChartValues(entry,inputs,"series");
   const period=command.period || (command.months ? recentCommandPeriod(command.months) : null);
-  if (!result?.values.some((value,i)=>Number.isFinite(value) && (!period || result.input.dates[i]>=period[0] && result.input.dates[i]<=period[1])))
+  if (!result?.values.some((value,i)=>Number.isFinite(value) &&
+      (!period?.[0] || result.input.dates[i]>=period[0]) && (!period?.[1] || result.input.dates[i]<=period[1])))
     return {error:"These exclusions have no usable BEA price and spending overlap for the requested dates."};
   if (command.addToChart && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
   if (!command.addToChart) {
@@ -5860,6 +5884,53 @@ async function showPceBasket(command) {
   if (period) setCommandDateRange(period);
   draw();renderSources();
   return {message:"Showing "+entry.label+" (Chart Genie estimate)."};
+}
+
+function cpiCategoryKey(text) {
+  return text.toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9 ]/g,"").replace(/\s+/g," ").trim()
+    .replace(/^the /,"").replace(/ (?:cpi|inflation|prices|price index)$/,"");
+}
+
+async function showCpiBasket(command) {
+  const snapshot=data, cpi= snapshot.series.filter(s=>s.measure_type==="cpi_detail");
+  const available=cpi.filter(item=>item.exclusion_category);
+  if (!available.length) return {error:"Weighted CPI category histories are temporarily unavailable."};
+  const query=cpiCategoryKey(command.exclude);
+  const matches=command.categoryId ? available.filter(item=>item.id===command.categoryId)
+    : available.filter(item=>[item.exclusion_category,item.price_category,item.code,item.id].some(name=>cpiCategoryKey(name)===query));
+  const key="cpi-basket:"+query;
+  const series=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(key));
+  if (!series) {
+    if (matches.length>1) return {error:"Which CPI category should I exclude?",candidates:matches,choiceKey:key,
+      choiceLabels:matches.map(item=>item.exclusion_category+" · "+item.code)};
+    const narrower=command.categoryId==="cpi_detail_ss45011";
+    return {error:narrower ? "BLS does not publish a separate weight for its new-cars-only index. Try CPI excluding new vehicles."
+      : "No weighted BLS CPI category matches “"+command.exclude+"”. Try a published category name."};
+  }
+  const rate=command.rate || "year";
+  const horizons={year:"y/y",monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"};
+  if (!horizons[rate] || command.addToChart && quarterlyChart())
+    return {error:"Choose a monthly CPI chart or a rate based on monthly data."};
+  const ids=[series.id];
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load the weighted CPI history. Try again."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const entry={kind:"cpiExclusion",ids,exclusionRate:rate,exclusionOfficial:Boolean(series.exclusion_official),
+    sourceUnit:"percent",label:"CPI excluding "+series.exclusion_category+" · "+horizons[rate]+" (unadjusted)",
+    style:{type:"line",line:"regular"}};
+  const result=deriveChartValues(entry,[series],"series");
+  const period=command.period || (command.months ? recentCommandPeriod(command.months) : null);
+  if (!result?.values.some((value,i)=>Number.isFinite(value) &&
+      (!period?.[0] || result.input.dates[i]>=period[0]) && (!period?.[1] || result.input.dates[i]<=period[1])))
+    return {error:"This exclusion has no weighted CPI data for the requested dates."};
+  if (command.addToChart && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  if (!command.addToChart) {
+    chartAnalysis.splice(0,chartAnalysis.length,entry);
+    await changeSelection([]);
+  } else chartAnalysis.push(entry);
+  if (period) setCommandDateRange(period);
+  draw();renderSources();
+  return {message:"Showing "+entry.label+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")};
 }
 
 async function showGap(command) {
@@ -6552,7 +6623,7 @@ async function undoChartEdit() {
   return {message:"Undid the last chart change."};
 }
 const primaryPlotCommands=new Set([
-  "range","compare","briefingChart","catalogQuestion","categoryPriceIndex","contributions","pceBasket",
+  "range","compare","briefingChart","catalogQuestion","categoryPriceIndex","contributions","pceBasket","cpiBasket",
   "expectationsSpread","cyclicalPceChoice","cyclicalComponentOnly","addChartSeries","select","repeatChart","anchoredPath",
 ]);
 function showPrimaryChart() {
@@ -7086,6 +7157,7 @@ async function executeChartCommand(input,prepared) {
       return applyToPlottedSeries({...command,rate:command.rate || operand.rate,...(intent==="add" ? {addToChart:true} : {})});
   }
   if (command.action==="pceBasket") return showPceBasket(command);
+  if (command.action==="cpiBasket") return showCpiBasket(command);
   if (command.action==="expectationsSpread") return showExpectationsSpread(command);
   if (command.action==="contributions") return showContributions(command,intent);
   if (command.action==="removeReference") {

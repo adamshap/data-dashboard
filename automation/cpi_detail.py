@@ -5,13 +5,24 @@ from collections import defaultdict
 import csv
 import gzip
 from hashlib import sha256
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import re
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
 
 from financial_fiscal import ROOT, fetch
 
 BLS = "https://downloadt.bls.gov/pub/time.series/cu/"
+WEIGHTS = "https://blsmon1.bls.gov/cpi/tables/relative-importance/"
+EXCLUSION_START = 2011
+EXCLUSION_RATES = {"year": (12, 1), "monthly": (1, 1), "annualized": (1, 12),
+                   "three": (3, 4), "six": (6, 2)}
+OFFICIAL_EXCLUSIONS = {
+    "SA0L1": "Food", "SA0LE": "Energy", "SA0L1E": "Food and energy",
+    "SA0L2": "Shelter", "SA0L5": "Medical care",
+}
 PARTS = {
     "1.AllItems": "All items",
     "2.Summaries": "Special aggregates",
@@ -31,6 +42,98 @@ def rows(raw):
     reader = csv.DictReader(StringIO(raw.decode("utf-8-sig")), delimiter="\t")
     for record in reader:
         yield {key.strip(): (value or "").strip() for key, value in record.items() if key is not None}
+
+
+def weight_key(name):
+    return re.sub(r"[^a-z0-9]", "", name.casefold())
+
+
+def weight_table(rows, year):
+    weights, ambiguous = {}, set()
+    for name, value in rows:
+        if not isinstance(name, str) or not isinstance(value, (int, float)):
+            continue
+        key = weight_key(name)
+        if key in weights and weights[key] != value:
+            ambiguous.add(key)
+        weights[key] = value
+    if weights.get("allitems") != 100 or len(weights) < 100:
+        raise ValueError(f"Unexpected format for {year} BLS CPI-U weights")
+    return {key: value for key, value in weights.items() if key not in ambiguous}
+
+
+def december_weights(year):
+    workbook = load_workbook(BytesIO(fetch(f"{WEIGHTS}{year}.xlsx")), read_only=True, data_only=True)
+    try:
+        return weight_table(workbook.worksheets[0].iter_rows(min_col=2, max_col=3, values_only=True), year)
+    finally:
+        workbook.close()
+
+
+def historical_weights(years):
+    with ZipFile(BytesIO(fetch(f"{WEIGHTS}ri-archive-2010-2019.zip"))) as archive:
+        for year in years:
+            text = archive.read(f"2010-2019_RI_archive/{year}.txt").decode("cp1252")
+            entries = re.findall(r"^ *(\S.*?)(?:\.{2,}| {2,})[ \t]+(\d*\.\d+)[ \t]+(?:\d*\.\d+|[-–])", text, re.M)
+            yield year, weight_table(((label, float(value)) for label, value in entries), year)
+
+
+def rate_paths(dates, prices):
+    return {f"exclusion_{rate}": [
+        round(100 * ((prices[day] / prices[dates[i-lag]]) ** annualize - 1), 6)
+        if i >= lag and day in prices and dates[i-lag] in prices else None
+        for i, day in enumerate(dates)
+    ] for rate, (lag, annualize) in EXCLUSION_RATES.items()}
+
+
+def remaining_index(dates, total, item, weights):
+    """Price-update each December weight and link remaining-basket relatives at December."""
+    index = {}
+    for year, weight in sorted(weights.items()):
+        anchor = f"{year}-12"
+        if anchor not in total or anchor not in item:
+            continue
+        if anchor not in index:
+            index.clear()
+        link = index.get(anchor, 100.)
+        index[anchor] = link
+        for day in dates:
+            if day[:4] != str(year+1) or day not in total or day not in item:
+                continue
+            relative = (total[day]/total[anchor] - weight * item[day]/item[anchor]) / (1-weight)
+            if relative > 0:
+                index[day] = link * relative
+    return index
+
+
+def add_exclusions(series, dates, points, latest):
+    weights = dict(historical_weights(range(EXCLUSION_START, 2020)))
+    by_year = range(2020, int(latest[:4]))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        weights.update(zip(by_year, pool.map(december_weights, by_year)))
+    total = points["CUUR0000SA0"]
+    for row in series:
+        code = row["code"][8:]
+        history = points.get("CUUR0000"+code, {})
+        if code in OFFICIAL_EXCLUSIONS:
+            row["exclusion_category"] = OFFICIAL_EXCLUSIONS[code]
+            row["exclusion_official"] = True
+            row["rates"].update(rate_paths(dates, history))
+            continue
+        key = weight_key(row["price_category"])
+        available = {year: table[key]/100 for year, table in weights.items()
+                     if 0 < table.get(key, 0) < 100}
+        if int(latest[:4])-1 not in available or len(history)<13:
+            continue
+        result = rate_paths(dates, remaining_index(dates, total, history, available))
+        if not any(value is not None for value in result["exclusion_year"]):
+            continue
+        row["exclusion_category"] = row["price_category"]
+        row["rates"].update(result)
+    new_vehicles = next(row["rates"] for row in series if row["id"]=="cpi_detail_seta01")
+    if (new_vehicles.get("exclusion_monthly", [None])[-1] is None
+            or not any(value is not None for value in new_vehicles.get("exclusion_year", [])[-3:])):
+        raise ValueError("CPI excluding new vehicles is missing through the latest CPI release")
 
 
 def build():
@@ -80,6 +183,7 @@ def build():
                          definition=f"U.S. city average, CPI-U. {adjustment}. {unit}.",
                          through=max(points[code]),rates={"reported":[points[code].get(day) for day in dates]}))
         groups[group].append(id)
+    add_exclusions(data, dates, points, latest)
     return dict(dates=dates,latest_month=latest,series=data,
                 groups=[[group,ids,group] for group,ids in groups.items()])
 
