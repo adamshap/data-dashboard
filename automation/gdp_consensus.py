@@ -17,18 +17,16 @@ from xgboost import XGBRegressor
 
 from activity_barometer import ROOT, dial_position
 from barometer import atomic_json
+from gdp_survey import BASE, SURVEY_URLS, survey_history
 
 METHOD = 'xgboost-direct-gdp-consensus-v1'
 EXCLUDED_TRAINING_YEAR = 2020
-BASE = 'https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/'
-CONSENSUS = BASE + 'survey-of-professional-forecasters/'
 VINTAGES = BASE + 'real-time-data/data-files/xlsx/'
 FILES = dict(gdp='routputMvQd', consumption='rconMvQd', production='iptMvMd',
              housing='hstartsMvMd', payroll='employMvMd', unemployment='rucQvMd')
 URLS = {filename+'.xlsx': VINTAGES+filename+'.xlsx' for filename in
         [*FILES.values(), 'routput_first_second_third']}
-URLS.update({'spf-growth.xlsx': CONSENSUS+'historical-data/medianGrowth.xlsx',
-             'spf-release-dates.txt': CONSENSUS+'spf-release-dates.txt'})
+URLS.update(SURVEY_URLS)
 FEATURES = ['consensus', 'gdp_growth', 'consumption_growth', 'payroll_growth',
             'production_growth', 'housing_growth', 'unemployment_gap']
 # Official first releases missing in the bulk archive after the federal shutdown.
@@ -75,33 +73,6 @@ def archive(raw, filename):
     if any(not (index.is_monotonic_increasing and index.is_unique) for index in (series.index,series.columns)):
         raise ValueError(f'Invalid vintage axes in {filename}')
     return series.apply(pd.to_numeric,errors='coerce')
-
-
-def survey_history(raw):
-    releases = {}
-    year = None
-    for line in raw['spf-release-dates.txt'].decode('utf-8-sig').splitlines():
-        match = re.match(r'^\s*(?:(\d{4})\s+)?Q([1-4])\s+\d+/\d+/\d+\**\s+(\d+/\d+/\d+)',line)
-        if match:
-            year = int(match[1]) if match[1] else year
-            quarter = pd.Period(year=year,quarter=int(match[2]),freq='Q')
-            released = datetime.strptime(match[3],'%m/%d/%y').date()
-            if quarter == pd.Period('1990Q2',freq='Q'):
-                continue  # Retrospective reconstruction in the source.
-            if quarter != pd.Period(released,freq='Q') or quarter in releases:
-                raise ValueError(f'Invalid survey release date for {quarter}')
-            releases[quarter] = released
-    frame = workbook(raw['spf-growth.xlsx'],sheet_name='RGDP')
-    rows = []
-    for yy,qq,one,two in frame[['YEAR','QUARTER','drgdp3','drgdp4']].itertuples(index=False,name=None):
-        survey = pd.Period(year=int(yy),quarter=int(qq),freq='Q')
-        if survey not in releases:
-            continue
-        for ahead,estimate in [(1,one),(2,two)]:
-            if pd.notna(estimate):
-                rows.append(dict(target=survey+ahead, survey=survey, released=releases[survey],
-                                 consensus=float(estimate),survey_horizon=ahead))
-    return pd.DataFrame(rows).sort_values('released')
 
 
 def first_releases(raw, gdp):

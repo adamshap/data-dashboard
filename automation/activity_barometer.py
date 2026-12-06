@@ -17,11 +17,14 @@ from spending import fetch
 from source_releases import day, text, match
 from barometer import atomic_json
 from model_input_order import ordered_snapshot
+import gdp_survey
 
 ROOT=Path(__file__).resolve().parents[1]
 POTENTIAL_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPPOT'
 POTENTIAL_PAGE='https://fred.stlouisfed.org/series/GDPPOT'
-METHOD='xgboost-direct-gdp-v3'
+METHOD='xgboost-direct-nowcast-consensus-v1'
+CONSENSUS_ID='gdp_survey_consensus'
+EXCLUDED_TRAINING_YEARS=(2020,)
 NEXT_QUARTER_METHOD='xgboost-direct-next-quarter-gdp-v1'
 GRID=[dict(max_depth=d,reg_lambda=r) for d in (2,3) for r in (10,50)]
 PARAMETERS=dict(n_estimators=200,learning_rate=.04,min_child_weight=10,
@@ -65,7 +68,7 @@ def quarter_momentum(levels,dates,lag):
             values[i]=100*((current.mean()/previous.mean())**4-1)
     return values
 
-def dataset(data,as_of,predictor_order=None,*,quarters_ahead=0):
+def dataset(data,as_of,predictor_order=None,*,quarters_ahead=0,surveys=None):
     dates=pd.period_range('1959-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
@@ -101,13 +104,22 @@ def dataset(data,as_of,predictor_order=None,*,quarters_ahead=0):
         blocks.append(block);features.extend(name+':lag'+str(lag) for name in names)
     X=np.column_stack(blocks+[np.array((dates.month-1)%3+1,dtype=float)[:,None]])
     features.append('month_of_quarter')
+    if surveys is not None:
+        consensus,_=gdp_survey.nowcast_consensus(surveys,dates,as_of)
+        X=np.column_stack([X,consensus])
+        features.append(CONSENSUS_ID)
+        specs.append(dict(id=CONSENSUS_ID,name='Survey consensus for current-quarter GDP growth',
+                          rates=['annualized growth'],publication_lag_months=0))
     quarters=dates.asfreq('Q-DEC')+quarters_ahead;targets=target_series(data)
     y=targets.reindex(quarters).to_numpy()
     availability=quarters.asfreq('M','end')+1
     return dates,X,y,availability,features,specs
 
-def training_indices(dates,y,availability,origin):
-    return np.flatnonzero((dates>=pd.Period('1985-01',freq='M')) & (dates<dates[origin]) & (availability<=dates[origin]) & np.isfinite(y))
+def training_indices(dates,y,availability,origin,excluded_target_years=()):
+    target_years=(availability-1).asfreq('Q-DEC').year
+    return np.flatnonzero((dates>=pd.Period('1985-01',freq='M')) & (dates<dates[origin]) &
+                          (availability<=dates[origin]) & np.isfinite(y) &
+                          ~np.isin(target_years,excluded_target_years))
 
 def fit(X,y,parameters):
     active=np.isfinite(X).sum(axis=0)>=36
@@ -181,13 +193,23 @@ def run(rebuild=False,output_dir=None,*,quarters_ahead=0):
     method=NEXT_QUARTER_METHOD if forecast else METHOD
     quarter=str(pd.Period(as_of,freq='Q-DEC')+quarters_ahead)
     if quarter not in cbo['growth']:raise ValueError('CBO potential-growth benchmark unavailable for '+quarter)
-    fingerprint=hashlib.sha256(raw+json.dumps(cbo,sort_keys=True).encode()+Path(__file__).read_bytes()).hexdigest()
+    source_hash=hashlib.sha256(raw+json.dumps(cbo,sort_keys=True).encode()+Path(__file__).read_bytes())
+    surveys=None
+    excluded_years=()
+    if not forecast:
+        survey_raw={name:fetch(url) for name,url in gdp_survey.SURVEY_URLS.items()}
+        surveys=gdp_survey.survey_history(survey_raw,horizons=(0,1))
+        for survey_file in survey_raw.values():source_hash.update(survey_file)
+        source_hash.update(Path(gdp_survey.__file__).read_bytes())
+        excluded_years=EXCLUDED_TRAINING_YEARS
+    fingerprint=source_hash.hexdigest()
     output=destination/('gdp-forecast.json' if forecast else 'activity-barometer.json')
     state_path=destination/'automation'/('gdp-forecast-state.json' if forecast else 'activity-barometer-state.json')
     old=json.loads(output.read_text(encoding='utf8')) if output.exists() else {}
     if not rebuild and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:return old
     state=json.loads(state_path.read_text(encoding='utf8')) if state_path.exists() and not rebuild else {}
-    dates,X,y,availability,features,specs=dataset(data,as_of,[s['id'] for s in state.get('predictors',[])],quarters_ahead=quarters_ahead)
+    order=[s['id'] for s in state.get('predictors',[]) if s['id']!=CONSENSUS_ID]
+    dates,X,y,availability,features,specs=dataset(data,as_of,order,quarters_ahead=quarters_ahead,surveys=surveys)
     if state and state.get('method')!=method:
         raise ValueError('Activity model specification changed; rebuild history before publishing')
     signature=hashlib.sha256(json.dumps(dict(method=method,parameters=PARAMETERS,grid=GRID,features=features,
@@ -197,12 +219,12 @@ def run(rebuild=False,output_dir=None,*,quarters_ahead=0):
     history={row['date']:row['value'] for row in state.get('history',[])}
     with threadpool_limits(limits=2):
         if not state:
-            initial=dates.get_loc('2005-01');ix=training_indices(dates,y,availability,initial)
+            initial=dates.get_loc('2005-01');ix=training_indices(dates,y,availability,initial,excluded_years)
             params,validation=tune(X[ix],y[ix],availability[ix],dates[ix])
             state=dict(method=method,parameters=params,initial_validation=validation,history=[])
         origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2004-12') or i==len(dates)-1]
         for origin in origins:
-            ix=training_indices(dates,y,availability,origin)
+            ix=training_indices(dates,y,availability,origin,excluded_years)
             if len(ix)<180:raise ValueError('Insufficient observable GDP training history')
             model,active=fit(X[ix],y[ix],state['parameters'])
             pred=float(predict(model,active,X[origin:origin+1])[0])
@@ -224,7 +246,17 @@ def run(rebuild=False,output_dir=None,*,quarters_ahead=0):
         methodology=('Next-quarter' if forecast else 'Current-quarter')+' real GDP growth, quarter-on-quarter annualized. '
         'XGBoost directly predicts GDP growth from dashboard indicators and 12 monthly lags. '
         'Historical estimates use revised data with approximate release lags.')
-    if forecast:public['kind']='next_quarter_gdp'
+    if forecast:
+        public['kind']='next_quarter_gdp'
+    else:
+        _,consensus=gdp_survey.nowcast_consensus(surveys,dates[-1:],as_of)
+        if consensus is None or not np.isfinite(consensus.consensus):
+            raise ValueError('No published survey consensus for the current quarter')
+        public.update(consensus=float(consensus.consensus),consensus_release=consensus.released.isoformat(),
+                      excluded_training_target_years=list(excluded_years),
+                      methodology='XGBoost directly predicts annualized current-quarter GDP growth with survey '
+                                  'consensus as an input and excludes 2020 GDP outcomes from training. '
+                                  'Historical dashboard indicators use revised data with approximate release lags.')
     state.update(specification_sha256=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],scale=scale,predictors=specs,diagnostics=report)
     atomic_json(destination/'automation/activity-potential.json',cbo)
     atomic_json(state_path,state);atomic_json(output,public)
