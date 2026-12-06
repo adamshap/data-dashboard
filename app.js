@@ -388,6 +388,7 @@ function laborSeriesName(s, grouped = false) {
   return name;
 }
 function displaySeriesName(s, grouped = false) {
+  if (s.detail_kind==="price" && s.detail_label) return s.detail_label+" (PCE price index)";
   if (isLaborSeries(s)) return laborSeriesName(s,grouped);
   if (s.measure_type === "breadth" && !grouped) {
     const threshold={ge3:">=3%",ge4:">=4%",lt0:"<0%"}[s.id.split("_").at(-1)];
@@ -3074,8 +3075,18 @@ function pngDataset(dataset) {
   const index=displayed ? parts.lastIndexOf(displayed) : -1;
   if (index>0) parts.splice(index,1);
   const suffix=[unit,dataset.isAnalysis && horizon ? "("+horizon+" basis)" : horizon].filter(Boolean).join(" ");
-  if (suffix && !parts.includes(suffix)) parts.push(suffix);
-  return {...dataset,label:parts.join(" · "),pngUnit:unit,data:[...dataset.data],
+  const normalized=unit==="index (base 100)" && label.match(/^(.+) · 100 in (.+)$/);
+  let compact;
+  if (normalized) {
+    const [,name,base]=normalized;
+    const primary=chartAnalysis[dataset.analysisIndex]?.ids?.[0];
+    const shortened=primary==="pce_detail_real_115" ? "Gasoline & other motor fuel (PCE quantity index)" :
+      primary==="pce_detail_price_115" ? "Gasoline & other motor fuel (PCE price index)" : name;
+    compact={label:shortened+(dataset.yAxisID==="right" && !shortened.includes("(right axis)") ? " (right axis)" : ""),base};
+  }
+  if (!compact && suffix && !parts.includes(suffix)) parts.push(suffix);
+  return {...dataset,label:compact ? compact.label+" · "+compact.base+" = 100" : parts.join(" · "),
+    pngRebase:compact,pngUnit:unit,data:[...dataset.data],
     borderWidth:dataset.borderWidth*1.75,borderDash:dataset.borderDash?.map(value=>value*1.75) || []};
 }
 function canvasLines(ctx, text, width) {
@@ -3098,23 +3109,33 @@ const exportInsetLegend = {
     if (!area) return;
     const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite));
     if (!entries.length) return;
-    ctx.save();ctx.font='34px "Source Sans"';
-    const maxWidth=Math.min(1350,area.width*.76), lineHeight=44, padding=18;
-    const rows=entries.map(d=>({d,lines:canvasLines(ctx,d.label.replace(" (right axis)"," · right axis"),maxWidth-100)}));
-    const width=Math.min(maxWidth,Math.max(...rows.flatMap(r=>r.lines.map(t=>ctx.measureText(t).width)))+100);
-    const height=rows.reduce((n,r)=>n+r.lines.length*lineHeight+8,0)+padding*2-8;
-    const x=area.left+18,y=area.top+16;
+    ctx.save();ctx.font='26px "Source Sans"';
+    const maxWidth=Math.min(1040,area.width*.55),lineHeight=32,padding=12;
+    const swatch=28,textOffset=padding+swatch+12,textWidth=maxWidth-textOffset-padding;
+    const base=entries[0].pngRebase?.base;
+    const sharedBase=base && entries.length>1 && entries.every(d=>d.pngRebase?.base===base) ? base+" = 100" : "";
+    const rows=entries.map(d=>({d,lines:canvasLines(ctx,(sharedBase ? d.pngRebase.label : d.label)
+      .replace(" (right axis)"," · right axis"),textWidth)}));
+    const width=Math.min(maxWidth,Math.max(...rows.flatMap(row=>row.lines.map(line=>ctx.measureText(line).width)),
+      sharedBase ? ctx.measureText(sharedBase).width : 0)+textOffset+padding);
+    const height=rows.reduce((total,row)=>total+row.lines.length*lineHeight+4,0)+2*padding-4+(sharedBase ? 30 : 0);
+    const x=area.left+14,y=area.top+12;
     ctx.fillStyle="rgba(255,255,255,.92)";ctx.fillRect(x,y,width,height);
     let top=y+padding;
     ctx.textBaseline="middle";
     for (const {d,lines} of rows) {
-      ctx.strokeStyle=d.borderColor;ctx.fillStyle=d.backgroundColor;ctx.lineWidth=d.borderWidth || 4;
+      ctx.strokeStyle=d.borderColor;ctx.fillStyle=d.backgroundColor;ctx.lineWidth=Math.min(d.borderWidth || 4,4);
       ctx.setLineDash(d.borderDash || []);
-      if ((d.type || instance.config.type) === "bar") ctx.fillRect(x+padding,top+lineHeight/2-9,40,18);
-      else {ctx.beginPath();ctx.moveTo(x+padding,top+lineHeight/2);ctx.lineTo(x+padding+40,top+lineHeight/2);ctx.stroke();}
+      if ((d.type || instance.config.type) === "bar") ctx.fillRect(x+padding,top+lineHeight/2-6,swatch,12);
+      else {ctx.beginPath();ctx.moveTo(x+padding,top+lineHeight/2);ctx.lineTo(x+padding+swatch,top+lineHeight/2);ctx.stroke();}
       ctx.fillStyle="#344b58";
-      lines.forEach((line,i)=>ctx.fillText(line,x+padding+58,top+lineHeight/2+i*lineHeight));
-      top+=lines.length*lineHeight+8;
+      lines.forEach((line,i)=>ctx.fillText(line,x+textOffset,top+lineHeight/2+i*lineHeight,textWidth));
+      top+=lines.length*lineHeight+4;
+    }
+    if (sharedBase) {
+      ctx.font='22px "Source Sans"';
+      ctx.fillStyle="#526977";
+      ctx.fillText(sharedBase,x+textOffset,top+11,textWidth);
     }
     ctx.restore();
   }
@@ -3248,39 +3269,47 @@ function createPngTitleDialog() {
   dialog.setAttribute("aria-labelledby", "png-title-heading");
   dialog.innerHTML = `
     <form>
-      <h2 id="png-title-heading">Save chart as PNG</h2>
+      <h2 id="png-title-heading"></h2>
       <label for="png-title">Chart title <span>(optional)</span></label>
       <input id="png-title" type="text" maxlength="140" aria-describedby="png-title-help" autofocus>
-      <p id="png-title-help">Leave blank to save without a title.</p>
+      <p id="png-title-help"></p>
       <div class="png-title-actions">
         <button type="button">Cancel</button>
-        <button type="submit">Save PNG</button>
+        <button type="submit"></button>
       </div>
     </form>`;
   const input = dialog.querySelector("input");
   dialog.querySelector('[type="button"]').onclick = () => dialog.close();
   dialog.querySelector("form").onsubmit = event => {
     event.preventDefault();
-    const title = input.value.trim();
+    const title = input.value.trim(), mode = dialog.dataset.exportMode;
     dialog.close();
-    exportChart("download", title);
+    void exportChart(mode, title);
   };
   document.body.append(dialog);
   return dialog;
 }
 let pngTitleDialog;
-if (!overviewPage) $("png").onclick = event => {
-  if (!desktopChartStyling() || event.pointerType === "touch") {
-    exportChart("download");
-    return;
-  }
+function showExportTitleDialog(mode) {
   pngTitleDialog ||= createPngTitleDialog();
-  const input = pngTitleDialog.querySelector("input");
-  input.value = chartTitle();
+  pngTitleDialog.dataset.exportMode=mode;
+  const sharing=mode==="share";
+  pngTitleDialog.querySelector("#png-title-heading").textContent=sharing ? "Share chart" : "Save chart as PNG";
+  pngTitleDialog.querySelector("#png-title-help").textContent=sharing ? "Leave blank to share without a title." : "Leave blank to save without a title.";
+  pngTitleDialog.querySelector('[type="submit"]').textContent=sharing ? "Share chart" : "Save PNG";
+  const input=pngTitleDialog.querySelector("input");
+  input.value=chartTitle();
   pngTitleDialog.showModal();
   input.select();
+}
+if (!overviewPage) $("png").onclick = event => {
+  if (!desktopChartStyling() || event.pointerType === "touch") {
+    void exportChart("download");
+    return;
+  }
+  showExportTitleDialog("download");
 };
-if (!overviewPage) $("share").onclick = () => exportChart("share");
+if (!overviewPage) $("share").onclick = () => showExportTitleDialog("share");
 async function loadOverview() {
   const request=++loadRequest;
   const manifest=await readDashboardManifest(dataPrefix);
@@ -3673,7 +3702,7 @@ const sourceAwareAliases={
   housing_starts:["new homes being built","new houses getting built","new houses started"],
 };
 function commandAliases(series) {
-  if (series.measure_type==="pce_detail") return [series.name,series.code,...series.aliases].filter(Boolean);
+  if (series.measure_type==="pce_detail") return [displaySeriesName(series),series.name,series.code,...series.aliases].filter(Boolean);
   if (series.measure_type==="cpi_detail") return [series.name,series.code,"CPI "+series.price_category,
     series.price_category+" CPI",series.provider_name];
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
@@ -4535,7 +4564,8 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       : isGap ? lineStyleFor("regular",style?.width) : {width:style?.width ?? 1.8,dash:[5,4]};
     const unit=command.sourceUnit || original.unit;
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
-    const label=command.label+(relativePercent?" (pp)":"");
+    const name=primary.detail_kind==="price" ? command.label.replace(primary.name,displaySeriesName(primary)) : command.label;
+    const label=name+(relativePercent?" (pp)":"");
     return [{
       ...original,label,type,order:type==="bar" ? 1 : 0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,

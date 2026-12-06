@@ -82,5 +82,33 @@ for (const [index,label,expected] of [
 ctx.chartAnalysis.push({kind:"standardize",ids:["core"],seriesInput:ctx.chartAnalysis[0]});
 assert.equal(ctx.pngDataset({label:"Core PCE gap · z-score",isAnalysis:true,analysisIndex:3,data:[1,2],borderWidth:2}).label,
   "Core PCE gap · z-score · std. dev. (y/y basis)");
+
+ctx.chartAnalysis.push(
+  {kind:"normalizedIndex",base:"2026-02",ids:["pce_detail_real_115"],sourceUnit:"normalized_index"},
+  {kind:"normalizedIndex",base:"2026-02",ids:["pce_detail_price_115"],sourceUnit:"normalized_index"}
+);
+const normalized=ctx.chartAnalysis.slice(4).map((entry,i)=>ctx.pngDataset({
+  label:"Gasoline and other motor fuel "+(i===0 ? "spending (real PCE)" : "prices (PCE)")+" · 100 in Feb 2026",
+  isAnalysis:true,analysisIndex:i+4,data:[100,105],borderWidth:2,borderColor:palette[i],
+}));
+assert.equal(normalized[0].pngUnit,"index (base 100)","Rebased axes retain their unit");
+assert.equal(normalized[0].label,"Gasoline & other motor fuel (PCE quantity index) · Feb 2026 = 100");
+assert.equal(normalized[1].label,"Gasoline & other motor fuel (PCE price index) · Feb 2026 = 100");
+const legend=vm.runInContext("exportInsetLegend",ctx);
+const normalizedChart={ctx:pen,chartArea:{left:100,top:80,width:1800,height:1000},
+  config:{type:"line"},data:{datasets:normalized}};
+boxes.length=0;
+texts.length=0;
+legend.afterDraw(normalizedChart);
+assert.deepEqual(texts,["Gasoline & other motor fuel (PCE quantity index)","Gasoline & other motor fuel (PCE price index)","Feb 2026 = 100"]);
+assert.ok(boxes[0][2]<780 && boxes[0][3]<130,"Shared-base legend fits in a compact inset");
+assert.equal(pen.font,'22px "Source Sans"',"Shared base uses a secondary font size");
+texts.length=0;
+normalized[1].pngRebase.base="Jan 2026";
+normalized[1].label=normalized[1].pngRebase.label+" · Jan 2026 = 100";
+legend.afterDraw(normalizedChart);
+const distinctBases=texts.join(" ");
+assert.match(distinctBases,/Feb 2026 = 100/);
+assert.match(distinctBases,/Jan 2026 = 100/);
 console.log("Chart styles stay independent; formal titles and inset legends preserve labels and dash styles.");
 
