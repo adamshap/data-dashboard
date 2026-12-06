@@ -1984,9 +1984,9 @@ function tooltipSeriesName(s) {
     .replace(/State & local government/gi,"State/local govt").replace(/Production & nonsupervisory/gi,"Production/nonsup.")
     .replace(/expenditure share/gi,"weighted share").replace(/-year ahead/gi,"y ahead");
 }
-function chartTooltipLines(c,rate,width=window.innerWidth) {
+function chartTooltipEntry(c,rate) {
+  if (c.dataset.isAnalysis) return {name:c.dataset.label,reading:formatAnalysisValue(c.raw)};
   const s=data.series.find(s=>s.id===c.dataset.seriesId);
-  if (c.dataset.isAnalysis) return c.dataset.label + ": " + formatAnalysisValue(c.raw);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
     : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
@@ -2001,10 +2001,14 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
     : c.raw==null ? "—" : format(c.raw)+(c.dataset.unit === "pp" ? " pp" : "%");
   value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
   const rateName={year:"y/y",monthly:"m/m",annualized:"1m ann.",three:s.frequency === "Quarterly" ? "q/q ann." : "3m ann.",six:s.frequency === "Quarterly" ? "2q ann." : "6m ann."}[selectedSeriesRate(s,rate)];
-  let name=tooltipSeriesName(s);
   const monthlyNowcast=s.id==="headline_pce_nowcast" && Number.isFinite(raw)
     ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12))+"% m/m)" : "";
   const reading=value+monthlyNowcast+(hasSeriesRates(s) && rateName ? " · "+rateName : "");
+  return {name:tooltipSeriesName(s),reading};
+}
+function chartTooltipLines(c,rate,width=window.innerWidth) {
+  let {name,reading}=chartTooltipEntry(c,rate);
+  if (c.dataset.isAnalysis) return name + ": " + reading;
   const limit=width<=640 ? Math.max(24,Math.min(30,Math.floor((width-80)/9))) : 46;
   if((name+": "+reading).length<=limit) return [name+": "+reading];
   if(name.length>limit) {
@@ -2012,6 +2016,59 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
     name=name.slice(0,left).trimEnd()+"…"+name.slice(-right).trimStart();
   }
   return [name,reading];
+}
+function showGenieTooltip({chart,tooltip}) {
+  const card=$("chart-tooltip");
+  if (!tooltip.opacity || !tooltip.dataPoints?.length) {
+    card.hidden=true;
+    return;
+  }
+  const title=document.createElement("strong");
+  title.className="chart-tooltip-date";
+  title.textContent=chartDateLabel(tooltip.dataPoints[0].label);
+  const rate=$("rate").value;
+  const rows=tooltip.dataPoints.map(point=>{
+    const {name,reading}=chartTooltipEntry(point,rate);
+    const row=document.createElement("div");
+    row.className="chart-tooltip-row";
+    const swatch=document.createElement("span");
+    swatch.className="chart-tooltip-swatch";
+    swatch.style.backgroundColor=point.dataset.borderColor || point.dataset.backgroundColor;
+    const label=document.createElement("span");
+    label.textContent=name;
+    const value=document.createElement("span");
+    value.className="chart-tooltip-value";
+    value.textContent=reading;
+    row.append(swatch,label,value);
+    return row;
+  });
+  card.replaceChildren(title,...rows);
+  card.hidden=false;
+  card.classList.toggle("chart-tooltip-scrollable",card.scrollHeight>card.clientHeight);
+  const canvas=chart.canvas.getBoundingClientRect();
+  const x=canvas.left+tooltip.caretX, y=canvas.top+tooltip.caretY;
+  const gap=10, edge=8;
+  const viewport=document.documentElement;
+  const left=x+gap+card.offsetWidth<=viewport.clientWidth-edge ? x+gap : x-gap-card.offsetWidth;
+  const top=y+gap+card.offsetHeight<=viewport.clientHeight-edge ? y+gap : y-gap-card.offsetHeight;
+  card.style.left=Math.max(edge,Math.min(viewport.clientWidth-edge-card.offsetWidth,left))+"px";
+  card.style.top=Math.max(edge,Math.min(viewport.clientHeight-edge-card.offsetHeight,top))+"px";
+}
+const genieTooltipInteraction={
+  id:"genieTooltipInteraction",
+  beforeEvent(_chart,{event}) {
+    if (event.type==="mouseout" && $("chart-tooltip").contains(event.native?.relatedTarget)) return false;
+  },
+};
+if (typeof chartGenie!=="undefined" && chartGenie) {
+  const card=$("chart-tooltip");
+  card.addEventListener("pointerleave",event=>{
+    if (event.pointerType!=="touch" && event.relatedTarget!==$("chart")) card.hidden=true;
+  });
+  document.addEventListener("pointerdown",event=>{
+    if (event.target!==$("chart") && !card.contains(event.target)) card.hidden=true;
+  });
+  window.addEventListener("scroll",()=>{card.hidden=true;},{passive:true});
 }
 function seriesAtChartClick(chart, event) {
   const target=dataset=>dataset.isAnalysis ? dataset.analysisIndex : dataset.seriesId;
@@ -2228,7 +2285,7 @@ function draw() {
     return;
   }
   chart = new Chart($("chart"), {
-    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin],
+    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,...(chartGenie ? [genieTooltipInteraction] : [])],
     type: chartType,
     data: cfg,
     options: {
@@ -2236,6 +2293,7 @@ function draw() {
       maintainAspectRatio: false,
       animation: false,
       onResize: (resizedChart) => {
+        if (chartGenie) $("chart-tooltip").hidden=true;
         resizedChart.options.scales.x.ticks.maxTicksLimit = responsiveTickLimit(
           window.innerWidth,
         );
@@ -2254,6 +2312,8 @@ function draw() {
         chartEvents: chartEventOptions(12),
         legend: { display: false },
         tooltip: {
+          enabled: !chartGenie,
+          external: chartGenie ? showGenieTooltip : undefined,
           boxWidth:8,boxHeight:8,padding:6,bodySpacing:2,titleMarginBottom:4,
           callbacks: {
             title: (items) => chartDateLabel(items[0].label),
@@ -3236,10 +3296,19 @@ function canvasLines(ctx, text, width) {
   let line = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {
     const next = line ? line + " " + word : word;
-    if (line && ctx.measureText(next).width > width) {
-      lines.push(line);
-      line = word;
-    } else line = next;
+    if (ctx.measureText(next).width <= width) {
+      line = next;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = "";
+    for (const character of word) {
+      if (line && ctx.measureText(line + character).width > width) {
+        lines.push(line);
+        line = "";
+      }
+      line += character;
+    }
   }
   if (line) lines.push(line);
   return lines;
