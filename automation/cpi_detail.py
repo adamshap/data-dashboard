@@ -22,6 +22,8 @@ EXCLUSION_RATES = {"year": (12, 1), "monthly": (1, 1), "annualized": (1, 12),
 OFFICIAL_EXCLUSIONS = {
     "SA0L1": "Food", "SA0LE": "Energy", "SA0L1E": "Food and energy",
     "SA0L2": "Shelter", "SA0L5": "Medical care",
+    "SA0L12": "Food and shelter", "SA0L12E": "Food, shelter, and energy",
+    "SA0L12E4": "Food, shelter, energy, and used cars and trucks",
 }
 PARTS = {
     "1.AllItems": "All items",
@@ -78,6 +80,34 @@ def historical_weights(years):
             yield year, weight_table(((label, float(value)) for label, value in entries), year)
 
 
+def expenditure_paths(items):
+    """Read the main CPI expenditure tree from BLS display order and indentation."""
+    paths, stack = {}, []
+    for item in sorted(items, key=lambda row: int(row["sort_sequence"])):
+        code = item["item_code"]
+        if code in {"SA0", "AA0"}:
+            continue
+        if code == "SA0L5":  # First cross-cutting aggregate after the main tree.
+            break
+        depth = int(item["display_level"])
+        stack = stack[:depth] + [code]
+        paths[code] = [stack]
+    # Display indentation places a few published groups next to overlapping indexes.
+    for path, in paths.values():
+        if "SAF116" in path:
+            path.remove("SAF1")  # Alcoholic beverages is outside Food.
+        if "SEFF" in path or "SEFF02" in path:
+            path.remove("SAF11211")  # Poultry is outside Meats.
+            if "SEFF02" in path:
+                path.insert(path.index("SEFF02"), "SEFF")
+        if "SEEE" in path:
+            path.insert(path.index("SEEE"), "SAE21")
+    # Energy covers fuel oil and other fuels, energy services, and motor fuel.
+    paths["SA0E"] = [paths[code][0] for code in ("SEHE", "SEHF", "SETB")]
+    paths["SACE"] = [paths[code][0] for code in ("SEHE", "SETB")]
+    return paths
+
+
 def rate_paths(dates, prices):
     return {f"exclusion_{rate}": [
         round(100 * ((prices[day] / prices[dates[i-lag]]) ** annualize - 1), 6)
@@ -106,7 +136,7 @@ def remaining_index(dates, total, item, weights):
     return index
 
 
-def add_exclusions(series, dates, points, latest):
+def add_exclusions(series, dates, points, latest, paths):
     weights = dict(historical_weights(range(EXCLUSION_START, 2020)))
     by_year = range(2020, int(latest[:4]))
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -115,6 +145,8 @@ def add_exclusions(series, dates, points, latest):
     for row in series:
         code = row["code"][8:]
         history = points.get("CUUR0000"+code, {})
+        if code == "SA0":
+            row["rates"]["exclusion_nsa"] = [total.get(day) for day in dates]
         if code in OFFICIAL_EXCLUSIONS:
             row["exclusion_category"] = OFFICIAL_EXCLUSIONS[code]
             row["exclusion_official"] = True
@@ -130,6 +162,10 @@ def add_exclusions(series, dates, points, latest):
             continue
         row["exclusion_category"] = row["price_category"]
         row["rates"].update(result)
+        if code in paths:
+            row["exclusion_paths"] = paths[code]
+            row["exclusion_weights"] = available
+            row["rates"]["exclusion_nsa"] = [history.get(day) for day in dates]
     new_vehicles = next(row["rates"] for row in series if row["id"]=="cpi_detail_seta01")
     if (new_vehicles.get("exclusion_monthly", [None])[-1] is None
             or not any(value is not None for value in new_vehicles.get("exclusion_year", [])[-3:])):
@@ -137,7 +173,8 @@ def add_exclusions(series, dates, points, latest):
 
 
 def build():
-    names = {row["item_code"]: row["item_name"] for row in rows(fetch(BLS + "cu.item"))}
+    items = list(rows(fetch(BLS + "cu.item")))
+    names = {row["item_code"]: row["item_name"] for row in items}
     meta = {row["series_id"]: row for row in rows(fetch(BLS + "cu.series"))
             if re.fullmatch(r"CU[SU]R0000[A-Z0-9]+", row["series_id"])}
     points = defaultdict(dict)
@@ -183,7 +220,7 @@ def build():
                          definition=f"U.S. city average, CPI-U. {adjustment}. {unit}.",
                          through=max(points[code]),rates={"reported":[points[code].get(day) for day in dates]}))
         groups[group].append(id)
-    add_exclusions(data, dates, points, latest)
+    add_exclusions(data, dates, points, latest, expenditure_paths(items))
     return dict(dates=dates,latest_month=latest,series=data,
                 groups=[[group,ids,group] for group,ids in groups.items()])
 

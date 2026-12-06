@@ -1797,7 +1797,7 @@ function renderSources() {
         const p=document.createElement("p"),link=document.createElement("a");
         link.href="https://www.bls.gov/cpi/tables/relative-importance/";
         link.textContent="BLS CPI-U relative importance tables";
-        p.append("CPI exclusions use unadjusted indexes. Custom estimates remove the category using BLS December weights and link the remaining basket across years. ",link);
+        p.append("Custom CPI exclusions use unadjusted indexes and BLS December weights. The remaining basket is linked across years. ",link);
         host.append(p);
         for (const entry of chartAnalysis.filter(item=>item.kind==="cpiExclusion" && item.exclusionOfficial)) {
           const series=members.find(item=>item.id===entry.ids[0]);
@@ -4672,6 +4672,13 @@ async function takePeriodGrowth(growth) {
 function deriveChartValues(command, items, rate) {
   if (command.kind==="periodGrowth") return periodGrowthValues(command);
   if (command.kind==="cpiExclusion") {
+    if (command.ids.length>1) {
+      const byId=new Map(items.map(item=>[item.id,item]));
+      const [total,...parts]=command.ids.map(id=>byId.get(id));
+      const values=CpiBasket.rates(data.dates,total?.rates.exclusion_nsa,
+        parts.map(row=>({prices:row?.rates.exclusion_nsa,weights:row?.exclusion_weights})),command.exclusionRate);
+      return values ? {input:{dates:data.dates},values} : null;
+    }
     const series=items.find(item=>item.id===command.ids[0]);
     const values=series?.rates["exclusion_"+command.exclusionRate];
     return values?.length ? {input:{dates:data.dates},values} : null;
@@ -5936,57 +5943,48 @@ function cpiCategoryKey(text) {
     .replace(/^the /,"").replace(/ (?:cpi|inflation|prices|price index)$/,"");
 }
 
-const publishedCpiExclusions={
-  cpi_detail_sa0l1:["cpi_detail_saf1"], cpi_detail_sa0le:["cpi_detail_sa0e"],
-  cpi_detail_sa0l1e:["cpi_detail_saf1","cpi_detail_sa0e"],
-  cpi_detail_sa0l2:["cpi_detail_sah1"], cpi_detail_sa0l5:["cpi_detail_sam"]
-};
-
 async function showCpiBasket(command,edit) {
   const snapshot=data, cpi= snapshot.series.filter(s=>s.measure_type==="cpi_detail");
   const available=cpi.filter(item=>item.exclusion_category);
   if (!available.length) return {error:"Weighted CPI category histories are temporarily unavailable."};
-  const query=cpiCategoryKey(command.exclude);
-  const matches=command.categoryId ? available.filter(item=>item.id===command.categoryId)
-    : command.categoryChoices?.length ? available.filter(item=>command.categoryChoices.includes(item.id))
-    : available.filter(item=>[item.exclusion_category,item.price_category,item.code,item.id].some(name=>cpiCategoryKey(name)===query));
-  const key="cpi-basket:"+query;
-  let series=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(key));
-  if (!series) {
+  const groups=command.categoryGroups || [{text:command.exclude,ids:command.categoryId ? [command.categoryId] : command.categoryChoices}];
+  const chosen=[];
+  for (const {text,ids} of groups) {
+    const query=cpiCategoryKey(text);
+    const matches=ids?.length ? available.filter(item=>ids.includes(item.id))
+      : available.filter(item=>[item.exclusion_category,item.price_category,item.code,item.id].some(name=>cpiCategoryKey(name)===query));
+    const key="cpi-basket:"+query;
+    const row=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(key));
+    if (row) {chosen.push(row.id);continue;}
     if (matches.length>1) return {error:"Which CPI category should I exclude?",candidates:matches,choiceKey:key,
       choiceLabels:matches.map(item=>item.exclusion_category+" · "+item.code)};
-    const unweighted=cpi.find(item=>item.id===command.categoryId);
+    const unweighted=ids?.length===1 && cpi.find(item=>item.id===ids[0]);
     if (unweighted?.id==="cpi_detail_ss45011")
       return {error:"BLS does not publish a separate weight for its new-cars-only index. Try CPI excluding new vehicles."};
     if (unweighted?.id==="cpi_detail_ss30021")
       return {error:"BLS does not publish a separate weight for laundry equipment. Try CPI excluding major appliances."};
     return {error:unweighted ? "“"+unweighted.price_category+"” has no separate published weight for this calculation."
-      : "No weighted BLS CPI category matches “"+command.exclude+"”. Try a published category name."};
+      : "No weighted BLS CPI category matches “"+text+"”. Try a published category name."};
   }
-  const requested=publishedCpiExclusions[series.id] || [series.id];
-  const categoryIds=[...new Set([...(edit?.categoryIds || []),...requested])];
-  if (edit && categoryIds.length===edit.categoryIds.length)
+  const catalog=new Map(cpi.map(item=>[item.id,item]));
+  const plan=CpiBasket.plan(catalog,[...(edit?.categoryIds || []),...chosen]);
+  if (plan.error) return plan;
+  const {ids,categoryIds,official}=plan;
+  if (edit && categoryIds.length===edit.categoryIds.length && categoryIds.every(id=>edit.categoryIds.includes(id)))
     return {message:"The requested category is already excluded."};
-  if (edit?.categoryIds.length) {
-    const combined=Object.keys(publishedCpiExclusions).find(id=>{
-      const parts=publishedCpiExclusions[id];
-      return parts.length===categoryIds.length && parts.every(part=>categoryIds.includes(part));
-    });
-    series=available.find(item=>item.id===combined);
-    if (!series) return {error:"Chart Genie can combine these CPI exclusions when BLS publishes the combined series. The current exclusion is still on the chart."};
-  }
   const rate=command.rate || "year";
   const horizons={year:"y/y",monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"};
   if (!horizons[rate] || command.addToChart && quarterlyChart())
     return {error:"Choose a monthly CPI chart or a rate based on monthly data."};
-  const ids=[series.id];
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the weighted CPI history. Try again."};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
-  const entry={kind:"cpiExclusion",ids,basketCategories:categoryIds,exclusionRate:rate,exclusionOfficial:Boolean(series.exclusion_official),
-    sourceUnit:"percent",label:"CPI excluding "+series.exclusion_category+" · "+horizons[rate]+" (unadjusted)",
+  const label=official ? catalog.get(ids[0]).exclusion_category
+    : new Intl.ListFormat("en").format(categoryIds.map(id=>catalog.get(id).exclusion_category || catalog.get(id).price_category));
+  const entry={kind:"cpiExclusion",ids,basketCategories:categoryIds,exclusionRate:rate,exclusionOfficial:Boolean(official),
+    sourceUnit:"percent",label:"CPI excluding "+label+" · "+horizons[rate]+" (unadjusted)",
     style:basketLineStyle(command)};
-  const result=deriveChartValues(entry,[series],"series");
+  const result=deriveChartValues(entry,ids.map(id=>catalog.get(id)),"series");
   const period=edit ? [$("start").value,$("end").value] : command.period || (command.months ? recentCommandPeriod(command.months) : null);
   if (!result?.values.some((value,i)=>Number.isFinite(value) &&
       (!period?.[0] || result.input.dates[i]>=period[0]) && (!period?.[1] || result.input.dates[i]<=period[1])))
@@ -6001,7 +5999,8 @@ async function showCpiBasket(command,edit) {
   draw();renderSources();
   const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
   return {message:description+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")+
-    (command.broaderCategory ? " The published category includes other major appliances." : "")};
+    ((command.broaderCategory || command.broaderCategories?.includes("cpi_detail_sehk01")) ?
+      " The published category includes other major appliances." : "")};
 }
 
 async function extendInflationExclusion(command) {
@@ -6025,7 +6024,7 @@ async function extendInflationExclusion(command) {
         .map(id=>Number(id.split("_").at(-1))),rate:entry.exclusionRate,quarterly:entry.quarterly,label:entry.label
     }];
     if (entry.kind==="cpiExclusion") return [{
-      kind:"cpi",entry,categoryIds:entry.basketCategories || publishedCpiExclusions[entry.ids[0]] || entry.ids,
+      kind:"cpi",entry,categoryIds:entry.basketCategories || CpiBasket.components(entry.ids[0]),
       rate:entry.exclusionRate,label:entry.label
     }];
     return [];
@@ -6036,8 +6035,8 @@ async function extendInflationExclusion(command) {
       const pce=publishedPce[id] || (id==="headline" ? ["headline",[]] : id==="core" ? ["core",[]] : null);
       if (pce) baskets.push({kind:"pce",selectedId:id,basis:pce[0],categoryIds:pce[1],rate,
         quarterly:quarterlyChart(),label:legendSeriesName(series)});
-      else if (id==="cpi" || id==="cpi_detail_sa0" || publishedCpiExclusions[id])
-        baskets.push({kind:"cpi",selectedId:id,categoryIds:publishedCpiExclusions[id] || [],rate:rate==="reported" ? "year" : rate,
+      else if (id==="cpi" || id==="cpi_detail_sa0" || CpiBasket.official.has(id))
+        baskets.push({kind:"cpi",selectedId:id,categoryIds:CpiBasket.official.get(id) || [],rate:rate==="reported" ? "year" : rate,
           label:legendSeriesName(series)});
     }
   }
