@@ -63,6 +63,7 @@ def read_table(sheet, quarterly=False):
         line = int(line)
         indent = len(label) - len(label.lstrip())
         label = re.sub(r"\s*(?:\(\d+\)|\\\d+\\)\s*$", "", label.strip())
+        label = re.sub(r"\s*\((?:[\d,\s]+and\s+)?part of \d+\)$", "", label, flags=re.I)
         if line <= 368:
             while parents and parents[-1][0] >= indent:
                 parents.pop()
