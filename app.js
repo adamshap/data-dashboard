@@ -7203,6 +7203,7 @@ async function assignChartAxis(command,target) {
   }
   draw();renderSources();
   if (command.period && setCommandDateRange(command.period)) draw();
+  if (target?.id && ids.length===1) lastChartPlot={kind:"series",ids};
   const names=settings.map(({series:s,analysis})=>analysis?.label || legendSeriesName(s));
   return {message:"Put "+names.join(" and ")+" on the "+command.axis+" axis."};
 }
@@ -7889,13 +7890,28 @@ function initChartCommands() {
       result.append(" ",button);
     }
   }
+  function typedChoice(text,count) {
+    const name=text.trim().replace(/[.!?]+$/,"").replace(/,?\s+please$/i,"")
+      .replace(/^(?:I (?:meant|mean)|go with|let['’]s go with)\s+/i,"")
+      .replace(/^the\s+/i,"").trim();
+    const key=name.toLowerCase().replace(/^(?:option|choice|number)\s+/,"")
+      .replace(/\s+(?:one|line|option|choice|series)$/,"");
+    const words=["one","two","three","four","five"];
+    let index=ChartCommands.plottedPosition(key,count);
+    if (index===undefined && words.includes(key)) index=words.indexOf(key);
+    if (/^\d+$/.test(key)) index=Number(key)-1;
+    if (key==="former" || key==="latter") index=count===2 ? Number(key==="latter") : -1;
+    const retry=/^(?:neither(?: of (?:those|these|them))?|none of (?:those|these|them))$/i.test(name) ||
+      (index!==undefined && (index<0 || index>=count));
+    return {name,index,retry};
+  }
   async function answerStylePrompt(text) {
     const prompt=pendingStyle;
     if (prompt.targets) {
-      const key=normalizeCommandName(text).replace(/^the /,"").replace(/ (?:one|series|line)$/,"");
-      const order=["first","second","third","fourth","fifth"].indexOf(key)+1 || Number(key);
-      const matches=matchPlottedStyleTarget(text,prompt.targets);
-      const target=matches.length===1 ? matches[0] : order>0 ? prompt.targets[order-1] : undefined;
+      const reply=typedChoice(text,prompt.targets.length);
+      if (reply.retry) return {message:"Choose one of the plotted series, or enter a new chart request.",stylePrompt:prompt};
+      const matches=matchPlottedStyleTarget(reply.name,prompt.targets);
+      const target=reply.index!==undefined ? prompt.targets[reply.index] : matches.length===1 ? matches[0] : undefined;
       return target && applyPlotStyleRequest(prompt.command,target);
     }
     const colorName=text.trim().toLowerCase().replace(/^(?:to|as|in|make it) /,"").replace(/[.!?]+$/,"");
@@ -8084,8 +8100,12 @@ function initChartCommands() {
     }
     if (pendingSeries && parts.length===1 && parts[0]!==pendingSeries.parts[0]) {
       const prompt=pendingSeries;
-      const answer=parts[0].replace(/^the /i,"").replace(/ (?:one|please)$/i,"");
-      const ordinal=/^(?:option )?(\d+)$/i.exec(answer)?.[1] || ["first","second","third","fourth","fifth"].indexOf(answer.toLowerCase())+1;
+      const reply=typedChoice(parts[0],prompt.items.length);
+      if (reply.retry) {
+        result.firstChild.textContent="Choose one of the listed options, or enter a new chart request. ";
+        return;
+      }
+      const answer=reply.name.replace(/ one$/i,"");
       const answerKey=commandSeriesKey(answer);
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
@@ -8094,7 +8114,7 @@ function initChartCommands() {
         (request?.action==="demographics" && request.groups?.length>1);
       const unit=/^(?:the )?(rate|count|level)(?: one)?$/i.exec(answer)?.[1].toLowerCase();
       const byUnit=unit ? prompt.items.filter(item=>(unit==="rate" ? /percent|rate/i : /thousands|persons|number of/i).test(item.unit || "")) : [];
-      const match=byUnit.length===1 ? byUnit[0] : Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
+      const match=byUnit.length===1 ? byUnit[0] : reply.index!==undefined ? prompt.items[reply.index] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
         (!newQuestion && findCommandSeries(answer,prompt.items).series);
       if (match) {resumeSeries(prompt,match.id);return;}
