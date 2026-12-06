@@ -28,6 +28,7 @@ const dashboardSources = [
   {prefix:"pce-detail-",origin:"PCE Detail",genieOnly:true},
   {prefix:"cpi-detail-",origin:"CPI Detail",genieOnly:true},
   {prefix:"financial-",origin:"Financial",genieOnly:true},
+  {prefix:"stock-",origin:"Stock indexes",genieOnly:true},
   {prefix:"fiscal-",origin:"Fiscal",genieOnly:true}
 ];
 const foreignCatalogs=new Map();
@@ -397,6 +398,7 @@ function chartSeries(ids=selected) {
   return quarterlyChart() ? items.map(s => asQuarterlySeries(s, data.dates)) : items;
 }
 function chartDateLabel(date) {
+  if (date?.length===10) return date;
   return quarterlyChart() ? `Q${+date.slice(5)/3} ${date.slice(0,4)}` : month(date);
 }
 function laborSeriesName(s, grouped = false) {
@@ -1344,6 +1346,17 @@ function axisLabel(axis = "y") {
 }
 const format = (v) => (v === null || v === undefined ? "—" : v.toFixed(2));
 function visibleDates() {
+  const items=chartSeries();
+  if (items.length && items.every(s=>s.stock_closes) && !quarterlyChart() && !chartAnalysis.length) {
+    const days=new Map();
+    for (const s of items) for (const [day,value] of s.stock_closes) {
+      const period=day.slice(0,7);
+      if (period<$("start").value || period>$("end").value) continue;
+      if (!days.has(day)) days.set(day,{d:day,closes:{}});
+      days.get(day).closes[s.id]=value;
+    }
+    return [...days.values()].sort((a,b)=>a.d.localeCompare(b.d));
+  }
   return data.dates
     .map((d, i) => ({ d, i }))
     .filter((x) => x.d >= $("start").value && x.d <= $("end").value && (!quarterlyChart() || +x.d.slice(5) % 3 === 0));
@@ -1779,6 +1792,10 @@ function renderSources() {
           const p=document.createElement("p"),link=document.createElement("a");
           link.href=s.source_url;link.textContent=s.source;
           p.append(legendSeriesName(s)+": "+s.definition+" ",link);
+          if (s.source_license) {
+            const license=document.createElement("a");
+            license.href=s.source_license; license.textContent="Data licence"; p.append(" · ",license);
+          }
           host.append(p);
         }
         continue;
@@ -1921,7 +1938,7 @@ async function addToContributionStack(requested) {
 }
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
-  const visibleValues=dates.map(x=>plottedValues[x.i]);
+  const visibleValues=dates.map(x=>x.closes ? x.closes[s.id] ?? null : plottedValues[x.i]);
   const type = seriesChartType(s.id, chartType);
   const stacked=type==="bar" && contributionScope(s) && canStackContributions();
   return {
@@ -1934,7 +1951,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     type,
     ...(stacked ? {stack:"contributions"} : {}),
     order: type === "bar" ? 1 : 0,
-    rawValues: dates.map(x => rawValues[x.i]),
+    rawValues: dates.map(x => x.closes ? x.closes[s.id] ?? null : rawValues[x.i]),
     data: visibleValues,
     borderColor: seriesColor(s, j),
     backgroundColor: seriesColor(s, j),
@@ -1943,6 +1960,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     pointRadius: type==="line" && visibleValues.filter(Number.isFinite).length===1 ? 3 : 0,
     pointHoverRadius: 0,
     skipNull: false,
+    ...(s.stock_closes ? {spanGaps:true} : {}),
     ...barWidthOptions(typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.barWidth),
     categoryPercentage: .9,
     pointHitRadius: 12,
@@ -3061,7 +3079,7 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
     ],
     ...dates.map((x) => [
       quarterlyChart() ? `${x.d.slice(0,4)} Q${+x.d.slice(5)/3}` : x.d,
-      ...series.map((s) => valuesFor(s, rate)[x.i] ?? ""),
+      ...series.map((s) => (x.closes ? x.closes[s.id] : valuesFor(s, rate)[x.i]) ?? ""),
       ...(includeRecessions ? [recessionFlag(x.d) ?? ""] : []),
     ]),
   ];
@@ -6446,7 +6464,7 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
-  if (parsedCommand?.action==="chooseStockIndex") return StockIndexes.choose();
+  if (parsedCommand?.action==="chooseStockIndex") return StockIndexes.choose(parsedCommand);
   if (parsedCommand?.action==="stockIndex") {
     const requested=parsedCommand.macro || [];
     const items=parsedCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);

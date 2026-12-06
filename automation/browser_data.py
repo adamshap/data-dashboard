@@ -28,6 +28,7 @@ def compact(values):
 
 def history(series):
     result=dict(id=series['id'],rates={k:compact(v) for k,v in series['rates'].items()})
+    if 'stock_closes' in series:result['stock_closes']=series['stock_closes']
     if 'levels' in series:result['levels']=compact(series['levels'])
     if 'quarterly' in series:
         q=series['quarterly']
@@ -61,7 +62,7 @@ def stage(output,prefix):
     preview.update(browser_schema=1,version=manifest['version'],series=[])
     for series in data['series']:
         packed=history(series)
-        metadata={k:v for k,v in series.items() if k not in ('rates','levels','quarterly')}
+        metadata={k:v for k,v in series.items() if k not in ('rates','levels','quarterly','stock_closes')}
         metadata.update(rates={k:[] for k in series['rates']},history_url=write_content(output,packed))
         if prefix in DEFAULTS:metadata['heatmap_preview']=heatmap(series,data['dates'])
         metadata['available_rates']=[rate for rate,values in series['rates'].items() if any(value is not None for value in values)]

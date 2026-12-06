@@ -10,6 +10,7 @@ from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
 from pce_detail import add_rates
 from pce_nowcast import add_nowcast
+from stock_indexes import stage_stocks
 
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
@@ -41,7 +42,8 @@ def package(output):
     cpi=output/'cpi-detail-data.json'
     cpi.write_bytes(gzip.decompress((ROOT/'cpi-detail-data.json.gz').read_bytes()))
     shutil.copy2(ROOT/'cpi-detail-manifest.json',output/'cpi-detail-manifest.json')
-    for prefix in ('','spending-','labor-','financial-','fiscal-','pce-detail-','cpi-detail-'):stage(output,prefix)
+    stage_stocks(output)
+    for prefix in ('','stock-','spending-','labor-','financial-','fiscal-','pce-detail-','cpi-detail-'):stage(output,prefix)
     detail.unlink()
     cpi.unlink()
     (output/'treasury-curves.json').write_bytes(gzip.decompress((ROOT/'treasury-curves.json.gz').read_bytes()))

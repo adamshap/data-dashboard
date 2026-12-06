@@ -25,13 +25,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install openpyxl==3.1.5
+      - run: pip install openpyxl==3.1.5 requests
       - run: python automation/cpi_detail.py
       - run: python automation/treasury_curves.py
+      - run: python automation/stock_indexes.py
       - name: Save changed source data
         id: commit
         run: |
-          git add cpi-detail-data.json.gz cpi-detail-manifest.json treasury-curves.json.gz
+          git add cpi-detail-data.json.gz cpi-detail-manifest.json treasury-curves.json.gz stock-closes.json.gz
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

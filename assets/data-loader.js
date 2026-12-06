@@ -24,6 +24,7 @@
     const result={rates:Object.fromEntries(Object.entries(packed.rates).map(([k,v])=>[k,expand(v,length)]))};
     if (packed.levels) result.levels=expand(packed.levels,length);
     if (packed.quarterly) result.quarterly={...packed.quarterly,levels:expand(packed.quarterly.levels,length),rates:Object.fromEntries(Object.entries(packed.quarterly.rates).map(([k,v])=>[k,expand(v,length)]))};
+    if (packed.stock_closes) result.stock_closes=packed.stock_closes;
     Object.assign(series,result,{historyLoaded:true});
     delete series.history;
   }
