@@ -10,7 +10,7 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   const painted=[];let exported;
   const pen={fillRect(){},drawImage(){},measureText:t=>({width:t.length*12}),fillText:t=>painted.push(t)};
   const document={fonts:{ready:Promise.resolve()},createElement:()=>({getContext:()=>pen,toBlob:fn=>fn({type:"image/png"})})};
-  const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},chartAxes:{},horizons:["monthly","annualized","three","six","year"],colors:["#174f7c"],activityChartStyle:spendingView?"bar":"line",format:v=>v==null?"—":v.toFixed(2),$:id=>nodes[id],document,month:d=>d,recessionPlugin:{},recessionOptions:()=>({}),chartEvents:[],Chart:class {constructor(canvas,config){exported=config;}destroy(){}},visibleDates:()=>ctx.dates});
+  const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},chartAxes:{},chartYBounds:{},horizons:["monthly","annualized","three","six","year"],colors:["#174f7c"],activityChartStyle:spendingView?"bar":"line",format:v=>v==null?"—":v.toFixed(2),$:id=>nodes[id],document,month:d=>d,recessionPlugin:{},recessionOptions:()=>({}),chartEvents:[],Chart:class {constructor(canvas,config){exported=config;}destroy(){}},visibleDates:()=>ctx.dates});
   vm.runInContext(section("function hasReportedMeasures()","function latest()")+section("function axisLabel(","function syncPicker(")+section("function heatmapSeries(","function renderHeatmap(")+section("function chartValuesFor(","function draw(")+section("function chartCSVRows(",'if (!overviewPage) $("csv").onclick')+section("function chartTitle()","async function exportChart("),ctx);
   for (const raw of data.series) {
    ctx.selected=[raw.id];ctx.chartAxes={};
@@ -52,6 +52,13 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     if(horizon) assert.ok(png.label.includes(horizon),raw.id+" "+rate+" exported horizon");
     assert.equal(painted.some(t=>t.includes("Rates and horizons")),false);
     assert.equal(exported.options.scales[ctx.seriesAxis(item)].display,true,raw.id+" PNG axis");
+    if (raw.id==="headline" && rate==="year") {
+     ctx.chartYBounds.y={min:0,max:8};
+     await ctx.createChartPNG();
+     assert.equal(exported.options.scales.y.min,0,"PNG follows the manual minimum");
+     assert.equal(exported.options.scales.y.max,8,"PNG follows the manual maximum");
+     delete ctx.chartYBounds.y;
+    }
    }
   }
  }

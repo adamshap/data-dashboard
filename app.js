@@ -25,6 +25,7 @@ let data,
   selected = [...defaultSeries];
 const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
 const chartAnalysis = [];
+const chartYBounds = {};
 const chartEvents = [];
 let lastChartPlot, recentEventLine, contributionStack;
 let recessionChart, recessionQuery;
@@ -57,12 +58,18 @@ if(savedView) {
   selected=[...new Set(savedView.selected)];
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,12).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
-    entry.ids.length>=1 && entry.ids.length<=2 && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
+    entry.ids.length>=1 && (entry.kind==="pceExclusion" ? entry.ids.length<=800 && entry.ids.length%2===0 : entry.ids.length<=2) && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
   if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
     event && typeof event.label==="string" && event.label.length<=80 && Array.isArray(event.period) &&
     event.period.length===2 && event.period.every(date=>typeof date==="string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date))));
   if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
   for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
+  for (const [id,bounds] of Object.entries(savedView.yBounds || {})) {
+    if (!["y","right","analysis","sentiment","sentimentLeft","ismi"].includes(id) || !bounds || typeof bounds!=="object") continue;
+    const {min,max}=bounds;
+    if ((min===undefined || Number.isFinite(min)) && (max===undefined || Number.isFinite(max)) &&
+        (min===undefined || max===undefined || min<max)) chartYBounds[id]={min,max};
+  }
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
@@ -72,7 +79,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,recessionQuery,contributionStack,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,recessionQuery,contributionStack,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
@@ -659,7 +666,51 @@ function barAxisBounds(datasets) {
     return [id,{min:-below*step,max:(intervals-below)*step,ticks:{stepSize:step}}];
   }));
 }
-function valueScales(size, datasets = []) {
+function chartManualYScales(scales,datasets,barAxes,preferences) {
+  const requested=Object.fromEntries(Object.entries(preferences).filter(([axis])=>scales[axis]?.display));
+  const bars=[...barAxes].filter(axis=>scales[axis]?.display);
+  const anchors=bars.filter(axis=>requested[axis]);
+  if (bars.length<2 || !anchors.length) return {bounds:requested};
+  const error="Dual-axis bars need both axes to include zero and show it at the same height.";
+  if (anchors.some(axis=>requested[axis].min>0 || requested[axis].max<0)) return {error};
+  const extent=axis=>{
+    const values=datasets.filter(dataset=>dataset.yAxisID===axis).flatMap(dataset=>dataset.data.filter(Number.isFinite));
+    return {min:Math.min(0,...values),max:Math.max(0,...values)};
+  };
+  const anchor=anchors.find(axis=>Number.isFinite(requested[axis].min) && Number.isFinite(requested[axis].max)) || anchors[0];
+  const current=extent(anchor),automatic=scales[anchor];
+  const min=requested[anchor].min ?? automatic.min ?? current.min;
+  const max=requested[anchor].max ?? automatic.max ?? current.max;
+  const fraction=max>min ? -min/(max-min) : requested[anchor].min===0 ? 0 : requested[anchor].max===0 ? 1 : .5;
+  const bounds={...requested};
+  for (const axis of bars) {
+    const fixed=requested[axis] || {},observed=extent(axis),scale=scales[axis];
+    let min=fixed.min,max=fixed.max;
+    if (fraction===0) {
+      if (min!==undefined && min!==0 || max===0 || min===undefined && observed.min<0) return {error};
+      min=0;
+      max ??= Math.max(scale.max ?? observed.max,1e-9);
+    } else if (fraction===1) {
+      if (max!==undefined && max!==0 || min===0 || max===undefined && observed.max>0) return {error};
+      min ??= Math.min(scale.min ?? observed.min,-1e-9);
+      max=0;
+    } else if (min!==undefined && max!==undefined) {
+      if (Math.abs(-min/(max-min)-fraction)>1e-9) return {error};
+    } else if (min!==undefined) {
+      max=-min*(1-fraction)/fraction;
+    } else if (max!==undefined) {
+      min=-max*fraction/(1-fraction);
+    } else {
+      const span=Math.max(-(scale.min ?? observed.min)/fraction,(scale.max ?? observed.max)/(1-fraction),1e-9);
+      min=-span*fraction;
+      max=span*(1-fraction);
+    }
+    if (min>=max) return {error};
+    bounds[axis]={min,max};
+  }
+  return {bounds};
+}
+function valueScales(size, datasets = [], preferences = {}) {
   const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
   const scales={
     y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},grid:{color:c=>c.tick.value === 0 ? "#b1bdc4" : "#edf0f2"},ticks:{font}},
@@ -690,6 +741,14 @@ function valueScales(size, datasets = []) {
   }
   for (const [id,bounds] of Object.entries(barAxisBounds(datasets.filter(d => barAxes.has(d.yAxisID))))) {
     const ticks={...scales[id].ticks,...bounds.ticks};Object.assign(scales[id],bounds);scales[id].ticks=ticks;
+  }
+  const manual=chartManualYScales(scales,datasets,barAxes,preferences);
+  for (const [id,bounds] of Object.entries(manual.bounds || {})) {
+    for (const bound of ["min","max"]) {
+      if (bounds[bound]===undefined) delete scales[id][bound];
+      else scales[id][bound]=bounds[bound];
+    }
+    delete scales[id].ticks.stepSize;
   }
   return scales;
 }
@@ -2014,7 +2073,7 @@ function draw() {
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
   if (chart) {
-    const scales = valueScales(12,cfg.datasets);
+    const scales = valueScales(12,cfg.datasets,chartYBounds);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
     if (!scales.analysis && chart.options.scales.analysis) delete chart.options.scales.analysis;
     chart.options.scales.x.offset = hasBars;
@@ -2075,7 +2134,7 @@ function draw() {
             },
           },
         },
-        ...valueScales(12,cfg.datasets),
+        ...valueScales(12,cfg.datasets,chartYBounds),
       },
     },
   });
@@ -3082,7 +3141,7 @@ async function createChartPNG(title = chartTitle()) {
   plot.width = 2200;
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
-  const scales=valueScales(40,datasets);
+  const scales=valueScales(40,datasets,chartYBounds);
   for (const [id,scale] of Object.entries(scales)) {
     const units=new Set(datasets.filter(d=>d.yAxisID===id).map(d=>d.pngUnit).filter(Boolean));
     if (units.size && [...units].every(unit=>unit==="pp" || unit==="%"))
@@ -6244,6 +6303,43 @@ function requestPlotColor(command,target) {
   draw();
   return {message:"Changed "+target.label+" to "+command.colorName+"."};
 }
+function setChartYAxisBounds(command) {
+  if (!chart?.data?.datasets.length) return {error:"Plot a series before setting axis limits."};
+  const datasets=chart.data.datasets.filter(dataset=>dataset.data.some(Number.isFinite));
+  const axes=[...new Set(datasets.map(dataset=>dataset.yAxisID))].filter(id=>chart.scales[id]?.options.display);
+  const side=command.axis==="right" ? "right" : "left";
+  const matching=axes.filter(id=>chart.scales[id].position===side);
+  const preferred=side==="right" ? "right" : "y";
+  const id=matching.includes(preferred) ? preferred : matching.length===1 ? matching[0] :
+    command.axis==="default" && axes.length===1 ? axes[0] : undefined;
+  if (!id) return {error:matching.length ? "More than one scale is on that side. Move a series to the other side first."
+    : "Plot a series on the "+side+" axis first."};
+  const label=command.axis==="default" ? "y-axis" : side+" y-axis";
+  if (command.reset) {
+    delete chartYBounds[id];
+    draw();
+    return {message:"Reset the "+label+" to automatic scaling."};
+  }
+  const {min,max}={...chartYBounds[id],...(command.min===undefined ? {} : {min:command.min}),
+    ...(command.max===undefined ? {} : {max:command.max})};
+  if (min!==undefined && !Number.isFinite(min) || max!==undefined && !Number.isFinite(max))
+    return {error:"Enter a finite number for each limit."};
+  if (min!==undefined && max!==undefined && min>=max)
+    return {error:"The minimum must be smaller than the maximum."};
+  const settings={...chartYBounds,[id]:{min,max}};
+  // Start from automatic extents when testing a replacement, so an earlier
+  // manually aligned range does not dictate how the new range is aligned.
+  const bars=new Set(datasets.filter(dataset=>(dataset.type || selectedChartType())==="bar").map(dataset=>dataset.yAxisID));
+  const automaticBounds=barAxisBounds(datasets.filter(dataset=>bars.has(dataset.yAxisID)));
+  const automatic=Object.fromEntries(axes.map(axis=>[axis,{display:true,...automaticBounds[axis]}]));
+  const validation=chartManualYScales(automatic,datasets,bars,settings);
+  if (validation.error) return validation;
+  chartYBounds[id]={min,max};
+  draw();
+  const format=value=>new Intl.NumberFormat("en-US",{maximumSignificantDigits:15}).format(value);
+  return {message:min!==undefined && max!==undefined ? "Set the "+label+" from "+format(min)+" to "+format(max)+"."
+    : "Set the "+label+(min!==undefined ? " minimum to "+format(min) : " maximum to "+format(max))+"."};
+}
 async function assignChartAxis(command,target) {
   const series=command.series.replace(/^(?:the|this|that) /i,"");
   const scope=/^(?:(?:all|both) (?:the |these |plotted |selected )?(?:series|lines|bars)|everything|these|them)$/i.test(series);
@@ -6293,6 +6389,7 @@ async function executeChartCommand(input,prepared) {
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
   const parsed=prepared || ChartCommands.parse(input);
+  if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
     gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || ["industry","demographics"].includes(parsed?.action) ?
@@ -7275,7 +7372,7 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=ChartCommands.parse(parts[0]);
-      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis"].includes(request?.action) ||
+      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
