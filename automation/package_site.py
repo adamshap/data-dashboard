@@ -11,7 +11,7 @@ from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
 from pce_detail import add_rates
-from pce_nowcast import add_nowcast
+from pce_nowcast import add_nowcast, annualize, load_first_releases
 from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast
 from statistics import mean
 from stock_indexes import stage_stocks
@@ -81,6 +81,12 @@ def package(output):
             scores, _ = evaluate_pce_nowcast()
             complete = scores["CPI and PPI"]
             if complete:
+                targets = load_first_releases()["headline"]
+                history = []
+                for day, monthly_error, _ in complete:
+                    value = annualize(targets[day][1]+monthly_error)
+                    history.append(dict(date=day, value=round(value,4), position=max(0,min(1,0.5+(value-2)/12))))
+                html = html.replace('id="pce-nowcast-history">[]', 'id="pce-nowcast-history">'+json.dumps(history,separators=(',',':')))
                 error = mean(abs(monthly) for _, monthly, _ in complete)
                 readings += (f'<p class="note">After CPI and PPI, the average absolute error was {error:.2f} percentage point '
                              f'month-over-month across {len(complete)} months ({complete[0][0]} to {complete[-1][0]}), '

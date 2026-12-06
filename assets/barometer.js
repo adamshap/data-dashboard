@@ -1,7 +1,8 @@
 /* Compact inflation/activity dials with responsive, accessible history charts. */
 (() => {
   "use strict";
-  for (const root of document.querySelectorAll("#inflation-3-barometer, #inflation-12-barometer, #activity-barometer, #consumption-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {
+  for (const root of document.querySelectorAll("#pce-nowcast-barometer, #inflation-3-barometer, #inflation-12-barometer, #activity-barometer, #consumption-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {
+  const nowcast = root.id === "pce-nowcast-barometer";
   const horizon = root.id === "inflation-12-barometer" ? 12 : 3;
   const activity = root.id === "activity-barometer";
   const consumption = root.id === "consumption-barometer";
@@ -51,7 +52,7 @@
     function show(index) {
       active = Math.max(0,Math.min(history.length-1,index));
       const row = history[active], px = x(time[active]);
-      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (labor ? " · for "+(wage ? row.target_period.replace("Q"," Q") : formatDate(row.target_period)) : activity ? " · Q"+Math.ceil(Number(row.date.slice(5))/3) : "") + (active === history.length-1 ? " · Current" : "");
+      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (labor ? " · for "+(wage ? row.target_period.replace("Q"," Q") : formatDate(row.target_period)) : activity ? " · Q"+Math.ceil(Number(row.date.slice(5))/3) : "") + (active === history.length-1 && !nowcast ? " · Current" : "");
       const value = Math.abs(row.value) < .005 ? 0 : row.value;
       tooltip.querySelector(".barometer-tooltip-value").textContent = displayValue(value);
       if (activity || labor || consumption) tooltip.querySelector(".barometer-tooltip-reference").textContent = referenceText(row.benchmark);
@@ -85,6 +86,14 @@
       show(event.key === "Home" ? 0 : event.key === "End" ? history.length-1 : active + (event.key === "ArrowRight" ? 1 : -1));
     };
     host.ontoggle = () => { if (!host.open) hide(); };
+  }
+  if (nowcast) {
+    historyData=JSON.parse(document.getElementById("pce-nowcast-history").textContent);
+    if (historyData.length) {
+      root.querySelector(".barometer-history").hidden=false;
+      renderHistory(historyData);
+    }
+    continue;
   }
   async function load(expectedVersion) {
     if (expectedVersion) sourceVersion=expectedVersion;

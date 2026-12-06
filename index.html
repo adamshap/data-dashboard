@@ -49,15 +49,10 @@
       <h1 class="sr-only">Inflation</h1>
       <section class="heatmap-section inflation-pressure" aria-labelledby="inflation-pressure-heading">
         <h2 id="inflation-pressure-heading">Current Inflation Pressure</h2>
-        <section id="inflation-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
-          <h3 id="barometer-heading">The Inflation Barometer</h3>
-          <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The barometer starts with core PCE inflation over the past year. Ridge regression adjusts that pace using 80 indicators, based on their recent momentum and how far they are from their own trends.</p>
-              <p class="note">The 3-month and 12-month barometers show the model's forecast for headline PCE inflation over the next 3 or 12 months. The 3-month forecast is annualized. The midpoint is 2%.</p>
-            </details>
+        <div id="inflation-barometer">
           <div class="barometer-grid">
-          <section id="pce-nowcast-barometer" aria-labelledby="pce-nowcast-heading">
-            <h4 id="pce-nowcast-heading">Monthly headline PCE nowcast</h4>
+          <section id="pce-nowcast-barometer" class="inflation-barometer" aria-labelledby="pce-nowcast-heading">
+            <h3 id="pce-nowcast-heading">Monthly headline PCE nowcast</h3>
             <span class="barometer-period">NOWCAST_PERIOD</span>
             <div class="barometer-pair"><div class="barometer-visual">
               <svg class="barometer-dial" viewBox="0 -14 480 330" role="img" aria-label="Monthly headline PCE inflation nowcast relative to the 2% target">
@@ -71,15 +66,23 @@
                 <text x="240" y="274" text-anchor="middle" class="barometer-reading">NOWCAST_READING</text>
                 <text x="240" y="303" text-anchor="middle" class="barometer-reading-label">Current month · annualized</text>
               </svg>
-            </div></div>
-            <details class="barometer-history nowcast-details">
-              <summary>Release details</summary>
+            </div>
+            <details class="barometer-history" hidden><summary>History</summary>
+              <p class="note">Reconstructed after CPI and PPI releases. Hover or tap for values.</p>
+              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Reconstructed monthly PCE nowcasts after CPI and PPI. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="nowcast-history-tooltip"></svg>
+              <div id="nowcast-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Monthly PCE<br>annualized</span></div>
+            </details>
+            </div>
+            <script type="application/json" id="pce-nowcast-history">[]</script>
+            <details class="barometer-method">
+              <summary>How it works</summary>
+              <p class="note">The model estimates headline PCE inflation from earlier PCE releases and current-month CPI and PPI as they become available. The dial shows the annualized rate and the monthly change in parentheses.</p>
               <!-- PCE release status -->
               <!-- PCE nowcast readings -->
             </details>
           </section>
-          <section id="inflation-3-barometer" aria-labelledby="inflation-3-heading">
-            <h4 id="inflation-3-heading">3-month forecast</h4>
+          <section id="inflation-3-barometer" class="inflation-barometer" aria-labelledby="inflation-3-heading">
+            <h3 id="inflation-3-heading">3-month forecast</h3>
             <span class="barometer-period"></span>
           <div class="barometer-pair">
             <div class="barometer-visual">
@@ -102,9 +105,12 @@
               <div id="inflation-3-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 3 months<br>annualized</span></div>
             </details>
           </div>
+            <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">The model starts with core PCE inflation over the past year and uses 80 indicators to forecast headline PCE inflation over the next 3 months. The forecast is annualized. The midpoint is 2%.</p>
+            </details>
           </section>
-          <section id="inflation-12-barometer" aria-labelledby="inflation-12-heading">
-            <h4 id="inflation-12-heading">12-month forecast</h4>
+          <section id="inflation-12-barometer" class="inflation-barometer" aria-labelledby="inflation-12-heading">
+            <h3 id="inflation-12-heading">12-month forecast</h3>
             <span class="barometer-period"></span>
           <div class="barometer-pair">
             <div class="barometer-visual">
@@ -127,9 +133,12 @@
               <div id="inflation-12-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 12 months</span></div>
             </details>
           </div>
+            <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">The model starts with core PCE inflation over the past year and uses 80 indicators to forecast headline PCE inflation over the next 12 months. The midpoint is 2%.</p>
+            </details>
           </section>
           </div>
-        </section>
+        </div>
         <div class="table-heading"><h3 id="heatmap-heading">Inflation heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
           <p class="note" id="heatmap-rate-note">Year-over-year growth where applicable; published measures keep their units.</p>
