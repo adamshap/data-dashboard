@@ -6,16 +6,8 @@
   }).format(new Date(day + "T00:00:00Z"));
   const dollars = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD"});
   const percent = new Intl.NumberFormat("en-US", {maximumFractionDigits: 2, minimumFractionDigits: 2, signDisplay: "exceptZero"});
-  let selectedTracker = false;
   let loading = false;
   let chart;
-  window.NasdaqDaily = {
-    syncSelection(ids) {
-      const active = ids.some(id => id === "oneq_total_return" || id === "qqqm_total_return");
-      if (active && !selectedTracker) panel.open = true;
-      selectedTracker = active;
-    }
-  };
   panel.addEventListener("toggle", async () => {
     if (!panel.open || loading || chart) return;
     loading = true;

@@ -352,10 +352,17 @@ function quarterlyChart() {
   const ids=chartInputIds();
   const crossDashboard=data.series.some(s=>s.dashboardOrigin && ids.includes(s.id));
   return (crossDashboard || (typeof chartGenie!=="undefined" && chartGenie) || (typeof spendingView!=="undefined" && spendingView) || isLaborView()) &&
-    data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly");
+    data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly" && s.measure_type!=="expectation");
 }
 function asQuarterlySeries(s, dates) {
-  if (s.frequency === "Quarterly") return s;
+  if (s.frequency === "Quarterly") {
+    // SPF observations are stamped with their survey month. A quarterly comparison
+    // positions the published observation in its quarter without changing its source date.
+    if (s.measure_type!=="expectation" || !s.rates?.reported) return s;
+    const reported=dates.map((day,i)=>+day.slice(5)%3===0
+      ? s.rates.reported.slice(Math.max(0,i-2),i+1).findLast(Number.isFinite) ?? null : null);
+    return {...s,rates:{...s.rates,reported},through:dates[reported.findLastIndex(Number.isFinite)] || s.through};
+  }
   let quarterly = s.quarterly;
   if (!quarterly) {
     const raw = s.rates.reported || s.levels,
@@ -444,6 +451,8 @@ function laborSeriesName(s, grouped = false) {
   return name;
 }
 function displaySeriesName(s, grouped = false) {
+  if (s.id==="oneq_total_return") return "Nasdaq Composite tracker";
+  if (s.id==="qqqm_total_return") return "Nasdaq-100 tracker";
   if (s.detail_kind==="price" && s.detail_label) return s.detail_label+" (PCE price index)";
   if (isLaborSeries(s)) return laborSeriesName(s,grouped);
   if (s.measure_type === "breadth" && !grouped) {
@@ -2022,7 +2031,6 @@ function seriesAtChartClick(chart, event) {
   return closestLine;
 }
 function draw() {
-  globalThis.NasdaqDaily?.syncSelection(selected);
   rememberViewPreferences();
   updateDateRangeLabel();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
@@ -4327,6 +4335,13 @@ function findCommandSeries(text,items) {
   const operand=source ? text.slice(0,source.index) : text;
   commandCatalog();
   const rawKey=commandSeriesKey(operand);
+  const sameName=items.filter(item=>item.name?.toLowerCase()===operand.trim().toLowerCase());
+  if (sameName.length>1) {
+    const chosen=sameName.find(item=>item.id===commandChoiceOverrides?.get(rawKey));
+    if (chosen) return {series:chosen};
+    return {error:"Which series?",choiceKey:rawKey,candidates:sameName,
+      choiceLabels:sameName.map(item=>[item.group,item.level_unit,item.code].filter(Boolean).join(" · "))};
+  }
   // A Treasury maturity identifies the instrument, so leave it intact before parsing rates.
   const instrument=financeSeriesNames.get(rawKey);
   if (instrument && items.includes(instrument)) return {series:instrument};
@@ -5020,11 +5035,27 @@ async function addChartSeries(command,input) {
     if (command.type) applyChartOverlay(id,command.type,rates[i].resolved,total);
     else if (rates[i].resolved) chartRates[id]=rates[i].resolved;
   }
+  let expanded=false;
+  if (!period) {
+    const byQuarter=quarterlyChart();
+    for (const series of chartSeries(ids)) {
+      const values=chartValuesFor(series,$("rate").value);
+      const observed=snapshot.dates.filter((day,i)=>Number.isFinite(values[i]) && (!byQuarter || +day.slice(5)%3===0));
+      if (!observed.length || observed.some(day=>day>=range[0] && day<=range[1])) continue;
+      const before=observed.filter(day=>day<range[0]);
+      const after=observed.filter(day=>day>range[1]);
+      // Include enough observations to draw the added line while retaining the original window.
+      const count=byQuarter ? 4 : 12;
+      if (before.length) range[0]=before[Math.max(0,before.length-count)];
+      else range[1]=after[Math.min(count,after.length)-1];
+      expanded=true;
+    }
+  }
   if (period || $("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
   lastChartPlot={kind:"series",ids:[...new Set(ids)]};
   draw();renderSources();
   const names=requested.map(({series})=>legendSeriesName(series));
-  if (command.action==="select") return {message:"Added "+names.join(", ")+"."};
+  if (command.action==="select") return {message:"Added "+names.join(", ")+"."+(expanded ? " Expanded the date range to show its history." : "")};
   return {message:"Overlaid "+names.join(", ")+(command.type==="line" ? names.length===1 ? " as a line." : " as lines." : " as bars.")};
 }
 function recessionWindow(value,quarterly,fallback) {
@@ -7221,6 +7252,7 @@ function initChartCommands() {
       const label=labels[index];
       button.textContent=labels.indexOf(label)===labels.lastIndexOf(label) ? label :
         (item.provider_name || item.name)+ " ("+(item.code || item.id)+")";
+      button.dataset.seriesId=item.id;
       button.onclick=()=>resumeSeries(prompt,item.id);
       const group=outcome.choiceGroups?.[index];
       if (!group) {
