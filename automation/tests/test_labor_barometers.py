@@ -1,5 +1,8 @@
 from pathlib import Path
 import json, sys, unittest
+from io import BytesIO
+from unittest.mock import call, patch
+from urllib.error import HTTPError
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -14,9 +17,28 @@ class LaborBarometerTests(unittest.TestCase):
         def series(key,frequency,rates,through,source='BLS'):
             return dict(id=key,name=key,frequency=frequency,rates=rates,through=through,source=source)
         return dict(dates=[str(d) for d in dates],series=[
-            series('eciwag','Quarterly',dict(three=eci,year=eci),'2026-09','BLS · Employment cost index'),
+            series('eciwag','Quarterly',dict(three=eci,year=eci),'2026-09','BLS Ã‚Â· Employment cost index'),
             series('vacancy_unemployment','Monthly',dict(reported=monthly),'2026-10'),
             series('unrate','Monthly',dict(reported=monthly),'2026-10')])
+
+    def test_productivity_retries_repeated_403_then_recovers(self):
+        from labor_barometers import fetch_productivity, PRODUCTIVITY_URL
+        denied = HTTPError(PRODUCTIVITY_URL, 403, "Forbidden", {}, BytesIO())
+        with patch("labor_barometers.fetch", side_effect=[denied, denied, b"series"]) as fetch, patch("labor_barometers.sleep") as sleep:
+            self.assertEqual(fetch_productivity(), b"series")
+            self.assertEqual(fetch.call_args_list, [call(PRODUCTIVITY_URL), call(PRODUCTIVITY_URL+"&cosd=1947-01-01"), call(PRODUCTIVITY_URL)])
+            self.assertEqual(sleep.call_args_list, [call(5), call(15)])
+
+    def test_productivity_retry_limits(self):
+        from labor_barometers import fetch_productivity, PRODUCTIVITY_URL
+        for status, attempts, exception in [(403, 5, RuntimeError), (404, 1, HTTPError)]:
+            with self.subTest(status=status), patch("labor_barometers.sleep") as sleep, patch(
+                "labor_barometers.fetch", side_effect=HTTPError(PRODUCTIVITY_URL, status, "unavailable", {}, BytesIO())
+            ) as fetch:
+                with self.assertRaises(exception):
+                    fetch_productivity()
+                self.assertEqual(fetch.call_count, attempts)
+                self.assertEqual(sleep.call_count, attempts-1)
 
     def test_eci_targets_next_released_quarter_and_live_vintage(self):
         d=self.fixture();dates=pd.period_range('2025-01','2026-12',freq='M')

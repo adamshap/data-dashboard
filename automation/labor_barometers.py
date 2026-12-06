@@ -4,6 +4,7 @@ Historical readings are expanding-window exercises using revised observations
 and approximate publication lags, not archived real-time forecasts.
 """
 from pathlib import Path
+from time import sleep
 from urllib.error import HTTPError
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -25,10 +26,10 @@ PRODUCTIVITY_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=OPHNFB'
 
 def publication_lag(s):
     key=s['id']
-    if key=='eciwag' or s.get('source','').startswith('BLS · Employment cost index'):return 1
+    if key=='eciwag' or s.get('source','').startswith('BLS Ã‚Â· Employment cost index'):return 1
     if key.startswith('jts') or key=='vacancy_unemployment':return 2
     if s['frequency']=='Quarterly':
-        return 1 if s.get('source','').startswith('BLS · Usual weekly earnings') else 2
+        return 1 if s.get('source','').startswith('BLS Ã‚Â· Usual weekly earnings') else 2
     return 1
 
 
@@ -194,6 +195,28 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
     return reports
 
 
+def fetch_productivity():
+    # Keep both FRED requests for the same full OPHNFB history.
+    urls = (PRODUCTIVITY_URL, PRODUCTIVITY_URL + "&cosd=1947-01-01")
+    delays = (5, 15, 30, 60)
+    attempts = len(delays) + 1
+    for attempt in range(attempts):
+        try:
+            return fetch(urls[attempt % len(urls)])
+        except HTTPError as error:
+            if error.code not in (403, 429, 500, 502, 503, 504):
+                raise
+            error.close()
+            if attempt + 1 == attempts:
+                raise RuntimeError(
+                    f"FRED OPHNFB productivity download failed after {attempts} attempts: {error}"
+                ) from error
+            delay = delays[attempt]
+            print(f"FRED OPHNFB returned HTTP {error.code} on attempt {attempt + 1}/{attempts}; "
+                  f"retrying in {delay} seconds.", flush=True)
+            sleep(delay)
+
+
 def run(rebuild=False,output_dir=None):
     if sys.platform!='linux' and output_dir is None:raise RuntimeError('Production barometers are fitted in GitHub Linux; use a scratch --output-dir locally.')
     destination=Path(output_dir) if output_dir else ROOT
@@ -201,12 +224,7 @@ def run(rebuild=False,output_dir=None):
     as_of=datetime.now(ZoneInfo('America/New_York')).date().isoformat()
     data=json.loads((ROOT/'labor-data.json').read_text(encoding='utf-8'))
     version=json.loads((ROOT/'labor-manifest.json').read_text(encoding='utf-8'))['version']
-    try:
-        productivity_raw=fetch(PRODUCTIVITY_URL)
-    except HTTPError as error:
-        if error.code not in (403, 429, 500, 502, 503, 504):
-            raise
-        productivity_raw=fetch(PRODUCTIVITY_URL+"&cosd=1947-01-01")
+    productivity_raw=fetch_productivity()
     return build(data,version,as_of,productivity_raw,destination,rebuild)
 
 
