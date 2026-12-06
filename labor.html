@@ -50,25 +50,26 @@
           <summary>How it works</summary>
           <p class="note">XGBoost models nowcast payroll and wage growth and forecast labor market tightness. The payroll model estimates the likely surprise relative to consensus when available. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
         </details>
-        <div class="labor-barometers">
+        <div class="barometer-grid">
         <section id="employment-barometer" class="inflation-barometer" aria-labelledby="employment-barometer-heading">
           <div class="barometer-copy">
-            <div class="barometer-title"><h3 id="employment-barometer-heading">The Employment Barometer</h3><span class="barometer-period"></span></div>
+            <div class="barometer-title"><h3 id="employment-barometer-heading">Employment Barometer</h3><span class="barometer-period"></span></div>
           </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
-              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Employment Barometer" hidden>
-                <defs><linearGradient id="employment-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#employment-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">Estimated breakeven</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="245" class="barometer-dial-label">Below breakeven</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above breakeven</text>
-                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Payroll nowcast</text>
-              </svg>
+              <div class="barometer-instrument" hidden>
+                <p class="barometer-reference">Estimated breakeven</p>
+                <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Employment Barometer">
+                  <defs><linearGradient id="employment-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#employment-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                </svg>
+                <div class="barometer-scale"><strong class="barometer-reading"></strong></div>
+
+              </div>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: estimated breakeven.</p>
@@ -79,22 +80,23 @@
         </section>
         <section id="wage-barometer" class="inflation-barometer" aria-labelledby="wage-barometer-heading">
           <div class="barometer-copy">
-            <div class="barometer-title"><h3 id="wage-barometer-heading">The Wage Pressure Barometer</h3><span class="barometer-period"></span></div>
+            <div class="barometer-title"><h3 id="wage-barometer-heading">Wage Pressure Barometer</h3><span class="barometer-period"></span></div>
           </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
-              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Wage Pressure Barometer" hidden>
-                <defs><linearGradient id="wage-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#wage-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">Nominal wage target</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="245" class="barometer-dial-label">Below target</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Above target</text>
-                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">ECI nowcast</text>
-              </svg>
+              <div class="barometer-instrument" hidden>
+                <p class="barometer-reference">Nominal wage target</p>
+                <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Wage Pressure Barometer">
+                  <defs><linearGradient id="wage-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#wage-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                </svg>
+                <div class="barometer-scale"><strong class="barometer-reading"></strong></div>
+
+              </div>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: nominal wage target.</p>
@@ -105,22 +107,23 @@
         </section>
         <section id="tightness-barometer" class="inflation-barometer" aria-labelledby="tightness-barometer-heading">
           <div class="barometer-copy">
-            <div class="barometer-title"><h3 id="tightness-barometer-heading">The Labor Market Tightness Barometer</h3><span class="barometer-period"></span></div>
+            <div class="barometer-title"><h3 id="tightness-barometer-heading">Labor Market Tightness Barometer</h3><span class="barometer-period"></span></div>
           </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
-              <svg class="barometer-dial" viewBox="0 0 480 290" role="img" aria-label="Labor Market Tightness Barometer" hidden>
-                <defs><linearGradient id="tightness-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#tightness-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label barometer-reference">V/U = 1</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="245" class="barometer-dial-label">Looser</text><text x="428" y="245" text-anchor="end" class="barometer-dial-label">Tighter</text>
-                <text x="240" y="248" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="277" text-anchor="middle" class="barometer-reading-label">Three-month-ahead V/U</text>
-              </svg>
+              <div class="barometer-instrument" hidden>
+                <p class="barometer-reference">V/U = 1</p>
+                <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Labor Market Tightness Barometer">
+                  <defs><linearGradient id="tightness-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#tightness-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                </svg>
+                <div class="barometer-scale"><strong class="barometer-reading"></strong></div>
+
+              </div>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: V/U = 1.</p>

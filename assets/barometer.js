@@ -116,7 +116,9 @@
       if (activity && result.estimator_method !== "xgboost-direct-gdp-v3") throw Error("Activity model updating");
       if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(gdp || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
-      if (forecast && (result.kind !== "next_quarter_gdp" || result.estimator_method !== "xgboost-direct-next-quarter-gdp-v1" ||
+      if (forecast && (result.kind !== "next_quarter_gdp" || result.estimator_method !== "xgboost-gdp-consensus-surprise-v1" ||
+        !Number.isFinite(result.consensus) || !Number.isFinite(result.predicted_surprise) ||
+        Math.abs(result.consensus + result.predicted_surprise - result.value) > 1e-8 ||
         !/^\d{4}Q[1-4]$/.test(result.target_quarter) || result.history.some(row=>!/^\d{4}Q[1-4]$/.test(row.target_period))))
         throw Error("Next-quarter GDP forecast unavailable");
       const latestValue = result.history.at(-1).value;
@@ -127,26 +129,40 @@
       if (gdp || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
         root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(wage ? "% nominal wage target" : "% potential growth");
-        root.querySelector(".barometer-reading-label").textContent=employment ? "Payroll nowcast · "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : wage ? "ECI nowcast · "+result.target_period.replace("Q"," Q")+" (annualized)" : tightness ? "V/U forecast · "+new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(result.target_period+"-01T00:00:00Z")) : (forecast ? "GDP forecast · " : "GDP nowcast · ")+result.target_quarter.replace("Q"," Q")+" (annualized)";
+        const period = gdp ? result.target_quarter : result.target_period;
+        const label = employment || tightness
+          ? new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(period+"-01T00:00:00Z"))
+          : period.replace("Q"," Q")+" · annualized";
         root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : (forecast ? "Next-quarter GDP growth forecast " : "Current-quarter GDP growth nowcast ")+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
-        root.querySelector(".barometer-period").textContent="As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
+        const headingPeriod = root.querySelector(".barometer-period");
+        headingPeriod.textContent = label;
+        headingPeriod.title = "As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
       } else {
         const horizonLabel = horizon === 12 ? "Next 12 months" : "Next 3 months · annualized";
         const inflationLabel = horizon === 12 ? "Headline PCE inflation" : "Annualized headline PCE inflation";
-        root.querySelector(".barometer-reading-label").textContent=horizonLabel;
         root.querySelector(".barometer-history-tooltip span:last-child").textContent=horizonLabel;
         root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. " + inflationLabel + " over the next "+horizon+" months " + latestValue.toFixed(2) + "%.");
         const formatMonth = m => new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(m + "-01T00:00:00Z"));
-        root.querySelector(".barometer-period").textContent = formatMonth(result.as_of)+" – "+formatMonth(result.target_end);
+        const [year, month] = result.as_of.split("-").map(Number);
+        const firstForecastMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+        root.querySelector(".barometer-period").textContent = formatMonth(firstForecastMonth)+" – "+formatMonth(result.target_end);
       }
-      root.querySelector(".barometer-dial").removeAttribute("hidden");
+      root.querySelector(".barometer-instrument").removeAttribute("hidden");
+      if (forecast) {
+        const surprise = result.predicted_surprise;
+        const detail = "Consensus "+displayValue(result.consensus)+" · Model adjustment "+
+          (surprise > 0 ? "+" : "")+surprise.toFixed(2)+" pp";
+        root.querySelector(".barometer-reading").setAttribute("title",detail);
+        const dial = root.querySelector(".barometer-dial");
+        dial.setAttribute("aria-label",dial.getAttribute("aria-label")+" "+detail+".");
+      }
       root.querySelector(".barometer-status").hidden = true;
       root.querySelector(".barometer-history").hidden = false;
       historyData = result.history;
       renderHistory(historyData);
     } catch (error) {
       if (current !== request) return;
-      root.querySelector(".barometer-dial").setAttribute("hidden", "");
+      root.querySelector(".barometer-instrument").setAttribute("hidden", "");
       root.querySelector(".barometer-history").hidden = true;
       root.querySelector(".barometer-status").textContent = "Barometer updating. Please check again shortly.";
       root.querySelector(".barometer-status").hidden = false;

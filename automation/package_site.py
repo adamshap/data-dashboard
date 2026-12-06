@@ -66,7 +66,7 @@ def package(output):
                 # The dial spans +/- 6 annualized percentage points around the 2% target.
                 angle = math.pi * (1-max(0,min(1,0.5+(value-2)/12)))
                 html = (html.replace('NOWCAST_PERIOD',date.fromisoformat(inflation_dates[i]+'-01').strftime('%B %Y'))
-                        .replace('NOWCAST_READING',f'{value:.2f}% ({monthly:.2f}% m/m)')
+                        .replace('NOWCAST_READING',f'{value:.2f}% <span class="barometer-monthly">({monthly:.2f}% m/m)</span>')
                         .replace('<!-- PCE estimate status -->', '').replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
             else:

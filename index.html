@@ -51,27 +51,28 @@
         <h2 id="inflation-pressure-heading">Current Inflation Pressure</h2>
         <details class="barometer-method">
           <summary>How it works</summary>
-          <p class="note">The monthly PCE nowcast uses ridge-regularized bridge regression. Separate ridge regressions forecast headline PCE inflation over 3 and 12 months.</p>
+          <p class="note">The monthly PCE nowcast uses ridge-regularized bridge regression. Separate ridge regressions forecast headline PCE inflation over 3 and 12 months. Readings are annualized.</p>
         </details>
         <div id="inflation-barometer">
           <div class="barometer-grid">
-          <section id="pce-nowcast-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="pce-nowcast-heading">
+          <section id="pce-nowcast-barometer" class="inflation-barometer" aria-labelledby="pce-nowcast-heading">
             <div class="barometer-copy">
-              <div class="barometer-title"><h3 id="pce-nowcast-heading">Monthly headline PCE nowcast</h3><span class="barometer-period">NOWCAST_PERIOD</span></div>
+              <div class="barometer-title"><h3 id="pce-nowcast-heading">Monthly PCE nowcast</h3><span class="barometer-period">NOWCAST_PERIOD</span></div>
               <!-- PCE estimate status -->
             </div>
             <div class="barometer-pair"><div class="barometer-visual">
-              <svg class="barometer-dial" viewBox="0 -14 480 330" role="img" aria-label="Monthly headline PCE inflation nowcast relative to the 2% target">
-                <defs><linearGradient id="pce-nowcast-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#pce-nowcast-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label">2% target</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="NOWCAST_X" y2="NOWCAST_Y"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="234" class="barometer-dial-label">Below target</text><text x="428" y="234" text-anchor="end" class="barometer-dial-label">Above target</text>
-                <text x="240" y="274" text-anchor="middle" class="barometer-reading">NOWCAST_READING</text>
-                <text x="240" y="303" text-anchor="middle" class="barometer-reading-label">Monthly change · annualized</text>
-              </svg>
+              <div class="barometer-instrument">
+                <p class="barometer-reference">2% target</p>
+                <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Monthly headline PCE inflation nowcast relative to the 2% target">
+                  <defs><linearGradient id="pce-nowcast-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#pce-nowcast-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <line class="barometer-needle" x1="240" y1="207" x2="NOWCAST_X" y2="NOWCAST_Y"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                </svg>
+                <div class="barometer-scale"><strong class="barometer-reading">NOWCAST_READING</strong></div>
+
+              </div>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Historical monthly nowcasts. Hover or tap for values.</p>
@@ -82,24 +83,25 @@
             <script type="application/json" id="pce-nowcast-history">[]</script>
 
           </section>
-          <section id="inflation-3-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="inflation-3-heading">
+          <section id="inflation-3-barometer" class="inflation-barometer" aria-labelledby="inflation-3-heading">
             <div class="barometer-copy">
               <div class="barometer-title"><h3 id="inflation-3-heading">3-month forecast</h3><span class="barometer-period"></span></div>
             </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
-              <svg class="barometer-dial" viewBox="0 -14 480 330" role="img" aria-label="Current inflation pressure relative to the 2% target" hidden>
-                <defs><linearGradient id="inflation-3-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#inflation-3-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label">2% target</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="234" class="barometer-dial-label">Below target</text><text x="428" y="234" text-anchor="end" class="barometer-dial-label">Above target</text>
-                <text x="240" y="274" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="303" text-anchor="middle" class="barometer-reading-label">Next 3 months · annualized</text>
-              </svg>
+              <div class="barometer-instrument" hidden>
+                <p class="barometer-reference">2% target</p>
+                <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Current inflation pressure relative to the 2% target">
+                  <defs><linearGradient id="inflation-3-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#inflation-3-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                </svg>
+                <div class="barometer-scale"><strong class="barometer-reading"></strong></div>
+
+              </div>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: 2% target.</p>
@@ -109,24 +111,25 @@
           </div>
 
           </section>
-          <section id="inflation-12-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="inflation-12-heading">
+          <section id="inflation-12-barometer" class="inflation-barometer" aria-labelledby="inflation-12-heading">
             <div class="barometer-copy">
               <div class="barometer-title"><h3 id="inflation-12-heading">12-month forecast</h3><span class="barometer-period"></span></div>
             </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
-              <svg class="barometer-dial" viewBox="0 -14 480 330" role="img" aria-label="Current inflation pressure relative to the 2% target" hidden>
-                <defs><linearGradient id="inflation-12-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#inflation-12-temperature)" stroke-width="12" stroke-linecap="round"/>
-                <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                <text x="240" y="8" text-anchor="middle" class="barometer-dial-label">2% target</text>
-                <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                <text x="52" y="234" class="barometer-dial-label">Below target</text><text x="428" y="234" text-anchor="end" class="barometer-dial-label">Above target</text>
-                <text x="240" y="274" text-anchor="middle" class="barometer-reading"></text>
-                <text x="240" y="303" text-anchor="middle" class="barometer-reading-label">Next 12 months</text>
-              </svg>
+              <div class="barometer-instrument" hidden>
+                <p class="barometer-reference">2% target</p>
+                <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Current inflation pressure relative to the 2% target">
+                  <defs><linearGradient id="inflation-12-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
+                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#inflation-12-temperature)" stroke-width="12" stroke-linecap="round"/>
+                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
+                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
+                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
+                </svg>
+                <div class="barometer-scale"><strong class="barometer-reading"></strong></div>
+
+              </div>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
               <p class="note">Hover or tap for values · line: 2% target.</p>
