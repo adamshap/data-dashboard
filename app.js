@@ -6792,6 +6792,12 @@ async function executeSubmittedChartCommand(input,prepared) {
     return StockIndexes.show(parsedCommand,context);
   }
   let command=parsedCommand;
+  if (command?.action==="basketOrComparison") {
+    const key="basket-or-comparison:"+input.toLowerCase(), choice=commandChoiceOverrides?.get(key);
+    if (!choice) return {error:"Did you want two series or one inflation basket?",choiceKey:key,
+      candidates:[{id:"compare"},{id:"basket"}],choiceLabels:["Compare two series","Exclude all listed categories"]};
+    command=choice==="compare" ? command.pair : command.basket;
+  }
   if (command?.comparisonOperands) {
     const resolved=[];
     for (const [index,original] of command.comparisonOperands.entries()) {
@@ -7154,6 +7160,16 @@ async function executeChartCommand(input,prepared) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
     command={action:"range",series:input};
+  }
+  if (command.action==="style" && command.series) {
+    const targets=plottedStyleTargets(), position=ChartCommands.plottedPosition(command.series.replace(/^(?:that|this) /i,""),targets.length);
+    if (position!==undefined) {
+      const target=targets[position];
+      if (!target) return {error:"There is no plotted series at that position."};
+      if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
+      command={...command,series:"["+target.id+"]"};
+      input="make "+command.series+" a "+command.type;
+    }
   }
   const intent=ChartCommands.chartRequestIntent(command,input);
   if (command.action==="axis" && !command.period) return assignChartAxis(command);
