@@ -1648,8 +1648,8 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .labor-barometers > .inflation-barometer { min-width:0; }
 @media (min-width:1024px) {
   .labor-barometers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:32px; align-items:start; }
-  .labor-barometers .barometer-title { display:block; }
-  .labor-barometers .barometer-period { display:block; margin-top:3px; }
+  :is(.labor-barometers, .compact-dashboard-barometer) .barometer-title { display:block; }
+  :is(.labor-barometers, .compact-dashboard-barometer) .barometer-period { display:block; margin-top:3px; }
   .labor-barometers .barometer-pair { display:block; max-width:420px; }
   .labor-barometers .barometer-history { margin-top:5px; }
   .labor-barometers .barometer-history summary { margin:0 auto; list-style:revert; cursor:pointer; font-size:13px; font-weight:400; }
@@ -1715,7 +1715,6 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 }
 
 .barometer-grid .barometer-method { margin: 6px auto 0; max-width: 400px; }
-.barometer-grid .barometer-method summary { margin-inline: auto; }
 
 /* Keep the dashboard headings and barometers close to the section navigation. */
 body[data-overview] > main { padding-top:12px; }
@@ -1984,7 +1983,6 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
   align-items: start;
 }
 #inflation-barometer .barometer-dial { width: 100%; max-width: 280px; }
-#inflation-barometer .barometer-period { display: block; margin-top: 2px; }
 #inflation-barometer .barometer-method .note { max-width: 34em; margin: 8px auto; text-align: left; }
 @media (max-width: 700px) {
   #inflation-barometer > .barometer-grid { grid-template-columns: 1fr; gap: 0; }
@@ -1995,8 +1993,6 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
 
 
 @media (max-width: 640px) {
-  body[data-overview] .compact-dashboard-barometer .barometer-copy { text-align: left; }
-  body[data-overview] .compact-dashboard-barometer .barometer-method summary { margin-inline: 0; }
   body[data-overview] .compact-dashboard-barometer .barometer-pair { margin-top: 12px; }
   body[data-overview] .compact-dashboard-barometer .barometer-dial,
   body[data-overview] #inflation-barometer .compact-dashboard-barometer .barometer-dial { max-width: 196px; }
