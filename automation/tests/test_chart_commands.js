@@ -1394,7 +1394,14 @@ for (const wording of ["relative to","realitve to","minus","less","compared to",
 assert.ok(commands.selectedGapSuggestions("Show the gap wi",true).includes("Show the gap with its START–END average"));
 
 assert.ok(commands.selectedGapSuggestions("Show me the gap rel",true).includes("Show me the gap relative to its START–END average"));
-assert.deepEqual(commands.anchoredPath([8,10,11,12],null,1,false).map(v=>v===null ? null : Math.round(v)),[null,100,110,120]);
+assert.deepEqual(commands.anchoredPath([8,10,11,12],null,1,false).map(Math.round),[80,100,110,120]);
+assert.deepEqual(commands.anchoredPath([8,10,11,12],null,1,true).map(v=>v===null ? null : Math.round(v)),[null,0,10,20]);
+const linked=commands.anchoredPath(null,[null,25,25,10,null,4],2,false);
+assert.deepEqual(linked.map(v=>v===null ? null : Math.round(v)),[64,80,100,110,null,null]);
+assert.deepEqual(commands.anchoredPath(null,[null,10,0,-100,25],4,false).map(v=>v===null ? null : Math.round(v)),[null,null,null,80,100]);
+for (const phrase of ["Undo","Undo that","Could you undo the last chart edit?","Go back one step","Restore the previous chart"])
+  assert.deepEqual(commands.parse(phrase),{action:"undoChart"},phrase);
+assert.equal(commands.parse("Chart go back to 2003").keepEnd,true);
 const growth=commands.anchoredPath(null,[null,10,20,null,4],0,true);
 assert.ok(Math.abs(growth[2]-32)<1e-9);
 assert.equal(growth[3],null);

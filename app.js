@@ -75,12 +75,17 @@ if(savedView) {
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
+function chartViewSnapshot() {
+  const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
+  return {schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,
+    analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
+    recessionQuery,contributionStack,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
+    range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
+}
 function rememberViewPreferences() {
   if(restoringView || !data) return;
-  try {
-    const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-    sessionStorage.setItem(viewStorageKey,JSON.stringify({schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,recessionQuery,contributionStack,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}}));
-  } catch {} // Private browsing or full storage must never prevent the data from loading.
+  try {sessionStorage.setItem(viewStorageKey,JSON.stringify(chartViewSnapshot()));}
+  catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
   $("recessions").checked=Boolean(saved?.recessions) && !$("recessions").disabled;
@@ -4666,6 +4671,15 @@ async function showAnchoredPath(command) {
   const end=ending?.[1] || (!command.base && $("end").value) || inputs.map(s=>s.through).sort().at(-1);
   if (end<baseMonth) return {error:"The end date must be on or after the base date."};
   const growth=command.kind==="cumulativeGrowth";
+  let start=baseMonth;
+  if (!growth) {
+    const paths=inputs.map(s=>levelPathFor(s,base,command.kind));
+    const first=snapshot.dates.findIndex((date,i)=>(!quarterly || +date.slice(5)%3===0) &&
+      paths.some(path=>Number.isFinite(path[i])));
+    const historyStart=snapshot.dates[first] || baseMonth;
+    const visibleStart=$("start").value;
+    start=visibleStart<baseMonth && visibleStart>historyStart ? visibleStart : historyStart;
+  }
   const label=quarterly ? `Q${+baseMonth.slice(5)/3} ${baseMonth.slice(0,4)}` : month(baseMonth);
   const entries=series.map((s,colorIndex)=>({kind:command.kind,base:baseMonth,ids:[s.id],colorIndex,
     sourceUnit:growth ? "cumulative_percent" : "normalized_index",
@@ -4675,7 +4689,7 @@ async function showAnchoredPath(command) {
   if (retained.length+entries.length>5) return {error:"Remove an analysis line before adding another."};
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...entries);
   await changeSelection(next);
-  if (!command.addToChart || command.base || command.end) setCommandDateRange([baseMonth,end]);
+  if (!command.addToChart || command.base || command.end) setCommandDateRange([start,end]);
   draw();renderSources();
   return {message:growth ? "Showing cumulative growth since "+label+"." : "Normalized to 100 in "+label+"."};
 }
@@ -4866,6 +4880,14 @@ function recessionUnit(series,rate) {
   return ({percent:"Percent",pp:"Percentage points",share:"Share",thousands:"Thousands",index:"Index"})[series.unit] ||
     series.level_unit || "Published values";
 }
+function clearRecessionComparison() {
+  recessionComparisonSequence++;
+  recessionChart?.destroy();
+  recessionChart=undefined;
+  recessionQuery=undefined;
+  const panel=$("recession-comparison");
+  if (panel) panel.hidden=true;
+}
 function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
   let panel=$("recession-comparison");
   if (!panel) {
@@ -4878,11 +4900,9 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
       '<p class="note" id="recession-caption"><span></span> <a href="https://www.nber.org/research/data/us-business-cycle-expansions-and-contractions">NBER recession dates</a></p>';
     document.querySelector(".chart-commands").after(panel);
     $("recession-close").onclick=()=>{
-      recessionComparisonSequence++;
-      recessionChart?.destroy();
-      recessionChart=undefined;
-      recessionQuery=undefined;
-      panel.hidden=true;
+      const before=captureChartEdit();
+      clearRecessionComparison();
+      rememberChartEdit(before);
       rememberViewPreferences();
       document.querySelector(".chart-commands input")?.focus();
     };
@@ -6113,7 +6133,68 @@ function showEventPeriod([from,to]) {
   return true;
 }
 const cyclicalPceChoiceKey="cyclical-pce-mode";
+const chartUndoHistory=[];
+function captureChartEdit() {
+  return data && chart ? structuredClone(chartViewSnapshot()) : null;
+}
+function rememberChartEdit(before) {
+  if (!before) return;
+  const visual=({lastChartPlot,eventLineIndex,...view})=>JSON.stringify(view);
+  if (visual(before)===visual(chartViewSnapshot())) return;
+  chartUndoHistory.push(before);
+  if (chartUndoHistory.length>30) chartUndoHistory.shift();
+}
+async function undoChartEdit() {
+  const previous=chartUndoHistory.at(-1);
+  if (!previous) return {error:"There is no chart change to undo."};
+  if (pendingSelection) return {error:"Wait for the chart to finish loading before undoing."};
+  const snapshot=data, request=selectionRequest;
+  const ids=[...new Set([...previous.selected,...previous.analysis.flatMap(entry=>entry.ids)])];
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not reload the series for the previous chart."};}
+  if (data!==snapshot || selectionRequest!==request)
+    return {error:"The chart changed while undoing. Try again."};
+  if (ids.some(id=>!snapshot.series.some(series=>series.id===id)))
+    return {error:"A series from the previous chart is unavailable."};
+  for (const [target,source] of [[chartRates,previous.rates],[chartAxes,previous.axes],
+      [chartStyles,previous.styles],[chartYBounds,previous.yBounds]]) {
+    for (const key of Object.keys(target)) delete target[key];
+    Object.assign(target,source);
+  }
+  chartAnalysis.splice(0,chartAnalysis.length,...previous.analysis);
+  chartEvents.splice(0,chartEvents.length,...previous.events);
+  recentEventLine=chartEvents[previous.eventLineIndex];
+  lastChartPlot=previous.lastChartPlot;
+  contributionStack=previous.contributionStack;
+  activityChartStyle=previous.chartType;
+  manufacturingBasis=previous.manufacturingBasis;
+  $("recessions").checked=previous.recessions && !$("recessions").disabled;
+  applySelection(previous.selected);
+  const {start,end,years}=previous.range;
+  setCommandDateRange([start,end]) || setRange(years || "all");
+  document.querySelectorAll("[data-years]").forEach(button=>
+    button.setAttribute("aria-pressed",String(button.dataset.years===years)));
+  draw();
+  chartUndoHistory.pop();
+  if (recessionQuery!==previous.recessionQuery) {
+    clearRecessionComparison();
+    const command=previous.recessionQuery && ChartCommands.parse(previous.recessionQuery);
+    if (command?.action==="recessionCompare") {
+      const restored=await showRecessionComparison(command,previous.recessionQuery);
+      if (restored.error) return {message:"Undid the last chart change. The recession comparison is unavailable."};
+    }
+  }
+  rememberViewPreferences();
+  return {message:"Undid the last chart change."};
+}
 async function runChartCommand(input,prepared) {
+  const command=prepared || ChartCommands.parse(input);
+  if (command?.action==="undoChart") return undoChartEdit();
+  const before=captureChartEdit();
+  try {return await executeSubmittedChartCommand(input,command);}
+  finally {rememberChartEdit(before);}
+}
+async function executeSubmittedChartCommand(input,prepared) {
   const benchmarks=Array.from(String(input).matchAll(/\b(s\s*(?:&|and)\s*p(?:\s*(?:500|index))?|sp500|spx|nasdaq(?:[ -]?(?:composite|100))?|ndx)\b/gi),match=>match[0]);
   if (benchmarks.length && !/\b(?:fund|proxy|tsp)\b/i.test(input)) {
     const references=new Map();
@@ -6819,7 +6900,7 @@ function initChartCommands() {
         <div class="command-guide-panel">
           <p>Add or remove series, change the date range or rates, and switch between lines and bars.
             Change colors or axes, add labels, shade a date range, or mark an event.
-            Compare series, add a moving or historical average, calculate a gap, or detrend a series.</p>
+            Compare series, add a moving or historical average, calculate a gap, or detrend a series. Type “undo” to reverse a chart command.</p>
           <div class="command-help-examples" role="group" aria-label="Chart editing examples"></div>
         </div>
       </details>
@@ -6923,7 +7004,9 @@ function initChartCommands() {
       button.className="command-choice";
       const command=pendingStyle.command;
       button.onclick=async()=>{
+        const before=captureChartEdit();
         const response=await applyPlotStyleRequest(command,target);
+        rememberChartEdit(before);
         showStylePrompt(response);
         if (!response.error && !response.stylePrompt) rememberViewPreferences();
       };
@@ -6950,8 +7033,10 @@ function initChartCommands() {
       return;
     }
     if (show) {
+      const before=captureChartEdit();
       prompt.line.referenceLabel=prompt.label;
       draw();
+      rememberChartEdit(before);
     }
     result.textContent=show ? "Added the "+prompt.label+" label." : "Kept the line without a label.";
   };
@@ -7379,7 +7464,7 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=ChartCommands.parse(parts[0]);
-      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds"].includes(request?.action) ||
+      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds","undoChart"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
@@ -7393,8 +7478,10 @@ function initChartCommands() {
     }
     pendingReference=undefined;
     if (pendingStyle && parts.length===1) {
+      const before=captureChartEdit();
       const outcome=await answerStylePrompt(parts[0]);
       if (outcome) {
+        rememberChartEdit(before);
         showStylePrompt(outcome);
         if (!outcome.error && !outcome.stylePrompt) rememberViewPreferences();
         return;
