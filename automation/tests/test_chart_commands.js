@@ -283,8 +283,23 @@ for (const [phrase,start] of [
   ["Move the start date of the chart to 2019-05","2019-05"],["Set the chart's start date to 1998","1998"],
   ["Extend the chart back to the beginning of 2018","2018"],["Show all data starting from 2001","2001"],
   ["Please start from 2020-03-16","2020-03"],["Zoom out to May 2017","May 2017"],
+  ["have chart go back to 1998","1998"],["chart go back to Q2 2020","Q2 2020"],
+  ["Can you have our plot go all the way back to Jan. 2012?","Jan 2012"],
+  ["Could the graph go further back to 2015-02?","2015-02"],
+  ["make this chart run back to the beginning of 2016","2016"],
+  ["please get the plot to extend back as far as 2009","2009"],
+  ["the chart should go back through March 2005","March 2005"],
+  ["have it go back to May 2016","May 2016"],["chart back to 1998","1998"],
+  ["I'd like the chart to go back all the way to 1990","1990"],
+  ["Chart goes back to September 2018","September 2018"],
+  ["Chart go back 2004","2004"],["Make the chart start in 2006","2006"],
 ]) assert.deepEqual(commands.parse(phrase),{action:"range",period:[start,null],keepEnd:true},phrase);
 assert.equal(commands.parse("Start the line at March 2020").action,"editLineDate");
+assert.equal(commands.inlineSuffix("Have chart go back t",commands.dateOnlySuggestions("Have chart go back t").map(choice=>choice.value)),"o ");
+assert.deepEqual(commands.dateOnlySuggestions("Chart go back to Ma"),[
+  {label:"March",value:"Chart go back to March "},{label:"May",value:"Chart go back to May "},
+]);
+assert.equal(commands.parse("Have chart go back to February 30, 2020")?.keepEnd,undefined);
 assert.equal(commands.parse("Go back to February 30, 2020")?.keepEnd,undefined);
 assert.deepEqual(commands.dateOnlySuggestions("Go back t"),[{label:"Start date",value:"Go back to DATE"}]);
 assert.deepEqual(commands.dateOnlySuggestions("Go back to Ma"),[
