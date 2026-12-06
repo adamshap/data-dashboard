@@ -52,6 +52,7 @@ jobs:
       - run: node automation/tests/test_spending.js
       - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py
       - run: python -m unittest discover -s automation/tests -p test_gdp_consensus.py
+      - run: python -m unittest discover -s automation/tests -p test_gdp_nowcast.py
       - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
       - run: python -m unittest discover -s automation/tests -p test_update_push.py
       - name: Refresh official spending and sentiment sources
@@ -72,8 +73,8 @@ jobs:
           if [ "$REBUILD" = "true" ]; then
             flags+=(--rebuild)
           fi
-          python automation/report_refresh.py "GDP Nowcast" python -u automation/activity_barometer.py "${flags[@]}"
-          python automation/report_refresh.py "Next-Quarter GDP Barometer" python -u automation/gdp_consensus.py
+          python automation/report_refresh.py "GDP Nowcast" python -u automation/gdp_nowcast.py --cache-dir "$RUNNER_TEMP/gdp-realtime" "${flags[@]}"
+          python automation/report_refresh.py "Next-Quarter GDP Barometer" python -u automation/gdp_consensus.py --cache-dir "$RUNNER_TEMP/gdp-realtime"
       - name: Audit inflation model in its production environment
         if: inputs.audit_inflation_model == true
         run: python automation/audit_inflation.py
@@ -87,7 +88,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group activity
-          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json barometer-year.json spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json activity-barometer.json automation/activity-barometer-state.json automation/activity-potential.json
+          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json barometer-year.json spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json activity-barometer.json automation/activity-potential.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

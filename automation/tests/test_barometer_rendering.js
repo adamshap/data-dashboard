@@ -15,10 +15,10 @@ class Node {
 }
 const kinds=['inflation-3','inflation-12','activity','gdp-forecast','wage','tightness','employment'];
 const roots=kinds.map(k=>{const n=new Node();n.id=k+'-barometer';return n;});
-const payload=kind=>({version:'v1',model:kind.startsWith('inflation-')?'ridge':'xgboost',target_end:'2027-01',estimator_method:kind==='activity'?'xgboost-direct-nowcast-consensus-v1':kind==='gdp-forecast'?'xgboost-direct-gdp-consensus-v1':kind==='employment'?'xgboost-payroll-consensus-residual-v2':'xgboost-labor-v1',kind:kind==='gdp-forecast'?'next_quarter_gdp':kind,
+const payload=kind=>({version:'v1',model:kind.startsWith('inflation-')||kind==='activity'?'ridge':'xgboost',target_end:'2027-01',estimator_method:kind==='activity'?'ridge-gdp-consensus-surprise-v1':kind==='gdp-forecast'?'xgboost-direct-gdp-consensus-v1':kind==='employment'?'xgboost-payroll-consensus-residual-v2':'xgboost-labor-v1',kind:kind==='gdp-forecast'?'next_quarter_gdp':kind,
  target_rate:kind==='inflation-12'?'forward_twelve_month':kind==='inflation-3'?'forward_three_month_annualized':kind==='employment'?'monthly_change':kind==='tightness'?'level':'quarterly_annualized',forecast_horizon_months:kind==='inflation-12'?12:3,units:kind==='employment'?'thousands':kind==='tightness'?'ratio':'percent',
  as_of:kind.startsWith('inflation-')?'2026-11':'2026-12-01',as_of_month:'2026-12',target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':'2026Q4',target_quarter:kind==='gdp-forecast'?'2027Q1':'2026Q4',
- value:4.1, consensus:4.5,
+ value:4.1, consensus:4.5, predicted_surprise:-.4,
  benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,benchmark_source:{updated:'2026-11-01',vintage:'2026-02'},position:.6,
  history:[{date:'2010-01',value:.8,position:.2,benchmark:3.8,target_period:kind==='employment'?'2009-12':kind==='tightness'?'2010-04':kind==='gdp-forecast'?'2010Q2':'2010Q1'},
  {date:'2026-12',value:kind==='employment'?158.4:kind==='tightness'?1.12:4.1,position:.6,benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':kind==='gdp-forecast'?'2027Q1':'2026Q4'}]});
