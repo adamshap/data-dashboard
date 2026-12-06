@@ -3,10 +3,10 @@ from datetime import date, timedelta
 from pce_wti import load_prices, oil_signal
 import statistics
 
-from pce_nowcast import CPI, PPI, annualize, fit_prediction, historical_example, load_first_releases
+from pce_nowcast import CPI, PPI, annualize, bridge_prediction, component_signals, historical_example, load_first_releases
 
 
-def evaluate(start="2020-01", include_wti=True):
+def evaluate(start="2020-01", include_wti=True, include_components=True):
     history = load_first_releases()
     oil_prices = load_prices() if include_wti else None
     stages = {"Prior PCE": (), "CPI": CPI, "PPI": PPI, "CPI and PPI": CPI+PPI}
@@ -32,6 +32,7 @@ def evaluate(start="2020-01", include_wti=True):
                 break
             a,b = (date.fromisoformat(d+"-01") for d in (period,prior))
             gap = (a.year-b.year)*12+a.month-b.month
+            details = component_signals(history, period, signals, origin) if include_components else ()
             example = historical_example(history,period,gap,signals)
             if example is None or example[3]>origin:
                 break
@@ -42,7 +43,8 @@ def evaluate(start="2020-01", include_wti=True):
                 if oil is None:
                     break
                 features = [*features, oil[0]]
-            prediction = fit_prediction(history,period,gap,signals,origin,features,oil_prices)
+            prediction, _ = bridge_prediction(history,period,gap,signals,origin,features,oil_prices,
+                                              details=details, detail_values=[history[k][period][1] for k in details])
             if prediction is None:
                 break
             comparison[stage] = prediction
