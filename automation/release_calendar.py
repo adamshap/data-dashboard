@@ -23,37 +23,44 @@ class Release:
     month: str
 
 
-def parse_calendar(raw: str) -> list[Release]:
+def calendar_events(raw: str):
     # Unfold iCalendar continuation lines, including BEA's doubled CR endings.
     text = raw.replace('\r\n', '\n').replace('\r', '')
     text = re.sub(r'\n[ \t]', '', text)
-    releases = set()
     for event in text.split('BEGIN:VEVENT')[1:]:
         fields = {}
         for line in event.split('END:VEVENT', 1)[0].splitlines():
             if ':' in line:
                 name, value = line.split(':', 1)
                 fields[name] = value
-        summary = fields.get('SUMMARY', '').replace('\\,', ',')
-        if not summary.startswith('Personal Income and Outlays,') or fields.get('STATUS') == 'CANCELLED':
+        if fields.get('STATUS') != 'CANCELLED':
+            yield fields.get('SUMMARY', '').replace('\\,', ','), fields
+
+
+def calendar_event_time(fields) -> datetime:
+    starts = [(name, value) for name, value in fields.items() if name.split(';')[0] == 'DTSTART']
+    if len(starts) != 1:
+        raise ValueError('Calendar event has an invalid release time')
+    name, value = starts[0]
+    if value.endswith('Z'):
+        return datetime.strptime(value, '%Y%m%dT%H%M%SZ').replace(tzinfo=timezone.utc)
+    if ';TZID=' in name:
+        return datetime.strptime(value, '%Y%m%dT%H%M%S').replace(
+            tzinfo=ZoneInfo(name.split(';TZID=', 1)[1])).astimezone(timezone.utc)
+    raise ValueError('Release time must specify a timezone')
+
+
+def parse_calendar(raw: str) -> list[Release]:
+    releases = set()
+    for summary, fields in calendar_events(raw):
+        if not summary.startswith('Personal Income and Outlays,'):
             continue
         matches = re.findall(r'(' + '|'.join(MONTHS) + r')\s+(\d{4})\b', summary)
         if not matches:
             raise ValueError('PCE calendar event is missing its reference month')
         # Also handles combined releases, e.g. "October and November 2025".
         month = max(f'{year}-{MONTHS[name]:02}' for name, year in matches)
-        starts = [(name, value) for name, value in fields.items() if name.split(';')[0] == 'DTSTART']
-        if len(starts) != 1:
-            raise ValueError('PCE calendar event has an invalid release time')
-        name, value = starts[0]
-        if value.endswith('Z'):
-            at = datetime.strptime(value, '%Y%m%dT%H%M%SZ').replace(tzinfo=timezone.utc)
-        elif ';TZID=' in name:
-            at = datetime.strptime(value, '%Y%m%dT%H%M%S').replace(
-                tzinfo=ZoneInfo(name.split(';TZID=', 1)[1])).astimezone(timezone.utc)
-        else:
-            raise ValueError('PCE release time must specify a timezone')
-        releases.add(Release(at, month))
+        releases.add(Release(calendar_event_time(fields), month))
     if not releases:
         raise ValueError('Official calendar contains no Personal Income and Outlays releases')
     return sorted(releases, key=lambda release: release.at)

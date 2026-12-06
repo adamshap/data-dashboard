@@ -133,7 +133,7 @@
         const label = employment || tightness
           ? new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(period+"-01T00:00:00Z"))
           : period.replace("Q"," Q")+" · annualized";
-        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : (forecast ? "Next-quarter GDP growth forecast " : "Current-quarter GDP growth nowcast ")+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
+        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : (forecast ? "Next-quarter GDP growth forecast " : "GDP growth nowcast for "+period.replace("Q"," Q")+": ")+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
         const headingPeriod = root.querySelector(".barometer-period");
         headingPeriod.textContent = label;
         headingPeriod.title = "As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
@@ -149,7 +149,8 @@
       }
       root.querySelector(".barometer-instrument").removeAttribute("hidden");
       if (gdp) {
-        const detail = "Survey consensus "+displayValue(result.consensus);
+        const detail = "Survey consensus "+displayValue(result.consensus)+
+          (result.input_vintage ? ". Atlanta Fed GDPNow update "+result.input_vintage : "");
         root.querySelector(".barometer-reading").setAttribute("title",detail);
         const dial = root.querySelector(".barometer-dial");
         dial.setAttribute("aria-label",dial.getAttribute("aria-label")+" "+detail+".");

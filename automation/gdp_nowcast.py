@@ -1,9 +1,8 @@
 """Current-quarter GDP nowcast from consensus plus a ridge surprise estimate."""
 from argparse import ArgumentParser
-from datetime import date, datetime
+from datetime import date, datetime, time
 import hashlib
 from pathlib import Path
-from zoneinfo import ZoneInfo
 import json
 
 import numpy as np
@@ -15,7 +14,9 @@ from threadpoolctl import threadpool_limits
 from activity_barometer import ROOT, POTENTIAL_PAGE, POTENTIAL_URL, dial_position, potential
 from barometer import atomic_json
 from gdp_consensus import FILES, FEATURES, archive, download, features, first_releases
+from gdp_release_nowcast import EASTERN, GDPNOW_URL, advance_release, late_nowcast
 from gdp_survey import survey_history
+from release_calendar import download_calendar
 from spending import fetch
 
 METHOD = 'ridge-gdp-consensus-surprise-v1'
@@ -87,11 +88,14 @@ def predict_surprise(history, row):
     return SURPRISE_WEIGHT*float(ridge.predict(standard.transform(latest))[0])
 
 
-def build(raw, version, cbo, as_of):
+def build(raw, version, cbo, as_of, late=None):
     history = observations(raw,as_of)
     forecasts = []
     with threadpool_limits(limits=1):
         for row in history[history.origin>=pd.Period('2005-01',freq='M')].itertuples(index=False):
+            if late and row.forecast_date==as_of.isoformat():
+                forecasts.append(dict(date=str(row.origin),**late,benchmark=cbo['growth'][late['target_period']]))
+                continue
             target = str(row.target)
             adjustment = predict_surprise(history,row)
             forecasts.append(dict(date=str(row.origin),target_period=target,consensus=float(row.consensus),
@@ -102,31 +106,49 @@ def build(raw, version, cbo, as_of):
     for row in forecasts:
         row['position'] = dial_position(row['value'],row['benchmark'],scale)
     latest = forecasts[-1]
-    return dict(schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
+    result=dict(schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
                 target_rate='quarterly_annualized',as_of=as_of.isoformat(),as_of_month=latest['date'],
                 target_quarter=latest['target_period'],benchmark=latest['benchmark'],benchmark_source=cbo,
                 value=latest['value'],position=latest['position'],scale=scale,history=forecasts,
                 consensus=latest['consensus'],consensus_release=latest['consensus_release'],
                 predicted_surprise=latest['predicted_surprise'],excluded_training_target_years=[EXCLUDED_YEAR],
-                methodology='Current-quarter survey consensus plus a ridge estimate of the first-release GDP '
-                            'surprise. The forecast uses archived data vintages and excludes 2020 GDP '
-                            'outcomes from training.')
+                methodology='Survey consensus plus a ridge estimate of the first-release GDP surprise. '
+                            'GDPNow vintages update the estimate between quarter-end and the advance GDP release. '
+                            'Training excludes 2020 GDP outcomes.')
+    if late:
+        result.update({key:late[key] for key in ('forecast_phase','input_vintage','input_source','advance_release')})
+    return result
+
+
+def pending_release_forecast(raw, now, calendar=download_calendar, fetch_gdpnow=fetch):
+    origin=pd.Period(now.date(),freq='M')
+    target=origin.asfreq('Q')-1
+    labels, available=first_releases(raw,archive(raw,FILES['gdp']))
+    if target in available.index and available.at[target]<origin:
+        return None
+    release=advance_release(calendar(),target)
+    if now>=release:
+        return None
+    return late_nowcast(raw,fetch_gdpnow(GDPNOW_URL),release,now,target,labels,EXCLUDED_YEAR)
 
 
 def run(destination,cache=None,as_of=None,rebuild=False):
-    as_of = as_of or datetime.now(ZoneInfo('America/New_York')).date()
+    now = datetime.combine(as_of,time.max,tzinfo=EASTERN) if as_of else datetime.now(EASTERN)
+    as_of = now.date()
     version = json.loads((ROOT/'spending-manifest.json').read_bytes())['version']
     raw = download(cache)
+    late = pending_release_forecast(raw,now)
     cbo = potential(fetch(POTENTIAL_URL),fetch(POTENTIAL_PAGE).decode('utf8',errors='replace'))
     source = hashlib.sha256(b''.join(raw.values())+as_of.isoformat().encode()+version.encode()+
-                            json.dumps(cbo,sort_keys=True).encode()+Path(__file__).read_bytes())
-    for filename in ('gdp_consensus.py','gdp_survey.py'):
+                            json.dumps(cbo,sort_keys=True).encode()+json.dumps(late,sort_keys=True).encode()+
+                            Path(__file__).read_bytes())
+    for filename in ('gdp_consensus.py','gdp_survey.py','gdp_release_nowcast.py','release_calendar.py'):
         source.update(Path(__file__).with_name(filename).read_bytes())
     fingerprint = source.hexdigest()
     path = destination/'activity-barometer.json'
     if not rebuild and path.exists() and json.loads(path.read_bytes()).get('source_sha256')==fingerprint:
         return
-    results = build(raw,version,cbo,as_of)
+    results = build(raw,version,cbo,as_of,late)
     results['source_sha256'] = fingerprint
     (destination/'automation').mkdir(parents=True,exist_ok=True)
     atomic_json(destination/'automation/activity-potential.json',cbo)
