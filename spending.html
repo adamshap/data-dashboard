@@ -46,16 +46,14 @@
       <h1 class="sr-only">Real Activity</h1>
       <section class="heatmap-section inflation-pressure" aria-labelledby="activity-pressure-heading">
         <h2 id="activity-pressure-heading">Current Real Activity</h2>
+        <details class="barometer-method">
+          <summary>How it works</summary>
+          <p class="note">Separate XGBoost models estimate annualized real GDP growth for the current and next quarters. The dial midpoint is CBO potential growth. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
+        </details>
         <div class="barometer-grid">
           <section id="activity-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="barometer-heading">
             <div class="barometer-copy">
               <div class="barometer-title"><h3 id="barometer-heading">GDP Nowcast</h3><span class="barometer-period"></span></div>
-              <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The model uses XGBoost and all of the dashboard’s indicators, with 12 monthly lags, to nowcast current-quarter real GDP growth.</p>
-              <p class="note">Growth is quarterly annualized. The midpoint is CBO potential GDP growth; endpoints reflect historical nowcasts relative to potential growth.</p>
-              <p class="note">History uses revised data and approximate release lags.</p>
-              <p class="note">Sources: <a href="https://fred.stlouisfed.org/series/GDPPOT" target="_blank" rel="noopener noreferrer">CBO potential GDP via FRED</a>. <span class="barometer-cbo-date"></span> Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
-            </details>
             </div>
             <div class="barometer-pair">
               <div class="barometer-visual">
@@ -84,10 +82,6 @@
           <section id="gdp-forecast-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="gdp-forecast-heading">
             <div class="barometer-copy">
               <div class="barometer-title"><h3 id="gdp-forecast-heading">Next-Quarter GDP Barometer</h3><span class="barometer-period"></span></div>
-              <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The model uses the dashboard’s real activity indicators and 12 monthly lags to forecast next-quarter real GDP growth at an annual rate.</p>
-              <p class="note">The midpoint uses CBO potential growth for the same quarter. Historical forecasts use revised data and approximate release lags.</p>
-            </details>
             </div>
             <div class="barometer-pair">
               <div class="barometer-visual">

@@ -46,17 +46,14 @@
       <h1 class="sr-only">Labor Market</h1>
       <section class="heatmap-section inflation-pressure labor-pressure" aria-labelledby="labor-pressure-heading">
         <h2 id="labor-pressure-heading">Current Labor Market Pressure</h2>
+        <details class="barometer-method">
+          <summary>How it works</summary>
+          <p class="note">XGBoost models nowcast payroll and wage growth and forecast labor market tightness. The payroll model estimates the likely surprise relative to consensus when available. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
+        </details>
         <div class="labor-barometers">
         <section id="employment-barometer" class="inflation-barometer" aria-labelledby="employment-barometer-heading">
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="employment-barometer-heading">The Employment Barometer</h3><span class="barometer-period"></span></div>
-            <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The nowcast adds an XGBoost prediction of the payroll surprise to the consensus forecast. The model uses labor-market indicators and 12 monthly lags to predict first-release payroll growth minus consensus, in thousands of jobs.</p>
-              <p class="note">The display scale uses pre-2020 readings. Extreme readings stop at the edges; hover or tap history for full values.</p>
-              <p class="note">The midpoint uses Murray and Vidangos through 2026 Q1 and a CBO-based breakeven estimate from 2026 Q2 onward.</p>
-              <p class="note barometer-benchmark-vintage"></p>
-              <p class="note">Sources: <a href="https://www.cbo.gov/data">CBO projections</a>, <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/first-second-third">first-release payroll data</a>. Breakeven estimates from <a href="https://www.federalreserve.gov/econres/notes/feds-notes/labor-force-growth-breakeven-employment-and-potential-gdp-growth-20260402.html">Murray and Vidangos (2026)</a>. Model: <a href="https://doi.org/10.1145/2939672.2939785">XGBoost</a>.</p>
-            </details>
           </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
@@ -83,11 +80,6 @@
         <section id="wage-barometer" class="inflation-barometer" aria-labelledby="wage-barometer-heading">
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="wage-barometer-heading">The Wage Pressure Barometer</h3><span class="barometer-period"></span></div>
-            <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">XGBoost uses the dashboard’s labor-market indicators and 12 monthly lags to nowcast private-industry ECI wage growth for the quarter after the latest published ECI. Growth is quarterly annualized.</p>
-              <p class="note">The midpoint is the nominal wage target: 2% plus ten-year annualized nonfarm business productivity growth. Endpoints reflect historical predictions relative to the midpoint. History uses revised data and approximate release lags.</p>
-              <p class="note">Sources: <a href="https://fred.stlouisfed.org/series/ECIWAG">BLS ECI</a>, <a href="https://fred.stlouisfed.org/series/OPHNFB">BLS productivity</a>. Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
-            </details>
           </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
@@ -114,11 +106,6 @@
         <section id="tightness-barometer" class="inflation-barometer" aria-labelledby="tightness-barometer-heading">
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="tightness-barometer-heading">The Labor Market Tightness Barometer</h3><span class="barometer-period"></span></div>
-            <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">XGBoost uses the dashboard’s labor-market indicators and 12 monthly lags to forecast job openings per unemployed person (V/U) three months ahead.</p>
-              <p class="note">The midpoint is one job opening per unemployed person (V/U = 1). Endpoints reflect historical predictions relative to the midpoint. History uses revised data and approximate release lags.</p>
-              <p class="note">Method: <a href="https://doi.org/10.1145/2939672.2939785" target="_blank" rel="noopener noreferrer">Chen and Guestrin (2016), XGBoost</a>.</p>
-            </details>
           </div>
           <div class="barometer-pair">
             <div class="barometer-visual">

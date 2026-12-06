@@ -1714,8 +1714,6 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
   .barometer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); max-width:760px; }
 }
 
-.barometer-grid .barometer-method { margin: 6px auto 0; max-width: 400px; }
-
 /* Keep the dashboard headings and barometers close to the section navigation. */
 body[data-overview] > main { padding-top:12px; }
 body[data-overview] .dashboard-navigation { margin-bottom:10px; }
@@ -1725,8 +1723,7 @@ body[data-overview] .inflation-barometer { padding-block:9px 12px; }
 body[data-overview] .barometer-grid { margin-top:9px; gap:14px; }
 body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
 #inflation-barometer > h3 { margin:0; font-size:17px; font-weight:500; line-height:1.25; }
-#inflation-barometer > .barometer-method { margin-top:3px; }
-#activity-pressure-heading + .barometer-grid > .inflation-barometer { padding-top:0; }
+#activity-pressure-heading ~ .barometer-grid > .inflation-barometer { padding-top:0; }
 @media (max-width:640px) {
   body[data-overview] .inflation-barometer { padding-block:5px 7px; }
   body[data-overview] .barometer-grid { margin-top:6px; gap:6px; }
@@ -1983,7 +1980,6 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
   align-items: start;
 }
 #inflation-barometer .barometer-dial { width: 100%; max-width: 280px; }
-#inflation-barometer .barometer-method .note { max-width: 34em; margin: 8px auto; text-align: left; }
 @media (max-width: 700px) {
   #inflation-barometer > .barometer-grid { grid-template-columns: 1fr; gap: 0; }
   #inflation-barometer .barometer-grid > section { padding: 14px 0; }

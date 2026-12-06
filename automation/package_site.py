@@ -13,7 +13,6 @@ from validate_barometers import validate
 from pce_detail import add_rates
 from pce_nowcast import add_nowcast, annualize, load_first_releases
 from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast
-from statistics import mean
 from stock_indexes import stage_stocks
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -61,18 +60,17 @@ def package(output):
         elif page=='spending.html':html=html.replace(BASE_URL+'spending-preview.png',spending_image)
         else:html=html.replace(BASE_URL+'labor-preview.png',labor_image)
         if page == 'index.html':
-            readings = ''
             if forecasts:
-                i, value, status = forecasts[0]
+                i, value, _ = forecasts[0]
                 monthly = 100*math.expm1(math.log1p(value/100)/12)
                 # The dial spans +/- 6 annualized percentage points around the 2% target.
                 angle = math.pi * (1-max(0,min(1,0.5+(value-2)/12)))
                 html = (html.replace('NOWCAST_PERIOD',date.fromisoformat(inflation_dates[i]+'-01').strftime('%B %Y'))
                         .replace('NOWCAST_READING',f'{value:.2f}% ({monthly:.2f}% m/m)')
-                        .replace('<!-- PCE release status -->', f'<p class="note">{status}</p>' if status else '').replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
+                        .replace('<!-- PCE estimate status -->', '').replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
             else:
-                html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('<!-- PCE release status -->','<p class="note">No current estimate available.</p>')
+                html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('<!-- PCE estimate status -->','<p class="note">No current estimate available.</p>')
                 html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')
             scores, _ = evaluate_pce_nowcast()
             complete = scores["CPI and PPI"]
@@ -83,10 +81,6 @@ def package(output):
                     value = annualize(targets[day][1]+monthly_error)
                     history.append(dict(date=day, value=round(value,4), position=max(0,min(1,0.5+(value-2)/12))))
                 html = html.replace('id="pce-nowcast-history">[]', 'id="pce-nowcast-history">'+json.dumps(history,separators=(',',':')))
-                error = mean(abs(monthly) for _, monthly, _ in complete)
-                readings = (f'<p class="note">Average monthly error after both releases was {error:.2f} percentage point '
-                            f'across {len(complete)} months, measured against first-release PCE.</p>')
-            html = html.replace('<!-- PCE nowcast readings -->', readings)
         for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js'):
             version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
