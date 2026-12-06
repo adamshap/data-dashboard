@@ -49,6 +49,16 @@ class FinanceCatalogTests(unittest.TestCase):
         series = self.load("financial")
         self.assertFalse({"oneq_total_return", "qqqm_total_return", "tsp_c_fund", "tsp_s_fund"} & series.keys())
 
+    def test_sf_fed_proxy_is_monthly_and_keeps_negative_rates(self):
+        snapshot = json.loads((finance.ROOT / "financial-data.json").read_bytes())
+        item = next(item for item in snapshot["series"] if item["id"] == "sf_fed_proxy_funds_rate")
+        values = [value for value in item["rates"]["reported"] if value is not None]
+        self.assertEqual(item["frequency"], "Monthly")
+        self.assertEqual(item["unit"], "percent")
+        self.assertEqual(item["source_url"], finance.SF_FED_PROXY)
+        self.assertGreaterEqual(len(values), 600)
+        self.assertLess(min(values), 0)
+
     def test_fiscal_snapshot_and_identities(self):
         values = self.load("fiscal")
         for receipts, outlays, deficit, balance in zip(values["federal_receipts"], values["federal_outlays"],

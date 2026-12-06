@@ -25,6 +25,8 @@ MTS_PAGE = "https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/
 DEBT_PAGE = "https://fiscaldata.treasury.gov/datasets/debt-to-the-penny/"
 NYFED = "https://www.newyorkfed.org/markets/reference-rates"
 NYFED_API = "https://markets.newyorkfed.org/api/rates/"
+SF_FED_PROXY = "https://www.frbsf.org/research-and-insights/data-and-indicators/proxy-funds-rate/"
+SF_FED_PROXY_BOOK = "https://www.frbsf.org/wp-content/uploads/proxy-funds-rate-data.xlsx"
 FED_RESEARCH = "https://www.federalreserve.gov/econres/economic-research-data.htm"
 MORTGAGE = "https://www.freddiemac.com/pmms"
 BEA = "https://www.bea.gov/data/gdp/gross-domestic-product"
@@ -353,6 +355,36 @@ def federal_reserve_series(specs, group, *, start=None):
     return list(observations.values())
 
 
+def proxy_funds_rate():
+    book = load_workbook(BytesIO(fetch(SF_FED_PROXY_BOOK)), read_only=True, data_only=True)
+    try:
+        table = book["Monthly"].values
+        if next(table) != ("Date", "Effective funds rate", "Proxy funds rate"):
+            raise ValueError("Unexpected SF Fed monthly proxy funds rate columns")
+        values = {}
+        for stamp, _, proxy in table:
+            if stamp is None and proxy is None:
+                continue
+            day = stamp.date() if isinstance(stamp, datetime) else date.fromisoformat(str(stamp))
+            key = day.isoformat()
+            value = numeric(proxy)
+            if value is None or key != month_end(key[:7]) or key in values:
+                raise ValueError("Invalid SF Fed proxy funds rate observation")
+            values[key] = value
+    finally:
+        book.close()
+    first, last = min(values), max(values)
+    if first != "1976-06-30" or len(values) != (int(last[:4])-1976)*12+int(last[5:7])-5:
+        raise ValueError("Incomplete SF Fed monthly proxy funds rate history")
+    return [series("sf_fed_proxy_funds_rate", "SF Fed proxy funds rate", FINANCIAL_GROUPS[0],
+                   "Federal Reserve Bank of San Francisco", SF_FED_PROXY,
+                   "Published monthly estimate of the effective funds rate implied by prevailing financial conditions. "
+                   "The estimate reflects monetary policy beyond changes to the policy rate, including "
+                   "forward guidance and balance sheet operations.",
+                   values, aliases=("proxy funds rate", "proxy rate", "SF Fed proxy rate", "SF Fed proxy federal funds rate",
+                                    "proxy federal funds rate", "San Francisco Fed proxy rate", "San Francisco Fed proxy funds rate"))]
+
+
 def funding_benchmarks():
     return federal_reserve_series((
         ("DPRIME", "Bank prime loan rate", "percent", "Percent", ("prime rate", "US prime rate", "bank prime")),
@@ -539,7 +571,8 @@ def main():
         if args.only != "fiscal":
             previous = read_previous("financial-")
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
-                     ("policy", policy_rates), ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
+                     ("policy", policy_rates), ("sf_fed_proxy", proxy_funds_rate),
+                     ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet)]
