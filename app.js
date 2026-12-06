@@ -1221,7 +1221,7 @@ function latest() {
   );
 }
 let seriesGroups = [
-  ["PCE · Main", ["headline", "core"]],
+  ["PCE · Main", ["headline", "core", "headline_pce_nowcast"]],
   [
     "PCE · Underlying measures",
     [

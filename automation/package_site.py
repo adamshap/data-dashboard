@@ -9,6 +9,7 @@ from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
 from pce_detail import add_rates
+from pce_nowcast import add_nowcast
 
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
@@ -17,6 +18,15 @@ def package(output):
     for name in ('index.html','chart-genie.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','barometer-year.json','activity-barometer.json','consumption-barometer.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)
+    inflation = output/'data.json'
+    snapshot = json.loads(inflation.read_bytes())
+    forecasts = add_nowcast(snapshot)
+    inflation_dates = snapshot["dates"]
+    inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
+    manifest_path = output/'manifest.json'
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest['version'] = hashlib.sha256(inflation.read_bytes()).hexdigest()[:16]
+    manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
     labor=output/'labor-data.json'
     snapshot=public_labor_snapshot(json.loads(labor.read_text(encoding='utf-8')))
     labor.write_text(json.dumps(snapshot,separators=(',',':'))+'\n',encoding='utf-8')
@@ -43,6 +53,10 @@ def package(output):
         if page in ('index.html','chart-genie.html'):html=html.replace(BASE_URL+'preview.png',image_url)
         elif page=='spending.html':html=html.replace(BASE_URL+'spending-preview.png',spending_image)
         else:html=html.replace(BASE_URL+'labor-preview.png',labor_image)
+        if page == 'chart-genie.html':
+            readings = ''.join(f'<p><strong>{inflation_dates[i]} &nbsp; {value:.2f}%</strong> · {status}</p>'
+                               for i, value, status in reversed(forecasts))
+            html = html.replace('<!-- PCE nowcast readings -->', readings or '<p>No current estimate available.</p>')
         for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js'):
             version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
