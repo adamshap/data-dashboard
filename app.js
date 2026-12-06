@@ -259,7 +259,9 @@ function chartUnitAxes() {
     if (!choice) continue;
     const axis=choice==="right" ? "right" : "y";
     axes.set(s.id,axis);
-    if (!defaults.has(plottedUnit(s))) defaults.set(plottedUnit(s),axis);
+    // An explicit secondary axis belongs to that series. Shared units
+    // alone should not move other lines to the secondary axis.
+    if (choice==="left" && !defaults.has(plottedUnit(s))) defaults.set(plottedUnit(s),axis);
     used.add(axis);
   }
   for (const s of items) {
