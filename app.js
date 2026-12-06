@@ -6338,46 +6338,57 @@ function formatPlottedSeries(command,items) {
   const skipped=command.rate && total-rates.length;
   return {message:message+(skipped ? " "+skipped+" "+(skipped===1 ? "series does" : "series do")+" not offer that rate." : "")};
 }
-async function comparePlottedSeriesWithAverages(command) {
+async function transformPlottedSeries(command) {
   const eligible=new Set(plottedAnalysisDatasets());
-  const datasets=chart.data.datasets.filter(dataset=>!dataset.isAnalysis || eligible.has(dataset));
-  if (!datasets.length) return {error:"Plot at least one series first."};
+  const datasets=chart.data.datasets.filter((dataset,i)=>chart.isDatasetVisible(i) && (!dataset.isAnalysis || eligible.has(dataset)));
+  if (!datasets.length) return {error:"Plot at least one series first.",keepChart:true};
   if (command.count && datasets.length!==command.count)
-    return {error:"There are "+datasets.length+" plotted data series. Use “all series” to compare them."};
-  if (command.years!==undefined && command.years<1) return {error:"Choose a positive number of trailing years."};
+    return {error:"There are "+datasets.length+" plotted data series. Name a series or say “all series.”",keepChart:true};
+  if (command.years!==undefined && command.years<1) return {error:"Choose a positive number of trailing years.",keepChart:true};
   const items=chartSeries(chartInputIds());
   const rate=$("rate").value;
   const adjusted=[],replacedIds=new Set(),replacedAnalysis=new Set(),missing=[];
+  const benchmark=command.kind==="benchmark";
   for (const dataset of datasets) {
     const source=dataset.isAnalysis ? chartAnalysis[dataset.analysisIndex] : null;
     const item=items.find(series=>series.id===dataset.seriesId);
     if (!source && !item) continue;
     const name=source?.label || legendSeriesName(item);
-    const next={kind:command.kind,period:command.period,years:command.years,ids:source?.ids || [item.id],
-      quarterly:quarterlyChart(),sourceUnit:dataset.unit,
-      style:{type:dataset.type,color:dataset.borderColor,line:dataset.borderDash?.length ? "dashed" : "regular",
+    const next={kind:command.kind,trend:command.trend,period:command.period,years:command.years,ids:source?.ids || [item.id],
+      quarterly:quarterlyChart(),sourceUnit:command.kind==="log" ? "log units" : dataset.unit,
+      style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:benchmark || dataset.borderDash?.length ? "dashed" : "regular",
         width:dataset.type==="line" ? dataset.borderWidth : undefined},
-      chartLabel:dataset.chartLabel,
+      chartLabel:benchmark ? undefined : dataset.chartLabel,
       axis:dataset.yAxisID==="right" ? "right" : dataset.yAxisID==="y" ? "left" : undefined,
       ...(source ? {seriesInput:source} : {
         sourceRates:[selectedSeriesRate(item,rate)],projections:[chartValueProjection(item,rate)]
       })};
     const result=deriveChartValues(next,items,rate);
     if (!result?.values.some(Number.isFinite)) {missing.push(name);continue;}
-    if (next.kind==="relative") next.period=result.input.period;
+    if (["relative","benchmark"].includes(next.kind)) next.period=result.input.period;
     preserveAdjustmentFit(next,result.input,items,rate);
     next.label=analysisLabel(next,[name],next.period);
     adjusted.push(next);
-    if (source) replacedAnalysis.add(source); else replacedIds.add(item.id);
+    if (!benchmark) {
+      if (source) replacedAnalysis.add(source); else replacedIds.add(item.id);
+    }
   }
-  if (!adjusted.length) return {error:"No plotted data series has observations for that average."};
+  if (!adjusted.length) return {error:"No plotted series has usable observations for that calculation.",keepChart:true};
   const retained=chartAnalysis.filter(entry=>!replacedAnalysis.has(entry));
+  if (benchmark && retained.length+adjusted.length>5)
+    return {error:"Remove an analysis line to make room for the averages.",keepChart:true};
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...adjusted);
-  await changeSelection(selected.filter(id=>!replacedIds.has(id)));
+  if (replacedIds.size) await changeSelection(selected.filter(id=>!replacedIds.has(id)));
+  else {draw();renderSources();}
   const basis=command.period ? "the "+analysisPeriod(...command.period)+" average" :
     command.years ? "the "+command.years+"-year trailing average" : "its own average";
-  const message="Subtracted "+basis+" from "+adjusted.length+" plotted series.";
-  return {message:message+(missing.length ? " No usable average for "+missing.join(", ")+ "." : "")};
+  const count=adjusted.length+" plotted series";
+  const message=benchmark ? "Added "+basis+" for "+count+"." :
+    command.kind==="log" ? "Took the natural log of "+count+"." :
+    command.kind==="difference" ? "Took the first difference of "+count+"." :
+    command.kind==="detrend" || command.kind==="hpCycle" || command.kind==="trailingCycle" ? "Detrended "+count+"." :
+    "Subtracted "+basis+" from "+count+".";
+  return {message:message+(missing.length ? " No usable observations for "+missing.join(", ")+ "." : "")};
 }
 async function applyToPlottedSeries(command) {
   if (command.other) return {error:"Name the series you want to compare."};
@@ -7258,7 +7269,7 @@ async function executeChartCommand(input,prepared) {
   if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship ||
+    explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || parsed?.allPlotted ||
       ["industry","demographics","spendingRanking","followUpPeriod","editTrendStart","chooseTrendStart"].includes(parsed?.action) || parsed?.datedTrend ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
@@ -7416,7 +7427,7 @@ async function executeChartCommand(input,prepared) {
     return {error:"Choose at least one month."};
   if (command.months && !["range","compare","namedGap"].includes(command.action))
     command.period=recentCommandPeriod(command.months);
-  if (command.allPlotted) return comparePlottedSeriesWithAverages(command);
+  if (command.allPlotted) return transformPlottedSeries(command);
   if (command.action==="plottedStatistic") return showPlottedStatistic(command);
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
   if (command.action==="deselect" && (ChartCommands.plottedPosition(command.series,plottedStyleTargets().length)!==undefined ||
