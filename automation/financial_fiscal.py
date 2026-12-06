@@ -333,7 +333,7 @@ def nport_rows(table, where):
             raise ValueError("Incomplete SEC return table")
 
 
-def nasdaq_trackers():
+def filed_nasdaq_trackers():
     funds = {
         "C000016527": ("oneq", "Nasdaq Composite", "Fidelity", "S000006011"),
         "C000221604": ("qqqm", "Nasdaq-100", "Invesco", "S000069448"),
@@ -383,6 +383,103 @@ def nasdaq_trackers():
             unit="index_level", horizon="Index ("+base+" = 100)", aggregation="last",
             published=months[max(months)][0][0]))
     return output
+
+
+FIDELITY_PRICES = "https://institutional.fidelity.com/app/funds/"
+INVESCO_PERFORMANCE = ("https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/"
+                      "46138G649/performance/rolling?idType=cusip&variationType=10Y&productType=ETF")
+
+
+def fidelity_growth(anchor):
+    def query(endpoint, **params):
+        url = FIDELITY_PRICES + endpoint + "?" + urlencode(dict(fundNo="1283", **params))
+        with urlopen(Request(url, data=b""), timeout=30) as response:
+            raw = response.read().decode().strip()
+        return json.loads(raw.removeprefix("<![CDATA[").removesuffix("]]>"))
+
+    today = date.today()
+    prices = query("historicalFundPricing", startDate=date.fromisoformat(anchor+"-01").strftime("%m/%d/%Y"),
+                   endDate=today.strftime("%m/%d/%Y"))
+    distributions = query("fundHistoricalDistributions")
+    if prices["fundInfo"]["tradingSymbol"] != "ONEQ" or distributions["tradingSymbol"] != "ONEQ":
+        raise ValueError("Unexpected Fidelity fund")
+    nav = {row["date"]: float(row["nav"]) for row in prices["prices"] if row.get("nav")}
+    last_day = max(nav)
+    reinvest = defaultdict(lambda: 1.)
+    for row in distributions["distributions"]:
+        parts = row["exDate"].split()
+        day = datetime.strptime(" ".join([parts[1], parts[2], parts[-1]]), "%b %d %Y").date().isoformat()
+        if anchor < day[:7] and day <= last_day:
+            if day not in nav:
+                raise ValueError("Missing Fidelity NAV on distribution date")
+            reinvest[day] *= 1 + float(row["totalGain"]) / float(row["displayReinvestNav"])
+    shares = 1.
+    levels = {}
+    for day in sorted(nav):
+        shares *= reinvest[day]
+        # A later trading month confirms the prior month's last trading day.
+        if day[:7] < last_day[:7] or day == month_end(day[:7]) < today.isoformat():
+            levels[day[:7]] = nav[day] * shares
+    return levels
+
+
+def invesco_growth():
+    payload = json.loads(fetch(INVESCO_PERFORMANCE))
+    if payload["cusip"] != "46138G649" or payload["performanceName"] != "growthOf10K":
+        raise ValueError("Unexpected Invesco fund performance")
+    fund, = [line for line in payload["lineChartData"] if line["type"] == "Shareclass"]
+    return {row["date"][:7]: row["value"] for row in fund["data"]
+            if row["date"] == month_end(row["date"][:7]) and row["date"] <= payload["effectiveDate"]}
+
+
+def nasdaq_trackers(previous=None):
+    previous = previous or {}
+    try:
+        filed = filed_nasdaq_trackers()
+    except (OSError, ValueError, KeyError) as error:
+        print(f"Nasdaq filing feed unavailable ({error}); using archived filing history", flush=True)
+        filed = []
+        for key in ("oneq_total_return", "qqqm_total_return"):
+            if key not in previous:
+                raise
+            info, values = previous[key]
+            cutoff = info.get("filed_through", info["through"])
+            filed.append((info, {month: value for month, value in values.items() if month <= cutoff}))
+    result = []
+    for info, history in filed:
+        key = info["id"]
+        anchor = max(history)
+        try:
+            if key == "oneq_total_return":
+                levels = fidelity_growth(anchor)
+                source = "Fidelity"
+                url = FIDELITY_PRICES + "hpdy?pos=t"
+                method = "Fidelity month-end net asset values with distributions reinvested at Fidelity's published reinvestment NAV."
+            else:
+                levels = invesco_growth()
+                source = "Invesco"
+                url = "https://www.invesco.com/us/en/financial-products/etfs/invesco-nasdaq-100-etf.html"
+                method = "Invesco's monthly growth of $10,000 at fund NAV, including reinvested distributions."
+            updated = history.copy()
+            for month in sorted(m for m in levels if m > anchor):
+                year, number = map(int, max(updated).split("-"))
+                if month != f"{year + number//12:04d}-{number%12+1:02d}" or not levels[month] > 0:
+                    raise ValueError(f"Incomplete {source} return history")
+                updated[month] = round(history[anchor] * levels[month] / levels[anchor], 7)
+            if max(updated) > anchor:
+                info = dict(info, source=source+" · SEC Form N-PORT", source_url=url,
+                            definition=f"Growth of $100 from {min(history)}, including reinvested distributions. "
+                                       f"SEC-filed monthly fund returns through {anchor}. Subsequent months use " + method,
+                            through=max(updated), source_as_of=max(updated), filed_through=anchor)
+                info.pop("source_release_date", None)
+                history = updated
+        except (OSError, ValueError, KeyError, ZeroDivisionError) as error:
+            print(f"{key}: issuer update unavailable ({error})", flush=True)
+        if key in previous and max(previous[key][1]) > max(history):
+            result.append(previous[key])
+        else:
+            result.append((info, history))
+    return result
 
 
 def commodity_prices(raw=None):
@@ -641,7 +738,7 @@ def main():
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
-                     ("mortgages", mortgage_rates), ("stocks", stock_funds), ("nasdaq_trackers", nasdaq_trackers), ("commodities", commodity_prices),
+                     ("mortgages", mortgage_rates), ("stocks", stock_funds), ("nasdaq_trackers", lambda: nasdaq_trackers(previous)), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
         if args.only != "financial":
