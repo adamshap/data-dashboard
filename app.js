@@ -5495,6 +5495,41 @@ function showCatalogQuestion(command) {
     error:"No separate series for "+command.unavailableActivity+". "+match.error} : match;
   return showBriefingChart({...command,broadTopics:[match.series.id],rate:command.rate || match.rate,type:"line"});
 }
+async function showSpendingRanking(command) {
+  const snapshot=data;
+  const ids=[1,4,23,38,62,73,104,113,120,152,172,190,209,234,252,280,342]
+    .map(line=>"pce_detail_nominal_"+line);
+  const inputs=ids.map(id=>snapshot.series.find(item=>item.id===id));
+  if (inputs.some(item=>!item)) return {error:"BEA’s detailed spending categories are unavailable.",keepChart:true};
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load BEA’s detailed spending categories. Try again.",keepChart:true};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again.",keepChart:true};
+  const [total,...parts]=inputs;
+  const dates=snapshot.dates;
+  const index=dates.findLastIndex((_,i)=>inputs.every(item=>Number.isFinite(item.levels?.[i])));
+  if (index<0) return {error:"There are no common BEA spending observations.",keepChart:true};
+  const period=command.period ? ChartCommands.bounds([command.period[0] || dates[0],command.period[1] || dates[index]])
+    : [dates[index],dates[index]];
+  const included=period && dates.flatMap((day,i)=>day>=period[0] && day<=period[1] ? [i] : []);
+  if (!included?.length || included.some(i=>!inputs.every(item=>Number.isFinite(item.levels[i]))))
+    return {error:"BEA spending data are incomplete for that period. The latest complete month is "+chartDateLabel(dates[index])+".",keepChart:true};
+  const first=included[0],last=included.at(-1);
+  const baseline=first-1;
+  if (command.growth && !inputs.every(item=>Number.isFinite(item.levels[baseline])))
+    return {error:"BEA spending data are unavailable for the month before that period.",keepChart:true};
+  const measure=item=>command.growth ? item.levels[last]-item.levels[baseline]
+    : included.reduce((sum,i)=>sum+item.levels[i],0);
+  const denominator=command.growth ? total.levels[baseline] : measure(total);
+  const ordered=parts.map(item=>({item,value:measure(item)})).sort((a,b)=>b.value-a.value);
+  const {item,value}=ordered[0];
+  const percent=(100*value/denominator).toFixed(2);
+  const when=analysisPeriod(dates[first],dates[last]);
+  const description=command.growth
+    ? item.detail_label+" contributed the most to nominal consumer spending growth in "+when+" ("+percent+" percentage points)."
+    : item.detail_label+" was the largest category in "+when+" ("+percent+"% of nominal consumer spending).";
+  const plotted=await showBriefingChart({broadTopics:[item.id],rate:"level",type:"line"});
+  return plotted.error ? {...plotted,keepChart:true} : {message:description};
+}
 async function showBriefingChart(command) {
   const snapshot=data;
   const combined=command.series && ChartCommands.seriesQuery(command.series);
@@ -6745,7 +6780,7 @@ async function undoChartEdit() {
 }
 const primaryPlotCommands=new Set([
   "range","compare","briefingChart","catalogQuestion","categoryPriceIndex","contributions","pceBasket","cpiBasket",
-  "expectationsSpread","cyclicalPceChoice","cyclicalComponentOnly","addChartSeries","select","repeatChart","anchoredPath",
+  "expectationsSpread","cyclicalPceChoice","cyclicalComponentOnly","addChartSeries","select","repeatChart","anchoredPath","spendingRanking",
 ]);
 function showPrimaryChart() {
   if (treasuryCurveQuery) clearTreasuryCurve();
@@ -6869,6 +6904,7 @@ async function executeSubmittedChartCommand(input,prepared) {
   }
   const before=new Set(chartAnalysis);
   const outcome=await executeChartCommand(input,command);
+  if (outcome.error && command?.datedTrend) outcome.keepChart=true;
   if (!outcome.error && !outcome.completion) {
     recentEventLine=outcome.eventLine;
     const latest=chartAnalysis.findLast(item=>!before.has(item) && !item.gapBenchmark);
@@ -7154,7 +7190,8 @@ async function executeChartCommand(input,prepared) {
   if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || ["industry","demographics"].includes(parsed?.action) ?
+    explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship ||
+      ["industry","demographics","spendingRanking","chooseTrendStart"].includes(parsed?.action) || parsed?.datedTrend ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
@@ -7277,13 +7314,27 @@ async function executeChartCommand(input,prepared) {
     draw();
     return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+".",eventLine:shade ? undefined : event};
   }
+  if (command.action==="spendingRanking") return showSpendingRanking(command);
+  if (command.action==="chooseTrendStart")
+    return {error:"Enter a valid trend start date, such as “Add a linear trend line starting in January 2020.”",keepChart:true};
   if (command.period) {
     const [first,last]=command.period;
     const replacingDatedSeries=first && !command.keepEnd && ["compare","range"].includes(command.action) && command.series;
-    const end=last || (command.keepEnd ? $("end").value : first && !replacingDatedSeries ? latest() : data.dates.at(-1));
+    const end=last || (command.keepEnd || command.datedTrend ? $("end").value : first && !replacingDatedSeries ? latest() : data.dates.at(-1));
     command.period=ChartCommands.bounds([first || data.dates[0],end]);
-    if (!command.period) return {error:command.keepEnd ? "Choose a start date on or before the chart's current end date."
+    if (!command.period) return {error:command.keepEnd || command.datedTrend ? "Choose a start date on or before the chart's current end date."
       : "Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
+  }
+  if (command.action==="overlay" && command.kind==="trend" && !command.series) {
+    const targets=plottedStyleTargets().filter(target=>!["trend","reference","benchmark"].includes(target.analysis?.kind));
+    if (!targets.length) return {error:"Plot a series before adding a trend line.",keepChart:true};
+    const key="trend-input:"+input.toLowerCase();
+    const candidates=targets.map(target=>({id:target.id || "analysis-"+chartAnalysis.indexOf(target.analysis),name:target.label}));
+    const target=targets.length===1 ? targets[0]
+      : targets[candidates.findIndex(candidate=>candidate.id===commandChoiceOverrides?.get(key))];
+    if (!target) return {error:"Which plotted series should get the trend line?",candidates,choiceKey:key,keepChart:true};
+    if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
+    command.series="["+target.id+"]";
   }
   if (command.action==="axis") return assignChartAxis(command);
   if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
