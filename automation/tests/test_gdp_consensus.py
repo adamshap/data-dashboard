@@ -30,17 +30,23 @@ class GDPConsensusTests(unittest.TestCase):
         # Same target quarters and model features, so only adding the withheld label could change the fit.
         origin=pd.Period('2027-01',freq='M')
         monthly=pd.period_range('2000-01',periods=90,freq='M')[::3]
+        inputs=dict.fromkeys(FEATURES,0.)
+        inputs['consensus']=2.
         rows=[dict(origin=month,available=month+5,target=month.asfreq('Q')+1,
-                   consensus=2.,actual=2.5, survey_horizon=1,
-                   **{feature:0. for feature in FEATURES}) for month in monthly]
+                   actual=2.5,survey_horizon=1,**inputs) for month in monthly]
         withheld=dict(rows[-1],origin=origin-3,available=origin,target=pd.Period('2026Q4',freq='Q'),actual=100.)
+        covid=dict(rows[-1],origin=pd.Period('2020-06',freq='M'),available=pd.Period('2020-10',freq='M'),
+                   target=pd.Period('2020Q3',freq='Q'),actual=100.)
         live=pd.DataFrame([dict(origin=origin,target=pd.Period('2027Q2',freq='Q'),
-                                consensus=2.,survey_horizon=1,actual=float('nan'),trailing_average=2.2,
-                                released=date(2026,11,16),**{feature:0. for feature in FEATURES})])
-        reference=predictions(pd.DataFrame(rows),live,(1,12,.25))
-        with_withheld=predictions(pd.DataFrame([*rows,withheld]),live,(1,12,.25))
-        pd.testing.assert_frame_equal(reference,with_withheld)
-        self.assertAlmostEqual(reference.value.iloc[0],reference.consensus.iloc[0]+reference.predicted_surprise.iloc[0])
+                                survey_horizon=1,actual=float('nan'),trailing_average=2.2,
+                                released=date(2026,11,16),**inputs)])
+        reference=predictions(pd.DataFrame(rows),live,(1,12))
+        for excluded in (withheld,covid):
+            with_extra=predictions(pd.DataFrame([*rows,excluded]),live,(1,12))
+            pd.testing.assert_frame_equal(reference,with_extra)
+        self.assertAlmostEqual(reference.value.iloc[0],2.5)
+        changed_consensus=predictions(pd.DataFrame(rows),live.assign(consensus=4.),(1,12))
+        self.assertAlmostEqual(changed_consensus.value.iloc[0],reference.value.iloc[0])
 
 
 if __name__=='__main__':

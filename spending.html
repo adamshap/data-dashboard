@@ -107,7 +107,7 @@
         </div>
         <details class="barometer-method">
           <summary>How it works</summary>
-          <p class="note">XGBoost nowcasts current-quarter GDP and estimates next quarter’s surprise relative to consensus. The next-quarter forecast adds that surprise to consensus. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
+          <p class="note">XGBoost predicts GDP growth for both quarters. The next-quarter model uses survey consensus and excludes 2020 GDP growth from training. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
         </details>
         <div class="table-heading"><h3 id="heatmap-heading">Real activity heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">

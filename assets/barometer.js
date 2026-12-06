@@ -116,9 +116,8 @@
       if (activity && result.estimator_method !== "xgboost-direct-gdp-v3") throw Error("Activity model updating");
       if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(gdp || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
-      if (forecast && (result.kind !== "next_quarter_gdp" || result.estimator_method !== "xgboost-gdp-consensus-surprise-v1" ||
-        !Number.isFinite(result.consensus) || !Number.isFinite(result.predicted_surprise) ||
-        Math.abs(result.consensus + result.predicted_surprise - result.value) > 1e-8 ||
+      if (forecast && (result.kind !== "next_quarter_gdp" || result.estimator_method !== "xgboost-direct-gdp-consensus-v1" ||
+        !Number.isFinite(result.consensus) || !Number.isFinite(result.value) ||
         !/^\d{4}Q[1-4]$/.test(result.target_quarter) || result.history.some(row=>!/^\d{4}Q[1-4]$/.test(row.target_period))))
         throw Error("Next-quarter GDP forecast unavailable");
       const latestValue = result.history.at(-1).value;
@@ -149,9 +148,7 @@
       }
       root.querySelector(".barometer-instrument").removeAttribute("hidden");
       if (forecast) {
-        const surprise = result.predicted_surprise;
-        const detail = "Consensus "+displayValue(result.consensus)+" · Model adjustment "+
-          (surprise > 0 ? "+" : "")+surprise.toFixed(2)+" pp";
+        const detail = "Survey consensus "+displayValue(result.consensus);
         root.querySelector(".barometer-reading").setAttribute("title",detail);
         const dial = root.querySelector(".barometer-dial");
         dial.setAttribute("aria-label",dial.getAttribute("aria-label")+" "+detail+".");
