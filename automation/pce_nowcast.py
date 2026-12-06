@@ -87,7 +87,7 @@ def forecast(snapshot, today=None):
         value = fit_prediction(history, dates[i], i-latest, signals, as_of, now)
         if value is not None:
             inputs = [title for keys, title in ((CPI,"CPI"), (PPI,"PPI")) if any(k in signals for k in keys)]
-            status = "Includes same-month " + " and ".join(inputs) if inputs else "Awaiting same-month CPI and PPI"
+            status = "Includes same-month " + " and ".join(inputs) if inputs else ""
             estimates.append((i, annualize(value), status))
     return estimates
 
@@ -107,6 +107,6 @@ def add_nowcast(snapshot):
         aliases=["PCE nowcast","current month PCE nowcast","headline PCE nowcast","PCE inflation nowcast"],
         definition="Model estimate of headline PCE inflation, month-over-month compounded at an annual rate. "
                    "The model trains on dated first-release observations and uses available same-month CPI and PPI changes. "
-                   + ". ".join(f"{dates[i]}: {status}" for i, _, status in estimates)+".",
+                   + " ".join(f"{dates[i]}: {status}." for i, _, status in estimates if status),
         rates={"reported":values}))
     return estimates
