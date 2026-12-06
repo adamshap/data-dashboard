@@ -65,24 +65,24 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           if [ "$FORCE" = "true" ]; then
-            python automation/update_all.py --force
+            python automation/report_refresh.py "Official inflation release refresh" python -u automation/update_all.py --force
           else
-            python automation/update_all.py
+            python automation/report_refresh.py "Official inflation release refresh" python -u automation/update_all.py
           fi
       - name: Refresh first-release PCE model training data
         id: vintages
         if: steps.calendar.outputs.fetch_sources == 'true'
         continue-on-error: true
-        run: python automation/pce_vintages.py
+        run: python automation/report_refresh.py "First-release PCE training data" python -u automation/pce_vintages.py
       - name: Refresh BEA-linked CPI and PPI release vintages
         id: pce_components
         continue-on-error: true
-        run: python automation/pce_components.py
+        run: python automation/report_refresh.py "BEA-linked CPI and PPI release vintages" python -u automation/pce_components.py
       - name: Refresh the Inflation Barometer from validated data
         id: barometer
         if: steps.calendar.outputs.fetch_sources == 'true'
         continue-on-error: true
-        run: python automation/barometer.py
+        run: python automation/report_refresh.py "Inflation Barometer refresh" python -u automation/barometer.py
       - name: Save validated data, including BEA if Dallas is pending
         if: steps.calendar.outputs.fetch_sources != 'true' || steps.barometer.outcome == 'success'
         id: commit
@@ -101,10 +101,10 @@ jobs:
             python automation/push_updates.py
             echo "changed=$public_changed" >> "$GITHUB_OUTPUT"
           fi
-      - name: Report unavailable data for the next retry
+      - name: Check for failed inflation refresh steps
         if: steps.fetch.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.vintages.outcome == 'failure' || steps.pce_components.outcome == 'failure'
         run: |
-          echo '::error::A source is not ready. Existing validated data are preserved; the next scheduled check will retry.'
+          echo 'See the failed refresh and its diagnostic in the run summary.'
           exit 1
   deploy:
     needs: update
