@@ -801,6 +801,9 @@ function assignAnalysisUnits(series,overlays) {
     const label=units[measured] || measured || d.unit;
     d.axisUnitLabel=label;
     let axis=d.yAxisID;
+    if (!line.axis && line.kind==="reference" && axisUnits.get(axis)!==label) {
+      axis=[...axisUnits].find(([,unit])=>unit===label)?.[0] || axis;
+    }
     if (!line.axis && axisUnits.has(axis) && axisUnits.get(axis)!==label) {
       const match=[...axisUnits].find(([,unit])=>unit===label);
       axis=match?.[0] || ["y","right","analysis"].find(id=>!axisUnits.has(id));
@@ -5831,9 +5834,14 @@ function pceBasketCategories(text,snapshot) {
 }
 
 async function showPceBasket(command) {
+  if (command.categoryUnavailable==="laundry equipment")
+    return {error:"BEA publishes this component within major household appliances. Try PCE excluding major household appliances."};
   const snapshot=data;
   const category=Number.isInteger(command.categoryId) ? "BEA line "+command.categoryId : command.exclude;
-  const {rows,categories}=pceBasketCategories(category,snapshot);
+  const {rows,categories:found}=pceBasketCategories(category,snapshot);
+  const groups=command.categoryGroups || (command.categoryChoices?.length
+    ? [{text:command.exclude,ids:command.categoryChoices}] : null);
+  const categories=groups ? groups.map(({text,ids})=>({text,rows:rows.filter(row=>ids.includes(row.detail_line))})) : found;
   if (!rows.length) return {error:"Detailed BEA PCE data are temporarily unavailable."};
   const chosen=categories.map(({rows:choices,text},i)=>{
     const key="pce-basket:"+command.exclude+":"+i;
@@ -5883,7 +5891,8 @@ async function showPceBasket(command) {
   } else chartAnalysis.push(entry);
   if (period) setCommandDateRange(period);
   draw();renderSources();
-  return {message:"Showing "+entry.label+" (Chart Genie estimate)."};
+  return {message:"Showing "+entry.label+" (Chart Genie estimate)."+
+    (command.broaderCategory ? " The published category includes other major appliances." : "")};
 }
 
 function cpiCategoryKey(text) {
@@ -5897,14 +5906,19 @@ async function showCpiBasket(command) {
   if (!available.length) return {error:"Weighted CPI category histories are temporarily unavailable."};
   const query=cpiCategoryKey(command.exclude);
   const matches=command.categoryId ? available.filter(item=>item.id===command.categoryId)
+    : command.categoryChoices?.length ? available.filter(item=>command.categoryChoices.includes(item.id))
     : available.filter(item=>[item.exclusion_category,item.price_category,item.code,item.id].some(name=>cpiCategoryKey(name)===query));
   const key="cpi-basket:"+query;
   const series=matches.length===1 ? matches[0] : matches.find(item=>item.id===commandChoiceOverrides?.get(key));
   if (!series) {
     if (matches.length>1) return {error:"Which CPI category should I exclude?",candidates:matches,choiceKey:key,
       choiceLabels:matches.map(item=>item.exclusion_category+" · "+item.code)};
-    const narrower=command.categoryId==="cpi_detail_ss45011";
-    return {error:narrower ? "BLS does not publish a separate weight for its new-cars-only index. Try CPI excluding new vehicles."
+    const unweighted=cpi.find(item=>item.id===command.categoryId);
+    if (unweighted?.id==="cpi_detail_ss45011")
+      return {error:"BLS does not publish a separate weight for its new-cars-only index. Try CPI excluding new vehicles."};
+    if (unweighted?.id==="cpi_detail_ss30021")
+      return {error:"BLS does not publish a separate weight for laundry equipment. Try CPI excluding major appliances."};
+    return {error:unweighted ? "“"+unweighted.price_category+"” has no separate published weight for this calculation."
       : "No weighted BLS CPI category matches “"+command.exclude+"”. Try a published category name."};
   }
   const rate=command.rate || "year";
@@ -5930,7 +5944,8 @@ async function showCpiBasket(command) {
   } else chartAnalysis.push(entry);
   if (period) setCommandDateRange(period);
   draw();renderSources();
-  return {message:"Showing "+entry.label+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")};
+  return {message:"Showing "+entry.label+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")+
+    (command.broaderCategory ? " The published category includes other major appliances." : "")};
 }
 
 async function showGap(command) {
@@ -7175,14 +7190,18 @@ async function executeChartCommand(input,prepared) {
   }
   if (command.action==="referenceLine") {
     const rate=$("rate").value;
-    const source=chartSeries().find(s=>(s.unit || "percent")==="percent" && !isIndexMeasure(s)
+    const selectedPercent=chartSeries().find(s=>(s.unit || "percent")==="percent" && !isIndexMeasure(s)
       && (!isLaborView() || (laborUnit(s,rate)==="percent" && !laborNormalized(rate,seriesAxis(s)))));
+    const percentPlot=chart?.data.datasets.find(dataset=>dataset.isAnalysis && dataset.axisUnitLabel==="Percent" &&
+      chartAnalysis[dataset.analysisIndex]?.kind!=="reference" && dataset.data.some(Number.isFinite));
+    const source=selectedPercent || data.series.find(s=>s.id===percentPlot?.seriesId);
     if (!source) return {error:"Select a series plotted in percent before adding a percent reference line."};
     const already=chartAnalysis.find(line=>line.kind==="reference" && line.level===command.level);
     if (already) {
       if (command.target) {
         already.target=true;
         already.label=String(command.level)+"% target";
+        already.referenceLabel ||= already.label;
       }
       if (command.label) already.referenceLabel=command.label;
       draw();
@@ -7191,12 +7210,13 @@ async function executeChartCommand(input,prepared) {
     if (chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
     const label=String(command.level)+"%";
     const line={kind:"reference",level:command.level,target:command.target,ids:[source.id],
-      label:label+(command.target ? " target" : " reference"),referenceLabel:command.label,
+      label:label+(command.target ? " target" : " reference"),
+      referenceLabel:command.label || (command.target ? label+" target" : undefined),sourceUnit:"percent",
       style:{line:"dashed",color:"#687987"}};
     chartAnalysis.push(line);
     draw();renderSources();
-    return {message:"Added a "+label+" line.",
-      ...(command.label ? {} : {referencePrompt:{line,label}})};
+    return {message:"Added a "+(command.target ? line.label : label)+" line.",
+      ...(line.referenceLabel ? {} : {referencePrompt:{line,label}})};
   }
   if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="industry") return showIndustryChart(command);
