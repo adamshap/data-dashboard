@@ -3,7 +3,7 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("nod
 const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8");
 const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
 const palette=["#174f7c","#8b4857","#669c99","#a88340","#6974a0"];
-const ctx=vm.createContext({colors:palette,chartStyles:{},spendingView:false,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE",family:"PCE"},{id:"core",name:"Core PCE",family:"PCE"}]},displaySeriesName:s=>s.name});
+const ctx=vm.createContext({colors:palette,chartStyles:{},spendingView:false,displayedScatter:undefined,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE",family:"PCE"},{id:"core",name:"Core PCE",family:"PCE"}]},displaySeriesName:s=>s.name});
 vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG("),ctx);
 for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]]) {
   ctx.matchMedia=query=>{

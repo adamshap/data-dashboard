@@ -1,7 +1,8 @@
 (function (root) {
   "use strict";
 
-  const ink="#203942", muted="#49636d", grid="#e4ecee", dot="#216c83", fitColor="#9d4834";
+  const ink="#203942", muted="#49636d", grid="#e4ecee", fitColor="#9d4834";
+  const colors=["#216c83","#a94726"];
   const format=value=>{
     const size=Math.abs(value);
     if (size && (size<0.0001 || size>=1e7)) return value.toExponential(2);
@@ -32,8 +33,10 @@
 
   function configuration(model,{width=800,exporting=false}={}) {
     const narrow=width<480, font=exporting?32:narrow?11:13;
-    const size=model.points.length;
-    const radius=exporting ? (size>450?6:9) : size>450 ? 2.6 : narrow ? 3.3 : 4;
+    const multiple=model.plots.length>1;
+    const measure=plot=>plot.axis.measure || plot.axis.unit || "";
+    const separate=multiple && measure(model.plots[0])!==measure(model.plots[1]);
+    const axisId=index=>separate && index===1 ? "yRight" : "y";
     const axisLines=text=>{
       const lines=[""];
       const limit=narrow?34:exporting?74:56;
@@ -43,44 +46,60 @@
       }
       return lines;
     };
-    const datasets=[{label:"Observations",data:[...model.points].sort((a,b)=>a.x-b.x),backgroundColor:"rgba(33,108,131,.61)",
-      pointBorderWidth:0,pointHoverBackgroundColor:dot,pointRadius:radius,pointHoverRadius:radius+3,
-      pointHitRadius:7,order:2}];
-    if (model.regression) datasets.push({label:"Linear regression",data:model.regression.endpoints,
-      type:"line",showLine:true,borderColor:fitColor,borderWidth:exporting?6:2.4,
-      borderDash:exporting?[18,11]:[7,5],pointRadius:0,pointHitRadius:0,order:1});
+    const datasets=[];
+    for (const [index,plot] of model.plots.entries()) {
+      const size=plot.points.length;
+      const radius=plot.radius ? plot.radius*(exporting?2.25:1) : exporting ? (size>450?6:9) : size>450 ? 2.6 : narrow ? 3.3 : 4;
+      datasets.push({label:plot.axis.name,scatterIndex:index,yAxisID:axisId(index),
+        data:[...plot.points].sort((a,b)=>a.x-b.x),backgroundColor:plot.color+"a3",
+        pointBorderWidth:0,pointHoverBackgroundColor:plot.color,pointRadius:radius,pointHoverRadius:radius+3,
+        pointHitRadius:7,order:2});
+    }
+    for (const [index,plot] of model.plots.entries()) {
+      if (!plot.regression) continue;
+      const color=multiple ? plot.color : fitColor;
+      datasets.push({label:plot.axis.name+" regression",yAxisID:axisId(index),data:plot.regression.endpoints,
+        type:"line",showLine:true,borderColor:color,borderWidth:exporting?6:2.4,
+        borderDash:exporting?[18,11]:[7,5],pointRadius:0,pointHitRadius:0,order:1});
+    }
     const extent=axis=>{
-      if (!model.points.length) return {};
-      const points=model.regression ? [...model.points,...model.regression.endpoints] : model.points;
-      const [low,high]=points.reduce(([lo,hi],point)=>[Math.min(lo,point[axis]),Math.max(hi,point[axis])],[Infinity,-Infinity]);
+      const points=datasets.filter(dataset=>axis==="x" || dataset.yAxisID===axis).flatMap(dataset=>dataset.data);
+      if (!points.length) return {};
+      const coordinate=axis==="x" ? "x" : "y";
+      const [low,high]=points.reduce(([lo,hi],point)=>[Math.min(lo,point[coordinate]),Math.max(hi,point[coordinate])],[Infinity,-Infinity]);
       const pad=(high-low)*.075 || Math.max(.01,Math.abs(low)*.065);
       return {min:low-pad,max:high+pad};
     };
-    const scale=(text,axis)=>{
+    const scale=(text,axis,color=ink)=>{
       const range=extent(axis), span=range.max-range.min;
       const spacing=span/(narrow && axis==="x" ? 4 : 6);
       const power=10**Math.floor(Math.log10(spacing));
       const step=[1,2,2.5,5,10].reduce((best,candidate)=>
         Math.abs(candidate-spacing/power)<Math.abs(best-spacing/power) ? candidate : best)*power;
-      return {type:"linear",...range,title:{display:true,text:axisLines(text),color:ink,
+      return {type:"linear",...range,position:axis==="yRight" ? "right" : axis==="y" ? "left" : "bottom",
+        title:{display:Boolean(text),text:axisLines(text),color,
         font:{family:"Source Sans",size:font+1,weight:"600"},padding:{top:axis==="x"?8:3,bottom:axis==="x"?0:7}},
-        border:{color:"#a9bac0"},grid:{color:context=>context.tick?.value===0 ? "#ccdadd" : grid,drawTicks:false},
+        border:{color:"#a9bac0"},grid:{color:context=>context.tick?.value===0 ? "#ccdadd" : grid,drawTicks:false,drawOnChartArea:axis!=="yRight"},
         ticks:{...(step>0?{stepSize:step}:{}),maxTicksLimit:narrow && axis==="x"?5:8,
-          includeBounds:false,padding:7,color:muted,font:{family:"Source Sans",size:font},callback:value=>format(value)}};
+          includeBounds:false,padding:7,color:color===ink?muted:color,font:{family:"Source Sans",size:font},callback:value=>format(value)}};
     };
+    const [primary,secondary]=model.plots;
+    const scales={x:scale(model.x.axis,"x"),y:scale(multiple ? measure(primary) : primary.axis.axis,"y",separate ? primary.color : ink)};
+    if (separate) scales.yRight=scale(measure(secondary),"yRight",secondary.color);
     return {type:"scatter",data:{datasets},options:{responsive:!exporting,maintainAspectRatio:false,
       ...(exporting?{devicePixelRatio:1}:{}),animation:false,parsing:false,
       layout:{padding:exporting?{top:9,right:21,bottom:4,left:0}:{top:5,right:8,bottom:1,left:0}},
       interaction:{mode:"nearest",intersect:true},
-      scales:{x:scale(model.x.axis,"x"),y:scale(model.y.axis,"y")},
+      scales,
       plugins:{legend:{display:false},tooltip:{enabled:!exporting,displayColors:false,padding:9,
-        backgroundColor:"#203942",titleColor:"#fff",bodyColor:"#fff",filter:item=>item.datasetIndex===0,
+        backgroundColor:"#203942",titleColor:"#fff",bodyColor:"#fff",filter:item=>item.dataset.scatterIndex!==undefined,
         titleFont:{family:"Source Sans",weight:"600"},bodyFont:{family:"Source Sans"},
         callbacks:{title:items=>items[0]?.raw.date || "",label:item=>[
+          ...(multiple?[item.dataset.label]:[]),
           "X  "+format(item.raw.x)+(model.x.unit?" "+model.x.unit:""),
-          "Y  "+format(item.raw.y)+(model.y.unit?" "+model.y.unit:"")]}}}}};
+          "Y  "+format(item.raw.y)+(model.plots[item.dataset.scatterIndex].axis.unit?" "+model.plots[item.dataset.scatterIndex].axis.unit:"")]}}}}};
   }
-  const api={fit,configuration};
+  const api={fit,configuration,colors,fitColor};
   if (typeof module==="object") module.exports=api;
   else root.ScatterChart=api;
 })(globalThis);

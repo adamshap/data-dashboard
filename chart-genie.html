@@ -153,10 +153,26 @@
           </div>
           <div class="scatter-actions">
             <label><input type="checkbox" id="scatter-regression" /> Show regression</label>
+            <button type="button" id="scatter-edit-dots">Edit dots</button>
             <button type="button" id="scatter-exit">Time series</button>
           </div>
-          <p id="scatter-equation" role="status" hidden></p>
+          <div id="scatter-equation" hidden></div>
         </section>
+        <dialog id="scatter-style" class="png-title-dialog" aria-labelledby="scatter-style-title">
+          <form id="scatter-style-form">
+            <h2 id="scatter-style-title"></h2>
+            <div class="scatter-style-inputs">
+              <label for="scatter-dot-color">Dot color</label>
+              <input id="scatter-dot-color" type="color" />
+              <label for="scatter-dot-size">Dot size</label>
+              <input id="scatter-dot-size" type="range" min="2" max="9" step="1" />
+            </div>
+            <div class="png-title-actions">
+              <button type="button" id="scatter-style-cancel">Cancel</button>
+              <button type="submit">Apply</button>
+            </div>
+          </form>
+        </dialog>
         <div class="canvas-wrap">
           <p id="empty-chart" hidden>
             Choose a series to start charting.

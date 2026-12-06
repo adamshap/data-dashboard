@@ -74,7 +74,7 @@ if(savedView) {
   if (typeof savedView.recessionQuery==="string" && savedView.recessionQuery.length<=600)
     recessionQuery=savedView.recessionQuery;
   lastChartPlot=savedView.lastChartPlot;
-  if (savedView.scatterView && [savedView.scatterView.x,savedView.scatterView.y].every(axis=>
+  if (savedView.scatterView && scatterAxes(savedView.scatterView).every(axis=>
     axis && (typeof axis.id==="string" || typeof axis.analysis==="string")))
     scatterView=savedView.scatterView;
   if (/^pce_detail_nominal_\d+$/.test(savedView.spendingRankingContext?.id) &&
@@ -2158,34 +2158,47 @@ function scatterAxis(ref,quarterly) {
     : rate==="change" ? "thousands" : pngUnitLabel(item.unit || "percent");
   const name=legendSeriesName(item);
   const horizon=pngHorizon(rate,quarterly);
-  return {name,unit,axis:[name,[unit,horizon].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+  const measure=[unit,horizon].filter(Boolean).join(" ");
+  return {name,unit,measure,axis:[name,measure].filter(Boolean).join(" · "),
     ids:[source.id],stock:source.stock_closes,values:new Map(data.dates.map((date,i)=>[date,values?.[i]]))};
 }
+function scatterAxes(view) {
+  return view.secondY ? [view.y,view.x,view.secondY] : [view.y,view.x];
+}
 function scatterModel(view,start,end) {
-  const quarterly=[view.x,view.y].some(ref=>ref.id ? data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
+  const refs=scatterAxes(view);
+  const quarterly=refs.some(ref=>ref.id ? data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
     : chartAnalysis.some(line=>line.label===ref.analysis && line.quarterly));
-  const x=scatterAxis(view.x,quarterly),y=scatterAxis(view.y,quarterly);
-  if (!x || !y) return null;
-  const daily=x.stock && y.stock && !quarterly;
+  const [y,x,secondY]=refs.map(ref=>scatterAxis(ref,quarterly));
+  if (!x || !y || (view.secondY && !secondY)) return null;
+  const daily=Boolean(x.stock && y.stock && (!secondY || secondY.stock) && !quarterly);
   const horizontal=daily ? new Map(x.stock) : x.values;
-  const vertical=daily ? new Map(y.stock) : y.values;
-  const points=[];
-  for (const [date,value] of horizontal) {
-    const month=date.slice(0,7), paired=vertical.get(date);
-    if (month<start || month>end || (quarterly && +month.slice(5)%3) || !Number.isFinite(value) || !Number.isFinite(paired)) continue;
-    points.push({x:value,y:paired,date});
-  }
-  const sources=[...new Set([...x.ids,...y.ids].map(id=>data.series.find(item=>item.id===id)?.source).filter(Boolean))];
+  const verticals=[y,secondY].filter(Boolean);
+  const plots=verticals.map((axis,index)=>{
+    const vertical=daily ? new Map(axis.stock) : axis.values;
+    const points=[];
+    for (const [date,value] of horizontal) {
+      const month=date.slice(0,7), paired=vertical.get(date);
+      if (month<start || month>end || (quarterly && +month.slice(5)%3) || !Number.isFinite(value) || !Number.isFinite(paired)) continue;
+      points.push({x:value,y:paired,date});
+    }
+    const style=view.styles?.[index];
+    return {axis,points,color:style?.color || ScatterChart.colors[index],radius:style?.radius,
+      regression:view.regression ? ScatterChart.fit(points) : null};
+  });
+  const points=plots.flatMap(plot=>plot.points).sort((a,b)=>a.date.localeCompare(b.date));
+  const sources=[...new Set([x,...verticals].flatMap(axis=>axis.ids).map(id=>data.series.find(item=>item.id===id)?.source).filter(Boolean))];
   const first=points[0]?.date,last=points.at(-1)?.date;
   const span=first ? (first===last ? chartDateLabel(first) : chartDateLabel(first)+" – "+chartDateLabel(last)) : "";
   const cadence=daily ? "daily" : quarterly ? "quarterly" : "monthly";
-  const summary=points.length ? points.length.toLocaleString("en")+" paired "+cadence+" observations  ·  "+span : "No paired observations in this date range.";
-  return {x,y,points,sources,summary,title:y.name+" vs. "+x.name,regression:view.regression ? ScatterChart.fit(points) : null};
+  const summary=points.length ? (secondY ? cadence[0].toUpperCase()+cadence.slice(1) : points.length.toLocaleString("en")+" paired "+cadence+" observations")+
+    "  ·  "+span : "No paired observations in this date range.";
+  return {x,plots,points,sources,summary,title:verticals.map(axis=>axis.name).join(" and ")+" vs. "+x.name};
 }
 function drawScatter() {
   const controls=$("scatter-heading");
   const canvas=$("chart"), shell=canvas.parentElement;
-  if (scatterView && [scatterView.x,scatterView.y].some(ref=>ref.id && !selected.includes(ref.id) ||
+  if (scatterView && scatterAxes(scatterView).some(ref=>ref.id && !selected.includes(ref.id) ||
       ref.analysis && !chartAnalysis.some(entry=>entry.label===ref.analysis))) scatterView=undefined;
   displayedScatter=scatterView && scatterModel(scatterView,$("start").value,$("end").value);
   controls.hidden=!displayedScatter;
@@ -2202,10 +2215,24 @@ function drawScatter() {
   $("scatter-title").textContent=model.title;
   $("scatter-summary").textContent=model.summary;
   $("scatter-regression").checked=Boolean(scatterView.regression);
+  $("scatter-edit-dots").hidden=model.plots.length>1;
   const equation=$("scatter-equation");
-  equation.hidden=!scatterView.regression;
-  equation.textContent=model.regression ? [model.regression.equation,model.regression.statistic].filter(Boolean).join("   ·   ")
-    : "A regression needs at least three paired observations and variation on the horizontal axis.";
+  equation.hidden=!scatterView.regression && model.plots.length===1;
+  equation.replaceChildren(...model.plots.map((plot,index)=>{
+    const row=document.createElement("div");
+    if (model.plots.length>1) {
+      const button=document.createElement("button");
+      button.type="button";button.className="scatter-key";
+      button.style.setProperty("--dot-color",plot.color);
+      button.textContent=plot.axis.name+" · "+plot.points.length.toLocaleString("en");
+      button.setAttribute("aria-label","Edit dots for "+plot.axis.name);
+      button.onclick=()=>openScatterStyle(index);
+      row.append(button);
+    }
+    if (scatterView.regression) row.append(plot.regression ? [plot.regression.equation,plot.regression.statistic].filter(Boolean).join("   ·   ")
+      : "Regression needs three paired observations with different X values.");
+    return row;
+  }));
   $("empty-chart").hidden=true;
   $("chart-tooltip").hidden=true;
   $("chart-style-hint").hidden=true;
@@ -2215,7 +2242,7 @@ function drawScatter() {
   syncDateSlider(true);
   updateDateRangeLabel();
   for (const id of ["csv","png","share"]) $(id).disabled=!hasPoints;
-  canvas.setAttribute("aria-label",model.title+". "+model.summary+ (model.regression ? " "+model.regression.equation : ""));
+  canvas.setAttribute("aria-label",model.title+". "+model.summary+". Click dots to change their style.");
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
   if (chart?.config.type==="scatter") {
     chart.data=config.data;
@@ -2234,11 +2261,11 @@ async function showScatter(command) {
   const named=Boolean(command.series && command.other);
   let axes;
   if (named) {
-    const matches=[command.series,command.other].map(name=>findCommandSeries(name,snapshot.series));
+    const matches=[command.series,command.other,command.secondY].filter(Boolean).map(name=>findCommandSeries(name,snapshot.series));
     const error=matches.find(match=>match.error);
     if (error) return {...error,keepChart:true};
     const ids=matches.map(match=>match.series.id);
-    if (ids[0]===ids[1]) return {error:"Choose two different series for the scatter plot.",keepChart:true};
+    if (new Set(ids).size!==ids.length) return {error:"Choose a different series for each scatter plot variable.",keepChart:true};
     try {await DashboardData.ensure(snapshot,ids);}
     catch {return {error:"Could not load those series.",keepChart:true};}
     if (data!==snapshot) return {error:"The data changed while loading. Try again.",keepChart:true};
@@ -2251,7 +2278,7 @@ async function showScatter(command) {
     if (axes.some(axis=>axis.requested && !axis.rate))
       return {error:"One series does not publish the requested rate at this frequency.",keepChart:true};
   } else if (scatterView) {
-    axes=[scatterView.y,scatterView.x];
+    axes=scatterAxes(scatterView);
   } else {
     const eligible=new Set(plottedAnalysisDatasets());
     axes=chart?.data.datasets.filter((dataset,index)=>chart.isDatasetVisible(index) &&
@@ -2259,8 +2286,8 @@ async function showScatter(command) {
       ? {id:dataset.seriesId} : {analysis:chartAnalysis[dataset.analysisIndex].label});
     if (axes?.length!==2) return {error:"Plot two series or name the horizontal and vertical series.",keepChart:true};
   }
-  const [y,x]=axes;
-  const view={x,y,regression:Boolean(command.regression)};
+  const [y,x,secondY]=axes;
+  const view={x,y,secondY,styles:named ? undefined : scatterView?.styles,regression:Boolean(command.regression)};
   const oldest=snapshot.dates[0],newest=snapshot.dates.at(-1);
   const months=command.months || (Number(command.years)>0 ? Number(command.years)*12 : 0);
   const explicit=command.period || command.fullHistory || months;
@@ -2273,12 +2300,14 @@ async function showScatter(command) {
     period.splice(0,2,snapshot.dates[Math.max(0,snapshot.dates.indexOf(last)-months+1)],last);
     model=scatterModel(view,...period);
   }
-  if (!explicit && named && model?.points.length<2) {
+  if (!explicit && named && model?.plots.some(plot=>plot.points.length<2)) {
     model=scatterModel(view,oldest,newest);
     if (model?.points.length>=2) period.splice(0,2,model.points[0].date.slice(0,7),model.points.at(-1).date.slice(0,7));
   }
   if ((model?.points.length || 0)<2)
     return {error:"Those series have fewer than two paired observations in the requested date range.",keepChart:true};
+  if (model.plots.some(plot=>!plot.points.length))
+    return {error:"One vertical series has no observations paired with the horizontal series in this date range.",keepChart:true};
   if (named) {
     scatterView=undefined;
     chartAnalysis.length=0;
@@ -2289,13 +2318,13 @@ async function showScatter(command) {
   setCommandDateRange(period);
   draw();renderSources();
   return {message:"Showing "+model.title+" as a scatter plot."+
-    (view.regression && !model.regression ? " The paired observations do not support a regression." : "")};
+    (view.regression && model.plots.some(plot=>!plot.regression) ? " A regression is unavailable for one or more series." : "")};
 }
 function setScatterRegression(enabled) {
   if (!scatterView) return {error:"Open a scatter plot before adding a regression.",keepChart:true};
   scatterView={...scatterView,regression:enabled};
   draw();
-  return {message:enabled ? displayedScatter?.regression ? "Showing the regression line and equation."
+  return {message:enabled ? displayedScatter?.plots.some(plot=>plot.regression) ? "Showing the regression line and equation."
     : "The paired observations do not support a regression." : "Hid the regression line and equation."};
 }
 function exitScatter() {
@@ -2305,6 +2334,22 @@ function exitScatter() {
   return {message:"Showing the same series over time."};
 }
 function initScatterControls() {
+  $("chart").addEventListener("click",event=>{
+    if (!displayedScatter || chart?.config.type!=="scatter") return;
+    const position=Chart.helpers.getRelativePosition(event,chart);
+    let closest, distance=Infinity;
+    chart.data.datasets.forEach((dataset,index)=>{
+      if (dataset.scatterIndex===undefined) return;
+      for (const point of chart.getDatasetMeta(index).data) {
+        if (!point.inRange(position.x,position.y,false)) continue;
+        const gap=Math.hypot(position.x-point.x,position.y-point.y);
+        if (gap<distance) { closest=dataset.scatterIndex;distance=gap; }
+      }
+    });
+    if (closest!==undefined) openScatterStyle(closest);
+  });
+  $("scatter-edit-dots").onclick=()=>openScatterStyle(0);
+  $("scatter-style-cancel").onclick=()=>$("scatter-style").close();
   $("scatter-regression").onchange=event=>{
     const before=captureChartEdit();
     setScatterRegression(event.target.checked);
@@ -2315,6 +2360,25 @@ function initScatterControls() {
     exitScatter();
     rememberChartEdit(before);
   };
+}
+function openScatterStyle(index) {
+  const plot=displayedScatter?.plots[index];
+  if (!plot) return;
+  const dialog=$("scatter-style");
+  $("scatter-style-title").textContent=plot.axis.name;
+  $("scatter-dot-color").value=plot.color;
+  $("scatter-dot-size").value=plot.radius || 4;
+  $("scatter-style-form").onsubmit=event=>{
+    event.preventDefault();
+    const before=captureChartEdit();
+    const styles=[...(scatterView.styles || [])];
+    styles[index]={color:$("scatter-dot-color").value,radius:Number($("scatter-dot-size").value)};
+    scatterView={...scatterView,styles};
+    dialog.close();
+    draw();
+    rememberChartEdit(before);
+  };
+  dialog.showModal();
 }
 function draw() {
   if (chartGenie && drawScatter()) return;
@@ -3358,10 +3422,13 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
   ];
 }
 if (!overviewPage) $("csv").onclick = () => {
-  const rows=displayedScatter ? [
-    ["Date",displayedScatter.x.axis,displayedScatter.y.axis],
-    ...displayedScatter.points.map(({date,x,y})=>[date,x,y])
-  ] : chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
+  let rows;
+  if (displayedScatter) {
+    const {x,plots,points}=displayedScatter;
+    const byDate=new Map(points.map(point=>[point.date,[point.date,point.x,...plots.map(()=>"")]]));
+    plots.forEach((plot,index)=>plot.points.forEach(point=>{byDate.get(point.date)[index+2]=point.y;}));
+    rows=[["Date",x.axis,...plots.map(plot=>plot.axis.axis)],...byDate.values()];
+  } else rows=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
   for (const dataset of displayedScatter ? [] : chart.data.datasets.filter(item=>item.isAnalysis)) {
     rows[0].push(dataset.label);
     rows.slice(1).forEach((row,i)=>row.push(dataset.data[i] ?? ""));
@@ -3667,11 +3734,15 @@ function createScatterPNG(model,title) {
   ctx.font='28px "Source Sans"';
   ctx.fillStyle="#49636d";
   ctx.fillText(model.summary,90,detail);
-  if (model.regression) {
-    detail+=49;
-    ctx.fillStyle="#9d4834";
-    ctx.font='600 31px "Source Sans"';
-    ctx.fillText("Linear regression   ·   "+[model.regression.equation,model.regression.statistic].filter(Boolean).join("   ·   "),90,detail);
+  for (const {axis,points,regression,color} of model.plots) {
+    if (model.plots.length===1 && !regression) continue;
+    ctx.fillStyle=model.plots.length===1 ? ScatterChart.fitColor : color;
+    ctx.font='600 29px "Source Sans"';
+    const label=model.plots.length===1 ? "Linear regression" : axis.name+" · "+points.length.toLocaleString("en")+" paired";
+    for (const line of canvasLines(ctx,[label,regression?.equation,regression?.statistic].filter(Boolean).join("   ·   "),2220)) {
+      detail+=41;
+      ctx.fillText(line,90,detail);
+    }
   }
   ctx.font='25px "Source Sans"';
   const sources=canvasLines(ctx,"Sources: "+model.sources.join(", "),2220);
@@ -7201,7 +7272,7 @@ async function executeSubmittedChartCommand(input,prepared) {
         resolved.push(operand.label && match.rate && !choice ? name : "["+match.series.id+"]");
       }
     }
-    command={...command,series:resolved[0],other:resolved[1]};
+    command={...command,series:resolved[0],other:resolved[1],...(resolved[2] ? {secondY:resolved[2]} : {})};
   }
   if (command?.action==="keepPlotted") {
     const items=chartSeries(), key="keep:"+input.toLowerCase();
