@@ -21,7 +21,12 @@ const StockIndexes = (() => {
         message="Showing this month's published closes.";
       }
     } else {
-      if (!command.add && !context.length) {
+      const period=command.period && ChartCommands.bounds([command.period[0] || data.dates[0],command.period[1] || latest()]);
+      if (period) setCommandDateRange(period);
+      else if (command.months) setCommandDateRange(recentCommandPeriod(command.months));
+      else if (command.fullHistory) setRange("all");
+      else if (command.years) setRange(command.years);
+      else if (!command.add && !context.length) {
         const end=latest();
         setCommandDateRange([String(Number(end.slice(0,4))-10)+end.slice(4),end]);
       }

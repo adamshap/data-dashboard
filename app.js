@@ -26,6 +26,7 @@ const dashboardSources = [
   {prefix:"spending-",origin:"Real Activity",page:"spending.html"},
   {prefix:"labor-",origin:"Labor Market",page:"labor.html"},
   {prefix:"education-",origin:"Education",genieOnly:true},
+  {prefix:"demographics-",origin:"Labor demographics",genieOnly:true},
   {prefix:"pce-detail-",origin:"PCE Detail",genieOnly:true},
   {prefix:"cpi-detail-",origin:"CPI Detail",genieOnly:true},
   {prefix:"financial-",origin:"Financial",genieOnly:true},
@@ -3892,6 +3893,8 @@ const participationNames=["participation","participation rate","participation ra
 const epopNames=["epop","employment population ratio","employment to population ratio","employment population ratios"];
 const payrollNames=["payrolls","payroll growth","employment","jobs","job growth","payroll employment","nonfarm payrolls","nonfarm payroll employment"];
 const householdDemographicRate=s=>/^lns(?:113|123|140)000\d{2}$/.test(s.id);
+const cpsBreakdown=(s,measure,dimension)=>s.demographic_measure===measure &&
+  (!dimension || s.demographic_dimension===dimension);
 const wageTrackerNames=["wage tracker","wage growth tracker","atlanta tracker","atlanta wage tracker","atlanta fed wage tracker","atlanta fed wage growth tracker","wage growth tracker atlanta fed"];
 const wageTrackerDimensions={
   age:"Age",sex:"Sex",race:"Race",education:"Education",occupation:"Occupation",industry:"Industry",
@@ -3901,21 +3904,22 @@ const wageTrackerDimensions={
 const adpDimensions={age:"age group",sex:"gender",industry:"sector","firm size":"firm size",
   "pay quartile":"pay quartile","worker type":"worker type"};
 const indicatorBreakdowns=[
-  [unemploymentNames,"age",s=>/^Unemployment Rate - \d/i.test(s.name)],
+  [unemploymentNames,"age",s=>/^Unemployment Rate - \d/i.test(s.name) || cpsBreakdown(s,"unemployment","age")],
   [unemploymentNames,"sex",s=>/^Unemployment Rate - (Men|Women)$/i.test(s.name)],
-  [unemploymentNames,"race",s=>/^Unemployment Rate - (White|Black|Hispanic)/i.test(s.name)],
-  [unemploymentNames,"demographics",s=>/^Unemployment Rate - /i.test(s.name)],
+  [unemploymentNames,"race",s=>/^Unemployment Rate - (White|Black|Hispanic)/i.test(s.name) || cpsBreakdown(s,"unemployment","race and ethnicity")],
+  [unemploymentNames,"demographics",s=>/^Unemployment Rate - /i.test(s.name) || cpsBreakdown(s,"unemployment")],
   [participationNames,"age",s=>/^Labor Force Participation Rate - \d/i.test(s.name)],
-  [epopNames,"age",s=>/^Employment[–-]Population Ratio - \d/i.test(s.name)],
+  [epopNames,"age",s=>/^Employment[–-]Population Ratio - \d/i.test(s.name) || cpsBreakdown(s,"employment_ratio","age")],
+  [epopNames,"race",s=>cpsBreakdown(s,"employment_ratio","race and ethnicity")],
   [unemploymentNames,"duration",s=>s.group==="Unemployment · Duration & reasons" && /weeks|long.term/i.test(s.name)],
   [participationNames,"sex",s=>/^Labor Force Participation Rate - (Men|Women)$/i.test(s.name)],
   [epopNames,"sex",s=>/^Employment[–-]Population Ratio - (Men|Women)$/i.test(s.name)],
   [epopNames,"demographics",s=>householdDemographicRate(s) && s.id.startsWith("lns123")],
   [participationNames,"demographics",s=>householdDemographicRate(s) && s.id.startsWith("lns113")],
-  [payrollNames,"age",s=>householdDemographicRate(s) && /Yrs\./i.test(s.name)],
-  [payrollNames,"sex",s=>householdDemographicRate(s) && / - (Men|Women)$/i.test(s.name)],
-  [payrollNames,"race",s=>householdDemographicRate(s) && / - (White|Black|Hispanic)/i.test(s.name)],
-  [payrollNames,"demographics",householdDemographicRate],
+  [payrollNames,"age",s=>cpsBreakdown(s,"employment","age")],
+  [payrollNames,"sex",s=>cpsBreakdown(s,"employment","sex")],
+  [payrollNames,"race",s=>cpsBreakdown(s,"employment","race and ethnicity")],
+  [payrollNames,"demographics",s=>cpsBreakdown(s,"employment")],
   [payrollNames,"industry",
     s=>s.id.endsWith("_change") && s.group==="Employment · Monthly job changes" && !/^(?:payems|uspriv|usgovt)_change$/.test(s.id)],
   [["hourly earnings","hourly wages","average hourly earnings","hourly pay","ahe"],"industry",
@@ -4331,11 +4335,9 @@ function plottedBreakdown(dimension) {
   const choiceKey="plotted-breakdown:"+dimension+":"+selected.join(",");
   const chosen=commandChoiceOverrides?.get(choiceKey);
   if (candidates.length===1 || ids.has(chosen)) return {series:"["+(chosen && ids.has(chosen) ? chosen : candidates[0].id)+"]"};
-  const household=subjects.has("employment") && ["age","sex","race","demographics"].includes(dimension);
-  const error=household ? "Which household survey measure would you like to chart?" : indicatorBreakdownQuestions[dimension];
-  return {error,candidates,choiceKey,
-    choiceLabels:candidates.map(item=>item.id.startsWith("lns") ? pickerSeriesName(item) : legendSeriesName(item)),
-    choiceGroups:household ? candidates.map(item=>({lns123:"Employment-to-population ratio",lns113:"Labor force participation rate",lns140:"Unemployment rate"})[item.id.slice(0,6)]) : undefined};
+  return {error:indicatorBreakdownQuestions[dimension],candidates,choiceKey,
+    choiceLabels:candidates.map(item=>item.demographic_group ? demographicLabels.get(item.demographic_group) || item.name :
+      item.id.startsWith("lns") ? pickerSeriesName(item) : legendSeriesName(item))};
 }
 function plotRequestForTopic(text) {
   if (!text) return null;
@@ -5263,15 +5265,21 @@ const commandDemographics=typeof ChartCommands==="undefined" ? [] : ChartCommand
 const demographicLabels=new Map(commandDemographics.map(([key,label])=>[key,label]));
 const earningsPercentiles=new Map([["leu0252911200q","10th percentile"],["leu0252911300q","25th percentile"],
   ["leu0252881500q","median"],["leu0252881600q","median"],["leu0252911400q","75th percentile"],["leu0252911500q","90th percentile"]]);
-function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
+function demographicSeries({measure,source,pay,ratioOnly,countOnly,changesOnly,real},groups) {
   const bySource=new Map();
-  const blsPrefix={unemployment:"lns140",employment:"lns123",participation:"lns113"}[measure];
-  const educationMeasure=measure==="wages" ? "weekly earnings" : measure==="employment" && ratioOnly ? "employment_ratio" : measure;
+  const legacyRatios=["women","men","prime age"];
+  const kind=measure==="employment" && (ratioOnly || !countOnly && groups.every(group=>legacyRatios.includes(group)))
+    ? "employment_ratio" : measure==="unemployment" && countOnly ? "unemployment_count" : measure;
+  const blsPrefix={unemployment:"lns140",employment_ratio:"lns123",participation:"lns113"}[kind];
+  const educationMeasure=measure==="wages" ? "weekly earnings" : kind;
   for (const item of data.series) {
     let provider, name, seriesGroup;
     if (item.education_group && item.education_measure===educationMeasure && !changesOnly && !real) {
       provider="bls";
       name=item.education_group;
+    } else if (item.demographic_group && item.demographic_measure===kind && !changesOnly && !real) {
+      provider="bls";
+      name=item.demographic_group;
     } else if (blsPrefix && !changesOnly && item.id.startsWith(blsPrefix) && householdDemographicRate(item)) {
       provider="bls";
       name=item.name.split(" - ").at(-1);
@@ -5292,7 +5300,7 @@ function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
       name=item.name.replace(/^ADP Pay Insights: /i,"").replace(/ \((?:base|gross) pay\)$/i,"");
     }
     if (!name || (source && source!==provider)) continue;
-    const key=item.education_group || ChartCommands.demographicKey(name);
+    const key=item.education_group || item.demographic_group || ChartCommands.demographicKey(name);
     if (!key) continue;
     const group=seriesGroup || provider;
     if (!bySource.has(group)) bySource.set(group,new Map());
@@ -5304,7 +5312,7 @@ async function showDemographicChart(command,intent,input) {
   const {groups}=command;
   const ids=new Set(),seriesRates={};
   for (const measure of command.measures || [command]) {
-    const sources=demographicSeries(measure);
+    const sources=demographicSeries(measure,groups);
     const sameSource=sources.find(source=>groups.every(group=>source.has(group)));
     if (!sameSource) {
       const missing=groups.find(group=>!sources.some(source=>source.has(group)));
@@ -5323,7 +5331,7 @@ async function showDemographicChart(command,intent,input) {
   const chartCommand={...command,broadTopics:[...ids],seriesRates,type:"line"};
   if (intent==="add") return addChartSeries({...chartCommand,action:"select"},input);
   const item=ids.size===1 && data.series.find(series=>ids.has(series.id));
-  const current=item?.education_group && !command.period && !command.months &&
+  const current=(item?.education_group || item?.demographic_group) && !command.period && !command.months &&
     /^(?:what|how)\b/i.test(input.trim());
   if (!current) return showBriefingChart(chartCommand);
   const outcome=await showBriefingChart({...chartCommand,months:60});

@@ -1,5 +1,7 @@
 """Refresh the inflation forecast from the validated dashboard snapshot."""
+from io import BytesIO
 from pathlib import Path
+from urllib.request import urlopen
 import argparse,hashlib,json
 import numpy as np
 import pandas as pd
@@ -14,6 +16,8 @@ GRID=[dict(max_depth=depth,min_samples_leaf=leaf,max_features=.5)
       for depth in (4,None) for leaf in (5,20)]
 XGB_GRID=[dict(max_depth=depth,reg_lambda=penalty) for depth in (2,3) for penalty in (1,10)]
 MODEL='xgboost'
+WTI_SERIES='MCOILWTICO'
+WTI_URL=f'https://fred.stlouisfed.org/graph/fredgraph.csv?id={WTI_SERIES}'
 
 def forecast_horizon(config):
     months=config.get('forecast_horizon_months',12)
@@ -89,13 +93,31 @@ def atomic_json(path,value):
     if path.exists() and path.read_text(encoding='utf8')==text:return
     temp=path.with_suffix('.tmp');temp.write_text(text,encoding='utf8');temp.replace(path)
 
-def ridge_history(data, config, horizon=3):
+def wti_monthly_change(raw):
+    frame=pd.read_csv(BytesIO(raw),na_values=["."])
+    if list(frame)!=["observation_date",WTI_SERIES]:
+        raise ValueError("Unexpected monthly WTI columns")
+    dates=pd.DatetimeIndex(pd.to_datetime(frame["observation_date"],errors="raise")).to_period("M")
+    prices=pd.Series(pd.to_numeric(frame[WTI_SERIES],errors="raise").to_numpy(),index=dates)
+    if len(prices)<400 or not dates.equals(pd.period_range(dates[0],dates[-1],freq="M")):
+        raise ValueError("Incomplete monthly WTI history")
+    if not np.isfinite(prices.dropna()).all() or (prices.dropna()<=0).any():
+        raise ValueError("Invalid monthly WTI prices")
+    return 100*(prices/prices.shift(1)-1)
+
+
+def ridge_history(data, config, horizon=3, *, wti_change=None):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
     series={row['id']:row for row in data['series']}
     inputs={}
     for spec in config['predictors']:
+        if spec['id']==WTI_SERIES:
+            if wti_change is None or not np.isfinite(wti_change.get(data['bea_through'],np.nan)):
+                raise ValueError("Monthly WTI is unavailable through the latest PCE observation")
+            inputs[WTI_SERIES]=wti_change.reindex(dates).shift(spec['assumed_publication_lag_months']-1)
+            continue
         row=series[spec['id']]
         values=pd.Series(row['rates'][spec['rate']],index=dates,dtype=float)
         if spec['frequency']=='Quarterly':
@@ -136,15 +158,19 @@ def run(rebuild=False):
     source_sha=hashlib.sha256(raw).hexdigest()
     version=json.loads((ROOT/'manifest.json').read_text())['version']
     config=json.loads((ROOT/'automation/barometer-config.json').read_text())
-    if config['model']!='ridge' or len(config['predictors'])!=80:
+    if config['model']!='ridge' or len(config['predictors'])!=81:
         raise ValueError('Unexpected inflation barometer specification')
     data=json.loads(raw)
+    with urlopen(WTI_URL,timeout=30) as response:
+        wti_raw=response.read()
+    wti_change=wti_monthly_change(wti_raw)
+    wti_digest=hashlib.sha256(wti_raw).hexdigest()
     for horizon,artifact in [(3,config['public_artifact']),(12,'barometer-year.json')]:
-        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha)
+        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha,wti_change,wti_digest)
 
 
-def publish_horizon(data,config,horizon,output,version,source_sha):
-    history=ridge_history(data,config,horizon)
+def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest):
+    history=ridge_history(data,config,horizon,wti_change=wti_change)
     latest=max(history)
     low=min(history,key=history.get)
     high=max(history,key=history.get)
@@ -155,11 +181,12 @@ def publish_horizon(data,config,horizon,output,version,source_sha):
     public=dict(schema_version=6,version=version,source_sha256=source_sha,model='ridge',
         forecast_horizon_months=horizon,target_rate='forward_three_month_annualized' if horizon==3 else 'forward_twelve_month',units='percent',
         as_of=latest,target_end=rows[-1]['target_end'],value=history[latest],position=rows[-1]['position'],
-        scale=scale,history=rows,methodology='Trailing 12-month core PCE plus a ridge correction from 80 indicators. '
+        scale=scale,history=rows,wti_source_sha256=wti_digest,
+        methodology=f'Trailing 12-month core PCE plus a ridge correction from {len(config["predictors"])} indicators, including the monthly change in WTI crude oil prices. '
         f'Target is the annualized headline PCE price change over the following {horizon} months. '
         'Historical estimates use revised indicators and approximate publication lags.')
     if horizon==3:
-        atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,
+        atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,wti_source_sha256=wti_digest,
         history=[dict(origin=k,forecast=v) for k,v in history.items()]))
     atomic_json(output,public)
     print(f"Inflation Barometer: {latest} through {public['target_end']}: {history[latest]:.3f}%")
