@@ -39,7 +39,8 @@ FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Feder
 def fetch(url):
     for attempt in range(3):
         try:
-            with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as response:
+            request = url if url.startswith("https://fred.stlouisfed.org/") else Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urlopen(request, timeout=25) as response:
                 return response.read()
         except OSError:
             if attempt == 2:
@@ -363,13 +364,17 @@ def commodity_prices(raw=None):
     return result
 
 
-def federal_reserve_series(specs, group):
+def federal_reserve_series(specs, group, *, start=None):
     observations = {}
     for code, name, unit, horizon, aliases in specs:
         link = "https://fred.stlouisfed.org/series/" + code
-        raw = fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?" + urlencode({"id": code}))
+        query = {"id": code}
+        if start:
+            query["cosd"] = start
+        raw = fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?" + urlencode(query))
         rows = csv_rows(raw)
-        by_day = {row["observation_date"]: numeric(row.get(code)) for row in rows}
+        today = date.today().isoformat()
+        by_day = {row["observation_date"]: numeric(row.get(code)) for row in rows if row["observation_date"] <= today}
         if unit == "usd_billions":
             by_day = {day: value / 1000 if value is not None else None for day, value in by_day.items()}
         values = monthly_average(by_day)
@@ -377,6 +382,15 @@ def federal_reserve_series(specs, group):
                                    "Monthly average of Federal Reserve Board observations distributed by FRED.",
                                    values, aliases=aliases, unit=unit, horizon=horizon)
     return list(observations.values())
+
+
+def funding_benchmarks():
+    return federal_reserve_series((
+        ("DPRIME", "Bank prime loan rate", "percent", "Percent", ("prime rate", "US prime rate", "bank prime")),
+        ("IORB", "Interest rate on reserve balances", "percent", "Percent", ("IORB rate", "interest on reserve balances")),
+        ("DCPF3M", "90-day AA financial commercial paper rate", "percent", "Percent", ("90-day financial CP", "AA financial CP rate")),
+        ("DCPN3M", "90-day AA nonfinancial commercial paper rate", "percent", "Percent", ("90-day nonfinancial CP", "AA nonfinancial CP rate")),
+    ), 0, start="1950-01-01")
 
 
 def exchange_rates():
@@ -556,7 +570,7 @@ def main():
         if args.only != "fiscal":
             previous = read_previous("financial-")
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
-                     ("policy", policy_rates), ("credit", corporate_credit), ("conditions", financial_conditions),
+                     ("policy", policy_rates), ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("stocks", stock_funds), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet)]

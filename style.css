@@ -1472,7 +1472,7 @@ label:has(> #rate) { display:none; }
  .series-control #series-picker > summary { padding:0 5px; gap:7px; font-weight:500; }
  .range-options .presets {
    display:grid;
-   grid-template-columns:repeat(6,minmax(0,1fr));
+   grid-template-columns:repeat(4,minmax(0,1fr));
    flex:1 1 190px;
    max-width:320px;
    gap:1px;
