@@ -107,7 +107,9 @@
         </div>
         <details class="barometer-method">
           <summary>How it works</summary>
-          <p class="note">In the final six weeks before release, the ridge model adjusts GDPNow using Philly Fed consensus. The next-quarter forecast also uses ridge and consensus. <a href="https://doi.org/10.1080/00401706.1970.10488634">Hoerl and Kennard (1970)</a> · <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/median-forecasts">Philadelphia Fed SPF</a> · <a href="https://www.atlantafed.org/research-and-data/data/gdpnow">Atlanta Fed GDPNow</a>.</p>
+          <p class="note"><strong>GDP Nowcast.</strong> Ridge uses incoming economic data to adjust Philly Fed consensus for the quarter being tracked. In the final six weeks before the first GDP release, the nowcast starts from Atlanta Fed GDPNow and adjusts it based on its gap from consensus.</p>
+          <p class="note"><strong>Next-Quarter GDP Forecast.</strong> A separate ridge model uses today’s economic indicators to estimate how much growth next quarter will differ from Philly Fed consensus. It adds that estimate to the consensus forecast.</p>
+          <p class="note"><a href="https://doi.org/10.1080/00401706.1970.10488634">Hoerl and Kennard (1970)</a> · <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/median-forecasts">Philadelphia Fed SPF</a> · <a href="https://www.atlantafed.org/research-and-data/data/gdpnow">Atlanta Fed GDPNow</a>.</p>
         </details>
         <div class="table-heading"><h3 id="heatmap-heading">Real activity heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
