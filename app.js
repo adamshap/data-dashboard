@@ -2291,7 +2291,20 @@ async function showScatter(command) {
     axes=chart?.data.datasets.filter((dataset,index)=>chart.isDatasetVisible(index) &&
       (dataset.seriesId || eligible.has(dataset))).map(dataset=>dataset.seriesId
       ? {id:dataset.seriesId} : {analysis:chartAnalysis[dataset.analysisIndex].label});
-    if (axes?.length!==2) return {error:"Plot two series or name the horizontal and vertical series.",keepChart:true};
+    if (!axes || axes.length<2 || axes.length>3)
+      return {error:"Plot two or three series, or name the series to include in the scatter plot.",keepChart:true};
+    if (axes.length===3) {
+      const candidates=axes.map((axis,index)=>{
+        if (axis.id) return snapshot.series.find(series=>series.id===axis.id);
+        return {id:"scatter_analysis_"+index,name:axis.analysis};
+      });
+      const choiceKey="scatter-horizontal:"+JSON.stringify(axes);
+      const horizontal=candidates.findIndex(item=>item.id===commandChoiceOverrides?.get(choiceKey));
+      if (horizontal<0) return {error:"Which series should go on the X axis?",keepChart:true,
+        candidates,choiceKey,choiceLabels:candidates.map(legendSeriesName)};
+      const [x]=axes.splice(horizontal,1);
+      axes.splice(1,0,x);
+    }
   }
   const [y,x,secondY]=axes;
   const view={x,y,secondY,styles:named ? undefined : scatterView?.styles,regression:Boolean(command.regression)};
