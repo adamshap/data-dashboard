@@ -83,6 +83,39 @@ const profiles={
   }
 };
 
+Object.assign(profiles,{
+  "market-analyst":{
+    ...profiles["monetary-policy"],
+    names:["Brent crude oil","WTI crude oil","Henry Hub natural gas","Gold","Copper","Arabica coffee","Corn (maize)",
+      "Soybeans","nominal broad U.S. dollar index","U.S. dollars per euro","Japanese yen per U.S. dollar",
+      "2-year Treasury yield","10-year Treasury yield","10-year real Treasury yield","SOFR","Excess bond premium","Fed balance sheet","bank reserves"],
+    pairs:[["Brent crude oil","WTI crude oil"],["Gold","10-year real Treasury yield"],["Copper","nominal broad U.S. dollar index"],
+      ["SOFR","Effective federal funds rate"],["Fed balance sheet","bank reserves"],["10-year Treasury yield","2-year Treasury yield"]],
+    questionsToChart:[["how strong is the dollar","dtwexbgs"],["is the dollar weakening","dtwexbgs"],
+      ["how high are oil prices","commodity_wti"],["what was the price of crude oil","commodity_wti"],
+      ["what is the price of gold","commodity_gold"],["is gold rising","commodity_gold"],
+      ["what is the Fed balance sheet","walcl"],["are reserve balances falling","wresbal"],
+      ["is the yield curve inverted","treasury_10y_2y"],["are credit spreads widening","gz_credit_spread"]],
+    scenarios:["Commodity rally","Oil selloff","Tighter funding","Inverted curve","Spread widening","Flight to safety",
+      "Dollar strength","Bank stress","Supply disruption","Fed runoff"],
+  },
+  "fed-briefing":{
+    ...profiles["labor-phd"],
+    names:["Headline PCE","Core PCE","CPI","Median CPI","Real GDP","Real consumer spending","Industrial production",
+      "Private domestic final demand","Unemployment rate","job openings rate","Labor force participation rate",
+      "employment","Effective federal funds rate","Fed policy rate","bank reserves","Fed balance sheet","Federal deficit","2-year Treasury yield"],
+    pairs:[["Real GDP","Industrial production"],["Core PCE","Median CPI"],["Headline PCE","Fed policy rate"],
+      ["Unemployment rate","job openings rate"],["Effective federal funds rate","Core PCE"],["Fed balance sheet","bank reserves"]],
+    questionsToChart:[["how high is the fed funds rate","effective_fed_funds"],["what rate is the fed targeting","fed_funds_midpoint"],
+      ["how fast is the economy growing","real_gdp"],["is inflation cooling","headline"],
+      ["what is the unemployment rate","unrate"],["are there more vacancies than unemployed workers","vacancy_unemployment"],
+      ["has the fed been shrinking its balance sheet","walcl"],["are bank reserve balances declining","wresbal"],
+      ["how tight are financial conditions","nfci"],["how big is the deficit","federal_deficit"]],
+    scenarios:["First rate hike","Policy hold","First rate cut","Supply shock","Hiring slowdown","Disinflation",
+      "Bank stress","Balance sheet runoff","Expansion","Labor recovery"],
+  },
+});
+
 function professionalInitial(voice,fixture) {
   const names=[],pairs=[],questions=[],styles=[],mixed=[],relative=[],averages=[],sources=[];
   for (const [text,id] of voice.questionsToChart) {

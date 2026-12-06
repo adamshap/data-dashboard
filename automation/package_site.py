@@ -2,11 +2,13 @@
 from pathlib import Path
 import argparse
 import hashlib
+import gzip
 import json
 import shutil
 from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
+from pce_detail import add_rates
 
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
@@ -22,7 +24,12 @@ def package(output):
         for suffix in ('data.json','manifest.json'):
             name=prefix+suffix
             shutil.copy2(ROOT/name,output/name)
-    for prefix in ('','spending-','labor-','financial-','fiscal-'):stage(output,prefix)
+    detail=output/'pce-detail-data.json'
+    with gzip.open(ROOT/'pce-detail-data.json.gz','rt',encoding='utf-8') as source:
+        detail.write_text(json.dumps(add_rates(json.load(source)),separators=(',',':'),ensure_ascii=False),encoding='utf-8')
+    shutil.copy2(ROOT/'pce-detail-manifest.json',output/'pce-detail-manifest.json')
+    for prefix in ('','spending-','labor-','financial-','fiscal-','pce-detail-'):stage(output,prefix)
+    detail.unlink()
     image_url=generate(output)
     spending_image=generate_spending(output)
     labor_image=generate_labor(output)

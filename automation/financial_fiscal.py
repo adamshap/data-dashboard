@@ -9,6 +9,7 @@ from hashlib import sha256
 from io import BytesIO, StringIO
 import json
 import math
+import re
 from pathlib import Path
 from statistics import mean
 from time import sleep
@@ -30,7 +31,8 @@ BEA = "https://www.bea.gov/data/gdp/gross-domestic-product"
 GDP_BOOK = "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx"
 
 FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve spreads",
-                    "Credit & financial conditions", "Mortgage rates", "Stock funds")
+                    "Credit & financial conditions", "Mortgage rates", "Stock funds",
+                    "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -293,6 +295,111 @@ def stock_funds():
                  ("smaller company stocks", "small company stocks", "small stocks", "TSP S Fund", "small cap stocks"))]]
 
 
+WORLD_BANK = "https://www.worldbank.org/en/research/commodity-markets"
+COMMODITIES = (
+    ("brent", "Crude oil, Brent", "Brent crude oil", "barrel", 6, ("brent", "brent oil", "brent prices")),
+    ("wti", "Crude oil, WTI", "WTI crude oil", "barrel", 6, ("wti", "oil prices", "crude oil prices", "west texas intermediate")),
+    ("natural_gas", "Natural gas, US", "Henry Hub natural gas", "MMBtu", 6, ("natural gas", "henry hub", "natural gas prices")),
+    ("coal", "Coal, Australian", "Australian thermal coal", "metric ton", 6, ("coal", "coal price")),
+    ("gold", "Gold", "Gold", "troy ounce", 7, ("gold price", "gold prices", "spot gold")),
+    ("silver", "Silver", "Silver", "troy ounce", 7, ("silver price", "silver prices", "spot silver")),
+    ("copper", "Copper", "Copper", "metric ton", 7, ("copper price", "copper prices")),
+    ("aluminum", "Aluminum", "Aluminum", "metric ton", 7, ("aluminium price", "aluminum prices")),
+    ("iron", "Iron ore, cfr spot", "Iron ore", "dry metric ton", 7, ("iron ore price", "iron ore prices")),
+    ("platinum", "Platinum", "Platinum", "troy ounce", 7, ("platinum price", "platinum prices")),
+    ("wheat", "Wheat, US HRW", "U.S. hard red winter wheat", "metric ton", 8, ("wheat", "wheat price")),
+    ("corn", "Maize", "Corn (maize)", "metric ton", 8, ("corn", "corn price", "maize price")),
+    ("soybeans", "Soybeans", "Soybeans", "metric ton", 8, ("soybean price", "soy prices")),
+    ("coffee", "Coffee, Arabica", "Arabica coffee", "kilogram", 8, ("coffee price", "coffee prices")),
+    ("cocoa", "Cocoa", "Cocoa", "kilogram", 8, ("cocoa price", "cocoa prices")),
+)
+
+
+def commodity_prices(raw=None):
+    if raw is None:
+        page = fetch(WORLD_BANK).decode()
+        url = re.search(r'https://thedocs[.]worldbank[.]org/[^"<>]+/CMO-Historical-Data-Monthly[.]xlsx', page)
+        if not url:
+            raise ValueError("World Bank monthly workbook link is unavailable")
+        raw = fetch(url[0])
+    book = load_workbook(BytesIO(raw), read_only=True, data_only=True)
+    try:
+        rows = list(book["Monthly Prices"].values)
+        indices = list(book["Monthly Indices"].values)
+    finally:
+        book.close()
+    published = datetime.strptime(rows[3][0].removeprefix("Updated on "), "%B %d, %Y").date().isoformat()
+    header = [value.strip() if isinstance(value, str) else value for value in rows[4]]
+    result = []
+    for key, column, label, denomination, group, aliases in COMMODITIES:
+        i = header.index(column)
+        values = {row[0].replace("M", "-"): row[i] for row in rows[6:]
+                  if isinstance(row[0], str) and re.fullmatch(r"[0-9]{4}M[0-9]{2}", row[0])
+                  and isinstance(row[i], (int, float)) and math.isfinite(row[i])}
+        result.append(series("commodity_" + key, label, FINANCIAL_GROUPS[group], "World Bank: Commodity Price Data (Pink Sheet)",
+                             WORLD_BANK, "World Bank monthly benchmark commodity prices, nominal U.S. dollars. CC BY 4.0.",
+                             values, aliases=aliases, unit="commodity_price", horizon=f"USD per {denomination}",
+                             published=published))
+    index_specs = (
+        ("all", "Total Index", "Commodity price index", ("commodities", "commodity index", "all commodity prices")),
+        ("energy", "Energy", "Energy commodity price index", ("energy commodity prices", "energy commodities index")),
+        ("nonenergy", "Non-energy **", "Non-energy commodity price index", ("non energy commodities", "nonenergy index")),
+        ("agriculture", "Agriculture **", "Agricultural commodity price index", ("agriculture prices", "agricultural commodities index")),
+        ("metals", "Metals  & Minerals", "Metals and minerals price index", ("industrial metal prices", "metals index")),
+        ("precious", "Precious Metals", "Precious metals price index", ("precious metals prices", "precious metals index")),
+    )
+    headings = {name.strip(): i for row in indices[5:9] for i, name in enumerate(row)
+                if isinstance(name, str) and name.strip()}
+    for key, column, label, aliases in index_specs:
+        i = headings[column]
+        values = {row[0].replace("M", "-"): row[i] for row in indices[9:]
+                  if isinstance(row[0], str) and re.fullmatch(r"[0-9]{4}M[0-9]{2}", row[0])
+                  and isinstance(row[i], (int, float)) and math.isfinite(row[i])}
+        result.append(series("commodity_index_" + key, label, FINANCIAL_GROUPS[11],
+                             "World Bank: Commodity Price Data (Pink Sheet)", WORLD_BANK,
+                             "World Bank commodity price index, based on nominal U.S. dollars. CC BY 4.0.",
+                             values, aliases=aliases, unit="index_level", horizon="Index (2010 = 100)",
+                             published=published))
+    return result
+
+
+def federal_reserve_series(specs, group):
+    observations = {}
+    for code, name, unit, horizon, aliases in specs:
+        link = "https://fred.stlouisfed.org/series/" + code
+        raw = fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?" + urlencode({"id": code}))
+        rows = csv_rows(raw)
+        by_day = {row["observation_date"]: numeric(row.get(code)) for row in rows}
+        if unit == "usd_billions":
+            by_day = {day: value / 1000 if value is not None else None for day, value in by_day.items()}
+        values = monthly_average(by_day)
+        observations[code] = series(code.lower(), name, FINANCIAL_GROUPS[group], "Federal Reserve Board via FRED", link,
+                                   "Monthly average of Federal Reserve Board observations distributed by FRED.",
+                                   values, aliases=aliases, unit=unit, horizon=horizon)
+    return list(observations.values())
+
+
+def exchange_rates():
+    return federal_reserve_series((
+        ("DTWEXBGS", "Nominal broad U.S. dollar index", "index_level", "Index (Jan. 2006 = 100)", ("dollar index", "broad dollar", "us dollar strength", "trade weighted dollar")),
+        ("DEXUSEU", "U.S. dollars per euro", "exchange_rate", "USD per EUR", ("eur usd", "euro dollar", "dollars per euro")),
+        ("DEXJPUS", "Japanese yen per U.S. dollar", "exchange_rate", "JPY per USD", ("usd jpy", "dollar yen", "yen exchange rate")),
+        ("DEXUSUK", "U.S. dollars per British pound", "exchange_rate", "USD per GBP", ("gbp usd", "pound dollar", "sterling exchange rate")),
+        ("DEXCAUS", "Canadian dollars per U.S. dollar", "exchange_rate", "CAD per USD", ("usd cad", "dollar canada", "canadian dollar exchange rate")),
+        ("DEXSZUS", "Swiss francs per U.S. dollar", "exchange_rate", "CHF per USD", ("usd chf", "dollar swiss franc", "swiss franc exchange rate")),
+        ("DEXCHUS", "Chinese yuan per U.S. dollar", "exchange_rate", "CNY per USD", ("usd cny", "dollar yuan", "yuan exchange rate")),
+    ), 9)
+
+
+def fed_balance_sheet():
+    return federal_reserve_series((
+        ("WALCL", "Federal Reserve total assets", "usd_billions", "Billions of current dollars", ("fed balance sheet", "fed assets", "fed balance sheet size")),
+        ("WRESBAL", "Reserve balances with Federal Reserve Banks", "usd_billions", "Billions of current dollars", ("bank reserves", "fed reserve balances", "reserve balances at the fed")),
+        ("WSHOMCB", "Federal Reserve holdings of mortgage-backed securities", "usd_billions", "Billions of current dollars", ("fed mbs holdings", "fed mortgage holdings", "fed mortgage backed securities")),
+        ("WSHOTSL", "Federal Reserve holdings of Treasury securities", "usd_billions", "Billions of current dollars", ("fed treasury holdings", "treasuries on fed balance sheet", "fed holdings of treasuries")),
+    ), 10)
+
+
 def budget():
     codes = {
         "1.8": ("federal_receipts", "Federal receipts", "Federal receipts", ("federal revenue", "government revenue", "tax receipts", "budget receipts")),
@@ -451,7 +558,8 @@ def main():
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
-                     ("mortgages", mortgage_rates), ("stocks", stock_funds)]
+                     ("mortgages", mortgage_rates), ("stocks", stock_funds), ("commodities", commodity_prices),
+                     ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
         if args.only != "financial":
             fiscal_previous = read_previous("fiscal-")

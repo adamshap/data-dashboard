@@ -307,8 +307,11 @@ function verify(entry,period) {
   const inflationAndUnemployment=entry.expected.action==="compare" && !entry.expected.types &&
     entry.expected.series==="inflation" && entry.expected.other==="unemployment" &&
     command?.action==="briefingChart" && command.broadTopics?.join()==="headline,unrate";
+  const gdpAndProduction=entry.expected.action==="compare" && !entry.expected.types &&
+    entry.expected.series==="Real GDP" && entry.expected.other==="Industrial production" &&
+    command?.action==="briefingChart" && command.broadTopics?.join()==="real_gdp,industrial_production";
   for (const [key,desired] of Object.entries(entry.expected)) {
-    if ((gdpAndSpending || inflationAndUnemployment) && ["action","series","other"].includes(key)) continue;
+    if ((gdpAndSpending || inflationAndUnemployment || gdpAndProduction) && ["action","series","other"].includes(key)) continue;
     const actual=key==="series" && Object.hasOwn(exactSeries,desired) && command?.series===exactSeries[desired]
       ? desired : command?.[key];
     if (key==="action" && Array.isArray(desired) ? !desired.includes(actual) :
@@ -338,7 +341,8 @@ function verify(entry,period) {
     if (actual.join()!==expected.join()) fail("chart selection",actual,expected);
   }
 }
-const selectedRoles=process.argv.includes("--professionals") ? Object.keys(profiles)
+const selectedRoles=process.argv.includes("--market-briefing") ? ["market-analyst","fed-briefing"]
+  : process.argv.includes("--professionals") ? Object.keys(profiles).filter(role=>!["market-analyst","fed-briefing"].includes(role))
   : process.argv.includes("--new-users") ? ["high-school","first-time-analyst"] : ["economist","student"];
 const names=process.argv.includes("--fed-questions") ? ["fed-question/questions"]
   : selectedRoles.flatMap(role=>[role+"/initial",role+"/followup"]);

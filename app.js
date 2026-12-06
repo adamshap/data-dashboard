@@ -11,6 +11,7 @@ const dashboardSources = [
   {prefix:"",origin:"Inflation",page:"index.html"},
   {prefix:"spending-",origin:"Real Activity",page:"spending.html"},
   {prefix:"labor-",origin:"Labor Market",page:"labor.html"},
+  {prefix:"pce-detail-",origin:"PCE Detail",genieOnly:true},
   {prefix:"financial-",origin:"Financial",genieOnly:true},
   {prefix:"fiscal-",origin:"Fiscal",genieOnly:true}
 ];
@@ -99,7 +100,7 @@ function isLaborView() { return typeof laborView !== "undefined" && laborView; }
 function isLaborSeries(s) { return isLaborView() || s.dashboardOrigin==="Labor Market"; }
 const housingLevelSeries=new Set(["real_residential","housing_starts","housing_permits","housing_under_construction","housing_completions","new_home_sales"]);
 function supportsActivityLevels(s) {
-  return housingLevelSeries.has(s.id) || (s.chart_only && s.measure_type==="nominal_activity") ||
+  return housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
     (s.measure_type==="real_activity" && ["Households","Businesses"].includes(s.family) && /dollars/.test(s.level_unit || ""));
 }
 function supportsSeriesLevels(s) { return isLaborSeries(s) || supportsActivityLevels(s); }
@@ -126,7 +127,7 @@ function selectedSeriesRate(s, rate) {
   if (rate !== "series" && rate !== "heatmap") return rate;
   if (isEmploymentCount(s)) return rate === "heatmap" ? "reported" : chartRates[s.id] === "change" ? "change" : "level";
   if (!hasSeriesRates(s)) return "reported";
-  const value = rate === "series" ? chartRates[s.id] || (s.chart_only && s.price_basis==="Nominal" ? "level" : "year") : "year";
+  const value = rate === "series" ? chartRates[s.id] || (s.chart_only && (s.price_basis==="Nominal" || s.detail_kind==="real") ? "level" : "year") : "year";
   const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
   if (supportsSeriesLevels(s) && resolved === "level" && s.levels?.some(Number.isFinite)) return resolved;
   if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
@@ -215,7 +216,7 @@ function seriesAxis(s) {
   }
   const borrowedLaborUnits=s.dashboardOrigin==="Labor Market" && !isLaborView() &&
     ["ratio","thousands","persons","weeks","hours","per_1000","index_level"].includes(s.unit);
-  const secondaryFinanceUnit=s.measure_type==="published_finance" && ["usd_billions","index_level","usd_share"].includes(s.unit);
+  const secondaryFinanceUnit=["published_finance","pce_detail"].includes(s.measure_type) && ["usd_billions","index_level","usd_share","commodity_price","exchange_rate"].includes(s.unit);
   if (!choice && (borrowedLaborUnits || secondaryFinanceUnit || ["real_flow","activity_level","probability"].includes(s.measure_type))) {
     const ids=chartInputIds();
     const primary=data.series.find(other=>ids.includes(other.id) && !isIndexMeasure(other) && other.measure_type !== "momentum" &&
@@ -417,7 +418,7 @@ function displaySeriesName(s, grouped = false) {
   if(grouped && s.id.startsWith('real_services_')) return ({real_services_housing:'Housing & utilities',real_services_health:'Health care',real_services_transport:'Transportation',real_services_recreation:'Recreation',real_services_food:'Food & accommodations',real_services_finance:'Finance & insurance',real_services_other:'Other',real_services_nonprofit:'Nonprofit institutions'})[s.id] || name.replace('Real PCE · ','');
   if(grouped && s.id === 'real_business') return 'Nonresidential fixed investment';
   if(grouped && s.id === 'real_data_centers') return 'Data centers';
-  if (s.price_basis) {
+  if (s.price_basis && s.measure_type!=="pce_detail") {
     const key=s.id.replace(/^(real|nominal)_/,"");
     const manufacturing={manufacturing_shipments:"Shipments · Total manufacturing",manufacturing_orders:"Orders · Total manufacturing",durable_shipments:"Shipments · Durable goods",durable_orders:"Orders · Durable goods",ex_transport_orders:"Orders · Durables ex transportation",core_capital_shipments:"Shipments · Nondefense capital ex aircraft",core_capital_orders:"Orders · Nondefense capital goods"};
     name=manufacturing[key] || name;
@@ -631,7 +632,8 @@ function displayValue(s, value) {
   if (value === null || value === undefined) return "—";
   if (s.unit === "billions") return format(value)+" bn";
   if (s.unit === "usd_billions") return format(value)+" $bn";
-  if (s.unit === "usd_share") return "$"+format(value);
+  if (s.unit === "usd_share" || s.unit === "commodity_price") return "$"+format(value);
+  if (s.unit === "exchange_rate") return format(value);
   if (s.unit === "index_level") return format(value);
   if (s.measure_type === "activity_level") return new Intl.NumberFormat("en-US",{maximumFractionDigits:s.unit === "thousands" ? 0 : 2}).format(value)+(s.unit === "thousands" ? " thousand" : " mn");
   if (s.unit === "index") return s.id === "scb_sentiment" ? value.toFixed(3) : format(value);
@@ -667,7 +669,9 @@ function valueScales(size, datasets = []) {
   scales.right={...scales.y,axis:"y",display:items.some(s=>seriesAxis(s)==="right"),position:"right",title:{display:true,text:axisLabel("right"),font},grid:{drawOnChartArea:false}};
   scales.sentimentLeft={...scales.sentiment,display:items.some(s=>seriesAxis(s)==="sentimentLeft"),position:"left"};
   if (datasets.some(d=>d.yAxisID==="analysis")) {
-    scales.analysis={axis:"y",position:"right",title:{display:true,text:"Derived values",font},
+    const derivedUnits=new Set(datasets.filter(d=>d.yAxisID==="analysis").map(d=>d.unit));
+    const derivedUnit=derivedUnits.size===1 ? {percent:"Percent",pp:"Percentage points"}[[...derivedUnits][0]] : undefined;
+    scales.analysis={axis:"y",position:"right",title:{display:true,text:derivedUnit || "Derived values",font},
       grid:{drawOnChartArea:false},ticks:{font}};
   }
   for (const axis of new Set(datasets.filter(d=>d.stack==="contributions").map(d=>d.yAxisID)))
@@ -1138,8 +1142,12 @@ function axisLabel(axis = "y") {
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
   const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
+  if (items.some(s=>["commodity_price","exchange_rate"].includes(s.unit))) {
+    const units=new Set(items.map(s=>s.horizon));
+    return units.size===1 ? items[0].horizon : "Mixed units";
+  }
   for (const [unit,label] of [["usd_billions","Billions of current dollars"],["index_level","Index"],["usd_share","Dollars per share"]]) {
-    if (items.some(s=>s.measure_type==="published_finance" && s.unit===unit))
+    if (items.some(s=>["published_finance","pce_detail"].includes(s.measure_type) && s.unit===unit))
       return items.every(s=>s.unit===unit) ? label : "Mixed units";
   }
   if (items.some(isActivityLevel)) {
@@ -1551,7 +1559,7 @@ function chartContextNote(text) {
 }
 function renderSources() {
   const sources=chartInputIds();
-  const staticCredits=sources.filter(id=>data.series.find(s=>s.id===id)?.measure_type!=="published_finance");
+  const staticCredits=sources.filter(id=>!["published_finance","pce_detail"].includes(data.series.find(s=>s.id===id)?.measure_type));
   document.querySelectorAll("[data-source-series]").forEach(entry => {
     entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, staticCredits);
   });
@@ -1583,7 +1591,15 @@ function renderSources() {
     host.replaceChildren();
     const documented=new Set([...document.querySelectorAll("[data-source-series]")].flatMap(entry=>entry.dataset.sourceSeries.split(/\s+/)));
     for (const source of dashboardSources) {
-      const members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id) && (source.genieOnly || !documented.has(s.id)));
+      let members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id) && (source.genieOnly || !documented.has(s.id)));
+      if (source.origin==="PCE Detail" && chartAnalysis.some(item=>item.kind==="pceExclusion")) {
+        const p=document.createElement("p"),link=document.createElement("a");
+        link.href="https://www.bea.gov/itable/national-gdp-and-personal-income";
+        link.textContent="BEA PCE detail tables";
+        p.append("Custom PCE inflation estimates remove components using their average spending shares across adjacent periods. ",link);
+        host.append(p);
+        members=members.filter(s=>selected.includes(s.id));
+      }
       if (!members.length) continue;
       if (source.genieOnly) {
         for (const s of members) {
@@ -1778,7 +1794,7 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
     : s.dashboardOrigin==="Labor Market" ? laborDisplay(s,raw,rate)
-    : s.measure_type==="published_finance" ? displayValue(s,raw)
+    : s.measure_type==="published_finance" || s.measure_type==="pce_detail" && !hasSeriesRates(s) ? displayValue(s,raw)
     : c.dataset.unit === "zscore" ? format(c.raw)+" SD · index "+format(raw)
     : c.dataset.unit === "share" ? raw==null ? "—" : raw.toFixed(3)+" share"
     : isActivityLevel(s) ? raw==null ? "—" : format(raw)+" "+
@@ -2944,6 +2960,7 @@ function pngAnalysisUnits(command,dataset) {
   // Nested transformations use the basis of their input, even after changing the original chart's rate.
   const origin=command.seriesInput || command.gapInput;
   const inherited=origin && pngAnalysisUnits(origin,dataset);
+  if (command.kind==="pceExclusion") return {unit:"%",horizon:pngHorizon(command.exclusionRate,command.quarterly)};
   const inputs=command.ids.map(id=>data.series.find(series=>series.id===id));
   const rates=inputs.map((series,i)=>{
     const rate=command.sourceRates?.[i] || (series && selectedSeriesRate(series,"series"));
@@ -3587,6 +3604,7 @@ const sourceAwareAliases={
   housing_starts:["new homes being built","new houses getting built","new houses started"],
 };
 function commandAliases(series) {
+  if (series.measure_type==="pce_detail") return [series.name,series.code,...series.aliases].filter(Boolean);
   const treasuryHorizon=series.id.match(/^exp_market_(1|5|10)$/)?.[1];
   return [...new Set([legendSeriesName(series),displaySeriesName(series),series.contribution_scope ? "" : pickerSeriesName(series),
     series.name,series.provider_name,series.code,series.id,...(series.aliases || []),...(sourceAwareAliases[series.id] || []),
@@ -4187,6 +4205,7 @@ function findCommandSeries(text,items) {
         compactLabels:tightness ? candidates.map(item=>laborTightnessChoices[item.id].label) : undefined};
     }
   }
+  const detailRate=series=>rate || (series.detail_kind==="price" && /\bprice index\b/i.test(name) ? "level" : undefined);
   const lookupKey=ChartCommands.indicatorBreakdownKey(query);
   const lookup=origin ? commandSourceLookup(origin) : commandLookup;
   const domestic=query.replace(/^(?:us of a|u s of a|us|u s|usa|u s a|united states(?: of america)?|american) +/,"");
@@ -4201,7 +4220,9 @@ function findCommandSeries(text,items) {
     const local=candidates.filter(s=>!s.dashboardOrigin);
     if (local.length) candidates=local;
   }
-  if (candidates.length===1) return {series:candidates[0],rate};
+  if (candidates.length>1 && candidates.every(item=>item.detail_kind && item.detail_kind===candidates[0].detail_kind &&
+      item.detail_label===candidates[0].detail_label)) candidates.sort((a,b)=>a.detail_line-b.detail_line).splice(1);
+  if (candidates.length===1) return {series:candidates[0],rate:detailRate(candidates[0])};
   if (candidates.length>1) {
     const dimension=group?.match(/ by (.+)$/)?.[1];
     const topic=indicatorTopicChoices[group];
@@ -4282,6 +4303,16 @@ function analysisInput(command, items, rate) {
   return {dates,values,sample,other:other && selectPeriod(other),period};
 }
 function deriveChartValues(command, items, rate) {
+  if (command.kind==="pceExclusion") {
+    const quarterly=command.quarterly;
+    const points=data.dates.map((day,i)=>({day,i})).filter(({day})=>!quarterly || +day.slice(5)%3===0);
+    const histories=command.ids.map(id=>items.find(s=>s.id===id)?.levels);
+    if (histories.some(history=>!history?.length)) return null;
+    const [prices,spending,...rows]=histories.map(history=>points.map(({i})=>history[i]));
+    const components=Array.from({length:rows.length/2},(_,i)=>rows.slice(2*i,2*i+2));
+    const values=ChartCommands.pceExclusionRates(prices,spending,components,command.exclusionRate,quarterly);
+    return {input:{dates:points.map(({day})=>day)},values};
+  }
   if (["cumulativeGrowth","normalizedIndex"].includes(command.kind)) {
     const series=items.find(s=>s.id===command.ids[0]);
     if (!series) return null;
@@ -5462,6 +5493,136 @@ function reorderStack(command) {
 function gapIndex() {
   return chartAnalysis.findLastIndex(overlay=>!overlay.gapBenchmark && (overlay.selectedGap || overlay.gapInput));
 }
+const expectationsPairs=[
+  ["market",10,1,"exp_market_10","exp_market_1","Treasury 10-year minus 1-year breakeven"],
+  ["market",5,1,"exp_market_5","exp_market_1","Treasury 5-year minus 1-year breakeven"],
+  ["market",10,5,"exp_market_10","exp_market_5","Treasury 10-year minus 5-year breakeven"],
+  ["market",55,1,"exp_market_5_5","exp_market_1","Treasury 5y5y forward minus 1-year breakeven"],
+  ["market",55,5,"exp_market_5_5","exp_market_5","Treasury 5y5y forward minus 5-year breakeven"],
+  ["market",55,10,"exp_market_5_5","exp_market_10","Treasury 5y5y forward minus 10-year breakeven"],
+  ["ny",5,1,"exp_ny_5","exp_ny_1","New York Fed 5-year minus 1-year survey"],
+  ["ny",3,1,"exp_ny_3","exp_ny_1","New York Fed 3-year minus 1-year survey"],
+  ["ny",5,3,"exp_ny_5","exp_ny_3","New York Fed 5-year minus 3-year survey"],
+  ["michigan",510,1,"exp_mich_5_10","exp_mich_1","Michigan 5–10-year minus 1-year survey"],
+  ["cleveland",10,1,"exp_cleveland_10","exp_cleveland_1","Cleveland Fed 10-year minus 1-year model"],
+  ["cleveland",5,1,"exp_cleveland_5","exp_cleveland_1","Cleveland Fed 5-year minus 1-year model"],
+  ["cleveland",10,5,"exp_cleveland_10","exp_cleveland_5","Cleveland Fed 10-year minus 5-year model"],
+  ["spf",10,1,"exp_spf_cpi_10","exp_spf_cpi_1","SPF CPI 10-year minus 1-year"],
+  ["spf",10,.25,"exp_spf_pce_10","exp_spf_pce_next","SPF PCE 10-year minus next quarter"],
+];
+function showExpectationsSpread(command) {
+  const matches=expectationsPairs.filter(([source,long,short,a,b])=>
+    (!command.source || source===command.source) &&
+    (!command.longYears || long===command.longYears || long===510 && [5,10].includes(command.longYears)) &&
+    (!command.shortYears || short===command.shortYears) && data.series.some(s=>s.id===a) && data.series.some(s=>s.id===b));
+  if (!matches.length) return {error:"No matching inflation-expectations pair. Try a different source or horizon."};
+  const choiceKey=["expectations-spread",command.source,command.longYears,command.shortYears,command.reverse].join(":");
+  const choice=matches.length===1 ? matches[0] : matches.find(([, , ,a,b])=>(a+"_"+b)===commandChoiceOverrides?.get(choiceKey));
+  const labelFor=([,,,,,label])=>command.reverse ? label.split(" minus ").reverse().join(" minus ") : label;
+  if (!choice) return {error:"Which inflation expectations should I compare?",choiceKey,
+    candidates:matches.map(pair=>({id:pair[3]+"_"+pair[4],name:labelFor(pair)})),choiceLabels:matches.map(labelFor)};
+  const [ , , ,long,short]=choice, [a,b]=command.reverse ? [short,long] : [long,short];
+  return showGap({...command,action:"namedGap",series:"["+a+"]",other:"["+b+"]"});
+}
+
+function pceBasketCategories(text,rows) {
+  const keys=new Map([
+    ["food",73],["groceries",73],["food and energy",370],["energy",371],["gasoline",115],
+    ["gas",115],["finance",252],["financial services",252],["financial services and insurance",252],
+    ["health care",172],["healthcare",172],["health",172],
+    ["rent",154],["shelter",153],["used cars",12],["used vehicles",12],
+  ]);
+  const query=part=>commandSeriesKey(part.replace(/^(?:the |pce )/i,"").replace(/ (?:prices|inflation|spending|pce)$/i,""));
+  const lookup=ChartCommands.createSeriesLookup(rows.map(row=>({item:{id:row.id},keys:[
+    commandSeriesKey(row.detail_label),...row.aliases.map(query),
+  ]})),new Map(),new Map());
+  const match=part=>{
+    const key=query(part);
+    const explicit=key.match(/^pce detail price (\d+)$/)?.[1];
+    const chosen=keys.get(key);
+    if (chosen || explicit) return rows.filter(row=>row.detail_line===Number(chosen || explicit));
+    const ids=lookup.candidates(key).ids || [];
+    return rows.filter(row=>ids.includes(row.id));
+  };
+  const whole=match(text);
+  if (whole.length===1) return [whole];
+  const parts=text.split(/\s*,\s*(?:and )?|\s+(?:and|plus|as well as)\s+|\s*&\s*/i);
+  if (parts.length===1) return [whole];
+  return parts.map(match);
+}
+
+async function showPceBasket(command) {
+  const snapshot=data;
+  const rows=snapshot.series.filter(s=>s.detail_kind==="price");
+  if (!rows.length) return {error:"Detailed BEA PCE data are temporarily unavailable."};
+  const categories=pceBasketCategories(command.exclude,rows);
+  const chosen=categories.map((choices,i)=>{
+    const key="pce-basket:"+command.exclude+":"+i;
+    if (choices.length===1) return {row:choices[0]};
+    const row=choices.find(choice=>choice.id===commandChoiceOverrides?.get(key));
+    return row ? {row} : choices.length ? {error:"Which PCE category should I exclude?",choiceKey:key,candidates:choices,
+      choiceLabels:choices.map(choice=>choice.detail_label)} : {error:"No BEA PCE category matches “"+command.exclude+"”."};
+  });
+  const problem=chosen.find(option=>option.error);
+  if (problem) return problem;
+  const numbers=new Set(chosen.map(({row})=>row.detail_line));
+  if (numbers.has(1)) return {error:"Choose a component of PCE to exclude."};
+  if (numbers.has(370) || (numbers.has(73) && numbers.has(371))) {numbers.delete(73);numbers.delete(371);numbers.add(370);}
+  const official=command.basis==="headline" && numbers.size===1 ? ({73:372,371:373,370:374})[[...numbers][0]] : undefined;
+  if (official) {
+    const request={...command,broadTopics:["pce_detail_price_"+official],type:"line"};
+    return command.addToChart ? addChartSeries({...request,action:"select",series:"[pce_detail_price_"+official+"]"},"") : showBriefingChart(request);
+  }
+  const base=command.basis==="core" ? 374 : 1;
+  const exempt=new Set([73,113,169,370,371]);
+  // Use published core equivalents, or split the few parent categories that include energy.
+  const coreEquivalent={2:[375],150:[376],152:[153,166],165:[166]};
+  const parts=rows.filter(row=>numbers.has(row.detail_line) && !row.detail_ancestors.some(line=>numbers.has(line)));
+  const replaceCore=row=>{
+    const line=row.detail_line;
+    if (exempt.has(line) || row.detail_ancestors.some(parent=>exempt.has(parent))) return [];
+    if (coreEquivalent[line]) return coreEquivalent[line];
+    if ([72,151].includes(line)) return rows.filter(child=>child.detail_ancestors.at(-1)===line).flatMap(replaceCore);
+    return [line];
+  };
+  let excluded=command.basis==="core" ? parts.flatMap(replaceCore) : parts.map(row=>row.detail_line);
+  if (excluded.includes(370) || excluded.includes(371)) {
+    const blocked=excluded.includes(370) ? [73,113,169,371] : [113,169];
+    excluded=excluded.filter(line=>!blocked.includes(line) && !rows.find(row=>row.detail_line===line)?.detail_ancestors.some(ancestor=>blocked.includes(ancestor)));
+  }
+  excluded=[...new Set(excluded)];
+  if (!excluded.length) return {error:"Core PCE already excludes the requested categories."};
+  if (excluded.includes(base) || excluded.some(line=>line>=377))
+    return {error:"Choose components of the requested PCE basket. Market-based PCE overlaps the full basket."};
+  const ids=[base,...excluded].flatMap(line=>["pce_detail_price_"+line,"pce_detail_nominal_"+line]);
+  if (ids.some(id=>!snapshot.series.some(s=>s.id===id))) return {error:"BEA does not publish both prices and spending for every requested category."};
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load the BEA component histories. Try again."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const quarterly=command.addToChart && quarterlyChart();
+  const rate=command.rate || "year";
+  if (!["monthly","annualized","three","six","year"].includes(rate) ||
+      quarterly && ["monthly","annualized"].includes(rate)) return {error:"Choose a growth rate that matches the chart frequency."};
+  const label=(command.basis==="core" ? "Core PCE" : "PCE")+" excluding "+
+    new Intl.ListFormat("en").format(chosen.map(({row})=>row.detail_label));
+  const entry={kind:"pceExclusion",ids,quarterly,exclusionRate:rate,sourceUnit:"percent",
+    label:label+" · "+({monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized",year:"y/y"})[rate],
+    style:{type:"line",line:"regular"}};
+  const inputs=ids.map(id=>snapshot.series.find(s=>s.id===id)).map(s=>quarterly ? asQuarterlySeries(s,data.dates) : s);
+  const result=deriveChartValues(entry,inputs,"series");
+  const period=command.period || (command.months ? recentCommandPeriod(command.months) : null);
+  if (!result?.values.some((value,i)=>Number.isFinite(value) && (!period || result.input.dates[i]>=period[0] && result.input.dates[i]<=period[1])))
+    return {error:"These exclusions have no usable BEA price and spending overlap for the requested dates."};
+  if (command.addToChart && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  if (!command.addToChart) {
+    chartAnalysis.splice(0,chartAnalysis.length,entry);
+    await changeSelection([]);
+  } else chartAnalysis.push(entry);
+  if (period) setCommandDateRange(period);
+  draw();renderSources();
+  return {message:"Showing "+entry.label+" (Chart Genie estimate)."};
+}
+
 async function showGap(command) {
   const snapshot=data;
   const named=command.action==="namedGap";
@@ -5924,6 +6085,13 @@ function showEventPeriod([from,to]) {
 }
 const cyclicalPceChoiceKey="cyclical-pce-mode";
 async function runChartCommand(input,prepared) {
+  const benchmark=String(input).match(/\b(s\s*(?:&|and)\s*p\s*500|sp500|nasdaq(?:[ -]?(?:composite|100))?)\b/i)?.[1];
+  if (benchmark && !/\b(?:fund|proxy|tsp)\b/i.test(input)) {
+    const sp=/^s/i.test(benchmark), ndx=/100$/.test(benchmark);
+    return {message:"Open the official index chart.",links:[sp
+      ? ["S&P 500","https://www.spglobal.com/spdji/en/indices/equity/sp-500/"]
+      : [ndx ? "Nasdaq-100" : "Nasdaq Composite","https://indexes.nasdaqomx.com/Index/Overview/"+(ndx ? "NDX" : "COMP")]]};
+  }
   let command=prepared || ChartCommands.parse(input);
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
   if (command?.action==="cyclicalPceChoice") {
@@ -6289,6 +6457,8 @@ async function executeChartCommand(input,prepared) {
     if (contextualSeries.test(command.series) || contextualSeries.test(operand.name))
       return applyToPlottedSeries({...command,rate:command.rate || operand.rate,...(intent==="add" ? {addToChart:true} : {})});
   }
+  if (command.action==="pceBasket") return showPceBasket(command);
+  if (command.action==="expectationsSpread") return showExpectationsSpread(command);
   if (command.action==="contributions") return showContributions(command,intent);
   if (command.action==="color") return requestPlotColor(command);
   if (command.action==="removeReference") {
@@ -7173,6 +7343,7 @@ function initChartCommands() {
     result.textContent="";
     const messages=[];
     let completion,referencePrompt,styleOutcome,seriesOutcome,completedChart,showHelp;
+    const links=[];
     commandChoiceOverrides=choices;
     try {
       await prepareCatalogs();
@@ -7193,6 +7364,7 @@ function initChartCommands() {
         showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
+        if (outcome.links) links.push(...outcome.links);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
         if (outcome.stylePrompt) {styleOutcome=outcome;break;}
         if (outcome.completion) {
@@ -7212,6 +7384,12 @@ function initChartCommands() {
         if (index===parts.length-1 && parsed?.action!=="chartHelp" && chart?.data.datasets.length) completedChart=true;
       }
       result.textContent=messages.join(" ");
+      for (const [label,url] of links) {
+        const link=document.createElement("a");
+        link.href=url;
+        link.textContent=label;
+        result.append(" ",link);
+      }
       if (seriesOutcome) showSeriesPrompt(seriesOutcome.outcome,seriesOutcome.parts,commandChoiceOverrides);
       else if (styleOutcome) showStylePrompt(styleOutcome);
       else if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
