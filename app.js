@@ -7375,6 +7375,7 @@ function initChartCommands() {
     buttonFor("Add unemployment rate",""),
     buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade Mar–Jun 2020"),
     buttonFor("Show the last 5 years","","Last 5 years"),
+    buttonFor("Normalize Core PCE to 100 in January 2020",""),
     buttonFor("Make this a bar chart","","Use bars"),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
     buttonFor("Go back to January 2020","","Start in Jan 2020"),
