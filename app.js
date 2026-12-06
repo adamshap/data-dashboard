@@ -46,6 +46,7 @@ const chartAnalysis = [];
 const chartYBounds = {};
 const chartEvents = [];
 let lastChartPlot, recentEventLine, contributionStack, spendingRankingContext;
+let scatterView, displayedScatter;
 let recessionChart, recessionQuery;
 let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData;
 let treasuryCurveChecked=0;
@@ -73,6 +74,9 @@ if(savedView) {
   if (typeof savedView.recessionQuery==="string" && savedView.recessionQuery.length<=600)
     recessionQuery=savedView.recessionQuery;
   lastChartPlot=savedView.lastChartPlot;
+  if (savedView.scatterView && [savedView.scatterView.x,savedView.scatterView.y].every(axis=>
+    axis && (typeof axis.id==="string" || typeof axis.analysis==="string")))
+    scatterView=savedView.scatterView;
   if (/^pce_detail_nominal_\d+$/.test(savedView.spendingRankingContext?.id) &&
       typeof savedView.spendingRankingContext.growth==="boolean")
     spendingRankingContext=savedView.spendingRankingContext;
@@ -102,7 +106,7 @@ function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
   return {schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
-    recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
+    recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
     range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
 }
 function rememberViewPreferences() {
@@ -2134,7 +2138,186 @@ function seriesAtChartClick(chart, event) {
   }
   return closestLine;
 }
+function scatterAxis(ref,quarterly) {
+  if (ref.analysis) {
+    const index=chartAnalysis.findIndex(line=>line.label===ref.analysis);
+    const entry=chartAnalysis[index];
+    if (!entry) return null;
+    const result=deriveChartValues(entry,chartSeries(chartInputIds()),$("rate").value);
+    if (!result) return null;
+    const {unit}=pngAnalysisUnits(entry,{unit:entry.sourceUnit,analysisIndex:index});
+    return {name:entry.label,axis:[entry.label,unit].filter(Boolean).join(" · "),unit,
+      ids:entry.ids,values:new Map(result.input.dates.map((date,i)=>[date,result.values[i]]))};
+  }
+  const source=data.series.find(item=>item.id===ref.id);
+  if (!source) return null;
+  const item=quarterly ? asQuarterlySeries(source,data.dates) : source;
+  const rate=ref.rate || selectedSeriesRate(item,"series");
+  const values=chartValuesFor(item,rate,{divisor:1,normalized:false});
+  const unit=isIndexMeasure(item) ? "std. dev." : rate==="level" ? item.level_unit
+    : rate==="change" ? "thousands" : pngUnitLabel(item.unit || "percent");
+  const name=legendSeriesName(item);
+  const horizon=pngHorizon(rate,quarterly);
+  return {name,unit,axis:[name,[unit,horizon].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+    ids:[source.id],stock:source.stock_closes,values:new Map(data.dates.map((date,i)=>[date,values?.[i]]))};
+}
+function scatterModel(view,start,end) {
+  const quarterly=[view.x,view.y].some(ref=>ref.id ? data.series.some(item=>item.id===ref.id && item.frequency==="Quarterly")
+    : chartAnalysis.some(line=>line.label===ref.analysis && line.quarterly));
+  const x=scatterAxis(view.x,quarterly),y=scatterAxis(view.y,quarterly);
+  if (!x || !y) return null;
+  const daily=x.stock && y.stock && !quarterly;
+  const horizontal=daily ? new Map(x.stock) : x.values;
+  const vertical=daily ? new Map(y.stock) : y.values;
+  const points=[];
+  for (const [date,value] of horizontal) {
+    const month=date.slice(0,7), paired=vertical.get(date);
+    if (month<start || month>end || (quarterly && +month.slice(5)%3) || !Number.isFinite(value) || !Number.isFinite(paired)) continue;
+    points.push({x:value,y:paired,date});
+  }
+  const sources=[...new Set([...x.ids,...y.ids].map(id=>data.series.find(item=>item.id===id)?.source).filter(Boolean))];
+  const first=points[0]?.date,last=points.at(-1)?.date;
+  const span=first ? (first===last ? chartDateLabel(first) : chartDateLabel(first)+" – "+chartDateLabel(last)) : "";
+  const cadence=daily ? "daily" : quarterly ? "quarterly" : "monthly";
+  const summary=points.length ? points.length.toLocaleString("en")+" paired "+cadence+" observations  ·  "+span : "No paired observations in this date range.";
+  return {x,y,points,sources,summary,title:y.name+" vs. "+x.name,regression:view.regression ? ScatterChart.fit(points) : null};
+}
+function drawScatter() {
+  const controls=$("scatter-heading");
+  const canvas=$("chart"), shell=canvas.parentElement;
+  if (scatterView && [scatterView.x,scatterView.y].some(ref=>ref.id && !selected.includes(ref.id) ||
+      ref.analysis && !chartAnalysis.some(entry=>entry.label===ref.analysis))) scatterView=undefined;
+  displayedScatter=scatterView && scatterModel(scatterView,$("start").value,$("end").value);
+  controls.hidden=!displayedScatter;
+  shell.classList.toggle("scatter-active",Boolean(displayedScatter));
+  $("legend").hidden=Boolean(displayedScatter);
+  const recessionLabel=$("recessions").closest("label");
+  if (recessionLabel) recessionLabel.hidden=Boolean(displayedScatter);
+  if (!displayedScatter) {
+    if (chart?.config.type==="scatter") {chart.destroy();chart=undefined;}
+    canvas.setAttribute("aria-label","Selected economic series over time. Exact chart values are available in the CSV download.");
+    return false;
+  }
+  const model=displayedScatter, hasPoints=Boolean(model.points.length);
+  $("scatter-title").textContent=model.title;
+  $("scatter-summary").textContent=model.summary;
+  $("scatter-regression").checked=Boolean(scatterView.regression);
+  const equation=$("scatter-equation");
+  equation.hidden=!scatterView.regression;
+  equation.textContent=model.regression ? [model.regression.equation,model.regression.statistic].filter(Boolean).join("   ·   ")
+    : "A regression needs at least three paired observations and variation on the horizontal axis.";
+  $("empty-chart").hidden=true;
+  $("chart-tooltip").hidden=true;
+  $("chart-style-hint").hidden=true;
+  $("chart-note").textContent="";
+  $("chart-context-note").hidden=true;
+  renderChartAnalysis([]);
+  syncDateSlider(true);
+  updateDateRangeLabel();
+  for (const id of ["csv","png","share"]) $(id).disabled=!hasPoints;
+  canvas.setAttribute("aria-label",model.title+". "+model.summary+ (model.regression ? " "+model.regression.equation : ""));
+  const config=ScatterChart.configuration(model,{width:shell.clientWidth});
+  if (chart?.config.type==="scatter") {
+    chart.data=config.data;
+    chart.options=config.options;
+    chart.update("none");
+  } else {
+    chart?.destroy();
+    chart=new Chart(canvas,config);
+  }
+  rememberViewPreferences();
+  return true;
+}
+async function showScatter(command) {
+  const snapshot=data;
+  if (command.pairRequired) return {error:"Name a series for each axis, such as “Scatter CPI against unemployment.”",keepChart:true};
+  const named=Boolean(command.series && command.other);
+  let axes;
+  if (named) {
+    const matches=[command.series,command.other].map(name=>findCommandSeries(name,snapshot.series));
+    const error=matches.find(match=>match.error);
+    if (error) return {...error,keepChart:true};
+    const ids=matches.map(match=>match.series.id);
+    if (ids[0]===ids[1]) return {error:"Choose two different series for the scatter plot.",keepChart:true};
+    try {await DashboardData.ensure(snapshot,ids);}
+    catch {return {error:"Could not load those series.",keepChart:true};}
+    if (data!==snapshot) return {error:"The data changed while loading. Try again.",keepChart:true};
+    const quarterly=matches.some(match=>match.series.frequency==="Quarterly");
+    axes=matches.map((match,i)=>{
+      const requested=command.scatterRates?.[i] || match.rate;
+      const item=quarterly ? asQuarterlySeries(match.series,snapshot.dates) : match.series;
+      return {id:item.id,rate:requested ? commandRateChoice(item,requested,quarterly) : undefined,requested};
+    });
+    if (axes.some(axis=>axis.requested && !axis.rate))
+      return {error:"One series does not publish the requested rate at this frequency.",keepChart:true};
+  } else if (scatterView) {
+    axes=[scatterView.y,scatterView.x];
+  } else {
+    const eligible=new Set(plottedAnalysisDatasets());
+    axes=chart?.data.datasets.filter((dataset,index)=>chart.isDatasetVisible(index) &&
+      (dataset.seriesId || eligible.has(dataset))).map(dataset=>dataset.seriesId
+      ? {id:dataset.seriesId} : {analysis:chartAnalysis[dataset.analysisIndex].label});
+    if (axes?.length!==2) return {error:"Plot two series or name the horizontal and vertical series.",keepChart:true};
+  }
+  const [y,x]=axes;
+  const view={x,y,regression:Boolean(command.regression)};
+  const oldest=snapshot.dates[0],newest=snapshot.dates.at(-1);
+  const months=command.months || (Number(command.years)>0 ? Number(command.years)*12 : 0);
+  const explicit=command.period || command.fullHistory || months;
+  const period=command.period ? ChartCommands.bounds([command.period[0] || oldest,command.period[1] || newest])
+    : command.fullHistory ? [oldest,newest] : [$("start").value,$("end").value];
+  if (!period) return {error:"Give a valid date range for the scatter plot.",keepChart:true};
+  let model=scatterModel(view,...(months ? [oldest,newest] : period));
+  if (months && model?.points.length) {
+    const last=model.points.at(-1).date.slice(0,7);
+    period.splice(0,2,snapshot.dates[Math.max(0,snapshot.dates.indexOf(last)-months+1)],last);
+    model=scatterModel(view,...period);
+  }
+  if (!explicit && named && model?.points.length<2) {
+    model=scatterModel(view,oldest,newest);
+    if (model?.points.length>=2) period.splice(0,2,model.points[0].date.slice(0,7),model.points.at(-1).date.slice(0,7));
+  }
+  if ((model?.points.length || 0)<2)
+    return {error:"Those series have fewer than two paired observations in the requested date range.",keepChart:true};
+  if (named) {
+    scatterView=undefined;
+    chartAnalysis.length=0;
+    for (const axis of axes) if (axis.rate) chartRates[axis.id]=axis.rate;
+    applySelection(axes.map(axis=>axis.id));
+  }
+  scatterView=view;
+  setCommandDateRange(period);
+  draw();renderSources();
+  return {message:"Showing "+model.title+" as a scatter plot."+
+    (view.regression && !model.regression ? " The paired observations do not support a regression." : "")};
+}
+function setScatterRegression(enabled) {
+  if (!scatterView) return {error:"Open a scatter plot before adding a regression.",keepChart:true};
+  scatterView={...scatterView,regression:enabled};
+  draw();
+  return {message:enabled ? displayedScatter?.regression ? "Showing the regression line and equation."
+    : "The paired observations do not support a regression." : "Hid the regression line and equation."};
+}
+function exitScatter() {
+  if (!scatterView) return {message:"Showing the time series."};
+  scatterView=undefined;
+  draw();
+  return {message:"Showing the same series over time."};
+}
+function initScatterControls() {
+  $("scatter-regression").onchange=event=>{
+    const before=captureChartEdit();
+    setScatterRegression(event.target.checked);
+    rememberChartEdit(before);
+  };
+  $("scatter-exit").onclick=()=>{
+    const before=captureChartEdit();
+    exitScatter();
+    rememberChartEdit(before);
+  };
+}
 function draw() {
+  if (chartGenie && drawScatter()) return;
   rememberViewPreferences();
   updateDateRangeLabel();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
@@ -3175,8 +3358,11 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
   ];
 }
 if (!overviewPage) $("csv").onclick = () => {
-  const rows=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
-  for (const dataset of chart.data.datasets.filter(item=>item.isAnalysis)) {
+  const rows=displayedScatter ? [
+    ["Date",displayedScatter.x.axis,displayedScatter.y.axis],
+    ...displayedScatter.points.map(({date,x,y})=>[date,x,y])
+  ] : chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
+  for (const dataset of displayedScatter ? [] : chart.data.datasets.filter(item=>item.isAnalysis)) {
     rows[0].push(dataset.label);
     rows.slice(1).forEach((row,i)=>row.push(dataset.data[i] ?? ""));
   }
@@ -3195,6 +3381,7 @@ if (!overviewPage) $("csv").onclick = () => {
   );
 };
 function chartTitle() {
+  if (displayedScatter) return displayedScatter.title;
   const items=selected.map(id=>data.series.find(s=>s.id===id));
   if (typeof chartGenie!=="undefined" && chartGenie && !chartAnalysis.length) {
     const ids=items.map(item=>item.id);
@@ -3377,6 +3564,7 @@ const exportInsetLegend = {
 };
 async function createChartPNG(title = chartTitle()) {
   await document.fonts.ready;
+  if (displayedScatter) return createScatterPNG(displayedScatter,title);
   const canvas = document.createElement("canvas");
   canvas.width = 2400;
   canvas.height = 1400;
@@ -3464,6 +3652,41 @@ async function createChartPNG(title = chartTitle()) {
       else reject(new Error("PNG export failed"));
     }, "image/png"),
   );
+}
+function createScatterPNG(model,title) {
+  const canvas=document.createElement("canvas");
+  canvas.width=2400;canvas.height=1400;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#fff";
+  ctx.fillRect(0,0,2400,1400);
+  ctx.fillStyle="#203942";
+  ctx.font='600 54px "Source Sans"';
+  const lines=title ? canvasLines(ctx,title,2220) : [];
+  lines.forEach((line,i)=>ctx.fillText(line,90,95+i*60));
+  let detail=lines.length ? 145+(lines.length-1)*60 : 82;
+  ctx.font='28px "Source Sans"';
+  ctx.fillStyle="#49636d";
+  ctx.fillText(model.summary,90,detail);
+  if (model.regression) {
+    detail+=49;
+    ctx.fillStyle="#9d4834";
+    ctx.font='600 31px "Source Sans"';
+    ctx.fillText("Linear regression   ·   "+[model.regression.equation,model.regression.statistic].filter(Boolean).join("   ·   "),90,detail);
+  }
+  ctx.font='25px "Source Sans"';
+  const sources=canvasLines(ctx,"Sources: "+model.sources.join(", "),2220);
+  const sourceTop=1340-(sources.length-1)*29;
+  ctx.fillStyle="#49636d";
+  sources.forEach((source,i)=>ctx.fillText(source,90,sourceTop+i*29));
+  ctx.strokeStyle="#d3e1e5";
+  ctx.beginPath();ctx.moveTo(90,sourceTop-43);ctx.lineTo(2310,sourceTop-43);ctx.stroke();
+  const top=detail+29;
+  const plot=document.createElement("canvas");
+  plot.width=2220;plot.height=sourceTop-60-top;
+  const renderer=new Chart(plot,ScatterChart.configuration(model,{width:plot.width,exporting:true}));
+  ctx.drawImage(plot,90,top);
+  renderer.destroy();
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob ? resolve(blob) : reject(Error("PNG export failed")),"image/png"));
 }
 async function exportChart(mode, title) {
   const button = $(mode === "share" ? "share" : "png"),
@@ -6864,6 +7087,7 @@ async function restoreChartEdit(previous) {
   lastChartPlot=previous.lastChartPlot;
   spendingRankingContext=previous.spendingRankingContext;
   contributionStack=previous.contributionStack;
+  scatterView=previous.scatterView;
   activityChartStyle=previous.chartType;
   manufacturingBasis=previous.manufacturingBasis;
   $("recessions").checked=previous.recessions && !$("recessions").disabled;
@@ -6893,7 +7117,7 @@ async function restoreChartEdit(previous) {
 }
 const primaryPlotCommands=new Set([
   "range","compare","briefingChart","catalogQuestion","categoryPriceIndex","contributions","pceBasket","cpiBasket",
-  "expectationsSpread","cyclicalPceChoice","cyclicalComponentOnly","addChartSeries","select","repeatChart","anchoredPath","spendingRanking",
+  "expectationsSpread","cyclicalPceChoice","cyclicalComponentOnly","addChartSeries","select","repeatChart","anchoredPath","spendingRanking","scatterPlot",
 ]);
 function showPrimaryChart() {
   if (treasuryCurveQuery) clearTreasuryCurve();
@@ -6912,6 +7136,11 @@ async function runChartCommand(input,prepared) {
   let outcome;
   try {
     outcome=await executeSubmittedChartCommand(input,command);
+    if (!outcome.error && scatterView && command && command.action!=="scatterPlot" &&
+        primaryPlotCommands.has(command.action) && (command.action!=="range" || command.series)) {
+      scatterView=undefined;
+      draw();
+    }
     if (before && !outcome.error && !outcome.completion && !outcome.stylePrompt && !outcome.showHelp && !outcome.links) {
       if (command?.action==="treasuryCurve" && recessionQuery) {
         clearRecessionComparison();
@@ -7336,7 +7565,7 @@ async function executeChartCommand(input,prepared) {
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
     explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || parsed?.allPlotted ||
-      ["industry","demographics","spendingRanking","followUpPeriod","editTrendStart","chooseTrendStart"].includes(parsed?.action) || parsed?.datedTrend ?
+      ["industry","demographics","spendingRanking","followUpPeriod","editTrendStart","chooseTrendStart","scatterPlot","scatterRegression","scatterExit"].includes(parsed?.action) || parsed?.datedTrend ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
@@ -7459,6 +7688,11 @@ async function executeChartCommand(input,prepared) {
     draw();
     return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+".",eventLine:shade ? undefined : event};
   }
+  if (command.action==="scatterPlot") return showScatter(command);
+  if (command.action==="scatterRegression") return setScatterRegression(command.regression);
+  if (scatterView && command.action==="overlay" && command.kind==="trend" && command.trend==="linear" && !command.series)
+    return setScatterRegression(true);
+  if (command.action==="scatterExit") return exitScatter();
   if (command.action==="spendingRanking") return showSpendingRanking(command);
   if (command.action==="followUpPeriod") {
     const period=followUpPeriod(command);
@@ -8071,6 +8305,7 @@ function initChartCommands() {
     buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
     buttonFor("Show PCE excluding gasoline","","PCE without gasoline"),
     buttonFor("Make this a bar chart","","Use bars"),
+    buttonFor("Scatter CPI inflation vs unemployment with a regression line","","Scatter with regression"),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
     buttonFor("Go back to January 2020","","Start in Jan 2020"),
     buttonFor("Add recession bars","","Recession bars"),
@@ -8331,6 +8566,7 @@ function initChartCommands() {
   updateSuggestions();
 }
 if (!overviewPage) initChartCommands();
+if (chartGenie) initScatterControls();
 for (const event of ["inflation-data-updated","activity-data-updated","labor-data-updated"]) {
   window.addEventListener(event,()=>{
     const query=recessionQuery;

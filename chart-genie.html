@@ -32,6 +32,7 @@
     <script src="assets/chart-commands.js" defer></script>
     <script src="assets/stock-indexes.js" defer></script>
     <script src="assets/cpi-basket.js" defer></script>
+    <script src="assets/scatter-chart.js" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
@@ -145,6 +146,17 @@
           <div id="legend" aria-label="Selected indicators"></div>
         </div>
         <p class="chart-feedback" id="chart-feedback" role="status"></p>
+        <section id="scatter-heading" class="scatter-heading" aria-label="Scatter plot controls" hidden>
+          <div class="scatter-info">
+            <h3 id="scatter-title"></h3>
+            <p id="scatter-summary"></p>
+          </div>
+          <div class="scatter-actions">
+            <label><input type="checkbox" id="scatter-regression" /> Show regression</label>
+            <button type="button" id="scatter-exit">Time series</button>
+          </div>
+          <p id="scatter-equation" role="status" hidden></p>
+        </section>
         <div class="canvas-wrap">
           <p id="empty-chart" hidden>
             Choose a series to start charting.

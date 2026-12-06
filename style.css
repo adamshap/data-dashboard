@@ -1953,5 +1953,70 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
   .dashboard-tabs a { font-size:13px; padding-inline:2px; }
 }
 #unanswered-chart { margin: 1rem 0; }
-.unanswered-chart :is(.canvas-wrap, .chart-actions, .chart-legend-row, .recession-comparison,
+.unanswered-chart :is(.canvas-wrap, .chart-actions, .chart-legend-row, .scatter-heading, .recession-comparison,
   #chart-analysis-legend, #chart-event-legend) { display: none; }
+.scatter-heading:not([hidden]) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:.65rem 1.4rem;
+  align-items:center;
+  padding:.3rem .25rem .7rem;
+  border-bottom:1px solid #e1eaed;
+}
+.scatter-info h3 {
+  margin:0;
+  color:#203942;
+  font-size:clamp(1.15rem,2.3vw,1.45rem);
+  font-weight:600;
+  line-height:1.2;
+  text-wrap:balance;
+}
+.scatter-info p {
+  margin:.2rem 0 0;
+  color:#49636d;
+  font-size:.94rem;
+}
+.scatter-actions {
+  display:flex;
+  gap:.65rem 1rem;
+  align-items:center;
+  flex-wrap:wrap;
+  color:#203942;
+  font-size:.92rem;
+}
+.scatter-actions label {
+  display:inline-flex;
+  align-items:center;
+  gap:.35rem;
+}
+.scatter-actions input { accent-color:#216c83; }
+.scatter-actions button {
+  background:#f2f7f8;
+  color:#203942;
+  border:1px solid #ccdce0;
+  border-radius:5px;
+  padding:.22rem .65rem;
+  font:inherit;
+}
+.scatter-actions button:hover { background:#e5f0f2; }
+#scatter-equation {
+  grid-column:1/-1;
+  width:fit-content;
+  max-width:100%;
+  margin:0;
+  padding:.28rem .6rem;
+  color:#823c2b;
+  background:#fbf3ee;
+  border-left:3px solid #9d4834;
+  font-variant-numeric:tabular-nums;
+  font-size:.93rem;
+}
+.canvas-wrap.scatter-active { height:clamp(390px,48vw,545px); margin-top:.45rem; }
+body[data-dashboard="genie"] .chart-legend-row:has(#legend[hidden]) { display:none; }
+body[data-dashboard="genie"] .recession-option[hidden] { display:none; }
+@media (max-width:600px) {
+  .scatter-heading:not([hidden]) { grid-template-columns:minmax(0,1fr); }
+  .scatter-actions button { min-height:36px; }
+  .canvas-wrap.scatter-active { height:355px; }
+  body[data-dashboard="genie"]:has(.scatter-active) #png { display:inline-flex; }
+}
