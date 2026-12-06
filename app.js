@@ -6712,6 +6712,16 @@ async function executeSubmittedChartCommand(input,prepared) {
     }
     command={...command,series:resolved[0],other:resolved[1]};
   }
+  if (command?.action==="keepPlotted") {
+    const items=chartSeries(), key="keep:"+input.toLowerCase();
+    const chosen=commandChoiceOverrides?.get(key);
+    const name=command.series.toLowerCase();
+    const matches=items.filter(s=>s.name.toLowerCase().includes(name) || s.id.toLowerCase()===name);
+    const match=chosen ? items.find(s=>s.id===chosen) : matches.length===1 ? matches[0] : undefined;
+    if (!match) return {error:"Which plotted series would you like to keep?",candidates:matches.length ? matches : items,choiceKey:key};
+    command={action:"range",series:"["+match.id+"]"};
+    input="";
+  }
   if (command?.action==="catalogSeriesChoice") {
     const key="catalog:"+input.toLowerCase();
     const id=commandChoiceOverrides?.get(key);
@@ -6720,7 +6730,7 @@ async function executeSubmittedChartCommand(input,prepared) {
       return {error:command.reason,candidates,choiceKey:key,
         choiceLabels:candidates.map(s=>s.name+" · "+[s.unit,s.code || s.id].filter(Boolean).join(" · "))};
     }
-    command={action:"range",series:"["+id+"]"};
+    command={...command,action:command.addToChart ? "select" : "range",series:"["+id+"]"};
     input="";
   }
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
@@ -7815,7 +7825,9 @@ function initChartCommands() {
       const request=interpretation.commands[0]?.command;
       const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds","undoChart","categoryPriceIndex","treasuryCurve"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
-      const match=Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
+      const unit=/^(?:the )?(rate|count|level)(?: one)?$/i.exec(answer)?.[1].toLowerCase();
+      const byUnit=unit ? prompt.items.filter(item=>(unit==="rate" ? /percent|rate/i : /thousands|persons|number of/i).test(item.unit || "")) : [];
+      const match=byUnit.length===1 ? byUnit[0] : Number(ordinal)>0 ? prompt.items[Number(ordinal)-1] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
         (!newQuestion && findCommandSeries(answer,prompt.items).series);
       if (match) {resumeSeries(prompt,match.id);return;}
