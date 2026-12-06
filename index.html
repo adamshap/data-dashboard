@@ -49,10 +49,6 @@
       <h1 class="sr-only">Inflation</h1>
       <section class="heatmap-section inflation-pressure" aria-labelledby="inflation-pressure-heading">
         <h2 id="inflation-pressure-heading">Current Inflation Pressure</h2>
-        <details class="barometer-method">
-          <summary>How it works</summary>
-          <p class="note">The monthly PCE nowcast uses ridge-regularized bridge regression. Separate ridge regressions forecast headline PCE inflation over 3 and 12 months. Readings are annualized.</p>
-        </details>
         <div id="inflation-barometer">
           <div class="barometer-grid">
           <section id="pce-nowcast-barometer" class="inflation-barometer" aria-labelledby="pce-nowcast-heading">
@@ -141,6 +137,10 @@
           </section>
           </div>
         </div>
+        <details class="barometer-method">
+          <summary>How it works</summary>
+          <p class="note">The monthly PCE nowcast uses ridge-regularized bridge regression. Separate ridge regressions forecast headline PCE inflation over 3 and 12 months. Readings are annualized.</p>
+        </details>
         <div class="table-heading"><h3 id="heatmap-heading">Inflation heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
           <p class="note" id="heatmap-rate-note">Year-over-year growth where applicable; published measures keep their units.</p>

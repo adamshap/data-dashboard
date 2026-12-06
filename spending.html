@@ -46,10 +46,6 @@
       <h1 class="sr-only">Real Activity</h1>
       <section class="heatmap-section inflation-pressure" aria-labelledby="activity-pressure-heading">
         <h2 id="activity-pressure-heading">Current Real Activity</h2>
-        <details class="barometer-method">
-          <summary>How it works</summary>
-          <p class="note">XGBoost nowcasts current-quarter GDP and estimates next quarter’s surprise relative to consensus. The next-quarter forecast adds that surprise to consensus. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
-        </details>
         <div class="barometer-grid">
           <section id="activity-barometer" class="inflation-barometer" aria-labelledby="barometer-heading">
             <div class="barometer-copy">
@@ -109,7 +105,10 @@
 
           </section>
         </div>
-
+        <details class="barometer-method">
+          <summary>How it works</summary>
+          <p class="note">XGBoost nowcasts current-quarter GDP and estimates next quarter’s surprise relative to consensus. The next-quarter forecast adds that surprise to consensus. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
+        </details>
         <div class="table-heading"><h3 id="heatmap-heading">Real activity heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
         <p class="note" id="heatmap-rate-note">Year-over-year growth where applicable; published measures keep their units.</p>

@@ -46,10 +46,6 @@
       <h1 class="sr-only">Labor Market</h1>
       <section class="heatmap-section inflation-pressure labor-pressure" aria-labelledby="labor-pressure-heading">
         <h2 id="labor-pressure-heading">Current Labor Market Pressure</h2>
-        <details class="barometer-method">
-          <summary>How it works</summary>
-          <p class="note">XGBoost models nowcast payroll and wage growth and forecast labor market tightness. The payroll model estimates the likely surprise relative to consensus when available. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
-        </details>
         <div class="barometer-grid">
         <section id="employment-barometer" class="inflation-barometer" aria-labelledby="employment-barometer-heading">
           <div class="barometer-copy">
@@ -134,6 +130,10 @@
         </section>
 
         </div>
+        <details class="barometer-method">
+          <summary>How it works</summary>
+          <p class="note">XGBoost models nowcast payroll and wage growth and forecast labor market tightness. The payroll model estimates the likely surprise relative to consensus when available. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
+        </details>
         <div class="table-heading"><h3 id="heatmap-heading">Labor market heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
           <label>Measures<select id="labor-heatmap-family"><option value="Overview">Overview</option><option value="All">All measures</option><option value="Wages">Wages</option><option value="Compensation & unit labor costs">Labor costs</option><option value="Employment">Employment</option><option value="Unemployment">Unemployment</option><option value="Vacancies">Vacancies</option><option value="Flows">Flows</option><option value="Shortages">Shortages</option></select></label>
