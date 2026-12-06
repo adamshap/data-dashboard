@@ -112,8 +112,8 @@ def build(raw, version, cbo, as_of, late=None):
                 value=latest['value'],position=latest['position'],scale=scale,history=forecasts,
                 consensus=latest['consensus'],consensus_release=latest['consensus_release'],
                 predicted_surprise=latest['predicted_surprise'],excluded_training_target_years=[EXCLUDED_YEAR],
-                methodology='Survey consensus plus a ridge estimate of the first-release GDP surprise. '
-                            'GDPNow vintages update the estimate between quarter-end and the advance GDP release. '
+                methodology='Survey consensus plus a ridge estimate of the first-release GDP surprise during the '
+                            'quarter. After quarter-end, ridge adjusts GDPNow using its gap from survey consensus. '
                             'Training excludes 2020 GDP outcomes.')
     if late:
         result.update({key:late[key] for key in ('forecast_phase','input_vintage','input_source','advance_release')})

@@ -14,8 +14,8 @@ EASTERN = ZoneInfo('America/New_York')
 GDPNOW_URL = ('https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/'
               'research-and-data/data/gdpnow/GDPTrackingModelDataAndForecasts.xlsx')
 GDPNOW_SOURCE = 'https://www.atlantafed.org/research-and-data/data/gdpnow'
-# One setup for each lead tested on the pre-2019 development sample.
-PENALTIES = {1:.05, 7:.25, 14:.25, 21:.05, 28:.05}
+# Selected on the pre-2019 development sample at the 14-, 7-, and 1-day leads.
+RIDGE_PENALTY = .05
 
 
 def advance_release(calendar, target):
@@ -68,16 +68,20 @@ def late_nowcast(raw, atlanta_raw, release, now, target, labels, excluded_year):
         if available.empty or surveys.at[quarter,'released']>cutoff.date():
             continue
         consensus=surveys.at[quarter,'consensus']
-        training.append((available.gdpnow.iloc[-1]-consensus,labels.at[quarter]-consensus))
-    train=pd.DataFrame(training,columns=['gap','surprise'])
-    if len(train)<8 or train.gap.var(ddof=0)==0:
+        gdpnow=available.gdpnow.iloc[-1]
+        training.append((consensus-gdpnow,labels.at[quarter]-gdpnow))
+    train=pd.DataFrame(training,columns=['gap','gdpnow_error'])
+    variance=train.gap.var(ddof=0)
+    if len(train)<8 or variance==0:
         raise ValueError('Insufficient real-time GDPNow training vintages')
-    penalty=PENALTIES[min(PENALTIES,key=lambda days:abs(days-lead))]
-    ridge=Ridge(alpha=penalty*len(train)*train.gap.var(ddof=0)).fit(train[['gap']],train.surprise)
+    # Preserve GDPNow when the two forecasts agree.
+    ridge=Ridge(alpha=RIDGE_PENALTY*len(train)*variance,fit_intercept=False)
+    ridge.fit(train[['gap']],train.gdpnow_error)
     consensus=float(surveys.at[target,'consensus'])
-    adjustment=float(ridge.predict(pd.DataFrame({'gap':[latest.gdpnow-consensus]}))[0])
+    adjustment=float(ridge.predict(pd.DataFrame({'gap':[consensus-latest.gdpnow]}))[0])
+    value=float(latest.gdpnow)+adjustment
     return dict(target_period=str(target),consensus=consensus,
                 consensus_release=surveys.at[target,'released'].isoformat(),
-                predicted_surprise=adjustment,value=consensus+adjustment,
+                predicted_surprise=value-consensus,value=value,
                 forecast_phase='before_advance_release',input_vintage=latest.date.date().isoformat(),
                 input_source=GDPNOW_SOURCE,advance_release=release.isoformat())

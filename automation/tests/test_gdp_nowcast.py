@@ -9,9 +9,40 @@ import pandas as pd
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from gdp_nowcast import EASTERN, pending_release_forecast, qtd_growth, training_sample
+from gdp_release_nowcast import late_nowcast
 
 
 class GDPNowcastTests(unittest.TestCase):
+    def test_late_nowcast_adjusts_gdpnow_only_when_consensus_differs(self):
+        training=pd.period_range('2018Q1','2019Q4',freq='Q')
+        covid=pd.Period('2020Q4',freq='Q')
+        target=pd.Period('2026Q4',freq='Q')
+        now=datetime(2027,1,21,12,tzinfo=EASTERN)
+        release=now.replace(day=28,hour=8,minute=30)
+        rows=[]
+        surveys=[]
+        outcomes={}
+        for index, quarter in enumerate([*training,covid,target],1):
+            stamp=quarter.end_time.normalize()+pd.Timedelta(days=28)
+            rows.append(dict(target=quarter,release=stamp,date=stamp-pd.Timedelta(days=7),gdpnow=3.))
+            consensus=3. if quarter==target else 3.-index
+            surveys.append(dict(target=quarter,consensus=consensus,released=quarter.start_time.date()))
+            outcomes[quarter]=3.+.5*(consensus-3.)
+        labels=pd.Series(outcomes)
+        forecasts=pd.DataFrame(rows)
+        survey=pd.DataFrame(surveys)
+        with patch('gdp_release_nowcast.atlanta_forecasts',return_value=forecasts), \
+             patch('gdp_release_nowcast.survey_history',return_value=survey):
+            agreement=late_nowcast({},b'',release,now,target,labels,2020)
+            self.assertEqual(agreement['value'],3.)
+            survey.loc[survey.target==target,'consensus']=2.
+            corrected=late_nowcast({},b'',release,now,target,labels,2020)
+            self.assertGreater(corrected['value'],2.5)
+            self.assertLess(corrected['value'],3.)
+            self.assertAlmostEqual(corrected['value'],corrected['consensus']+corrected['predicted_surprise'])
+            labels.at[covid]=1000.
+            self.assertEqual(late_nowcast({},b'',release,now,target,labels,2020),corrected)
+
     def test_keeps_prior_quarter_until_the_scheduled_advance_release(self):
         vintage_calendar=(
             'BEGIN:VEVENT\nSUMMARY:GDP (Advance Estimate)\\, 4th Quarter and Year 2026\n'
