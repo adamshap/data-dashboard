@@ -2022,6 +2022,7 @@ function seriesAtChartClick(chart, event) {
   return closestLine;
 }
 function draw() {
+  globalThis.NasdaqDaily?.syncSelection(selected);
   rememberViewPreferences();
   updateDateRangeLabel();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
@@ -6414,8 +6415,16 @@ async function runChartCommand(input,prepared) {
   }
 }
 async function executeSubmittedChartCommand(input,prepared) {
+  const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="dailyNasdaqPrices") {
+    const panel=$("nasdaq-daily");
+    panel.open=true;
+    panel.scrollIntoView({block:"center"});
+    return {message:"Showing daily closing prices for the Nasdaq Composite and Nasdaq-100 trackers."};
+  }
   const benchmarks=Array.from(String(input).matchAll(/\b(s\s*(?:&|and)\s*p(?:\s*(?:500|index))?|sp500|spx|nasdaq(?:[ -]?(?:composite|100))?|ndx)\b/gi),match=>match[0]);
-  if (benchmarks.length && !/\b(?:fund|tracker|proxy|tsp)\b/i.test(input)) {
+  const plotsTracker=[parsedCommand?.series,parsedCommand?.other].some(id=>id==="[oneq_total_return]" || id==="[qqqm_total_return]");
+  if (!plotsTracker && benchmarks.length && !/\b(?:fund|tracker|proxy|tsp)\b/i.test(input)) {
     const references=new Map();
     for (const benchmark of benchmarks) {
       const sp=/^s/i.test(benchmark), ndx=/100$|^ndx$/i.test(benchmark);
@@ -6426,7 +6435,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     const tracker=" To plot fund performance here, ask “show the "+[...references.keys()].map(label=>label+" tracker").join(" vs " )+"”.";
     return {message:"Open the official index "+(references.size===1 ? "chart." : "charts.")+tracker,links:[...references]};
   }
-  let command=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  let command=parsedCommand;
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
   if (command?.action==="categoryPriceIndex") return categoryPriceChoice(command);
   if (command?.action==="treasuryCurve") return showTreasuryCurve(command);

@@ -4,7 +4,7 @@ import csv
 from calendar import monthrange
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
@@ -728,12 +728,57 @@ def write_catalog(prefix, groups, members):
     print(f"{prefix} {len(members)} series through {dates[-1]}", flush=True)
 
 
+def refresh_daily_nasdaq():
+    path = ROOT / "assets" / "nasdaq-daily.json"
+    today = date.today()
+    prices = {}
+    try:
+        for ticker in ("ONEQ", "QQQM"):
+            query = urlencode(dict(assetclass="etf", fromdate=today-timedelta(days=75), todate=today, limit=100))
+            data = json.loads(fetch(f"https://api.nasdaq.com/api/quote/{ticker}/historical?{query}"))["data"]
+            if not data or data["symbol"] != ticker:
+                raise ValueError(f"Unexpected historical quote response for {ticker}")
+            closes = {}
+            for row in data["tradesTable"]["rows"]:
+                day = datetime.strptime(row["date"], "%m/%d/%Y").date().isoformat()
+                price = numeric(row["close"].lstrip("$").replace(",", ""))
+                if price is None or price <= 0 or day in closes or day > today.isoformat():
+                    raise ValueError(f"Invalid daily close for {ticker} on {day}")
+                closes[day] = price
+            if not closes or len(closes) != int(data["totalRecords"]):
+                raise ValueError(f"Incomplete daily history for {ticker}")
+            prices[ticker] = closes
+        dates = sorted(prices["ONEQ"])
+        if prices["ONEQ"].keys() != prices["QQQM"].keys():
+            raise ValueError("Nasdaq tracker trading dates differ")
+        first = next(i for i, day in enumerate(dates) if day[:7] == dates[-1][:7])
+        if first == 0:
+            raise ValueError("Missing previous month-end baseline")
+        rows = [[day, prices["ONEQ"][day], prices["QQQM"][day]] for day in dates[first-1:]]
+        if path.exists():
+            previous = json.loads(path.read_bytes())
+            old_dates = {row[0] for row in previous if row[0] >= rows[0][0]}
+            if not old_dates <= {row[0] for row in rows}:
+                raise ValueError("Daily history lost a published trading date")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if not path.exists():
+            raise
+        print(f"Keeping previous Nasdaq daily closes ({error})", flush=True)
+        return
+    content = (json.dumps(rows, separators=(",", ":")) + "\n").encode()
+    if not path.exists() or path.read_bytes() != content:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(content)
+        tmp.replace(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=("financial", "fiscal"))
     args = parser.parse_args()
     with ThreadPoolExecutor(max_workers=8) as pool:
         if args.only != "fiscal":
+            daily = pool.submit(refresh_daily_nasdaq)
             previous = read_previous("financial-")
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
@@ -747,6 +792,7 @@ def main():
             debt_future = pool.submit(safely, "debt", federal_debt, fiscal_previous)
             gdp = pool.submit(nominal_gdp)
         if args.only != "fiscal":
+            daily.result()
             write_catalog("financial-", FINANCIAL_GROUPS, [item for future in financial for item in future.result()])
         if args.only != "financial":
             fiscal = budget_future.result() + debt_future.result()

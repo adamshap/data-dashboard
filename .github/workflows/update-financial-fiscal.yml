@@ -31,7 +31,7 @@ jobs:
       - name: Save changed source data
         id: commit
         run: |
-          git add financial-data.json financial-manifest.json fiscal-data.json fiscal-manifest.json
+          git add assets/nasdaq-daily.json financial-data.json financial-manifest.json fiscal-data.json fiscal-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
