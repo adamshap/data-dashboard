@@ -63,7 +63,7 @@ def package(output):
         if page == 'index.html':
             readings = ''
             if forecasts:
-                i, value, status = forecasts[-1]
+                i, value, status = forecasts[0]
                 monthly = 100*math.expm1(math.log1p(value/100)/12)
                 # The dial spans +/- 6 annualized percentage points around the 2% target.
                 angle = math.pi * (1-max(0,min(1,0.5+(value-2)/12)))
@@ -71,10 +71,10 @@ def package(output):
                         .replace('NOWCAST_READING',f'{value:.2f}% ({monthly:.2f}% m/m)')
                         .replace('<!-- PCE release status -->', f'<p class="note">{status}</p>' if status else '').replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
-                for j, prior, release_status in forecasts[:-1]:
-                    pace = 100*math.expm1(math.log1p(prior/100)/12)
+                for j, later, release_status in forecasts[1:]:
+                    pace = 100*math.expm1(math.log1p(later/100)/12)
                     suffix = " · "+release_status if release_status else ""
-                    readings += f'<p class="note">{inflation_dates[j]}: {prior:.2f}% annualized ({pace:.2f}% m/m){suffix}</p>'
+                    readings += f'<p class="note">{inflation_dates[j]}: {later:.2f}% annualized ({pace:.2f}% m/m){suffix}</p>'
             else:
                 html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('<!-- PCE release status -->','<p class="note">No current estimate available.</p>')
                 html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')

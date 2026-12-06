@@ -64,7 +64,7 @@
                 <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
                 <text x="52" y="234" class="barometer-dial-label">Below target</text><text x="428" y="234" text-anchor="end" class="barometer-dial-label">Above target</text>
                 <text x="240" y="274" text-anchor="middle" class="barometer-reading">NOWCAST_READING</text>
-                <text x="240" y="303" text-anchor="middle" class="barometer-reading-label">Current month · annualized</text>
+                <text x="240" y="303" text-anchor="middle" class="barometer-reading-label">Monthly change · annualized</text>
               </svg>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
@@ -76,7 +76,7 @@
             <script type="application/json" id="pce-nowcast-history">[]</script>
             <details class="barometer-method">
               <summary>How it works</summary>
-              <p class="note">The model estimates headline PCE inflation from earlier PCE releases and current-month CPI and PPI as they become available. It also compares the month-to-date average of published daily WTI spot prices with the prior month’s average. Historical tests use a seven-day publication buffer for oil prices. The dial shows the annualized rate and the monthly change in parentheses.</p>
+              <p class="note">The model estimates headline PCE inflation from earlier PCE releases and current-month CPI and PPI as they become available. It also compares the month-to-date average of published daily WTI spot prices with the prior month’s average. Historical tests use a seven-day publication buffer for oil prices. The dial shows the next unpublished PCE month, with the annualized rate and the monthly change in parentheses.</p>
               <p class="note"><a href="https://fred.stlouisfed.org/series/DCOILWTICO">Daily WTI spot prices from EIA via FRED</a></p>
               <!-- PCE release status -->
               <!-- PCE nowcast readings -->
