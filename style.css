@@ -1925,4 +1925,5 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
   .dashboard-tabs a { font-size:13px; padding-inline:2px; }
 }
 #unanswered-chart { margin: 1rem 0; }
-.unanswered-chart .canvas-wrap, .unanswered-chart .chart-actions, .unanswered-chart .chart-legend-row { display: none; }
+.unanswered-chart :is(.canvas-wrap, .chart-actions, .chart-legend-row, .recession-comparison,
+  #chart-analysis-legend, #chart-event-legend) { display: none; }
