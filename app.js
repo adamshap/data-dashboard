@@ -45,7 +45,7 @@ const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : 
 const chartAnalysis = [];
 const chartYBounds = {};
 const chartEvents = [];
-let lastChartPlot, recentEventLine, contributionStack;
+let lastChartPlot, recentEventLine, contributionStack, spendingRankingContext;
 let recessionChart, recessionQuery;
 let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData;
 let treasuryCurveChecked=0;
@@ -73,6 +73,9 @@ if(savedView) {
   if (typeof savedView.recessionQuery==="string" && savedView.recessionQuery.length<=600)
     recessionQuery=savedView.recessionQuery;
   lastChartPlot=savedView.lastChartPlot;
+  if (/^pce_detail_nominal_\d+$/.test(savedView.spendingRankingContext?.id) &&
+      typeof savedView.spendingRankingContext.growth==="boolean")
+    spendingRankingContext=savedView.spendingRankingContext;
   if (typeof savedView.contributionStack?.key==="string" && typeof savedView.contributionStack.enabled==="boolean")
     contributionStack=savedView.contributionStack;
   selected=[...new Set(savedView.selected)];
@@ -99,7 +102,7 @@ function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
   return {schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
-    recessionQuery,treasuryCurveQuery,contributionStack,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
+    recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
     range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
 }
 function rememberViewPreferences() {
@@ -1479,6 +1482,7 @@ function applySelection(next) {
   $("chart-feedback").textContent="";
   const followLatest = $("end").value === latest();
   selected = next;
+  if (spendingRankingContext && !selected.includes(spendingRankingContext.id)) spendingRankingContext=undefined;
   if (data.nativeDates) for (const side of ["start","end"]) {
     $(side).min=chartHistoryStart();
     $(side).max=chartHistoryEnd();
@@ -5495,7 +5499,18 @@ function showCatalogQuestion(command) {
     error:"No separate series for "+command.unavailableActivity+". "+match.error} : match;
   return showBriefingChart({...command,broadTopics:[match.series.id],rate:command.rate || match.rate,type:"line"});
 }
-async function showSpendingRanking(command) {
+function followUpPeriod(command) {
+  if (command.period) return command.period;
+  const today=new Date(), year=today.getFullYear(), month=today.getMonth();
+  if (command.relative==="year") return [(year-1)+"-01",(year-1)+"-12"];
+  const date=offset=>{
+    const point=new Date(year,month+offset,1);
+    return point.getFullYear()+"-"+String(point.getMonth()+1).padStart(2,"0");
+  };
+  if (command.relative==="quarter") return [date(-(month%3)-3),date(-(month%3)-1)];
+  return [date(-1),date(-1)];
+}
+async function showSpendingRanking(command,previous) {
   const snapshot=data;
   const ids=[1,4,23,38,62,73,104,113,120,152,172,190,209,234,252,280,342]
     .map(line=>"pce_detail_nominal_"+line);
@@ -5504,6 +5519,8 @@ async function showSpendingRanking(command) {
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load BEA’s detailed spending categories. Try again.",keepChart:true};}
   if (data!==snapshot) return {error:"The data just updated. Run the command again.",keepChart:true};
+  if (previous && (previous!==spendingRankingContext || !selected.includes(previous.id)))
+    return {error:"The spending chart changed while loading data. Run the command again.",keepChart:true};
   const [total,...parts]=inputs;
   const dates=snapshot.dates;
   const index=dates.findLastIndex((_,i)=>inputs.every(item=>Number.isFinite(item.levels?.[i])));
@@ -5527,8 +5544,28 @@ async function showSpendingRanking(command) {
   const description=command.growth
     ? item.detail_label+" contributed the most to nominal consumer spending growth in "+when+" ("+percent+" percentage points)."
     : item.detail_label+" was the largest category in "+when+" ("+percent+"% of nominal consumer spending).";
-  const plotted=await showBriefingChart({broadTopics:[item.id],rate:"level",type:"line"});
-  return plotted.error ? {...plotted,keepChart:true} : {message:description};
+  if (previous) {
+    if (previous.id!==item.id) {
+      const next=[...new Set(selected.map(id=>id===previous.id ? item.id : id))];
+      if (!selected.includes(item.id)) {
+        if (chartStyles[previous.id]) chartStyles[item.id]={...chartStyles[previous.id]};
+        if (chartAxes[previous.id]) chartAxes[item.id]=chartAxes[previous.id];
+      }
+      const kept=chartAnalysis.filter(line=>!line.ids.includes(previous.id));
+      chartAnalysis.splice(0,chartAnalysis.length,...kept);
+      applySelection(next);
+    }
+    chartRates[item.id]="level";
+    setCommandDateRange([dates[first],dates[last]]);
+    draw();renderSources();
+  } else {
+    const plotted=await showBriefingChart({broadTopics:[item.id],rate:"level",type:"line"});
+    if (plotted.error) return {...plotted,keepChart:true};
+  }
+  spendingRankingContext={id:item.id,growth:command.growth};
+  lastChartPlot={kind:"series",ids:[item.id]};
+  rememberViewPreferences();
+  return {message:description};
 }
 async function showBriefingChart(command) {
   const snapshot=data;
@@ -6749,6 +6786,7 @@ async function undoChartEdit() {
   chartEvents.splice(0,chartEvents.length,...previous.events);
   recentEventLine=chartEvents[previous.eventLineIndex];
   lastChartPlot=previous.lastChartPlot;
+  spendingRankingContext=previous.spendingRankingContext;
   contributionStack=previous.contributionStack;
   activityChartStyle=previous.chartType;
   manufacturingBasis=previous.manufacturingBasis;
@@ -7168,6 +7206,35 @@ async function assignChartAxis(command,target) {
   const names=settings.map(({series:s,analysis})=>analysis?.label || legendSeriesName(s));
   return {message:"Put "+names.join(" and ")+" on the "+command.axis+" axis."};
 }
+function editTrendStart(command,input) {
+  if (!command.start)
+    return {error:"Enter a valid start date, such as January 2015.",keepChart:true};
+  const trends=chartAnalysis.flatMap((line,i)=>line.kind==="trend" ? [{line,id:"trend-"+i,name:line.label}] : []);
+  if (!trends.length) return {error:"Add a trend line before changing its start date.",keepChart:true};
+  const choiceKey="trend-start:"+input.toLowerCase();
+  const trend=trends.length===1 ? trends[0] : trends.find(item=>item.id===commandChoiceOverrides?.get(choiceKey));
+  if (!trend) return {error:"Which trend line should I refit?",choiceKey,candidates:trends,keepChart:true};
+  const {line}=trend;
+  const period=ChartCommands.bounds([command.start,line.period?.[1] || $("end").value]);
+  if (!period) return {error:"Choose a start date on or before the trend’s end date.",keepChart:true};
+  const next={...line,period};
+  const items=chartSeries(chartInputIds());
+  const derived=deriveChartValues(next,items,$("rate").value);
+  const first=derived?.values.findIndex(Number.isFinite) ?? -1;
+  const second=derived?.values.findIndex((value,i)=>i>first && Number.isFinite(value)) ?? -1;
+  if (first<0 || second<0) return {error:"There are too few observations to refit the trend from that date.",keepChart:true};
+  const name=line.gapInput ? "Gap" : line.seriesInput?.label || legendSeriesName(items.find(item=>item.id===line.ids[0]));
+  next.label=analysisLabel(next,[name],period);
+  if (lastChartPlot?.kind==="analysis" && lastChartPlot.label===line.label)
+    lastChartPlot={kind:"analysis",label:next.label};
+  Object.assign(line,next);
+  const shownStart=$("start").value,shownEnd=$("end").value;
+  const firstDate=derived.input.dates[first],secondDate=derived.input.dates[second];
+  if (firstDate<shownStart || secondDate>shownEnd)
+    setCommandDateRange([firstDate<shownStart ? firstDate : shownStart,secondDate>shownEnd ? secondDate : shownEnd]);
+  draw();renderSources();
+  return {message:"Refit "+name+"’s "+line.trend+" trend starting in "+chartDateLabel(firstDate)+"."};
+}
 async function executeChartCommand(input,prepared) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   const explicitSeries=(prepared?.action==="range" && /^\[[\w-]+\]$/.test(prepared.series)) || prepared?.action==="compare";
@@ -7191,7 +7258,7 @@ async function executeChartCommand(input,prepared) {
   const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
   let command=breakdown ? {action:"range",series:breakdown.series} :
     explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship ||
-      ["industry","demographics","spendingRanking","chooseTrendStart"].includes(parsed?.action) || parsed?.datedTrend ?
+      ["industry","demographics","spendingRanking","followUpPeriod","editTrendStart","chooseTrendStart"].includes(parsed?.action) || parsed?.datedTrend ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
     const series=findCommandSeries(input,data.series);
@@ -7315,6 +7382,13 @@ async function executeChartCommand(input,prepared) {
     return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+".",eventLine:shade ? undefined : event};
   }
   if (command.action==="spendingRanking") return showSpendingRanking(command);
+  if (command.action==="followUpPeriod") {
+    const period=followUpPeriod(command);
+    const context=spendingRankingContext;
+    return context && selected.includes(context.id) ? showSpendingRanking({period,growth:context.growth},context)
+      : runChartCommand("",{action:"range",period});
+  }
+  if (command.action==="editTrendStart") return editTrendStart(command,input);
   if (command.action==="chooseTrendStart")
     return {error:"Enter a valid trend start date, such as “Add a linear trend line starting in January 2020.”",keepChart:true};
   if (command.period) {
