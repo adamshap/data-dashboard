@@ -7071,6 +7071,13 @@ function initChartCommands() {
       suggestions.replaceChildren();
       return;
     }
+    const yAxisLimits=failed ? null : ChartCommands.yAxisLimitSuggestions(typed);
+    if (yAxisLimits) {
+      prediction=ChartCommands.inlineSuffix(typed,yAxisLimits);
+      syncPrediction();
+      suggestions.replaceChildren(...yAxisLimits.map(choice=>buttonFor(choice,prefix)));
+      return;
+    }
     const labelLead=!failed && data && ChartCommands.plottedLabelPrefix(typed);
     if (labelLead) {
       const subject=typed.slice(labelLead.length);

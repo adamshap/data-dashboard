@@ -1,7 +1,7 @@
 
 "use strict";
 const assert=require("node:assert/strict");
-const {parse}=require("../../assets/chart-commands.js");
+const {axisSuggestions,inlineSuffix,parse,predictivePhrases,yAxisLimitSuggestions}=require("../../assets/chart-commands.js");
 
 const openers=["","Please ","Kindly ","Could you ","Can you please ","Would you ","I want you to ","I'd like you to "];
 const names=[
@@ -53,3 +53,17 @@ assert.deepEqual(parse("start y-axis at 0 and end at 7"),{action:"yAxisBounds",a
 assert.deepEqual(parse("set the right axis min to -2 and max to 6"),{action:"yAxisBounds",axis:"right",min:-2,max:6});
 assert.notEqual(parse("start the historical average line at 2000")?.action,"yAxisBounds");
 console.log(positions.size.toLocaleString()+" distinct y-axis requests passed.");
+
+for (const [prefix,suffix] of [
+  ["start y-axis"," at "],["end y-axis"," at "],["start right axis"," at "],
+  ["end the right y-axis"," at "],["Could you start the left axis ","at "],
+  ["end the secondary axis a","t "],["End Right Axis AT"," "],
+]) {
+  assert.equal(inlineSuffix(prefix,yAxisLimitSuggestions(prefix)),suffix,prefix);
+  assert.equal(inlineSuffix(prefix,predictivePhrases(prefix)),suffix,prefix);
+  assert.equal(parse(prefix+suffix+"-2.5")?.action,"yAxisBounds",prefix);
+}
+for (const complete of ["start y-axis at ","start y-axis at -2.5","end right axis at 4"])
+  assert.deepEqual(yAxisLimitSuggestions(complete),[]);
+assert.equal(yAxisLimitSuggestions("start the historical average line"),null);
+assert.deepEqual(axisSuggestions("put wage growth on the r"),["put wage growth on the right axis"]);
