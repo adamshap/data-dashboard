@@ -5910,6 +5910,24 @@ function applyAnalysisSeriesCommand(command,index) {
   draw();renderSources();
   return {message:next.label+"."};
 }
+function comparePlottedMovement(items) {
+  const rate=$("rate").value;
+  const units=items.map(item=>chart.data.datasets.find(dataset=>dataset.seriesId===item.id)?.unit);
+  if (units[0]!==units[1]) return " The series use different units. Normalize them to compare their moves.";
+  const values=items.map(item=>chartValuesFor(item,rate));
+  const start=$("start").value, end=$("end").value, quarterly=quarterlyChart();
+  const available=(date,i)=>date>=start && date<=end &&
+    (!quarterly || Number(date.slice(5))%3===0) && values.every(series=>Number.isFinite(series[i]));
+  const first=data.dates.findIndex(available), last=data.dates.findLastIndex(available);
+  if (first>=last) return " The series need at least two observations in common to compare their moves.";
+  const changes=values.map(series=>Math.abs(series[last]-series[first]));
+  const amounts=changes.map(change=>formatAnalysisValue(change));
+  const unit=units[0]==="percent" ? " percentage points" : "";
+  const names=items.map(legendSeriesName);
+  const summary=amounts[0]===amounts[1] ? "Both moved "+amounts[0]+unit :
+    names[changes[0]>changes[1] ? 0 : 1]+" moved more ("+names[0]+" "+amounts[0]+", "+names[1]+" "+amounts[1]+unit+")";
+  return " "+summary+" in absolute change over "+analysisPeriod(data.dates[first],data.dates[last])+".";
+}
 function showPlottedStatistic(command) {
   const plotted=chart.data.datasets.filter(dataset=>!dataset.isAnalysis || chartAnalysis[dataset.analysisIndex].kind!=="benchmark");
   if (plotted.length!==2) return {error:"Plot exactly two series or name the two series to compare."};
@@ -6536,6 +6554,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     }
     else if (["clear","clearSeries"].includes(command?.action)) lastChartPlot=undefined;
     if (command?.fullHistory) setRange("all");
+    if (command?.action==="compare" && command.compareMovement) outcome.message+=comparePlottedMovement(chartSeries());
     if (command?.recessionOverlay) {
       const recession=await executeChartCommand("",{action:"recessions",enabled:true});
       outcome.message+=" "+(recession.error || recession.message);

@@ -22,6 +22,7 @@ ROOT=Path(__file__).resolve().parents[1]
 POTENTIAL_URL='https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPPOT'
 POTENTIAL_PAGE='https://fred.stlouisfed.org/series/GDPPOT'
 METHOD='xgboost-direct-gdp-v3'
+NEXT_QUARTER_METHOD='xgboost-direct-next-quarter-gdp-v1'
 GRID=[dict(max_depth=d,reg_lambda=r) for d in (2,3) for r in (10,50)]
 PARAMETERS=dict(n_estimators=200,learning_rate=.04,min_child_weight=10,
     subsample=.8,colsample_bytree=.5,reg_alpha=1,max_bin=64,
@@ -64,7 +65,7 @@ def quarter_momentum(levels,dates,lag):
             values[i]=100*((current.mean()/previous.mean())**4-1)
     return values
 
-def dataset(data,as_of,predictor_order=None):
+def dataset(data,as_of,predictor_order=None,*,quarters_ahead=0):
     dates=pd.period_range('1959-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
@@ -100,7 +101,7 @@ def dataset(data,as_of,predictor_order=None):
         blocks.append(block);features.extend(name+':lag'+str(lag) for name in names)
     X=np.column_stack(blocks+[np.array((dates.month-1)%3+1,dtype=float)[:,None]])
     features.append('month_of_quarter')
-    quarters=dates.asfreq('Q-DEC');targets=target_series(data)
+    quarters=dates.asfreq('Q-DEC')+quarters_ahead;targets=target_series(data)
     y=targets.reindex(quarters).to_numpy()
     availability=quarters.asfreq('M','end')+1
     return dates,X,y,availability,features,specs
@@ -166,7 +167,7 @@ def diagnostics(history,y,dates,features,model,active):
     return dict(quarter_end_backtest=scores,importance=sorted([dict(id=k,gain=v) for k,v in grouped.items()],key=lambda x:-x['gain']),
         interpretation='Retrospective expanding-window checks with revised data and approximate release lags; not a real-time-vintage backtest.')
 
-def run(rebuild=False,output_dir=None):
+def run(rebuild=False,output_dir=None,*,quarters_ahead=0):
     if sys.platform!='linux' and output_dir is None:
         raise RuntimeError('Production nowcasts are fitted in the GitHub Linux workflow. Use --output-dir with a scratch directory for local research.')
     destination=Path(output_dir) if output_dir is not None else ROOT
@@ -176,17 +177,20 @@ def run(rebuild=False,output_dir=None):
     validate_input_vintage(data,as_of)
     version=json.loads((ROOT/'spending-manifest.json').read_text(encoding='utf8'))['version']
     cbo=potential(fetch(POTENTIAL_URL),fetch(POTENTIAL_PAGE).decode('utf8',errors='replace'))
-    quarter=str(pd.Period(as_of,freq='Q-DEC'))
-    if quarter not in cbo['growth']:raise ValueError('CBO potential-growth benchmark unavailable for current quarter')
+    forecast=quarters_ahead==1
+    method=NEXT_QUARTER_METHOD if forecast else METHOD
+    quarter=str(pd.Period(as_of,freq='Q-DEC')+quarters_ahead)
+    if quarter not in cbo['growth']:raise ValueError('CBO potential-growth benchmark unavailable for '+quarter)
     fingerprint=hashlib.sha256(raw+json.dumps(cbo,sort_keys=True).encode()+Path(__file__).read_bytes()).hexdigest()
-    output=destination/'activity-barometer.json';state_path=destination/'automation/activity-barometer-state.json'
+    output=destination/('gdp-forecast.json' if forecast else 'activity-barometer.json')
+    state_path=destination/'automation'/('gdp-forecast-state.json' if forecast else 'activity-barometer-state.json')
     old=json.loads(output.read_text(encoding='utf8')) if output.exists() else {}
     if not rebuild and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:return old
     state=json.loads(state_path.read_text(encoding='utf8')) if state_path.exists() and not rebuild else {}
-    dates,X,y,availability,features,specs=dataset(data,as_of,[s['id'] for s in state.get('predictors',[])])
-    if state and state.get('method')!=METHOD:
+    dates,X,y,availability,features,specs=dataset(data,as_of,[s['id'] for s in state.get('predictors',[])],quarters_ahead=quarters_ahead)
+    if state and state.get('method')!=method:
         raise ValueError('Activity model specification changed; rebuild history before publishing')
-    signature=hashlib.sha256(json.dumps(dict(method=METHOD,parameters=PARAMETERS,grid=GRID,features=features,
+    signature=hashlib.sha256(json.dumps(dict(method=method,parameters=PARAMETERS,grid=GRID,features=features,
         predictors=[{k:s[k] for k in ('id','rates','publication_lag_months')} for s in specs]),sort_keys=True).encode()).hexdigest()
     if state and state.get('specification_sha256',signature)!=signature:
         raise ValueError('Activity predictors or parameters changed; rebuild history before publishing')
@@ -195,31 +199,39 @@ def run(rebuild=False,output_dir=None):
         if not state:
             initial=dates.get_loc('2005-01');ix=training_indices(dates,y,availability,initial)
             params,validation=tune(X[ix],y[ix],availability[ix],dates[ix])
-            state=dict(method=METHOD,parameters=params,initial_validation=validation,history=[])
+            state=dict(method=method,parameters=params,initial_validation=validation,history=[])
         origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2004-12') or i==len(dates)-1]
         for origin in origins:
             ix=training_indices(dates,y,availability,origin)
             if len(ix)<180:raise ValueError('Insufficient observable GDP training history')
             model,active=fit(X[ix],y[ix],state['parameters'])
             pred=float(predict(model,active,X[origin:origin+1])[0])
-            if not np.isfinite(pred):raise ValueError('Nonfinite GDP nowcast')
+            if not np.isfinite(pred):raise ValueError('Nonfinite GDP prediction')
             history[str(dates[origin])]=pred
-            if rebuild and len(history)%36==0:print('Activity history: '+str(dates[origin]),flush=True)
-    rows=[dict(date=k,value=v,benchmark=cbo['growth'][str(pd.Period(k,freq='Q-DEC'))]) for k,v in sorted(history.items())]
+            if len(history)%36==0:print('Activity history: '+str(dates[origin]),flush=True)
+    rows=[]
+    for date,value in sorted(history.items()):
+        target=str(pd.Period(date,freq='Q-DEC')+quarters_ahead)
+        rows.append(dict(date=date,value=value,benchmark=cbo['growth'][target],
+                         **({'target_period':target} if forecast else {})))
     gaps=[r['value']-r['benchmark'] for r in rows]
     scale=state.get('scale') or dict(min_gap=min(gaps),max_gap=max(gaps))
     for row in rows:row['position']=dial_position(row['value'],row['benchmark'],scale)
     report=diagnostics(rows,y,dates,features,model,active)
-    public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,units='percent',target_rate='quarterly_annualized',
+    public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=method,units='percent',target_rate='quarterly_annualized',
         as_of=as_of,as_of_month=str(dates[-1]),target_quarter=quarter,benchmark=cbo['growth'][quarter],benchmark_source=cbo,
         value=rows[-1]['value'],position=rows[-1]['position'],scale=scale,history=rows,
-        methodology='Current-quarter real GDP growth, quarter-on-quarter annualized. XGBoost directly predicts GDP growth from all dashboard indicators and 12 monthly lags, with no separate regression baseline or indicator-specific offset. Approximate publication delays and actually available live readings; historical estimates use revised data, not real-time vintages.')
+        methodology=('Next-quarter' if forecast else 'Current-quarter')+' real GDP growth, quarter-on-quarter annualized. '
+        'XGBoost directly predicts GDP growth from dashboard indicators and 12 monthly lags. '
+        'Historical estimates use revised data with approximate release lags.')
+    if forecast:public['kind']='next_quarter_gdp'
     state.update(specification_sha256=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],scale=scale,predictors=specs,diagnostics=report)
     atomic_json(destination/'automation/activity-potential.json',cbo)
     atomic_json(state_path,state);atomic_json(output,public)
-    print(json.dumps(dict(nowcast=public['value'],quarter=quarter,potential=public['benchmark'],parameters=state['parameters'],checks=report['quarter_end_backtest'],top_indicators=report['importance'][:6])),flush=True)
+    print(json.dumps(dict(value=public['value'],quarter=quarter,potential=public['benchmark'],parameters=state['parameters'],checks=report['quarter_end_backtest'],top_indicators=report['importance'][:6])),flush=True)
     return public
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--rebuild',action='store_true');p.add_argument('--output-dir',type=Path)
-    args=p.parse_args();run(args.rebuild,args.output_dir)
+    p.add_argument('--next-quarter',action='store_true')
+    args=p.parse_args();run(args.rebuild,args.output_dir,quarters_ahead=int(args.next_quarter))

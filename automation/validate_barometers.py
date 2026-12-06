@@ -4,7 +4,7 @@ import argparse,json
 
 GROUPS={
     'inflation':('manifest.json',('barometer-quarter.json','barometer-year.json',)),
-    'activity':('spending-manifest.json',('activity-barometer.json','consumption-barometer.json')),
+    'activity':('spending-manifest.json',('activity-barometer.json','gdp-forecast.json')),
     'labor':('labor-manifest.json',('wage-barometer.json','tightness-barometer.json','employment-barometer.json')),
 }
 

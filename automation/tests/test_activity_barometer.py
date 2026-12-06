@@ -51,6 +51,18 @@ class ActivityBarometerTests(unittest.TestCase):
         self.assertTrue(all(available[ix]<=dates[j]))
         self.assertNotIn(999999,changed_y[ix])
 
+    def test_next_quarter_target_is_withheld_until_its_release_month(self):
+        data=self.fixture()
+        dates,X,y,available,_,_=dataset(data,'2026-12-01',quarters_ahead=1)
+        _,current_X,_,_,_,_=dataset(data,'2026-12-01')
+        np.testing.assert_array_equal(X,current_X)
+        origin=dates.get_loc('2026-06')
+        self.assertEqual(y[origin],20,'June targets September-quarter growth')
+        self.assertEqual(available[origin],pd.Period('2026-10',freq='M'))
+        self.assertNotIn(origin,training_indices(dates,y,available,dates.get_loc('2026-09')))
+        self.assertIn(origin,training_indices(dates,y,available,dates.get_loc('2026-10')))
+        self.assertTrue(np.isnan(y[-1]),'The next quarter has no realized GDP at the live origin')
+
     def test_housing_uses_year_over_year_growth_and_twelve_lags(self):
         data=self.fixture()
         ids=('housing_starts','housing_permits','housing_under_construction','housing_completions')
