@@ -1983,3 +1983,5 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
 .nasdaq-daily caption { text-align: left; font-weight: 600; padding: 12px 0 4px; }
 .nasdaq-daily td, .nasdaq-daily th { padding: 5px 8px; border-bottom: 1px solid #d5dee4; text-align: right; }
 .nasdaq-daily td:first-child, .nasdaq-daily th:first-child { text-align: left; }
+.nasdaq-daily table { table-layout: fixed; white-space: normal; }
+.nasdaq-daily table :is(th, td) { min-width: 0; position: static; box-shadow: none; }
