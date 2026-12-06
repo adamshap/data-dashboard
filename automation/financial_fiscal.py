@@ -316,6 +316,75 @@ COMMODITIES = (
 )
 
 
+def nport_rows(table, where):
+    # The public mirror retains SEC class identifiers, filing dates and accession numbers.
+    query = {"dataset": "trader298/sec-nport", "config": table, "split": "train",
+             "where": where, "length": 100}
+    offset = 0
+    while True:
+        query["offset"] = offset
+        result = json.loads(fetch("https://datasets-server.huggingface.co/filter?" + urlencode(query)))
+        rows = result["rows"]
+        yield from (entry["row"] for entry in rows)
+        offset += len(rows)
+        if offset >= result["num_rows_total"]:
+            return
+        if not rows:
+            raise ValueError("Incomplete SEC return table")
+
+
+def nasdaq_trackers():
+    funds = {
+        "C000016527": ("oneq", "Nasdaq Composite", "Fidelity", "S000006011"),
+        "C000221604": ("qqqm", "Nasdaq-100", "Invesco", "S000069448"),
+    }
+    returns = list(nport_rows("MONTHLY_TOTAL_RETURN", " OR ".join(
+        f"\"CLASS_ID\" = '{key}'" for key in funds)))
+    accessions = sorted({row["ACCESSION_NUMBER"] for row in returns})
+    filings = {}
+    for i in range(0, len(accessions), 12):
+        where = " OR ".join(f"\"ACCESSION_NUMBER\" = '{key}'" for key in accessions[i:i+12])
+        filings.update((row["ACCESSION_NUMBER"], row) for row in nport_rows("SUBMISSION", where))
+    output = []
+    for share_class, (ticker, benchmark, issuer, series_id) in funds.items():
+        months = {}
+        for row in returns:
+            if row["CLASS_ID"] != share_class:
+                continue
+            filing = filings[row["ACCESSION_NUMBER"]]
+            report = date.fromisoformat(filing["REPORT_DATE"])
+            end = report.year * 12 + report.month - 1
+            priority = (filing["FILING_DATE"], row["ACCESSION_NUMBER"])
+            for offset in range(3):
+                value = numeric(row[f"MONTHLY_TOTAL_RETURN{offset+1}"])
+                month = end-2+offset
+                if value is not None and (month not in months or priority > months[month][0]):
+                    months[month] = (priority, value)
+        if len(months) < 8 or len(months) != max(months)-min(months)+1:
+            raise ValueError(f"Incomplete monthly return history for {ticker}")
+        def iso_month(month):
+            return f"{month//12:04d}-{month%12+1:02d}"
+        base = iso_month(min(months)-1)
+        wealth = 100.
+        history = {base: wealth}
+        for month, (_, ret) in sorted(months.items()):
+            if ret <= -100:
+                raise ValueError(f"Invalid fund return for {ticker}")
+            wealth *= 1 + ret/100
+            history[iso_month(month)] = wealth
+        name = f"{benchmark} tracker ({ticker.upper()}, total return)"
+        output.append(series(ticker+"_total_return", name, "Stock funds", issuer+" · SEC Form N-PORT",
+            "https://www.sec.gov/edgar/search/#/q="+series_id,
+            f"Growth of $100 from {base}, compounded from the fund's filed monthly total returns. "
+            "Includes reinvested distributions. Updated when public SEC filing data reach the quarterly "
+            "trader298/sec-nport mirror. The last observation may lag the market by several months.",
+            history, aliases=(ticker, benchmark+" tracker", benchmark+" fund", ticker+" total return")
+                + (("Nasdaq tracker",) if ticker=="oneq" else ()),
+            unit="index_level", horizon="Index ("+base+" = 100)", aggregation="last",
+            published=months[max(months)][0][0]))
+    return output
+
+
 def commodity_prices(raw=None):
     if raw is None:
         page = fetch(WORLD_BANK).decode()
@@ -572,7 +641,7 @@ def main():
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
-                     ("mortgages", mortgage_rates), ("stocks", stock_funds), ("commodities", commodity_prices),
+                     ("mortgages", mortgage_rates), ("stocks", stock_funds), ("nasdaq_trackers", nasdaq_trackers), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
         if args.only != "financial":
