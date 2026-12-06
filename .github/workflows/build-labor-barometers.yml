@@ -1,12 +1,12 @@
-name: Validate new labor barometers
+name: Diagnose current next-quarter GDP forecast
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  diagnose:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -15,9 +15,8 @@ jobs:
           cache: pip
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
-      - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
-      - run: python automation/labor_barometers.py --rebuild --output-dir scratch/labor-barometers
+      - run: python automation/diagnose_gdp_forecast.py
       - uses: actions/upload-artifact@v6
         with:
-          name: labor-barometers
-          path: scratch/labor-barometers
+          name: gdp-low-reading-attribution
+          path: gdp-low-reading-attribution.json
