@@ -36,7 +36,7 @@ def package(output):
     labor=output/'labor-data.json'
     snapshot=public_labor_snapshot(json.loads(labor.read_text(encoding='utf-8')))
     labor.write_text(json.dumps(snapshot,separators=(',',':'))+'\n',encoding='utf-8')
-    for prefix in ('financial-','fiscal-'):
+    for prefix in ('financial-','fiscal-','education-'):
         for suffix in ('data.json','manifest.json'):
             name=prefix+suffix
             shutil.copy2(ROOT/name,output/name)
@@ -48,7 +48,7 @@ def package(output):
     cpi.write_bytes(gzip.decompress((ROOT/'cpi-detail-data.json.gz').read_bytes()))
     shutil.copy2(ROOT/'cpi-detail-manifest.json',output/'cpi-detail-manifest.json')
     stage_stocks(output)
-    for prefix in ('','stock-','spending-','labor-','financial-','fiscal-','pce-detail-','cpi-detail-'):stage(output,prefix)
+    for prefix in ('','stock-','spending-','labor-','financial-','fiscal-','education-','pce-detail-','cpi-detail-'):stage(output,prefix)
     detail.unlink()
     cpi.unlink()
     (output/'treasury-curves.json').write_bytes(gzip.decompress((ROOT/'treasury-curves.json.gz').read_bytes()))

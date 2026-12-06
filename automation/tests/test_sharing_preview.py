@@ -1,6 +1,7 @@
 from copy import deepcopy
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -51,11 +52,20 @@ class SharingPreviewTests(unittest.TestCase):
                 with self.subTest(page=page):
                     html=(out/page).read_text(encoding='utf-8')
                     original=(ROOT/page).read_text(encoding='utf-8')
+                    if page=='index.html':
+                        pattern=r'<section id="pce-nowcast-barometer"[^>]*>.*?</section>'
+                        rendered=re.search(pattern,html,flags=re.S)[0]
+                        self.assertNotIn('NOWCAST_READING',rendered)
+                        self.assertIn('Monthly headline PCE nowcast',rendered)
+                        html=re.sub(pattern,'',html,flags=re.S)
+                        original=re.sub(pattern,'',original,flags=re.S)
                     self.assertEqual(html.split('<body',1)[1],original.split('<body',1)[1])
                     self.assertIn(report['image'],html)
             self.assertEqual((out/report['image']).read_bytes(),(out/'preview.png').read_bytes())
             self.assertEqual(report['data_through'],self.content['bea_through'])
-            self.assertEqual(report['data_version'],json.loads((out/'manifest.json').read_text())['version'])
+            staged=json.loads((out/'manifest.json').read_text())
+            self.assertEqual(report['data_version'],staged['version'])
+            self.assertEqual(staged['barometer_version'],json.loads((ROOT/'manifest.json').read_text())['version'])
 
 
     def test_spending_tab_has_its_own_snapshot_link_image(self):

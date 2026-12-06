@@ -25,6 +25,7 @@ const dashboardSources = [
   {prefix:"",origin:"Inflation",page:"index.html"},
   {prefix:"spending-",origin:"Real Activity",page:"spending.html"},
   {prefix:"labor-",origin:"Labor Market",page:"labor.html"},
+  {prefix:"education-",origin:"Education",genieOnly:true},
   {prefix:"pce-detail-",origin:"PCE Detail",genieOnly:true},
   {prefix:"cpi-detail-",origin:"CPI Detail",genieOnly:true},
   {prefix:"financial-",origin:"Financial",genieOnly:true},
@@ -127,7 +128,7 @@ function hasReportedMeasures() {
   );
 }
 function isLaborView() { return typeof laborView !== "undefined" && laborView; }
-function isLaborSeries(s) { return isLaborView() || s.dashboardOrigin==="Labor Market"; }
+function isLaborSeries(s) { return isLaborView() || ["Labor Market","Education"].includes(s.dashboardOrigin); }
 const housingLevelSeries=new Set(["real_residential","housing_starts","housing_permits","housing_under_construction","housing_completions","new_home_sales"]);
 function supportsActivityLevels(s) {
   return housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
@@ -5265,9 +5266,13 @@ const earningsPercentiles=new Map([["leu0252911200q","10th percentile"],["leu025
 function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
   const bySource=new Map();
   const blsPrefix={unemployment:"lns140",employment:"lns123",participation:"lns113"}[measure];
+  const educationMeasure=measure==="wages" ? "weekly earnings" : measure==="employment" && ratioOnly ? "employment_ratio" : measure;
   for (const item of data.series) {
     let provider, name, seriesGroup;
-    if (blsPrefix && !changesOnly && item.id.startsWith(blsPrefix) && householdDemographicRate(item)) {
+    if (item.education_group && item.education_measure===educationMeasure && !changesOnly && !real) {
+      provider="bls";
+      name=item.education_group;
+    } else if (blsPrefix && !changesOnly && item.id.startsWith(blsPrefix) && householdDemographicRate(item)) {
       provider="bls";
       name=item.name.split(" - ").at(-1);
     } else if (measure==="employment" && !ratioOnly && /^lns12[56]00000_change$/.test(item.id)) {
@@ -5311,7 +5316,8 @@ function showDemographicChart(command,intent,input) {
     for (const group of groups) {
       const id=sameSource.get(group);
       ids.add(id);
-      if (earningsPercentiles.has(id)) seriesRates[id]=measure.growth ? "year" : "level";
+      if (earningsPercentiles.has(id) || data.series.find(item=>item.id===id)?.education_measure==="weekly earnings")
+        seriesRates[id]=measure.growth ? "year" : "level";
     }
   }
   const chartCommand={...command,broadTopics:[...ids],seriesRates,type:"line"};

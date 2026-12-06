@@ -4,6 +4,7 @@ Historical readings are expanding-window exercises using revised observations
 and approximate publication lags, not archived real-time forecasts.
 """
 from pathlib import Path
+from urllib.error import HTTPError
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -200,7 +201,13 @@ def run(rebuild=False,output_dir=None):
     as_of=datetime.now(ZoneInfo('America/New_York')).date().isoformat()
     data=json.loads((ROOT/'labor-data.json').read_text(encoding='utf-8'))
     version=json.loads((ROOT/'labor-manifest.json').read_text(encoding='utf-8'))['version']
-    return build(data,version,as_of,fetch(PRODUCTIVITY_URL),destination,rebuild)
+    try:
+        productivity_raw=fetch(PRODUCTIVITY_URL)
+    except HTTPError as error:
+        if error.code not in (403, 429, 500, 502, 503, 504):
+            raise
+        productivity_raw=fetch(PRODUCTIVITY_URL+"&cosd=1947-01-01")
+    return build(data,version,as_of,productivity_raw,destination,rebuild)
 
 
 if __name__=='__main__':

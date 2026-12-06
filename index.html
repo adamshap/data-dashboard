@@ -51,9 +51,17 @@
         <h2 id="inflation-pressure-heading">Current Inflation Pressure</h2>
         <div id="inflation-barometer">
           <div class="barometer-grid">
-          <section id="pce-nowcast-barometer" class="inflation-barometer" aria-labelledby="pce-nowcast-heading">
-            <h3 id="pce-nowcast-heading">Monthly headline PCE nowcast</h3>
-            <span class="barometer-period">NOWCAST_PERIOD</span>
+          <section id="pce-nowcast-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="pce-nowcast-heading">
+            <div class="barometer-copy">
+              <div class="barometer-title"><h3 id="pce-nowcast-heading">Monthly headline PCE nowcast</h3><span class="barometer-period">NOWCAST_PERIOD</span></div>
+              <details class="barometer-method">
+              <summary>How it works</summary>
+              <p class="note">Uses past PCE inflation, the monthly change in WTI, and CPI and PPI releases, including the detailed prices BEA uses.</p>
+              <p class="note"><a href="https://www.bea.gov/help/faq/521">BEA inputs</a> · <a href="https://alfred.stlouisfed.org/">Release vintages</a> · <a href="https://fred.stlouisfed.org/series/DCOILWTICO">WTI data</a></p>
+              <!-- PCE release status -->
+              <!-- PCE nowcast readings -->
+            </details>
+            </div>
             <div class="barometer-pair"><div class="barometer-visual">
               <svg class="barometer-dial" viewBox="0 -14 480 330" role="img" aria-label="Monthly headline PCE inflation nowcast relative to the 2% target">
                 <defs><linearGradient id="pce-nowcast-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
@@ -74,17 +82,15 @@
             </details>
             </div>
             <script type="application/json" id="pce-nowcast-history">[]</script>
-            <details class="barometer-method">
-              <summary>How it works</summary>
-              <p class="note">Uses past PCE inflation, the monthly change in WTI, and CPI and PPI releases, including the detailed prices BEA uses.</p>
-              <p class="note"><a href="https://www.bea.gov/help/faq/521">BEA inputs</a> · <a href="https://alfred.stlouisfed.org/">Release vintages</a> · <a href="https://fred.stlouisfed.org/series/DCOILWTICO">WTI data</a></p>
-              <!-- PCE release status -->
-              <!-- PCE nowcast readings -->
-            </details>
+
           </section>
-          <section id="inflation-3-barometer" class="inflation-barometer" aria-labelledby="inflation-3-heading">
-            <h3 id="inflation-3-heading">3-month forecast</h3>
-            <span class="barometer-period"></span>
+          <section id="inflation-3-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="inflation-3-heading">
+            <div class="barometer-copy">
+              <div class="barometer-title"><h3 id="inflation-3-heading">3-month forecast</h3><span class="barometer-period"></span></div>
+              <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">The model starts with core PCE inflation over the past year and uses 80 indicators to forecast headline PCE inflation over the next 3 months. The forecast is annualized. The midpoint is 2%.</p>
+            </details>
+            </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
@@ -106,13 +112,15 @@
               <div id="inflation-3-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 3 months<br>annualized</span></div>
             </details>
           </div>
-            <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The model starts with core PCE inflation over the past year and uses 80 indicators to forecast headline PCE inflation over the next 3 months. The forecast is annualized. The midpoint is 2%.</p>
-            </details>
+
           </section>
-          <section id="inflation-12-barometer" class="inflation-barometer" aria-labelledby="inflation-12-heading">
-            <h3 id="inflation-12-heading">12-month forecast</h3>
-            <span class="barometer-period"></span>
+          <section id="inflation-12-barometer" class="inflation-barometer compact-dashboard-barometer" aria-labelledby="inflation-12-heading">
+            <div class="barometer-copy">
+              <div class="barometer-title"><h3 id="inflation-12-heading">12-month forecast</h3><span class="barometer-period"></span></div>
+              <details class="barometer-method"><summary>How it works</summary>
+              <p class="note">The model starts with core PCE inflation over the past year and uses 80 indicators to forecast headline PCE inflation over the next 12 months. The midpoint is 2%.</p>
+            </details>
+            </div>
           <div class="barometer-pair">
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
@@ -134,9 +142,7 @@
               <div id="inflation-12-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span>Next 12 months</span></div>
             </details>
           </div>
-            <details class="barometer-method"><summary>How it works</summary>
-              <p class="note">The model starts with core PCE inflation over the past year and uses 80 indicators to forecast headline PCE inflation over the next 12 months. The midpoint is 2%.</p>
-            </details>
+
           </section>
           </div>
         </div>

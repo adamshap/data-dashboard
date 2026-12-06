@@ -1990,5 +1990,15 @@ body[data-overview] .labor-barometers .barometer-pair { margin-top:12px; }
   #inflation-barometer > .barometer-grid { grid-template-columns: 1fr; gap: 0; }
   #inflation-barometer .barometer-grid > section { padding: 14px 0; }
   #inflation-barometer .barometer-grid > section + section { border-top: 1px solid #dae3e8; }
-  #inflation-barometer .barometer-dial { max-width: 250px; }
+
+}
+
+
+@media (max-width: 640px) {
+  body[data-overview] .compact-dashboard-barometer .barometer-copy { text-align: left; }
+  body[data-overview] .compact-dashboard-barometer .barometer-method summary { margin-inline: 0; }
+  body[data-overview] .compact-dashboard-barometer .barometer-pair { margin-top: 12px; }
+  body[data-overview] .compact-dashboard-barometer .barometer-dial,
+  body[data-overview] #inflation-barometer .compact-dashboard-barometer .barometer-dial { max-width: 196px; }
+  body[data-overview] #inflation-barometer .barometer-grid > .compact-dashboard-barometer { padding-block: 8px; }
 }
