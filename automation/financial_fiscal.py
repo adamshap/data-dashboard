@@ -4,7 +4,7 @@ import csv
 from calendar import monthrange
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
@@ -31,7 +31,7 @@ BEA = "https://www.bea.gov/data/gdp/gross-domestic-product"
 GDP_BOOK = "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx"
 
 FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve spreads",
-                    "Credit & financial conditions", "Mortgage rates", "Stock funds",
+                    "Credit & financial conditions", "Mortgage rates", "Stock indexes",
                     "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
@@ -265,37 +265,6 @@ def mortgage_rates():
             for id, term, column in [("mortgage_rate_30y", 30, 1), ("mortgage_rate_15y", 15, 3)]]
 
 
-def stock_funds():
-    official = "https://www.tsp.gov/data/fund-price-history.csv"
-    mirror = "https://www.tspfolio.com/media/md/prices/tsp-share-prices.csv"
-    try:
-        rows = list(csv_rows(fetch(official)))
-        if not rows or "C Fund" not in rows[0] or "S Fund" not in rows[0]:
-            raise ValueError("Unrecognized TSP share price file")
-        source_url = official
-    except (OSError, ValueError):
-        rows = list(csv_rows(fetch(mirror)))
-        source_url = mirror
-
-    def observation_date(text):
-        return (datetime.strptime(text, "%m/%d/%Y").date() if "/" in text else date.fromisoformat(text)).isoformat()
-
-    return [series(id, name, "Stock funds", "Thrift Savings Plan (Federal Retirement Thrift Investment Board)",
-                   source_url,
-                   "Last published share price each month; the latest month may be partial. " + detail +
-                   (" Source file mirrored by TSPfolio." if source_url == mirror else ""),
-                   {observation_date(row["Date"]): numeric(row[column]) for row in rows},
-                   aliases=aliases, unit="usd_share", horizon="Dollars per share", aggregation="last")
-            for id, column, name, detail, aliases in [
-                ("tsp_c_fund", "C Fund", "S&P 500 tracker (TSP C Fund)",
-                 "Month-end fund share price in dollars. The C Fund tracks the S&P 500 and reinvests dividends. Official S&P 500 price index levels are quoted in index points.",
-                 ("stock market", "stocks", "stock prices", "US stock market", "large company stocks", "large cap stocks",
-                  "S&P 500", "S&P", "SP500", "S and P 500", "S&P 500 tracker", "U.S. large-cap stocks (TSP C Fund)", "TSP C Fund", "stock market performance", "US stocks", "large cap stock prices")),
-                ("tsp_s_fund", "S Fund", "U.S. smaller-company stocks (TSP S Fund)",
-                 "Share price of the TSP fund that tracks U.S. companies outside the large-cap benchmark.",
-                 ("smaller company stocks", "small company stocks", "small stocks", "TSP S Fund", "small cap stocks"))]]
-
-
 WORLD_BANK = "https://www.worldbank.org/en/research/commodity-markets"
 COMMODITIES = (
     ("brent", "Crude oil, Brent", "Brent crude oil", "barrel", 6, ("brent", "brent oil", "brent prices")),
@@ -314,172 +283,6 @@ COMMODITIES = (
     ("coffee", "Coffee, Arabica", "Arabica coffee", "kilogram", 8, ("coffee price", "coffee prices")),
     ("cocoa", "Cocoa", "Cocoa", "kilogram", 8, ("cocoa price", "cocoa prices")),
 )
-
-
-def nport_rows(table, where):
-    # The public mirror retains SEC class identifiers, filing dates and accession numbers.
-    query = {"dataset": "trader298/sec-nport", "config": table, "split": "train",
-             "where": where, "length": 100}
-    offset = 0
-    while True:
-        query["offset"] = offset
-        result = json.loads(fetch("https://datasets-server.huggingface.co/filter?" + urlencode(query)))
-        rows = result["rows"]
-        yield from (entry["row"] for entry in rows)
-        offset += len(rows)
-        if offset >= result["num_rows_total"]:
-            return
-        if not rows:
-            raise ValueError("Incomplete SEC return table")
-
-
-def filed_nasdaq_trackers():
-    funds = {
-        "C000016527": ("oneq", "Nasdaq Composite", "Fidelity", "S000006011"),
-        "C000221604": ("qqqm", "Nasdaq-100", "Invesco", "S000069448"),
-    }
-    returns = list(nport_rows("MONTHLY_TOTAL_RETURN", " OR ".join(
-        f"\"CLASS_ID\" = '{key}'" for key in funds)))
-    accessions = sorted({row["ACCESSION_NUMBER"] for row in returns})
-    filings = {}
-    for i in range(0, len(accessions), 12):
-        where = " OR ".join(f"\"ACCESSION_NUMBER\" = '{key}'" for key in accessions[i:i+12])
-        filings.update((row["ACCESSION_NUMBER"], row) for row in nport_rows("SUBMISSION", where))
-    output = []
-    for share_class, (ticker, benchmark, issuer, series_id) in funds.items():
-        months = {}
-        for row in returns:
-            if row["CLASS_ID"] != share_class:
-                continue
-            filing = filings[row["ACCESSION_NUMBER"]]
-            report = date.fromisoformat(filing["REPORT_DATE"])
-            end = report.year * 12 + report.month - 1
-            priority = (filing["FILING_DATE"], row["ACCESSION_NUMBER"])
-            for offset in range(3):
-                value = numeric(row[f"MONTHLY_TOTAL_RETURN{offset+1}"])
-                month = end-2+offset
-                if value is not None and (month not in months or priority > months[month][0]):
-                    months[month] = (priority, value)
-        if len(months) < 8 or len(months) != max(months)-min(months)+1:
-            raise ValueError(f"Incomplete monthly return history for {ticker}")
-        def iso_month(month):
-            return f"{month//12:04d}-{month%12+1:02d}"
-        base = iso_month(min(months)-1)
-        wealth = 100.
-        history = {base: wealth}
-        for month, (_, ret) in sorted(months.items()):
-            if ret <= -100:
-                raise ValueError(f"Invalid fund return for {ticker}")
-            wealth *= 1 + ret/100
-            history[iso_month(month)] = wealth
-        name = f"{benchmark} tracker ({ticker.upper()}, total return)"
-        output.append(series(ticker+"_total_return", name, "Stock funds", issuer+" · SEC Form N-PORT",
-            "https://www.sec.gov/edgar/search/#/q="+series_id,
-            f"Growth of $100 from {base}, compounded from the fund's filed monthly total returns. "
-            "Includes reinvested distributions. Updated when public SEC filing data reach the quarterly "
-            "trader298/sec-nport mirror. The last observation may lag the market by several months.",
-            history, aliases=(ticker, benchmark+" tracker", benchmark+" fund", ticker+" total return")
-                + (("Nasdaq tracker",) if ticker=="oneq" else ()),
-            unit="index_level", horizon="Index ("+base+" = 100)", aggregation="last",
-            published=months[max(months)][0][0]))
-    return output
-
-
-FIDELITY_PRICES = "https://institutional.fidelity.com/app/funds/"
-INVESCO_PERFORMANCE = ("https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/"
-                      "46138G649/performance/rolling?idType=cusip&variationType=10Y&productType=ETF")
-
-
-def fidelity_growth(anchor):
-    def query(endpoint, **params):
-        url = FIDELITY_PRICES + endpoint + "?" + urlencode(dict(fundNo="1283", **params))
-        with urlopen(Request(url, data=b""), timeout=30) as response:
-            raw = response.read().decode().strip()
-        return json.loads(raw.removeprefix("<![CDATA[").removesuffix("]]>"))
-
-    today = date.today()
-    prices = query("historicalFundPricing", startDate=date.fromisoformat(anchor+"-01").strftime("%m/%d/%Y"),
-                   endDate=today.strftime("%m/%d/%Y"))
-    distributions = query("fundHistoricalDistributions")
-    if prices["fundInfo"]["tradingSymbol"] != "ONEQ" or distributions["tradingSymbol"] != "ONEQ":
-        raise ValueError("Unexpected Fidelity fund")
-    nav = {row["date"]: float(row["nav"]) for row in prices["prices"] if row.get("nav")}
-    last_day = max(nav)
-    reinvest = defaultdict(lambda: 1.)
-    for row in distributions["distributions"]:
-        parts = row["exDate"].split()
-        day = datetime.strptime(" ".join([parts[1], parts[2], parts[-1]]), "%b %d %Y").date().isoformat()
-        if anchor < day[:7] and day <= last_day:
-            if day not in nav:
-                raise ValueError("Missing Fidelity NAV on distribution date")
-            reinvest[day] *= 1 + float(row["totalGain"]) / float(row["displayReinvestNav"])
-    shares = 1.
-    levels = {}
-    for day in sorted(nav):
-        shares *= reinvest[day]
-        # A later trading month confirms the prior month's last trading day.
-        if day[:7] < last_day[:7] or day == month_end(day[:7]) < today.isoformat():
-            levels[day[:7]] = nav[day] * shares
-    return levels
-
-
-def invesco_growth():
-    payload = json.loads(fetch(INVESCO_PERFORMANCE))
-    if payload["cusip"] != "46138G649" or payload["performanceName"] != "growthOf10K":
-        raise ValueError("Unexpected Invesco fund performance")
-    fund, = [line for line in payload["lineChartData"] if line["type"] == "Shareclass"]
-    return {row["date"][:7]: row["value"] for row in fund["data"]
-            if row["date"] == month_end(row["date"][:7]) and row["date"] <= payload["effectiveDate"]}
-
-
-def nasdaq_trackers(previous=None):
-    previous = previous or {}
-    try:
-        filed = filed_nasdaq_trackers()
-    except (OSError, ValueError, KeyError) as error:
-        print(f"Nasdaq filing feed unavailable ({error}); using archived filing history", flush=True)
-        filed = []
-        for key in ("oneq_total_return", "qqqm_total_return"):
-            if key not in previous:
-                raise
-            info, values = previous[key]
-            cutoff = info.get("filed_through", info["through"])
-            filed.append((info, {month: value for month, value in values.items() if month <= cutoff}))
-    result = []
-    for info, history in filed:
-        key = info["id"]
-        anchor = max(history)
-        try:
-            if key == "oneq_total_return":
-                levels = fidelity_growth(anchor)
-                source = "Fidelity"
-                url = FIDELITY_PRICES + "hpdy?pos=t"
-                method = "Fidelity month-end net asset values with distributions reinvested at Fidelity's published reinvestment NAV."
-            else:
-                levels = invesco_growth()
-                source = "Invesco"
-                url = "https://www.invesco.com/us/en/financial-products/etfs/invesco-nasdaq-100-etf.html"
-                method = "Invesco's monthly growth of $10,000 at fund NAV, including reinvested distributions."
-            updated = history.copy()
-            for month in sorted(m for m in levels if m > anchor):
-                year, number = map(int, max(updated).split("-"))
-                if month != f"{year + number//12:04d}-{number%12+1:02d}" or not levels[month] > 0:
-                    raise ValueError(f"Incomplete {source} return history")
-                updated[month] = round(history[anchor] * levels[month] / levels[anchor], 7)
-            if max(updated) > anchor:
-                info = dict(info, source=source+" · SEC Form N-PORT", source_url=url,
-                            definition=f"Growth of $100 from {min(history)}, including reinvested distributions. "
-                                       f"SEC-filed monthly fund returns through {anchor}. Subsequent months use " + method,
-                            through=max(updated), source_as_of=max(updated), filed_through=anchor)
-                info.pop("source_release_date", None)
-                history = updated
-        except (OSError, ValueError, KeyError, ZeroDivisionError) as error:
-            print(f"{key}: issuer update unavailable ({error})", flush=True)
-        if key in previous and max(previous[key][1]) > max(history):
-            result.append(previous[key])
-        else:
-            result.append((info, history))
-    return result
 
 
 def commodity_prices(raw=None):
@@ -728,62 +531,17 @@ def write_catalog(prefix, groups, members):
     print(f"{prefix} {len(members)} series through {dates[-1]}", flush=True)
 
 
-def refresh_daily_nasdaq():
-    path = ROOT / "assets" / "nasdaq-daily.json"
-    today = date.today()
-    prices = {}
-    try:
-        for ticker in ("ONEQ", "QQQM"):
-            query = urlencode(dict(assetclass="etf", fromdate=today-timedelta(days=75), todate=today, limit=100))
-            data = json.loads(fetch(f"https://api.nasdaq.com/api/quote/{ticker}/historical?{query}"))["data"]
-            if not data or data["symbol"] != ticker:
-                raise ValueError(f"Unexpected historical quote response for {ticker}")
-            closes = {}
-            for row in data["tradesTable"]["rows"]:
-                day = datetime.strptime(row["date"], "%m/%d/%Y").date().isoformat()
-                price = numeric(row["close"].lstrip("$").replace(",", ""))
-                if price is None or price <= 0 or day in closes or day > today.isoformat():
-                    raise ValueError(f"Invalid daily close for {ticker} on {day}")
-                closes[day] = price
-            if not closes or len(closes) != int(data["totalRecords"]):
-                raise ValueError(f"Incomplete daily history for {ticker}")
-            prices[ticker] = closes
-        dates = sorted(prices["ONEQ"])
-        if prices["ONEQ"].keys() != prices["QQQM"].keys():
-            raise ValueError("Nasdaq tracker trading dates differ")
-        first = next(i for i, day in enumerate(dates) if day[:7] == dates[-1][:7])
-        if first == 0:
-            raise ValueError("Missing previous month-end baseline")
-        rows = [[day, prices["ONEQ"][day], prices["QQQM"][day]] for day in dates[first-1:]]
-        if path.exists():
-            previous = json.loads(path.read_bytes())
-            old_dates = {row[0] for row in previous if row[0] >= rows[0][0]}
-            if not old_dates <= {row[0] for row in rows}:
-                raise ValueError("Daily history lost a published trading date")
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        if not path.exists():
-            raise
-        print(f"Keeping previous Nasdaq daily closes ({error})", flush=True)
-        return
-    content = (json.dumps(rows, separators=(",", ":")) + "\n").encode()
-    if not path.exists() or path.read_bytes() != content:
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(content)
-        tmp.replace(path)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=("financial", "fiscal"))
     args = parser.parse_args()
     with ThreadPoolExecutor(max_workers=8) as pool:
         if args.only != "fiscal":
-            daily = pool.submit(refresh_daily_nasdaq)
             previous = read_previous("financial-")
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
-                     ("mortgages", mortgage_rates), ("stocks", stock_funds), ("nasdaq_trackers", lambda: nasdaq_trackers(previous)), ("commodities", commodity_prices),
+                     ("mortgages", mortgage_rates), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
         if args.only != "financial":
@@ -792,7 +550,6 @@ def main():
             debt_future = pool.submit(safely, "debt", federal_debt, fiscal_previous)
             gdp = pool.submit(nominal_gdp)
         if args.only != "fiscal":
-            daily.result()
             write_catalog("financial-", FINANCIAL_GROUPS, [item for future in financial for item in future.result()])
         if args.only != "financial":
             fiscal = budget_future.result() + debt_future.result()

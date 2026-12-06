@@ -451,8 +451,6 @@ function laborSeriesName(s, grouped = false) {
   return name;
 }
 function displaySeriesName(s, grouped = false) {
-  if (s.id==="oneq_total_return") return "Nasdaq Composite tracker";
-  if (s.id==="qqqm_total_return") return "Nasdaq-100 tracker";
   if (s.detail_kind==="price" && s.detail_label) return s.detail_label+" (PCE price index)";
   if (isLaborSeries(s)) return laborSeriesName(s,grouped);
   if (s.measure_type === "breadth" && !grouped) {
@@ -6448,23 +6446,13 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
-  if (parsedCommand?.action==="dailyNasdaqPrices") {
-    const panel=$("nasdaq-daily");
-    panel.open=true;
-    panel.scrollIntoView({block:"center"});
-    return {message:"Showing daily closing prices for the Nasdaq Composite and Nasdaq-100 trackers."};
-  }
-  const benchmarks=Array.from(String(input).matchAll(/\b(s\s*(?:&|and)\s*p(?:\s*(?:500|index))?|sp500|spx|nasdaq(?:[ -]?(?:composite|100))?|ndx)\b/gi),match=>match[0]);
-  if (benchmarks.length && /\b(?:official|link|website|index page)\b/i.test(input)) {
-    const references=new Map();
-    for (const benchmark of benchmarks) {
-      const sp=/^s/i.test(benchmark), ndx=/100$|^ndx$/i.test(benchmark);
-      const label=sp ? "S&P 500" : ndx ? "Nasdaq-100" : "Nasdaq Composite";
-      references.set(label,sp ? "https://www.spglobal.com/spdji/en/indices/equity/sp-500/" :
-        "https://indexes.nasdaqomx.com/Index/Overview/"+(ndx ? "NDX" : "COMP"));
-    }
-    const tracker=" To plot fund performance here, ask “show the "+[...references.keys()].map(label=>label+" tracker").join(" vs " )+"”.";
-    return {message:"Open the official index "+(references.size===1 ? "chart." : "charts.")+tracker,links:[...references]};
+  if (parsedCommand?.action==="stockIndex") {
+    const requested=parsedCommand.macro || [];
+    const items=parsedCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+    const context=items.map(item=>({
+      id:item.id, code:item.code, source:item.source, name:item.name, rate:selectedSeriesRate(item,$("rate").value)
+    }));
+    return StockIndexes.show(parsedCommand,context);
   }
   let command=parsedCommand;
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
