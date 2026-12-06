@@ -7134,7 +7134,23 @@ async function executeChartCommand(input,prepared) {
     if (command.months) command.period=recentCommandPeriod(command.months);
     if (command.period) setCommandDateRange(command.period);
     draw();renderSources();
-    return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."};
+    let note="";
+    const emptyLines=()=>next.filter(id=>!chart.data.datasets.some(line=>line.seriesId===id && line.data.some(Number.isFinite)));
+    if (emptyLines().length && !command.period && !command.years && !command.fullHistory) {
+      const values=items.map(item=>chartValuesFor(item,$("rate").value));
+      const last=data.dates.findLastIndex((date,i)=>values.every(series=>Number.isFinite(series[i])));
+      if (last>=0) {
+        const span=Math.max(1,data.dates.indexOf($("end").value)-data.dates.indexOf($("start").value));
+        const range=setCommandDateRange([data.dates[Math.max(0,last-span)],data.dates[last]]);
+        if (range) {
+          draw();
+          note=" Showing the available comparison through "+chartDateLabel(range[1])+".";
+        }
+      }
+    }
+    const missing=emptyLines();
+    if (missing.length) note=" No observations in the displayed period for "+items.filter(item=>missing.includes(item.id)).map(legendSeriesName).join(" or ")+".";
+    return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."+note};
   }
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
   if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
