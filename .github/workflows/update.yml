@@ -100,34 +100,9 @@ jobs:
   deploy:
     needs: update
     if: always() && needs.update.outputs.changed == 'true'
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - run: pip install -r automation/preview-requirements.txt
-      - run: python automation/package_site.py --output _site
-      - run: node automation/tests/test_data_loader.js _site
-      - run: node automation/tests/test_chart_renderer.js _site
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: _site
-      - uses: actions/deploy-pages@v5
-        id: deployment
-        continue-on-error: true
-      - name: Allow GitHub artifact indexing before retry
-        if: steps.deployment.outcome == 'failure'
-        run: sleep 15
-      - uses: actions/deploy-pages@v5
-        id: deployment_retry
-        if: steps.deployment.outcome == 'failure'
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml

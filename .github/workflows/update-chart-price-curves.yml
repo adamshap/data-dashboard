@@ -44,4 +44,9 @@ jobs:
   deploy:
     needs: update
     if: github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
     uses: ./.github/workflows/publish.yml
