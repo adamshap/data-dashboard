@@ -3265,7 +3265,7 @@ function pngAnalysisUnits(command,dataset) {
   if (!origin && ["cumulative_percent","normalized_index"].includes(publishedUnit)) return {unit:pngUnitLabel(publishedUnit)};
   if (command.kind==="standardize") return {unit:"std. dev.",horizon};
   if (command.kind==="log") return {unit:"log units",horizon};
-  if (command.kind==="reference") return {unit:"%"};
+  if (command.kind==="reference") return {unit:pngUnitLabel(command.sourceUnit || "percent")};
   if (["divide","multiply"].includes(command.kind)) {
     const [left,right]=inputs.map((series,i)=>rates[i] && series?.unit!=="pp" ? "%" : inputUnit(series,series?.unit));
     if (command.kind==="multiply") return {unit:left && right ? left+" × "+right : "product",horizon};
@@ -7199,13 +7199,11 @@ async function executeChartCommand(input,prepared) {
     return {message:references.length===1 ? "Removed the "+references[0].label+" line." : "Removed "+references.length+" reference lines."};
   }
   if (command.action==="referenceLine") {
-    const rate=$("rate").value;
-    const selectedPercent=chartSeries().find(s=>(s.unit || "percent")==="percent" && !isIndexMeasure(s)
-      && (!isLaborView() || (laborUnit(s,rate)==="percent" && !laborNormalized(rate,seriesAxis(s)))));
-    const percentPlot=chart?.data.datasets.find(dataset=>dataset.isAnalysis && dataset.axisUnitLabel==="Percent" &&
-      chartAnalysis[dataset.analysisIndex]?.kind!=="reference" && dataset.data.some(Number.isFinite));
-    const source=selectedPercent || data.series.find(s=>s.id===percentPlot?.seriesId);
-    if (!source) return {error:"Select a series plotted in percent before adding a percent reference line."};
+    const percentPlot=chart?.data.datasets.find(dataset=>
+      !(dataset.isAnalysis && chartAnalysis[dataset.analysisIndex]?.kind==="reference") &&
+      dataset.data.some(Number.isFinite) && ["%","% cumulative"].includes(pngDatasetUnits(dataset).unit));
+    if (!percentPlot) return {error:"Select a series plotted in percent before adding a percent reference line."};
+    const sourceUnit=pngDatasetUnits(percentPlot).unit==="% cumulative" ? "cumulative_percent" : "percent";
     const already=chartAnalysis.find(line=>line.kind==="reference" && line.level===command.level);
     if (already) {
       if (command.target) {
@@ -7219,9 +7217,9 @@ async function executeChartCommand(input,prepared) {
     }
     if (chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
     const label=String(command.level)+"%";
-    const line={kind:"reference",level:command.level,target:command.target,ids:[source.id],
+    const line={kind:"reference",level:command.level,target:command.target,ids:[percentPlot.seriesId],
       label:label+(command.target ? " target" : " reference"),
-      referenceLabel:command.label || (command.target ? label+" target" : undefined),sourceUnit:"percent",
+      referenceLabel:command.label || (command.target ? label+" target" : undefined),sourceUnit,
       style:{line:"dashed",color:"#687987"}};
     chartAnalysis.push(line);
     draw();renderSources();
