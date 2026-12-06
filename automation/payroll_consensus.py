@@ -1,6 +1,7 @@
 """Model-only payroll survey forecasts; never dashboard observations or outcomes."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from urllib.parse import urlencode
 import json, math, re, urllib.request
 import numpy as np
 import pandas as pd
@@ -42,21 +43,71 @@ def feed_forecast(raw,target,now):
     return found[0] if found else None
 
 
+def early_calendar_url(target):
+    release_month = pd.Period(target, 'M') + 1
+    bounds = {'from': release_month.start_time.strftime('%Y-%m-%dT00:00:00.000Z'),
+              'to': (release_month + 1).start_time.strftime('%Y-%m-%dT00:00:00.000Z'),
+              'countries': 'US'}
+    return 'https://economic-calendar.tradingview.com/events?' + urlencode(bounds)
+
+
+def early_forecast(raw, target, now, url):
+    events = json.loads(raw)['result']
+    if not isinstance(events, list):
+        raise ValueError('Expected TradingView calendar events')
+    month = pd.Period(target, 'M')
+    matches = []
+    for row in events:
+        if row.get('country') != 'US' or row.get('ticker') != 'ECONOMICS:USNFP':
+            continue
+        if not row.get('referenceDate') or pd.Period(row['referenceDate'][:10], 'M') != month:
+            continue
+        stamp = release_time(row['date'])
+        if stamp <= now or pd.Period(stamp.astimezone(ZoneInfo('America/New_York')).strftime('%Y-%m'), 'M') != month + 1:
+            continue
+        if row.get('actualRaw') is not None or row.get('actual') is not None or row.get('forecastRaw') is None:
+            continue
+        # TradingView supplies forecastRaw in individual jobs, including zero.
+        value = row['forecastRaw']
+        if type(value) not in (float, int) or not math.isfinite(value) or abs(value) > 30000000:
+            raise ValueError('Invalid TradingView payroll forecast')
+        matches.append(dict(target_period=str(month), value=value / 1000,
+                            release_at=stamp.isoformat(), source_url=url, source='TradingView economic calendar',
+                            provenance='captured_before_release', captured_at=now.isoformat()))
+    if len(matches) > 1:
+        raise ValueError('Multiple TradingView payroll forecasts for one target')
+    return matches[0] if matches else None
+
+
 def refresh(content,target,now,fetcher=None):
     content=json.loads(json.dumps(content));records=content['forecasts']
     if len({r['target_period'] for r in records})!=len(records):raise ValueError('Duplicate payroll consensus target')
     checked=content.get('checked_at')
     if checked and content.get('checked_target')==str(target) and 0<=(now-release_time(checked)).total_seconds()<3600:return content
     def get(url):
-        request=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
+        headers={'User-Agent':'Mozilla/5.0'}
+        if url.startswith('https://economic-calendar.tradingview.com/'):
+            headers['Origin']='https://www.tradingview.com'
+        request=urllib.request.Request(url,headers=headers)
         with urllib.request.urlopen(request,timeout=20) as response:return response.read()
     content.update(checked_at=now.isoformat(),checked_target=str(target))
-    try:latest=feed_forecast((fetcher or get)(FEED),target,now)
-    except Exception as error:
-        print('Payroll consensus refresh unavailable; retaining captured forecasts: '+str(error),flush=True)
+    old=next((r for r in records if r['target_period']==str(target)),None)
+    if old and old.get('captured_at') and release_time(old['captured_at']) > now:
         return content
+    fetch=fetcher or get
+    latest=None
+    try:
+        latest=feed_forecast(fetch(FEED),target,now)
+    except Exception as error:
+        print(f'Forex Factory payroll consensus unavailable: {error}',flush=True)
+    # Once the release-week survey is captured, keep it during a feed outage.
+    if latest is None and not (old and old.get('source_url')==FEED):
+        url=early_calendar_url(target)
+        try:
+            latest=early_forecast(fetch(url),target,now,url)
+        except Exception as error:
+            print(f'TradingView payroll consensus unavailable: {error}',flush=True)
     if latest:
-        old=next((r for r in records if r['target_period']==str(target)),None)
         # Identical reads do not change source fingerprints or publish timestamps.
         if old and all(old.get(k)==latest[k] for k in ('value','release_at','source_url')):return content
         if old:

@@ -4,7 +4,7 @@ import sys,json,unittest
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from payroll_consensus import feed_forecast,refresh,values,jobs_thousands
+from payroll_consensus import FEED, early_calendar_url, feed_forecast,refresh,values,jobs_thousands
 
 
 class ConsensusTests(unittest.TestCase):
@@ -20,6 +20,35 @@ class ConsensusTests(unittest.TestCase):
         self.assertNotIn('actual',result)
         self.assertIsNone(feed_forecast(json.dumps([{**self.event,'forecast':''}]),'2026-11',self.now))
         self.assertIsNone(feed_forecast(json.dumps([self.event]),'2026-12',self.now))
+
+    def test_early_consensus_then_release_week_handoff(self):
+        now=datetime.fromisoformat('2026-12-06T12:00:00-05:00')
+        release='2027-01-08T13:30:00Z'
+        event=dict(country='US',ticker='ECONOMICS:USNFP',referenceDate='2026-12-31T00:00:00Z',
+                   date=release,forecastRaw=75000,actualRaw=None,previousRaw=999000)
+        url=early_calendar_url('2026-12')
+        self.assertIn('2027-01-01',url)
+        self.assertIn('2027-02-01',url)
+        def sources(rows, weekly=None):
+            return lambda address: json.dumps((weekly or []) if address==FEED else {'result':rows})
+        def read(content, at, rows, weekly=None):
+            return refresh(content,'2026-12',at,sources(rows,weekly))
+        bad=[{**event,'ticker':'ECONOMICS:USMP'}, {**event,'referenceDate':'2026-11-30'},
+             {**event,'forecastRaw':None}, {**event,'actualRaw':1000}, {**event,'actual':0}]
+        self.assertFalse(read(self.empty,now,bad)['forecasts'])
+        saved=read(self.empty,now,[*bad,event])
+        row=saved['forecasts'][0]
+        self.assertEqual((row['value'],row['source_url'],row['first_captured_at']),(75,url,now.isoformat()))
+        dates=pd.period_range('2026-12',periods=1,freq='M')
+        self.assertEqual(values(saved,dates,dates,now)[0],75)
+        revised=read(saved,now+timedelta(days=1),[{**event,'forecastRaw':0}])
+        self.assertEqual(revised['forecasts'][0]['value'],0)
+        week=datetime.fromisoformat('2027-01-06T09:00:00-05:00')
+        late=read(revised,week,[event],[{**self.event,'date':release,'forecast':'80K'}])
+        self.assertEqual(late['forecasts'][0]['value'],80)
+        self.assertEqual(late['forecasts'][0]['first_captured_at'],now.isoformat())
+        self.assertEqual(read(late,week+timedelta(hours=2),[event])['forecasts'],late['forecasts'])
+        self.assertFalse(read(self.empty,week+timedelta(days=3),[event])['forecasts'])
 
     def test_unit_conversion_and_ambiguous_units(self):
         self.assertEqual(jobs_thousands('-1.2M'),-1200)
