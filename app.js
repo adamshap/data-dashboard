@@ -4837,7 +4837,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const name=primary.detail_kind==="price" ? command.label.replace(primary.name,displaySeriesName(primary)) : command.label;
     const label=name+(relativePercent?" (pp)":"");
     return [{
-      ...original,label,type,order:type==="bar" ? 1 : 0,isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
+      ...original,label,type,order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,spanGaps:false,
       ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
@@ -5833,6 +5833,12 @@ function pceBasketCategories(text,snapshot) {
   return {rows:findPceCategories.rows,categories:findPceCategories.search(text)};
 }
 
+function isBasketLine(entry) {
+  return entry.kind==="pceExclusion" || entry.kind==="cpiExclusion";
+}
+function basketLineStyle(command) {
+  return {type:"line",line:command.addToChart && chartAnalysis.some(isBasketLine) ? "dashed" : "regular"};
+}
 async function showPceBasket(command) {
   if (command.categoryUnavailable==="laundry equipment")
     return {error:"BEA publishes this component within major household appliances. Try PCE excluding major household appliances."};
@@ -5877,7 +5883,7 @@ async function showPceBasket(command) {
   const entry={kind:"pceExclusion",ids,quarterly,exclusionRate:rate,sourceUnit:"percent",
     exclusionSigns:plan.components.map(({sign})=>sign),
     label:label+" · "+({monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized",year:"y/y"})[rate],
-    style:{type:"line",line:"regular"}};
+    style:basketLineStyle(command)};
   const inputs=ids.map(id=>snapshot.series.find(s=>s.id===id)).map(s=>quarterly ? asQuarterlySeries(s,data.dates) : s);
   const result=deriveChartValues(entry,inputs,"series");
   const period=command.period || (command.months ? recentCommandPeriod(command.months) : null);
@@ -5932,7 +5938,7 @@ async function showCpiBasket(command) {
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   const entry={kind:"cpiExclusion",ids,exclusionRate:rate,exclusionOfficial:Boolean(series.exclusion_official),
     sourceUnit:"percent",label:"CPI excluding "+series.exclusion_category+" · "+horizons[rate]+" (unadjusted)",
-    style:{type:"line",line:"regular"}};
+    style:basketLineStyle(command)};
   const result=deriveChartValues(entry,[series],"series");
   const period=command.period || (command.months ? recentCommandPeriod(command.months) : null);
   if (!result?.values.some((value,i)=>Number.isFinite(value) &&
