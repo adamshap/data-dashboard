@@ -5292,7 +5292,7 @@ function demographicSeries({measure,source,pay,ratioOnly,changesOnly,real}) {
       name=item.name.replace(/^ADP Pay Insights: /i,"").replace(/ \((?:base|gross) pay\)$/i,"");
     }
     if (!name || (source && source!==provider)) continue;
-    const key=ChartCommands.demographicKey(name);
+    const key=item.education_group || ChartCommands.demographicKey(name);
     if (!key) continue;
     const group=seriesGroup || provider;
     if (!bySource.has(group)) bySource.set(group,new Map());
@@ -5310,7 +5310,7 @@ async function showDemographicChart(command,intent,input) {
       const missing=groups.find(group=>!sources.some(source=>source.has(group)));
       const name=command.measures ? {wages:"Wage growth","weekly earnings":"Weekly earnings",unemployment:"Unemployment",employment:"Employment",
         participation:"Labor force participation"}[measure.measure] : "That measure";
-      if (missing) return {error:name+" is unavailable for "+demographicLabels.get(missing)+"."};
+      if (missing) return {error:name+" is unavailable for "+(demographicLabels.get(missing) || missing)+"."};
       return {error:"There is no comparable series for every requested group from one source. Try a different group or choose a source."};
     }
     for (const group of groups) {
