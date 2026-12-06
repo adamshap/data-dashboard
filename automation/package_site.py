@@ -56,7 +56,7 @@ def package(output):
         elif page=='spending.html':html=html.replace(BASE_URL+'spending-preview.png',spending_image)
         else:html=html.replace(BASE_URL+'labor-preview.png',labor_image)
         if page == 'chart-genie.html':
-            readings = ''.join(f'<p><strong>{inflation_dates[i]} &nbsp; {value:.2f}%</strong> · {status}</p>'
+            readings = ''.join(f'<p><strong>{inflation_dates[i]} &nbsp; {value:.2f}% annualized ({100*((1+value/100)**(1/12)-1):.2f}% m/m)</strong> · {status}</p>'
                                for i, value, status in reversed(forecasts))
             html = html.replace('<!-- PCE nowcast readings -->', readings or '<p>No current estimate available.</p>')
         for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js'):

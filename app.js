@@ -1998,7 +1998,9 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
   const rateName={year:"y/y",monthly:"m/m",annualized:"1m ann.",three:s.frequency === "Quarterly" ? "q/q ann." : "3m ann.",six:s.frequency === "Quarterly" ? "2q ann." : "6m ann."}[selectedSeriesRate(s,rate)];
   let name=tooltipSeriesName(s);
-  const reading=value+(hasSeriesRates(s) && rateName ? " · "+rateName : "");
+  const monthlyNowcast=s.id==="headline_pce_nowcast" && Number.isFinite(raw)
+    ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12))+"% m/m)" : "";
+  const reading=value+monthlyNowcast+(hasSeriesRates(s) && rateName ? " · "+rateName : "");
   const limit=width<=640 ? Math.max(24,Math.min(30,Math.floor((width-80)/9))) : 46;
   if((name+": "+reading).length<=limit) return [name+": "+reading];
   if(name.length>limit) {
