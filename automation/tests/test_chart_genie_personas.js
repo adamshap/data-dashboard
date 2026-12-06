@@ -349,13 +349,22 @@ const names=process.argv.includes("--fed-questions") ? ["fed-question/questions"
 function run({corpus,shard,shards,total,smoke,finance}) {
   const periods=windows(), groups=prepare(corpus,finance);
   let finished=0;
+  const focused=["market-analyst","fed-briefing"].includes(corpus.split("/")[0]);
+  const reusable=new Set(corpus.endsWith("/initial") ? ["names","questions","styles"] : ["additions","axis","format"]);
+  // The long runs cover every editing intent. Repeated ISO windows carry most
+  // of the volume because the production parser caches their base requests.
+  const otherQuota=Math.min(40000,Math.floor(total/groups.length));
+  const budget=total-otherQuota*(groups.length-reusable.size);
+  let reusableIndex=0;
   for (const {name,cases} of groups) {
     if (smoke) {
       for (const test of cases) verify(test,periods[0]);
       console.log(corpus+" "+name+": "+cases.length+" seed phrasings verified");
       continue;
     }
-    const quota=total/groups.length;
+    const quota=!focused ? total/groups.length : reusable.has(name)
+      ? Math.floor(budget/reusable.size)+(reusableIndex++<budget%reusable.size ? 1 : 0)
+      : otherQuota;
     assert.ok(Number.isSafeInteger(quota) && quota<=cases.length*periods.length,corpus+" "+name);
     let count=0;
     for (let i=shard;i<quota;i+=shards) {

@@ -29,13 +29,15 @@ for (const basis of ["headline","core"])
 
 const limit = Number(process.argv[2] || 3_000_000);
 assert.ok(limit >= statements.length && limit <= statements.length * windows.length);
-for (let i=0;i<limit;i++) {
-  const {base,basis,category,addToChart}=statements[i%statements.length];
-  const period=windows[Math.floor(Math.floor(i/statements.length)*windows.length/Math.ceil(limit/statements.length))];
-  const result=parse(base+" from "+period.join(" to "));
-  if (result?.action!=="pceBasket" || result.basis!==basis || result.exclude.toLowerCase()!==category.toLowerCase() ||
-      result.addToChart!==addToChart || result.period?.[0]!==period[0] || result.period?.[1]!==period[1])
-    assert.fail(JSON.stringify({base,period,result,basis,category,addToChart}));
+for (const [index,{base,basis,category,addToChart}] of statements.entries()) {
+  const count=Math.floor(limit/statements.length)+(index<limit%statements.length ? 1 : 0);
+  for (let i=0;i<count;i++) {
+    const period=windows[Math.floor(i*windows.length/count)];
+    const result=parse(base+" from "+period.join(" to "));
+    if (result?.action!=="pceBasket" || result.basis!==basis || result.exclude.toLowerCase()!==category.toLowerCase() ||
+        result.addToChart!==addToChart || result.period?.[0]!==period[0] || result.period?.[1]!==period[1])
+      assert.fail(JSON.stringify({base,period,result,basis,category,addToChart}));
+  }
 }
 console.log(limit.toLocaleString()+" distinct PCE-exclusion requests passed.");
 

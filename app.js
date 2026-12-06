@@ -6085,12 +6085,16 @@ function showEventPeriod([from,to]) {
 }
 const cyclicalPceChoiceKey="cyclical-pce-mode";
 async function runChartCommand(input,prepared) {
-  const benchmark=String(input).match(/\b(s\s*(?:&|and)\s*p\s*500|sp500|nasdaq(?:[ -]?(?:composite|100))?)\b/i)?.[1];
-  if (benchmark && !/\b(?:fund|proxy|tsp)\b/i.test(input)) {
-    const sp=/^s/i.test(benchmark), ndx=/100$/.test(benchmark);
-    return {message:"Open the official index chart.",links:[sp
-      ? ["S&P 500","https://www.spglobal.com/spdji/en/indices/equity/sp-500/"]
-      : [ndx ? "Nasdaq-100" : "Nasdaq Composite","https://indexes.nasdaqomx.com/Index/Overview/"+(ndx ? "NDX" : "COMP")]]};
+  const benchmarks=Array.from(String(input).matchAll(/\b(s\s*(?:&|and)\s*p(?:\s*(?:500|index))?|sp500|spx|nasdaq(?:[ -]?(?:composite|100))?|ndx)\b/gi),match=>match[0]);
+  if (benchmarks.length && !/\b(?:fund|proxy|tsp)\b/i.test(input)) {
+    const references=new Map();
+    for (const benchmark of benchmarks) {
+      const sp=/^s/i.test(benchmark), ndx=/100$|^ndx$/i.test(benchmark);
+      const label=sp ? "S&P 500" : ndx ? "Nasdaq-100" : "Nasdaq Composite";
+      references.set(label,sp ? "https://www.spglobal.com/spdji/en/indices/equity/sp-500/" :
+        "https://indexes.nasdaqomx.com/Index/Overview/"+(ndx ? "NDX" : "COMP"));
+    }
+    return {message:"Open the official index "+(references.size===1 ? "chart." : "charts."),links:[...references]};
   }
   let command=prepared || ChartCommands.parse(input);
   if (command?.action==="chartHelp") return {message:"Chart editing guide opened.",showHelp:true};
