@@ -57,7 +57,7 @@ jobs:
         if: inputs.rebuild_barometer != true
         id: fetch
         continue-on-error: true
-        run: python automation/spending.py
+        run: python automation/report_refresh.py "Spending and sentiment sources" python -u automation/spending.py
       - name: Rebuild Inflation Barometer with newly validated predictors
         if: inputs.rebuild_inflation_barometer == true
         run: python automation/barometer.py --rebuild
@@ -68,11 +68,11 @@ jobs:
           REBUILD: ${{ inputs.rebuild_barometer }}
         run: |
           if [ "$REBUILD" = "true" ]; then
-            python automation/activity_barometer.py --rebuild
+            python automation/report_refresh.py "Real Activity Barometer" python -u automation/activity_barometer.py --rebuild
           else
-            python automation/activity_barometer.py
+            python automation/report_refresh.py "Real Activity Barometer" python -u automation/activity_barometer.py
           fi
-          python automation/consumption_barometer.py
+          python automation/report_refresh.py "Consumption Barometer" python -u automation/consumption_barometer.py
       - name: Audit inflation model in its production environment
         if: inputs.audit_inflation_model == true
         run: python automation/audit_inflation.py
@@ -96,10 +96,10 @@ jobs:
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Report unavailable source for next retry
+      - name: Check for failed spending refresh steps
         if: steps.fetch.outcome == 'failure' || steps.barometer.outcome == 'failure'
         run: |
-          echo '::error::A source or activity barometer update is unavailable. Existing validated artifacts are preserved; the next scheduled check retries.'
+          echo 'See the failed refresh and its diagnostic in the run summary.'
           exit 1
   deploy:
     needs: update
