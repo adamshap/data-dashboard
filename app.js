@@ -5891,7 +5891,8 @@ async function showPceBasket(command) {
   } else chartAnalysis.push(entry);
   if (period) setCommandDateRange(period);
   draw();renderSources();
-  return {message:"Showing "+entry.label+" (Chart Genie estimate)."+
+  const description=command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
+  return {message:description+" (Chart Genie estimate)."+
     (command.broaderCategory ? " The published category includes other major appliances." : "")};
 }
 
@@ -5944,7 +5945,8 @@ async function showCpiBasket(command) {
   } else chartAnalysis.push(entry);
   if (period) setCommandDateRange(period);
   draw();renderSources();
-  return {message:"Showing "+entry.label+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")+
+  const description=command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
+  return {message:description+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")+
     (command.broaderCategory ? " The published category includes other major appliances." : "")};
 }
 
