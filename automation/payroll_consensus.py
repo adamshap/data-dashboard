@@ -1,5 +1,5 @@
 """Model-only payroll survey forecasts; never dashboard observations or outcomes."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 import json, math, re, urllib.request
@@ -79,6 +79,36 @@ def early_forecast(raw, target, now, url):
     return matches[0] if matches else None
 
 
+def release_week_average(current, old, now):
+    # Both sources must refer to the same release instant, including its timezone.
+    primary = current[0]
+    release = release_time(primary['release_at'])
+    start = release - timedelta(days=7)
+    if now < start:
+        return primary
+    sources = {}
+    if old:
+        for row in old.get('components', [old]):
+            captured = row.get('captured_at')
+            if (captured and release_time(row['release_at']) == release
+                    and start <= release_time(captured) <= now < release):
+                sources[row['source']] = row
+    for row in current:
+        if release_time(row['release_at']) == release:
+            previous = sources.get(row['source'])
+            if previous is None or previous['value'] != row['value']:
+                sources[row['source']] = row
+    if len(sources) == 1:
+        return primary
+    components = [{key: row[key] for key in ('source', 'source_url', 'value', 'captured_at', 'release_at')}
+                  for _, row in sorted(sources.items())]
+    result = dict(primary, source='Average of payroll consensus forecasts', components=components,
+                  value=sum(row['value'] for row in components) / len(components),
+                  release_at=components[0]['release_at'])
+    result.pop('source_url')  # Each component carries its own provider URL.
+    return result
+
+
 def refresh(content,target,now,fetcher=None):
     content=json.loads(json.dumps(content));records=content['forecasts']
     if len({r['target_period'] for r in records})!=len(records):raise ValueError('Duplicate payroll consensus target')
@@ -95,21 +125,27 @@ def refresh(content,target,now,fetcher=None):
     if old and old.get('captured_at') and release_time(old['captured_at']) > now:
         return content
     fetch=fetcher or get
-    latest=None
+    current=[]
     try:
-        latest=feed_forecast(fetch(FEED),target,now)
+        weekly=feed_forecast(fetch(FEED),target,now)
+        if weekly:current.append(weekly)
     except Exception as error:
         print(f'Forex Factory payroll consensus unavailable: {error}',flush=True)
-    # Once the release-week survey is captured, keep it during a feed outage.
-    if latest is None and not (old and old.get('source_url')==FEED):
-        url=early_calendar_url(target)
-        try:
-            latest=early_forecast(fetch(url),target,now,url)
-        except Exception as error:
-            print(f'TradingView payroll consensus unavailable: {error}',flush=True)
-    if latest:
-        # Identical reads do not change source fingerprints or publish timestamps.
-        if old and all(old.get(k)==latest[k] for k in ('value','release_at','source_url')):return content
+    url=early_calendar_url(target)
+    try:
+        early=early_forecast(fetch(url),target,now,url)
+        if early:current.append(early)
+    except Exception as error:
+        print(f'TradingView payroll consensus unavailable: {error}',flush=True)
+    if current:
+        latest=release_week_average(current,old,now)
+        # A pre-week capture seen again inside the window qualifies for the average.
+        release=release_time(latest['release_at'])
+        same_window=(old and old.get('captured_at') and
+                     (release_time(old['captured_at']) >= release-timedelta(days=7)) ==
+                     (now >= release-timedelta(days=7)))
+        if same_window and all(old.get(k)==latest.get(k) for k in ('value','release_at','source','components')):
+            return content
         if old:
             latest['first_captured_at']=old.get('first_captured_at',old.get('captured_at',now.isoformat()))
             records.remove(old)

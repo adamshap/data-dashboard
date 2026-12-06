@@ -45,9 +45,17 @@ class ConsensusTests(unittest.TestCase):
         self.assertEqual(revised['forecasts'][0]['value'],0)
         week=datetime.fromisoformat('2027-01-06T09:00:00-05:00')
         late=read(revised,week,[event],[{**self.event,'date':release,'forecast':'80K'}])
-        self.assertEqual(late['forecasts'][0]['value'],80)
+        self.assertEqual(late['forecasts'][0]['value'],77.5)
+        self.assertEqual(len(late['forecasts'][0]['components']),2)
         self.assertEqual(late['forecasts'][0]['first_captured_at'],now.isoformat())
         self.assertEqual(read(late,week+timedelta(hours=2),[event])['forecasts'],late['forecasts'])
+        changed=read(late,week+timedelta(hours=3),[{**event,'forecastRaw':70000}])
+        self.assertEqual(changed['forecasts'][0]['value'],75)
+        weekly_only=read(saved,week,[],[{**self.event,'date':release,'forecast':'80K'}])
+        self.assertEqual(weekly_only['forecasts'][0]['value'],80)
+        same_in_week=read(saved,week,[event])
+        combined=read(same_in_week,week+timedelta(hours=3),[],[{**self.event,'date':release,'forecast':'80K'}])
+        self.assertEqual(combined['forecasts'][0]['value'],77.5)
         self.assertFalse(read(self.empty,week+timedelta(days=3),[event])['forecasts'])
 
     def test_unit_conversion_and_ambiguous_units(self):
@@ -62,7 +70,7 @@ class ConsensusTests(unittest.TestCase):
         self.assertIsNone(feed_forecast(json.dumps([self.event]),'2026-10',self.now))
 
     def test_cached_live_value_survives_provider_failure_but_not_rollover(self):
-        saved=refresh(self.empty,'2026-11',self.now,lambda _:json.dumps([self.event]))
+        saved=refresh(self.empty,'2026-11',self.now,lambda url:json.dumps([self.event] if url==FEED else {'result':[]}))
         def offline(_):raise RuntimeError('provider offline')
         retained=refresh(saved,'2026-11',self.now+timedelta(hours=2),offline)
         dates=pd.period_range('2026-11','2026-12',freq='M')
@@ -70,7 +78,7 @@ class ConsensusTests(unittest.TestCase):
         self.assertTrue(np.isnan(values(retained,dates,pd.PeriodIndex(['2026-10','2026-12'],freq='M'),self.now)[-1]))
         after=datetime.fromisoformat('2026-12-04T08:31:00-05:00')
         self.assertTrue(np.isnan(values(retained,dates,dates-1,after)[-1]))
-        self.assertEqual(saved,refresh(saved,'2026-11',self.now,lambda _:json.dumps([self.event])))
+        self.assertEqual(saved,refresh(saved,'2026-11',self.now,lambda url:json.dumps([self.event] if url==FEED else {'result':[]})))
 
     def test_future_capture_and_delayed_historical_release_cannot_leak(self):
         dates=pd.period_range('2026-10','2026-12',freq='M')
