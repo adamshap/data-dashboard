@@ -7333,7 +7333,9 @@ async function executeChartCommand(input,prepared) {
   }
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
   if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
-  const replacingInputs=intent==="transform" && command.action==="overlay";
+  const namedPlotOnEmptyChart=!chart?.data.datasets.length && command.series &&
+    /^(?:show|plot|graph|chart|display)\b/i.test(input.trim());
+  const replacingInputs=command.action==="overlay" && (intent==="transform" || namedPlotOnEmptyChart);
   const canAdd=replacingInputs || (command.action==="style" && intent==="replace") || command.filter || ["detrend","hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series : items;
   if (command.action==="deselect" && /,| (?:and|plus) /i.test(command.series)) {
