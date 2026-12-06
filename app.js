@@ -4312,7 +4312,7 @@ function deriveChartValues(command, items, rate) {
     const histories=command.ids.map(id=>items.find(s=>s.id===id)?.levels);
     if (histories.some(history=>!history?.length)) return null;
     const [prices,spending,...rows]=histories.map(history=>points.map(({i})=>history[i]));
-    const components=Array.from({length:rows.length/2},(_,i)=>rows.slice(2*i,2*i+2));
+    const components=Array.from({length:rows.length/2},(_,i)=>[...rows.slice(2*i,2*i+2),command.exclusionSigns?.[i] || 1]);
     const values=ChartCommands.pceExclusionRates(prices,spending,components,command.exclusionRate,quarterly);
     return {input:{dates:points.map(({day})=>day)},values};
   }
@@ -5528,76 +5528,42 @@ function showExpectationsSpread(command) {
   return showGap({...command,action:"namedGap",series:"["+a+"]",other:"["+b+"]"});
 }
 
-function pceBasketCategories(text,rows) {
-  const keys=new Map([
-    ["food",73],["groceries",73],["food and energy",370],["energy",371],["gasoline",115],
-    ["gas",115],["finance",252],["financial services",252],["financial services and insurance",252],
-    ["health care",172],["healthcare",172],["health",172],
-    ["rent",154],["shelter",153],["used cars",12],["used vehicles",12],
-  ]);
-  const query=part=>commandSeriesKey(part.replace(/^(?:the |pce )/i,"").replace(/ (?:prices|inflation|spending|pce)$/i,""));
-  const lookup=ChartCommands.createSeriesLookup(rows.map(row=>({item:{id:row.id},keys:[
-    commandSeriesKey(row.detail_label),...row.aliases.map(query),
-  ]})),new Map(),new Map());
-  const match=part=>{
-    const key=query(part);
-    const explicit=key.match(/^pce detail price (\d+)$/)?.[1];
-    const chosen=keys.get(key);
-    if (chosen || explicit) return rows.filter(row=>row.detail_line===Number(chosen || explicit));
-    const ids=lookup.candidates(key).ids || [];
-    return rows.filter(row=>ids.includes(row.id));
-  };
-  const whole=match(text);
-  if (whole.length===1) return [whole];
-  const parts=text.split(/\s*,\s*(?:and )?|\s+(?:and|plus|as well as)\s+|\s*&\s*/i);
-  if (parts.length===1) return [whole];
-  return parts.map(match);
+let pceBasketCatalog,findPceCategories;
+function pceBasketCategories(text,snapshot) {
+  if (pceBasketCatalog!==snapshot) {
+    const prices=new Map(snapshot.series.filter(s=>s.detail_kind==="price").map(s=>[s.detail_line,s]));
+    const rows=snapshot.series.filter(s=>s.detail_kind==="nominal").map(s=>prices.get(s.detail_line) || s);
+    pceBasketCatalog=snapshot;
+    findPceCategories={rows,search:ChartCommands.pceCategoryLookup(rows)};
+  }
+  return {rows:findPceCategories.rows,categories:findPceCategories.search(text)};
 }
 
 async function showPceBasket(command) {
   const snapshot=data;
-  const rows=snapshot.series.filter(s=>s.detail_kind==="price");
+  const {rows,categories}=pceBasketCategories(command.exclude,snapshot);
   if (!rows.length) return {error:"Detailed BEA PCE data are temporarily unavailable."};
-  const categories=pceBasketCategories(command.exclude,rows);
-  const chosen=categories.map((choices,i)=>{
+  const chosen=categories.map(({rows:choices,text},i)=>{
     const key="pce-basket:"+command.exclude+":"+i;
     if (choices.length===1) return {row:choices[0]};
     const row=choices.find(choice=>choice.id===commandChoiceOverrides?.get(key));
     return row ? {row} : choices.length ? {error:"Which PCE category should I exclude?",choiceKey:key,candidates:choices,
-      choiceLabels:choices.map(choice=>choice.detail_label)} : {error:"No BEA PCE category matches “"+command.exclude+"”."};
+      choiceLabels:choices.map(choice=>{
+        const parent=rows.find(row=>row.detail_line===choice.detail_ancestors.at(-1));
+        return (parent ? parent.detail_label+" / " : "")+choice.detail_label+" (BEA line "+choice.detail_line+")";
+      })}
+      : {error:"No BEA PCE category matches \\u201c"+text+"\\u201d."};
   });
   const problem=chosen.find(option=>option.error);
   if (problem) return problem;
-  const numbers=new Set(chosen.map(({row})=>row.detail_line));
-  if (numbers.has(1)) return {error:"Choose a component of PCE to exclude."};
-  if (numbers.has(370) || (numbers.has(73) && numbers.has(371))) {numbers.delete(73);numbers.delete(371);numbers.add(370);}
-  const official=command.basis==="headline" && numbers.size===1 ? ({73:372,371:373,370:374})[[...numbers][0]] : undefined;
-  if (official) {
-    const request={...command,broadTopics:["pce_detail_price_"+official],type:"line"};
-    return command.addToChart ? addChartSeries({...request,action:"select",series:"[pce_detail_price_"+official+"]"},"") : showBriefingChart(request);
+  const plan=ChartCommands.pceExclusionPlan(rows,chosen.map(({row})=>row.detail_line),command.basis);
+  if (plan.error) return plan;
+  if (plan.official) {
+    const id="pce_detail_price_"+plan.official;
+    const request={...command,broadTopics:[id],type:"line"};
+    return command.addToChart ? addChartSeries({...request,action:"select",series:"["+id+"]"},"") : showBriefingChart(request);
   }
-  const base=command.basis==="core" ? 374 : 1;
-  const exempt=new Set([73,113,169,370,371]);
-  // Use published core equivalents, or split the few parent categories that include energy.
-  const coreEquivalent={2:[375],150:[376],152:[153,166],165:[166]};
-  const parts=rows.filter(row=>numbers.has(row.detail_line) && !row.detail_ancestors.some(line=>numbers.has(line)));
-  const replaceCore=row=>{
-    const line=row.detail_line;
-    if (exempt.has(line) || row.detail_ancestors.some(parent=>exempt.has(parent))) return [];
-    if (coreEquivalent[line]) return coreEquivalent[line];
-    if ([72,151].includes(line)) return rows.filter(child=>child.detail_ancestors.at(-1)===line).flatMap(replaceCore);
-    return [line];
-  };
-  let excluded=command.basis==="core" ? parts.flatMap(replaceCore) : parts.map(row=>row.detail_line);
-  if (excluded.includes(370) || excluded.includes(371)) {
-    const blocked=excluded.includes(370) ? [73,113,169,371] : [113,169];
-    excluded=excluded.filter(line=>!blocked.includes(line) && !rows.find(row=>row.detail_line===line)?.detail_ancestors.some(ancestor=>blocked.includes(ancestor)));
-  }
-  excluded=[...new Set(excluded)];
-  if (!excluded.length) return {error:"Core PCE already excludes the requested categories."};
-  if (excluded.includes(base) || excluded.some(line=>line>=377))
-    return {error:"Choose components of the requested PCE basket. Market-based PCE overlaps the full basket."};
-  const ids=[base,...excluded].flatMap(line=>["pce_detail_price_"+line,"pce_detail_nominal_"+line]);
+  const ids=[plan.base,...plan.components.map(({line})=>line)].flatMap(line=>["pce_detail_price_"+line,"pce_detail_nominal_"+line]);
   if (ids.some(id=>!snapshot.series.some(s=>s.id===id))) return {error:"BEA does not publish both prices and spending for every requested category."};
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the BEA component histories. Try again."};}
@@ -5606,9 +5572,10 @@ async function showPceBasket(command) {
   const rate=command.rate || "year";
   if (!["monthly","annualized","three","six","year"].includes(rate) ||
       quarterly && ["monthly","annualized"].includes(rate)) return {error:"Choose a growth rate that matches the chart frequency."};
-  const label=(command.basis==="core" ? "Core PCE" : "PCE")+" excluding "+
+  const label=({core:"Core PCE",headline:"PCE",market:"Market-based PCE",marketCore:"Core market-based PCE"})[command.basis]+" excluding "+
     new Intl.ListFormat("en").format(chosen.map(({row})=>row.detail_label));
   const entry={kind:"pceExclusion",ids,quarterly,exclusionRate:rate,sourceUnit:"percent",
+    exclusionSigns:plan.components.map(({sign})=>sign),
     label:label+" · "+({monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized",year:"y/y"})[rate],
     style:{type:"line",line:"regular"}};
   const inputs=ids.map(id=>snapshot.series.find(s=>s.id===id)).map(s=>quarterly ? asQuarterlySeries(s,data.dates) : s);

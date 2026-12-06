@@ -69,3 +69,67 @@ const manual=100*Math.expm1((Math.log(1.02)-.2*Math.log(1.01))/.8);
 assert.equal(r[0],null);
 assert.ok(Math.abs(r[1]-manual)<1e-10);
 assert.ok(Math.abs(r[2]-manual)<1e-10);
+
+const fs=require("node:fs");
+const path=require("node:path");
+const {gunzipSync}=require("node:zlib");
+const {pceCategoryLookup,pceExclusionPlan}=require("../../assets/chart-commands.js");
+const source=JSON.parse(gunzipSync(fs.readFileSync(path.join(__dirname,"../../pce-detail-data.json.gz"))));
+const byKind=kind=>new Map(source.series.filter(row=>row.detail_kind===kind).map(row=>[row.detail_line,row]));
+const prices=byKind("price"), nominal=byKind("nominal");
+const rows=[...nominal.values()].map(row=>prices.get(row.detail_line) || row);
+const lookup=pceCategoryLookup(rows);
+const end=source.dates.length;
+const quarterIndices=source.dates.map((date,i)=>[date,i]).filter(([date])=>Number(date.slice(5))%3===0).map(([,i])=>i);
+function values(plan,quarterly) {
+  function levels(rows,line) {
+    const row=rows.get(line);
+    if (!quarterly) return row.levels;
+    return quarterIndices.map(i=>(row.quarterly?.levels || row.levels)[i]);
+  }
+  return pceExclusionRates(levels(prices,plan.base),levels(nominal,plan.base),
+    plan.components.map(({line,sign})=>[levels(prices,line),levels(nominal,line),sign]),"year",quarterly);
+}
+let total=0;
+for (const {detail_line:line,detail_label:label} of rows) {
+  if (line===1) continue;
+  const command=parse("PCE excluding "+label);
+  assert.equal(command?.action,"pceBasket",label);
+  assert.ok(lookup(command.exclude).some(category=>category.rows.some(row=>row.detail_line===line)),JSON.stringify({line,label,command}));
+  assert.deepEqual(lookup("BEA line "+line)[0].rows.map(row=>row.detail_line),[line]);
+  const plan=pceExclusionPlan(rows,[line],"headline");
+  assert.ok(!plan.error,JSON.stringify({line,label,plan}));
+  if (plan.official) assert.ok(prices.get(plan.official)?.levels.some(Number.isFinite),label);
+  else {
+    assert.ok(values(plan,false).some(Number.isFinite),JSON.stringify({line,label,plan,frequency:"monthly",end}));
+    assert.ok(values(plan,true).some(Number.isFinite),JSON.stringify({line,label,plan,frequency:"quarterly"}));
+  }
+  total++;
+}
+assert.equal(total,401);
+for (const row of rows.filter(row=>row.detail_line>1 && row.detail_line<=368)) {
+  const plan=pceExclusionPlan(rows,[row.detail_line],"core");
+  if (plan.error) assert.match(plan.error,/already excludes/,row.detail_label);
+  else if (!plan.official) assert.ok(values(plan,false).some(Number.isFinite),row.detail_label);
+}
+function plan(text,basis="headline") {
+  const matches=lookup(text);
+  assert.ok(matches.every(part=>part.rows.length===1),JSON.stringify(matches.map(({text,rows})=>[text,rows.map(row=>row.detail_line)])));
+  return pceExclusionPlan(rows,matches.map(part=>part.rows[0].detail_line),basis);
+}
+assert.deepEqual(plan("goods"),{official:150});
+assert.deepEqual(plan("services"),{official:2});
+assert.deepEqual(plan("goods","core"),{official:376});
+assert.deepEqual(plan("services","core"),{official:375});
+assert.deepEqual(plan("housing and utilities and housing"),plan("housing and utilities"));
+assert.deepEqual(plan("goods and services"),{error:"That exclusion would remove the entire PCE basket."});
+assert.deepEqual(plan("food and energy"),{official:374});
+assert.deepEqual(plan("PCE excluding food"),{official:73});
+assert.deepEqual(plan("net foreign travel").components,[{line:334,sign:1},{line:338,sign:-1}]);
+assert.deepEqual(plan("net expenditures abroad by U.S. residents").components,[{line:146,sign:1},{line:149,sign:-1}]);
+assert.deepEqual(plan("Less: Receipts from sales of goods and services by nonprofit institutions").components,[{line:356,sign:-1}]);
+assert.deepEqual(plan("services excluding housing and energy and housing"),plan("services excluding energy"));
+assert.ok(plan("food and market-based PCE health care").components.some(x=>x.line===387));
+assert.deepEqual(plan("Market-based PCE food and energy","market"),{official:402});
+assert.equal(parse("Core market-based PCE excluding health care").basis,"marketCore");
+console.log(total+" BEA exclusion categories resolved and returned monthly and quarterly data.");
