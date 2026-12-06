@@ -30,18 +30,35 @@ class GDPNowcastTests(unittest.TestCase):
             outcomes[quarter]=3.+.5*(consensus-3.)
         labels=pd.Series(outcomes)
         forecasts=pd.DataFrame(rows)
+        surveys.append(dict(target=target,consensus=20.,released=now.date().replace(day=22)))
         survey=pd.DataFrame(surveys)
         with patch('gdp_release_nowcast.atlanta_forecasts',return_value=forecasts), \
              patch('gdp_release_nowcast.survey_history',return_value=survey):
             agreement=late_nowcast({},b'',release,now,target,labels,2020)
             self.assertEqual(agreement['value'],3.)
-            survey.loc[survey.target==target,'consensus']=2.
+            survey.loc[(survey.target==target)&(survey.released<=now.date()),'consensus']=2.
             corrected=late_nowcast({},b'',release,now,target,labels,2020)
             self.assertGreater(corrected['value'],2.5)
             self.assertLess(corrected['value'],3.)
             self.assertAlmostEqual(corrected['value'],corrected['consensus']+corrected['predicted_surprise'])
             labels.at[covid]=1000.
             self.assertEqual(late_nowcast({},b'',release,now,target,labels,2020),corrected)
+
+    def test_single_nowcast_starts_using_gdpnow_six_weeks_before_release(self):
+        calendar=(
+            'BEGIN:VEVENT\nSUMMARY:GDP (Advance Estimate)\\, 4th Quarter and Year 2026\n'
+            'DTSTART;TZID=America/New_York:20270128T083000\nEND:VEVENT\n'
+        )
+        target=pd.Period('2026Q4',freq='Q')
+        before=datetime(2026,12,16,12,tzinfo=EASTERN)
+        start=before.replace(day=17)
+        available=pd.Series({target-1:pd.Period('2026-11',freq='M')})
+        with patch('gdp_nowcast.archive'), patch('gdp_nowcast.first_releases',return_value=(pd.Series(),available)), \
+             patch('gdp_nowcast.late_nowcast',return_value={'target_period':str(target)}) as late:
+            self.assertIsNone(pending_release_forecast({},before,lambda:calendar,lambda _:self.fail('GDPNow fetched early')))
+            self.assertEqual(pending_release_forecast({},start,lambda:calendar,lambda _:b'GDPNow')['target_period'],str(target))
+            self.assertEqual(late.call_args.args[3:5],(start,target))
+            late.assert_called_once()
 
     def test_keeps_prior_quarter_until_the_scheduled_advance_release(self):
         vintage_calendar=(

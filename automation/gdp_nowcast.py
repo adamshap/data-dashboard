@@ -14,7 +14,7 @@ from threadpoolctl import threadpool_limits
 from activity_barometer import ROOT, POTENTIAL_PAGE, POTENTIAL_URL, dial_position, potential
 from barometer import atomic_json
 from gdp_consensus import FILES, FEATURES, archive, download, features, first_releases
-from gdp_release_nowcast import EASTERN, GDPNOW_URL, advance_release, late_nowcast
+from gdp_release_nowcast import EASTERN, GDPNOW_URL, RELEASE_WINDOW_DAYS, advance_releases, late_nowcast
 from gdp_survey import survey_history
 from release_calendar import download_calendar
 from spending import fetch
@@ -112,8 +112,9 @@ def build(raw, version, cbo, as_of, late=None):
                 value=latest['value'],position=latest['position'],scale=scale,history=forecasts,
                 consensus=latest['consensus'],consensus_release=latest['consensus_release'],
                 predicted_surprise=latest['predicted_surprise'],excluded_training_target_years=[EXCLUDED_YEAR],
-                methodology='Survey consensus plus a ridge estimate of the first-release GDP surprise during the '
-                            'quarter. After quarter-end, ridge adjusts GDPNow using its gap from survey consensus. '
+                methodology='Survey consensus plus a ridge estimate of the first-release GDP surprise. '
+                            'In the six weeks before release and after quarter-end, ridge adjusts GDPNow '
+                            'using its gap from survey consensus. '
                             'Training excludes 2020 GDP outcomes.')
     if late:
         result.update({key:late[key] for key in ('forecast_phase','input_vintage','input_source','advance_release')})
@@ -122,14 +123,24 @@ def build(raw, version, cbo, as_of, late=None):
 
 def pending_release_forecast(raw, now, calendar=download_calendar, fetch_gdpnow=fetch):
     origin=pd.Period(now.date(),freq='M')
-    target=origin.asfreq('Q')-1
+    current=origin.asfreq('Q')
+    previous=current-1
     labels, available=first_releases(raw,archive(raw,FILES['gdp']))
-    if target in available.index and available.at[target]<origin:
-        return None
-    release=advance_release(calendar(),target)
-    if now>=release:
-        return None
-    return late_nowcast(raw,fetch_gdpnow(GDPNOW_URL),release,now,target,labels,EXCLUDED_YEAR)
+    schedule=advance_releases(calendar())
+    prior_release=schedule.get(previous)
+    confirmed_prior=previous in available.index and available.at[previous]<origin
+    if not confirmed_prior and prior_release is None:
+        raise ValueError(f'No BEA advance GDP release is scheduled for {previous}')
+    if not confirmed_prior and now<prior_release:
+        target,release=previous,prior_release
+    else:
+        target,release=current,schedule.get(current)
+        if release is None or now>=release or (release.date()-now.date()).days>RELEASE_WINDOW_DAYS:
+            return None
+    forecast=late_nowcast(raw,fetch_gdpnow(GDPNOW_URL),release,now,target,labels,EXCLUDED_YEAR)
+    if forecast is None and target==previous:
+        raise ValueError(f'The late GDP nowcast needs published consensus and GDPNow for {target}')
+    return forecast
 
 
 def run(destination,cache=None,as_of=None,rebuild=False):
