@@ -8704,7 +8704,6 @@ function initChartCommands() {
       </div>
       <button type="submit">Run</button>
     </form>
-    ${chartGenie ? '<small id="command-privacy">To improve Chart Genie, submitted requests and their outcomes are saved privately for 30 days. Please omit personal details.</small>' : ''}
     <div class="command-assist">
       <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
       <p id="command-help" class="command-keyboard" hidden>Tab to complete</p>
