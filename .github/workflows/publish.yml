@@ -40,6 +40,7 @@ jobs:
           node automation/tests/test_chart_styles.js
           node automation/tests/test_chart_axes.js
           node automation/tests/test_scatter_chart.js
+          node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js
           node automation/tests/test_date_range_picker.js
           node automation/tests/test_date_slider.js

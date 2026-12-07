@@ -24,6 +24,7 @@ def package(output):
     for name in ('index.html','chart-genie.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','barometer-year.json','activity-barometer.json','gdp-forecast.json','gdp-year-forecast.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)
+    shutil.copy2(ROOT/'automation/cpi-contribution-weights.json',output/'assets/briefing-cpi-weights.json')
     inflation = output/'data.json'
     snapshot = json.loads(inflation.read_bytes())
     forecasts = add_nowcast(snapshot)
@@ -35,7 +36,15 @@ def package(output):
     manifest['version'] = hashlib.sha256(inflation.read_bytes()).hexdigest()[:16]
     manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
     labor=output/'labor-data.json'
-    snapshot=public_labor_snapshot(json.loads(labor.read_text(encoding='utf-8')))
+    labor_source=json.loads(labor.read_text(encoding='utf-8'))
+    payroll=next((series for series in labor_source['series'] if series['id']=='uspriv'),None)
+    compensation=json.loads((ROOT/'assets/briefing-compensation.json').read_text(encoding='utf-8'))
+    briefing_labor={
+        'compensation':compensation,
+        'payrolls':{date:value for date,value in zip(labor_source['dates'],payroll['levels'] if payroll else []) if value is not None}
+    }
+    (output/'assets/briefing-labor.json').write_text(json.dumps(briefing_labor,separators=(',',':')),encoding='utf-8')
+    snapshot=public_labor_snapshot(labor_source)
     labor.write_text(json.dumps(snapshot,separators=(',',':'))+'\n',encoding='utf-8')
     for prefix in ('financial-','fiscal-','education-','demographics-'):
         for suffix in ('data.json','manifest.json'):
@@ -93,6 +102,7 @@ def package(output):
             digest=hashlib.sha256((ROOT/name).read_bytes())
             if name == 'app.js':
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
+                digest.update((ROOT/'assets/briefing-charts.mjs').read_bytes())
             version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
         manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'

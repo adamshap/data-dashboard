@@ -11,6 +11,7 @@ DATA_INPUTS = (
     "wage-barometer.json", "tightness-barometer.json", "employment-barometer.json",
     "automation/pce-first-releases.json", "automation/pce-component-releases.json",
     "automation/pce-wti-daily.csv",
+    "assets/briefing-compensation.json",
 )
 REVISION_FILE = "dashboard-data-revision.txt"
 

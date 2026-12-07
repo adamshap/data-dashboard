@@ -40,6 +40,8 @@ const chartYBounds = {};
 const chartEvents = [];
 let lastChartPlot, recentEventLine, contributionStack, spendingRankingContext;
 let scatterView, displayedScatter;
+let briefingView;
+const briefingModule=()=>import("./assets/briefing-charts.mjs?v="+chartCommandParserVersion);
 let recessionChart, recessionQuery;
 let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData;
 let treasuryCurveChecked=0;
@@ -2559,7 +2561,58 @@ function openScatterStyle(index,date) {
   };
   dialog.showModal();
 }
+function drawBriefing() {
+  const header=$("briefing-heading");
+  if (!header) return false;
+  header.hidden=!briefingView;
+  const presets=document.querySelector(".presets");
+  if (presets) presets.hidden=Boolean(briefingView);
+  if (!briefingView) {
+    if (chart?.options?.plugins?.briefingLabels) {chart.destroy();chart=undefined;}
+    return false;
+  }
+  const {model,engine}=briefingView;
+  $("briefing-title").textContent=model.title;
+  $("briefing-subtitle").textContent=model.subtitle;
+  $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
+  $("scatter-heading").hidden=true;
+  $("legend").hidden=true;
+  $("date-slider").hidden=true;
+  $("empty-chart").hidden=true;
+  $("chart-tooltip").hidden=true;
+  $("chart-note").textContent=model.note+" Source: "+model.source+".";
+  for (const id of ["csv","png","share"]) $(id).disabled=false;
+  const canvas=$("chart");
+  canvas.setAttribute("aria-label",model.title+". "+model.subtitle+". Values are available in the CSV download.");
+  chart?.destroy();
+  chart=new Chart(canvas,engine.configuration(model));
+  return true;
+}
+async function executeBriefing(command,engine) {
+  if (command.kind==="exit") {
+    if (!briefingView) return {error:"There is no briefing chart open.",keepChart:true};
+    briefingView=undefined;draw();renderSources();
+    return {message:"Returned to the time series."};
+  }
+  const snapshot=data;
+  try {
+    await DashboardData.ensure(snapshot,engine.seriesIds(command));
+    const source=command.kind==="components"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
+    const extra=source ? await fetch("assets/"+source+".json",{cache:"no-store"}).then(response=>{
+      if(!response.ok)throw Error("An input for this briefing chart is unavailable.");
+      return response.json();
+    }) : null;
+    if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
+    const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
+    scatterView=undefined;displayedScatter=undefined;
+    if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
+    briefingView={model,engine,command};
+    draw();
+    return {message:model.title+" · "+model.date+".",keepChart:true};
+  } catch(error) {return {error:error.message,keepChart:true};}
+}
 function draw() {
+  if (chartGenie && drawBriefing()) return;
   if (chartGenie && drawScatter()) return;
   rememberViewPreferences();
   updateDateRangeLabel();
@@ -3621,13 +3674,14 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
 }
 if (!overviewPage) $("csv").onclick = () => {
   let rows;
-  if (displayedScatter) {
+  if (briefingView) rows=briefingView.engine.csvRows(briefingView.model);
+  else if (displayedScatter) {
     const {x,plots,points}=displayedScatter;
     const byDate=new Map(points.map(point=>[point.date,[point.date,point.x,...plots.map(()=>"")]]));
     plots.forEach((plot,index)=>plot.points.forEach(point=>{byDate.get(point.date)[index+2]=point.y;}));
     rows=[["Date",x.axis,...plots.map(plot=>plot.axis.axis)],...byDate.values()];
   } else rows=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,$("recessions").checked);
-  for (const dataset of displayedScatter ? [] : chart.data.datasets.filter(item=>item.isAnalysis)) {
+  for (const dataset of displayedScatter || briefingView ? [] : chart.data.datasets.filter(item=>item.isAnalysis)) {
     rows[0].push(dataset.label);
     rows.slice(1).forEach((row,i)=>row.push(dataset.data[i] ?? ""));
   }
@@ -3646,6 +3700,7 @@ if (!overviewPage) $("csv").onclick = () => {
   );
 };
 function chartTitle() {
+  if (typeof briefingView!=="undefined" && briefingView) return briefingView.model.title;
   if (displayedScatter) return displayedScatter.title;
   const items=selected.map(id=>data.series.find(s=>s.id===id));
   if (typeof chartGenie!=="undefined" && chartGenie && !chartAnalysis.length) {
@@ -3829,6 +3884,7 @@ const exportInsetLegend = {
 };
 async function createChartPNG(title = chartTitle()) {
   await document.fonts.ready;
+  if (typeof briefingView!=="undefined" && briefingView) return createBriefingPNG(briefingView,title);
   if (displayedScatter) return createScatterPNG(displayedScatter,title);
   const canvas = document.createElement("canvas");
   canvas.width = 2400;
@@ -3917,6 +3973,27 @@ async function createChartPNG(title = chartTitle()) {
       else reject(new Error("PNG export failed"));
     }, "image/png"),
   );
+}
+async function createBriefingPNG({engine,model},title) {
+  const canvas=document.createElement("canvas");
+  canvas.width=2400;canvas.height=1400;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#243640";ctx.font='600 48px "Source Sans"';
+  const headings=canvasLines(ctx,title,2220);
+  headings.forEach((line,i)=>ctx.fillText(line,90,80+i*54));
+  const subtitleY=82+headings.length*54;
+  ctx.font='30px "Source Sans"';ctx.fillText(model.subtitle,90,subtitleY);
+  ctx.font='26px "Source Sans"';
+  const notes=canvasLines(ctx,model.note+" Source: "+model.source+".",2220);
+  const noteY=1350-(notes.length-1)*32;
+  notes.forEach((line,i)=>ctx.fillText(line,90,noteY+i*32));
+  const plot=document.createElement("canvas");
+  plot.width=2220;plot.height=noteY-subtitleY-65;
+  const renderer=new Chart(plot,engine.configuration(model,true));
+  ctx.drawImage(plot,90,subtitleY+24);
+  renderer.destroy();
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }
 function createScatterPNG(model,title) {
   const canvas=document.createElement("canvas");
@@ -7677,6 +7754,12 @@ function contextualAddition(input) {
 
 
 async function runChartCommand(input,prepared) {
+  if (typeof chartGenie!=="undefined" && chartGenie) {
+    const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
+    const request=engine?.parse(input) || (engine && briefingView && engine.edit(input,briefingView.command));
+    if (request) return executeBriefing(request,engine);
+    if (briefingView) {briefingView=undefined;draw();renderSources();}
+  }
   if (isTargetCorrection(input)) return correctLastSeriesEdit(input);
   const command=(scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) || contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
@@ -8928,6 +9011,11 @@ function initChartCommands() {
     buttonFor("Show PCE excluding gasoline","","PCE without gasoline"),
     buttonFor("Make this a bar chart","","Use bars"),
     ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
+    ...(chartGenie ? [
+      buttonFor("CPI inflation trends","","Inflation horizons"),
+      buttonFor("Core CPI categories","","Core CPI breakdown"),
+      buttonFor("Real labor income growth since 2018","","Real labor income")
+    ] : []),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
     buttonFor("Go back to January 2020","","Start in Jan 2020"),
     buttonFor("Add recession bars","","Recession bars"),

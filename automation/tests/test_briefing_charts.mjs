@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {parse,edit,makeModel,csvRows} from "../../assets/briefing-charts.mjs";
+
+const before=["","plot ","show ","graph ","chart ","could you show ","for the briefing show "];
+const dates=[" for September 2026"," as of 2026-09"," in Sep 2026"," September 2026"];
+const benchmarks=[""," vs 2016-19 average"," with 2016–2019 benchmark"];
+let checked=0;
+function check(request,expected) {
+  const result=parse(request);
+  for (const [field,value] of Object.entries(expected)) assert.deepEqual(result?.[field],value,request);
+  checked++;
+}
+for (const lead of before) for (const date of dates) for (const avg of benchmarks) {
+  for (const family of ["CPI","PCE"]) {
+    for (const wording of [" inflation trends"," momentum"," snapshot"," horizons"," 12m 6m 3m 1m"," 1/3/6/12 grouped bars"]) {
+      // “in September” without an explicit date-bearing noun still supplies a month.
+      check(lead+family+wording+date+avg,{kind:"headline",family:family.toLowerCase(),end:"2026-09",years:["2016","2019"]});
+    }
+  }
+  for (const wording of ["core CPI categories","CPI inflation breakdown","core CPI key spending categories","CPI supercore vs shelter vs core goods"]) {
+    check(lead+wording+date+avg,{kind:"components",end:"2026-09",years:["2016","2019"]});
+  }
+}
+for (const lead of before) for (const request of ["real labor income","real labour income growth","real aggregate payrolls","PCE-deflated compensation","CES vs ECI vs NIPA","compensation adjusted for PCE"]) {
+  check(lead+request+" since 2018",{kind:"labor",start:"2018-01"});
+}
+for (const ordinary of ["plot CPI over the last 12 months","add a linear trend to CPI","plot 1-month CPI since 2018","plot CPI against unemployment"])
+  assert.equal(parse(ordinary),null,ordinary);
+const headline=parse("CPI inflation trends Sep 2026");
+assert.equal(edit("use Aug 2026",headline).end,"2026-08");
+assert.deepEqual(edit("baseline 2017-19",headline).years,["2017","2019"]);
+const read=name=>JSON.parse(readFileSync(new URL("../../"+name,import.meta.url),"utf8"));
+const inflation=read("data.json"), weights=read("automation/cpi-contribution-weights.json");
+const snapshot=makeModel(headline,inflation,weights);
+assert.equal(snapshot.groups.length,2);
+assert.equal(snapshot.labels.length,5);
+assert.equal(snapshot.groups[0].values[3],inflation.series.find(s=>s.id==="cpi").rates.annualized[inflation.dates.indexOf("2026-09")]);
+const categories=makeModel(parse("CPI components September 2026"),inflation,weights);
+assert.equal(categories.groups.length,3);
+assert.ok(categories.groups[2].values.every(Number.isFinite));
+assert.equal(csvRows(categories).length,4);
+console.log(checked+" briefing command variations and chart model checks passed.");

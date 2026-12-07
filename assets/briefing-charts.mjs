@@ -1,0 +1,205 @@
+const palette=["#29567c","#53802c","#a66813"];
+const linePalette=["#29567c","#b94f41","#00849a"];
+const benchmark="#a22925";
+const horizons=[["12-month","year"],["6-month","six"],["3-month","three"],["1-month","annualized"]];
+const monthNames="january february march april may june july august september october november december".split(" ");
+const dateText="(?:\\d{4}-(?:0[1-9]|1[0-2])|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) +\\d{4}|\\d{4})";
+const number=Number.isFinite;
+const pct=(now,then,power=1)=>number(now)&&then>0 ? 100*((now/then)**power-1) : null;
+const mean=values=>values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
+
+function dateKey(text,last=false) {
+  if (/^\d{4}-\d{2}$/.test(text)) return text;
+  if (/^\d{4}$/.test(text)) return text+(last?"-12":"-01");
+  const [name,year]=text.split(/ +/);
+  const month=monthNames.findIndex(item=>item.startsWith(name.slice(0,3)));
+  return year+"-"+String(month+1).padStart(2,"0");
+}
+function monthLabel(date) {
+  const month=monthNames[Number(date.slice(5))-1];
+  return month[0].toUpperCase()+month.slice(1)+" "+date.slice(0,4);
+}
+
+export function parse(text) {
+  const q=text.trim().toLowerCase().replace(/[–—]/g,"-").replace(/[.!?]+$/,"");
+  if (/^(?:back to (?:the )?(?:chart|time series)|(?:exit|close) (?:the )?briefing chart)$/.test(q)) return {kind:"exit"};
+  const ownsCpi=/\bcpi\b/.test(q);
+  const ownsPce=/\bpce\b/.test(q);
+  const labor=(/\b(?:real (?:labor|labour) (?:income|earnings|compensation)|pce.deflated (?:ces|compensation|aggregate payrolls)|real aggregate payrolls|(?:payrolls|compensation).*adjusted (?:for|by) (?:the )?pce)\b/.test(q) ||
+    new Set(q.match(/\b(?:ces|eci|nipa)\b/g)).size>=2) &&
+    !/\b(?:tabulate|table|definition|what does)\b/.test(q);
+  const group=/\b(?:key (?:spending )?categories|(?:category|component|sector) (?:breakdown|trends)|supercore.*(?:housing|shelter|goods)|(?:housing|shelter|goods).*supercore|(?:core|cpi) (?:categories|components)|inflation breakdown)\b/.test(q);
+  const horizonCount=new Set([...q.matchAll(/\b(12|6|3|1)[ -]*(?:months?|mos?|m)\b/g)].map(match=>match[1])).size;
+  const horizonsRequest=/\b(?:(?:inflation|cpi|pce) trends|momentum|horizons?|snapshot|scorecard|report card|quicklook|grouped bars|2016\s*-\s*19 average)\b/.test(q)
+    || horizonCount>=2 || /\b(?:(?:1\s*[,/]\s*3\s*[,/]\s*6\s*(?:[,/&]|and)\s*12)|(?:12\s*[,/]\s*6\s*[,/]\s*3\s*(?:[,/&]|and)\s*1))\b/.test(q);
+  if (!labor && (!(ownsCpi||ownsPce) || !(horizonsRequest || ownsCpi&&group))) return null;
+  const family=ownsPce&&!ownsCpi ? "pce" : ownsCpi ? "cpi" : undefined;
+  const start=q.match(new RegExp("(?:since|from|starting in) ("+dateText+")"))?.[1];
+  const end=q.match(new RegExp("(?:as of|as-of|through|ending(?: in)?|(?:snapshot|bars|trends) (?:for|in)|for) ("+dateText+")"))?.[1]
+    || q.match(new RegExp("from "+dateText+" to ("+dateText+")"))?.[1];
+  const allDates=[...q.matchAll(new RegExp("\\b"+dateText+"\\b","g"))].map(m=>m[0]);
+  const baseline=q.match(/\b(19\d{2}|20\d{2})\s*(?:-|to|through)\s*(\d{2}|(?:19|20)\d{2})\s*(?:average|avg|mean|baseline|benchmark)\b/)
+    || q.match(/\b(?:baseline|benchmark|average)\s+(?:of\s+)?(19\d{2}|20\d{2})\s*(?:-|to|through)\s*(\d{2}|(?:19|20)\d{2})\b/);
+  const years=baseline ? [baseline[1],baseline[2].padStart(4,baseline[1].slice(0,2))] : labor?["2018","2019"]:["2016","2019"];
+  const names=Object.entries({ces:/\bces\b|\bpayroll earnings\b/,eci:/\beci\b|employment cost index/,nipa:/\bnipa\b|\bbea compensation\b/}).filter(([,re])=>re.test(q)).map(([name])=>name);
+  if (labor) return {kind:"labor",start:start?dateKey(start):"2018-01",end:end?dateKey(end,true):null,years,names:names.length?names:null};
+  const snapshotEnd=end || allDates.find(d=>!/^\d{4}$/.test(d));
+  const single=/\b(?:only|just)\b/.test(q);
+  return {kind:group&&family==="cpi"?"components":"headline",family,
+    end:snapshotEnd?dateKey(snapshotEnd,true):null,years,only:single?(/\bheadline\b/.test(q)?"headline":/\bcore\b/.test(q)?"core":null):null};
+}
+
+export function edit(text,previous) {
+  const q=text.trim().toLowerCase().replace(/[–—]/g,"-").replace(/[.!?]+$/,"");
+  const date=q.match(new RegExp("^(?:use|set (?:the )?month to|switch to|as of) ("+dateText+")$"));
+  if (date && previous.kind!=="labor") return {...previous,end:dateKey(date[1],true)};
+  const baseline=q.match(/^(?:(?:use|change|set) (?:the )?)?(?:baseline|benchmark|average)(?: to| of)? (19\d{2}|20\d{2})\s*(?:-|to|through)\s*(\d{2}|(?:19|20)\d{2})$/);
+  return baseline ? {...previous,years:[baseline[1],baseline[2].padStart(4,baseline[1].slice(0,2))]} : null;
+}
+
+const componentIds=["cpi_services_ex_energy","cpi_shelter","cpi_core_goods"];
+const laborIds=["awhaetp","ces0500000011","ecicom","headline"];
+export function seriesIds(command) {
+  return command.kind==="components" ? componentIds : command.kind==="labor" ? laborIds :
+    command.family==="pce" ? ["headline","core"] : ["cpi","core_cpi"];
+}
+
+function supercoreRows(snapshot,weights,series) {
+  const service=series("cpi_services_ex_energy").rates;
+  const housing=series("cpi_shelter").rates;
+  return Object.fromEntries(horizons.map(([,key],h)=>{
+    const power=[1,2,4,12][h];
+    return [key,snapshot.dates.map((date,i)=>{
+      const w=weights[String(Number(date.slice(0,4))-1)];
+      const s=service[key]?.[i],r=housing[key]?.[i];
+      if(!w||!number(s)||!number(r))return null;
+      const gross=(w.services*(1+s/100)**(1/power)-w.housing*(1+r/100)**(1/power))/(w.services-w.housing);
+      return gross>0 ? pct(gross,1,power) : null;
+    })];
+  }));
+}
+
+export function makeModel(command,snapshot,extra,recessions) {
+  const series=id=>snapshot.series.find(item=>item.id===id);
+  const ids=seriesIds(command);
+  if (!ids.every(id=>series(id))) throw Error("Some inputs for this chart are unavailable.");
+  if (command.kind==="labor") return laborModel(command,snapshot,series,extra,recessions);
+  const weights=extra;
+  const component=command.kind==="components";
+  const measures=component ? [
+    {label:"Supercore",rates:supercoreRows(snapshot,weights,series),share:w=>w.services-w.housing},
+    {label:"Housing (shelter)",rates:series("cpi_shelter").rates,share:w=>w.housing},
+    {label:"Core goods",rates:series("cpi_core_goods").rates,share:w=>w.core_goods},
+  ] : ids.map((id,i)=>({label:(i?"Core ":"Headline ")+command.family.toUpperCase(),rates:series(id).rates}))
+    .filter((_,i)=>!command.only||i===(command.only==="core"?1:0));
+  const index=command.end?snapshot.dates.indexOf(command.end):snapshot.dates.findLastIndex((_,i)=>measures.every(m=>horizons.every(([,key])=>number(m.rates[key]?.[i]))));
+  if(index<0||measures.some(m=>!horizons.every(([,key])=>number(m.rates[key]?.[index])))) throw Error("The four inflation horizons are unavailable for that month.");
+  const date=snapshot.dates[index], weightYear=String(Number(date.slice(0,4))-1), weight=weights?.[weightYear];
+  const avgLabel=command.years.join("–")+" avg";
+  const groups=measures.map(m=>({
+    label:component&&weight ? [m.label,"("+m.share(weight).toFixed(1)+"% share)"] : m.label,
+    values:[...horizons.map(([,key])=>m.rates[key][index]),
+      mean(m.rates.year.filter((v,i)=>number(v)&&snapshot.dates[i]>=command.years[0]+"-01"&&snapshot.dates[i]<=command.years[1]+"-12"))]
+  }));
+  if(groups.some(g=>g.values.at(-1)===null)) throw Error("No observations are available for that benchmark.");
+  return {kind:"bars",title:component?"Core CPI inflation trends, key categories":command.family.toUpperCase()+" inflation trends",
+    subtitle:"Percent, annualized · "+monthLabel(date), date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
+    source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
+    note:(component?"Supercore is estimated by removing shelter from core services. Shares are of headline CPI, using December "+weightYear+" relative importance. ":"")+
+      "The benchmark averages monthly 12-month inflation rates."};
+}
+
+function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
+  const price=series("headline").levels, jobs=dates.map(date=>payrolls[date]), hours=series("awhaetp").levels;
+  const earnings=series("ces0500000011").levels, eci=series("ecicom").levels;
+  const real=(nominal,deflator)=>number(nominal)&&deflator>0 ? nominal/deflator : null;
+  const market=dates.map((_,i)=>number(jobs[i])&&number(hours[i])?jobs[i]*hours[i]:null);
+  const avg3=(values,i)=>i>=2&&[values[i],values[i-1],values[i-2]].every(number)?mean(values.slice(i-2,i+1)):null;
+  const annual=levels=>levels.map((v,i)=>pct(v,levels[i-12]));
+  const lines=[
+    {key:"ces",label:"CES earnings",values:annual(dates.map((_,i)=>number(jobs[i])&&number(earnings[i])?real(jobs[i]*earnings[i],price[i]):null))},
+    {key:"eci",label:"ECI-based compensation",values:annual(dates.map((_,i)=>number(eci[i])&&avg3(market,i)>0?real(eci[i]*avg3(market,i),avg3(price,i)):null))},
+    {key:"nipa",label:"NIPA compensation",values:annual(dates.map((date,i)=>real(compensation[date],price[i])))},
+  ].filter(line=>!command.names||command.names.includes(line.key));
+  const baseline=mean(lines.map(line=>mean(line.values.filter((v,i)=>number(v)&&dates[i]>=command.years[0]+"-01"&&dates[i]<=command.years[1]+"-12"))).filter(number));
+  const last=dates.findLastIndex((_,i)=>lines.some(line=>number(line.values[i])));
+  const indices=dates.flatMap((date,i)=>i<=last&&date>=command.start&&(!command.end||date<=command.end)?[i]:[]);
+  if(!indices.length||!lines.every(line=>indices.some(i=>number(line.values[i])))) throw Error("Real labor income is unavailable for that date range.");
+  return {kind:"line",title:"Real labor income growth",subtitle:"Year-over-year percent change · PCE deflator",
+    date:dates[indices.at(-1)],dates:indices.map(i=>dates[i]),recessions:indices.map(i=>recessions(dates[i])),
+    lines:lines.map(line=>({...line,values:indices.map(i=>line.values[i])})),baseline,baselineLabel:command.years.join("–")+" average",
+    source:"BLS (CES and ECI) · BEA (NIPA and PCE) · FRED",
+    note:"CES earnings are private employment times average weekly earnings. ECI compensation uses quarterly average private payroll hours and the private compensation index. The benchmark equally weights the displayed series’ averages."};
+}
+
+export function csvRows(model) {
+  if(model.kind==="bars") return [["Category",...model.labels],...model.groups.map(g=>[Array.isArray(g.label)?g.label.join(" "):g.label,...g.values])];
+  return [["Month",...model.lines.map(line=>line.label),...(number(model.baseline)?[model.baselineLabel]:[])],
+    ...model.dates.map((date,i)=>[date,...model.lines.map(line=>line.values[i]??""),...(number(model.baseline)?[model.baseline]:[])])];
+}
+
+const briefingLabels={
+  id:"briefingLabels",
+  afterDatasetsDraw(chart,_,opts) {
+    if(!opts.enabled||chart.width<580)return;
+    const ctx=chart.ctx, size=opts.exporting?25:11;
+    ctx.save();ctx.font=size+"px Source Sans, sans-serif";ctx.textAlign="center";
+    chart.data.datasets.forEach((dataset,i)=>chart.getDatasetMeta(i).data.forEach((bar,j)=>{
+      const value=dataset.data[j];
+      if(!number(value))return;
+      const sign=value<0?1:-1;
+      ctx.fillStyle="#263b4a";
+      ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),bar.width+8);
+      ctx.fillText(value.toFixed(1)+"%",bar.x,bar.y+sign*5+(value<0?size*2:0));
+    }));
+    ctx.restore();
+  }
+};
+const briefingRecessions={
+  id:"briefingRecessions",
+  beforeDatasetsDraw(chart,_,opts) {
+    if(!opts.flags?.length)return;
+    const {ctx,chartArea:{top,bottom,left,right},scales:{x}}=chart;
+    const gap=(x.getPixelForValue(1)-x.getPixelForValue(0))/2;
+    ctx.save();ctx.fillStyle="#e8edf0";
+    opts.flags.forEach((flag,i)=>{
+      if(!flag)return;
+      const a=Math.max(left,x.getPixelForValue(i)-gap),b=Math.min(right,x.getPixelForValue(i)+gap);
+      if(b>a)ctx.fillRect(a,top,b-a,bottom-top);
+    });
+    ctx.restore();
+  }
+};
+
+export function configuration(model,exporting=false) {
+  const bar=model.kind==="bars";
+  const datasets=bar ? model.labels.map((label,i)=>({
+    label,shortLabel:i===4?label.replace(/–(\d{2})(\d{2})/,"–$2"):label.replace("-month","m"),data:model.groups.map(group=>group.values[i]),
+    backgroundColor:model.groups.map((_,j)=>i===4?benchmark:palette[j]),borderColor:"#253942",borderWidth:1,
+    categoryPercentage:.92,barPercentage:.99
+  })) : model.lines.map((line,i)=>({label:line.label,data:line.values,borderColor:linePalette[i],borderWidth:exporting?5:2.6,pointRadius:0,pointStyle:"line",spanGaps:true}));
+  if(!bar&&number(model.baseline))datasets.push({label:model.baselineLabel,data:model.dates.map(()=>model.baseline),borderColor:"#626b72",borderDash:[8,6],pointRadius:0,pointStyle:"line",borderWidth:exporting?4:2});
+  const multiYear=!bar&&model.dates.length>24;
+  return {type:bar?"bar":"line",plugins:[briefingLabels,briefingRecessions],data:{labels:bar?model.groups.map(g=>g.label):model.dates,datasets},options:{
+    responsive:!exporting,maintainAspectRatio:false,devicePixelRatio:exporting?1:undefined,animation:false,
+    layout:{padding:{top:bar?(exporting?75:34):8,bottom:bar?20:0,left:8,right:12}},
+    interaction:{mode:"nearest",intersect:false},
+    plugins:{legend:{display:!bar,labels:{usePointStyle:true,boxWidth:exporting?38:24,font:{size:exporting?29:13}}},
+      briefingLabels:{enabled:bar,exporting},briefingRecessions:{flags:bar?null:model.recessions},
+      tooltip:{callbacks:{label:({dataset,parsed})=>dataset.label+": "+parsed.y.toFixed(2)+"%"}}},
+    scales:{x:{grid:{display:false},afterBuildTicks(scale){
+      if(multiYear) {
+        const stride=scale.chart.width<550?2:1;
+        scale.ticks=scale.ticks.filter(({value})=>{
+          const date=model.dates[value];
+          return date.endsWith("-01") && (Number(date.slice(0,4))-Number(model.dates[0].slice(0,4)))%stride===0;
+        });
+      }
+    },ticks:{autoSkip:!bar&&!multiYear,autoSkipPadding:exporting?40:10,maxTicksLimit:10,maxRotation:0,font:{size:exporting?29:12},
+      callback(value){
+        const label=this.getLabelForValue(value);
+        return bar?label:multiYear?label.slice(0,4):label;
+      }}},
+      y:{beginAtZero:bar,grace:bar?"14%":"3%",ticks:{callback:v=>v+"%",font:{size:exporting?28:12}},grid:{color:tick=>tick.tick.value===0?"#8698a2":"#e4eaef"}}}
+  }};
+}
