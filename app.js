@@ -363,10 +363,11 @@ function chartInputIds(ids=selected, catalog) {
 }
 function quarterlyChart() {
   const ids=chartInputIds();
-  // Preserve the dates of annual observations and individual monthly forecasts
-  // when a comparison also includes a native quarterly series.
+  // Preserve native observations that cannot be represented by a quarterly
+  // growth rate, including short CPI histories published only as index levels.
   if (typeof chartGenie!=="undefined" && chartGenie && data.series.some(s=>
-      ids.includes(s.id) && (s.frequency==="Annual" || s.measure_type==="forecast"))) return false;
+      ids.includes(s.id) && (s.frequency==="Annual" || s.measure_type==="forecast" ||
+        s.measure_type==="cpi_detail" && s.rates.reported && !s.rates.year?.some(Number.isFinite)))) return false;
   const crossDashboard=data.series.some(s=>s.dashboardOrigin && ids.includes(s.id));
   return (crossDashboard || (typeof chartGenie!=="undefined" && chartGenie) || (typeof spendingView!=="undefined" && spendingView) || isLaborView()) &&
     data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly" && s.measure_type!=="expectation");
@@ -8166,7 +8167,8 @@ async function executeChartCommand(input,prepared) {
     const items=chartSeries();
     const sharedRate=command.rate || first.rate || second.rate || "year";
     for (const [i,item] of items.entries()) {
-      const desired=results[i].rate || sharedRate;
+      const shortIndex=item.measure_type==="cpi_detail" && !item.rates.year?.some(Number.isFinite) && item.levels?.some(Number.isFinite);
+      const desired=results[i].rate || command.rate || (shortIndex ? "level" : sharedRate);
       if (desired && hasSeriesRates(item) && rateChoices(null,[item]).some(([value])=>value===desired)) chartRates[item.id]=desired;
       const type=command.types?.[i];
       if (type) chartStyles[item.id]={...chartStyles[item.id],type};
@@ -8184,12 +8186,16 @@ async function executeChartCommand(input,prepared) {
       const last=data.dates.findLastIndex((date,i)=>values.every(series=>Number.isFinite(series[i])));
       if (last>=0) {
         const span=Math.max(1,data.dates.indexOf($("end").value)-data.dates.indexOf($("start").value));
-        let start=Math.max(0,last-span);
+        let start=Math.max(0,last-span),end=last;
         for (const series of values) {
           const previous=series.findLastIndex((value,i)=>i<last && Number.isFinite(value));
           if (previous>=0) start=Math.min(start,previous);
+          else {
+            const following=series.findIndex((value,i)=>i>last && Number.isFinite(value));
+            if (following>=0) end=Math.max(end,following);
+          }
         }
-        const range=setCommandDateRange([data.dates[start],data.dates[last]]);
+        const range=setCommandDateRange([data.dates[start],data.dates[end]]);
         if (range) {
           draw();
           note=" Showing the available comparison through "+chartDateLabel(range[1])+".";
