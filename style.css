@@ -1715,10 +1715,23 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 }
 @media (max-width: 640px) {
   .barometer-grid { margin-top: 4px; }
-  .barometer-grid > .inflation-barometer { padding-block: 4px; }
-  .barometer-pair { margin-top: 4px; }
-  .barometer-dial { width: min(100%, 144px); }
-  .barometer-history { margin-top: 2px; }
+  .barometer-grid > .inflation-barometer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 132px);
+    column-gap: 12px;
+    padding: 4px 8px;
+  }
+  .barometer-copy { grid-area: 1 / 1; align-self: end; min-width: 0; }
+  .barometer-title h3 { font-size: 15px; }
+  .barometer-period { margin-top: 2px; font-size: 12px; }
+  .barometer-pair { display: contents; }
+  .barometer-visual { grid-area: 1 / 2 / span 2; align-self: center; }
+  .barometer-reference, .barometer-monthly { font-size: 11px; }
+  .barometer-scale { margin: 0; }
+  .barometer-reading { font-size: 18px; }
+  .barometer-history { grid-area: 2 / 1; align-self: start; margin: 0; }
+  .barometer-history summary { margin: 0; padding-inline: 0 12px; font-size: 12px; }
+  .barometer-history[open] { grid-area: 3 / 1 / auto / -1; }
 }
 
 /* Keep the dashboard headings and barometers close to the section navigation. */
