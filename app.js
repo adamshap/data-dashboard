@@ -8200,6 +8200,12 @@ async function executeChartCommand(input,prepared) {
           draw();
           note=" Showing the available comparison through "+chartDateLabel(range[1])+".";
         }
+      } else if (values.every(series=>series.some(Number.isFinite))) {
+        // The series can have observations on different dates, e.g. a current
+        // monthly nowcast and wealth measured at the end of the prior quarter.
+        for (const series of values) showBasketPeriod({input:{dates:data.dates},values:series},null);
+        draw();
+        note=" The series have observations on different dates.";
       }
     }
     const missing=shortLines();
