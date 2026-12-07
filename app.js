@@ -9011,10 +9011,23 @@ function initChartCommands() {
       throw error;
     }
   };
+  async function localLaborFlow(submitted) {
+    const match=/^(?:plot|show|graph|chart)\s+(u|e|n|nilf|employed|unemployed)\s*(?:\bto\b|->|\u2192)\s*(u|e|n|nilf|employed|unemployed)(?:\s+(count|rate))?[.!?]?$/i.exec(submitted.trim());
+    if (!match) return null;
+    const states={u:"unemployed",e:"employed",n:"not in labor force",nilf:"not in labor force"};
+    const state=word=>states[word.toLowerCase()] || word.toLowerCase();
+    const name="labor force flows "+state(match[1])+" to "+state(match[2]);
+    await prepareCatalogs();
+    const count=data?.series.find(item=>item.name?.toLowerCase()===name && !item.unavailable);
+    if (!count) return null;
+    const id=match[3]?.toLowerCase()==="rate" ? count.id+"_rate" : count.id;
+    if (!data.series.some(item=>item.id===id && !item.unavailable)) return null;
+    return {action:"range",series:"["+id+"]"};
+  }
   async function handleSubmission(submitted) {
     let interpretation;
-    const pointLabel=scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted));
-    try {interpretation=pointLabel ? {commands:[{text:submitted,command:pointLabel}]} : await requestChartGenie("interpret",submitted);}
+    const localCommand=(scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) || await localLaborFlow(submitted);
+    try {interpretation=localCommand ? {commands:[{text:submitted,command:localCommand}]} : await requestChartGenie("interpret",submitted);}
     catch (error) {
       const explicitPlot=/^(?:plot|chart|show|graph)\s+(.+?)\s*[.!?]?$/i.exec(submitted.trim());
       if (explicitPlot) {
