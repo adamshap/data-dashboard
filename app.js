@@ -5,6 +5,7 @@ let preferBackupUntil=0;
 async function requestChartGenie(operation,text,context,signal) {
   const body=JSON.stringify({text,context});
   const hosts=Date.now()<preferBackupUntil ? [backupInterpreter,primaryInterpreter] : [primaryInterpreter,backupInterpreter];
+  const failures=[];
   for (const [i,host] of hosts.entries()) {
     const controller=new AbortController();
     const cancel=()=>controller.abort();
@@ -25,10 +26,12 @@ async function requestChartGenie(operation,text,context,signal) {
       return reply;
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (i===1 || (status>=400 && status<500 && ![403,404,408].includes(status))) {
-        if (controller.signal.aborted) throw new DOMException("Interpreter timed out","TimeoutError");
-        throw error;
-      }
+      const outcome=controller.signal.aborted ? "timed out" :
+        status===undefined ? "no response available to the browser" :
+        status>=400 ? "HTTP "+status : "invalid response";
+      failures.push((host===primaryInterpreter ? "primary" : "backup")+" "+outcome);
+      if (i===1 || (status>=400 && status<500 && ![403,404,408].includes(status)))
+        throw new Error("Chart Genie connection failed ("+failures.join(", ")+").");
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort",cancel);
@@ -9060,12 +9063,15 @@ function initChartCommands() {
       if (explicitPlot) {
         await prepareCatalogs();
         const name=explicitPlot[1].toLowerCase();
-        const matches=data?.series.filter(item=>!item.unavailable && item.name?.toLowerCase()===name);
+        const inflationAlias={cpi:"cpi","headline cpi":"cpi","core cpi":"core_cpi","core pce":"core"};
+        const id=Object.hasOwn(inflationAlias,name) ? inflationAlias[name] : null;
+        const matches=data?.series.filter(item=>!item.unavailable &&
+          (id ? item.id===id : item.name?.toLowerCase()===name));
         if (matches?.length===1) interpretation={commands:[{text:submitted,command:{action:"range",series:"["+matches[0].id+"]"}}]};
       }
       if (!interpretation) {
-        const detail=error.name==="TimeoutError" ? "The command service timed out." :
-          /^Chart Genie returned HTTP [0-9]{3}\.$/.test(error.message) ? error.message : "Could not reach the command service.";
+        const detail=error.message.startsWith("Chart Genie connection failed (") ?
+          error.message : "Could not reach the command service.";
         const reason=detail+" Try again, or type plot followed by an exact series name.";
         if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent=reason;}
         return {status:"failed",reason};
