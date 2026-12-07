@@ -420,9 +420,10 @@ i.swatch {
   display: none;
 }
 @media (max-width: 640px) {
-  #png {
+  body:not([data-dashboard="genie"]) #png {
     display: none;
   }
+  body[data-dashboard="genie"] .chart-actions { flex-wrap: wrap; }
 }
 .chart-actions button {
   border: 0;
@@ -2033,5 +2034,4 @@ body[data-dashboard="genie"] .recession-option[hidden] { display:none; }
   .scatter-heading:not([hidden]) { grid-template-columns:minmax(0,1fr); }
   .scatter-actions button { min-height:36px; }
   .canvas-wrap.scatter-active { height:355px; }
-  body[data-dashboard="genie"]:has(.scatter-active) #png { display:inline-flex; }
 }

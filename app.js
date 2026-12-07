@@ -3953,13 +3953,7 @@ function showExportTitleDialog(mode) {
   pngTitleDialog.showModal();
   input.select();
 }
-if (!overviewPage) $("png").onclick = event => {
-  if (!desktopChartStyling() || event.pointerType === "touch") {
-    void exportChart("download");
-    return;
-  }
-  showExportTitleDialog("download");
-};
+if (!overviewPage) $("png").onclick = () => showExportTitleDialog("download");
 if (!overviewPage) $("share").onclick = () => showExportTitleDialog("share");
 async function loadOverview() {
   const request=++loadRequest;
