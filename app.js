@@ -5,7 +5,7 @@ async function requestChartGenie(operation,text,context,signal) {
     method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,context}),
     credentials:"omit",cache:"no-store",signal:signal || AbortSignal.timeout(8000),
   });
-  if (!response.ok) throw new Error("Chart Genie is temporarily unavailable. Try again.");
+  if (!response.ok) throw new Error("Chart Genie returned HTTP "+response.status+".");
   return response.json();
 }
 async function interpretChartGenie(text) {
@@ -9015,7 +9015,22 @@ function initChartCommands() {
     let interpretation;
     const pointLabel=scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted));
     try {interpretation=pointLabel ? {commands:[{text:submitted,command:pointLabel}]} : await requestChartGenie("interpret",submitted);}
-    catch {if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent="Chart Genie is temporarily unavailable. Try again.";}return {status:"failed",reason:"Chart Genie is temporarily unavailable. Try again."};}
+    catch (error) {
+      const explicitPlot=/^(?:plot|chart|show|graph)\s+(.+?)\s*[.!?]?$/i.exec(submitted.trim());
+      if (explicitPlot) {
+        await prepareCatalogs();
+        const name=explicitPlot[1].toLowerCase();
+        const matches=data?.series.filter(item=>!item.unavailable && item.name?.toLowerCase()===name);
+        if (matches?.length===1) interpretation={commands:[{text:submitted,command:{action:"range",series:"["+matches[0].id+"]"}}]};
+      }
+      if (!interpretation) {
+        const detail=error.name==="TimeoutError" ? "The command service timed out." :
+          /^Chart Genie returned HTTP [0-9]{3}\.$/.test(error.message) ? error.message : "Could not reach the command service.";
+        const reason=detail+" Try again, or type plot followed by an exact series name.";
+        if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent=reason;}
+        return {status:"failed",reason};
+      }
+    }
     if (submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
     const parts=interpretation.commands.map(command=>command.text);
     if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return {status:"clarification",reason:result.textContent};}
