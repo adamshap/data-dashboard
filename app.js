@@ -9085,9 +9085,8 @@ function initChartCommands() {
       if (!interpretation) {
         const detail=error.message.startsWith("Chart Genie connection failed (") ?
           error.message : "Could not reach the command service.";
-        const reason=detail+" Try again, or type plot followed by an exact series name.";
-        if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent=reason;}
-        return {status:"failed",reason};
+        if (input.value===submitted && !input.readOnly) {markUnanswered(false);result.textContent=detail;}
+        return {status:"failed",reason:detail};
       }
     }
     if (submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
