@@ -10,13 +10,14 @@ const contents = name => fs.readFileSync(path.join(input, name), "utf8");
 const helper = vm.runInNewContext(contents("assets/chart-commands.js") + "\nChartCommands;");
 assert.equal(typeof helper.bounds, "function");
 assert.equal(typeof helper.transform, "function");
-for (const entry of ["parse", "split", "suggest", "predictivePhrases", "seriesRequestSuggestions"]) {
-  assert.equal(helper[entry], undefined, entry + " must run in the private Worker");
-}
 const app = contents("app.js");
-assert.doesNotMatch(app, /ChartCommands\.(?:parse|split|suggest|predictivePhrases)\b/);
-assert.match(app, /https:\/\/chart-genie-engine\.chart-genie-engine\.workers\.dev/);
-assert.match(app, /requestChartGenie\("interpret",submitted\)/);
-assert.match(app, /requestChartGenie\("complete",current/);
+assert.doesNotMatch(app, /https:\/\/chart-genie-(?:engine|standby)\.chart-genie-engine\.workers\.dev/);
+assert.match(app, /import\("\.\/assets\/chart-command-parser\.mjs"\)/);
 assert.match(contents("chart-genie.html"), /assets\/chart-commands\.js/);
-console.log("Chart Genie renders in the browser and keeps the request parser and autocomplete engine on the Worker.");
+const parserSource = contents("assets/chart-command-parser.mjs");
+assert.match(parserSource, /export default ChartCommands;/);
+const parser = vm.runInNewContext(parserSource.replace("export default ChartCommands;", "ChartCommands;"));
+assert.equal(parser.parse("plot CPI").action, "range");
+assert.equal(typeof parser.split, "function");
+assert.equal(typeof parser.starterSuggestions, "function");
+console.log("Chart Genie renders and interprets commands in the browser.");
