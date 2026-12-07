@@ -5839,7 +5839,7 @@ async function showDemographicChart(command,intent,input) {
         seriesRates[id]=measure.growth ? "year" : "level";
     }
   }
-  const chartCommand={...command,broadTopics:[...ids],seriesRates,type:"line"};
+  const chartCommand={...command,broadTopics:[...ids],seriesRates,type:"line",laborContext:{groups:[...groups]}};
   if (intent==="add") return addChartSeries({...chartCommand,action:"select"},input);
   const item=ids.size===1 && data.series.find(series=>ids.has(series.id));
   const current=(item?.education_group || item?.demographic_group) && !command.period && !command.months &&
@@ -5858,7 +5858,7 @@ function showIndustryChart(command) {
   const employment=measure==="employment";
   if (employment && rate==="level") return {error:"Industry payrolls are available as monthly changes. Try ‘jobs added in "+command.sector+"’."};
   if (employment && rate && !["monthly","change"].includes(rate)) return {error:"Industry payrolls are available as monthly job changes in thousands."};
-  const keys=listedComparisonGroups(command.sector,catalog);
+  const keys=command.sectors?.length ? command.sectors : listedComparisonGroups(command.sector,catalog);
   const matches=(keys.length ? keys : [ChartCommands.industryKey(command.sector)])
     .flatMap(key=>industrySelection(catalog,key,command).map(match=>({...match,key})));
   const missing=matches.find(match=>!match.item);
@@ -5867,7 +5867,22 @@ function showIndustryChart(command) {
     return {error:"No matching "+label+" series is available for "+(keys.length>1 ? missing.key : command.sector)+"."};
   }
   return showBriefingChart({...command,broadTopics:[...new Set(matches.map(({item})=>item.id))],
-    rate:employment ? undefined : rate,type:employment ? "bar" : "line"});
+    rate:employment ? undefined : rate,type:employment ? "bar" : "line",laborContext:{sector:command.sector,sectors:keys}});
+}
+async function switchLaborMeasure(command,input) {
+  const prior=lastChartPlot?.kind==="series" && lastChartPlot.ids.length===selected.length &&
+    lastChartPlot.ids.every(id=>selected.includes(id)) ? lastChartPlot.laborContext : undefined;
+  const items=chartSeries();
+  const labels=items.map(item=>item.education_group || item.demographic_group);
+  const groups=prior?.groups || (labels.length && labels.every(Boolean) ? [...new Set(labels)] : undefined);
+  const period=[$("start").value,$("end").value];
+  let result;
+  if (groups) result=await showDemographicChart({...command,groups,period},"replace",input);
+  else if (prior?.sector && ["employment","wages","weekly earnings"].includes(command.measure)) {
+    const measure=command.measure==="weekly earnings" ? "weekly" : command.measure;
+    result=await showIndustryChart({...command,measure,sector:prior.sector,sectors:prior.sectors,period});
+  } else return {error:"Name the groups or industries to compare, such as ‘employment for college vs high school.’",keepChart:true};
+  return result.error ? {...result,keepChart:true} : result;
 }
 function catalogQuestionSeries(text) {
   const scope=text.match(/^(.+) (?:in|within|from|under) (?:the )?(.+?) (?:group|category|section)$/i);
@@ -6014,7 +6029,7 @@ async function showBriefingChart(command) {
   if (command.months) command.period=recentCommandPeriod(command.months);
   if (command.period) setCommandDateRange(command.period);
   draw();renderSources();
-  lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids};
+  lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids,...(command.laborContext ? {laborContext:command.laborContext} : {})};
   const relationship=command.relationship && showPlottedStatistic({kind:command.kind});
   return {message:"Showing "+requested.map(({series})=>legendSeriesName(series)).join(", ")+
     (analysis ? " with "+chartAnalysis[0].label+"." : ".")+
@@ -6514,12 +6529,16 @@ async function extendInflationExclusion(command) {
   return result.error ? {...result,keepChart:true} : result;
 }
 
-const inflationBasketMatches={headline:"cpi",core:"core_cpi",cpi:"headline",core_cpi:"core"};
+const inflationBasketMatches={headline:"cpi",core:"core_cpi",cpi:"headline",core_cpi:"core",
+  cpi_detail_sa0:"pce_detail_price_1",cpi_detail_sa0l1e:"pce_detail_price_374"};
 const relatedVehiclePrices={
   pce_detail_price_5:["cpi_detail_seta01","cpi_detail_ss4501a","cpi_detail_ss45011"],
   pce_detail_price_12:["cpi_detail_seta02","cpi_detail_seta"],
-  cpi_detail_seta01:["pce_detail_price_5"],cpi_detail_ss4501a:["pce_detail_price_5"],
-  cpi_detail_ss45011:["pce_detail_price_5"],cpi_detail_seta02:["pce_detail_price_12"]
+  cpi_detail_seta01:["pce_detail_price_5","pce_detail_price_6","pce_detail_price_9"],
+  cpi_detail_ss4501a:["pce_detail_price_5","pce_detail_price_6","pce_detail_price_9"],
+  cpi_detail_ss45011:["pce_detail_price_6","pce_detail_price_5"],
+  cpi_detail_seta02:["pce_detail_price_12","pce_detail_price_13","pce_detail_price_17"],
+  cpi_detail_ss45021:["pce_detail_price_9","pce_detail_price_5"]
 };
 function inflationBasketOf(item) {
   if (["cpi","core_cpi"].includes(item.id) || item.id.startsWith("cpi_detail_")) return "cpi";
@@ -6564,7 +6583,7 @@ async function switchInflationBasket(target) {
     const related=inflationBasketAlternatives(item,matching);
     const candidates=related.length ? related : options.filter(series=>["cpi","core_cpi","headline","core"].includes(series.id));
     return {error:"No exact "+label+" match for “"+legendSeriesName(item)+".” Choose a "+label+" series to use in its place.",
-      keepChart:true,candidates,choiceKey,allowCatalogChoice:true,choiceLabels:candidates.map(legendSeriesName)};
+      keepChart:true,candidates,choiceKey,catalogChoices:options,choiceLabels:candidates.map(legendSeriesName)};
   }
   const converted=id=>replacements.get(id)?.id || id;
   const exclusions=originals.filter(item=>item.entry);
@@ -7462,6 +7481,7 @@ async function executeSubmittedChartCommand(input,prepared) {
   }
   if (command?.action==="scatterXAxis") return setScatterXAxis(command);
   if (command?.action==="switchInflationBasket") return switchInflationBasket(command.basket);
+  if (command?.action==="switchLaborMeasure") return switchLaborMeasure(command,input);
   if (command?.action==="keepPlotted") {
     const items=chartSeries(), key="keep:"+input.toLowerCase();
     const chosen=commandChoiceOverrides?.get(key);
@@ -8397,7 +8417,7 @@ function initChartCommands() {
   }
   function showSeriesPrompt(outcome,parts,choices) {
     const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates,labels:outcome.choiceLabels,compactLabels:outcome.compactLabels,
-      allowCatalogChoice:outcome.allowCatalogChoice};
+      allowCatalogChoice:outcome.allowCatalogChoice,catalogChoices:outcome.catalogChoices};
     pendingSeries=prompt;
     const list=document.createElement("div");
     list.className="command-series-choices";
@@ -8701,7 +8721,8 @@ function initChartCommands() {
       const byUnit=unit ? prompt.items.filter(item=>(unit==="rate" ? /percent|rate/i : /thousands|persons|number of/i).test(item.unit || "")) : [];
       const match=byUnit.length===1 ? byUnit[0] : reply.index!==undefined ? prompt.items[reply.index] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
-        (!newQuestion && findCommandSeries(answer,prompt.allowCatalogChoice ? data.series : prompt.items).series);
+        (!newQuestion && (findCommandSeries(answer,prompt.items).series ||
+          ((prompt.catalogChoices || prompt.allowCatalogChoice) && findCommandSeries(answer,prompt.catalogChoices || data.series).series)));
       if (match) {resumeSeries(prompt,match.id);return;}
     }
     pendingSeries=undefined;
