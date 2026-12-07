@@ -1,4 +1,5 @@
 [
+  {"group": "supply conditions", "request": "plot some indicators of supply pressure", "result": {"series": ["gscpi", "bbscdi", "shortage"]}},
   {"group": "market", "request": "add nasdaq", "setup": ["show core PCE"], "result": {"series": ["core", "NASDAQCOM"]}},
   {"group": "market", "request": "I want to see the stock market against interest rates", "result": {"series": ["treasury_10y", "SP500"]}},
   {"group": "inflation exclusions", "request": "show PCE less new car", "result": {"message": ["excluding New autos"], "analysis": {"kind": "pceExclusion"}}},
