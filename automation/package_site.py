@@ -49,7 +49,13 @@ def package(output):
     cpi.write_bytes(gzip.decompress((ROOT/'cpi-detail-data.json.gz').read_bytes()))
     shutil.copy2(ROOT/'cpi-detail-manifest.json',output/'cpi-detail-manifest.json')
     stage_stocks(output)
-    for prefix in ('','stock-','spending-','labor-','financial-','fiscal-','education-','demographics-','pce-detail-','cpi-detail-'):stage(output,prefix)
+    prefixes=('', 'stock-', 'spending-', 'labor-', 'financial-', 'fiscal-', 'education-', 'demographics-', 'pce-detail-', 'cpi-detail-')
+    for prefix in prefixes:
+        stage(output,prefix)
+    packaged_manifests=json.dumps({
+        prefix:json.loads((output/(prefix+'manifest.json')).read_text(encoding='utf-8'))
+        for prefix in prefixes
+    },separators=(',',':')).replace('<','\\u003c')
     detail.unlink()
     cpi.unlink()
     (output/'treasury-curves.json').write_bytes(gzip.decompress((ROOT/'treasury-curves.json.gz').read_bytes()))
@@ -89,7 +95,8 @@ def package(output):
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
             version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
-        (output/page).write_text(html,encoding='utf-8')
+        manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'
+        (output/page).write_text(html.replace('</body>',manifest_tag+'\n</body>'),encoding='utf-8')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--output',type=Path,default=ROOT/'_site');package(p.parse_args().output)

@@ -3344,22 +3344,39 @@ heatmapScroller?.addEventListener("wheel", event => {
       heatmapAtVerticalEdge(heatmapScroller.scrollTop, heatmapScroller.scrollHeight, heatmapScroller.clientHeight, event.deltaY))
     event.preventDefault();
 }, {passive: false});
-function readDashboardManifest(prefix) {
+function readDashboardManifest(prefix,initial=false) {
+  if (initial && typeof document!=="undefined") {
+    const embedded=document.getElementById?.("packaged-dashboard-manifests");
+    if (embedded) {
+      const manifest=JSON.parse(embedded.textContent)[prefix];
+      if (manifest) return Promise.resolve(manifest);
+    }
+  }
   return fetch(prefix+"manifest.json?t="+Date.now(),{cache:"no-store"}).then(response=>{
     if (!response.ok) throw Error("Manifest unavailable");
     return response.json();
   });
 }
-function refreshCommandCatalogs() {
+async function loadDashboardSnapshot(manifest,prefix,ids,initial) {
+  try {
+    return {manifest,snapshot:await DashboardData.load(manifest,prefix,ids)};
+  } catch (error) {
+    if (!initial) throw error;
+    // An older HTML page can outlive its asset files during a deployment.
+    const latest=await readDashboardManifest(prefix);
+    return {manifest:latest,snapshot:await DashboardData.load(latest,prefix,ids)};
+  }
+}
+function refreshCommandCatalogs(initial=false) {
   if (!catalogRequest) {
     const sources=dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie));
     catalogRequest=Promise.all(sources.map(async source=>{
       const current=foreignCatalogs.get(source.prefix);
       try {
-        const manifest=await readDashboardManifest(source.prefix);
+        const manifest=await readDashboardManifest(source.prefix,initial);
         if (current?.version===manifest.version) return current;
-        const snapshot=await DashboardData.load(manifest,source.prefix,[]);
-        const catalog={...source,version:manifest.version,snapshot};
+        const loaded=await loadDashboardSnapshot(manifest,source.prefix,[],initial);
+        const catalog={...source,version:loaded.manifest.version,snapshot:loaded.snapshot};
         foreignCatalogs.set(source.prefix,catalog);
         return catalog;
       } catch {
@@ -3371,16 +3388,18 @@ function refreshCommandCatalogs() {
 }
 async function load(initial = false) {
   const request=++loadRequest;
-  const [m,refreshed]=await Promise.all([
-    readDashboardManifest(dataPrefix),
-    includeCommandCatalogs ? refreshCommandCatalogs() : []
+  let [m,refreshed]=await Promise.all([
+    readDashboardManifest(dataPrefix,initial),
+    includeCommandCatalogs ? refreshCommandCatalogs(initial) : []
   ]);
   if (version===m.version && refreshed.length===appliedCatalogs.length &&
       refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) return;
   const needed=chartInputIds(pendingSelection || selected);
-  const native=await DashboardData.load(m,dataPrefix,needed);
+  const loaded=await loadDashboardSnapshot(m,dataPrefix,needed,initial);
+  m=loaded.manifest;
+  const native=loaded.snapshot;
   if (initial && savedView && needed.some(id=>!native.series.some(series=>series.id===id))) includeCommandCatalogs=true;
-  const catalogs=includeCommandCatalogs && initial && !refreshed.length ? await refreshCommandCatalogs() : refreshed;
+  const catalogs=includeCommandCatalogs && initial && !refreshed.length ? await refreshCommandCatalogs(initial) : refreshed;
   // Prefer the direct Freddie Mac series when the Financial catalog is available.
   const financial=catalogs.find(catalog=>catalog.origin==="Financial");
   const joined=financial ? [financial,...catalogs.filter(catalog=>catalog!==financial)] : catalogs;
