@@ -18,6 +18,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.site.outputs.artifact_id }}
       release: ${{ steps.release.outputs.id }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,6 +72,7 @@ jobs:
           release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           printf '%s\n' "$release" > _site/chart-genie-release.txt
           printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
+          printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@v6
         if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v5
@@ -130,7 +132,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.build.outputs.source_sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
