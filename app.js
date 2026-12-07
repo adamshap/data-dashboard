@@ -8666,6 +8666,17 @@ async function executeChartCommand(input,prepared) {
   return {message:"Updated "+name+"."};
 }
 
+function reportUnanswered(text,reason) {
+  if (!chartGenie || !text.trim() || navigator.globalPrivacyControl || navigator.doNotTrack==="1") return;
+  try {if (localStorage.getItem("skipgc")==="t") return;} catch {}
+  const type=chart?.config.type;
+  const row={text:text.slice(0,600),reason:reason.slice(0,600),chart:["scatter","bar","line"].includes(type)?type:"other",
+    series:selected.filter(id=>/^[a-z0-9_-]{1,90}$/i.test(id)).slice(0,8)};
+  void fetch("https://chart-genie-feedback.chart-genie-engine.workers.dev/v1/unanswered",{
+    method:"POST",credentials:"omit",referrerPolicy:"no-referrer",keepalive:true,
+    headers:{"Content-Type":"application/json"},body:JSON.stringify(row)
+  }).catch(()=>{});
+}
 function initChartCommands() {
   const panel=document.createElement("section");
   panel.className="chart-commands";
@@ -8693,6 +8704,7 @@ function initChartCommands() {
       </div>
       <button type="submit">Run</button>
     </form>
+    ${chartGenie ? '<small id="command-privacy">To improve Chart Genie, unanswered requests and their errors are saved privately for 30 days. Please omit personal details.</small>' : ''}
     <div class="command-assist">
       <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
       <p id="command-help" class="command-keyboard" hidden>Tab to complete</p>
@@ -8995,7 +9007,7 @@ function initChartCommands() {
     let interpretation;
     const pointLabel=scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted));
     try {interpretation=pointLabel ? {commands:[{text:submitted,command:pointLabel}]} : await requestChartGenie("interpret",submitted);}
-    catch {if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent="Chart Genie is temporarily unavailable. Try again.";}return;}
+    catch {if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent="Chart Genie is temporarily unavailable. Try again.";reportUnanswered(submitted,result.textContent);}return;}
     if (submitted!==input.value || input.readOnly) return;
     const parts=interpretation.commands.map(command=>command.text);
     if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return;}
@@ -9067,9 +9079,9 @@ function initChartCommands() {
       }
     }
     pendingStyle=undefined;
-    await submitCommands(parts,new Map(),new Map(interpretation.commands.map(command=>[command.text,command.command])));
+    await submitCommands(parts,new Map(),new Map(interpretation.commands.map(command=>[command.text,command.command])),submitted);
   };
-  async function submitCommands(parts,choices=new Map(),interpreted=new Map()) {
+  async function submitCommands(parts,choices=new Map(),interpreted=new Map(),submitted=parts.join("; ")) {
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
     const submit=form.querySelector("button");
     if (submit.disabled) return;
@@ -9125,6 +9137,7 @@ function initChartCommands() {
             input.value="";
             break;
           }
+          reportUnanswered(submitted,outcome.error);
           if (parsed?.action!=="scatterPlot") messages.push("Closest suggestions below.");
           updateSuggestions(full,outcome.suggestions);
           break;
@@ -9147,6 +9160,7 @@ function initChartCommands() {
       }
     } catch (error) {
       markUnanswered(true);
+      reportUnanswered(submitted,"Unable to run that command.");
       console.error("Chart command failed",error);
       result.textContent=[...messages,"Unable to run that command."].join(" ");
     } finally {
