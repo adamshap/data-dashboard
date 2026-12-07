@@ -41,6 +41,36 @@ for (const lead of before) for (const q of ["real wage bill","real payroll incom
 }
 for (const ordinary of ["plot CPI over the last 12 months","add a linear trend to CPI","plot 1-month CPI since 2018","plot CPI against unemployment"])
   assert.equal(parse(ordinary),null,ordinary);
+for (const [request, family] of [
+  ["show me the CPI trend bar chart","cpi"],
+  ["show me the PCE trend bar chart","pce"],
+  ["show me the bar chart of pce by frequency","pce"],
+  ["CPI-U trend bars", "cpi"],
+  ["Consumer Price Index trend bars", "cpi"],
+]) check(request,{kind:"headline",family});
+check("core CPI trend bar chart by category Sep26",{kind:"components",end:"2026-09"});
+check("PCE trend bar chart Sep26 vs '17-'19",{kind:"headline",family:"pce",end:"2026-09",years:["2017","2019"]});
+for (const ordinary of ["show PCE as a bar chart","CPI bars over the last 12 months","plot a frequency distribution of CPI","plot CPI and add a linear trend"])
+  assert.equal(parse(ordinary),null,ordinary);
+
+const names=new Set();
+const leads=["","plot ","show ","show me ","chart ","graph ","give me ","pull up ","display ","can you show "];
+const forms=["bar chart","bar plot","bar graph","bars","columns","grouped bars","grouped bar chart","clustered bars","side by side bars","column chart"];
+const cues=["by frequency","by horizon","across inflation frequencies","across lookback windows","by time window","by time span","at four horizons","by growth intervals","over different time windows","for several period lengths"];
+const layouts=[
+  (family,form,cue)=>family+" "+form+" "+cue,
+  (family,form,cue)=>form+" of "+family+" "+cue,
+  (family,form,cue)=>cue+", "+family+" "+form,
+  (family,form,cue)=>form+" "+cue+" for "+family,
+  (family,form,cue)=>family+", "+cue+", "+form
+];
+for (const lead of leads) for (const form of forms) for (const cue of cues) for (const family of ["CPI","PCE"]) for (const layout of layouts) {
+  const request=lead+layout(family,form,cue);
+  assert.ok(!names.has(request),request);
+  names.add(request);
+  check(request,{kind:"headline",family:family.toLowerCase(),end:null});
+}
+assert.equal(names.size,10000);
 const headline=parse("CPI inflation trends Sep 2026");
 assert.equal(edit("use Aug 2026",headline).end,"2026-08");
 assert.deepEqual(edit("baseline 2017-19",headline).years,["2017","2019"]);
@@ -53,6 +83,7 @@ const read=name=>JSON.parse(readFileSync(new URL("../../"+name,import.meta.url),
 const inflation=read("data.json"), weights=read("automation/cpi-contribution-weights.json");
 const snapshot=makeModel(headline,inflation,weights);
 assert.equal(snapshot.groups.length,2);
+assert.equal(snapshot.title,"CPI trend bar chart");
 assert.equal(snapshot.labels.length,5);
 assert.equal(snapshot.groups[0].values[3],inflation.series.find(s=>s.id==="cpi").rates.annualized[inflation.dates.indexOf("2026-09")]);
 const categories=makeModel(parse("CPI components September 2026"),inflation,weights);

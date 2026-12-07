@@ -42,15 +42,19 @@ function benchmarkYears(q) {
 export function parse(text) {
   const q=normalizedRequest(text);
   if (/^(?:back to (?:the )?(?:chart|time series)|(?:exit|close) (?:the )?briefing chart|exit snapshot)$/.test(q)) return {kind:"exit"};
-  const ownsCpi=/\bcpi\b/.test(q);
-  const ownsPce=/\bpce\b/.test(q);
+  const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
+  const ownsPce=/\b(?:pce|personal consumption expenditures? price index)\b/.test(q);
   const labor=(/\b(?:real (?:labor|labour) (?:income|earnings|comp(?:ensation)?|pay)|real (?:aggregate payrolls|payroll income|wage bill|aggregate compensation)|(?:labor|labour) income(?: growth)?[, ]+real|pce.deflated (?:ces|compensation|aggregate payrolls)|(?:payrolls|compensation).*adjusted (?:for|by) (?:the )?pce)\b/.test(q) ||
     new Set(q.match(/\b(?:ces|eci|nipa)\b/g)).size>=2) &&
     !/\b(?:tabulate|table|definition|what does)\b/.test(q);
   const trio=/\b(?:super[ -]?core|nonhousing services)\b/.test(q)&&/\b(?:housing|shelter)\b/.test(q)&&/\b(?:core )?goods\b/.test(q);
   const group=trio||/\b(?:key (?:spending )?categories|(?:category|component|sector) (?:breakdown|trends|bars|snapshot)|(?:core|cpi) (?:categories|components|breakout|buckets|pieces|split)|core cpi (?:mix|comps)|inflation breakdown)\b/.test(q);
   const horizonCount=new Set([...q.matchAll(/\b(12|6|3|1)[ -]*(?:months?|mos?|m)\b/g)].map(match=>match[1])).size;
-  const horizonsRequest=/\b(?:(?:inflation|cpi|pce) trends|momentum|horizons?|snap(?:shot)?|scorecard|report card|quick[ -]?look|grouped bars|run rates?|rates? at a glance|pulse|dashboard bars|1m\/3m\/6m\/12m|2016\s*-\s*19 average)\b/.test(q)
+  const trendBars=/\b(?:trend(?:s|ing)?[ -]+(?:bar(?:s| charts?| plots?| graphs?)|columns?)|(?:bar(?:s| charts?| plots?| graphs?)|columns?) (?:of|for|showing) (?:[^,.]+ )?trends?)\b/.test(q);
+  const barsByHorizon=/\b(?:bars?|columns?|grouped|side.by.side)\b/.test(q) &&
+    /\b(?:by|across|at|for|over) (?:the )?(?:(?:different|multiple|several|each|four|growth|inflation|annualized|annualised) )*(?:frequenc(?:y|ies)|horizons?|(?:lookback |time )?windows?|tenors?|intervals?|period lengths?|time spans?)\b/.test(q);
+  const horizonsRequest=trendBars || barsByHorizon ||
+    /\b(?:(?:inflation|cpi|pce) trends|momentum|horizons?|snap(?:shot)?|scorecard|report card|quick[ -]?look|grouped bars|run rates?|rates? at a glance|pulse|dashboard bars|1m\/3m\/6m\/12m|2016\s*-\s*19 average)\b/.test(q)
     || horizonCount>=2 || /\b(?:(?:1\s*[,/]\s*3\s*[,/]\s*6\s*(?:[,/&]|and)\s*12)|(?:12\s*[,/]\s*6\s*[,/]\s*3\s*(?:[,/&]|and)\s*1))\b/.test(q);
   const allDates=[...q.matchAll(new RegExp("\\b"+dateText+"\\b","g"))].map(m=>m[0]);
   const comparisonSnapshot=/\bheadline\s*[/+&]\s*core\s+(?:cpi|pce)\b/.test(q)&&allDates.some(d=>!/^\d{4}$/.test(d));
@@ -65,7 +69,8 @@ export function parse(text) {
   if (labor) return {kind:"labor",start:start?dateKey(start):"2018-01",end:end?dateKey(end,true):null,years,names:names.length?names:null};
   const snapshotEnd=end || allDates.find(d=>!/^\d{4}$/.test(d));
   const single=/\b(?:only|just)\b/.test(q);
-  return {kind:group&&family==="cpi"?"components":"headline",family,
+  const byCategory=trendBars&&/\bby (?:category|component|sector)\b/.test(q);
+  return {kind:(group||byCategory)&&family==="cpi"?"components":"headline",family,
     end:snapshotEnd?dateKey(snapshotEnd,true):null,years,only:single?(/\bheadline\b/.test(q)?"headline":/\bcore\b/.test(q)?"core":null):null};
 }
 
@@ -129,7 +134,7 @@ export function makeModel(command,snapshot,extra,recessions) {
       mean(m.rates.year.filter((v,i)=>number(v)&&snapshot.dates[i]>=command.years[0]+"-01"&&snapshot.dates[i]<=command.years[1]+"-12"))]
   }));
   if(groups.some(g=>g.values.at(-1)===null)) throw Error("No observations are available for that benchmark.");
-  return {kind:"bars",title:component?"Core CPI inflation trends, key categories":command.family.toUpperCase()+" inflation trends",
+  return {kind:"bars",title:component?"Core CPI trend bar chart by category":command.family.toUpperCase()+" trend bar chart",
     subtitle:"Percent, annualized · "+monthLabel(date), date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
     source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
     note:(component?"Supercore is estimated by removing shelter from core services. Shares are of headline CPI, using December "+weightYear+" relative importance. ":"")+

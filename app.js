@@ -9012,8 +9012,9 @@ function initChartCommands() {
     buttonFor("Make this a bar chart","","Use bars"),
     ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
     ...(chartGenie ? [
-      buttonFor("CPI inflation trends","","Inflation horizons"),
-      buttonFor("Core CPI categories","","Core CPI breakdown"),
+      buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart"),
+      buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart"),
+      buttonFor("Core CPI trend bar chart by category","","Core CPI trend bar chart by category"),
       buttonFor("Real labor income growth since 2018","","Real labor income")
     ] : []),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
