@@ -2194,7 +2194,7 @@ function scatterModel(view,start,end) {
     for (const [date,value] of horizontal) {
       const month=date.slice(0,7), paired=vertical.get(date);
       if (month<start || month>end || (quarterly && +month.slice(5)%3) || !Number.isFinite(value) || !Number.isFinite(paired)) continue;
-      points.push({x:value,y:paired,date});
+      points.push({x:value,y:paired,date,label:view.labels?.[index]?.[date]});
     }
     const style=view.styles?.[index];
     return {axis,points,color:style?.color || ScatterChart.colors[index],radius:style?.radius,
@@ -2208,7 +2208,7 @@ function scatterModel(view,start,end) {
   const cadence=annual ? "annual" : daily ? "daily" : quarterly ? "quarterly" : "monthly";
   const summary=points.length ? (secondY ? cadence[0].toUpperCase()+cadence.slice(1) : points.length.toLocaleString("en")+" paired "+cadence+" observations")+
     "  ·  "+span : "No paired observations in this date range.";
-  return {x,plots,points,sources,summary,title:verticals.map(axis=>axis.name).join(" and ")+" vs. "+x.name};
+  return {x,plots,points,sources,equality:view.equality,summary:summary+(view.equality?" · Equality line (y = x)":""),title:verticals.map(axis=>axis.name).join(" and ")+" vs. "+x.name};
 }
 function drawScatter() {
   const controls=$("scatter-heading");
@@ -2229,6 +2229,7 @@ function drawScatter() {
   const model=displayedScatter, hasPoints=Boolean(model.points.length);
   $("scatter-title").textContent=model.title;
   $("scatter-summary").textContent=model.summary;
+  $("scatter-equality").checked=Boolean(scatterView.equality);
   $("scatter-regression").checked=Boolean(scatterView.regression);
   $("scatter-edit-dots").hidden=model.plots.length>1;
   const equation=$("scatter-equation");
@@ -2264,7 +2265,7 @@ function drawScatter() {
   syncDateSlider(true);
   updateDateRangeLabel();
   for (const id of ["csv","png","share"]) $(id).disabled=!hasPoints;
-  canvas.setAttribute("aria-label",model.title+". "+model.summary+". Click dots to change their style.");
+  canvas.setAttribute("aria-label",model.title+". "+model.summary+". Click a dot to label it or change its style.");
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
   if (chart?.config.type==="scatter") {
     chart.data=config.data;
@@ -2385,27 +2386,52 @@ async function showScatter(command) {
     (expanded ? " The date range moved to where the series overlap." : "")+
     (view.regression && model.plots.some(plot=>!plot.regression) ? " A regression is unavailable for one or more series." : "")};
 }
-async function setScatterXAxis(command) {
+async function setScatterAxis(command) {
   if (!scatterView) return {error:"Open a scatter plot before changing its X axis.",keepChart:true};
   const snapshot=data, previous=scatterView;
   const axes=scatterAxes(previous);
+  let key=command.axis || "x";
+  if (command.from) {
+    const source=findCommandSeries(command.from,snapshot.series.filter(item=>axes.some(ref=>ref.id===item.id)));
+    const idx=axes.findIndex(ref=>ref.analysis ? commandSeriesKey(ref.analysis)===commandSeriesKey(command.from) : ref.id===source.series?.id);
+    if (idx<0) return {error:"Specify the axis to replace, such as “change the Y axis to core CPI”.",keepChart:true};
+    key=["y","x","secondY"][idx];
+  }
+  const slot={y:0,x:1,secondY:2}[key], axisName={x:"X",y:"Y",secondY:"second Y"}[key];
+  if (!axes[slot]) return {error:"This scatter has one Y series.",keepChart:true};
   const analysis=axes.find(ref=>ref.analysis && commandSeriesKey(ref.analysis)===commandSeriesKey(command.series));
-  const match=analysis ? null : findCommandSeries(command.series,snapshot.series);
+  let name=command.series;
+  if (!analysis && command.action==="scatterAxisEdit") {
+    const lookupKey="scatter-axis-series:"+commandSeriesKey(name);
+    const choice=commandChoiceOverrides?.get(lookupKey);
+    if (choice) name="["+choice+"]";
+    else {
+      const parsed=await interpretChartGenie("plot "+name).catch(()=>null);
+      if (data!==snapshot || scatterView!==previous) return {error:"The scatter changed. Try the edit again.",keepChart:true};
+      if (parsed?.action==="catalogSeriesChoice") return {error:parsed.reason || "Which series?",keepChart:true,
+        choiceKey:lookupKey,candidates:snapshot.series.filter(s=>parsed.candidates.includes(s.id))};
+      if (parsed?.action==="range" && /^\[[\w-]+\]$/.test(parsed.series)) {
+        name=parsed.series;
+        command={...command,rate:command.rate || parsed.rate};
+      }
+    }
+  }
+  const match=analysis ? null : findCommandSeries(name,snapshot.series);
   if (match?.error) return {...match,keepChart:true};
   const id=match?.series.id;
   const existing=axes.findIndex(ref=>analysis ? ref===analysis : ref.id===id);
-  const horizontal=existing<0 ? {id} : {...axes[existing]};
-  const oldX=axes[1];
-  axes[1]=horizontal;
-  if (existing>=0 && existing!==1) axes[existing]=oldX;
+  const replacement=existing<0 ? {id} : {...axes[existing]};
+  const oldAxis=axes[slot];
+  axes[slot]=replacement;
+  if (existing>=0 && existing!==slot) axes[existing]=oldAxis;
   const requested=command.rate || match?.rate;
   if (requested && match) {
     const quarterly=scatterQuarterly(axes);
     const item=quarterly ? asQuarterlySeries(match.series,snapshot.dates) : match.series;
-    horizontal.rate=commandRateChoice(item,requested,quarterly);
-    if (!horizontal.rate) return {error:"That series does not publish the requested rate at this frequency.",keepChart:true};
+    replacement.rate=commandRateChoice(item,requested,quarterly);
+    if (!replacement.rate) return {error:"That series does not publish the requested rate at this frequency.",keepChart:true};
   }
-  if (existing===1 && horizontal.rate===oldX.rate) return {message:"That series is already on the X axis."};
+  if (existing===slot && replacement.rate===oldAxis.rate) return {message:"That series is already on the "+axisName+" axis."};
   if (existing<0) {
     try {await DashboardData.ensure(snapshot,[id]);}
     catch {return {error:"Could not load that series.",keepChart:true};}
@@ -2418,14 +2444,14 @@ async function setScatterXAxis(command) {
   const minimum=command.swap ? 1 : 2;
   if (!model || model.plots.some(plot=>plot.points.length<minimum))
     return {error:command.swap ? "The swapped axes have no paired observations for one or more series in this date range." :
-      "That X axis leaves fewer than two paired observations for a series in this date range.",keepChart:true};
+      "That change leaves fewer than two paired observations for a series in this date range.",keepChart:true};
   scatterView=view;
   if (existing<0) {
-    const keepOld=chartAnalysis.some(entry=>entry.ids?.includes(oldX.id));
-    const next=keepOld ? selected : selected.filter(seriesId=>seriesId!==oldX.id);
+    const keepOld=chartAnalysis.some(entry=>entry.ids?.includes(oldAxis.id));
+    const next=keepOld ? selected : selected.filter(seriesId=>seriesId!==oldAxis.id);
     applySelection([...new Set([...next,id])],{preserveDateRange:true});
   } else {draw();renderSources();}
-  return {message:"Put "+model.x.name+" on the X axis."};
+  return {message:"Put "+(slot===1?model.x:model.plots[slot===0?0:1].axis).name+" on the "+axisName+" axis."};
 }
 function swapScatterAxes() {
   if (!scatterView) return {error:"Open a scatter plot to swap its X and Y axes.",keepChart:true};
@@ -2440,7 +2466,7 @@ function swapScatterAxes() {
       choiceKey:key,candidates,choiceLabels:candidates.map(legendSeriesName)};
     vertical=axes[index];
   }
-  return setScatterXAxis({series:vertical.analysis || "["+vertical.id+"]",swap:true});
+  return setScatterAxis({series:vertical.analysis || "["+vertical.id+"]",swap:true});
 }
 function setScatterRegression(enabled) {
   if (!scatterView) return {error:"Open a scatter plot before adding a regression.",keepChart:true};
@@ -2462,16 +2488,21 @@ function initScatterControls() {
     let closest, distance=Infinity;
     chart.data.datasets.forEach((dataset,index)=>{
       if (dataset.scatterIndex===undefined) return;
-      for (const point of chart.getDatasetMeta(index).data) {
+      for (const [i,point] of chart.getDatasetMeta(index).data.entries()) {
         if (!point.inRange(position.x,position.y,false)) continue;
         const gap=Math.hypot(position.x-point.x,position.y-point.y);
-        if (gap<distance) { closest=dataset.scatterIndex;distance=gap; }
+        if (gap<distance) { closest={index:dataset.scatterIndex,date:dataset.data[i].date};distance=gap; }
       }
     });
-    if (closest!==undefined) openScatterStyle(closest);
+    if (closest!==undefined) openScatterStyle(closest.index,closest.date);
   });
   $("scatter-edit-dots").onclick=()=>openScatterStyle(0);
   $("scatter-style-cancel").onclick=()=>$("scatter-style").close();
+  $("scatter-equality").onchange=event=>{
+    const before=captureChartEdit();
+    scatterView={...scatterView,equality:event.target.checked};
+    draw();rememberChartEdit(before);
+  };
   $("scatter-regression").onchange=event=>{
     const before=captureChartEdit();
     setScatterRegression(event.target.checked);
@@ -2483,17 +2514,43 @@ function initScatterControls() {
     rememberChartEdit(before);
   };
 }
-function openScatterStyle(index) {
+function updateScatterLabel(index,date,text) {
+  const labels={...scatterView.labels};
+  const dates={...labels[index]};
+  if (text) dates[date]=text;
+  else delete dates[date];
+  labels[index]=dates;
+  scatterView={...scatterView,labels};
+}
+function labelScatterPoint(command) {
+  if (!displayedScatter) return {error:"Open a scatter plot to label a point.",keepChart:true};
+  if (command.pick) return {message:"Click the dot, enter its point label, and choose Apply.",keepChart:true};
+  const points=ScatterLabels.matches(displayedScatter.plots,command.point);
+  if (!points.length) return {error:"No visible dot matches. Try its plotted date or click the dot.",keepChart:true};
+  if (points.length>1) return {error:"Several dots match. Click the one you want and enter its point label.",keepChart:true};
+  const {index,date}=points[0];
+  const label=command.remove ? "" : command.label || date;
+  if (label.length>100) return {error:"Use up to 100 characters for a point label.",keepChart:true};
+  updateScatterLabel(index,date,label);
+  draw();
+  return {message:label ? "Labeled "+date+" as “"+label+"”." : "Cleared the label for "+date+".",keepChart:true};
+}
+function openScatterStyle(index,date) {
   const plot=displayedScatter?.plots[index];
   if (!plot) return;
   const dialog=$("scatter-style");
   $("scatter-style-title").textContent=plot.axis.name;
+  const label=$("scatter-dot-label");
+  label.hidden=label.labels[0].hidden=!date;
+  label.value=scatterView.labels?.[index]?.[date] || "";
+  if (date) label.labels[0].textContent="Point label · "+date;
   $("scatter-dot-color").value=plot.color;
   $("scatter-dot-size").value=plot.radius || 4;
   $("scatter-style-form").onsubmit=event=>{
     event.preventDefault();
     const before=captureChartEdit();
     const styles=[...(scatterView.styles || [])];
+    if (date) updateScatterLabel(index,date,label.value.trim());
     styles[index]={color:$("scatter-dot-color").value,radius:Number($("scatter-dot-size").value)};
     scatterView={...scatterView,styles};
     dialog.close();
@@ -7597,7 +7654,7 @@ function contextualAddition(input) {
 
 async function runChartCommand(input,prepared) {
   if (isTargetCorrection(input)) return correctLastSeriesEdit(input);
-  const command=contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
+  const command=(scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) || contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
@@ -7630,6 +7687,19 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);
+  if (scatterView && parsedCommand?.action==="scatterAxisInfo") {
+    const axis=parsedCommand.axis;
+    if (axis==="both") return {message:"X: "+displayedScatter.x.axis+"; Y: "+displayedScatter.plots.map(plot=>plot.axis.axis).join(" and "),keepChart:true};
+    const item=axis==="x" ? displayedScatter.x : displayedScatter.plots[axis==="y"?0:1]?.axis;
+    return {message:item ? (axis==="secondY"?"Second Y":axis.toUpperCase())+" axis: "+item.axis : "This scatter has one Y series.",keepChart:true};
+  }
+  if (scatterView && parsedCommand?.action==="scatterEquality") {
+    scatterView={...scatterView,equality:parsedCommand.enabled};
+    draw();
+    return {message:parsedCommand.enabled?"Added the equality line (y = x).":"Removed the equality line.",keepChart:true};
+  }
+  if (parsedCommand?.action==="scatterLabel") return labelScatterPoint(parsedCommand);
   if (parsedCommand?.action==="archiveRequired") {
     const messages={
       vintage:"That exhibit requires the original Tealbook vintage. Open the meeting’s Tealbook A in the Federal Reserve’s historical FOMC materials.",
@@ -7694,7 +7764,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     }
     command={...command,series:resolved[0],other:resolved[1],...(resolved[2] ? {secondY:resolved[2]} : {})};
   }
-  if (command?.action==="scatterXAxis") return setScatterXAxis(command);
+  if (command?.action==="scatterXAxis") return setScatterAxis(command);
   if (command?.action==="swapScatterAxes" || scatterView && command?.action==="reorderStack" &&
       /^(?:please )?reverse (?:the )?order[.!?]*$/i.test(input.trim())) return swapScatterAxes();
   if (command?.action==="switchInflationBasket") return switchInflationBasket(command.basket);
@@ -8911,7 +8981,8 @@ function initChartCommands() {
     const submitted=input.value;
     if (!submitted.trim() || input.readOnly) return;
     let interpretation;
-    try {interpretation=await requestChartGenie("interpret",submitted);}
+    const pointLabel=scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted));
+    try {interpretation=pointLabel ? {commands:[{text:submitted,command:pointLabel}]} : await requestChartGenie("interpret",submitted);}
     catch {if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent="Chart Genie is temporarily unavailable. Try again.";}return;}
     if (submitted!==input.value || input.readOnly) return;
     const parts=interpretation.commands.map(command=>command.text);

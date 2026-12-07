@@ -1,0 +1,32 @@
+(function(root){
+  "use strict";
+  const axis="(?:(?:primary|first|secondary|second|right) y|x|y|horizontal|vertical)(?:[ -]?axis)?";
+  function slot(name){
+    return /^(?:secondary|second|right)/i.test(name)?"secondY":/^(?:x|horizontal)/i.test(name)?"x":"y";
+  }
+  const change=new RegExp("^(?:change|switch|set|swap|replace|alter|update|make|move) (?:what(?:'s| is) on |the (?:variable|series) on )?(?:the )?("+axis+") (?:to |with |for |= ?)?(.+)$","i");
+  const put=new RegExp("^(?:(?:put|place|use|move|plot|set|make|take|show|try) )?(.+?) (?:on|onto|along|as|for) (?:my |the )?("+axis+")$","i");
+  const assign=new RegExp("^("+axis+")\\s*[:=]\\s*(.+)$","i");
+  const which=new RegExp("^(?:what(?:'s| is)(?: plotted| shown)? on|what (?:variable|series) is on|which (?:variable|series) is on|identify|tell me what(?:'s| is) on) (?:the )?("+axis+")$","i");
+  function parse(input){
+    const text=input.trim().replace(/[’]/g,"'").replace(/^(?:(?:could|can|would) you (?:please )?|please |pls )/i,"")
+      .replace(/[?!.]+$/,"").replace(/\s+(?:(?:on|to) (?:this|the|my) (?:scatter(?: ?plot)?|chart|plot)|please|pls)$/i,"").trim();
+    const line=/^(?:(add|show|draw|overlay|plot|include|insert|put in|put|give me|display|turn on|hide|remove|drop|delete|turn off|take out) )?(?:(?:a|an|the) )?(?:45[ -]?(?:degree|deg|°)s?(?:[ -](?:reference|equality))?(?: line)?|(?:y\s*=\s*x|1\s*:\s*1|one.to.one|identity|equality|parity|line of equality|slope.one)(?: (?:reference )?line)?)(?: (on|off))?$/i.exec(text);
+    if(line)return {action:"scatterEquality",enabled:!(/^(hide|remove|drop|delete|turn off|take out)$/i.test(line[1])||line[2]?.toLowerCase()==="off")};
+    if (/^(?:swap|switch|reverse) (?:the )?(?:x(?:[ -]axis)? (?:and|with) y|y(?:[ -]axis)? (?:and|with) x|axes)/i.test(text)) return null;
+    if (/^(?:what(?:'s| is) on|identify) (?:the )?(?:axes|x and y(?: axes)?)$/i.test(text)) return {action:"scatterAxisInfo",axis:"both"};
+    const info=which.exec(text);
+    if(info)return {action:"scatterAxisInfo",axis:slot(info[1])};
+    const forward=assign.exec(text)||change.exec(text);
+    const reverse=forward?null:put.exec(text);
+    if(forward||reverse){
+      const series=(forward?forward[2]:reverse[1]).trim();
+      if(/^(?:the )?(?:log|linear|axis|axes|title|label|limits?|scale|range)\b/i.test(series))return null;
+      return {action:"scatterAxisEdit",axis:slot(forward?forward[1]:reverse[2]),series};
+    }
+    const named=/^(?:replace|swap|switch|change) (.+?) (?:with|for|to) (.+)$/i.exec(text);
+    if(named)return {action:"scatterAxisEdit",from:named[1],series:named[2]};
+    return null;
+  }
+  if(typeof module==="object")module.exports={parse};else root.ScatterEdits={parse};
+})(globalThis);

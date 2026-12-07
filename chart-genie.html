@@ -32,6 +32,8 @@
     <script src="assets/chart-commands.js" defer></script>
     <script src="assets/stock-indexes.js" defer></script>
     <script src="assets/cpi-basket.js" defer></script>
+    <script src="assets/scatter-edits.js" defer></script>
+    <script src="assets/scatter-labels.js" defer></script>
     <script src="assets/scatter-chart.js" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/analytics.js" defer></script>
@@ -153,6 +155,7 @@
           </div>
           <div class="scatter-actions">
             <label><input type="checkbox" id="scatter-regression" /> Show regression</label>
+            <label><input type="checkbox" id="scatter-equality" /> Equality line (y = x)</label>
             <button type="button" id="scatter-edit-dots">Edit dots</button>
             <button type="button" id="scatter-exit">Time series</button>
           </div>
@@ -162,6 +165,8 @@
           <form id="scatter-style-form">
             <h2 id="scatter-style-title"></h2>
             <div class="scatter-style-inputs">
+              <label for="scatter-dot-label" hidden>Point label</label>
+              <input id="scatter-dot-label" type="text" maxlength="100" hidden />
               <label for="scatter-dot-color">Dot color</label>
               <input id="scatter-dot-color" type="color" />
               <label for="scatter-dot-size">Dot size</label>

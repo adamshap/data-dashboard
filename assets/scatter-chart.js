@@ -31,6 +31,35 @@
       statistic:r2===null ? "" : "R² = "+r2.toFixed(3)};
   }
 
+  const pointLabels={
+    id:"scatterPointLabels",
+    afterDatasetsDraw(chart) {
+      const {ctx,chartArea:area}=chart;
+      const size=chart.options.scales.x.ticks.font.size;
+      const occupied=[];
+      ctx.save();
+      ctx.font="600 "+size+"px sans-serif";
+      ctx.textBaseline="middle";
+      for (const [index,set] of chart.data.datasets.entries()) {
+        if (set.scatterIndex===undefined) continue;
+        const elements=chart.getDatasetMeta(index).data;
+        set.data.forEach((point,i)=>{
+          if (!point.label) return;
+          const {x,y}=elements[i], pad=size*.3, gap=size*.65, h=size+2*pad;
+          const w=Math.min(area.width,ctx.measureText(point.label).width+2*pad);
+          const places=[[x+gap,y-gap-h],[x+gap,y+gap],[x-gap-w,y-gap-h],[x-gap-w,y+gap]]
+            .map(([a,b])=>({x:Math.max(area.left,Math.min(a,area.right-w)),y:Math.max(area.top,Math.min(b,area.bottom-h)),w,h}));
+          const box=places.find(b=>occupied.every(o=>b.x+b.w<=o.x||o.x+o.w<=b.x||b.y+b.h<=o.y||o.y+o.h<=b.y)) || places[0];
+          occupied.push(box);
+          ctx.strokeStyle=ink;
+          ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(Math.max(box.x,Math.min(x,box.x+w)),Math.max(box.y,Math.min(y,box.y+h)));ctx.stroke();
+          ctx.fillStyle="rgba(255,255,255,.94)";ctx.fillRect(box.x,box.y,w,h);
+          ctx.fillStyle=ink;ctx.fillText(point.label,box.x+pad,box.y+h/2,Math.max(1,w-2*pad));
+        });
+      }
+      ctx.restore();
+    }
+  };
   function configuration(model,{width=800,exporting=false}={}) {
     const narrow=width<480, font=exporting?32:narrow?11:13;
     const multiple=model.plots.length>1;
@@ -70,6 +99,12 @@
       const pad=(high-low)*.075 || Math.max(.01,Math.abs(low)*.065);
       return {min:low-pad,max:high+pad};
     };
+    if (model.equality && model.plots[0].points.length) {
+      const x=extent("x"),y=extent("y");
+      const endpoints=[Math.min(x.min,y.min),Math.max(x.max,y.max)].map(v=>({x:v,y:v}));
+      datasets.push({label:"Equality (y = x)",type:"line",yAxisID:"y",data:endpoints,showLine:true,
+        borderColor:muted,borderWidth:exporting?5:2,borderDash:exporting?[12,9]:[5,4],pointRadius:0,pointHitRadius:0,order:3});
+    }
     const scale=(text,axis,color=ink)=>{
       const range=extent(axis), span=range.max-range.min;
       const spacing=span/(narrow && axis==="x" ? 4 : 6);
@@ -86,7 +121,7 @@
     const [primary,secondary]=model.plots;
     const scales={x:scale(model.x.axis,"x"),y:scale(multiple ? measure(primary) : primary.axis.axis,"y",separate ? primary.color : ink)};
     if (separate) scales.yRight=scale(measure(secondary),"yRight",secondary.color);
-    return {type:"scatter",data:{datasets},options:{responsive:!exporting,maintainAspectRatio:false,
+    return {type:"scatter",plugins:[pointLabels],data:{datasets},options:{responsive:!exporting,maintainAspectRatio:false,
       ...(exporting?{devicePixelRatio:1}:{}),animation:false,parsing:false,
       layout:{padding:exporting?{top:9,right:21,bottom:4,left:0}:{top:5,right:8,bottom:1,left:0}},
       interaction:{mode:"nearest",intersect:true},
