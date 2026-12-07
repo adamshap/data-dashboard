@@ -30,7 +30,7 @@ const StockIndexes = (() => {
         const end=latest();
         setCommandDateRange([String(Number(end.slice(0,4))-10)+end.slice(4),end]);
       }
-      message=rows.map(s=>s.name+" Â· "+(s.frequency==="Annual"?"year-end":"daily")+" closes through "+s.stock_closes.at(-1)[0]).join(". ");
+      message=rows.map(s=>s.name+" · "+(s.frequency==="Annual"?"year-end":"daily")+" closes through "+s.stock_closes.at(-1)[0]).join(". ");
     }
     draw();
     return {message};

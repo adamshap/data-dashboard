@@ -4190,8 +4190,12 @@ const commandSeriesKey = value => normalizeCommandName(value)
   .replace(/\bparticpation\b/g,"participation")
   .replace(/\b(unemployment|jobless) rates\b/g,"$1 rate");
 const formatAnalysisValue = value => new Intl.NumberFormat("en-US", {maximumSignificantDigits:5}).format(value);
-const analysisPeriod = (first, last) => first.slice(5)==="01" && last.slice(5)==="12"
-  ? first.slice(0,4)+"–"+last.slice(0,4) : first+" to "+last;
+const analysisPeriod = (first, last) => {
+  if (first===last) return chartDateLabel(first);
+  if (first.slice(5)==="01" && last.slice(5)==="12")
+    return first.slice(0,4)===last.slice(0,4) ? first.slice(0,4) : first.slice(0,4)+"–"+last.slice(0,4);
+  return first+" to "+last;
+};
 const analysisObservationCount = count => count+(count===1?" observation":" observations");
 const dallasCommandNames=["Trimmed mean","Trimmed mean inflation","Trimmed PCE inflation","PCE trimmed mean",
   "Dallas inflation","Dallas Fed inflation","Dallas Fed","Dallas trimmed mean","Dallas Fed trimmed mean inflation"];
@@ -6506,7 +6510,8 @@ async function showPceBasket(command,edit) {
   draw();renderSources();
   const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
   return {message:description+(plan.official ? " (published by BEA)." : " (Chart Genie estimate).")+
-    (command.broaderCategory ? " The published category includes other major appliances." : "")};
+    ((command.broaderCategory || command.broaderCategories?.includes(30)) ?
+      " The published category includes other major appliances." : "")};
 }
 
 function cpiCategoryKey(text) {
