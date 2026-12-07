@@ -25,11 +25,30 @@ for (const lead of before) for (const date of dates) for (const avg of benchmark
 for (const lead of before) for (const request of ["real labor income","real labour income growth","real aggregate payrolls","PCE-deflated compensation","CES vs ECI vs NIPA","compensation adjusted for PCE"]) {
   check(lead+request+" since 2018",{kind:"labor",start:"2018-01"});
 }
+const shorthandDates=["Sep26","Sep '26","Sept. 26","9/26","09/2026","2026m9","2026-09"];
+const headlineShorthand=["CPI run rates","CPI quick look","CPI pulse","CPI snap","CPI 1m/3m/6m/12m","CPI 3m 6m","headline/core CPI","headline+core CPI","CPI 12/6/3/1"];
+const categoryShorthand=["core CPI mix","core CPI comps","CPI buckets","core CPI breakout","CPI category bars","supercore/shelter/core goods"];
+for (const lead of before) for (const when of shorthandDates) {
+  for (const q of headlineShorthand) {
+    check(lead+q+" "+when,{kind:"headline",family:"cpi",end:"2026-09"});
+    check(lead+when+" "+q+" vs '17–'19",{kind:"headline",end:"2026-09",years:["2017","2019"]});
+  }
+  for (const q of categoryShorthand) check(lead+q+" "+when,{kind:"components",end:"2026-09"});
+}
+for (const lead of before) for (const q of ["real wage bill","real payroll income","labor income, real","real labor comp","CES/ECI/NIPA y/y"]) {
+  for (const suffix of ["2018+","2018-now","since '18"])
+    check(lead+q+" "+suffix,{kind:"labor",start:"2018-01"});
+}
 for (const ordinary of ["plot CPI over the last 12 months","add a linear trend to CPI","plot 1-month CPI since 2018","plot CPI against unemployment"])
   assert.equal(parse(ordinary),null,ordinary);
 const headline=parse("CPI inflation trends Sep 2026");
 assert.equal(edit("use Aug 2026",headline).end,"2026-08");
 assert.deepEqual(edit("baseline 2017-19",headline).years,["2017","2019"]);
+assert.equal(edit("Oct26",headline).end,"2026-10");
+assert.equal(edit("last print",headline).end,null);
+assert.deepEqual(edit("avg '17-'19",headline).years,["2017","2019"]);
+assert.deepEqual(edit("17-19 avg",headline).years,["2017","2019"]);
+assert.equal(edit("through Sep26",parse("real wage bill")).end,"2026-09");
 const read=name=>JSON.parse(readFileSync(new URL("../../"+name,import.meta.url),"utf8"));
 const inflation=read("data.json"), weights=read("automation/cpi-contribution-weights.json");
 const snapshot=makeModel(headline,inflation,weights);

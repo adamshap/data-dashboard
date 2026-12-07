@@ -4,6 +4,8 @@ const benchmark="#a22925";
 const horizons=[["12-month","year"],["6-month","six"],["3-month","three"],["1-month","annualized"]];
 const monthNames="january february march april may june july august september october november december".split(" ");
 const dateText="(?:\\d{4}-(?:0[1-9]|1[0-2])|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) +\\d{4}|\\d{4})";
+const monthWord="(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const yearRange="('?(?:19\\d{2}|20\\d{2}|\\d{2}))\\s*(?:-|to|through)\\s*('?(?:19\\d{2}|20\\d{2}|\\d{2}))";
 const number=Number.isFinite;
 const pct=(now,then,power=1)=>number(now)&&then>0 ? 100*((now/then)**power-1) : null;
 const mean=values=>values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
@@ -19,28 +21,46 @@ function monthLabel(date) {
   const month=monthNames[Number(date.slice(5))-1];
   return month[0].toUpperCase()+month.slice(1)+" "+date.slice(0,4);
 }
+function fullYear(value) {
+  const year=value.replace(/^'/,"");
+  return year.length===4 ? year : (Number(year)>=70?"19":"20")+year;
+}
+function normalizedRequest(text) {
+  return text.trim().toLowerCase().replace(/[–—]/g,"-").replace(/[’‘]/g,"'").replace(/[.!?]+$/,"")
+    .replace(new RegExp("\\b("+monthWord+")[ .'-]*('?(?:19\\d{2}|20\\d{2}|\\d{2}))\\b","g"),(_,month,year)=>month+" "+fullYear(year))
+    .replace(/\b(19\d{2}|20\d{2})m(0?[1-9]|1[0-2])\b/g,(_,year,month)=>year+"-"+month.padStart(2,"0"))
+    .replace(/(?<![\d/])(0?[1-9]|1[0-2])\/('?(?:19\d{2}|20\d{2}|\d{2}))(?![\d/])/g,(_,month,year)=>fullYear(year)+"-"+month.padStart(2,"0"))
+    .replace(/\b(since|from|through|thru) +'(\d{2})\b/g,(_,word,year)=>word+" "+fullYear(year))
+    .replace(/\bthru\b/g,"through");
+}
+function benchmarkYears(q) {
+  const match=q.match(new RegExp(yearRange+"\\s+(?:average|avg|mean|baseline|benchmark)\\b"))
+    || q.match(new RegExp("\\b(?:baseline|benchmark|average|avg|vs\\.?|v\\.)\\s+(?:(?:of|to|is)\\s+)?"+yearRange+"(?![\\d-])"));
+  return match?.slice(1,3).map(fullYear);
+}
 
 export function parse(text) {
-  const q=text.trim().toLowerCase().replace(/[–—]/g,"-").replace(/[.!?]+$/,"");
-  if (/^(?:back to (?:the )?(?:chart|time series)|(?:exit|close) (?:the )?briefing chart)$/.test(q)) return {kind:"exit"};
+  const q=normalizedRequest(text);
+  if (/^(?:back to (?:the )?(?:chart|time series)|(?:exit|close) (?:the )?briefing chart|exit snapshot)$/.test(q)) return {kind:"exit"};
   const ownsCpi=/\bcpi\b/.test(q);
   const ownsPce=/\bpce\b/.test(q);
-  const labor=(/\b(?:real (?:labor|labour) (?:income|earnings|compensation)|pce.deflated (?:ces|compensation|aggregate payrolls)|real aggregate payrolls|(?:payrolls|compensation).*adjusted (?:for|by) (?:the )?pce)\b/.test(q) ||
+  const labor=(/\b(?:real (?:labor|labour) (?:income|earnings|comp(?:ensation)?|pay)|real (?:aggregate payrolls|payroll income|wage bill|aggregate compensation)|(?:labor|labour) income(?: growth)?[, ]+real|pce.deflated (?:ces|compensation|aggregate payrolls)|(?:payrolls|compensation).*adjusted (?:for|by) (?:the )?pce)\b/.test(q) ||
     new Set(q.match(/\b(?:ces|eci|nipa)\b/g)).size>=2) &&
     !/\b(?:tabulate|table|definition|what does)\b/.test(q);
-  const group=/\b(?:key (?:spending )?categories|(?:category|component|sector) (?:breakdown|trends)|supercore.*(?:housing|shelter|goods)|(?:housing|shelter|goods).*supercore|(?:core|cpi) (?:categories|components)|inflation breakdown)\b/.test(q);
+  const trio=/\b(?:super[ -]?core|nonhousing services)\b/.test(q)&&/\b(?:housing|shelter)\b/.test(q)&&/\b(?:core )?goods\b/.test(q);
+  const group=trio||/\b(?:key (?:spending )?categories|(?:category|component|sector) (?:breakdown|trends|bars|snapshot)|(?:core|cpi) (?:categories|components|breakout|buckets|pieces|split)|core cpi (?:mix|comps)|inflation breakdown)\b/.test(q);
   const horizonCount=new Set([...q.matchAll(/\b(12|6|3|1)[ -]*(?:months?|mos?|m)\b/g)].map(match=>match[1])).size;
-  const horizonsRequest=/\b(?:(?:inflation|cpi|pce) trends|momentum|horizons?|snapshot|scorecard|report card|quicklook|grouped bars|2016\s*-\s*19 average)\b/.test(q)
+  const horizonsRequest=/\b(?:(?:inflation|cpi|pce) trends|momentum|horizons?|snap(?:shot)?|scorecard|report card|quick[ -]?look|grouped bars|run rates?|rates? at a glance|pulse|dashboard bars|1m\/3m\/6m\/12m|2016\s*-\s*19 average)\b/.test(q)
     || horizonCount>=2 || /\b(?:(?:1\s*[,/]\s*3\s*[,/]\s*6\s*(?:[,/&]|and)\s*12)|(?:12\s*[,/]\s*6\s*[,/]\s*3\s*(?:[,/&]|and)\s*1))\b/.test(q);
-  if (!labor && (!(ownsCpi||ownsPce) || !(horizonsRequest || ownsCpi&&group))) return null;
-  const family=ownsPce&&!ownsCpi ? "pce" : ownsCpi ? "cpi" : undefined;
-  const start=q.match(new RegExp("(?:since|from|starting in) ("+dateText+")"))?.[1];
+  const allDates=[...q.matchAll(new RegExp("\\b"+dateText+"\\b","g"))].map(m=>m[0]);
+  const comparisonSnapshot=/\bheadline\s*[/+&]\s*core\s+(?:cpi|pce)\b/.test(q)&&allDates.some(d=>!/^\d{4}$/.test(d));
+  const years=benchmarkYears(q)||(labor?["2018","2019"]:["2016","2019"]);
+  if (!labor && !(ownsCpi&&(group||horizonsRequest||comparisonSnapshot) ||
+                  ownsPce&&(horizonsRequest||comparisonSnapshot) || trio&&!ownsPce)) return null;
+  const family=ownsPce&&!ownsCpi ? "pce" : "cpi";
+  const start=q.match(new RegExp("(?:since|from|starting in) ("+dateText+")"))?.[1] || q.match(/\b((?:19|20)\d{2})(?:\+|\s*-\s*(?:now|today|present))/)?.[1];
   const end=q.match(new RegExp("(?:as of|as-of|through|ending(?: in)?|(?:snapshot|bars|trends) (?:for|in)|for) ("+dateText+")"))?.[1]
     || q.match(new RegExp("from "+dateText+" to ("+dateText+")"))?.[1];
-  const allDates=[...q.matchAll(new RegExp("\\b"+dateText+"\\b","g"))].map(m=>m[0]);
-  const baseline=q.match(/\b(19\d{2}|20\d{2})\s*(?:-|to|through)\s*(\d{2}|(?:19|20)\d{2})\s*(?:average|avg|mean|baseline|benchmark)\b/)
-    || q.match(/\b(?:baseline|benchmark|average)\s+(?:of\s+)?(19\d{2}|20\d{2})\s*(?:-|to|through)\s*(\d{2}|(?:19|20)\d{2})\b/);
-  const years=baseline ? [baseline[1],baseline[2].padStart(4,baseline[1].slice(0,2))] : labor?["2018","2019"]:["2016","2019"];
   const names=Object.entries({ces:/\bces\b|\bpayroll earnings\b/,eci:/\beci\b|employment cost index/,nipa:/\bnipa\b|\bbea compensation\b/}).filter(([,re])=>re.test(q)).map(([name])=>name);
   if (labor) return {kind:"labor",start:start?dateKey(start):"2018-01",end:end?dateKey(end,true):null,years,names:names.length?names:null};
   const snapshotEnd=end || allDates.find(d=>!/^\d{4}$/.test(d));
@@ -50,11 +70,18 @@ export function parse(text) {
 }
 
 export function edit(text,previous) {
-  const q=text.trim().toLowerCase().replace(/[–—]/g,"-").replace(/[.!?]+$/,"");
-  const date=q.match(new RegExp("^(?:use|set (?:the )?month to|switch to|as of) ("+dateText+")$"));
+  const q=normalizedRequest(text);
+  const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (date && previous.kind!=="labor") return {...previous,end:dateKey(date[1],true)};
-  const baseline=q.match(/^(?:(?:use|change|set) (?:the )?)?(?:baseline|benchmark|average)(?: to| of)? (19\d{2}|20\d{2})\s*(?:-|to|through)\s*(\d{2}|(?:19|20)\d{2})$/);
-  return baseline ? {...previous,years:[baseline[1],baseline[2].padStart(4,baseline[1].slice(0,2))]} : null;
+  const window=q.match(new RegExp("^(since|from|through|as of) ("+dateText+")$"));
+  if (window && previous.kind==="labor") {
+    return /^(?:since|from)$/.test(window[1]) ? {...previous,start:dateKey(window[2])} : {...previous,end:dateKey(window[2],true)};
+  }
+  if (previous.kind!=="labor"&&/^(?:use )?(?:latest|last print|latest month)$/.test(q)) return {...previous,end:null};
+  if (!/^(?:(?:use|change|set) (?:the )?)?(?:baseline|benchmark|average|avg|vs\.?|v\.)\s+/.test(q)
+      && !new RegExp("^"+yearRange+" (?:average|avg|mean|baseline|benchmark)$").test(q)) return null;
+  const years=benchmarkYears(q);
+  return years ? {...previous,years} : null;
 }
 
 const componentIds=["cpi_services_ex_energy","cpi_shelter","cpi_core_goods"];
