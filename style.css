@@ -1713,6 +1713,13 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 @media (max-width: 899px) {
   .barometer-dial { width: min(100%, 192px); }
 }
+@media (max-width: 640px) {
+  .barometer-grid { margin-top: 4px; }
+  .barometer-grid > .inflation-barometer { padding-block: 4px; }
+  .barometer-pair { margin-top: 4px; }
+  .barometer-dial { width: min(100%, 144px); }
+  .barometer-history { margin-top: 2px; }
+}
 
 /* Keep the dashboard headings and barometers close to the section navigation. */
 body[data-overview] > main { padding-top:12px; }
