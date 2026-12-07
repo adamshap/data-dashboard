@@ -1,23 +1,38 @@
 "use strict";
-const chartGenieEngineURL="https://chart-genie-engine.chart-genie-engine.workers.dev";
+const primaryInterpreter="https://chart-genie-engine.chart-genie-engine.workers.dev";
+const backupInterpreter="https://chart-genie-standby.chart-genie-engine.workers.dev";
+let preferBackupUntil=0;
 async function requestChartGenie(operation,text,context,signal) {
   const body=JSON.stringify({text,context});
-  // Interpretations are read-only. Retry a transient failure before processing the command once.
-  const attempts=operation==="interpret" && !signal ? 2 : 1;
-  for (let attempt=1;attempt<=attempts;attempt++) {
-    let response;
+  const hosts=Date.now()<preferBackupUntil ? [backupInterpreter,primaryInterpreter] : [primaryInterpreter,backupInterpreter];
+  for (const [i,host] of hosts.entries()) {
+    const controller=new AbortController();
+    const cancel=()=>controller.abort();
+    if (signal?.aborted) throw new DOMException("Canceled","AbortError");
+    signal?.addEventListener("abort",cancel,{once:true});
+    const timer=setTimeout(cancel,5000);
+    let status;
     try {
-      response=await fetch(chartGenieEngineURL+"/v1/"+operation,{
-        method:"POST",headers:{"Content-Type":"application/json"},body,
-        credentials:"omit",cache:"no-store",signal:signal || AbortSignal.timeout(8000),
-      });
+      // This JSON body uses a CORS-safelisted type to avoid an OPTIONS round trip.
+      const res=await fetch(host+"/v1/"+operation,{method:"POST",body,credentials:"omit",cache:"no-store",
+        headers:{"Content-Type":"text/plain;charset=UTF-8"},signal:controller.signal});
+      status=res.status;
+      if (!res.ok) throw new Error("Chart Genie returned HTTP "+status+".");
+      const reply=await res.json();
+      if (!Array.isArray(operation==="interpret"?reply?.commands:reply?.choices)) throw new Error("Invalid interpreter response.");
+      if (host===primaryInterpreter) preferBackupUntil=0;
+      else if (i===1) preferBackupUntil=Date.now()+60000;
+      return reply;
     } catch (error) {
-      if (attempt===attempts || (error.name!=="TimeoutError" && !(error instanceof TypeError))) throw error;
+      if (signal?.aborted) throw error;
+      if (i===1 || (status>=400 && status<500 && ![403,404,408].includes(status))) {
+        if (controller.signal.aborted) throw new DOMException("Interpreter timed out","TimeoutError");
+        throw error;
+      }
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort",cancel);
     }
-    if (response?.ok) return response.json();
-    if (response && (attempt===attempts || ![408,502,503,504].includes(response.status)))
-      throw new Error("Chart Genie returned HTTP "+response.status+".");
-    await new Promise(resolve=>setTimeout(resolve,250));
   }
 }
 async function interpretChartGenie(text) {

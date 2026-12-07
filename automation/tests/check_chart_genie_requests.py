@@ -121,6 +121,7 @@ def route_engine(context, engine):
         route.fulfill(response=response)
 
     context.route(ENGINE + "/v1/**", respond)
+    context.route("https://chart-genie-standby.chart-genie-engine.workers.dev/v1/**", respond)
 
 
 def main():
