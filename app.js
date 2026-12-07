@@ -373,6 +373,8 @@ function quarterlyChart() {
     data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly" && s.measure_type!=="expectation");
 }
 function asQuarterlySeries(s, dates) {
+  // An annual close can be paired with an observed quarter-end on the same date.
+  if (s.frequency==="Annual") return s;
   if (s.frequency === "Quarterly") {
     // SPF observations are stamped with their survey month. A quarterly comparison
     // positions the published observation in its quarter without changing its source date.
@@ -2164,7 +2166,7 @@ function scatterAxis(ref,quarterly) {
   const name=legendSeriesName(item);
   const horizon=pngHorizon(rate,quarterly);
   const measure=[unit,horizon].filter(Boolean).join(" ");
-  return {name,unit,measure,axis:[name,measure].filter(Boolean).join(" · "),
+  return {name,unit,measure,frequency:source.frequency,axis:[name,measure].filter(Boolean).join(" · "),
     ids:[source.id],stock:source.stock_closes,values:new Map(data.dates.map((date,i)=>[date,values?.[i]]))};
 }
 function scatterAxes(view) {
@@ -2198,7 +2200,8 @@ function scatterModel(view,start,end) {
   const sources=[...new Set([x,...verticals].flatMap(axis=>axis.ids).map(id=>data.series.find(item=>item.id===id)?.source).filter(Boolean))];
   const first=points[0]?.date,last=points.at(-1)?.date;
   const span=first ? (first===last ? chartDateLabel(first) : chartDateLabel(first)+" – "+chartDateLabel(last)) : "";
-  const cadence=daily ? "daily" : quarterly ? "quarterly" : "monthly";
+  const annual=x.frequency==="Annual" || verticals.every(axis=>axis.frequency==="Annual");
+  const cadence=annual ? "annual" : daily ? "daily" : quarterly ? "quarterly" : "monthly";
   const summary=points.length ? (secondY ? cadence[0].toUpperCase()+cadence.slice(1) : points.length.toLocaleString("en")+" paired "+cadence+" observations")+
     "  ·  "+span : "No paired observations in this date range.";
   return {x,plots,points,sources,summary,title:verticals.map(axis=>axis.name).join(" and ")+" vs. "+x.name};

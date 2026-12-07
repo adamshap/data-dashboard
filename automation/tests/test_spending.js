@@ -14,6 +14,8 @@ ctx.spendingView=true;
 const fixtureDates=["2026-01","2026-02","2026-03","2026-04","2026-05","2026-06","2026-07"];
 const monthlyFixture={id:"fixture",frequency:"Monthly",through:"2026-07",levels:[90,100,110,110,130,150,200],rates:{}};
 const quarterlyFixture=ctx.asQuarterlySeries(monthlyFixture,fixtureDates);
+const annualClose={frequency:"Annual",rates:{reported:[null,null,null,null,null,123,null]}};
+assert.equal(ctx.asQuarterlySeries(annualClose,fixtureDates),annualClose,"Preserve annual closes on their recorded dates in mixed-frequency plots");
 assert.equal(quarterlyFixture.through,"2026-06","An incomplete quarter must not become an observation");
 assert.equal(quarterlyFixture.levels[2],100);assert.equal(quarterlyFixture.levels[5],130);
 assert.ok(Math.abs(quarterlyFixture.rates.three[5]-((130/100)**4-1)*100)<1e-10,"Growth uses quarterly average levels, not end-month rates");
