@@ -58,7 +58,7 @@ jobs:
           pip install -r automation/chart-genie-test-requirements.txt
           python -m playwright install --with-deps chromium
           python automation/tests/check_chart_genie_requests.py --site _site --output chart-genie-replay.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: chart-genie-candidate-request-replay
@@ -142,7 +142,7 @@ jobs:
           python -m playwright install --with-deps chromium
           python automation/tests/check_chart_genie_requests.py --release "$EXPECTED_RELEASE" \
             --viewport both --output chart-genie-live.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: chart-genie-live-request-replay
