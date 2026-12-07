@@ -363,6 +363,10 @@ function chartInputIds(ids=selected, catalog) {
 }
 function quarterlyChart() {
   const ids=chartInputIds();
+  // Preserve the dates of annual observations and individual monthly forecasts
+  // when a comparison also includes a native quarterly series.
+  if (typeof chartGenie!=="undefined" && chartGenie && data.series.some(s=>
+      ids.includes(s.id) && (s.frequency==="Annual" || s.measure_type==="forecast"))) return false;
   const crossDashboard=data.series.some(s=>s.dashboardOrigin && ids.includes(s.id));
   return (crossDashboard || (typeof chartGenie!=="undefined" && chartGenie) || (typeof spendingView!=="undefined" && spendingView) || isLaborView()) &&
     data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly" && s.measure_type!=="expectation");
@@ -1993,12 +1997,11 @@ function chartDataset(s,dates,rate,chartType,j) {
     pointRadius: type==="line" && visibleValues.filter(Number.isFinite).length===1 ? 3 : 0,
     pointHoverRadius: 0,
     skipNull: false,
-    ...(s.stock_closes ? {spanGaps:true} : {}),
     ...barWidthOptions(typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.barWidth),
     categoryPercentage: .9,
     pointHitRadius: 12,
     tension: 0,
-    spanGaps: s.frequency === "Quarterly" || s.observation_schedule === "beige_book",
+    spanGaps: s.frequency === "Quarterly" || s.frequency === "Annual" || !!s.stock_closes || s.observation_schedule === "beige_book",
   };
 }
 function chartDatasets(items,dates,rate,chartType) {
