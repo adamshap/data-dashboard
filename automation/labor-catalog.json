@@ -1438,6 +1438,7 @@
     "name": "Labor Force Flows Employed to Employed",
     "level_unit": "Thousands of Persons",
     "frequency": "Monthly",
-    "seasonal_adjustment": "SA"
+    "seasonal_adjustment": "SA",
+    "dashboard_only": true
   }
 ]

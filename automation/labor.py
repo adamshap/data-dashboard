@@ -167,7 +167,7 @@ def fred_item(spec,values):
         desc='Broad unemployment (U-6): unemployed people, marginally attached workers, and involuntary part-time workers, as a share of the labor force plus marginally attached workers. Seasonally adjusted. Source: https://fred.stlouisfed.org/series/U6RATE'
     item=measure(spec,values,source_for(spec),reported=reported,unit=native_unit(spec) if reported else 'percent',definition=desc)
     if spec['code']=='U6RATE':item['name']='Broad unemployment (U-6)'
-    if spec['id']=='awhi':item['dashboard_only']=True
+    if spec['id']=='awhi' or spec.get('dashboard_only'):item['dashboard_only']=True
     if spec['code'] in ('ICSA','CCSA'):item['partial_month']=True;item['frequency']='Monthly'
     return item
 
