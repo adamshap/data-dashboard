@@ -2408,8 +2408,10 @@ async function setScatterXAxis(command) {
   const [y,x,secondY]=axes;
   const view={...previous,x,y,secondY};
   const model=scatterModel(view,$("start").value,$("end").value);
-  if (!model || model.plots.some(plot=>plot.points.length<2))
-    return {error:"That X axis leaves fewer than two paired observations for a series in this date range.",keepChart:true};
+  const minimum=command.swap ? 1 : 2;
+  if (!model || model.plots.some(plot=>plot.points.length<minimum))
+    return {error:command.swap ? "The swapped axes have no paired observations for one or more series in this date range." :
+      "That X axis leaves fewer than two paired observations for a series in this date range.",keepChart:true};
   scatterView=view;
   if (existing<0) {
     const keepOld=chartAnalysis.some(entry=>entry.ids?.includes(oldX.id));
@@ -2431,7 +2433,7 @@ function swapScatterAxes() {
       choiceKey:key,candidates,choiceLabels:candidates.map(legendSeriesName)};
     vertical=axes[index];
   }
-  return setScatterXAxis({series:vertical.analysis || "["+vertical.id+"]"});
+  return setScatterXAxis({series:vertical.analysis || "["+vertical.id+"]",swap:true});
 }
 function setScatterRegression(enabled) {
   if (!scatterView) return {error:"Open a scatter plot before adding a regression.",keepChart:true};
