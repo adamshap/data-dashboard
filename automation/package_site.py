@@ -84,7 +84,10 @@ def package(output):
                     history.append(dict(date=day, value=round(value,4), position=max(0,min(1,0.5+(value-2)/12))))
                 html = html.replace('id="pce-nowcast-history">[]', 'id="pce-nowcast-history">'+json.dumps(history,separators=(',',':')))
         for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
-            version=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()[:12]
+            digest=hashlib.sha256((ROOT/name).read_bytes())
+            if name == 'app.js':
+                digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
+            version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
         (output/page).write_text(html,encoding='utf-8')
 

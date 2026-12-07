@@ -1,94 +1,10 @@
 "use strict";
-const chartCommandParser=()=>import("./assets/chart-command-parser.mjs").then(module=>module.default);
-const indicatorGroups=[
-  [/\bhousing (?:market )?activity\b/,["housing_starts","housing_permits","mortgage_rate_30y"]],
-  [/\bsupply pressure\b/,["gscpi","bbscdi","shortage"]],
-  [/\blabor market (?:tightness|slack)\b/,["vacancy_unemployment","unrate","jtsqur"]],
-  [/\b(?:inflation|inflationary) pressures?\b/,["headline","core","trimmed"]],
-  [/\b(?:economic growth|real activity)\b/,["real_gdp","industrial_production","payems_change"]],
-  [/\b(?:consumer|household) demand\b/,["real_pce","real_retail","consumer_sentiment"]],
-  [/\bwage (?:pressures?|growth)\b/,["eciwag","ces0500000003","hcompbs"]],
-  [/\bfinancial (?:conditions|tightness)\b/,["nfci","excess_bond_premium","treasury_10y_2y"]]
-];
-function parseChartCommand(parser,text) {
-  const clean=text.trim().replace(/^(?:(?:just|please)\s+|for (?:the )?(?:staff )?briefing[:,]?\s+)/i,"")
-    .replace(/\s+(?:for (?:the )?(?:staff )?briefing|please|instead)[.!?]*$/i,"");
-  const query=clean.toLowerCase().replace(/[.!?]+$/,"");
-  const legacy=parser.parse(clean);
-  const namedDates=legacy?.period ? {period:legacy.period} : {};
-  const series=id=>"["+id+"]";
-  if (/\b(?:indicators|gauges|measures|metrics)\b/.test(query)) {
-    const group=indicatorGroups.find(([topic])=>topic.test(query));
-    if (group) return {action:"briefingChart",broadTopics:group[1],type:"line",...namedDates};
-  }
-  const growth=/^(?:(?:take|use|change(?: to)?|convert to|switch to) )?(y\/?y|yoy|year (?:over|on) year|m\/?m|mom|month (?:over|on) month|q\/?q|qoq|quarter (?:over|on) quarter)$/.exec(query);
-  if (growth) return {action:"periodGrowth",growth:{y:"year",m:"month",q:"quarter"}[growth[1][0]]};
-  if (/^(?:make|turn|convert) (?:this|the chart)(?: into)? (?:a )?scatter(?: ?plot)?$/.test(query)) return {action:"scatterPlot"};
-  if (/^(?:switch|swap|reverse) (?:the )?(?:axis|axes|x and y(?: axes)?)$/.test(query) && scatterView) return {action:"swapScatterAxes"};
-  const scatter=/^(?:scatter(?: ?plot)?|make a scatter(?: ?plot)? of) (.+?) (?:against|vs\.?|versus|and) (.+)$/.exec(query);
-  if (scatter) return {action:"scatterPlot",series:scatter[2],other:scatter[1]};
-  if (/^(?:align start date with data|zoom in start date)$/.test(query)) return {action:"alignDataStart"};
-  const basket=/^(?:change|switch|convert|i wanted that) (?:to|in) (cpi|pce)$/.exec(query);
-  if (basket) return {action:"switchInflationBasket",basket:basket[1]};
-  const target=/^(?:change|set|move) (?:the )?target to (\d+(?:\.\d+)?)\s*%$/.exec(query);
-  if (target) return {action:"changeReference",targetOnly:true,level:Number(target[1])};
-  const trend=/^start (?:the )?trend in (\d{4}(?:-\d{2})?)(?: instead)?$/.exec(query);
-  if (trend) return {action:"editTrendStart",start:trend[1]};
-  const datedTrend=/^add (?:a )?(linear|quadratic|cubic) trend(?: line)? starting in (\d{4}(?:-\d{2})?)$/.exec(query);
-  if (datedTrend) return {action:"overlay",kind:"trend",trend:datedTrend[1],period:[datedTrend[2],null],datedTrend:true};
-  const relative=/^(?:take|plot|show) relative to its (\d{4})[-–](\d{2}|\d{4}) avg$/.exec(query);
-  if (relative) return {action:"overlay",kind:"relative",allPlotted:true,
-    period:[relative[1]+"-01",relative[2].padStart(4,relative[1].slice(0,2))+"-12"]};
-  if (/\b(?:largest|biggest) (?:category|contributor) (?:to|of|in) consumer spending\b/.test(query)) return {action:"spendingRanking"};
-  if (/^what about last year$/.test(query)) return {action:"followUpPeriod",relative:"year"};
-  const exclusion=/^(?:(?:show|plot|graph|add) )?(?:(core) )?cpi (?:less|excluding|ex) (.+)$/.exec(query);
-  const appliances=/\bwashing machines?\b/i;
-  if (exclusion) return {action:"cpiBasket",basis:exclusion[1]?"core":"headline",
-    exclude:exclusion[2].replace(/^new cars?$/,"new vehicles").replace(appliances,"major appliances"),
-    categoryId:/^new cars?$/.test(exclusion[2]) ? "cpi_detail_seta01" : appliances.test(exclusion[2]) ? "cpi_detail_sehk01" : undefined,
-    broaderCategory:appliances.test(exclusion[2]),addToChart:/^add /.test(query)};
-  if (legacy?.action==="pceBasket" && (/\bnew cars?\b/i.test(legacy.exclude) || appliances.test(legacy.exclude))) {
-    const categoryGroups=legacy.exclude.split(/\s+and\s+/i).map(text=>({text,
-      ids:appliances.test(text)?[30]:/^new cars?$/i.test(text)?[6]:undefined}));
-    return {...legacy,categoryGroups,broaderCategory:appliances.test(legacy.exclude)};
-  }
-  if (/^(?:take out|exclude|remove) washing machines?(?: too)?$/.test(query))
-    return {action:"extendInflationExclusion",category:"washing machines",
-      pce:{exclude:"major household appliances",categoryId:30,broaderCategory:true},
-      cpi:{exclude:"major appliances",categoryId:"cpi_detail_sehk01",broaderCategory:true}};
-  const flows=/^(?:(?:plot|show(?: me)?|chart|graph) )?(?:labor flows? )?(e|u|n|nilf|employed|unemployed|not in (?:lf|the labor force))\s*(?:to|->|→)\s*(e|u|n|nilf|employed|unemployed|not in (?:lf|the labor force))(?: (rate|count))?$/.exec(query);
-  if (flows) {
-    const state=word=>word[0];
-    const flowId={eu:174,en:178,ue:171,un:179,ne:172,nu:176,ee:170,uu:175}[state(flows[1])+state(flows[2])];
-    if (flowId) return {action:"range",series:series("lns"+flowId+"00000"+(flows[3]==="rate"?"_rate":""))};
-  }
-  if (/\bunemployment rate for (?:college.educated|college graduates)\b/.test(query))
-    return {action:"range",series:series("lns14027662")};
-  const education=/^(?:(?:show|plot|chart) )?(unemployment|employment|wages) by education(?: level)?$/.exec(query);
-  if (education) {
-    return {action:"demographics",measure:education[1],pay:"base",
-      groups:["less than high school","high school no college","some college or associate degree","bachelor's degree or higher"]};
-  }
-  if (/^(?:(?:show|plot|chart) )?michigan inflation expectations$/.test(query))
-    return {action:"catalogSeriesChoice",reason:"Which Michigan inflation expectations horizon?",
-      candidates:["exp_mich_1","exp_mich_5_10"]};
-  const namedIds=new Map([["cpi","cpi"],["headline cpi","cpi"],["core cpi","core_cpi"],
-    ["headline pce","headline"],["core pce","core"],
-    ["stock market","SP500"],["interest rates","treasury_10y"],["open jobs","jtsjol"],
-    ["job finding rate","lns17100000_rate"],["private demand","real_private_final"],["michigan","consumer_sentiment"],
-    ["new car inflation","pce_detail_price_5"],["used car inflation","pce_detail_price_12"]]);
-  const explicit=name=>{
-    const id=namedIds.get(name?.toLowerCase().replace(/^the /,""));
-    return id ? series(id) : name;
-  };
-  if (legacy?.action==="compare" && legacy.series==="used" && legacy.other==="new car inflation")
-    return {...legacy,series:explicit("used car inflation"),other:explicit(legacy.other)};
-  if (["compare","range","select"].includes(legacy?.action)) return {...legacy,series:explicit(legacy.series),...(legacy.other ? {other:explicit(legacy.other)} : {})};
-  return namedIds.has(query) ? {action:"range",series:explicit(query)} : legacy ?? null;
-}
+const chartCommandParserVersion=document.currentScript?.src.match(/\?v=([a-f0-9]+)/)?.[1] || "";
+const chartCommandParser=()=>import("./assets/chart-command-parser.mjs?v="+chartCommandParserVersion)
+  .then(module=>module.default);
 async function interpretChartGenie(text) {
   if (!text.trim()) return null;
-  return parseChartCommand(await chartCommandParser(),text);
+  return (await chartCommandParser()).parse(text);
 }
 const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
@@ -9017,17 +8933,10 @@ function initChartCommands() {
     suggestionTimer=setTimeout(async()=>{
       try {
         const parser=await chartCommandParser();
-        const prefix=current.match(/^.*(?:;|\n)\s*/s)?.[0] || "";
-        const typed=current.slice(prefix.length);
-        const operand=/^((?:plot|show|graph|chart|add) )(.+)$/i.exec(typed);
-        const series=operand && data?.series.filter(item=>!item.unavailable && item.name?.toLowerCase().startsWith(operand[2].toLowerCase()))
-          .slice(0,5).map(item=>operand[1]+item.name);
-        const contextual=data ? [
-          ...(parser.plottedFormatSuggestions(typed,plottedFormatContext) || []),
-          ...removedComponentSuggestions(typed)
-        ] : [];
-        const completions=[...new Set([...contextual,...(series || []),...parser.starterSuggestions(typed)])].slice(0,5);
-        const reply={prefix,suffix:parser.inlineSuffix(typed,completions),choices:completions};
+        const plotted=data ? plottedFormatContext() : {};
+        const stack=data ? stackedChartDatasets().map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId))) : [];
+        const removed=data ? removedComponentSuggestions("Add the").map(value=>value.slice(8)) : [];
+        const reply=parser.complete(current,{...plotted,stack,removed,hasGap:gapIndex()>=0});
         if (request.signal.aborted || input.readOnly || input.value!==current) return;
         prediction=failed ? "" : reply.suffix;
         syncPrediction();
@@ -9128,7 +9037,7 @@ function initChartCommands() {
       if (localCommand) interpretation={commands:[{text:submitted,command:localCommand}]};
       else {
         const parser=await chartCommandParser();
-        interpretation={commands:parser.split(submitted).map(text=>({text,command:parseChartCommand(parser,text)}))};
+        interpretation={commands:parser.split(submitted).map(text=>({text,command:parser.parse(text)}))};
       }
     } catch (error) {
       console.error("Chart Genie parser failed",error);

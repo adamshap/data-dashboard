@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "../..");
@@ -12,12 +13,18 @@ assert.equal(typeof helper.bounds, "function");
 assert.equal(typeof helper.transform, "function");
 const app = contents("app.js");
 assert.doesNotMatch(app, /https:\/\/chart-genie-(?:engine|standby)\.chart-genie-engine\.workers\.dev/);
-assert.match(app, /import\("\.\/assets\/chart-command-parser\.mjs"\)/);
+assert.match(app, /import\("\.\/assets\/chart-command-parser\.mjs\?v="\+/);
 assert.match(contents("chart-genie.html"), /assets\/chart-commands\.js/);
-const parserSource = contents("assets/chart-command-parser.mjs");
-assert.match(parserSource, /export default ChartCommands;/);
-const parser = vm.runInNewContext(parserSource.replace("export default ChartCommands;", "ChartCommands;"));
-assert.equal(parser.parse("plot CPI").action, "range");
-assert.equal(typeof parser.split, "function");
-assert.equal(typeof parser.starterSuggestions, "function");
-console.log("Chart Genie renders and interprets commands in the browser.");
+async function checkParser() {
+  const { default: parser } = await import(pathToFileURL(path.join(input, "assets/chart-command-parser.mjs")).href);
+  assert.equal(parser.parse("plot CPI").series, "[cpi]");
+  assert.equal(parser.parse("U to E").series, "[lns17100000]");
+  assert.equal(parser.parse("for the staff briefing plot core PCE").series, "[core]");
+  assert.deepEqual(parser.split("plot CPI; add core PCE"), ["plot CPI", "add core PCE"]);
+  assert.ok(Array.isArray(parser.complete("plot core").choices));
+  console.log("Chart Genie renders and interprets commands in the browser.");
+}
+checkParser().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
