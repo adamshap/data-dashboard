@@ -7636,6 +7636,14 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="archiveRequired") {
+    const messages={
+      vintage:"That exhibit requires the original Tealbook vintage. Open the meeting’s Tealbook A in the Federal Reserve’s historical FOMC materials.",
+      payroll:"That exhibit requires the staff pooled payroll estimate and its confidence band. See the June 2019 Tealbook A labor market exhibits.",
+      intraday:"That event chart requires intraday Eurodollar futures and Treasury quotes. The dashboard Treasury history uses monthly yields."
+    };
+    return {error:messages[parsedCommand.reason],keepChart:true};
+  }
   if (parsedCommand?.action==="stockIndex") {
     const requested=parsedCommand.macro || [];
     const items=parsedCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
