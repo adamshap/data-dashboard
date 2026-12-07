@@ -36,3 +36,16 @@ const mixed=configuration({...model,plots:[plot,{...second,axis:{unit:"index"}}]
 assert.equal(mixed.data.datasets[1].yAxisID,"yRight");
 assert.equal(mixed.options.scales.yRight.position,"right");
 console.log("Scatter pairing configuration and regression calculations passed.");
+
+const scatterEdits=require("../../assets/scatter-edits.js");
+const labels=require("../../assets/scatter-labels.js");
+assert.deepEqual(scatterEdits.parse("what’s on the x-axis?"),{action:"scatterAxisInfo",axis:"x"});
+assert.deepEqual(scatterEdits.parse("change the vertical axis"),{action:"scatterAxisEdit",axis:"y"});
+assert.deepEqual(scatterEdits.parse("replace unemployment with core PCE"),{action:"scatterAxisEdit",from:"unemployment",series:"core PCE"});
+assert.deepEqual(scatterEdits.parse("add the 45° line"),{action:"scatterEquality",enabled:true});
+assert.equal(scatterEdits.parse("swap x and y"),null);
+const equality=configuration({...model,equality:true}).data.datasets.find(s=>s.label==="Equality (y = x)");
+assert.ok(equality.data.every(point=>point.x===point.y));
+const april=labels.parse('label April 2020 as "Shock"');
+assert.equal(april.label,"Shock");
+assert.deepEqual(labels.matches([{points:[{x:1,y:2,date:"2020-04"}]}],april.point),[{index:0,x:1,y:2,date:"2020-04"}]);

@@ -2399,6 +2399,13 @@ async function setScatterAxis(command) {
   }
   const slot={y:0,x:1,secondY:2}[key], axisName={x:"X",y:"Y",secondY:"second Y"}[key];
   if (!axes[slot]) return {error:"This scatter has one Y series.",keepChart:true};
+  if (!command.series) {
+    const choiceKey="scatter-replace:"+key;
+    const picked=commandChoiceOverrides?.get(choiceKey);
+    if (!picked) return {error:"Which series should go on the "+axisName+" axis?",keepChart:true,choiceKey,allowCatalogChoice:true,
+      candidates:snapshot.series.filter(item=>["cpi","core","unrate","real_gdp","effective_fed_funds"].includes(item.id) && item.id!==axes[slot].id)};
+    command={...command,series:"["+picked+"]"};
+  }
   const analysis=axes.find(ref=>ref.analysis && commandSeriesKey(ref.analysis)===commandSeriesKey(command.series));
   let name=command.series;
   if (!analysis && command.action==="scatterAxisEdit") {

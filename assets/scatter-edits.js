@@ -7,6 +7,7 @@
   const change=new RegExp("^(?:change|switch|set|swap|replace|alter|update|make|move) (?:what(?:'s| is) on |the (?:variable|series) on )?(?:the )?("+axis+") (?:to |with |for |= ?)?(.+)$","i");
   const put=new RegExp("^(?:(?:put|place|use|move|plot|set|make|take|show|try) )?(.+?) (?:on|onto|along|as|for) (?:my |the )?("+axis+")$","i");
   const assign=new RegExp("^("+axis+")\\s*[:=]\\s*(.+)$","i");
+  const unspecified=new RegExp("^(?:change|replace|set|choose|switch) (?:the )?("+axis+")$","i");
   const which=new RegExp("^(?:what(?:'s| is)(?: plotted| shown)? on|what (?:variable|series) is on|which (?:variable|series) is on|identify|tell me what(?:'s| is) on) (?:the )?("+axis+")$","i");
   function parse(input){
     const text=input.trim().replace(/[’]/g,"'").replace(/^(?:(?:could|can|would) you (?:please )?|please |pls )/i,"")
@@ -17,6 +18,8 @@
     if (/^(?:what(?:'s| is) on|identify) (?:the )?(?:axes|x and y(?: axes)?)$/i.test(text)) return {action:"scatterAxisInfo",axis:"both"};
     const info=which.exec(text);
     if(info)return {action:"scatterAxisInfo",axis:slot(info[1])};
+    const missing=unspecified.exec(text);
+    if(missing)return {action:"scatterAxisEdit",axis:slot(missing[1])};
     const forward=assign.exec(text)||change.exec(text);
     const reverse=forward?null:put.exec(text);
     if(forward||reverse){
