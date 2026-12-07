@@ -6323,6 +6323,16 @@ function pceBasketCategories(text,snapshot) {
 function isBasketLine(entry) {
   return entry.kind==="pceExclusion" || entry.kind==="cpiExclusion";
 }
+function showBasketPeriod(result,period,quarterly=false) {
+  if (period) {setCommandDateRange(period);return;}
+  const dates=result.input.dates.filter((_,i)=>Number.isFinite(result.values[i]));
+  const start=$("start").value,end=$("end").value;
+  if (dates.some(d=>d>=start && d<=end)) return;
+  const before=dates.filter(d=>d<start), after=dates.filter(d=>d>end);
+  const count=quarterly ? 4 : 12;
+  if (before.length) setCommandDateRange([before[Math.max(0,before.length-count)],end]);
+  else if (after.length) setCommandDateRange([start,after[Math.min(count,after.length)-1]]);
+}
 function basketLineStyle(command) {
   return {type:"line",line:command.addToChart && chartAnalysis.some(isBasketLine) ? "dashed" : "regular"};
 }
@@ -6406,7 +6416,7 @@ async function showPceBasket(command,edit) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
     await changeSelection([]);
   } else chartAnalysis.push(entry);
-  if (period && !edit) setCommandDateRange(period);
+  if (!edit) showBasketPeriod(result,period,quarterly);
   draw();renderSources();
   const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
   return {message:description+(plan.official ? " (published by BEA)." : " (Chart Genie estimate).")+
@@ -6470,7 +6480,7 @@ async function showCpiBasket(command,edit) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
     await changeSelection([]);
   } else chartAnalysis.push(entry);
-  if (period && !edit) setCommandDateRange(period);
+  if (!edit) showBasketPeriod(result,period);
   draw();renderSources();
   const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
   return {message:description+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")+
