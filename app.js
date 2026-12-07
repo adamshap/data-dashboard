@@ -7441,9 +7441,91 @@ function showPrimaryChart() {
 function primaryChartView({treasuryCurveQuery,recessionQuery,lastChartPlot,eventLineIndex,...view}) {
   return JSON.stringify(view);
 }
+// Resolve short follow-ups against the measures already on the chart.
+function breadthFollowup(label, plotted) {
+  const bases=plotted.map(id=>/^(pce|cpi)_breadth_(weighted|raw)_(ge3|ge4|lt0)$/.exec(id)).filter(Boolean);
+  if (!bases.length) return null;
+  const options={};
+  let conflict=false;
+  function take(key,value) {
+    if (options[key] && options[key]!==value) conflict=true;
+    options[key]=value;
+    return " ";
+  }
+  const remainder=label.toLowerCase().replace(/[(),‐‑–—-]/g," ").replace(/≥/g,">=").replace(/%|percent(?:age)?\b/g," ").replace(/\s+/g," ")
+    .replace(/\b(pce|cpi)\b/g,(_,v)=>take("family",v))
+    .replace(/\b(?:equal(?:ly)? (?:weight(?:ed|ing|s)?|wtd)|unweighted|unweighted by spending|raw|count weighted)\b/g,()=>take("weight","raw"))
+    .replace(/\b(?:(?:expenditure|spending|expense|outlay|budget share|consumption)(?: share)? (?:weight(?:ed|ing|s)?|wtd)|weighted by (?:expenditures?|spending|outlays)|weighted)\b/g,()=>take("weight","weighted"))
+    .replace(/<\s*(?:0|zero)\b|\b(?:(?:below|under|less than) (?:0|zero)|negative(?: inflation)?|deflation)\b/g,()=>take("cut","lt0"))
+    .replace(/(?:>=\s*|\b(?:at least|greater than or equal to) )(3|4|three|four)\b|\b(3|4|three|four)\s*(?:\+|or (?:more|higher|above)|and (?:up|above))/g,(_,a,b)=>take("cut",["3","three"].includes(a||b)?"ge3":"ge4"))
+    .replace(/\b(?:the|a|an|with|for|where|and|of|using|at|threshold|cutoff|categories|inflation|price|changes|breadth|measure|version|series|one|line|share|weighting)\b/g," ").trim();
+  if (!Object.keys(options).length) return null;
+  if (conflict || remainder) return null;
+  return [...new Set(bases.map(([,f,w,c])=>[options.family||f,"breadth",options.weight||w,options.cut||c].join("_")))];
+}
+
+function followupLabel(input) {
+  const text=input.toLowerCase().trim().replace(/[?.!]+$/,"").replace(/\s+/g," ");
+  const lead=/^(?:(?:please|pls|plz|also|then|now|could you|can you|can u|could u|would you|will you) )*(?:add(?: in)?|include|overlay|put in|plot alongside|throw in|show me also|show me|show|plot) +/;
+  if (!lead.test(text)) return null;
+  const explicitAdd=/\b(?:add|include|overlay|put in|alongside|throw in|also)\b/.test(text);
+  let label=text.replace(lead,"").replace(/^(?:also |the |a |an )+/,"");
+  const tail=/ (?:as well|too|also|please|pls|plz|on (?:this|the|my) (?:chart|graph|plot)|to (?:this|the|my) (?:chart|graph|plot)|alongside (?:it|that)|next to (?:it|that))$/;
+  let previous;
+  do {previous=label;label=label.replace(tail,"");} while(previous!==label);
+  if (!explicitAdd && !/\b(?:as well|too|also|alongside|next to)\b/.test(text)) return null;
+  return label;
+}
+
+function catalogFollowupKey(text) {
+  return text.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/\s+/g," ").trim();
+}
+
+function catalogFollowupIds(label,groups,globalNames) {
+  const key=catalogFollowupKey(label).replace(/ (?:measure|version|series|one|line)$/,"");
+  const exact=groups.flatMap(group=>group.filter(s=>s.key===key));
+  if (exact.length) return [...new Set(exact.map(s=>s.id))];
+  if (globalNames.has(key) || key.length<2) return null;
+  const found=groups.flatMap(group=>group.filter(s=>(" "+s.key+" ").includes(" "+key+" ") ||
+    s.parts.includes(key)));
+  return found.length ? [...new Set(found.map(s=>s.id))] : null;
+}
+
+let followupCatalog;
+function contextualAddition(input) {
+  if (!chartGenie || !selected.length) return null;
+  const label=followupLabel(input);
+  const fragment=input.trim().replace(/[?.!]+$/,"");
+  const bare=!label && /weight|wtd|<|≥|>=|below|under|at least|negative|deflation|or higher|or more/i.test(fragment);
+  if (!label && !bare) return null;
+  let ids=breadthFollowup(label || fragment,selected);
+  if (!label && !ids) return null;
+  if (!ids) {
+    if (followupCatalog?.series!==data.series || followupCatalog.count!==data.series.length) {
+      const byId=new Map(data.series.map(s=>[s.id,s]));
+      const names=new Set(),byGroup=new Map();
+      for (const [,members] of chartGenieGroups(pickerContributionGroups())) {
+        const group=members.map(id=>{
+          const key=catalogFollowupKey(byId.get(id).name);
+          names.add(key);
+          return {id,key,parts:key.split(/\s*[·,:()]\s*/).filter(Boolean)};
+        });
+        for (const id of members) byGroup.set(id,group);
+      }
+      followupCatalog={series:data.series,count:data.series.length,names,byGroup};
+    }
+    const groups=[...new Set(selected.map(id=>followupCatalog.byGroup.get(id)).filter(Boolean))];
+    ids=catalogFollowupIds(label,groups,followupCatalog.names);
+  }
+  if (!ids?.length) return null;
+  return ids.length===1 ? {action:"select",series:"["+ids[0]+"]",addToChart:true} :
+    {action:"catalogSeriesChoice",reason:"Which measure would you like to add?",candidates:ids,addToChart:true};
+}
+
+
 async function runChartCommand(input,prepared) {
   if (isTargetCorrection(input) && (correctableEdit || /^(?:no|sorry|actually|wait|i meant)/i.test(input.trim()))) return correctLastSeriesEdit(input);
-  const command=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  const command=contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart") return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
