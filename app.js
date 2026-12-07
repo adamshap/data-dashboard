@@ -1,12 +1,24 @@
 "use strict";
 const chartGenieEngineURL="https://chart-genie-engine.chart-genie-engine.workers.dev";
 async function requestChartGenie(operation,text,context,signal) {
-  const response=await fetch(chartGenieEngineURL+"/v1/"+operation,{
-    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,context}),
-    credentials:"omit",cache:"no-store",signal:signal || AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error("Chart Genie returned HTTP "+response.status+".");
-  return response.json();
+  const body=JSON.stringify({text,context});
+  // Interpretations are read-only. Retry a transient failure before processing the command once.
+  const attempts=operation==="interpret" && !signal ? 2 : 1;
+  for (let attempt=1;attempt<=attempts;attempt++) {
+    let response;
+    try {
+      response=await fetch(chartGenieEngineURL+"/v1/"+operation,{
+        method:"POST",headers:{"Content-Type":"application/json"},body,
+        credentials:"omit",cache:"no-store",signal:signal || AbortSignal.timeout(8000),
+      });
+    } catch (error) {
+      if (attempt===attempts || (error.name!=="TimeoutError" && !(error instanceof TypeError))) throw error;
+    }
+    if (response?.ok) return response.json();
+    if (response && (attempt===attempts || ![408,502,503,504].includes(response.status)))
+      throw new Error("Chart Genie returned HTTP "+response.status+".");
+    await new Promise(resolve=>setTimeout(resolve,250));
+  }
 }
 async function interpretChartGenie(text) {
   if (!text.trim()) return null;
