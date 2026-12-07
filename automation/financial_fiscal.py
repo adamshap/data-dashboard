@@ -15,6 +15,7 @@ from statistics import mean
 from time import sleep
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
@@ -34,7 +35,8 @@ GDP_BOOK = "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xls
 
 FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve spreads",
                     "Credit & financial conditions", "Mortgage rates", "Stock indexes",
-                    "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes")
+                    "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes",
+                    "Household wealth", "Wealth distribution")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -415,6 +417,73 @@ def fed_balance_sheet():
     ), 10)
 
 
+def quarter_end(period):
+    year, quarter = period.split(":Q")
+    return month_end(f"{year}-{int(quarter) * 3:02d}")
+
+
+def household_wealth():
+    source = "Federal Reserve Board · Financial Accounts of the United States"
+    page = "https://www.federalreserve.gov/releases/z1/"
+    specs = [
+        ("FL152090005", "Household and nonprofit net worth", ("household wealth", "household net worth", "aggregate household wealth", "TNWBSHNO")),
+        ("FL152000005", "Household and nonprofit total assets", ("household assets",)),
+        ("FL154190005", "Household and nonprofit total liabilities", ("household liabilities",)),
+        ("FL154090005", "Household and nonprofit financial assets", ("household financial assets",)),
+        ("LM155035015", "Household owner-occupied real estate value", ("household housing wealth", "household real estate value")),
+        ("FL155035065", "Household owners’ equity in real estate", ("household home equity", "home equity")),
+        ("FL155035066", "Home equity as a share of household real estate value", ("home equity percentage",)),
+        ("FL152090006", "Household and nonprofit net worth as a share of disposable income", ("wealth to income ratio", "household wealth as a percent of disposable income")),
+    ]
+    with ZipFile(BytesIO(fetch(page + "current/z1_csv_files.zip"))) as archive:
+        rows = list(csv_rows(archive.read("csv/S1M_b.csv")))
+    members = []
+    for code, name, aliases in specs:
+        percent = code in ("FL155035066", "FL152090006")
+        values = {quarter_end(row["date"]): value if percent else value / 1000 for row in rows
+                  if (value := numeric(row[code + ".Q"])) is not None}
+        members.append(series(code.lower(), name, "Household wealth", source, page,
+                              f"{name}. Financial Accounts table S1M.b, {code}.Q. End of quarter, not seasonally adjusted.",
+                              values, aliases=(*aliases, code + ".Q"), unit="percent" if percent else "usd_billions",
+                              horizon="Percent" if percent else "Billions of dollars", frequency="Quarterly", aggregation="last"))
+    return members
+
+
+def wealth_distribution():
+    page = "https://www.federalreserve.gov/releases/z1/dataviz/dfa/"
+    groups = {"TopPt1": "top 0.1%", "RemainingTop1": "next 0.9%", "Next9": "next 9%",
+              "Next40": "middle 40%", "Bottom50": "bottom 50%"}
+    members = []
+    with ZipFile(BytesIO(fetch("https://www.federalreserve.gov/releases/z1/dataviz/download/zips/dfa.zip"))) as archive:
+        levels = defaultdict(dict)
+        for row in csv_rows(archive.read("dfa-networth-levels.csv")):
+            levels[quarter_end(row["Date"])][row["Category"]] = float(row["Net worth"])
+        shares = {(quarter_end(row["Date"]), row["Category"]): float(row["Net worth"])
+                  for row in csv_rows(archive.read("dfa-networth-shares.csv"))}
+    for key, label in {**groups, "Top1": "top 1%"}.items():
+        amounts, percentages = {}, {}
+        for day, values in levels.items():
+            if values.keys() != groups.keys():
+                raise ValueError(f"Incomplete wealth groups for {day}")
+            if key == "Top1":
+                amount = values["TopPt1"] + values["RemainingTop1"]
+                share = 100 * amount / sum(values.values())
+            else:
+                amount, share = values[key], shares[day, key]
+            amounts[day], percentages[day] = amount / 1000, share
+        for measure, title, observations, unit, horizon, aliases in [
+            ("level", "Household net worth held by the ", amounts, "usd_billions", "Billions of dollars",
+             (label + " wealth", label + " net worth")),
+            ("share", "Share of household wealth held by the ", percentages, "percent", "Percent",
+             (label + " wealth share", "wealth share of the " + label))]:
+            members.append(series("dfa_" + key.lower() + "_" + measure, title + label, "Wealth distribution",
+                                  "Federal Reserve Board · Distributional Financial Accounts", page,
+                                  title + label + " of households ranked by net worth. Quarterly DFA estimate." +
+                                  (" Top 1% combines the top 0.1% and next 0.9% using published dollar levels." if key == "Top1" else ""),
+                                  observations, unit=unit, horizon=horizon, aliases=aliases, frequency="Quarterly", aggregation="last"))
+    return members
+
+
 def budget():
     codes = {
         "1.8": ("federal_receipts", "Federal receipts", "Federal receipts", ("federal revenue", "government revenue", "tax receipts", "budget receipts")),
@@ -575,7 +644,8 @@ def main():
                      ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("commodities", commodity_prices),
-                     ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet)]
+                     ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),
+                     ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
         if args.only != "financial":
             fiscal_previous = read_previous("fiscal-")
