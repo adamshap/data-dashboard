@@ -72,11 +72,13 @@ function parseChartCommand(parser,text) {
   if (/^(?:(?:show|plot|chart) )?michigan inflation expectations$/.test(query))
     return {action:"catalogSeriesChoice",reason:"Which Michigan inflation expectations horizon?",
       candidates:["exp_mich_1","exp_mich_5_10"]};
-  const namedIds=new Map([["stock market","SP500"],["interest rates","treasury_10y"],["open jobs","jtsjol"],
+  const namedIds=new Map([["cpi","cpi"],["headline cpi","cpi"],["core cpi","core_cpi"],
+    ["headline pce","headline"],["core pce","core"],
+    ["stock market","SP500"],["interest rates","treasury_10y"],["open jobs","jtsjol"],
     ["job finding rate","lns17100000_rate"],["private demand","real_private_final"],["michigan","consumer_sentiment"],
     ["new car inflation","pce_detail_price_5"],["used car inflation","pce_detail_price_12"]]);
   const explicit=name=>{
-    const id=namedIds.get(name?.replace(/^the /,""));
+    const id=namedIds.get(name?.toLowerCase().replace(/^the /,""));
     return id ? series(id) : name;
   };
   if (legacy?.action==="compare" && legacy.series==="used" && legacy.other==="new car inflation")

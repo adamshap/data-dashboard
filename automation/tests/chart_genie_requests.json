@@ -1,4 +1,6 @@
 [
+  {"group": "price series", "request": "plot CPI", "result": {"series": ["cpi"]}},
+  {"group": "price series", "request": "plot Core PCE", "result": {"series": ["core"]}},
   {"group": "housing activity", "request": "show indicators for tracking housing activity", "result": {"series": ["housing_starts", "housing_permits", "mortgage_rate_30y"]}},
   {"group": "supply conditions", "request": "can I see indicators of supply pressure", "result": {"series": ["gscpi", "bbscdi", "shortage"]}},
   {"group": "labor tightness", "request": "plot a couple of gauges of labor market tightness", "result": {"series": ["vacancy_unemployment", "unrate", "jtsqur"]}},
