@@ -149,8 +149,8 @@ def main():
             context = browser.new_context(viewport={"width": width, "height": 850})
             context.add_init_script("try { localStorage.setItem('skipgc', 't'); sessionStorage.clear(); } catch {}")
             context.route("**/*goatcounter*", lambda route: route.abort())
-            context.route("https://chart-genie-feedback.chart-genie-engine.workers.dev/**",
-                          lambda route: route.abort())
+            # Verify that a browser with Cloudflare blocked can still interpret and render requests.
+            context.route("https://*.workers.dev/**", lambda route: route.abort())
             if args.site:
                 route_site(context, args.site.resolve())
             if args.engine:
