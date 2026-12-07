@@ -159,7 +159,8 @@ class LaborTests(unittest.TestCase):
         if published:
             after={s['id']:s for s in published[0]['series']}
             existing={s['id'] for s in before['series']}
-            derived_rates={s['id']+'_rate' for s in before['series'] if s['group']=='Flows · CPS transitions'}
+            derived_rates={s['id']+'_rate' for s in before['series']
+                           if s['group']=='Flows · CPS transitions' and s['name'].startswith('Labor Force Flows ')}
             self.assertEqual(set(after),existing|derived_rates)
             for s in before['series']:
                 self.assertEqual(after[s['id']]['levels'],s['levels'],s['id'])
