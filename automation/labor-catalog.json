@@ -1428,5 +1428,16 @@
     "level_unit": "Index Dec 2005=100",
     "frequency": "Quarterly",
     "seasonal_adjustment": "SA"
+  },
+  {
+    "id": "lns17000000",
+    "code": "LNS17000000",
+    "group": "Flows \u00b7 CPS transitions",
+    "kind": "level",
+    "provider": "BLS",
+    "name": "Labor Force Flows Employed to Employed",
+    "level_unit": "Thousands of Persons",
+    "frequency": "Monthly",
+    "seasonal_adjustment": "SA"
   }
 ]
