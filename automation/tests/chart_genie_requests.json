@@ -1,5 +1,9 @@
 [
   {"group": "supply conditions", "request": "plot some indicators of supply pressure", "result": {"series": ["gscpi", "bbscdi", "shortage"]}},
+  {"group": "labor tightness", "request": "plot some indicators of labor market tightness", "result": {"series": ["vacancy_unemployment", "unrate", "jtsqur"]}},
+  {"group": "labor tightness", "request": "chart labor market slack indicators", "result": {"series": ["vacancy_unemployment", "unrate", "jtsqur"]}},
+  {"group": "inflation pressures", "request": "plot some indicators of inflation pressures", "result": {"series": ["headline", "core", "trimmed"]}},
+  {"group": "inflation pressures", "request": "show a few gauges of inflationary pressure", "result": {"series": ["headline", "core", "trimmed"]}},
   {"group": "market", "request": "add nasdaq", "setup": ["show core PCE"], "result": {"series": ["core", "NASDAQCOM"]}},
   {"group": "market", "request": "I want to see the stock market against interest rates", "result": {"series": ["treasury_10y", "SP500"]}},
   {"group": "inflation exclusions", "request": "show PCE less new car", "result": {"message": ["excluding New autos"], "analysis": {"kind": "pceExclusion"}}},
