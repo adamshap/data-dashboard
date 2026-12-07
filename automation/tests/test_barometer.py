@@ -3,7 +3,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from barometer import dataset,position,prepare,standardized_reading,forecast_horizon,training_indices
+from barometer import (WTI_SERIES, completed_wti_changes, dataset, forecast_horizon,
+                       position, prepare, ridge_history, standardized_reading, training_indices)
 
 class BarometerTests(unittest.TestCase):
     def test_horizon_and_label_availability(self):
@@ -60,5 +61,30 @@ class BarometerTests(unittest.TestCase):
         self.assertEqual(b.shape,(2,1))
         self.assertAlmostEqual(b[0,0],a[0,0])
         self.assertGreater(b[1,0],a.max())
+
+    def test_live_oil_can_advance_past_pce_without_changing_historical_forecasts(self):
+        dates=pd.period_range('1984-12','2026-10',freq='M')
+        oil_dates=pd.period_range(dates[0],'2026-12',freq='M')
+        oil=pd.Series(10*np.sin(np.arange(len(oil_dates))/5),index=oil_dates)
+        oil.loc['2026-11']=-18
+        oil.loc['2026-12']=200
+        available=completed_wti_changes(oil,'2026-12-06')
+        self.assertEqual(str(available.index[-1]),'2026-11')
+        self.assertEqual(available.iloc[-1],-18)
+        data={'dates':dates.astype(str).tolist(),'bea_through':'2026-10','series':[
+            {'id':'headline','rates':{'monthly':(.2+oil.loc[dates].to_numpy()/100).tolist()}},
+            {'id':'core','rates':{'year':(2+np.cos(np.arange(len(dates))/12)/10).tolist()}},
+        ]}
+        config={'predictors':[
+            dict(id='core',rate='year',frequency='Monthly',assumed_publication_lag_months=1),
+            dict(id=WTI_SERIES,rate='monthly',frequency='Monthly',assumed_publication_lag_months=1),
+        ]}
+        for horizon in (3,12):
+            with self.subTest(horizon=horizon):
+                baseline=ridge_history(data,config,horizon,wti_change=oil,live_wti_month=dates[-1])
+                updated=ridge_history(data,config,horizon,wti_change=oil,live_wti_month=available.index[-1])
+                self.assertEqual(list(baseline),list(updated))
+                self.assertEqual(list(baseline.values())[:-1],list(updated.values())[:-1])
+                self.assertNotAlmostEqual(baseline['2026-10'],updated['2026-10'])
 
 if __name__=='__main__':unittest.main()

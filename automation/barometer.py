@@ -1,7 +1,9 @@
 """Refresh the inflation forecast from the validated dashboard snapshot."""
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from urllib.request import urlopen
+from zoneinfo import ZoneInfo
 import argparse,hashlib,json
 import numpy as np
 import pandas as pd
@@ -106,7 +108,16 @@ def wti_monthly_change(raw):
     return 100*(prices/prices.shift(1)-1)
 
 
-def ridge_history(data, config, horizon=3, *, wti_change=None):
+def completed_wti_changes(wti_change, as_of):
+    # Monthly data for the current calendar month could reflect a partial average.
+    return wti_change.loc[:pd.Period(as_of,freq='M')-1].dropna()
+
+
+def ridge_features(base):
+    return pd.concat([base-base.shift().rolling(36,min_periods=24).mean(),base.diff(3)],axis=1)
+
+
+def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -114,8 +125,8 @@ def ridge_history(data, config, horizon=3, *, wti_change=None):
     inputs={}
     for spec in config['predictors']:
         if spec['id']==WTI_SERIES:
-            if wti_change is None or not np.isfinite(wti_change.get(data['bea_through'],np.nan)):
-                raise ValueError("Monthly WTI is unavailable through the latest PCE observation")
+            if wti_change is None or not wti_change.loc[:data['bea_through']].notna().any():
+                raise ValueError("Monthly WTI history is unavailable")
             inputs[WTI_SERIES]=wti_change.reindex(dates).shift(spec['assumed_publication_lag_months']-1)
             continue
         row=series[spec['id']]
@@ -124,11 +135,18 @@ def ridge_history(data, config, horizon=3, *, wti_change=None):
             values=values.ffill(limit=2)
         inputs[row['id']]=values.shift(spec['assumed_publication_lag_months']-1)
     base=pd.DataFrame(inputs,index=dates)
-    features=pd.concat([base-base.shift().rolling(36,min_periods=24).mean(),base.diff(3)],axis=1)
+    features=ridge_features(base)
     monthly=pd.Series(series['headline']['rates']['monthly'],index=dates,dtype=float)
     target=100*np.expm1(np.log1p(monthly/100).rolling(horizon).sum().shift(-horizon)*(12/horizon))
     residual=target-base.core
     last=dates.get_loc(data['bea_through'])
+    live_features=features.iloc[[last]].copy()
+    if live_wti_month is not None:
+        if not np.isfinite(wti_change.get(live_wti_month,np.nan)):
+            raise ValueError("Latest monthly WTI change is unavailable")
+        if live_wti_month!=dates[last]:
+            oil_features=ridge_features(wti_change.loc[:live_wti_month].to_frame(WTI_SERIES))
+            live_features.loc[:,live_features.columns==WTI_SERIES]=oil_features.iloc[[-1]].to_numpy()
     first=dates.get_loc('1984-12')
     forecasts={}
     with threadpool_limits(limits=1):
@@ -145,7 +163,8 @@ def ridge_history(data, config, horizon=3, *, wti_change=None):
                 return ((frame-mean)/sd).fillna(0).clip(-5,5)
             model=Ridge(alpha=len(training),solver='cholesky')
             model.fit(transform(sample).to_numpy(),training)
-            adjustment=model.predict(transform(features.iloc[i:i+1].loc[:,active]).to_numpy())[0]
+            current=live_features if i==last else features.iloc[i:i+1]
+            adjustment=model.predict(transform(current.loc[:,active]).to_numpy())[0]
             forecast=float(base.core.iloc[i]+adjustment)
             if not np.isfinite(forecast):
                 raise ValueError(f'Invalid inflation forecast for {dates[i]}')
@@ -164,13 +183,17 @@ def run(rebuild=False):
     with urlopen(WTI_URL,timeout=30) as response:
         wti_raw=response.read()
     wti_change=wti_monthly_change(wti_raw)
+    published=completed_wti_changes(wti_change,datetime.now(ZoneInfo('America/New_York')).date())
+    if published.empty:
+        raise ValueError("No completed monthly WTI price changes are available")
+    wti_month=published.index[-1]
     wti_digest=hashlib.sha256(wti_raw).hexdigest()
     for horizon,artifact in [(3,config['public_artifact']),(12,'barometer-year.json')]:
-        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha,wti_change,wti_digest)
+        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha,wti_change,wti_digest,wti_month)
 
 
-def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest):
-    history=ridge_history(data,config,horizon,wti_change=wti_change)
+def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,wti_month):
+    history=ridge_history(data,config,horizon,wti_change=wti_change,live_wti_month=wti_month)
     latest=max(history)
     low=min(history,key=history.get)
     high=max(history,key=history.get)
@@ -181,8 +204,9 @@ def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti
     public=dict(schema_version=6,version=version,source_sha256=source_sha,model='ridge',
         forecast_horizon_months=horizon,target_rate='forward_three_month_annualized' if horizon==3 else 'forward_twelve_month',units='percent',
         as_of=latest,target_end=rows[-1]['target_end'],value=history[latest],position=rows[-1]['position'],
-        scale=scale,history=rows,wti_source_sha256=wti_digest,
-        methodology=f'Trailing 12-month core PCE plus a ridge correction from {len(config["predictors"])} indicators, including the monthly change in WTI crude oil prices. '
+        scale=scale,history=rows,wti_source_sha256=wti_digest,wti_through=str(wti_month),wti_monthly_change=float(wti_change.loc[wti_month]),
+        methodology=f'Trailing 12-month core PCE plus a ridge correction from {len(config["predictors"])} indicators. '
+        'The current forecast uses the latest published month-over-month change in WTI crude oil prices. '
         f'Target is the annualized headline PCE price change over the following {horizon} months. '
         'Historical estimates use revised indicators and approximate publication lags.')
     if horizon==3:
