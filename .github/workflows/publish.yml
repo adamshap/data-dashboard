@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       artifact_id: ${{ steps.site.outputs.artifact_id }}
       release: ${{ steps.release.outputs.id }}
@@ -53,12 +53,12 @@ jobs:
           python automation/package_site.py --output _site
           node automation/tests/test_data_loader.js _site
           node automation/tests/test_chart_renderer.js _site
+      - name: Install the browser test client
+        run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Replay reviewed Chart Genie requests before publishing
         timeout-minutes: 12
         run: |
-          pip install -r automation/chart-genie-test-requirements.txt
-          python -m playwright install --with-deps chromium
-          python automation/tests/check_chart_genie_requests.py --site _site --output chart-genie-replay.json
+          python automation/tests/check_chart_genie_requests.py --channel chrome --site _site --output chart-genie-replay.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -125,7 +125,7 @@ jobs:
   check-live:
     if: github.event_name != 'pull_request'
     needs: [build, deploy]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -136,13 +136,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Install the browser test client
+        run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Replay reviewed requests on the deployed site
         env:
           EXPECTED_RELEASE: ${{ needs.build.outputs.release }}
         run: |
-          pip install -r automation/chart-genie-test-requirements.txt
-          python -m playwright install --with-deps chromium
-          python automation/tests/check_chart_genie_requests.py --release "$EXPECTED_RELEASE" \
+          python automation/tests/check_chart_genie_requests.py --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport both --output chart-genie-live.json
       - uses: actions/upload-artifact@v7
         if: always()
