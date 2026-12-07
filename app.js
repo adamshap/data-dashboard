@@ -7307,7 +7307,7 @@ async function showTreasuryCurve(command) {
 const chartUndoHistory=[];
 let chartEditDepth=0, correctableEdit;
 function isTargetCorrection(text) {
-  return /^(?:(?:no|nope|sorry|actually|wait)[,!.]?\s*)*(?:(?:i meant|i mean|make that)\s+)?(?:the other|the opposite) (?:one|line|series)(?: instead)?[.!?]*$/i.test(text.trim());
+  return /^(?:(?:no|nope|sorry|actually|wait)[,!.]?\s*)*(?:(?:i meant|i mean|make that)\s+)?the (?:other|othre|ohter|opposite) (?:one|line|series)(?: instead)?[.!?]*$/i.test(text.trim());
 }
 function correctionTargets(before,target) {
   return before.selected.filter(id=>id!==target);
@@ -7324,6 +7324,15 @@ function correctedSeriesView(before,command,id) {
 }
 async function correctLastSeriesEdit(input) {
   const edit=correctableEdit;
+  if (!edit && !chartAnalysis.length && !scatterView && selected.length>1) {
+    const focus=lastChartPlot?.kind==="series" && lastChartPlot.ids.length===1 ? lastChartPlot.ids[0] : undefined;
+    const options=selected.filter(id=>id!==focus), key="other-plotted:"+input.toLowerCase();
+    const choice=options.length===1 ? options[0] : commandChoiceOverrides?.get(key);
+    if (!options.includes(choice)) return {error:"Which plotted line do you mean?",choiceKey:key,keepChart:true,
+      candidates:options.map(id=>data.series.find(s=>s.id===id))};
+    lastChartPlot={kind:"series",ids:[choice]};
+    return {message:"Using "+legendSeriesName(data.series.find(s=>s.id===choice))+" for the next edit."};
+  }
   if (!edit || edit.after!==JSON.stringify(chartViewSnapshot()))
     return {error:"Which line and edit did you mean? The chart is unchanged.",keepChart:true};
   const replacing=edit.command.action==="select";
@@ -7334,15 +7343,24 @@ async function correctLastSeriesEdit(input) {
   }
   const key="correct-target:"+input.toLowerCase();
   const choice=options.length===1 ? options[0] : commandChoiceOverrides?.get(key);
-  if (!options.includes(choice)) return {error:"Which line did you mean instead?",choiceKey:key,keepChart:true,
+  if (!options.includes(choice)) return {error:edit.command.action==="catalogSwitch" ? "Which original line should I replace instead?" : "Which line did you mean instead?",choiceKey:key,keepChart:true,
     candidates:options.map(id=>data.series.find(item=>item.id===id))};
   const item=data.series.find(row=>row.id===choice);
   if (!item) return {error:"That series is no longer available.",keepChart:true};
   if (edit.command.action==="axis" && item.measure_type==="momentum")
     return {error:"ISMI uses a separate share axis.",keepChart:true};
-  const corrected=correctedSeriesView(edit.before,edit.command,choice);
+  const switching=edit.command.action==="catalogSwitch";
+  const prior=switching ? captureChartEdit() : null;
+  const corrected=switching ? edit.before : correctedSeriesView(edit.before,edit.command,choice);
   const restored=await restoreChartEdit(corrected);
   if (restored.error) return restored;
+  if (switching) {
+    const outcome=await repeatChart({replace:"["+choice+"]",series:"["+edit.command.replacement+"]",useDestinationDefault:true},input);
+    if (outcome.error) {
+      const rollback=await restoreChartEdit(prior);
+      return rollback.error ? rollback : outcome;
+    }
+  }
   if (chartUndoHistory.at(-1)!==edit.before) {
     chartUndoHistory.push(edit.before);
     if (chartUndoHistory.length>30) chartUndoHistory.shift();
@@ -7367,6 +7385,12 @@ function rememberChartEdit(before,command,chosen) {
     if (before.selected.includes(target) && (command.action==="deselect" ?
         after.selected.join()===before.selected.filter(id=>id!==target).join() : after.selected.join()===before.selected.join()))
       correctableEdit={before,command,target,after:JSON.stringify(after)};
+  }
+  if (command?.action==="catalogSwitch" && !before.analysis.length && before.selected.includes(command.source)) {
+    const replacement=after.lastChartPlot?.kind==="series" && after.lastChartPlot.ids.length===1 && after.lastChartPlot.ids[0];
+    const expected=[...new Set(before.selected.map(id=>id===command.source ? replacement : id))];
+    if (command.candidates.includes(replacement) && expected.join()===after.selected.join())
+      correctableEdit={before,command:{...command,replacement},target:command.source,after:JSON.stringify(after)};
   }
   if (command?.action==="select" && !command.type && !command.rate && !command.period && !before.analysis.length &&
       !before.treasuryCurveQuery && !before.recessionQuery && after.selected.length===before.selected.length+1 &&
@@ -7578,9 +7602,9 @@ function contextualAddition(input) {
 
 
 async function runChartCommand(input,prepared) {
-  if (isTargetCorrection(input) && (correctableEdit || /^(?:no|sorry|actually|wait|i meant)/i.test(input.trim()))) return correctLastSeriesEdit(input);
+  if (isTargetCorrection(input)) return correctLastSeriesEdit(input);
   const command=contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
-  if (command?.action==="undoChart") return undoChartEdit();
+  if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
   let outcome;
