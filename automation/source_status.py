@@ -1,5 +1,6 @@
 """Source-specific freshness checks without data-processing dependencies."""
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from inflation_breadth_ids import CPI_IDS as BREADTH_IDS
 SF_CONTRIBUTION_IDS=('pce_contrib_cyclical','pce_contrib_acyclical')
 SF_IDS=('cyclical_pce','acyclical_pce',*SF_CONTRIBUTION_IDS)
@@ -36,3 +37,18 @@ def expectations_due(state,now):
         checked=datetime.fromisoformat(state['checked_at'])
         return checked.tzinfo is None or now-checked>=timedelta(hours=6)
     except (KeyError,TypeError,ValueError):return True
+
+def ny_sce_needs_refresh(series, now):
+    """Keep checking for the prior month's SCE after the release window opens."""
+    today = now.astimezone(ZoneInfo('America/New_York')).date()
+    if today.day < 5:
+        return False
+    previous = (today.replace(day=1)-timedelta(days=1)).strftime('%Y-%m')
+    return any(series.get(f'exp_ny_{horizon}', {}).get('through', '') < previous
+               for horizon in (1, 3, 5))
+
+def ny_sce_retry_due(series, runs, now):
+    if not ny_sce_needs_refresh(series, now) or any(run['status'] != 'completed' for run in runs):
+        return False
+    cutoff = now-timedelta(minutes=75)
+    return not any(datetime.fromisoformat(run['createdAt']) >= cutoff for run in runs)

@@ -1,0 +1,47 @@
+name: Retry stale NY Fed survey
+on:
+  schedule:
+    - cron: '49 * * * *'
+  workflow_run:
+    workflows: [Update labor market data, Update real activity and sentiment]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: ny-fed-survey-retry
+  cancel-in-progress: false
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Request the standard refresh if survey data are stale and a run was missed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --workflow update.yml --branch main --limit 10 --json createdAt,status > "$RUNNER_TEMP/inflation-runs.json"
+          python - "$RUNNER_TEMP/inflation-runs.json" <<'PY'
+          from datetime import datetime, timezone
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          sys.path.insert(0, "automation")
+          from source_status import ny_sce_retry_due
+
+          data = json.loads(Path("data.json").read_text(encoding="utf-8"))
+          series = {item["id"]:item for item in data["series"]}
+          runs = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if ny_sce_retry_due(series, runs, datetime.now(timezone.utc)):
+              subprocess.run(["gh", "workflow", "run", "update.yml", "--ref", "main"], check=True)
+          else:
+              print("The NY Fed survey is current, outside the check window, or a refresh is recent or active.")
+          PY

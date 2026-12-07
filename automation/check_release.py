@@ -6,6 +6,7 @@ import os
 from release_calendar import download_calendar, parse_calendar, decide
 from source_status import sf_needs_refresh,sd_needs_refresh,expectations_due,cpi_needs_refresh,cpi_contributions_needs_refresh,ismi_needs_refresh,producer_import_needs_refresh,rents_need_refresh
 from source_releases import due as release_dates_due
+from source_status import ny_sce_needs_refresh
 from inflation_breadth_ids import PCE_IDS as PCE_BREADTH_IDS
 
 root=Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ ismi_pending=ismi_needs_refresh(extra,sf_expected)
 nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousing_services']['through']<sf_expected
 expectation_path=root/'automation/expectations-state.json'
 expectation_state=json.loads(expectation_path.read_text()) if expectation_path.exists() else {}
-expectation_pending=expectations_due(expectation_state,now) or not state.get('recessions') or release_dates_due(expectation_state,now) or not state.get('source_releases')
+expectation_pending=ny_sce_needs_refresh(extra,now) or expectations_due(expectation_state,now) or not state.get('recessions') or release_dates_due(expectation_state,now) or not state.get('source_releases')
 pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or cpi_contributions_pending or producer_import_needs_refresh(extra,previous_month) or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or breadth_pending or contributions_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'fetch_sources':pending}))
 if os.environ.get('GITHUB_OUTPUT'):

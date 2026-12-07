@@ -15,6 +15,7 @@ from pce_contributions import IDS as CONTRIBUTION_IDS, contribution_items
 import cpi_contributions
 from market_rents import IDS as RENT_IDS,ZILLOW_URL,parse_zillow
 from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,SF_CONTRIBUTION_IDS,expectations_due,cpi_needs_refresh,cpi_contributions_needs_refresh,ismi_needs_refresh,PPI_IDS,IMPORT_IDS
+from source_status import ny_sce_needs_refresh
 from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,TREASURY_PAGE,TREASURY_SOURCE,parse_ny,parse_michigan,parse_market,fetch_treasury_breakeven
 from price_pressures import URL as PPM_URL,parse as parse_ppm
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
@@ -323,8 +324,10 @@ def run(force=False):
             values,frame=parse_bls(joined.rename_axis('date').to_csv().encode())
             saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
         tasks.extend([('BLS',bls),('Median CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/mcpi_revised.csv'))]),('Trimmed CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/trim_revised.csv'),True)]),('Atlanta Fed',lambda:parse_atlanta(fetch(ATLANTA)))])
+    if check_expectations or ny_sce_needs_refresh(gathered,datetime.now(timezone.utc)):
+        tasks.append(('Expectations · NY Fed',lambda:parse_ny(fetch(NY_URL))))
     if check_expectations:
-        tasks.extend([('Expectations · NY Fed',lambda:parse_ny(fetch(NY_URL))),('Expectations · Michigan',lambda:parse_michigan(fetch(MICH_URL))),('Expectations · Markets',lambda:parse_market(fetch(MARKET_URL))),('Expectations · Treasury breakeven',lambda:fetch_treasury_breakeven(fetch))])
+        tasks.extend([('Expectations · Michigan',lambda:parse_michigan(fetch(MICH_URL))),('Expectations · Markets',lambda:parse_market(fetch(MARKET_URL))),('Expectations · Treasury breakeven',lambda:fetch_treasury_breakeven(fetch))])
         def broad():
             values,frame=parse_broad_prices(fetch(BEA_BROAD_URL))
             saved_indexes['BEA broad price indexes']=frame

@@ -6,7 +6,7 @@ import unittest
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from expectations import parse_ny,parse_michigan,parse_market
-from source_status import expectations_due
+from source_status import expectations_due, ny_sce_needs_refresh, ny_sce_retry_due
 
 class ExpectationsTests(unittest.TestCase):
     def test_michigan_rates_are_reported_not_transformed(self):
@@ -41,5 +41,18 @@ class ExpectationsTests(unittest.TestCase):
         self.assertTrue(expectations_due({},now))
         self.assertFalse(expectations_due({'checked_at':(now-timedelta(hours=5)).isoformat()},now))
         self.assertTrue(expectations_due({'checked_at':(now-timedelta(hours=6)).isoformat()},now))
+
+    def test_ny_sce_retry_when_inflation_schedule_is_missed(self):
+        now=datetime(2026,12,7,17,tzinfo=timezone.utc)
+        series={f'exp_ny_{n}':{'through':'2026-10'} for n in (1,3,5)}
+        old={'status':'completed','createdAt':(now-timedelta(minutes=76)).isoformat()}
+        recent={'status':'completed','createdAt':(now-timedelta(minutes=60)).isoformat()}
+        self.assertTrue(ny_sce_retry_due(series,[old],now))
+        self.assertFalse(ny_sce_retry_due(series,[recent],now))
+        self.assertFalse(ny_sce_retry_due(series,[{**old,'status':'queued'}],now))
+        self.assertFalse(ny_sce_needs_refresh(series,datetime(2026,12,5,4,tzinfo=timezone.utc)))
+        series.update({f'exp_ny_{n}':{'through':'2026-11'} for n in (1,3,5)})
+        self.assertFalse(ny_sce_retry_due(series,[old],now))
+        self.assertTrue(ny_sce_needs_refresh(series,datetime(2027,1,5,17,tzinfo=timezone.utc)))
 
 if __name__=='__main__':unittest.main()
