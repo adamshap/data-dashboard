@@ -12,6 +12,7 @@ from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
 from sklearn.model_selection import TimeSeriesSplit
 from threadpoolctl import threadpool_limits
+from pce_wti import fetch_prices, oil_signal
 
 ROOT=Path(__file__).resolve().parents[1]
 GRID=[dict(max_depth=depth,min_samples_leaf=leaf,max_features=.5)
@@ -113,11 +114,28 @@ def completed_wti_changes(wti_change, as_of):
     return wti_change.loc[:pd.Period(as_of,freq='M')-1].dropna()
 
 
+def live_oil_input(wti_change, daily_prices, as_of):
+    published=completed_wti_changes(wti_change,as_of)
+    if published.empty:
+        raise ValueError("No completed monthly WTI price changes are available")
+    month=published.index[-1]
+    for period in sorted(daily_prices,reverse=True):
+        if period<=str(month):
+            break
+        signal=oil_signal(daily_prices,period,as_of.isoformat())
+        if signal is not None:
+            change,_,price_through=signal
+            return dict(wti_through=period,wti_monthly_change=change,
+                        wti_basis='daily_average',wti_price_through=price_through)
+    return dict(wti_through=str(month),wti_monthly_change=float(published.iloc[-1]),
+                wti_basis='published_monthly',wti_price_through=None)
+
+
 def ridge_features(base):
     return pd.concat([base-base.shift().rolling(36,min_periods=24).mean(),base.diff(3)],axis=1)
 
 
-def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None):
+def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None, live_wti_change=None):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -142,10 +160,13 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
     last=dates.get_loc(data['bea_through'])
     live_features=features.iloc[[last]].copy()
     if live_wti_month is not None:
-        if not np.isfinite(wti_change.get(live_wti_month,np.nan)):
+        change=wti_change.get(live_wti_month,np.nan) if live_wti_change is None else live_wti_change
+        if not np.isfinite(change):
             raise ValueError("Latest monthly WTI change is unavailable")
-        if live_wti_month!=dates[last]:
-            oil_features=ridge_features(wti_change.loc[:live_wti_month].to_frame(WTI_SERIES))
+        if live_wti_month!=dates[last] or live_wti_change is not None:
+            oil=wti_change.reindex(pd.period_range(wti_change.index[0],live_wti_month,freq='M'))
+            oil.loc[live_wti_month]=change
+            oil_features=ridge_features(oil.to_frame(WTI_SERIES))
             live_features.loc[:,live_features.columns==WTI_SERIES]=oil_features.iloc[[-1]].to_numpy()
     first=dates.get_loc('1984-12')
     forecasts={}
@@ -183,17 +204,18 @@ def run(rebuild=False):
     with urlopen(WTI_URL,timeout=30) as response:
         wti_raw=response.read()
     wti_change=wti_monthly_change(wti_raw)
-    published=completed_wti_changes(wti_change,datetime.now(ZoneInfo('America/New_York')).date())
-    if published.empty:
-        raise ValueError("No completed monthly WTI price changes are available")
-    wti_month=published.index[-1]
+    daily_prices=fetch_prices()
+    as_of=datetime.now(ZoneInfo('America/Los_Angeles')).date()
+    live_oil=live_oil_input(wti_change,daily_prices,as_of)
     wti_digest=hashlib.sha256(wti_raw).hexdigest()
     for horizon,artifact in [(3,config['public_artifact']),(12,'barometer-year.json')]:
-        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha,wti_change,wti_digest,wti_month)
+        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha,wti_change,wti_digest,live_oil)
 
 
-def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,wti_month):
-    history=ridge_history(data,config,horizon,wti_change=wti_change,live_wti_month=wti_month)
+def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,live_oil):
+    history=ridge_history(data,config,horizon,wti_change=wti_change,
+                          live_wti_month=pd.Period(live_oil['wti_through'],'M'),
+                          live_wti_change=live_oil['wti_monthly_change'] if live_oil['wti_basis']=='daily_average' else None)
     latest=max(history)
     low=min(history,key=history.get)
     high=max(history,key=history.get)
@@ -204,9 +226,9 @@ def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti
     public=dict(schema_version=6,version=version,source_sha256=source_sha,model='ridge',
         forecast_horizon_months=horizon,target_rate='forward_three_month_annualized' if horizon==3 else 'forward_twelve_month',units='percent',
         as_of=latest,target_end=rows[-1]['target_end'],value=history[latest],position=rows[-1]['position'],
-        scale=scale,history=rows,wti_source_sha256=wti_digest,wti_through=str(wti_month),wti_monthly_change=float(wti_change.loc[wti_month]),
+        scale=scale,history=rows,wti_source_sha256=wti_digest,**live_oil,
         methodology=f'Trailing 12-month core PCE plus a ridge correction from {len(config["predictors"])} indicators. '
-        'The current forecast uses the latest published month-over-month change in WTI crude oil prices. '
+        'The current forecast compares the latest available monthly WTI average with the prior month, using daily prices for a partial month. '
         f'Target is the annualized headline PCE price change over the following {horizon} months. '
         'Historical estimates use revised indicators and approximate publication lags.')
     if horizon==3:

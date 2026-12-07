@@ -5,10 +5,10 @@ on:
       timezone: America/New_York
     - cron: '1,11,21 9 * * *'
       timezone: America/New_York
-    - cron: '31 0-7,9-12,14-23 * * *'
+    - cron: '31 0-7,9-23 * * *'
       timezone: America/New_York
-    - cron: '31 13 * * *'
-      timezone: America/New_York
+    - cron: '5 17 * * *'
+      timezone: America/Los_Angeles
   workflow_dispatch:
     inputs:
       force:
@@ -39,13 +39,13 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: python automation/check_release.py
       - uses: actions/setup-python@v7
-        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '31 13 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
-        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '31 13 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
       - run: python -m unittest discover -s automation/tests
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_chart_axes.js
@@ -82,7 +82,7 @@ jobs:
         run: python automation/report_refresh.py "BEA-linked CPI and PPI release vintages" python -u automation/pce_components.py
       - name: Refresh the Inflation Barometer from validated data
         id: barometer
-        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '31 13 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: python automation/report_refresh.py "Inflation Barometer refresh" python -u automation/barometer.py
       - name: Save validated data, including BEA if Dallas is pending

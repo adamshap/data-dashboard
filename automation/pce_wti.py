@@ -52,7 +52,7 @@ def oil_signal(prices, period, cutoff, trading_days=None):
     return (100*(mean(value for _, value in current)/prior_mean-1), len(current), current[-1][0])
 
 
-def update():
+def fetch_prices():
     with urlopen(URL, timeout=30) as response:
         raw = response.read().decode("utf-8")
     prices = parse_prices(raw)
@@ -60,6 +60,11 @@ def update():
         previous = load_prices()
         if prices[max(prices)][-1][0] < previous[max(previous)][-1][0]:
             raise ValueError("FRED returned an older WTI snapshot")
+    return prices
+
+
+def update():
+    prices = fetch_prices()
     # Store only reported trading-day prices. Weekends and holidays have no observations.
     normalized = ["observation_date,"+SERIES]
     normalized.extend(f"{day},{value:g}" for rows in prices.values() for day, value in rows)

@@ -1,9 +1,10 @@
 import sys,unittest
+from datetime import date
 from pathlib import Path
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from barometer import (WTI_SERIES, completed_wti_changes, dataset, forecast_horizon,
+from barometer import (WTI_SERIES, completed_wti_changes, dataset, forecast_horizon, live_oil_input,
                        position, prepare, ridge_history, standardized_reading, training_indices)
 
 class BarometerTests(unittest.TestCase):
@@ -62,6 +63,21 @@ class BarometerTests(unittest.TestCase):
         self.assertAlmostEqual(b[0,0],a[0,0])
         self.assertGreater(b[1,0],a.max())
 
+    def test_live_oil_uses_daily_prices_through_the_forecast_date(self):
+        monthly=pd.Series([-10,90],index=pd.period_range('2026-11','2026-12',freq='M'))
+        prices={'2026-11':[('2026-11-27',95),('2026-11-30',105)],
+                '2026-12':[('2026-12-01',90),('2026-12-02',80),('2026-12-07',55)]}
+        early=live_oil_input(monthly,prices,date(2026,12,1))
+        latest=live_oil_input(monthly,prices,date(2026,12,6))
+        self.assertEqual(latest['wti_through'],'2026-12')
+        self.assertEqual(latest['wti_price_through'],'2026-12-02')
+        self.assertAlmostEqual(early['wti_monthly_change'],-10)
+        self.assertAlmostEqual(latest['wti_monthly_change'],-15)
+        fallback=live_oil_input(monthly,{'2026-11':prices['2026-11']},date(2026,12,6))
+        self.assertEqual(fallback['wti_basis'],'published_monthly')
+        self.assertEqual(fallback['wti_through'],'2026-11')
+        self.assertEqual(fallback['wti_monthly_change'],-10)
+
     def test_live_oil_can_advance_past_pce_without_changing_historical_forecasts(self):
         dates=pd.period_range('1984-12','2026-10',freq='M')
         oil_dates=pd.period_range(dates[0],'2026-12',freq='M')
@@ -86,5 +102,8 @@ class BarometerTests(unittest.TestCase):
                 self.assertEqual(list(baseline),list(updated))
                 self.assertEqual(list(baseline.values())[:-1],list(updated.values())[:-1])
                 self.assertNotAlmostEqual(baseline['2026-10'],updated['2026-10'])
+                partial=ridge_history(data,config,horizon,wti_change=oil,live_wti_month=pd.Period('2026-12','M'),live_wti_change=-4)
+                self.assertEqual(list(baseline.values())[:-1],list(partial.values())[:-1])
+                self.assertNotAlmostEqual(updated['2026-10'],partial['2026-10'])
 
 if __name__=='__main__':unittest.main()
