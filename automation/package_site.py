@@ -14,11 +14,13 @@ from pce_detail import add_rates
 from pce_nowcast import add_nowcast, annualize, load_first_releases
 from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast
 from stock_indexes import stage_stocks
+from dashboard_data_revision import REVISION_FILE, data_revision
 
 ROOT=Path(__file__).resolve().parents[1]
 def package(output):
     validate(ROOT)
     output.mkdir(parents=True,exist_ok=True)
+    (output / REVISION_FILE).write_text(data_revision(ROOT)+'\n', encoding='ascii')
     for name in ('index.html','chart-genie.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','barometer-year.json','activity-barometer.json','gdp-forecast.json','gdp-year-forecast.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)

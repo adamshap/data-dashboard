@@ -1,0 +1,35 @@
+name: Recover missed dashboard updates
+on:
+  schedule:
+    - cron: '9,39 * * * *'
+  workflow_run:
+    workflows:
+      - Update official inflation data
+      - Update labor market data
+      - Update real activity and sentiment
+      - Update financial and fiscal data
+      - Update CPI indexes and Treasury curves
+      - Update Chart Genie PCE detail
+      - Publish dashboard
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: recover-dashboard-updates
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check for missed refreshes and unpublished data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python automation/recover_dashboard_updates.py
