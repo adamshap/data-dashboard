@@ -2269,7 +2269,7 @@ async function showScatter(command) {
   const snapshot=data;
   if (command.pairRequired) return {error:"Name a series for each axis, such as “Scatter CPI against unemployment.”",keepChart:true};
   const named=Boolean(command.series && command.other);
-  let axes;
+  let axes, addedAxis;
   if (named) {
     const matches=[command.series,command.other,command.secondY].filter(Boolean).map(name=>findCommandSeries(name,snapshot.series));
     const error=matches.find(match=>match.error);
@@ -2291,22 +2291,47 @@ async function showScatter(command) {
     axes=scatterAxes(scatterView);
   } else {
     const eligible=new Set(plottedAnalysisDatasets());
-    axes=chart?.data.datasets.filter((dataset,index)=>chart.isDatasetVisible(index) &&
-      (dataset.seriesId || eligible.has(dataset))).map(dataset=>dataset.seriesId
-      ? {id:dataset.seriesId} : {analysis:chartAnalysis[dataset.analysisIndex].label});
-    if (!axes || axes.length<2 || axes.length>3)
-      return {error:"Plot two or three series, or name the series to include in the scatter plot.",keepChart:true};
-    if (axes.length===3) {
-      const candidates=axes.map((axis,index)=>{
-        if (axis.id) return snapshot.series.find(series=>series.id===axis.id);
-        return {id:"scatter_analysis_"+index,name:axis.analysis};
-      });
-      const choiceKey="scatter-horizontal:"+JSON.stringify(axes);
-      const horizontal=candidates.findIndex(item=>item.id===commandChoiceOverrides?.get(choiceKey));
-      if (horizontal<0) return {error:"Which series should go on the X axis?",keepChart:true,
-        candidates,choiceKey,choiceLabels:candidates.map(legendSeriesName)};
-      const [x]=axes.splice(horizontal,1);
-      axes.splice(1,0,x);
+    axes=(chart?.data.datasets || []).flatMap((dataset,index)=>{
+      if (!chart.isDatasetVisible(index)) return [];
+      if (dataset.seriesId) return [{id:dataset.seriesId}];
+      return eligible.has(dataset) ? [{analysis:chartAnalysis[dataset.analysisIndex].label}] : [];
+    });
+    if (!axes.length) return {message:"Name two series for the scatter plot, such as CPI and unemployment.",
+      completion:"Scatter CPI against unemployment"};
+    const choiceKey="scatter-horizontal:"+JSON.stringify(axes);
+    if (axes.length===1) {
+      const [vertical]=axes;
+      const allowed=item=>item.id!==vertical.id && !item.unavailable;
+      const horizontal=snapshot.series.find(item=>item.id===commandChoiceOverrides?.get(choiceKey) && allowed(item));
+      if (!horizontal) {
+        const candidates=["unrate","cpi","core","effective_fed_funds","real_gdp"].flatMap(id=>
+          snapshot.series.filter(item=>item.id===id && allowed(item)));
+        return {error:"Only one series is plotted. Choose or enter a series for the X axis.",keepChart:true,
+          candidates,choiceKey,allowCatalogChoice:true,choiceLabels:candidates.map(legendSeriesName)};
+      }
+      try {await DashboardData.ensure(snapshot,[horizontal.id]);}
+      catch {return {error:"Could not load the X-axis series. Try again or choose another series.",keepChart:true};}
+      if (data!==snapshot) return {error:"The data changed while loading. Try again.",keepChart:true};
+      addedAxis=horizontal.id;
+      axes.push({id:addedAxis});
+    } else if (axes.length>=3) {
+      const entries=axes.map((axis,index)=>({axis,item:axis.id ? snapshot.series.find(series=>series.id===axis.id)
+        : {id:"scatter_analysis_"+index,name:axis.analysis}}));
+      const choose=(key,options)=>options.find(entry=>entry.item.id===commandChoiceOverrides?.get(key));
+      const prompt=(message,key,options)=>{
+        const candidates=options.map(entry=>entry.item);
+        return {error:message,keepChart:true,candidates,choiceKey:key,choiceLabels:candidates.map(legendSeriesName)};
+      };
+      const horizontal=choose(choiceKey,entries);
+      if (!horizontal) return prompt("Which series should go on the X axis?",choiceKey,entries);
+      const remaining=entries.filter(entry=>entry!==horizontal);
+      if (remaining.length===2) axes=[remaining[0].axis,horizontal.axis,remaining[1].axis];
+      else {
+        const verticalKey=choiceKey+":vertical:"+horizontal.item.id;
+        const vertical=choose(verticalKey,remaining);
+        if (!vertical) return prompt("Which series should go on the Y axis?",verticalKey,remaining);
+        axes=[vertical.axis,horizontal.axis];
+      }
     }
   }
   const [y,x,secondY]=axes;
@@ -2323,14 +2348,17 @@ async function showScatter(command) {
     period.splice(0,2,snapshot.dates[Math.max(0,snapshot.dates.indexOf(last)-months+1)],last);
     model=scatterModel(view,...period);
   }
-  if (!explicit && named && model?.plots.some(plot=>plot.points.length<2)) {
-    model=scatterModel(view,oldest,newest);
-    if (model?.points.length>=2) period.splice(0,2,model.points[0].date.slice(0,7),model.points.at(-1).date.slice(0,7));
+  let expanded=false;
+  if (!explicit && model?.plots.some(plot=>!plot.points.length)) {
+    const overlap=scatterModel(view,oldest,newest);
+    if (overlap?.plots.every(plot=>plot.points.length)) {
+      model=overlap;
+      period.splice(0,2,model.points[0].date.slice(0,7),model.points.at(-1).date.slice(0,7));
+      expanded=true;
+    }
   }
-  if ((model?.points.length || 0)<2)
-    return {error:"Those series have fewer than two paired observations in the requested date range.",keepChart:true};
-  if (model.plots.some(plot=>!plot.points.length))
-    return {error:"One vertical series has no observations paired with the horizontal series in this date range.",keepChart:true};
+  if (!model?.points.length || model.plots.some(plot=>!plot.points.length))
+    return {error:"There are no matching dates for one or more series in this range. Try a different date range or X-axis series.",keepChart:true};
   if (named) {
     scatterView=undefined;
     chartAnalysis.length=0;
@@ -2338,9 +2366,11 @@ async function showScatter(command) {
     applySelection(axes.map(axis=>axis.id));
   }
   scatterView=view;
+  if (addedAxis && !selected.includes(addedAxis)) applySelection([...selected,addedAxis],{preserveDateRange:true});
   setCommandDateRange(period);
   draw();renderSources();
   return {message:"Showing "+model.title+" as a scatter plot."+
+    (expanded ? " The date range moved to where the series overlap." : "")+
     (view.regression && model.plots.some(plot=>!plot.regression) ? " A regression is unavailable for one or more series." : "")};
 }
 async function setScatterXAxis(command) {
@@ -8272,7 +8302,8 @@ function initChartCommands() {
     void submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key,id));
   }
   function showSeriesPrompt(outcome,parts,choices) {
-    const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates,labels:outcome.choiceLabels,compactLabels:outcome.compactLabels};
+    const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates,labels:outcome.choiceLabels,compactLabels:outcome.compactLabels,
+      allowCatalogChoice:outcome.allowCatalogChoice};
     pendingSeries=prompt;
     const list=document.createElement("div");
     list.className="command-series-choices";
@@ -8576,7 +8607,7 @@ function initChartCommands() {
       const byUnit=unit ? prompt.items.filter(item=>(unit==="rate" ? /percent|rate/i : /thousands|persons|number of/i).test(item.unit || "")) : [];
       const match=byUnit.length===1 ? byUnit[0] : reply.index!==undefined ? prompt.items[reply.index] :
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
-        (!newQuestion && findCommandSeries(answer,prompt.items).series);
+        (!newQuestion && findCommandSeries(answer,prompt.allowCatalogChoice ? data.series : prompt.items).series);
       if (match) {resumeSeries(prompt,match.id);return;}
     }
     pendingSeries=undefined;
@@ -8636,7 +8667,8 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
-        if (outcome.error && !outcome.keepChart) markUnanswered(true);
+        if (outcome.keepChart || parsed?.action==="scatterPlot") markUnanswered(false);
+        else if (outcome.error) markUnanswered(true);
         showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
@@ -8658,7 +8690,7 @@ function initChartCommands() {
             input.value="";
             break;
           }
-          messages.push("Closest suggestions below.");
+          if (parsed?.action!=="scatterPlot") messages.push("Closest suggestions below.");
           updateSuggestions(full,outcome.suggestions);
           break;
         }
