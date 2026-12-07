@@ -38,14 +38,31 @@
     Object.assign(series,result,{historyLoaded:true});
     delete series.history;
   }
+  function addCpiDetailRates(series,dates) {
+    const levels=series.rates?.reported;
+    if (series.measure_type!=="cpi_detail" || series.rates.year || !levels?.some(Number.isFinite)) return;
+    const {exclusion_nsa:unadjusted}=series.rates;
+    const index=new Map(dates.map((date,i)=>[Number(date.slice(0,4))*12+Number(date.slice(5)),i]));
+    const growth=(values,i,j,power)=>Number.isFinite(values?.[i]) && values[j]>0
+      ? 100*((values[i]/values[j])**power-1) : null;
+    for (const [rate,lag,power] of [["monthly",1,1],["annualized",1,12],["three",3,4],["six",6,2],["year",12,1]]) {
+      series.rates[rate]=dates.map((date,i)=>{
+        const j=index.get(Number(date.slice(0,4))*12+Number(date.slice(5))-lag);
+        return (rate==="year" ? growth(unadjusted,i,j,power) : null) ?? growth(levels,i,j,power);
+      });
+    }
+    series.levels=levels;
+  }
   async function ensure(snapshot,ids) {
     const members=snapshot.series.filter(s=>ids.includes(s.id) && s.history_url && !s.historyLoaded);
     const histories=await Promise.all(members.map(s=>read(s.history_url)));
     members.forEach((s,i)=>{
+      if (s.historyLoaded) return;
       const dates=s.historyDates || snapshot.dates;
       hydrate(s,histories[i],dates.length);
       alignHistory(s,datePositions(dates,snapshot.dates),snapshot.dates.length);
     });
+    snapshot.series.forEach(series=>{if (ids.includes(series.id)) addCpiDetailRates(series,snapshot.dates);});
   }
   async function load(manifest,prefix,ids) {
     if (manifest.browser_schema!==1) return read(prefix+"data.json?v="+manifest.version);

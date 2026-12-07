@@ -57,6 +57,15 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
  assert.deepEqual([...joined.series.at(-1).levels],[null,null,1,2,3,4]);
  assert.equal(first.series[0].rates.year.length,4,'Combining calendars preserves the native snapshot');
  assert.equal(foreign.series[0].rates.year.length,0,'Hydration does not mutate the cached foreign catalog');
+ const cpi={dates:['2023-01','2023-02','2024-01','2024-02'],series:[{
+  id:'cpi_detail_example',measure_type:'cpi_detail',rates:{reported:[100,101,105,108],exclusion_nsa:[100,102,106,null]}
+ }]};
+ await loader.ensure(cpi,['cpi_detail_example']);
+ const detail=cpi.series[0];
+ assert.deepEqual([...detail.levels],[100,101,105,108]);
+ assert.equal(detail.rates.monthly[2],null,'Missing months do not become one-month growth');
+ assert.ok(Math.abs(detail.rates.year[2]-6)<1e-10,'Twelve-month change prefers the unadjusted index');
+ assert.ok(Math.abs(detail.rates.year[3]-(108/101-1)*100)<1e-10,'Two observations of the published adjusted index can supply the comparison');
  if(staging){
   const app=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
   for(const [prefix,laborView,spendingView,ids] of [['',false,false,['headline','core']],['spending-',false,true,['real_pce']],['labor-',true,false,['unrate','vacancy_unemployment']]]){

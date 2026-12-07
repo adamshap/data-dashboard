@@ -142,7 +142,7 @@ function supportsActivityLevels(s) {
   return housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
     (s.measure_type==="real_activity" && ["Households","Businesses"].includes(s.family) && /dollars/.test(s.level_unit || ""));
 }
-function supportsSeriesLevels(s) { return isLaborSeries(s) || supportsActivityLevels(s); }
+function supportsSeriesLevels(s) { return isLaborSeries(s) || supportsActivityLevels(s) || s.measure_type==="cpi_detail"; }
 function isActivityLevel(s) {
   return supportsActivityLevels(s) && (s.chart_only
     ? Boolean(s.rates.reported) || selectedSeriesRate(s,"series")==="level"
@@ -160,13 +160,14 @@ function employmentChangeValues(s) {
   return s.levels.map((value,i)=>Number.isFinite(value) && Number.isFinite(s.levels[i-lag]) ? value-s.levels[i-lag] : null);
 }
 function hasSeriesRates(s) {
-  return isEmploymentCount(s) || (!s.rates.reported && s.measure_type !== "labor_level");
+  return isEmploymentCount(s) || s.measure_type==="cpi_detail" && Boolean(s.rates.year) || (!s.rates.reported && s.measure_type !== "labor_level");
 }
 function selectedSeriesRate(s, rate) {
   if (rate !== "series" && rate !== "heatmap") return rate;
   if (isEmploymentCount(s)) return rate === "heatmap" ? "reported" : chartRates[s.id] === "change" ? "change" : "level";
   if (!hasSeriesRates(s)) return "reported";
-  const value = rate === "series" ? chartRates[s.id] || (s.chart_only && (s.price_basis==="Nominal" || s.detail_kind==="real") ? "level" : "year") : "year";
+  const defaultsToLevel=s.measure_type==="cpi_detail" || s.chart_only && (s.price_basis==="Nominal" || s.detail_kind==="real");
+  const value = rate === "series" ? chartRates[s.id] || (defaultsToLevel ? "level" : "year") : "year";
   const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
   if (supportsSeriesLevels(s) && resolved === "level" && s.levels?.some(Number.isFinite)) return resolved;
   if (s.rates[resolved]?.some(Number.isFinite)) return resolved;
@@ -389,7 +390,7 @@ function asQuarterlySeries(s, dates) {
       else if (values.length === 3 && values.every(Number.isFinite))
         levels[i]=values.reduce((a,b)=>a+b,0)/(s.quarter_aggregation==="sum" ? 1 : 3);
     });
-    if (s.rates.reported || s.measure_type === "labor_level") rates.reported = levels;
+    if (s.rates.reported && s.measure_type!=="cpi_detail" || s.measure_type === "labor_level") rates.reported = levels;
     else if (!raw) for (const h of ["three","six","year"])
       rates[h]=dates.map((date,i)=>+date.slice(5)%3===0 ? s.rates[h]?.[i] ?? null : null);
     else for (const [h, lag, power] of [["three",3,4],["six",6,2],["year",12,1]])
@@ -892,7 +893,7 @@ function rateChoices(forced, items = chartSeries()) {
   if (forced === "reported") return [["reported", "As reported"]];
   const activity = items.filter(s => !isIndexMeasure(s)),
     quarterly = activity.some(s => s.frequency === "Quarterly");
-  const levels=activity.length && activity.every(s=>supportsActivityLevels(s)) ? [["level","Level"]] : [];
+  const levels=activity.length && activity.every(s=>supportsActivityLevels(s) || s.measure_type==="cpi_detail") ? [["level","Level"]] : [];
   if (quarterly) return [
     ["year", "Year-over-year"],
     ["six", "2-quarter (ann.)"],
@@ -911,7 +912,7 @@ function rateChoices(forced, items = chartSeries()) {
 function seriesRateLabel(s, rate) {
   rate=selectedSeriesRate(s,rate);
   if (isEmploymentCount(s)) return rate === "change" ? (s.frequency === "Quarterly" ? "Quarterly" : "Monthly")+" change (thousands)" : rate === "level" ? "Level (thousands)" : s.level_unit;
-  if (rate==="level" && supportsActivityLevels(s)) return s.level_unit;
+  if (rate==="level" && (supportsActivityLevels(s) || s.measure_type==="cpi_detail")) return s.level_unit;
   if (isLaborView() && (rate === "level" || s.measure_type === "labor_level")) return s.level_unit;
   if (!hasSeriesRates(s)) return s.horizon || (s.measure_type === "momentum" ? "Published share" : isIndexMeasure(s) ? "Published index" : "Published annual rate");
   if (s.frequency === "Quarterly" && ["three", "six"].includes(rate))
@@ -1977,7 +1978,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
     isBls: s.source === "BLS via FRED",
-    unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.unit || "percent",
+    unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.measure_type==="cpi_detail" && hasSeriesRates(s) ? "percent" : s.unit || "percent",
     seriesId:s.id,
     chartLabel:typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.chartLabel,
     type,
@@ -2155,7 +2156,7 @@ function scatterAxis(ref,quarterly) {
   const rate=ref.rate || selectedSeriesRate(item,"series");
   const values=chartValuesFor(item,rate,{divisor:1,normalized:false});
   const unit=isIndexMeasure(item) ? "std. dev." : rate==="level" ? item.level_unit
-    : rate==="change" ? "thousands" : pngUnitLabel(item.unit || "percent");
+    : rate==="change" ? "thousands" : pngUnitLabel(item.measure_type==="cpi_detail" && hasSeriesRates(item) ? "percent" : item.unit || "percent");
   const name=legendSeriesName(item);
   const horizon=pngHorizon(rate,quarterly);
   const measure=[unit,horizon].filter(Boolean).join(" ");
@@ -6513,6 +6514,98 @@ async function extendInflationExclusion(command) {
   return result.error ? {...result,keepChart:true} : result;
 }
 
+const inflationBasketMatches={headline:"cpi",core:"core_cpi",cpi:"headline",core_cpi:"core"};
+const relatedVehiclePrices={
+  pce_detail_price_5:["cpi_detail_seta01","cpi_detail_ss4501a","cpi_detail_ss45011"],
+  pce_detail_price_12:["cpi_detail_seta02","cpi_detail_seta"],
+  cpi_detail_seta01:["pce_detail_price_5"],cpi_detail_ss4501a:["pce_detail_price_5"],
+  cpi_detail_ss45011:["pce_detail_price_5"],cpi_detail_seta02:["pce_detail_price_12"]
+};
+function inflationBasketOf(item) {
+  if (["cpi","core_cpi"].includes(item.id) || item.id.startsWith("cpi_detail_")) return "cpi";
+  if (["headline","core","market","marketCore","trimmed","trimmed_mean","median_pce"].includes(item.id) ||
+      item.id.startsWith("pce_detail_price_")) return "pce";
+}
+function inflationCategory(item) {
+  return commandSeriesKey(item.price_category || item.detail_label || item.name)
+    .replace(/\b(?:pce|cpi|prices?|index|inflation|the|and|of|for)\b/g," ").trim().replace(/\s+/g," ");
+}
+function inflationBasketAlternatives(item,options) {
+  const preferred=relatedVehiclePrices[item.id];
+  if (preferred) return preferred.map(id=>options.find(series=>series.id===id)).filter(Boolean);
+  const terms=text=>new Set(text.split(" ").filter(word=>word.length>2).map(word=>word.replace(/s$/,"")));
+  const original=terms(inflationCategory(item));
+  return options.map(series=>{
+    const words=terms(inflationCategory(series));
+    const common=[...original].filter(word=>words.has(word)).length;
+    return {series,score:common/(new Set([...words,...original]).size || 1)};
+  }).filter(item=>item.score>0).sort((a,b)=>b.score-a.score).slice(0,5).map(item=>item.series);
+}
+async function switchInflationBasket(target) {
+  const snapshot=data, current=selected, scatter=scatterView;
+  const other=target==="cpi" ? "pce" : "cpi";
+  const label=target.toUpperCase();
+  const originals=chartSeries().filter(item=>inflationBasketOf(item)===other);
+  chartAnalysis.forEach((entry,index)=>{
+    if (entry.kind===other+"Exclusion") originals.push({id:"basket-analysis-"+index,name:entry.label,entry});
+  });
+  if (!originals.length) return {error:"There are no plotted "+other.toUpperCase()+" price series to switch to "+label+".",keepChart:true};
+  const options=snapshot.series.filter(item=>inflationBasketOf(item)===target && !item.unavailable);
+  const replacements=new Map();
+  for (const item of originals) {
+    const explicit=options.find(series=>series.id===inflationBasketMatches[item.id]);
+    const sameCategory=options.filter(series=>inflationCategory(series)===inflationCategory(item));
+    const exact=explicit || (!item.entry && sameCategory.length===1 && sameCategory[0]);
+    if (exact) {replacements.set(item.id,exact);continue;}
+    const choiceKey="inflation-basket:"+target+":"+item.id;
+    const choice=options.find(series=>series.id===commandChoiceOverrides?.get(choiceKey));
+    if (choice) {replacements.set(item.id,choice);continue;}
+    const matching=item.entry ? options.filter(series=>/\b(?:less|excluding|without|ex)\b/i.test(series.name)) : options;
+    const related=inflationBasketAlternatives(item,matching);
+    const candidates=related.length ? related : options.filter(series=>["cpi","core_cpi","headline","core"].includes(series.id));
+    return {error:"No exact "+label+" match for “"+legendSeriesName(item)+".” Choose a "+label+" series to use in its place.",
+      keepChart:true,candidates,choiceKey,allowCatalogChoice:true,choiceLabels:candidates.map(legendSeriesName)};
+  }
+  const converted=id=>replacements.get(id)?.id || id;
+  const exclusions=originals.filter(item=>item.entry);
+  const next=[...new Set([...current.map(converted),...exclusions.map(item=>converted(item.id))])];
+  const convertAxis=axis=>{
+    if (axis?.id) return {...axis,id:converted(axis.id)};
+    const calculated=axis?.analysis && exclusions.find(item=>item.name===axis.analysis);
+    return calculated ? {id:converted(calculated.id),rate:calculated.entry.exclusionRate} : axis;
+  };
+  const newScatter=scatter && {...scatter,x:convertAxis(scatter.x),y:convertAxis(scatter.y),secondY:convertAxis(scatter.secondY)};
+  if (newScatter && new Set(scatterAxes(newScatter).map(axis=>axis.id || axis.analysis)).size!==scatterAxes(newScatter).length)
+    return {error:"That choice would use the same series on two axes. Choose a different series.",keepChart:true};
+  try {await DashboardData.ensure(snapshot,[...replacements.values()].map(series=>series.id));}
+  catch {return {error:"Could not load the "+label+" series. Try again.",keepChart:true};}
+  if (data!==snapshot || selected!==current || scatterView!==scatter)
+    return {error:"The chart changed while the data were loading. Try again.",keepChart:true};
+  if (newScatter) {
+    const model=scatterModel(newScatter,$("start").value,$("end").value);
+    if (!model || model.plots.some(plot=>!plot.points.length))
+      return {error:"The selected "+label+" series have no paired observations in this date range. Try a different range.",keepChart:true};
+  }
+  for (const [id,item] of replacements) {
+    const original=originals.find(series=>series.id===id);
+    const rate=original.entry ? original.entry.exclusionRate : selectedSeriesRate(original,"series");
+    const choice=commandRateChoice(item,rate);
+    if (choice) chartRates[item.id]=choice;
+    if (chartStyles[id]) chartStyles[item.id]={...chartStyles[id]};
+    if (chartAxes[id]) chartAxes[item.id]=chartAxes[id];
+  }
+  if (scatter) scatterView=newScatter;
+  let removedOverlay=false;
+  for (let index=chartAnalysis.length-1;index>=0;index--) {
+    const entry=chartAnalysis[index], replaced=exclusions.some(item=>item.entry===entry);
+    const dependent=entry.ids?.some(id=>replacements.has(id));
+    if (replaced || dependent) chartAnalysis.splice(index,1);
+    if (dependent && !replaced) removedOverlay=true;
+  }
+  applySelection(next,{preserveDateRange:true});
+  return {message:"Switched the plotted price series to "+label+"."+(removedOverlay ? " Cleared overlays that used the original series." : "")};
+}
+
 async function showGap(command) {
   const snapshot=data;
   const named=command.action==="namedGap";
@@ -7047,7 +7140,7 @@ function categoryPriceChoice(command) {
   if (command.period && !period) return {error:"Choose a valid date range."};
   if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
     return {error:"Choose at least one month."};
-  return showBriefingChart({...command,period,broadTopics:[chosen.id],type:"line",rate:kind==="PCE" ? "level" : undefined});
+  return showBriefingChart({...command,period,broadTopics:[chosen.id],type:"line",rate:"level"});
 }
 
 function clearTreasuryCurve() {
@@ -7368,6 +7461,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     command={...command,series:resolved[0],other:resolved[1],...(resolved[2] ? {secondY:resolved[2]} : {})};
   }
   if (command?.action==="scatterXAxis") return setScatterXAxis(command);
+  if (command?.action==="switchInflationBasket") return switchInflationBasket(command.basket);
   if (command?.action==="keepPlotted") {
     const items=chartSeries(), key="keep:"+input.toLowerCase();
     const chosen=commandChoiceOverrides?.get(key);
