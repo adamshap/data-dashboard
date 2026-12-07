@@ -288,6 +288,45 @@ def qpc_updates(previous,get):
     item=measure(spec,values,'Census · Plant capacity',reported=True,definition='Census Quarterly Survey of Plant Capacity Utilization, Table 3b. Weighted percent of manufacturing plants reporting insufficient labor, among plants reporting at least one reason for operating below full production capability. Not all businesses or all plants. Not seasonally adjusted. Quarterly observations only. Standard errors and original workbook links are in the Excel download. Source: '+CENSUS_PAGE)
     return item,rows
 
+def cps_transition_rates(items):
+    # Each row of the CPS matrix describes the same starting population.
+    origins = (
+        ('employed', ('lns17000000', 'lns17400000', 'lns17800000')),
+        ('unemployed', ('lns17100000', 'lns17500000', 'lns17900000')),
+        ('not in the labor force', ('lns17200000', 'lns17600000', 'lns18000000')),
+    )
+    by_id = {item['id']: item for item in items}
+    output = []
+    for origin, ids in origins:
+        if not all(key in by_id for key in ids):
+            continue
+        counts = pd.concat({key: by_id[key]['_levels'] for key in ids}, axis=1)
+        counts = counts.where(counts.ge(0))
+        total = counts.sum(axis=1, min_count=len(ids))
+        percentages = counts.div(total.where(total.gt(0)), axis=0) * 100
+        for key, (destination, _) in zip(ids, origins):
+            values = percentages[key]
+            if not values.notna().any():
+                continue
+            name = f'CPS transition rate: {origin.capitalize()} to {destination}'
+            if key == 'lns17100000':
+                name = 'Job finding rate (unemployed to employed)'
+            spec = dict(id=key+'_rate', name=name, group='Flows · CPS transition rates',
+                        frequency='Monthly', level_unit='Percent', seasonal_adjustment='SA')
+            definition = (
+                f'Share of people who were {origin} in the previous month and are {destination} in the current month. '
+                'The denominator sums all three BLS CPS flows from the same previous-month status. '
+                'Calculated from seasonally adjusted counts for people with a status in both months. '
+                'Months with any missing component or a zero denominator are blank. '
+                'Source: https://www.bls.gov/cps/cps_flows.htm'
+            )
+            item = measure(spec, values, 'Dashboard calculations · BLS',
+                           reported=True, unit='percent', definition=definition)
+            item['dashboard_only'] = True
+            output.append(item)
+    return output
+
+
 def derived(items):
     by={s['id']:s for s in items};output=[]
     def make(key,name,values,group,unit,definition,quarterly=False):
@@ -309,7 +348,7 @@ def derived(items):
         if key in by:
             s=by[key];v=s['_levels'].reindex(pd.period_range(s['_levels'].index[0],s['_levels'].index[-1],freq='M'))
             make(key+'_change',s['name']+' · Monthly change',v.diff(),'Employment · Monthly job changes' if key not in household else 'Employment · Household survey','thousands','First difference of the published seasonally adjusted employment level, in thousands. No interpolation. '+('Household-survey employment counts people, not payroll jobs.' if key in household else 'Establishment-survey payroll jobs; revisions and annual benchmarks incorporated.'))
-    return output
+    return output + cps_transition_rates(items)
 
 def weather_adjusted_payrolls(get):
     table=pd.read_excel(BytesIO(get(WEATHER_XLSX)),sheet_name='Data')

@@ -45,6 +45,28 @@ class LaborTests(unittest.TestCase):
         self.assertEqual(d['unemployment_gap']['through'],'2024-03')
         self.assertEqual(d['vacancy_unemployment']['_levels'].loc['2024-03'],2)
 
+    def test_cps_transition_rates_use_the_complete_origin_row(self):
+        months = pd.period_range('2024-01', periods=4, freq='M')
+        rows = [
+            (('lns17000000', 'lns17400000', 'lns17800000'), (900, 30, 70)),
+            (('lns17100000', 'lns17500000', 'lns17900000'), (25, 55, 20)),
+            (('lns17200000', 'lns17600000', 'lns18000000'), (50, 80, 1870)),
+        ]
+        items = [
+            dict(id=key, _levels=pd.Series([value, value if i else np.nan, 0, value], index=months))
+            for ids, values in rows for i, (key, value) in enumerate(zip(ids, values))
+        ]
+        rates = {item['id']: item for item in labor.cps_transition_rates(items)}
+        self.assertEqual(len(rates), 9)
+        for ids, values in rows:
+            for key, value in zip(ids, values):
+                item = rates[key+'_rate']
+                self.assertEqual(item['unit'], 'percent')
+                self.assertTrue(item['dashboard_only'])
+                expected = 100*value/sum(values)
+                pd.testing.assert_series_equal(item['_rates']['reported'],
+                    pd.Series([expected, np.nan, np.nan, expected], index=months, name=key))
+
     def test_caldara_labor_index_retains_provider_levels_and_units(self):
         raw=b'date,index_all_shortage,energy_shortage,food_shortage,industry_shortage,labor_shortage\n2016m1,10,1,2,3,4\n2016m2,20,2,4,6,8\n'
         item=labor.parse_caldara_labor(raw)[0]
