@@ -2418,6 +2418,21 @@ async function setScatterXAxis(command) {
   } else {draw();renderSources();}
   return {message:"Put "+model.x.name+" on the X axis."};
 }
+function swapScatterAxes() {
+  if (!scatterView) return {error:"Open a scatter plot to swap its X and Y axes.",keepChart:true};
+  let vertical=scatterView.y;
+  if (scatterView.secondY) {
+    const axes=[vertical,scatterView.secondY];
+    const key="swap-scatter-axes:"+JSON.stringify(axes);
+    const candidates=axes.map((axis,i)=>axis.id ? data.series.find(s=>s.id===axis.id) :
+      {id:"scatter_analysis_"+i,name:axis.analysis});
+    const index=candidates.findIndex(s=>s.id===commandChoiceOverrides?.get(key));
+    if (index<0) return {error:"Which Y series should swap with the X axis?",keepChart:true,
+      choiceKey:key,candidates,choiceLabels:candidates.map(legendSeriesName)};
+    vertical=axes[index];
+  }
+  return setScatterXAxis({series:vertical.analysis || "["+vertical.id+"]"});
+}
 function setScatterRegression(enabled) {
   if (!scatterView) return {error:"Open a scatter plot before adding a regression.",keepChart:true};
   scatterView={...scatterView,regression:enabled};
@@ -7494,6 +7509,8 @@ async function executeSubmittedChartCommand(input,prepared) {
     command={...command,series:resolved[0],other:resolved[1],...(resolved[2] ? {secondY:resolved[2]} : {})};
   }
   if (command?.action==="scatterXAxis") return setScatterXAxis(command);
+  if (command?.action==="swapScatterAxes" || scatterView && command?.action==="reorderStack" &&
+      /^(?:please )?reverse (?:the )?order[.!?]*$/i.test(input.trim())) return swapScatterAxes();
   if (command?.action==="switchInflationBasket") return switchInflationBasket(command.basket);
   if (command?.action==="switchLaborMeasure") return switchLaborMeasure(command,input);
   if (command?.action==="keepPlotted") {
