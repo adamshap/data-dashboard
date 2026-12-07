@@ -1,0 +1,197 @@
+"""Replay reviewed Chart Genie requests against a packaged or deployed site."""
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+import json
+import mimetypes
+import os
+from pathlib import Path
+import time
+from urllib.parse import unquote, urlsplit
+from urllib.request import urlopen
+
+from playwright.sync_api import Error, sync_playwright
+
+
+SITE = "https://adamshap.github.io/data-dashboard/"
+ENGINE = "https://chart-genie-engine.chart-genie-engine.workers.dev"
+CASES = Path(__file__).with_name("chart_genie_requests.json")
+
+SNAPSHOT = """async text => {
+    const reply = await runChartCommand(text);
+    const rendered = chart.data.datasets.filter(line =>
+        line.data.some(value => Number.isFinite(value) || Number.isFinite(value?.y)));
+    return {
+        message: reply.message || "", error: reply.error || "",
+        choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
+        clarifies: Boolean(reply.choiceKey || reply.completion || reply.stylePrompt),
+        selected, rendered: rendered.map(line => line.seriesId),
+        axes: rendered.map(line => line.yAxisID),
+        analyses: chartAnalysis.map(({kind, ids, level, growth}) => ({kind, ids, level, growth})),
+        rates: chartRates, scatterX: scatterView?.x?.id,
+        start: $("start").value, end: $("end").value,
+    };
+}"""
+
+
+def check_result(result, expected):
+    statements = {
+        "series": (sorted(result["selected"]) == sorted(expected.get("series", []))
+                   and set(result["rendered"]) == set(expected.get("series", []))),
+        "message": all(part in result["message"] for part in expected.get("message", [])),
+        "analysis": any(all(item.get(key) == value for key, value in expected.get("analysis", {}).items())
+                        for item in result["analyses"]),
+        "rates": all(result["rates"].get(key) == value for key, value in expected.get("rates", {}).items()),
+        "scatterX": result.get("scatterX") == expected.get("scatterX"),
+        "start": result["start"] == expected.get("start"),
+        "axisCount": len(set(result["axes"])) == expected.get("axisCount"),
+    }
+    if "months" in expected:
+        start, end = (item.split("-")[:2] for item in (result["start"], result["end"]))
+        duration = 12 * (int(end[0]) - int(start[0])) + int(end[1]) - int(start[1])
+        statements["months"] = duration in (expected["months"], expected["months"] - 1)
+    if not result["rendered"]:
+        return "empty chart"
+    return next((f"wrong {key}" for key in expected if not statements[key]), None)
+
+
+def run_case(page, case, url):
+    # Start on a fresh chart so a previous edit cannot satisfy a check.
+    page.goto(url, wait_until="domcontentloaded")
+    page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length >= 6", timeout=60_000)
+    for request in case.get("setup", []):
+        setup = page.evaluate(SNAPSHOT, request)
+        if setup["error"] or setup["clarifies"]:
+            return "miss", "setup did not complete", setup["error"] or request
+
+    before = page.evaluate("() => [...selected]")
+    result = page.evaluate(SNAPSHOT, case["request"])
+    clarification = case.get("clarification")
+    correct = case.get("result")
+    if result["clarifies"]:
+        if (clarification and clarification["question"] in result["error"]
+                and all(any(option in label for label in result["choices"])
+                        for option in clarification["choices"])
+                and result["selected"] == before):
+            if case.get("checkInput"):
+                field = page.locator("#chart-command")
+                field.fill(case["request"])
+                field.press("Enter")
+                page.get_by_text(clarification["question"], exact=False).first.wait_for(timeout=15_000)
+            return "clarification", None, None
+        return "miss", "unexpected clarification", result["error"]
+    if result["error"]:
+        return "miss", "request error", result["error"]
+    if correct is None:
+        return "miss", "expected clarification", result["message"]
+    problem = check_result(result, correct)
+    return ("miss", problem, result) if problem else ("correct", None, None)
+
+
+def wait_for_release(release):
+    for attempt in range(24):
+        try:
+            with urlopen(SITE + f"chart-genie-release.txt?run={release}&check={attempt}", timeout=10) as response:
+                if response.read().decode().strip() == release:
+                    return
+        except OSError:
+            pass
+        time.sleep(5)
+    raise RuntimeError(f"Pages did not serve Chart Genie release {release}.")
+
+
+def route_site(context, root):
+    def respond(route):
+        relative = unquote(urlsplit(route.request.url).path).removeprefix("/data-dashboard/")
+        file = (root / relative).resolve()
+        if not file.is_relative_to(root) or not file.is_file():
+            route.fulfill(status=404)
+            return
+        mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        route.fulfill(path=file, content_type=mime)
+
+    context.route(SITE + "**", respond)
+
+
+def route_engine(context, engine):
+    def respond(route):
+        # Preserve the browser's origin and use the normal Worker HTTP contract.
+        endpoint = urlsplit(route.request.url).path
+        response = route.fetch(url=engine + endpoint, max_redirects=0)
+        route.fulfill(response=response)
+
+    context.route(ENGINE + "/v1/**", respond)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path, help="Use a packaged dashboard checkout instead of Pages")
+    parser.add_argument("--engine", help="Use a local or staging Worker instead of production")
+    parser.add_argument("--release", help="Wait for this Pages deployment before testing")
+    parser.add_argument("--channel", help="Use a system browser channel such as chrome")
+    parser.add_argument("--viewport", choices=("desktop", "mobile", "both"), default="desktop")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    cases = json.loads(CASES.read_text(encoding="utf-8"))
+    page_url = SITE + "chart-genie.html"
+    if args.release:
+        wait_for_release(args.release)
+        page_url += f"?release={args.release}"
+    counts = {}
+    failures = defaultdict(list)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=args.channel)
+        for viewport, width in (("desktop", 1280), ("mobile", 390)):
+            if args.viewport not in (viewport, "both"):
+                continue
+            counts[viewport] = Counter(correct=0, clarification=0, miss=0)
+            context = browser.new_context(viewport={"width": width, "height": 850})
+            context.add_init_script("try { localStorage.setItem('skipgc', 't'); sessionStorage.clear(); } catch {}")
+            context.route("**/*goatcounter*", lambda route: route.abort())
+            context.route("https://chart-genie-feedback.chart-genie-engine.workers.dev/**",
+                          lambda route: route.abort())
+            if args.site:
+                route_site(context, args.site.resolve())
+            if args.engine:
+                route_engine(context, args.engine.rstrip("/"))
+            # Fresh navigation isolates in-memory chart state. The context
+            # retains the packaged catalog so the replay stays inexpensive.
+            page = context.new_page()
+            anchored = False
+            for case in cases:
+                if "asOf" in case or anchored:
+                    anchored = "asOf" in case
+                    page.clock.set_fixed_time(datetime.fromisoformat(case["asOf"])
+                                              if anchored else datetime.now(timezone.utc))
+                try:
+                    outcome, problem, detail = run_case(page, case, page_url)
+                except Error as error:
+                    outcome, problem, detail = "miss", "browser error", str(error).splitlines()[0]
+                counts[viewport][outcome] += 1
+                if problem:
+                    failures[(case["group"], problem)].append({
+                        "viewport": viewport, "request": case["request"], "detail": detail,
+                    })
+            context.close()
+    lines = ["### Chart Genie request replay", "",
+             "| Viewport | Correct | Appropriate clarifications | Misses |",
+             "| --- | ---: | ---: | ---: |"]
+    for viewport, values in counts.items():
+        lines.append(f"| {viewport} | {values['correct']} | {values['clarification']} | {values['miss']} |")
+    for (group, problem), rows in sorted(failures.items(), key=lambda item: -len(item[1])):
+        lines.append(f"- {group} / {problem} ({len(rows)}) — {rows[0]['request']}")
+    summary = "\n".join(lines)
+    print(summary, flush=True)
+    if destination := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(destination, "a", encoding="utf-8") as handle:
+            handle.write(summary + "\n")
+    if args.output:
+        args.output.write_text(json.dumps({"counts": counts, "groups": [
+            {"category": group, "problem": problem, "count": len(rows), "examples": rows[:3]}
+            for (group, problem), rows in failures.items()
+        ]}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

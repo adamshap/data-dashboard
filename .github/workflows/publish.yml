@@ -2,6 +2,7 @@ name: Publish dashboard
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
   workflow_call:
 permissions:
@@ -9,17 +10,18 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
       artifact_id: ${{ steps.site.outputs.artifact_id }}
+      release: ${{ steps.release.outputs.id }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -50,13 +52,35 @@ jobs:
           python automation/package_site.py --output _site
           node automation/tests/test_data_loader.js _site
           node automation/tests/test_chart_renderer.js _site
+      - name: Replay reviewed Chart Genie requests before publishing
+        timeout-minutes: 12
+        run: |
+          pip install -r automation/chart-genie-test-requirements.txt
+          python -m playwright install --with-deps chromium
+          python automation/tests/check_chart_genie_requests.py --site _site --output chart-genie-replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chart-genie-candidate-request-replay
+          path: chart-genie-replay.json
+          if-no-files-found: ignore
+      - name: Identify the Pages release
+        if: github.event_name != 'pull_request'
+        id: release
+        run: |
+          release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf '%s\n' "$release" > _site/chart-genie-release.txt
+          printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@v6
+        if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
         id: site
         with:
           path: _site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     permissions:
       actions: read
@@ -95,3 +119,32 @@ jobs:
       - uses: actions/deploy-pages@v5
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
+
+  check-live:
+    if: github.event_name != 'pull_request'
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Replay reviewed requests on the deployed site
+        env:
+          EXPECTED_RELEASE: ${{ needs.build.outputs.release }}
+        run: |
+          pip install -r automation/chart-genie-test-requirements.txt
+          python -m playwright install --with-deps chromium
+          python automation/tests/check_chart_genie_requests.py --release "$EXPECTED_RELEASE" \
+            --viewport both --output chart-genie-live.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chart-genie-live-request-replay
+          path: chart-genie-live.json
+          if-no-files-found: ignore

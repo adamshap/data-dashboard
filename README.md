@@ -18,6 +18,22 @@ Public files are packaged explicitly; automation and scratch files are excluded.
 
 Run `pip install -r automation/requirements.txt`, `python automation/update_all.py --force`, and `python -m unittest discover -s automation/tests`. Serve the root directory with a static HTTP server to preview.
 
+### Chart Genie request replay
+
+Pushes to main and pull requests replay the reviewed requests in
+`automation/tests/chart_genie_requests.json` against the packaged dashboard.
+Pages deployments replay the same cases on the live desktop and mobile views
+after the new release is available. The Actions summary separates correct
+results, appropriate clarifications, and misses. Its JSON artifact contains
+examples grouped by feature and failure. The cases are reviewed chart requests
+and follow-ups. The replay reports coverage on that set.
+
+Run the replay locally with
+`pip install -r automation/chart-genie-test-requirements.txt`,
+`python -m playwright install chromium`, and
+`python automation/tests/check_chart_genie_requests.py`. Pass `--site _site`
+to replay a packaged checkout or `--viewport both` for desktop and mobile.
+
 ## CPI and median inflation
 
 The PCE section of the series dropdown includes Cleveland Fed median PCE. The CPI section includes headline, core, median, 16% trimmed mean, sticky-price, flexible-price, core sticky-price and core flexible-price CPI. The grouped dropdown permits cross-family comparisons; the table shows only selected chart series. There are 46 inflation indicators (including the NY Fed model trend), 12 expectations measures and ISMI, 59 series in total.
