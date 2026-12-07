@@ -8666,13 +8666,13 @@ async function executeChartCommand(input,prepared) {
   return {message:"Updated "+name+"."};
 }
 
-function reportUnanswered(text,reason) {
+function reportChartSubmission(text,outcome,reason) {
   if (!chartGenie || !text.trim() || navigator.globalPrivacyControl || navigator.doNotTrack==="1") return;
   try {if (localStorage.getItem("skipgc")==="t") return;} catch {}
   const type=chart?.config.type;
-  const row={text:text.slice(0,600),reason:reason.slice(0,600),chart:["scatter","bar","line"].includes(type)?type:"other",
+  const row={text:text.slice(0,600),outcome,reason:reason.slice(0,600),chart:["scatter","bar","line"].includes(type)?type:"other",
     series:selected.filter(id=>/^[a-z0-9_-]{1,90}$/i.test(id)).slice(0,8)};
-  void fetch("https://chart-genie-feedback.chart-genie-engine.workers.dev/v1/unanswered",{
+  void fetch("https://chart-genie-feedback.chart-genie-engine.workers.dev/v1/requests",{
     method:"POST",credentials:"omit",referrerPolicy:"no-referrer",keepalive:true,
     headers:{"Content-Type":"application/json"},body:JSON.stringify(row)
   }).catch(()=>{});
@@ -8704,7 +8704,7 @@ function initChartCommands() {
       </div>
       <button type="submit">Run</button>
     </form>
-    ${chartGenie ? '<small id="command-privacy">To improve Chart Genie, unanswered requests and their errors are saved privately for 30 days. Please omit personal details.</small>' : ''}
+    ${chartGenie ? '<small id="command-privacy">To improve Chart Genie, submitted requests and their outcomes are saved privately for 30 days. Please omit personal details.</small>' : ''}
     <div class="command-assist">
       <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
       <p id="command-help" class="command-keyboard" hidden>Tab to complete</p>
@@ -8744,7 +8744,7 @@ function initChartCommands() {
   function resumeSeries(prompt,id) {
     if (input.readOnly || pendingSeries!==prompt) return;
     pendingSeries=undefined;
-    void submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key,id));
+    return submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key,id));
   }
   function showSeriesPrompt(outcome,parts,choices) {
     const prompt={parts,choices,key:outcome.choiceKey,items:outcome.candidates,labels:outcome.choiceLabels,compactLabels:outcome.compactLabels,
@@ -9004,24 +9004,32 @@ function initChartCommands() {
     event.preventDefault();
     const submitted=input.value;
     if (!submitted.trim() || input.readOnly) return;
+    try {
+      const response=await handleSubmission(submitted);
+      if (response) reportChartSubmission(submitted,response.status,response.reason);
+    } catch (error) {
+      reportChartSubmission(submitted,"failed","Unable to run that command.");
+      throw error;
+    }
+  };
+  async function handleSubmission(submitted) {
     let interpretation;
     const pointLabel=scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted));
     try {interpretation=pointLabel ? {commands:[{text:submitted,command:pointLabel}]} : await requestChartGenie("interpret",submitted);}
-    catch {if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent="Chart Genie is temporarily unavailable. Try again.";reportUnanswered(submitted,result.textContent);}return;}
-    if (submitted!==input.value || input.readOnly) return;
+    catch {if (input.value===submitted && !input.readOnly) {markUnanswered(true);result.textContent="Chart Genie is temporarily unavailable. Try again.";}return {status:"failed",reason:"Chart Genie is temporarily unavailable. Try again."};}
+    if (submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
     const parts=interpretation.commands.map(command=>command.text);
-    if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return;}
+    if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return {status:"clarification",reason:result.textContent};}
     if (correctableEdit?.awaitingName && parts.length===1 &&
         !/^(?:plot|show|compare|undo|scratch|remove|add|drop|make|put|change|graph|chart)\b/i.test(submitted)) {
       const edit=correctableEdit, answer=interpretation.commands[0]?.command;
       const match=findCommandSeries(answer?.action==="range" ? answer.series : submitted,data.series);
       const ids=answer?.candidates || (match.series ? [match.series.id] : (match.candidates || []).map(item=>item.id));
       edit.replacements=ids.filter(id=>id!==edit.target && !edit.before.selected.includes(id));
-      if (!edit.replacements.length) {result.textContent="Enter a different series to add in its place.";return;}
+      if (!edit.replacements.length) {result.textContent="Enter a different series to add in its place.";return {status:"clarification",reason:result.textContent};}
       const request=edit.awaitingName;
       delete edit.awaitingName;
-      await submitCommands([request]);
-      return;
+      return submitCommands([request]);
     }
     if (pendingOperand) {
       const prompt=pendingOperand;
@@ -9031,8 +9039,7 @@ function initChartCommands() {
           (!answer || ["catalogSeriesChoice","range","catalogQuestion","stockIndex"].includes(answer.action))) {
         const operand=answer?.action==="catalogSeriesChoice" ? {...answer,label:submitted} :
           {label:submitted,series:answer?.series || (answer?.indexes?.length===1 ? "["+answer.indexes[0]+"]" : submitted)};
-        await submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key+":replacement",operand));
-        return;
+        return submitCommands(prompt.parts,new Map(prompt.choices).set(prompt.key+":replacement",operand));
       }
     }
     if (pendingSeries && parts.length===1 && parts[0]!==pendingSeries.parts[0]) {
@@ -9040,7 +9047,7 @@ function initChartCommands() {
       const reply=typedChoice(parts[0],prompt.items.length);
       if (reply.retry) {
         result.firstChild.textContent="Choose one of the listed options, or enter a new chart request. ";
-        return;
+        return {status:"clarification",reason:result.firstChild.textContent};
       }
       const answer=reply.name.replace(/ one$/i,"");
       const answerKey=commandSeriesKey(answer);
@@ -9055,12 +9062,12 @@ function initChartCommands() {
         prompt.items[labelIndex] || prompt.items[compactIndex] || prompt.items.find(item=>item.id===answerKey) ||
         (!newQuestion && (findCommandSeries(answer,prompt.items).series ||
           ((prompt.catalogChoices || prompt.allowCatalogChoice) && findCommandSeries(answer,prompt.catalogChoices || data.series).series)));
-      if (match) {resumeSeries(prompt,match.id);return;}
+      if (match) return resumeSeries(prompt,match.id);
     }
     pendingSeries=undefined;
     if (pendingReference && parts.length===1 && /^(?:yes|no)[.!]?$/i.test(parts[0])) {
       labelReference(pendingReference,/^yes/i.test(parts[0]));
-      return;
+      return {status:"worked",reason:"Applied reference-label choice."};
     }
     pendingReference=undefined;
     if (pendingStyle && parts.length===1) {
@@ -9070,21 +9077,21 @@ function initChartCommands() {
         rememberChartEdit(before,!outcome.error && !outcome.stylePrompt && pendingStyle.command,outcome.chosenId);
         showStylePrompt(outcome);
         if (!outcome.error && !outcome.stylePrompt) rememberViewPreferences();
-        return;
+        return {status:outcome.stylePrompt?"clarification":outcome.error?"failed":"worked",reason:outcome.error || outcome.message || "Applied style choice."};
       }
       if (!interpretation.commands[0]?.command) {
         showStylePrompt({message:pendingStyle.targets ? "Which plotted series should I change?" : "Enter a color name, hex code, or RGB value.",
           stylePrompt:pendingStyle});
-        return;
+        return {status:"clarification",reason:result.textContent};
       }
     }
     pendingStyle=undefined;
-    await submitCommands(parts,new Map(),new Map(interpretation.commands.map(command=>[command.text,command.command])),submitted);
-  };
-  async function submitCommands(parts,choices=new Map(),interpreted=new Map(),submitted=parts.join("; ")) {
-    if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return;}
+    return submitCommands(parts,new Map(),new Map(interpretation.commands.map(command=>[command.text,command.command])));
+  }
+  async function submitCommands(parts,choices=new Map(),interpreted=new Map()) {
+    if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return {status:"failed",reason:result.textContent};}
     const submit=form.querySelector("button");
-    if (submit.disabled) return;
+    if (submit.disabled) return {status:"failed",reason:"Another command is running."};
     clearTimeout(suggestionTimer);
     suggestionRequest?.abort();
     guide.open=false;
@@ -9096,6 +9103,7 @@ function initChartCommands() {
     result.textContent="";
     const messages=[];
     let completion,referencePrompt,styleOutcome,seriesOutcome,completedChart,showHelp;
+    let status="worked", reason="Command completed.";
     const links=[];
     commandChoiceOverrides=choices;
     try {
@@ -9119,6 +9127,10 @@ function initChartCommands() {
         showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
         messages.push(outcome.error || outcome.message);
+        reason=outcome.error || outcome.message || "Command completed.";
+        if (outcome.stylePrompt || outcome.completion || outcome.referencePrompt || outcome.missingOperand ||
+            (outcome.candidates?.length && outcome.choiceKey) || correctableEdit?.awaitingName) status="clarification";
+        else if (outcome.error) status="failed";
         if (outcome.links) links.push(...outcome.links);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
         if (outcome.stylePrompt) {styleOutcome=outcome;break;}
@@ -9137,7 +9149,6 @@ function initChartCommands() {
             input.value="";
             break;
           }
-          reportUnanswered(submitted,outcome.error);
           if (parsed?.action!=="scatterPlot") messages.push("Closest suggestions below.");
           updateSuggestions(full,outcome.suggestions);
           break;
@@ -9160,7 +9171,7 @@ function initChartCommands() {
       }
     } catch (error) {
       markUnanswered(true);
-      reportUnanswered(submitted,"Unable to run that command.");
+      status="failed";reason="Unable to run that command.";
       console.error("Chart command failed",error);
       result.textContent=[...messages,"Unable to run that command."].join(" ");
     } finally {
@@ -9177,6 +9188,7 @@ function initChartCommands() {
         syncPrediction();
       }
     }
+    return {status,reason};
   }
   document.querySelector(".toolbar").before(panel);
   updateSuggestions();
