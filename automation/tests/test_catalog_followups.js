@@ -25,3 +25,15 @@ const group=[
 assert.deepEqual(Array.from(context.catalogFollowupIds("total private measure",[group],new Set())),["a","b"]);
 assert.equal(context.catalogFollowupIds("total private measure",[group],new Set(["total private"])),null);
 
+Object.assign(context,{chartGenie:true,scatterView:null,selected:["original","added"],
+  lastChartPlot:{kind:"series",ids:["added"]},data:{series:[
+    {id:"original",name:"First measure"},{id:"added",name:"Second measure"},{id:"next",name:"Third measure"}]},
+  chartGenieGroups:()=>[["group",["original","added","next"]]],pickerContributionGroups:()=>[]});
+assert.equal(context.contextualAddition("pls remvoe that line thanks").series,"[added]");
+const change=context.contextualAddition("can you swich it to Third measure versoin");
+assert.equal(change.source,"added");
+assert.deepEqual(Array.from(change.candidates),["next"]);
+context.lastChartPlot={kind:"series",ids:["original","added"]};
+assert.equal(context.contextualAddition("drop that one").action,"catalogEditSource");
+assert.equal(context.recentCatalogEdit("drop that one","original").series,"[original]");
+assert.equal(context.contextualAddition("switch it to a bar chart"),null);

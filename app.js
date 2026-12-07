@@ -7075,7 +7075,10 @@ async function repeatChart(command,input) {
       if (original.id===id && !override) return [];
       const target=snapshot.series.find(s=>s.id===id);
       const item=quarterly ? asQuarterlySeries(target,snapshot.dates) : target;
-      return [{id,original,...repeatRate(original,item,selectedSeriesRate(original,"series"),override)}];
+      const inherited=repeatRate(original,item,selectedSeriesRate(original,"series"),override);
+      if (inherited.error && command.useDestinationDefault && !override)
+        return [{id,original,rate:selectedSeriesRate(item,"series")}];
+      return [{id,original,...inherited}];
     });
     const unavailable=edits.find(edit=>edit.error);
     if (unavailable) return unavailable;
@@ -7481,19 +7484,82 @@ function catalogFollowupKey(text) {
   return text.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/\s+/g," ").trim();
 }
 
-function catalogFollowupIds(label,groups,globalNames) {
+function catalogFollowupIds(label,groups,globalNames,preferGroup=false) {
   const key=catalogFollowupKey(label).replace(/ (?:measure|version|series|one|line)$/,"");
   const exact=groups.flatMap(group=>group.filter(s=>s.key===key));
   if (exact.length) return [...new Set(exact.map(s=>s.id))];
-  if (globalNames.has(key) || key.length<2) return null;
+  if ((!preferGroup && globalNames.has(key)) || key.length<2) return null;
   const found=groups.flatMap(group=>group.filter(s=>(" "+s.key+" ").includes(" "+key+" ") ||
     s.parts.includes(key)));
   return found.length ? [...new Set(found.map(s=>s.id))] : null;
 }
 
 let followupCatalog;
+function chartFollowupCatalog() {
+  if (followupCatalog?.series!==data.series || followupCatalog.count!==data.series.length) {
+    const byId=new Map(data.series.map(s=>[s.id,s]));
+    const names=new Set(),byGroup=new Map(),exact=new Map();
+    for (const [,members] of chartGenieGroups(pickerContributionGroups())) {
+      const group=members.map(id=>{
+        const key=catalogFollowupKey(byId.get(id).name);
+        names.add(key);
+        if (!exact.has(key)) exact.set(key,[]);
+        exact.get(key).push(id);
+        return {id,key,parts:key.split(/\s*[·,:()]\s*/).filter(Boolean)};
+      });
+      for (const id of members) byGroup.set(id,group);
+    }
+    followupCatalog={series:data.series,count:data.series.length,names,byGroup,exact};
+  }
+  return followupCatalog;
+}
+function normalizeCatalogEdit(input) {
+  return input.trim().replace(/[?!.]+$/,"")
+    .replace(/ (?:please|pls|plz|for me|thanks|thx|if you can)$/i,"")
+    .replace(/ (meausre|versoin|lien)$/i,(_,word)=>" "+({meausre:"measure",versoin:"version",lien:"line"})[word.toLowerCase()])
+    .replace(/^(?:(?:please|pls|plz|can you|could u|now|also) )*(ad|incldue|swich|replce|remvoe)\b/i,
+      (_,verb)=>({ad:"add",incldue:"include",swich:"switch",replce:"replace",remvoe:"remove"})[verb.toLowerCase()]);
+}
+function catalogDestinationKey(label) {
+  return catalogFollowupKey(label).replace(/ (?:measure|version|series|one|line)$/,"");
+}
+function catalogEditMatches(label,groups,catalog) {
+  const exact=catalog.exact.get(catalogDestinationKey(label)) || [];
+  const matches=catalogFollowupIds(label,groups,catalog.names,/ (?:one|measure|version)$/i.test(label)) || [];
+  return [...new Set([...matches,...exact])];
+}
+function recentCatalogEdit(input,chosen) {
+  if (!/\b(?:switch|swap|replace|change|remove|drop|rm|take|get rid)\b/i.test(input)) return null;
+  const text=input.toLowerCase().replace(/^(?:(?:please|pls|plz|can you|could u|now|also) )+/,"");
+  const swap=catalogSwitchRequest.exec(text);
+  const remove=!swap && catalogRemoveRequest.test(text);
+  if (!swap && !remove) return null;
+  if (lastChartPlot?.kind==="analysis" || scatterView) return null;
+  const focus=chosen || (lastChartPlot?.kind==="series" && lastChartPlot.ids.length===1 && selected.includes(lastChartPlot.ids[0])
+    ? lastChartPlot.ids[0] : selected.length===1 ? selected[0] : null);
+  if (!focus) {
+    if (swap) {
+      const label=swap[1].replace(/^the /,""),catalog=chartFollowupCatalog();
+      const groups=[...new Set(selected.map(id=>catalog.byGroup.get(id)).filter(Boolean))];
+      if (!breadthFollowup(label,selected) && !catalogEditMatches(label,groups,catalog).length) return null;
+    }
+    return {action:"catalogEditSource",input};
+  }
+  if (remove) return {action:"deselect",series:"["+focus+"]"};
+  const label=swap[1].replace(/^the /,"");
+  const catalog=chartFollowupCatalog(),group=catalog.byGroup.get(focus);
+  const ids=breadthFollowup(label,[focus]) || catalogEditMatches(label,group ? [group] : [],catalog);
+  if (!ids?.length) return null;
+  return {action:"catalogSwitch",source:focus,candidates:ids};
+}
+const catalogEditReference="(?:it|that(?: one| line| measure)?|the (?:one (?:i just added|we just switched to)|most recent line))";
+const catalogSwitchRequest=new RegExp("^(?:switch|swap|replace|change) "+catalogEditReference+" (?:to|for|with) (.+)$");
+const catalogRemoveRequest=new RegExp("^(?:(?:remove|drop|rm|get rid of) "+catalogEditReference+"|take "+catalogEditReference+" off)$");
 function contextualAddition(input) {
   if (!chartGenie || !selected.length) return null;
+  input=normalizeCatalogEdit(input);
+  const edit=recentCatalogEdit(input);
+  if (edit) return edit;
   const label=followupLabel(input);
   const fragment=input.trim().replace(/[?.!]+$/,"");
   const bare=!label && /weight|wtd|<|≥|>=|below|under|at least|negative|deflation|or higher|or more/i.test(fragment);
@@ -7501,21 +7567,9 @@ function contextualAddition(input) {
   let ids=breadthFollowup(label || fragment,selected);
   if (!label && !ids) return null;
   if (!ids) {
-    if (followupCatalog?.series!==data.series || followupCatalog.count!==data.series.length) {
-      const byId=new Map(data.series.map(s=>[s.id,s]));
-      const names=new Set(),byGroup=new Map();
-      for (const [,members] of chartGenieGroups(pickerContributionGroups())) {
-        const group=members.map(id=>{
-          const key=catalogFollowupKey(byId.get(id).name);
-          names.add(key);
-          return {id,key,parts:key.split(/\s*[·,:()]\s*/).filter(Boolean)};
-        });
-        for (const id of members) byGroup.set(id,group);
-      }
-      followupCatalog={series:data.series,count:data.series.length,names,byGroup};
-    }
-    const groups=[...new Set(selected.map(id=>followupCatalog.byGroup.get(id)).filter(Boolean))];
-    ids=catalogFollowupIds(label,groups,followupCatalog.names);
+    const catalog=chartFollowupCatalog();
+    const groups=[...new Set(selected.map(id=>catalog.byGroup.get(id)).filter(Boolean))];
+    ids=catalogEditMatches(label,groups,catalog);
   }
   if (!ids?.length) return null;
   return ids.length===1 ? {action:"select",series:"["+ids[0]+"]",addToChart:true} :
@@ -7567,6 +7621,21 @@ async function executeSubmittedChartCommand(input,prepared) {
     return StockIndexes.show(parsedCommand,context);
   }
   let command=parsedCommand;
+  if (command?.action==="catalogEditSource") {
+    const key="catalog-edit-source:"+input.toLowerCase(),id=commandChoiceOverrides?.get(key);
+    if (!selected.includes(id)) return {error:"Which plotted line do you mean?",choiceKey:key,candidates:chartSeries()};
+    command=recentCatalogEdit(command.input,id);
+    if (!command) return {error:"Which measure should replace that line?"};
+  }
+  if (command?.action==="catalogSwitch") {
+    const key="catalog-switch:"+input.toLowerCase();
+    const id=command.candidates.length===1 ? command.candidates[0] : commandChoiceOverrides?.get(key);
+    if (!command.candidates.includes(id)) return {error:"Which replacement measure?",choiceKey:key,
+      candidates:command.candidates.map(id=>data.series.find(s=>s.id===id)),choiceLabels:command.candidates.map(id=>{
+        const s=data.series.find(item=>item.id===id);return s.name+" · "+(s.unit || id);
+      })};
+    command={action:"repeatChart",replace:"["+command.source+"]",series:"["+id+"]",useDestinationDefault:true};
+  }
   if (command?.action==="basketOrComparison") {
     const key="basket-or-comparison:"+input.toLowerCase(), choice=commandChoiceOverrides?.get(key);
     if (!choice) return {error:"Did you want two series or one inflation basket?",choiceKey:key,
