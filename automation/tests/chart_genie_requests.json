@@ -1,4 +1,7 @@
 [
+  {"group": "labor flows", "request": "plot U to E against U to N", "result": {"series": ["lns17100000", "lns17900000"]}},
+  {"group": "labor flows", "request": "compare rate of U to E with E to U counts", "result": {"series": ["lns17100000_rate", "lns17400000"], "axisCount": 2}},
+  {"group": "labor flows", "request": "can I see UE rate alongside NE rate and E-U rate", "result": {"series": ["lns17100000_rate", "lns17200000_rate", "lns17400000_rate"]}},
   {"group": "price series", "request": "plot CPI", "result": {"series": ["cpi"]}},
   {"group": "price series", "request": "plot Core PCE", "result": {"series": ["core"]}},
   {"group": "housing activity", "request": "show indicators for tracking housing activity", "result": {"series": ["housing_starts", "housing_permits", "mortgage_rate_30y"]}},
