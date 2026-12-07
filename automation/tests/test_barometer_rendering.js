@@ -13,9 +13,13 @@ class Node {
  querySelectorAll(){return [];}
  querySelector(key){this.nodes??={};return this.nodes[key]??=new Node();}
 }
-const kinds=['inflation-3','inflation-12','activity','gdp-forecast','wage','tightness','employment'];
+const kinds=['inflation-3','inflation-12','activity','gdp-forecast','gdp-year-forecast','wage','tightness','employment'];
 const roots=kinds.map(k=>{const n=new Node();n.id=k+'-barometer';return n;});
-const payload=kind=>({version:'v1',model:kind.startsWith('inflation-')||kind==='activity'||kind==='gdp-forecast'?'ridge':'xgboost',target_end:'2027-01',estimator_method:kind==='activity'?'ridge-gdp-consensus-surprise-v1':kind==='gdp-forecast'?'ridge-next-quarter-gdp-consensus-surprise-v1':kind==='employment'?'xgboost-payroll-consensus-residual-v2':'xgboost-labor-v1',kind:kind==='gdp-forecast'?'next_quarter_gdp':kind,
+const payload=kind=>kind==='gdp-year-forecast'?{
+ ...payload('gdp-forecast'),kind:'one_year_gdp',estimator_method:'ridge-one-year-gdp-consensus-surprise-v1',
+ target_rate:'four_quarter_growth',target_quarter:'2027Q4',
+ history:payload('gdp-forecast').history.map(row=>({...row,target_period:row.target_period.replace(/Q.$/,'Q4')}))
+}:({version:'v1',model:kind.startsWith('inflation-')||kind==='activity'||kind==='gdp-forecast'?'ridge':'xgboost',target_end:'2027-01',estimator_method:kind==='activity'?'ridge-gdp-consensus-surprise-v1':kind==='gdp-forecast'?'ridge-next-quarter-gdp-consensus-surprise-v1':kind==='employment'?'xgboost-payroll-consensus-residual-v2':'xgboost-labor-v1',kind:kind==='gdp-forecast'?'next_quarter_gdp':kind,
  target_rate:kind==='inflation-12'?'forward_twelve_month':kind==='inflation-3'?'forward_three_month_annualized':kind==='employment'?'monthly_change':kind==='tightness'?'level':'quarterly_annualized',forecast_horizon_months:kind==='inflation-12'?12:3,units:kind==='employment'?'thousands':kind==='tightness'?'ratio':'percent',
  as_of:kind.startsWith('inflation-')?'2026-11':'2026-12-01',as_of_month:'2026-12',target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':'2026Q4',target_quarter:kind==='gdp-forecast'?'2027Q1':'2026Q4',
  value:4.1, consensus:4.5, predicted_surprise:-.4,
@@ -25,7 +29,7 @@ const payload=kind=>({version:'v1',model:kind.startsWith('inflation-')||kind==='
 const ready=[];
 const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS:()=>new Node(),addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready.push(fn);}},
  window:{matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(){}},setInterval(){},
- fetch:async url=>({ok:true,json:async()=>payload(url.startsWith('activity')?'activity':url.startsWith('gdp-forecast')?'gdp-forecast':url.startsWith('wage')?'wage':url.startsWith('tightness')?'tightness':url.startsWith('employment')?'employment':url.startsWith('barometer-year')?'inflation-12':'inflation-3')})});
+ fetch:async url=>({ok:true,json:async()=>payload(url.startsWith('activity')?'activity':url.startsWith('gdp-forecast')?'gdp-forecast':url.startsWith('gdp-year-forecast')?'gdp-year-forecast':url.startsWith('wage')?'wage':url.startsWith('tightness')?'tightness':url.startsWith('employment')?'employment':url.startsWith('barometer-year')?'inflation-12':'inflation-3')})});
 (async()=>{
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),ctx);
  await Promise.all(ready.map(fn=>fn()));
@@ -45,6 +49,10 @@ const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS
   if(kinds[i]==='gdp-forecast'){
     assert.equal(root.querySelector('.barometer-period').textContent,'2027 Q1 · annualized');
     assert.equal(root.querySelector('.barometer-reading').attrs.title,'Survey consensus 4.50%');
+  }
+  if(kinds[i]==='gdp-year-forecast'){
+    assert.equal(root.querySelector('.barometer-period').textContent,'2027 Q4 · 4-quarter growth');
+    assert.match(root.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-date').textContent,/2027 Q4/);
   }
   if(kinds[i]==='activity')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% potential growth');
  }

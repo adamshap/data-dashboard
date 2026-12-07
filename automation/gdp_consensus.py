@@ -121,7 +121,8 @@ def features(archives, when):
         return 100*((recent.mean()/prior.mean())**4-1)
 
     jobless=histories['unemployment'].rolling(3).mean()
-    return dict(trailing_average=trailing,gdp_growth=yoy(gdp,4),
+    trailing_annual=float((100*(gdp/gdp.shift(4)-1)).tail(40).mean())
+    return dict(trailing_average=trailing,trailing_annual_average=trailing_annual,gdp_growth=yoy(gdp,4),
                 consumption_growth=yoy(histories['consumption'],4),payroll_growth=growth_three_month(histories['payroll']),
                 production_growth=growth_three_month(histories['production']),housing_growth=yoy(histories['housing'],12),
                 unemployment_gap=jobless.iloc[-1]-jobless.tail(12).min())
