@@ -1,4 +1,7 @@
 [
+  {"group": "supply conditions", "request": "can you show indicators of supply pressure", "result": {"series": ["gscpi", "bbscdi", "shortage"]}},
+  {"group": "labor tightness", "request": "could u plot indicators of labor market tightness", "result": {"series": ["vacancy_unemployment", "unrate", "jtsqur"]}},
+  {"group": "inflation pressures", "request": "can you show gauges of inflation pressures from 2012-01 to 2024-12", "result": {"series": ["headline", "core", "trimmed"], "start": "2012-01"}},
   {"group": "real activity", "request": "plot some indicators of economic growth", "result": {"series": ["real_gdp", "industrial_production", "payems_change"]}},
   {"group": "real activity", "request": "chart real activity indicators", "result": {"series": ["real_gdp", "industrial_production", "payems_change"]}},
   {"group": "consumer demand", "request": "plot some indicators of consumer demand", "result": {"series": ["real_pce", "real_retail", "consumer_sentiment"]}},
