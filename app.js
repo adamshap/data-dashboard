@@ -7825,7 +7825,7 @@ function requestPlotLabel(command,target) {
 function applyPlotStyleRequest(command,target) {
   if (command.action==="axis") return assignChartAxis(command,target);
   if (command.action==="deselect") return removeContextualSeries(command,target);
-  return command.action==="labelSeries" ? requestPlotLabel(command,target) : requestPlotColor(command,target);
+  return command.action==="labelSeries" ? requestPlotLabel(command,target) : requestPlotAppearance(command,target);
 }
 async function removeContextualSeries(command,chosen) {
   const targets=plottedStyleTargets();
@@ -7844,7 +7844,7 @@ async function removeContextualSeries(command,chosen) {
   if (!targets.length) return {error:"There are no series to remove."};
   return {message:"Which plotted series should I remove?",stylePrompt:{command,targets}};
 }
-function requestPlotColor(command,target) {
+function requestPlotAppearance(command,target) {
   if (command.colorName && !command.color) return {error:"Enter a color name, hex code, or RGB value."};
   const targets=plottedStyleTargets().filter(option=>!command.targetType || option.dataset.type===command.targetType);
   if (!targets.length) return {error:command.targetType ? "There are no "+(command.targetType==="bar" ? "bars" : "lines")+" on the chart."
@@ -7872,6 +7872,15 @@ function requestPlotColor(command,target) {
   } else if (targets.length>1 && !all) {
     return {message:"Which series should I change?",stylePrompt:{command,targets}};
   } else target=targets[0];
+  if (command.action==="linePattern") {
+    const {line}=command;
+    const style={line,type:"line",...(line==="bold" || line==="regular" ? {width:undefined} : {})};
+    if (target.analysis) target.analysis.style={...target.analysis.style,...style};
+    else chartStyles[target.id]={...chartStyles[target.id],...style};
+    draw();
+    if (command.period && setCommandDateRange(command.period)) draw();
+    return {message:"Changed "+target.label+" to a "+(line==="regular" ? "solid" : line)+" line."};
+  }
   if (command.adjustment) {
     const {widthFactor,color,factor}=command.adjustment;
     const matches=all ? targets : [target];
@@ -8055,7 +8064,7 @@ async function executeChartCommand(input,prepared) {
   const intent=ChartCommands.chartRequestIntent(command,input);
   if (command.action==="axis" && !command.period) return assignChartAxis(command);
   if (command.action==="labelSeries") return requestPlotLabel(command);
-  if (command.action==="color") return requestPlotColor(command);
+  if (command.action==="color" || command.action==="linePattern") return requestPlotAppearance(command);
   if (command.action==="stackPlotted") return setContributionStack(command.enabled);
   if (command.action==="stackContributionAdd") return addToContributionStack(command.parts);
   if (command.action==="reorderStack") return reorderStack(command);
@@ -8710,7 +8719,7 @@ function initChartCommands() {
     }
     const colorName=text.trim().toLowerCase().replace(/^(?:to|as|in|make it) /,"").replace(/[.!?]+$/,"");
     const color=ChartCommands.commandColor(colorName);
-    return color && requestPlotColor({...prompt.command,colorName,color},prompt.target);
+    return color && requestPlotAppearance({...prompt.command,colorName,color},prompt.target);
   }
   const labelReference=(prompt,show)=>{
     pendingReference=undefined;
