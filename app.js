@@ -98,7 +98,7 @@ if(savedView) {
         (min===undefined || max===undefined || min<max)) chartYBounds[id]={min,max};
   }
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
@@ -349,8 +349,12 @@ function seriesLineStyle(s) {
   const style=typeof chartStyles!=="undefined" ? chartStyles[s.id] : undefined;
   return lineStyleFor(style?.line,style?.width);
 }
+function datasetLinePattern(dataset) {
+  return dataset.borderDash?.[0] === 2 ? "dotted" : dataset.borderDash?.length ? "dashed" : "regular";
+}
+
 function lineStyleFor(style,width) {
-  return { width: width ?? (style === "bold" ? 4 : 2.4), dash: style === "dashed" ? [8, 5] : [] };
+  return { width: width ?? (style === "bold" ? 4 : 2.4), dash: style === "dashed" ? [8, 5] : style === "dotted" ? [2, 4] : [] };
 }
 function barWidthOptions(barWidth=.72) {
   return {barPercentage:barWidth,maxBarThickness:32*barWidth/.72};
@@ -4048,9 +4052,9 @@ function initChartStyleMenu() {
     setChartStyle({color});
     colorInput.value=color;
   });
-  for (const line of ["regular","bold","dashed"]) {
+  for (const line of ["regular","bold","dashed","dotted"]) {
     const button=document.createElement("button");button.type="button";button.dataset.line=line;
-    button.textContent=line[0].toUpperCase()+line.slice(1);button.onclick=()=>setChartStyle(line==="dashed" ? {line} : {line,width:undefined});
+    button.textContent=line[0].toUpperCase()+line.slice(1);button.onclick=()=>setChartStyle(["dashed","dotted"].includes(line) ? {line} : {line,width:undefined});
     chartStyleMenu.querySelector(".style-lines").append(button);
   }
   chartStyleMenu.addEventListener("click",event=>{
@@ -4066,7 +4070,7 @@ function configureStyleTrigger(button,dataset,target,label) {
   button.style.setProperty("--series-color",dataset.borderColor);
   button.style.setProperty("--series-weight",dataset.borderWidth+"px");
   button.dataset.type=dataset.type;
-  button.dataset.line=dataset.borderDash?.length ? "dashed" : "regular";
+  button.dataset.line=datasetLinePattern(dataset);
   button.setAttribute("aria-label","Style: "+label);
   button.title="Change series style";
   button.onclick=()=>openChartStyle(target,button.getBoundingClientRect());
@@ -4079,7 +4083,7 @@ function refreshChartStyleMenu() {
   chartStyleMenu.querySelector("h3").textContent=label;
   chartStyleMenu.querySelectorAll("[data-color]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.color===dataset.borderColor)));
   const style=analysis ? chartAnalysis[styledSeries].style : chartStyles[styledSeries];
-  const line=style?.line || (dataset.borderDash?.length ? "dashed" : "regular");
+  const line=style?.line || (datasetLinePattern(dataset));
   chartStyleMenu.querySelectorAll("[data-line]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.line===line)));
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button =>
     button.setAttribute("aria-pressed",String(button.dataset.chartStyle===dataset.type)));
@@ -5258,7 +5262,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
     const isGap=!command.gapBenchmark && (command.selectedGap || command.gapInput);
-    const line=["regular","bold","dashed"].includes(style?.line) ? lineStyleFor(style.line,style.width)
+    const line=["regular","bold","dashed","dotted"].includes(style?.line) ? lineStyleFor(style.line,style.width)
       : isGap ? lineStyleFor("regular",style?.width) : {width:style?.width ?? 1.8,dash:[5,4]};
     const unit=command.sourceUnit || original.unit;
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
@@ -5290,7 +5294,7 @@ function renderChartAnalysis(overlays) {
       line.style.color=overlay?.borderColor || "#647783";
       if (overlay) {
         line.dataset.type=overlay.type;
-        line.style.borderBottomStyle=overlay.borderDash.length ? "dashed" : "solid";
+        line.style.borderBottomStyle=overlay.borderDash[0] === 2 ? "dotted" : overlay.borderDash.length ? "dashed" : "solid";
       }
     }
     const label=document.createElement("span");
@@ -6889,7 +6893,7 @@ async function transformPlottedSeries(command) {
     const name=source?.label || legendSeriesName(item);
     const next={kind:command.kind,trend:command.trend,period:command.period,years:command.years,ids:source?.ids || [item.id],
       quarterly:quarterlyChart(),sourceUnit:command.kind==="log" ? "log units" : dataset.unit,
-      style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:benchmark || dataset.borderDash?.length ? "dashed" : "regular",
+      style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:benchmark ? "dashed" : datasetLinePattern(dataset),
         width:dataset.type==="line" ? dataset.borderWidth : undefined},
       chartLabel:benchmark ? undefined : dataset.chartLabel,
       axis:dataset.yAxisID==="right" ? "right" : dataset.yAxisID==="y" ? "left" : undefined,

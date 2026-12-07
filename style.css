@@ -1628,6 +1628,7 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 :is(#legend, #chart-analysis-legend) .series-style-trigger { position:relative; display:inline-block; flex:none; width:22px; min-width:22px; height:28px; min-height:28px; padding:0; border:0; border-radius:5px; background:transparent; cursor:pointer; }
 :is(#legend, #chart-analysis-legend) .series-style-trigger::after { content:""; position:absolute; left:2px; right:2px; top:50%; border-top:var(--series-weight,2.4px) solid var(--series-color); }
 :is(#legend, #chart-analysis-legend) .series-style-trigger[data-line="dashed"]::after { border-top-style:dashed; }
+:is(#legend, #chart-analysis-legend) .series-style-trigger[data-line="dotted"]::after { border-top-style:dotted; }
 :is(#legend, #chart-analysis-legend) .series-style-trigger[data-type="bar"]::after { top:calc(50% - 4px); height:8px; border:0; background:var(--series-color); }
 :is(#legend, #chart-analysis-legend) .series-style-trigger:hover { background:#edf3f6; }
 :is(#legend, #chart-analysis-legend) .series-style-trigger:focus-visible { outline:2px solid #174f7c; outline-offset:2px; }

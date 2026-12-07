@@ -58,6 +58,9 @@ assert.equal(ctx.seriesChartType("core","line"),"line","Chart type overrides app
 
 ctx.chartStyles.headline.line="dashed";
 assert.deepEqual(Array.from(ctx.seriesLineStyle({id:"headline"}).dash),[8,5]);
+ctx.chartStyles.headline.line="dotted";
+assert.deepEqual(Array.from(ctx.seriesLineStyle({id:"headline"}).dash),[2,4]);
+assert.equal(ctx.datasetLinePattern({borderDash:[2,4]}),"dotted");
 ctx.chartStyles.headline.line="regular";
 assert.equal(ctx.seriesLineStyle({id:"headline"}).dash.length,0);
 const boxes=[],texts=[],strokes=[];
