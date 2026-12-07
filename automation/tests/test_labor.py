@@ -158,7 +158,9 @@ class LaborTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'Fixture source unavailable'):labor.run()
         if published:
             after={s['id']:s for s in published[0]['series']}
-            self.assertEqual(set(after),{s['id'] for s in before['series']})
+            existing={s['id'] for s in before['series']}
+            derived_rates={s['id']+'_rate' for s in before['series'] if s['group']=='Flows · CPS transitions'}
+            self.assertEqual(set(after),existing|derived_rates)
             for s in before['series']:
                 self.assertEqual(after[s['id']]['levels'],s['levels'],s['id'])
                 self.assertEqual(after[s['id']]['rates'],s['rates'],s['id'])
