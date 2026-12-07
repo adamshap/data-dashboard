@@ -9054,9 +9054,22 @@ function initChartCommands() {
     if (!data.series.some(item=>item.id===id && !item.unavailable)) return null;
     return {action:"range",series:"["+id+"]"};
   }
+  function localGrowthEdit(submitted) {
+    const unit=submitted.trim().toLowerCase().replace(/[.!?]+$/,"").replace(/\s+/g," ")
+      .replace(/^please /,"").replace(/(?:,? please| instead)$/,"")
+      .replace(/^(?:take|use|change(?: to)?|convert to|switch to) /,"");
+    if (/^(?:y\/?y|yoy|year\/year|year (?:over|on) year)$/.test(unit))
+      return {action:"periodGrowth",growth:"year"};
+    if (/^(?:m\/?m|mom|month\/month|month (?:over|on) month)$/.test(unit))
+      return {action:"periodGrowth",growth:"month"};
+    if (/^(?:q\/?q|qoq|quarter\/quarter|quarter (?:over|on) quarter)$/.test(unit))
+      return {action:"periodGrowth",growth:"quarter"};
+    return null;
+  }
   async function handleSubmission(submitted) {
     let interpretation;
-    const localCommand=(scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) || await localLaborFlow(submitted);
+    const localCommand=(scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
+      localGrowthEdit(submitted) || await localLaborFlow(submitted);
     try {interpretation=localCommand ? {commands:[{text:submitted,command:localCommand}]} : await requestChartGenie("interpret",submitted);}
     catch (error) {
       const explicitPlot=/^(?:plot|chart|show|graph)\s+(.+?)\s*[.!?]?$/i.exec(submitted.trim());
