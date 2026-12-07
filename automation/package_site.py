@@ -106,7 +106,7 @@ def package(output):
             version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
         manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'
-        (output/page).write_text(html.replace('</body>',manifest_tag+'\n</body>'),encoding='utf-8')
+        (output/page).write_text(html.replace('</head>',manifest_tag+'\n</head>'),encoding='utf-8')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--output',type=Path,default=ROOT/'_site');package(p.parse_args().output)
