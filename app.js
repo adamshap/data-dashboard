@@ -98,7 +98,7 @@ if(savedView) {
     if ((min===undefined || Number.isFinite(min)) && (max===undefined || Number.isFinite(max)) &&
         (min===undefined || max===undefined || min<max)) chartYBounds[id]={min,max};
   }
-  for (const key of ["title","x","y","right"]) {
+  for (const key of ["title","x","y","right","seriesLabels"]) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
@@ -2671,6 +2671,56 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     return {message:model.title+" · "+model.date+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
 }
+const directSeriesLabelsPlugin={
+  id:"directSeriesLabels",
+  beforeLayout(instance,_,options) {
+    instance.options.layout.padding={right:options.enabled ? Math.round(instance.width*.27) : 0};
+  },
+  afterDatasetsDraw(instance,_,options) {
+    if (!options.enabled) return;
+    const {ctx,chartArea:{top,bottom,right,left}}=instance;
+    const labels=instance.data.datasets.flatMap((dataset,index)=>{
+      if (!instance.isDatasetVisible(index)) return [];
+      const points=instance.getDatasetMeta(index).data;
+      const i=dataset.data.findLastIndex((v,i)=>Number.isFinite(v) && points[i] && points[i].x>=left && points[i].x<=right);
+      if (i<0) return [];
+      return [{x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:dataset.directLabel || dataset.label,color:dataset.borderColor}];
+    }).sort((a,b)=>a.y-b.y);
+    if (!labels.length) return;
+    const x=instance.width-instance.options.layout.padding.right+6, width=instance.width-x-4;
+    if (width<10) return;
+    let size=options.fontSize || 12;
+    const setLines=()=>{
+      ctx.font="600 "+size+"px Source Sans, sans-serif";
+      for (const label of labels) label.lines=canvasLines(ctx,label.text,width);
+    };
+    ctx.save();
+    setLines();
+    const height=()=>labels.reduce((sum,label)=>sum+label.lines.length*(size+2)+3,0);
+    while (height()>bottom-top && size>8) {size--;setLines();}
+    const step=size+2;
+    let next=top;
+    for (const label of labels) {
+      label.h=label.lines.length*step+3;
+      label.top=Math.max(next,Math.min(label.y-label.h/2,bottom-label.h));
+      next=label.top+label.h;
+    }
+    next=bottom;
+    for (const label of [...labels].reverse()) {
+      label.top=Math.min(label.top,next-label.h);
+      next=label.top;
+    }
+    ctx.textBaseline="middle";
+    for (const label of labels) {
+      const y=label.top+step/2;
+      ctx.strokeStyle=ctx.fillStyle=label.color;
+      ctx.lineWidth=options.fontSize ? 2 : 1;
+      ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(right,y);ctx.stroke();
+      label.lines.forEach((line,i)=>ctx.fillText(line,x,y+i*step,width));
+    }
+    ctx.restore();
+  }
+};
 function draw() {
   if (chartGenie && drawBriefing()) return;
   if (chartGenie && drawScatter()) return;
@@ -2681,6 +2731,11 @@ function draw() {
   const dates = visibleDates(), items = chartSeries(), chartType = selectedChartType(),
     rate = $("rate").value;
   const datasets=chartDatasets(items,dates,rate,chartType);
+  const directLabels=chartText.seriesLabels==="direct";
+  for (const dataset of datasets) {
+    const series=items.find(item=>item.id===dataset.seriesId);
+    if (series) dataset.directLabel=legendSeriesName(series);
+  }
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
   if (typeof chartGenie!=="undefined" && chartGenie) assignAnalysisUnits(datasets,overlays);
   const hasDatasets=Boolean(datasets.length || overlays.length);
@@ -2719,7 +2774,8 @@ function draw() {
     $("legend").append(chip);
   });
   const styleHint=$("chart-style-hint");
-  styleHint.hidden = !desktopChartStyling() || !hasDatasets;
+  $("legend").hidden=directLabels;
+  styleHint.hidden = directLabels || !desktopChartStyling() || !hasDatasets;
   $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
@@ -2847,12 +2903,13 @@ function draw() {
     chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.options.plugins.chartEvents = chartEventOptions(12);
+    chart.options.plugins.directSeriesLabels = {enabled:directLabels};
     chart.data = cfg;
     chart.update("none");
     return;
   }
   chart = new Chart($("chart"), {
-    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,...(chartGenie ? [genieTooltipInteraction] : [])],
+    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,...(chartGenie ? [genieTooltipInteraction] : [])],
     type: chartType,
     data: cfg,
     options: {
@@ -2877,6 +2934,7 @@ function draw() {
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(12),
+        directSeriesLabels: {enabled:directLabels},
         title: chartHeading(),
         legend: { display: false },
         tooltip: {
@@ -4003,7 +4061,7 @@ async function createChartPNG(title = chartTitle()) {
     else if (units.size===1 && /^(?:Percent|Derived values|Value)$/.test(scale.title.text)) scale.title.text=[...units][0];
   }
   const c = new Chart(plot, {
-    plugins: [recessionPlugin,exportInsetLegend,chartEventPlugin,chartReferencePlugin],
+    plugins: [recessionPlugin,...(chartText.seriesLabels==="direct" ? [directSeriesLabelsPlugin] : [exportInsetLegend]),chartEventPlugin,chartReferencePlugin],
     type: selectedChartType(),
     data: {
       labels: [...chart.data.labels],
@@ -4017,6 +4075,7 @@ async function createChartPNG(title = chartTitle()) {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(30),
         chartReferenceLabels: {fontSize:30},
+        directSeriesLabels: {enabled:chartText.seriesLabels==="direct",fontSize:30},
         legend: { display: false },
         tooltip: { enabled: false },
       },
@@ -7899,10 +7958,32 @@ function contextualAddition(input) {
 }
 
 
+function directSeriesLabelRequest(input) {
+  const text=input.toLowerCase().trim().replace(/[?.!]+$/,"").replace(/\s+/g," ");
+  if (/^(?:show|restore|bring back|use|turn on) (?:the )?(?:chart )?legend(?: again)?$/.test(text)) return "legend";
+  if (/^(?:(?:enable|use|show|add) )?(?:direct|inline|on[- ]chart|end(?:point)?)[- ](?:series )?labels?$/.test(text)) return "direct";
+  const subject=/\b(?:(?:series|variable|line|bar|dataset) (?:names?|labels?)|(?:each|every|all(?: the)?) (?:series|variable|lines?|bars?|datasets?))\b/;
+  const placement=/\b(?:next to|beside|alongside|by each|on (?:the |each )?(?:chart|plot|graph|lines?|bars?)|at (?:the |each )?(?:end|endpoint)|in place of (?:the )?legend|instead of (?:the )?legend|without (?:a |the )?legend|directly|inline)\b/;
+  const verb=/\b(?:label|name|show|put|place|write|display|print|annotate|add|draw|move|replace|use|attach|mark)\b/;
+  if (subject.test(text) && placement.test(text) && verb.test(text)) return "direct";
+  if (/^replace (?:the )?legend with (?:direct |inline |on[- ]chart )?(?:series|variable|line|bar) (?:names|labels)$/.test(text)) return "direct";
+  return null;
+}
 async function runChartCommand(input,prepared) {
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
+  const labels=directSeriesLabelRequest(input);
+  if (labels) {
+    if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !chartSeries().length)
+      return {error:"Open a time-series line or bar chart to change its series labels.",keepChart:true};
+    const before=captureChartEdit();
+    if (labels==="direct") chartText.seriesLabels="direct";
+    else delete chartText.seriesLabels;
+    draw();
+    rememberChartEdit(before);
+    return {message:labels==="direct" ? "Labeled each series directly on the chart." : "Restored the legend."};
+  }
   if (chartGenie && !chartLabel) {
     const chicago=await chicagoLaborRequest(input);
     if (chicago) return chicago;
@@ -9368,6 +9449,28 @@ function initChartCommands() {
   }
   const helpExamples=guide.querySelector(".command-help-examples");
   for (const [topic,buttons] of [
+    ["Example edit commands"],
+    ["Series",[
+      buttonFor("Add unemployment rate",""),
+    ]],
+    ["Dates and annotations",[
+      buttonFor("Show the last 5 years","","Last 5 years"),
+      buttonFor("Go back to January 2020","","Start in Jan 2020"),
+      buttonFor("Add recession bars","","Recession bars"),
+      buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade Mar–Jun 2020"),
+    ]],
+    ["Chart style",[
+      buttonFor("Make this a bar chart","","Use bars"),
+      buttonFor("Change the color to green","","Change color"),
+      buttonFor("Show series names directly on the chart","","Label series on chart"),
+    ]],
+    ["Series analysis",[
+      buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
+      buttonFor("Add a 4-period moving average of this series","","Moving average"),
+      buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
+      buttonFor("Detrend this series using a linear trend","","Detrend"),
+      buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
+    ]],
     ["Example chart requests"],
     ["Inflation",[
       buttonFor("PCE less used cars",""),
@@ -9382,27 +9485,6 @@ function initChartCommands() {
       ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
       ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
       ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
-    ]],
-    ["Example edit commands"],
-    ["Series",[
-      buttonFor("Add unemployment rate",""),
-    ]],
-    ["Dates and annotations",[
-      buttonFor("Show the last 5 years","","Last 5 years"),
-      buttonFor("Go back to January 2020","","Start in Jan 2020"),
-      buttonFor("Add recession bars","","Recession bars"),
-      buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade Mar–Jun 2020"),
-    ]],
-    ["Chart style",[
-      buttonFor("Make this a bar chart","","Use bars"),
-      buttonFor("Change the color to green","","Change color"),
-    ]],
-    ["Series analysis",[
-      buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
-      buttonFor("Add a 4-period moving average of this series","","Moving average"),
-      buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
-      buttonFor("Detrend this series using a linear trend","","Detrend"),
-      buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
     ]],
   ]) {
     if (!buttons) {

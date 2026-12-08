@@ -162,5 +162,7 @@
   {"group": "Budget projections", "request": "show OMB GDP projections from FY2025", "result": {"projectionVintages": ["OMB FY2025"]}},
   {"group": "Budget projections", "request": "show OMB FY1976 GNP growth", "result": {"projectionVintages": ["OMB FY1976"]}},
   {"group": "Budget projections", "request": "what does the CBO project for unemployment?", "result": {"projectionVintages": ["CBO 2026-02"]}},
-  {"group": "Budget projections", "request": "what is the CBO debt to GDP forecast?", "result": {"projectionVintages": ["CBO 2026-02"]}}
+  {"group": "Budget projections", "request": "what is the CBO debt to GDP forecast?", "result": {"projectionVintages": ["CBO 2026-02"]}},
+  {"group": "Direct series labels", "request": "put the variable names next to the lines", "result": {"directLabels": true}},
+  {"group": "Direct series labels", "setup": ["label each series directly", "make this a bar chart"], "request": "restore the legend", "result": {"directLabels": false}}
 ]
