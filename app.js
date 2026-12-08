@@ -101,6 +101,10 @@ if(savedView) {
   for (const key of ["title","x","y","right","seriesLabels"]) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
+  const positions=Object.entries(savedView.chartText?.seriesLabelPositions || {}).filter(([key,position])=>
+    /^(?:series|analysis):.{1,320}$/.test(key) && Array.isArray(position) && position.length===2 &&
+    position.every(value=>Number.isFinite(value) && value>=0 && value<=1));
+  if (positions.length) chartText.seriesLabelPositions=Object.fromEntries(positions);
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
@@ -2671,20 +2675,101 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     return {message:model.title+" · "+model.date+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
 }
+const seriesLabelInteractions=new WeakMap();
+function seriesLabelHit(boxes,x,y) {
+  return boxes.findLast(box=>x>=box.x-3 && x<=box.right+3 && y>=box.y-3 && y<=box.bottom+3);
+}
+
+function enableSeriesLabelDragging(instance) {
+  const {canvas}=instance, events=new AbortController();
+  const state={events,boxes:[],drag:null,suppressClick:false};
+  seriesLabelInteractions.set(instance,state);
+  const listen=(name,listener)=>canvas.addEventListener(name,listener,{signal:events.signal});
+  const point=event=>{
+    const bounds=canvas.getBoundingClientRect();
+    return [(event.clientX-bounds.left)*instance.width/bounds.width,(event.clientY-bounds.top)*instance.height/bounds.height];
+  };
+  listen("pointerdown",event=>{
+    state.suppressClick=false;
+    if (event.pointerType==="touch" || event.button!==0 || !desktopChartStyling()) return;
+    const [x,y]=point(event), label=seriesLabelHit(state.boxes,x,y);
+    if (!label) return;
+    state.drag={key:label.key,offsetX:x-label.x,offsetY:y-label.y,startX:x,startY:y,pointer:event.pointerId};
+    state.suppressClick=true;
+    canvas.setPointerCapture(event.pointerId);
+    canvas.style.cursor="grabbing";
+    if (chartGenie) $("chart-tooltip").hidden=true;
+    event.preventDefault();
+  });
+  listen("pointermove",event=>{
+    if (event.pointerType==="touch") return;
+    const [x,y]=point(event), drag=state.drag;
+    if (!drag) {
+      const label=desktopChartStyling() && seriesLabelHit(state.boxes,x,y);
+      canvas.style.cursor=label ? "grab" : "";
+      if (label && chartGenie) $("chart-tooltip").hidden=true;
+      return;
+    }
+    if (drag.pointer!==event.pointerId || (!drag.position && Math.hypot(x-drag.startX,y-drag.startY)<3)) return;
+    const {top,bottom,left,right}=instance.chartArea;
+    drag.position=[(x-drag.offsetX-left)/(right-left),(y-drag.offsetY-top)/(bottom-top)]
+      .map(value=>Math.min(1,Math.max(0,value)));
+    instance.draw();
+  });
+  function finish(event,commit) {
+    const drag=state.drag;
+    if (!drag || drag.pointer!==event.pointerId) return;
+    state.drag=null;
+    canvas.style.cursor="";
+    if (commit && drag.position && chartText.seriesLabels==="direct") {
+      const before=captureChartEdit();
+      (chartText.seriesLabelPositions ||= {})[drag.key]=drag.position;
+      rememberChartEdit(before);
+      rememberViewPreferences();
+    }
+    instance.draw();
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  }
+  listen("pointerup",event=>finish(event,true));
+  listen("pointercancel",event=>finish(event,false));
+  listen("lostpointercapture",event=>finish(event,false));
+  listen("pointerleave",()=>{if (!state.drag) canvas.style.cursor="";});
+}
+
 const directSeriesLabelsPlugin={
   id:"directSeriesLabels",
+  afterInit(instance,_,options) {
+    if (options.interactive) enableSeriesLabelDragging(instance);
+  },
+  beforeDestroy(instance) {
+    const state=seriesLabelInteractions.get(instance);
+    if (!state) return;
+    state.events.abort();
+    instance.canvas.style.cursor="";
+  },
+  beforeEvent(instance,{event}) {
+    const state=seriesLabelInteractions.get(instance);
+    if (state && (state.drag || (event.type==="click" && state.suppressClick) ||
+        (event.native?.pointerType!=="touch" && desktopChartStyling() && seriesLabelHit(state.boxes,event.x,event.y)))) return false;
+  },
   beforeLayout(instance,_,options) {
     instance.options.layout.padding={right:options.enabled ? Math.round(instance.width*.27) : 0};
   },
   afterDatasetsDraw(instance,_,options) {
+    const state=seriesLabelInteractions.get(instance);
+    if (state) state.boxes=[];
     if (!options.enabled) return;
     const {ctx,chartArea:{top,bottom,right,left}}=instance;
+    const usePositions=options.fontSize || (state && desktopChartStyling());
     const labels=instance.data.datasets.flatMap((dataset,index)=>{
       if (!instance.isDatasetVisible(index)) return [];
       const points=instance.getDatasetMeta(index).data;
       const i=dataset.data.findLastIndex((v,i)=>Number.isFinite(v) && points[i] && points[i].x>=left && points[i].x<=right);
       if (i<0) return [];
-      return [{x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:dataset.directLabel || dataset.label,color:dataset.borderColor}];
+      const key=dataset.isAnalysis ? "analysis:"+(chartAnalysis[dataset.analysisIndex]?.label || dataset.label) :
+        "series:"+dataset.seriesId;
+      const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
+      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:dataset.directLabel || dataset.label,color:dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
     const x=instance.width-instance.options.layout.padding.right+6, width=instance.width-x-4;
@@ -2711,12 +2796,26 @@ const directSeriesLabelsPlugin={
       next=label.top;
     }
     ctx.textBaseline="middle";
-    for (const label of labels) {
-      const y=label.top+step/2;
+    for (const label of [...labels.filter(label=>!label.position),...labels.filter(label=>label.position)]) {
+      const textWidth=Math.min(width,Math.max(...label.lines.map(line=>ctx.measureText(line).width)));
+      const labelHeight=label.lines.length*step;
+      const labelX=label.position ? Math.min(right-textWidth,left+label.position[0]*(right-left)) : x;
+      const labelTop=label.position ? Math.min(bottom-labelHeight,top+label.position[1]*(bottom-top)) : label.top;
+      const y=labelTop+step/2;
       ctx.strokeStyle=ctx.fillStyle=label.color;
       ctx.lineWidth=options.fontSize ? 2 : 1;
-      ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(right,y);ctx.stroke();
-      label.lines.forEach((line,i)=>ctx.fillText(line,x,y+i*step,width));
+      if (!label.position) {
+        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(right,y);ctx.stroke();
+      }
+      label.lines.forEach((line,i)=>{
+        if (label.position) {
+          ctx.strokeStyle="#fff";
+          ctx.lineWidth=options.fontSize ? 5 : 3;
+          ctx.strokeText(line,labelX,y+i*step,width);
+        }
+        ctx.fillText(line,labelX,y+i*step,width);
+      });
+      state?.boxes.push({key:label.key,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});
     }
     ctx.restore();
   }
@@ -2775,7 +2874,8 @@ function draw() {
   });
   const styleHint=$("chart-style-hint");
   $("legend").hidden=directLabels;
-  styleHint.hidden = directLabels || !desktopChartStyling() || !hasDatasets;
+  styleHint.textContent=directLabels && chartGenie ? "Drag a series label to move it." : "Click a series to change its style.";
+  styleHint.hidden = (directLabels && !chartGenie) || !desktopChartStyling() || !hasDatasets;
   $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
@@ -2903,7 +3003,7 @@ function draw() {
     chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.options.plugins.chartEvents = chartEventOptions(12);
-    chart.options.plugins.directSeriesLabels = {enabled:directLabels};
+    chart.options.plugins.directSeriesLabels = {enabled:directLabels,interactive:chartGenie};
     chart.data = cfg;
     chart.update("none");
     return;
@@ -2934,7 +3034,7 @@ function draw() {
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(12),
-        directSeriesLabels: {enabled:directLabels},
+        directSeriesLabels: {enabled:directLabels,interactive:chartGenie},
         title: chartHeading(),
         legend: { display: false },
         tooltip: {
