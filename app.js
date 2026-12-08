@@ -8004,8 +8004,14 @@ async function chicagoLaborRequest(input) {
   const chicago=/\b(?:chicago fed|chicago federal reserve|cflmi)\b/i.test(input);
   const forecast=/\b(?:unemployment(?: rate)?|u\.?r\.?)\b/i.test(input);
   const explicitEdition=input.match(/\b(advance|final|revised)\b/i)?.[1].toLowerCase();
-  const histogram=/\b(?:histogram|probabilit(?:y|ies)|odds)\b/i.test(input);
-  if (!((chicago && (histogram || forecast && !/\bcontributions?\b/i.test(input) &&
+  const activeHistogram=briefingView?.model.kind==="unemploymentHistogram" ? briefingView.model : null;
+  const monthName="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+  const followup=activeHistogram && new RegExp(
+    "^(?:please )?(?:(?:show(?: me)?|plot|use|switch to|change to|what about|how about|same|do|go back to)\\s+)?(?:it\\s+)?(?:(?:for|in)\\s+)?"+
+    "((?:"+monthName+")(?:[ .,-]+['’]?(?:20)?\\d{2})?|20\\d{2}-(?:0[1-9]|1[0-2])|(?:the )?(?:previous|prior|last) month|advance|final|revised)"+
+    "(?:\\s+(?:advance|final|revised))?(?: instead)?[?.!]*$","i").exec(input.trim());
+  const histogram=Boolean(followup) || /\b(?:histogram|probabilit(?:y|ies)|odds)\b/i.test(input);
+  if (!(followup || (chicago && (histogram || forecast && !/\bcontributions?\b/i.test(input) &&
         (explicitEdition || /\b(?:forecast|nowcast|real[- ]time)\b/i.test(input)))) ||
         (histogram && (forecast || chicagoLaborForecastEdition && /^\s*(?:(?:please|pls|could you|can i|can you)\s+)*(?:(?:show(?: me)?|plot|make|give me|see)\s+)?(?:a |the )?(?:histogram|probabilit(?:y|ies)|odds)\b/i.test(input))) ||
         (chicagoLaborForecastEdition && /^(?:use |show )?(?:advance|final|revised)(?: instead)?[?.!]*$/i.test(input.trim())))) return null;
@@ -8017,12 +8023,20 @@ async function chicagoLaborRequest(input) {
       const response=await fetch("assets/chicago-fed-labor-probabilities.json",{cache:"no-cache"});
       if (!response.ok) throw Error("Probabilities unavailable.");
       const history=await response.json();
-      const requestedEdition=explicitEdition || chicagoLaborForecastEdition;
-      const date=period || Object.keys(history).reverse().find(date=>requestedEdition ? history[date][requestedEdition] : true);
+      const requestedEdition=explicitEdition || activeHistogram?.edition || chicagoLaborForecastEdition;
+      const bareMonth=(!period && input.match(new RegExp("\\b("+monthName+")\\b","i")))?.[1];
+      const monthNumber=bareMonth && String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"]
+        .indexOf(bareMonth.slice(0,3).toLowerCase())+1).padStart(2,"0");
+      const prior=followup && /\b(?:previous|prior|last) month\b/i.test(followup[1])
+        ? new Date(Date.UTC(Number(activeHistogram.date.slice(0,4)),Number(activeHistogram.date.slice(5))-2,1)).toISOString().slice(0,7)
+        : null;
+      const sameMonth=followup && /^(?:advance|final|revised)$/i.test(followup[1]) ? activeHistogram.date : null;
+      const date=period || prior || sameMonth || Object.keys(history).sort().reverse().find(date=>
+        (!monthNumber || date.endsWith("-"+monthNumber)) && (!requestedEdition || history[date][requestedEdition]));
       const releases=history[date];
       const edition=requestedEdition || (releases?.final ? "final" : releases?.advance ? "advance" : "revised");
       const bins=releases?.[edition];
-      if (!bins?.length) return {error:"No published "+edition+" probability histogram is available"+(date?" for "+month(date):"")+".",keepChart:true};
+      if (!bins?.length) return {error:"No published "+edition+" probability histogram is available"+(date?" for "+month(date):bareMonth?" for "+bareMonth:"")+".",keepChart:true};
       const model={kind:"unemploymentHistogram",title:"Unemployment rate forecast probabilities",
         subtitle:month(date)+" · "+edition[0].toUpperCase()+edition.slice(1)+" release",date,edition,bins,
         note:"The bars show the published probabilities for changes from the last reported BLS unemployment rate.",
