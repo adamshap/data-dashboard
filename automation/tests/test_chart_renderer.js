@@ -11,6 +11,43 @@ const contents = name => fs.readFileSync(path.join(input, name), "utf8");
 const helper = vm.runInNewContext(contents("assets/chart-commands.js") + "\nChartCommands;");
 assert.equal(typeof helper.bounds, "function");
 assert.equal(typeof helper.transform, "function");
+const targets = [
+  ["chart title", "title"], ["plot caption", "title"], ["heading for the graph", "title"],
+  ["X axis label", "x"], ["horizontal axis title", "x"], ["label for the bottom axis", "x"],
+  ["left y-axis title", "y"], ["vertical axis label", "y"], ["label of the primary axis", "y"],
+  ["right y-axis label", "right"], ["secondary axis title", "right"], ["label for the right-hand axis", "right"],
+];
+const phrasing = ["", "please ", "pls ", "can you ", "could u ", "would you please "];
+const verbs = ["label", "lable", "set", "change", "rename", "update", "name", "edit"];
+const connectors = [": ", " to ", " as ", " with the text ", " to read ", " = "];
+const seen = new Set();
+for (const [object, key] of targets) for (const prefix of phrasing)
+  for (const verb of verbs) for (const join of connectors) for (const article of ["", "the "]) {
+    const request = prefix + verb + " " + article + object + join + '"Growth (%)"';
+    const label = helper.chartLabelRequest(request);
+    assert.equal(label?.key, key, request);
+    assert.equal(label.text, "Growth (%)", request);
+    seen.add(request);
+  }
+assert.equal(seen.size, 6912);
+for (const [request, key, text] of [
+  ["title this chart Inflation vs. GDP", "title", "Inflation vs. GDP"],
+  ["label the left axis Inflation (%)", "y", "Inflation (%)"],
+  ["xaxis: Quarter", "x", "Quarter"],
+  ["label yaxis Participation (%)", "y", "Participation (%)"],
+  ["use Nominal GDP as the chart title", "title", "Nominal GDP"],
+  ["add a chart title called Policy; demand", undefined, undefined],
+  ["add a chart title called “Policy; demand”", "title", "Policy; demand"],
+]) {
+  const label = helper.chartLabelRequest(request);
+  assert.equal(label?.key, key, request);
+  assert.equal(label?.text, text, request);
+}
+assert.equal(helper.chartLabelRequest("clear the right axis label").clear, true);
+for (const request of ["put GDP on the X axis", "change the right axis minimum to 0", "label the latest point as January", "name chartreuse"])
+  assert.equal(helper.chartLabelRequest(request), null, request);
+console.log(seen.size + " chart-title and axis-label phrasings passed.");
+
 const app = contents("app.js");
 assert.doesNotMatch(app, /https:\/\/chart-genie-(?:engine|standby)\.chart-genie-engine\.workers\.dev/);
 assert.match(app, /import\("\.\/assets\/chart-command-parser\.mjs\?v="\+/);

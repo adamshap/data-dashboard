@@ -37,6 +37,7 @@ let data,
 const chartRates = {}, chartAxes = laborView ? {vacancy_unemployment:"right"} : {}, chartStyles = {};
 const chartAnalysis = [];
 const chartYBounds = {};
+const chartText = {};
 const chartEvents = [];
 let lastChartPlot, recentEventLine, contributionStack, spendingRankingContext;
 let scatterView, displayedScatter;
@@ -92,6 +93,9 @@ if(savedView) {
     if ((min===undefined || Number.isFinite(min)) && (max===undefined || Number.isFinite(max)) &&
         (min===undefined || max===undefined || min<max)) chartYBounds[id]={min,max};
   }
+  for (const key of ["title","x","y","right"]) {
+    if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
+  }
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
@@ -99,7 +103,7 @@ if(savedView) {
 }
 function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-  return {schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,
+  return {schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
     recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
     range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
@@ -830,6 +834,20 @@ function assignAnalysisUnits(series,overlays) {
     d.yAxisID=axis;
     axisUnits.set(axis,label);
   }
+}
+function labeledAxes(scales,size) {
+  if (!Object.keys(chartText).length) return scales;
+  const vertical=Object.entries(scales).filter(([id,axis])=>id!=="x" && axis.display!==false);
+  const left=vertical.find(([,axis])=>axis.position!=="right")?.[1];
+  const right=vertical.find(([,axis])=>axis.position==="right")?.[1];
+  for (const [key,axis] of [["x",scales.x],["y",left],["right",right]]) {
+    if (axis && chartText[key])
+      axis.title={...axis.title,display:true,text:chartText[key],font:{family:"Source Sans",size}};
+  }
+  return scales;
+}
+function chartHeading() {
+  return {display:Boolean(chartText.title),text:chartText.title || "",font:{family:"Source Sans",size:20,weight:"500"}};
 }
 function valueScales(size, datasets = [], preferences = {}) {
   const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
@@ -2222,7 +2240,7 @@ function drawScatter() {
     return false;
   }
   const model=displayedScatter, hasPoints=Boolean(model.points.length);
-  $("scatter-title").textContent=model.title;
+  $("scatter-title").textContent=chartText.title || model.title;
   $("scatter-summary").textContent=model.summary;
   $("scatter-equality").checked=Boolean(scatterView.equality);
   $("scatter-regression").checked=Boolean(scatterView.regression);
@@ -2260,8 +2278,9 @@ function drawScatter() {
   syncDateSlider(true);
   updateDateRangeLabel();
   for (const id of ["csv","png","share"]) $(id).disabled=!hasPoints;
-  canvas.setAttribute("aria-label",model.title+". "+model.summary+". Click a dot to label it or change its style.");
+  canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.summary+". Click a dot to label it or change its style.");
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
+  labeledAxes(config.options.scales,12);
   if (chart?.config.type==="scatter") {
     chart.data=config.data;
     chart.options=config.options;
@@ -2572,7 +2591,7 @@ function drawBriefing() {
     return false;
   }
   const {model,engine}=briefingView;
-  $("briefing-title").textContent=model.title;
+  $("briefing-title").textContent=chartText.title || model.title;
   $("briefing-subtitle").textContent=model.subtitle;
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
   $("scatter-heading").hidden=true;
@@ -2583,9 +2602,11 @@ function drawBriefing() {
   $("chart-note").textContent=model.note+" Source: "+model.source+".";
   for (const id of ["csv","png","share"]) $(id).disabled=false;
   const canvas=$("chart");
-  canvas.setAttribute("aria-label",model.title+". "+model.subtitle+". Values are available in the CSV download.");
+  canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+". Values are available in the CSV download.");
   chart?.destroy();
-  chart=new Chart(canvas,engine.configuration(model));
+  const config=engine.configuration(model);
+  labeledAxes(config.options.scales,12);
+  chart=new Chart(canvas,config);
   return true;
 }
 async function executeBriefing(command,engine) {
@@ -2767,6 +2788,7 @@ function draw() {
     $("chart-note").textContent += " Shading: NBER recessions (FRED USREC).";
   $("chart-context-note").textContent=chartContextNote($("chart-note").textContent);
   $("chart-context-note").hidden=!$("chart-context-note").textContent;
+  if (chartText.title) $("chart").setAttribute("aria-label",chartText.title+". Exact chart values are available in the CSV download.");
   const hasContributionStack=cfg.datasets.some(d=>d.stack==="contributions");
   if (hasContributionStack) {
     // Keep overlays at their own values when the contribution scale stacks bars.
@@ -2780,6 +2802,9 @@ function draw() {
       if (/^unit\d+$/.test(id) && !scales[id]) delete chart.options.scales[id];
     chart.options.scales.x.offset = hasBars;
     chart.options.scales.x.stacked = hasContributionStack;
+    chart.options.scales.x.title = {display:false};
+    labeledAxes(chart.options.scales,12);
+    chart.options.plugins.title=chartHeading();
     chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.options.plugins.chartEvents = chartEventOptions(12);
@@ -2813,6 +2838,7 @@ function draw() {
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(12),
+        title: chartHeading(),
         legend: { display: false },
         tooltip: {
           enabled: !chartGenie,
@@ -2824,7 +2850,7 @@ function draw() {
           },
         },
       },
-      scales: {
+      scales: labeledAxes({
         x: {
           offset: hasBars,
           stacked: hasContributionStack,
@@ -2840,7 +2866,7 @@ function draw() {
           },
         },
         ...valueScales(12,cfg.datasets,chartYBounds),
-      },
+      },12),
     },
   });
 }
@@ -3700,6 +3726,7 @@ if (!overviewPage) $("csv").onclick = () => {
   );
 };
 function chartTitle() {
+  if (chartText.title) return chartText.title;
   if (typeof briefingView!=="undefined" && briefingView) return briefingView.model.title;
   if (displayedScatter) return displayedScatter.title;
   const items=selected.map(id=>data.series.find(s=>s.id===id));
@@ -3941,7 +3968,7 @@ async function createChartPNG(title = chartTitle()) {
         legend: { display: false },
         tooltip: { enabled: false },
       },
-      scales: {
+      scales: labeledAxes({
         x: {
           offset: chart.data.datasets.some(d => d.type === "bar"),
           stacked: chart.data.datasets.some(d=>d.stack==="contributions"),
@@ -3956,7 +3983,7 @@ async function createChartPNG(title = chartTitle()) {
           },
         },
         ...scales,
-      },
+      },40),
     },
   });
   ctx.drawImage(plot, 90, plotTop, 2200, plotHeight);
@@ -3990,7 +4017,9 @@ async function createBriefingPNG({engine,model},title) {
   notes.forEach((line,i)=>ctx.fillText(line,90,noteY+i*32));
   const plot=document.createElement("canvas");
   plot.width=2220;plot.height=noteY-subtitleY-65;
-  const renderer=new Chart(plot,engine.configuration(model,true));
+  const config=engine.configuration(model,true);
+  labeledAxes(config.options.scales,38);
+  const renderer=new Chart(plot,config);
   ctx.drawImage(plot,90,subtitleY+24);
   renderer.destroy();
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
@@ -4029,7 +4058,9 @@ function createScatterPNG(model,title) {
   const top=detail+29;
   const plot=document.createElement("canvas");
   plot.width=2220;plot.height=sourceTop-60-top;
-  const renderer=new Chart(plot,ScatterChart.configuration(model,{width:plot.width,exporting:true}));
+  const config=ScatterChart.configuration(model,{width:plot.width,exporting:true});
+  labeledAxes(config.options.scales,38);
+  const renderer=new Chart(plot,config);
   ctx.drawImage(plot,90,top);
   renderer.destroy();
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob ? resolve(blob) : reject(Error("PNG export failed")),"image/png"));
@@ -7570,7 +7601,7 @@ async function restoreChartEdit(previous) {
   if (ids.some(id=>!snapshot.series.some(series=>series.id===id)))
     return {error:"A series from the previous chart is unavailable."};
   for (const [target,source] of [[chartRates,previous.rates],[chartAxes,previous.axes],
-      [chartStyles,previous.styles],[chartYBounds,previous.yBounds]]) {
+      [chartStyles,previous.styles],[chartYBounds,previous.yBounds],[chartText,previous.chartText]]) {
     for (const key of Object.keys(target)) delete target[key];
     Object.assign(target,source);
   }
@@ -7754,7 +7785,10 @@ function contextualAddition(input) {
 
 
 async function runChartCommand(input,prepared) {
-  if (typeof chartGenie!=="undefined" && chartGenie) {
+  const chartLabel=ChartCommands.chartLabelRequest(input);
+  const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
+  if (undo) return undoChartEdit();
+  if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel) {
     const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
     const request=engine?.parse(input,briefingView?.command) || (engine && briefingView && engine.edit(input,briefingView.command));
     if (request) return executeBriefing(request,engine);
@@ -7765,7 +7799,7 @@ async function runChartCommand(input,prepared) {
   const participationFollowup = participationGroup && selected.length > 0 &&
     selected.every(id => id === "civpart" || id.startsWith("lns113") || id.startsWith("family_lfpr_"))
     ? {action:"demographics",measure:"participation",groups:[ChartCommands.demographicKey(participationGroup[1])]} : null;
-  const command=(scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) || participationFollowup || contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
+  const command=chartLabel || (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) || participationFollowup || contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
@@ -8491,6 +8525,15 @@ async function executeChartCommand(input,prepared) {
     draw();renderSources();
     return {message:"Changed the line to "+line.label+"."};
   }
+  if (command.action==="chartText") {
+    const name={title:"chart title",x:"X-axis label",y:"left-axis label",right:"right-axis label"}[command.key];
+    if (!command.clear && !command.text) return {error:"Enter text for the "+name+".",keepChart:true};
+    if (command.text.length>120) return {error:"Use 120 characters or fewer for the "+name+".",keepChart:true};
+    if (command.clear) delete chartText[command.key];
+    else chartText[command.key]=command.text;
+    draw();rememberViewPreferences();
+    return {message:command.clear ? "Reset the "+name+"." : "Updated the "+name+".",keepChart:true};
+  }
   if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="industry") return showIndustryChart(command);
   if (command.action==="demographics") return showDemographicChart(command,intent,input);
@@ -8787,7 +8830,7 @@ function initChartCommands() {
         <summary>Help</summary>
         <div class="command-guide-panel">
           <p>Add or remove series, change the date range or rates, and switch between lines and bars.
-            Change colors or axes, add labels, shade a date range, or mark an event.
+            Change colors or axes, add labels, shade a date range, or mark an event. Try “label the left axis Inflation (%)” or “title this chart Inflation over time.”
             Compare series, add a moving or historical average, calculate a gap, or detrend a series. Type “undo” to reverse a chart command.</p>
           <div class="command-help-examples" role="group" aria-label="Chart editing examples"></div>
         </div>
@@ -9143,7 +9186,7 @@ function initChartCommands() {
   }
   async function handleSubmission(submitted) {
     let interpretation;
-    const localCommand=(scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
+    const localCommand=ChartCommands.chartLabelRequest(submitted) || (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
     try {
       if (localCommand) interpretation={commands:[{text:submitted,command:localCommand}]};
@@ -9194,7 +9237,7 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=interpretation.commands[0]?.command;
-      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds","undoChart","categoryPriceIndex","treasuryCurve"].includes(request?.action) ||
+      const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds","undoChart","chartText","categoryPriceIndex","treasuryCurve"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const unit=/^(?:the )?(rate|count|level)(?: one)?$/i.exec(answer)?.[1].toLowerCase();
       const byUnit=unit ? prompt.items.filter(item=>(unit==="rate" ? /percent|rate/i : /thousands|persons|number of/i).test(item.unit || "")) : [];

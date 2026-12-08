@@ -24,6 +24,7 @@ var ChartCommands = (() => {
     anchoredPath: () => anchoredPath,
     blendColor: () => blendColor,
     bounds: () => bounds,
+    chartLabelRequest: () => chartLabelRequest,
     chartRequestIntent: () => chartRequestIntent,
     chartSelectionAfter: () => chartSelectionAfter,
     commandColor: () => commandColor,
@@ -56,6 +57,43 @@ var ChartCommands = (() => {
     treasuryBreakeven: () => treasuryBreakeven,
     treasuryBreakevenHorizon: () => treasuryBreakevenHorizon
   });
+  const axisTitlePosition = "(?:(?:left|right)(?:[- ]hand)?(?:[ -]y)?[ -]|(?:primary|secondary|vertical|horizontal|bottom)[ -]|[xy][ -]?)";
+  const axisTitleObject = "(?:" + axisTitlePosition + "axis|axis(?: [xy])?)";
+  const titleDescriptor = "(?:label|title|name|heading|caption)";
+  const chartTitleObject = "(?:chart|plot|graph)";
+  const labelObject = "(?:" + axisTitleObject + "|" + chartTitleObject + ")";
+  const namedLabel = "(?:" + labelObject + " " + titleDescriptor + "|" + titleDescriptor + " (?:of|for|on) (?:the |this |my )?" + labelObject + "|title|heading|caption)";
+  const labelTarget = "(?:" + namedLabel + "|" + labelObject + ")";
+  const labelArticle = "(?:(?:the|this|my|current) )?";
+  const labelSeparator = "(?:\\s*[:=]\\s*| +(?:as|to say|to read|to|with the text|with|called|named|saying|reading|should read) +)";
+  const changeLabel = new RegExp("^(?:set|change|update|edit|replace|make|give) " + labelArticle +
+    "(" + namedLabel + ")" + labelSeparator + "(.+)$", "i");
+  const nameLabel = new RegExp("^(?:label|lable|rename|name|title|retitle|caption|call) " + labelArticle +
+    "(" + labelTarget + ")(?=$|[ :=])(?:" + labelSeparator + "| +)?(.*)$", "i");
+  const shortLabel = new RegExp("^" + labelArticle + "(" + labelTarget + ")" + labelSeparator + "(.+)$", "i");
+  const reverseLabel = new RegExp("^(?:use|put) (.+?) as " + labelArticle + "(" + namedLabel + ")$", "i");
+  const labelAddition = new RegExp("^(?:add|give me) (?:a |the )?(" + namedLabel + ")" + labelSeparator + "(.+)$", "i");
+  const clearLabel = new RegExp("^(?:clear|remove|delete|reset) " + labelArticle +
+    "(" + namedLabel + ")(?: to (?:auto|default))?$", "i");
+
+  function chartLabelRequest(input) {
+    const text = input.trim().replace(/^(?:(?:please|pls|plz|kindly|also|now|(?:can|could|would|will) (?:you|u)) +)+/i, "")
+      .replace(/,? +please[.!?]*$/i, "").replace(/\s+/g, " ");
+    const clear = clearLabel.exec(text);
+    const reversed = reverseLabel.exec(text);
+    const match = clear || changeLabel.exec(text) || nameLabel.exec(text) || shortLabel.exec(text) ||
+      labelAddition.exec(text) || (reversed && [reversed[0],reversed[2],reversed[1]]);
+    if (!match) return null;
+    const target = match[1].toLowerCase();
+    const key = !target.includes("axis") ? "title" :
+      /\b(?:right|secondary)\b/.test(target) ? "right" : /\b(?:x[ -]?axis|axis x|horizontal|bottom)\b/.test(target) ? "x" : "y";
+    const label = clear ? "" : (match[2] || "").trim();
+    // Leave unquoted command chains to the command splitter.
+    const quoted = label.match(/^(?:"(.*)"|'(.*)'|“(.*)”|‘(.*)’)[.!?]?$/);
+    if (!quoted && label.includes(";")) return null;
+    return { action: "chartText", key, text: quoted ? quoted.slice(1).find(value => value !== undefined) : label, clear: Boolean(clear) };
+  }
+
   var commandColors = {
     blue: "#174f7c",
     brown: "#855c4a",
