@@ -228,7 +228,7 @@ def omb_summary(year, read):
         table = re.split(r"\bNote:", split[1], maxsplit=1)[0]
         # GovInfo has used both row-major and column-major text order in its PDF tables.
         row_values = [re.findall(value_pattern, part.strip()) for part in re.findall(
-            r"\.{3,}\s*((?:" + value_pattern + r")[^\n]*)", table)
+            r"\.{2,}\s*((?:" + value_pattern + r")[^\n]*)", table)
             if len(re.findall(value_pattern, part.strip())) == len(columns)]
         if len(row_values) != len(labels):
             raw = [match.group() for row in table.rsplit("...", 1)[-1].splitlines()

@@ -35,7 +35,11 @@ async function archive(index, vintage) {
 
 function vintageRequests(text, agency) {
   const pattern = new RegExp("\\b(?:" + months.join("|") + ")\\s+(?:19|20)\\d{2}\\b|\\b(?:fy\\s*)?(?:19|20)\\d{2}(?:-(?:0[1-9]|1[0-2]))?\\b","gi");
-  return [...text.matchAll(pattern)].filter(match=>!/\b(?:through|until|to) $/i.test(text.slice(0,match.index)))
+  return [...text.matchAll(pattern)].filter(match=>{
+    const before=text.slice(0,match.index);
+    return !/\b(?:through|until|to) $/i.test(before) &&
+      (!/\bin $/i.test(before) || /\breleased in $/i.test(before) || /^fy/i.test(match[0]));
+  })
     .map(match=>{
       const token = match[0].toLowerCase();
       const name = months.findIndex(m=>token.startsWith(m+" "));
@@ -46,7 +50,9 @@ function vintageRequests(text, agency) {
 }
 
 function projectionSubject(text) {
-  return normalize(text.replace(agencyPattern," ").replace(/\b(?:from|as of|released in|vintage|fiscal year)\b/gi," ")
+  return normalize(text.replace(agencyPattern," ")
+    .replace(/^(?:what(?:['’]s| is| are| does| did)|how much (?:is|does)|where (?:is|does))\s+/i,"")
+    .replace(/\b(?:from|as of|released in|vintage|fiscal year|say about|expect(?:s)?|predict(?:s)?|project(?:s)?)\b/gi," ")
     .replace(/\b(?:through|until|to|in)\s+(?:19|20)\d{2}\b/gi," ")
     .replace(new RegExp("\\b(?:" + months.join("|") + ")\\s+(?:19|20)\\d{2}\\b","gi")," ")
     .replace(/\b(?:fy\s*)?(?:19|20)\d{2}(?:-\d{2})?\b/gi," ")
@@ -69,6 +75,21 @@ function score(item, subject) {
   if (/^(?:(?:real|nominal) )?gnp growth$/.test(subject) && /\bgnp\b/.test(name) && /change|growth/.test(name)) {
     const constantDollars=/\(\s*\$\s*\d{4}|\breal\b/i.test(item.name);
     return 140+(constantDollars!==subject.startsWith("nominal") ? 10 : 0);
+  }
+  if (/^(?:civilian )?unemployment(?: rate)?$/.test(subject) &&
+      /^(?:civilian )?unemployment rate\b/.test(name) && percent &&
+      !/natural|noncyclical|change|gap/.test(searchable)) {
+    return 145+(item.frequency==="Annual" ? 8 : 0)+(item.basis==="Calendar year" ? 4 : 0)+
+      (/economic projections|economic assumptions/i.test(item.source) ? 2 : 0)+
+      (item.code==="economic_projections_calendar_unemployment_rate" ? 6 : 0);
+  }
+  if (/^(?:federal |budget )*deficit$/.test(subject) && /billions/i.test(item.unit)) {
+    if (item.code.endsWith("_proj_deficit_total") || item.code==="summary_budget_deficit_0") return 165;
+  }
+  if (/^(?:debt to gdp|debt gdp ratio|debt as (?:a )?share of gdp)$/.test(subject) &&
+      /% of GDP/i.test(item.unit) && /debt held by the public/.test(name) && !/net of|beginning/.test(name)) {
+    return 145+(/10-year budget/i.test(item.source) ? 8 : 0) +
+      (item.code.endsWith("_proj_debt_held_by_public_gdp_share") ? 4 : 0);
   }
   if (/^(?:public debt|debt held by (?:the )?public|federal debt|national debt)$/.test(subject)) {
     if (!searchable.includes("debt held by") || !searchable.includes("public") ||
