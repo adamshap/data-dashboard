@@ -9370,8 +9370,7 @@ function initChartCommands() {
   for (const [topic,buttons] of [
     ["Example chart requests"],
     ["Inflation",[
-      buttonFor("Show PCE excluding gasoline","","PCE without gasoline"),
-      ...(chartGenie ? [buttonFor("PCE less used cars","")] : []),
+      buttonFor("PCE less used cars",""),
       ...(chartGenie ? [buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart")] : []),
       ...(chartGenie ? [buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart")] : []),
     ]],
