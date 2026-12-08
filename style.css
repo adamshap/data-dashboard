@@ -1944,6 +1944,7 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
 .command-help-examples h3 { grid-column: 1 / -1; margin: 6px 0 0; padding-top: 8px; border-top: 1px solid #d6e1e7; color: #243640; font-size: 1rem; font-weight: 700; }
 .command-help-examples h4 { margin: 0; font-size: .9rem; font-weight: 600; }
 .command-help-examples .command-examples { margin-top: 0; }
+.command-help-examples > .command-examples { grid-column: 1 / -1; }
 :is(.command-examples, .command-help-examples) button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 
 #command-help { margin: 4px 0 0; color: #60727d; font-size: 12px; }

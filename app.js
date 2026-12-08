@@ -9450,9 +9450,6 @@ function initChartCommands() {
   const helpExamples=guide.querySelector(".command-help-examples");
   for (const [topic,buttons] of [
     ["Example edit commands"],
-    ["Series",[
-      buttonFor("Add unemployment rate",""),
-    ]],
     ["Dates and annotations",[
       buttonFor("Show the last 5 years","","Last 5 years"),
       buttonFor("Go back to January 2020","","Start in Jan 2020"),
@@ -9461,6 +9458,7 @@ function initChartCommands() {
     ]],
     ["Chart style",[
       buttonFor("Make this a bar chart","","Use bars"),
+      ...(chartGenie ? [buttonFor("Make this a scatter","","Scatter plot")] : []),
       buttonFor("Change the color to green","","Change color"),
       buttonFor("Show series names directly on the chart","","Label series on chart"),
     ]],
@@ -9472,19 +9470,14 @@ function initChartCommands() {
       buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
     ]],
     ["Example chart requests"],
-    ["Inflation",[
+    [null,[
       buttonFor("PCE less used cars",""),
       ...(chartGenie ? [buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart")] : []),
       ...(chartGenie ? [buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart")] : []),
-    ]],
-    ["Labor market",[
       ...(chartGenie ? [buttonFor("Real labor income growth since 2018","","Real labor income")] : []),
       ...(chartGenie ? [buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")] : []),
-    ]],
-    ["Trade and forecasts",[
       ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
       ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
-      ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
     ]],
   ]) {
     if (!buttons) {
@@ -9494,12 +9487,16 @@ function initChartCommands() {
       continue;
     }
     if (!buttons.length) continue;
-    const group=document.createElement("section");
-    const heading=document.createElement("h4");
-    heading.textContent=topic;
     const examples=document.createElement("div");
     examples.className="command-examples";
     examples.append(...buttons);
+    if (!topic) {
+      helpExamples.append(examples);
+      continue;
+    }
+    const group=document.createElement("section");
+    const heading=document.createElement("h4");
+    heading.textContent=topic;
     group.append(heading,examples);
     helpExamples.append(group);
   }
