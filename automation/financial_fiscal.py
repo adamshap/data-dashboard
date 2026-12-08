@@ -24,6 +24,9 @@ TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest
 FISCAL_API = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/"
 MTS_PAGE = "https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/"
 DEBT_PAGE = "https://fiscaldata.treasury.gov/datasets/debt-to-the-penny/"
+MSPD_PAGE = "https://fiscaldata.treasury.gov/datasets/monthly-statement-public-debt/"
+DEBT_HISTORY_PAGE = "https://fiscaldata.treasury.gov/datasets/historical-debt-outstanding/"
+DEBT_LIMIT_PAGE = "https://fiscaldata.treasury.gov/datasets/daily-treasury-statement/debt-subject-to-limit"
 NYFED = "https://www.newyorkfed.org/markets/reference-rates"
 NYFED_API = "https://markets.newyorkfed.org/api/rates/"
 SF_FED_PROXY = "https://www.frbsf.org/research-and-insights/data-and-indicators/proxy-funds-rate/"
@@ -662,8 +665,85 @@ def federal_debt():
                    aliases=aliases, unit="usd_billions", horizon="$ billions", aggregation="last")
             for id, name, field, aliases in [
                 ("federal_debt_public", "Federal debt held by the public", fields[1], ("public debt", "debt held by the public")),
-                ("federal_debt_intragov", "Intragovernmental debt", fields[2], ("intragovernmental holdings", "intergovernmental debt")),
-                ("federal_debt_gross", "Gross federal debt", fields[3], ("national debt", "federal debt", "total federal debt", "total public debt outstanding"))]]
+                ("federal_debt_intragov", "Intragovernmental debt", fields[2], ("intragovernmental holdings", "intergovernmental debt", "debt not held by the public", "debt held by government accounts", "debt held by the government")),
+                ("federal_debt_gross", "Gross federal debt", fields[3], ("national debt", "US debt", "federal debt", "total federal debt", "total public debt outstanding"))]]
+
+
+def treasury_debt_composition():
+    fields = ("debt_held_public_mil_amt", "intragov_hold_mil_amt", "total_mil_amt")
+    records = defaultdict(dict)
+    for row in fiscal_rows("v1/debt/mspd/mspd_table_1",
+                           ("record_date", "security_type_desc", "security_class_desc", *fields)):
+        kind, security = row["security_type_desc"], row["security_class_desc"]
+        day = row["record_date"]
+        if day in records[kind, security]:
+            raise ValueError(f"Duplicate MSPD row for {day}: {kind}, {security}")
+        amounts = tuple(numeric(row[field]) for field in fields)
+        records[kind, security][day] = amounts
+
+    shorthand = {
+        "Bills": ("Treasury bills", "T-bills", "T bills"),
+        "Notes": ("Treasury notes", "T-notes", "T notes"),
+        "Bonds": ("Treasury bonds", "T-bonds", "T bonds"),
+        "Treasury Inflation-Protected Securities": ("TIPS", "Treasury inflation protected securities"),
+        "Floating Rate Notes": ("Treasury FRNs", "Treasury floating rate notes", "floating rate notes"),
+        "United States Savings Securities": ("US savings bonds", "savings bonds"),
+        "State and Local Government Series": ("SLGS",),
+        "Total Marketable": ("marketable debt", "marketable treasury debt", "marketable treasury securities"),
+        "Total Nonmarketable": ("nonmarketable debt", "nonmarketable treasury debt", "nonmarketable treasury securities"),
+    }
+    out = []
+    for (kind, security), observations in sorted(records.items()):
+        if security == "_" and kind not in ("Total Marketable", "Total Nonmarketable"):
+            continue  # Debt to the Penny provides the aggregate public, intragovernmental, and gross series.
+        label = security if security != "_" else kind.removeprefix("Total ") + " Treasury debt"
+        names = shorthand.get(security, shorthand.get(kind, (label,) if label != "Other" else ("other nonmarketable debt",)))
+        slug = re.sub(r"[^a-z0-9]+", "_", (kind if security == "_" else security).lower()).strip("_")
+        title = names[0] if security in ("Bills", "Notes", "Bonds") else label
+        for index, (holder, suffixes) in enumerate((
+            ("public", ("held by the public", "held by public", "public holdings", "publicly held")),
+            ("intragov", ("not held by the public", "not held by public", "held by government accounts",
+                          "held by government", "intragovernmental holdings", "intragovernmental")),
+            ("total", ("", "outstanding", "total outstanding")),
+        )):
+            values = {day: amounts[index] / 1000 for day, amounts in observations.items()
+                      if amounts[index] is not None}
+            if not values:
+                continue
+            holder_label = {"public": "held by the public", "intragov": "intragovernmental holdings",
+                            "total": "total outstanding"}[holder]
+            aliases = [f"{name} {suffix}".strip() for name in names for suffix in suffixes]
+            if holder != "total":
+                aliases += [f"{suffix} {name}" for name in names for suffix in suffixes]
+            out.append(series(f"treasury_debt_{slug}_{holder}", f"{title} · {holder_label}", "Federal debt",
+                              "U.S. Treasury · Monthly Statement of the Public Debt", MSPD_PAGE,
+                              f"{title}, {holder_label}, at month end. Billions of current dollars.",
+                              values, aliases=aliases, unit="usd_billions", horizon="$ billions", aggregation="last"))
+    return out
+
+
+def historical_federal_debt():
+    amount = "debt_outstanding_amt"
+    observations = {row["record_date"]: float(row[amount]) / 1e9
+                    for row in fiscal_rows("v2/accounting/od/debt_outstanding", ("record_date", amount))
+                    if numeric(row[amount]) is not None}
+    return [series("federal_debt_historical", "U.S. national debt · Annual history", "Federal debt",
+                   "U.S. Treasury · Historical Debt Outstanding", DEBT_HISTORY_PAGE,
+                   "Total U.S. debt outstanding from Treasury's annual historical table, in billions of current dollars. Reporting dates vary in the early history.",
+                   observations, aliases=("historical national debt", "historical US debt", "annual national debt",
+                                         "long history of US debt", "historical federal debt"),
+                   unit="usd_billions", horizon="$ billions", frequency="Annual", aggregation="last")]
+
+
+def federal_debt_limit():
+    observations = {row["record_date"]: value / 1000 for row in fiscal_rows(
+        "v1/accounting/dts/debt_subject_to_limit", ("record_date", "close_today_bal"),
+        debt_catg="eq:Statutory Debt Limit") if (value := numeric(row["close_today_bal"])) is not None and value > 0}
+    return [series("federal_debt_limit", "Statutory U.S. debt limit", "Federal debt",
+                   "U.S. Treasury · Daily Treasury Statement", DEBT_LIMIT_PAGE,
+                   "Statutory debt limit on the last available reporting day of each month, in billions of dollars. Months without a positive limit are omitted.",
+                   observations, aliases=("debt ceiling", "US debt ceiling", "federal debt limit", "statutory debt limit"),
+                   unit="usd_billions", horizon="$ billions", aggregation="last")]
 
 
 def nominal_gdp():
@@ -779,11 +859,15 @@ def main():
             fiscal_previous = read_previous("fiscal-")
             budget_future = pool.submit(safely, "budget", budget, fiscal_previous)
             debt_future = pool.submit(safely, "debt", federal_debt, fiscal_previous)
+            composition_future = pool.submit(safely, "debt_composition", treasury_debt_composition, fiscal_previous)
+            history_future = pool.submit(safely, "debt_history", historical_federal_debt, fiscal_previous)
+            limit_future = pool.submit(safely, "debt_limit", federal_debt_limit, fiscal_previous)
             gdp = pool.submit(nominal_gdp)
         if args.only != "fiscal":
             write_catalog("financial-", FINANCIAL_GROUPS, [item for future in financial for item in future.result()])
         if args.only != "financial":
-            fiscal = budget_future.result() + debt_future.result()
+            fiscal = budget_future.result() + debt_future.result() + composition_future.result()
+            fiscal += history_future.result() + limit_future.result()
             fiscal += safely("ratios", lambda: fiscal_ratios(gdp.result(), fiscal), fiscal_previous)
             write_catalog("fiscal-", FISCAL_GROUPS, fiscal)
 

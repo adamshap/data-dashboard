@@ -129,5 +129,11 @@
   {"group": "Spending price basis", "request": "nominal vs real PCE growth", "result": {"series": ["nominal_pce", "real_pce"], "rates": {"nominal_pce": "year", "real_pce": "year"}}},
   {"group": "Spending price basis", "request": "government spending nominal vs real", "result": {"series": ["nominal_government", "real_government"], "rates": {"nominal_government": "level", "real_government": "level"}}},
   {"group": "Spending price basis", "request": "plot nominal versus real business investment over the last 5 years", "result": {"series": ["nominal_business", "real_business"], "months": 60}},
-  {"group": "Spending price basis", "request": "current-dollar vs inflation-adjusted retail sales", "result": {"series": ["nominal_retail", "real_retail"]}}
+  {"group": "Spending price basis", "request": "current-dollar vs inflation-adjusted retail sales", "result": {"series": ["nominal_retail", "real_retail"]}},
+  {"group": "Treasury debt", "request": "Treasury bills held by public vs not held by public", "result": {"series": ["treasury_debt_bills_public", "treasury_debt_bills_intragov"]}},
+  {"group": "Treasury debt", "request": "Treasury notes intragovernmental vs publicly held", "result": {"series": ["treasury_debt_notes_intragov", "treasury_debt_notes_public"]}},
+  {"group": "Treasury debt", "request": "US debt held by the public vs intragovernmental", "result": {"series": ["federal_debt_public", "federal_debt_intragov"]}},
+  {"group": "Treasury debt", "request": "compare Treasury bills vs Treasury notes", "result": {"series": ["treasury_debt_bills_total", "treasury_debt_notes_total"]}},
+  {"group": "Treasury debt", "request": "show me the debt ceiling", "result": {"series": ["federal_debt_limit"]}},
+  {"group": "Treasury debt", "request": "show historical national debt", "result": {"series": ["federal_debt_historical"]}}
 ]

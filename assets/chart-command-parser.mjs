@@ -7943,6 +7943,23 @@ var require_financial_interpret = __commonJS({
     var priceBasisJoin = " (?:vs\\.?|versus|against|and|with|to|compared (?:to|with)) ";
     var priceBasisPair = new RegExp("^" + priceBasisWord + "(?: (.+?))?" + priceBasisJoin + priceBasisWord + "(?: (.+))?$", "i");
     var priceBasisAfter = new RegExp("^(.+?) " + priceBasisWord + priceBasisJoin + priceBasisWord + "$", "i");
+    function debtHolderComparison(text) {
+      const name = text.replace(comparisonLead, "").trim().replace(/[?.!]+$/, "")
+        .replace(/^the /i, "").replace(/^u\.?s\.? /i, "");
+      const security = "(?:(?:treasury |t[- ]?)?(bills?|notes?|bonds?)|(?:federal |national )?debt)";
+      const publicHolder = "(?:held by (?:the )?public|public holdings|publicly held)";
+      const governmentHolder = "(?:not held by (?:the )?public|held by (?:the )?government(?: accounts)?|intragovernmental(?: holdings| debt)?)";
+      const connector = "(?:vs\\.?|versus|against|compared (?:to|with)|and|to)";
+      const pattern = new RegExp("^" + security + " (?:(" + publicHolder + ")|" + governmentHolder +
+        ") " + connector + " (?:(" + publicHolder + ")|" + governmentHolder + ")$", "i");
+      const match = name.match(pattern);
+      if (!match || Boolean(match[2]) === Boolean(match[3])) return null;
+      const kind = match[1]?.toLowerCase().replace(/s?$/, "s");
+      const base = kind ? "treasury_debt_" + kind : "federal_debt";
+      const publicId = "[" + base + "_public]", governmentId = "[" + base + "_intragov]";
+      return {action:"compare",series:match[2] ? publicId : governmentId,other:match[2] ? governmentId : publicId};
+    }
+
     function priceBasisRequest(text) {
       const input = text.trim().replace(/[?.!]+$/, "").replace(/\s+/g, " ");
       let body = input.replace(comparisonLead, "").replace(/^the /i, "");
@@ -7984,6 +8001,8 @@ var require_financial_interpret = __commonJS({
       if (/\bgrowth\b/i.test(text) && nominalGdpGrowth.test(text)) return { action: "range", series: "[nominal_gdp]", rate: "year" };
       const priceBasis = allowComparison && /\b(?:nominal|current[- ]dollar)\b/i.test(text) && priceBasisRequest(text);
       if (priceBasis) return priceBasis;
+      const debt = allowComparison && /\b(?:debt|bills?|notes?|bonds?)\b/i.test(text) && debtHolderComparison(text);
+      if (debt) return debt;
       const trade = tradeRequest(text);
       if (trade) return trade;
       if (allowComparison && /\b(?:imports?|improts|impots|importts|trade)\b/i.test(text)) {
