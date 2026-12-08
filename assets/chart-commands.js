@@ -363,7 +363,7 @@ var ChartCommands = (() => {
     [/\bemployment cost index\b/i, ["ECI"]],
     [/\baverage hourly earnings\b/i, ["AHE", "hourly pay"]],
     [/\baverage weekly earnings\b/i, ["AWE", "weekly pay"]],
-    [/\blabor force participation rate\b/i, ["LFPR", "participation rate"]],
+    [/\blabor force participation rate\b/i, ["LFPR", "LFP", "participation rate"]],
     [/\bemployment[ -–]population ratio\b/i, ["EPOP", "employment to population ratio"]],
     [/\btotal factor productivity\b/i, ["TFP"]],
     [/\bunit labor costs?\b/i, ["ULC"]],

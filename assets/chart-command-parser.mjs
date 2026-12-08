@@ -438,7 +438,7 @@ var require_chart_commands = __commonJS({
         [/\bemployment cost index\b/i, ["ECI"]],
         [/\baverage hourly earnings\b/i, ["AHE", "hourly pay"]],
         [/\baverage weekly earnings\b/i, ["AWE", "weekly pay"]],
-        [/\blabor force participation rate\b/i, ["LFPR", "participation rate"]],
+        [/\blabor force participation rate\b/i, ["LFPR", "LFP", "participation rate"]],
         [/\bemployment[ -–]population ratio\b/i, ["EPOP", "employment to population ratio"]],
         [/\btotal factor productivity\b/i, ["TFP"]],
         [/\bunit labor costs?\b/i, ["ULC"]],
@@ -2617,7 +2617,7 @@ var require_chart_commands = __commonJS({
       const canonicalDemographicName = (text) => text.toLowerCase().replace(/[–—]/g, "-").replace(/[’']s$/, "").replace(/[’']/g, "").replace(/(\d)\s+to\s+(?=\d)/g, "$1-").replace(/\s*-\s*/g, "-").replace(/^(?:the )/, "").replace(/^(?:workers|people|adults) (?:(?:with (?:an? )?)|(?=ages? |aged |\d))/, "").replace(/\s+yrs?\.?$/, "").replace(/(?:\s+years? old|-year-olds?)$/, "").trim();
       const demographicNames = new Map(demographicGroups.flatMap(([key, , aliases2]) => [key, ...aliases2].map((name) => [canonicalDemographicName(name), key])));
       const demographicKey = (text) => demographicNames.get(canonicalDemographicName(text));
-      const demographicMeasure = "(?:unemployment(?: rates?| levels?| counts?)?|jobless(?: rates?|ness)?|employment(?:[- ]to[- ]population ratios?|[- ]population ratios?| rates?| changes?| levels?| counts?)?|epop|(?:labor|labour) force participation(?: rates?)?|participation(?: rates?)?|lfpr|(?:(?:real |nominal )?(?:usual )?weekly (?:earnings|pay|wages)(?: growth)?|wage growth tracker|wage tracker|(?:wage|earnings|pay) growth|wages|earnings|(?:base|gross) pay|pay))";
+      const demographicMeasure = "(?:unemployment(?: rates?| levels?| counts?)?|jobless(?: rates?|ness)?|employment(?:[- ]to[- ]population ratios?|[- ]population ratios?| rates?| changes?| levels?| counts?)?|epop|(?:labor|labour) force participation(?: rates?)?|participation(?: rates?)?|lfpr?(?: rates?)?|(?:(?:real |nominal )?(?:usual )?weekly (?:earnings|pay|wages)(?: growth)?|wage growth tracker|wage tracker|(?:wage|earnings|pay) growth|wages|earnings|(?:base|gross) pay|pay))";
       const demographicSource = "bls|atlanta(?: fed)?|adp(?: pay insights)?";
       const demographicItem = "(?:the )?(?:(?:" + demographicSource + ") )?" + demographicMeasure;
       const demographicMeasureJoin = /\s*,\s*(?:and\s+)?|\s*&\s*|\s+(?:and|versus|vs?\.?|against|alongside|compared (?:to|with)|with|plus|as well as)\s+/i;
@@ -2657,7 +2657,7 @@ var require_chart_commands = __commonJS({
       const earningsDistribution = new RegExp("^(?:" + politeLead + ")(?:" + demographicOpener + " )?(?:the )?(?:(?:weekly (?:earnings|wage|pay)|wage|earnings|pay) distribution|(?:weekly (?:earnings|pay|wages)|wages) (?:across|by|at(?: different| each)?) (?:the )?percentiles)$", "i");
       const earningsCutoffs = new RegExp("^(?:" + politeLead + ")(?:" + demographicOpener + " )?(?:the )?(.+?) (?:of|in) ((?:real |nominal )?(?:usual )?weekly (?:earnings|pay|wages)(?: growth)?)$", "i");
       function demographicMeasureType(name) {
-        return /^(?:unemployment|jobless)/.test(name) ? "unemployment" : /^(?:employment|epop)/.test(name) ? "employment" : /participation|lfpr/.test(name) ? "participation" : /\bweekly\b/.test(name) ? "weekly earnings" : "wages";
+        return /^(?:unemployment|jobless)/.test(name) ? "unemployment" : /^(?:employment|epop)/.test(name) ? "employment" : /participation|lfpr?/.test(name) ? "participation" : /\bweekly\b/.test(name) ? "weekly earnings" : "wages";
       }
       function demographicMeasureOptions(name) {
         const label = name.toLowerCase();
@@ -2728,7 +2728,10 @@ var require_chart_commands = __commonJS({
         }
         if (!operand?.sector.trim()) return null;
         const education = /^(?:the )?(?:educational attainment|education(?: level| levels| group| groups)?|schooling|degree level|degree levels)$/i.test(operand.sector.trim());
-        const groups = education ? ["less than high school", "high school no college", "some college or associate degree", "bachelor's degree or higher"] : demographicList(operand.sector);
+        const sectorLabels = operand.measure === "participation"
+          ? operand.sector.replace(/( (?:versus|vs\.?|against|and|alongside|compared (?:to|with)) )(?:the )?(?:lfpr?(?: rates?)?|(?:labor|labour) force participation(?: rates?)?) (?:of|for|among|in) /gi, "$1")
+          : operand.sector;
+        const groups = education ? ["less than high school", "high school no college", "some college or associate degree", "bachelor's degree or higher"] : demographicList(sectorLabels);
         if (!groups.length) return null;
         if (operand.measures) return { action: "demographics", groups: [...new Set(groups)], measures: operand.measures, period, months };
         const { prefix, sector, ...measure } = operand;
@@ -5980,13 +5983,13 @@ var require_series_names = __commonJS({
       icsa: ["what are first time filings for unemployment benefits doing", "new filings for unemployment benefits", "first-time unemployment claims"],
       payems_change: ["how many jobs did we add last month", "jobs added last month", "monthly nonfarm payroll gains"],
       unrate: ["what fraction of the labor force is out of work", "share of the labor force unemployed", "national jobless rate", "U.S. unemployment rate", "U3 unemployment", "U-3 joblessness rate"],
-      civpart: ["labor force participation", "share of adults in the labor force", "workforce participation rate", "share of adults working or looking for work"],
+      civpart: ["labor force participation", "aggregate LFPR", "civilian LFPR", "US LFPR", "total LFPR", "overall LFPR", "share of adults in the labor force", "workforce participation rate", "share of adults working or looking for work"],
       core: ["PCE inflation excluding food and energy", "core personal consumption expenditures inflation"],
       core_cpi: ["CPI excluding food and energy", "core consumer price inflation", "consumer price index excluding food and energy"],
       cpi_oer: ["owners equivalent rent CPI", "owner equivalent rent CPI"]
     };
     function normalized(text) {
-      return text.toLowerCase().normalize("NFKC").replace(/[–—‑]/g, "-").replace(/[’']/g, "").replace(/\bages? (\d{1,2})(?: (?:to|through) |-)(\d{1,2})\b/g, "ages $1-$2").replace(/\bleaving out\b/g, "excluding").replace(/\b(?:constant[- ]dollar|inflation[- ]adjusted)\b/g, "real").replace(/\bcurrent[- ]dollar\b/g, "nominal").replace(/\bpersonal consumption spending\b/g, "pce").replace(/\b(\d+) to (\d+)\b/g, "$1-$2").replace(/\bnon-farm\b/g, "nonfarm").replace(/\baverage (hourly|weekly) pay\b/g, "average $1 earnings").replace(/\bweekly (real |nominal )?pay\b/g, "weekly $1earnings").replace(/\b(?:as a share|as a percent) of\b/g, "as a percent of").replace(/\bnumber out of work\b/g, "unemployment level").replace(/\bnumber employed\b/g, "employment level").replace(/\bjob vacancies\b/g, "job openings").replace(/\bpersonal consumption expenditures?\b/g, "pce").replace(/\bconsumer price (?:index|indices)\b/g, "cpi").replace(/\bgross domestic product\b/g, "gdp").replace(/\bproducer price index\b/g, "ppi").replace(/\blabor force participation rate\b|\blfpr\b/g, "labor force participation rate").replace(/\bunemployment rate\b|\bjobless rate\b/g, "unemployment rate").replace(/\bowners[ -]equivalent rent\b|\boer\b/g, "owners equivalent rent").replace(/\bnonfarm payrolls?\b|\bnon-farm payrolls?\b/g, "nonfarm payrolls").replace(/\b(?:unemployement|unemploymet)\b/g, "unemployment").replace(/\binfaltion\b/g, "inflation").replace(/\bparticpation\b/g, "participation").replace(/\byear[- ]over[- ]year\b|\byoy\b/g, "year over year").replace(/&/g, " and ").replace(/[(),:·]/g, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+      return text.toLowerCase().normalize("NFKC").replace(/[–—‑]/g, "-").replace(/[’']/g, "").replace(/\bages? (\d{1,2})(?: (?:to|through) |-)(\d{1,2})\b/g, "ages $1-$2").replace(/\bleaving out\b/g, "excluding").replace(/\b(?:constant[- ]dollar|inflation[- ]adjusted)\b/g, "real").replace(/\bcurrent[- ]dollar\b/g, "nominal").replace(/\bpersonal consumption spending\b/g, "pce").replace(/\b(\d+) to (\d+)\b/g, "$1-$2").replace(/\bnon-farm\b/g, "nonfarm").replace(/\baverage (hourly|weekly) pay\b/g, "average $1 earnings").replace(/\bweekly (real |nominal )?pay\b/g, "weekly $1earnings").replace(/\b(?:as a share|as a percent) of\b/g, "as a percent of").replace(/\bnumber out of work\b/g, "unemployment level").replace(/\bnumber employed\b/g, "employment level").replace(/\bjob vacancies\b/g, "job openings").replace(/\bpersonal consumption expenditures?\b/g, "pce").replace(/\bconsumer price (?:index|indices)\b/g, "cpi").replace(/\bgross domestic product\b/g, "gdp").replace(/\bproducer price index\b/g, "ppi").replace(/\blabor force participation rate\b|\blfpr?\b(?: rates?)?/g, "labor force participation rate").replace(/\bunemployment rate\b|\bjobless rate\b/g, "unemployment rate").replace(/\bowners[ -]equivalent rent\b|\boer\b/g, "owners equivalent rent").replace(/\bnonfarm payrolls?\b|\bnon-farm payrolls?\b/g, "nonfarm payrolls").replace(/\b(?:unemployement|unemploymet)\b/g, "unemployment").replace(/\binfaltion\b/g, "inflation").replace(/\bparticpation\b/g, "participation").replace(/\byear[- ]over[- ]year\b|\byoy\b/g, "year over year").replace(/&/g, " and ").replace(/[(),:·]/g, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
     }
     function informalKey(name, alreadyNormalized = false) {
       return (alreadyNormalized ? name : normalized(name)).replace(/\bwhat people pay\b/g, "prices").replace(/\bexpenditures?\b/g, "spending").replace(/\bmiddle\b/g, "median").replace(/\bshare of civilian labor force\b/g, "percent of civilian labor force").replace(/\bgas at the pump\b/g, "gasoline").replace(/\bgroceries\b/g, "food").replace(/\bclothing\b/g, "apparel").replace(/\bservice sector\b/g, "services").replace(/\bfactory sector\b/g, "manufacturing").replace(/\bhousing costs\b/g, "housing").replace(/\butility companies\b/g, "utilities").replace(/\bworker pay\b/g, "compensation").replace(/\btreasury bond\b/g, "treasury").replace(/\bgoods and services bought from abroad\b/g, "imports");
@@ -7298,7 +7301,7 @@ var require_financial_interpret = __commonJS({
       treasury_10y_3m: ["10y minus 3m treasury yield", "10-year minus 3-month treasury yield"],
       treasury_10y_2y: ["10y minus 2y treasury yield", "10-year minus 2-year treasury yield", "2s10s slope"],
       gscpi: ["global supply chain pressure index", "global supply chain pressures index"],
-      civpart: ["participation rate"],
+      civpart: ["participation rate", "lfp", "lfpr", "lfp rate", "lfpr rate"],
       unrate: ["u-3 jobless rate"],
       u6rate: ["u-6", "broad unemployment rate"],
       vacancy_unemployment: ["openings per unemployed worker", "v/u ratio"],
@@ -8082,6 +8085,7 @@ var import_financial_interpret = __toESM(require_financial_interpret(), 1);
 var import_inflation_exclusions = __toESM(require_inflation_exclusions(), 1);
 var { catalog } = import_financial_interpret.default;
 var aliases = {
+  civpart: ["LFP", "LFPR"],
   ...import_financial_interpret.default.michiganSurveyNames,
   core: ["core PCE"],
   headline: ["headline PCE"],

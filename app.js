@@ -4440,7 +4440,7 @@ const commonIndicatorNames={
   unrate:["U3","U-3","jobless rate","headline jobless rate"],
   u6rate:["U6","U-6","underemployment rate","broad jobless rate","labor underutilization rate"],
   unemployment_gap:["jobless gap","CBO unemployment gap"],nrou:["NAIRU","natural unemployment rate"],
-  emratio:["EPOP","employment to population","employment ratio"],civpart:["LFPR","participation rate"],
+  emratio:["EPOP","employment to population","employment ratio"],civpart:["LFP","LFPR","LFP rate","participation rate"],
   icsa:["initial jobless claims","weekly initial jobless claims","weekly initial unemployment claims","new unemployment claims"],
   ccsa:["continuing jobless claims","continued unemployment claims"],
   longterm_share:["long term unemployment share","long term unemployed share"],
@@ -4481,7 +4481,7 @@ function detailedIndicatorNames(series) {
       : group==="Black or African American" ? ["Black","African American"]
       : group==="Hispanic or Latino" ? ["Hispanic","Latino"] : [group];
     const metrics=metric.startsWith("Unemployment") ? ["unemployment rate","unemployment","jobless rate"]
-      : metric.startsWith("Labor") ? ["participation rate","labor force participation","LFPR"] : ["EPOP","employment population ratio"];
+      : metric.startsWith("Labor") ? ["participation rate","labor force participation","LFP","LFPR"] : ["EPOP","employment population ratio"];
     variants.push(...population.flatMap(name=>metrics.flatMap(term=>[name+" "+term,term+" for "+name,term+" "+name])));
   }
   if (payroll) variants.push(payroll[1]+" payrolls",payroll[1]+" jobs",payroll[1]+" employment change");
@@ -4588,7 +4588,7 @@ function commandBreadthAliases(series) {
   return [family+" breadth "+threshold+" "+weight,weight+" "+family+" breadth "+threshold];
 }
 const unemploymentNames=["unemployment","unemployment rate","unemployment rates","jobless rate","jobless rates","joblessness"];
-const participationNames=["participation","participation rate","participation rates","labor force participation","labor force participation rate","lfpr"];
+const participationNames=["participation","participation rate","participation rates","labor force participation","labor force participation rate","lfp","lfpr"];
 const epopNames=["epop","employment population ratio","employment to population ratio","employment population ratios"];
 const payrollNames=["payrolls","payroll growth","employment","jobs","job growth","payroll employment","nonfarm payrolls","nonfarm payroll employment"];
 const householdDemographicRate=s=>/^lns(?:113|123|140)000\d{2}$/.test(s.id);
@@ -4817,7 +4817,7 @@ const dropdownTopicAliases={
   hours:["working hours","workweek measures","hours per week","average workweek","work hours"],
   "hours worked":["total hours worked","aggregate hours","hours input"],
   "employment population ratios":["employment population","employment to population","employment to population ratio","epop","employment ratio measures"],
-  participation:["labor force participation","labor force participation rates","participation rates","lfpr","labor supply participation"],
+  participation:["labor force participation","labor force participation rates","participation rates","lfp","lfpr","labor supply participation"],
   "household survey":["cps employment measures","household employment and labor force","current population survey","household labor survey"],
   "monthly job changes":["payroll changes by industry","jobs added by industry","employment growth by industry","monthly employment changes","job gains by industry"],
   unemployment:["unemployment measures","joblessness","unemployment indicators","jobless measures"],
