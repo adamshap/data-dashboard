@@ -39,8 +39,12 @@ function benchmarkYears(q) {
   return match?.slice(1,3).map(fullYear);
 }
 
-export function parse(text) {
+export function parse(text, previous) {
   const q=normalizedRequest(text);
+  if (/^(?:(?:show(?: me)?|plot|display|give me) )?(?:the |a )?(?:frequency bar chart|bar chart by frequency)(?: please)?$/.test(q)) {
+    return previous?.kind==="headline" ? {...previous} :
+      {kind:"headline",family:"pce",end:null,years:["2016","2019"],only:null};
+  }
   if (/^(?:back to (?:the )?(?:chart|time series)|(?:exit|close) (?:the )?briefing chart|exit snapshot)$/.test(q)) return {kind:"exit"};
   const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
   const ownsPce=/\b(?:pce|personal consumption expenditures? price index)\b/.test(q);

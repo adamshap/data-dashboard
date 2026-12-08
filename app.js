@@ -7756,7 +7756,7 @@ function contextualAddition(input) {
 async function runChartCommand(input,prepared) {
   if (typeof chartGenie!=="undefined" && chartGenie) {
     const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
-    const request=engine?.parse(input) || (engine && briefingView && engine.edit(input,briefingView.command));
+    const request=engine?.parse(input,briefingView?.command) || (engine && briefingView && engine.edit(input,briefingView.command));
     if (request) return executeBriefing(request,engine);
     if (briefingView) {briefingView=undefined;draw();renderSources();}
   }

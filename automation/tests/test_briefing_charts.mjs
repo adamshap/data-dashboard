@@ -77,6 +77,13 @@ for (const lead of leads) for (const form of forms) for (const cue of cues) for 
 }
 assert.equal(names.size,10000);
 const headline=parse("CPI inflation trends Sep 2026");
+for (const name of ["frequency bar chart","bar chart by frequency"]) {
+  check(name,{kind:"headline",family:"pce",end:null});
+  check("show me the "+name,{kind:"headline",family:"pce",end:null});
+  check("PCE "+name,{kind:"headline",family:"pce",end:null});
+  check("CPI "+name,{kind:"headline",family:"cpi",end:null});
+  assert.deepEqual(parse(name,headline),headline);
+}
 assert.equal(edit("use Aug 2026",headline).end,"2026-08");
 assert.deepEqual(edit("baseline 2017-19",headline).years,["2017","2019"]);
 assert.equal(edit("Oct26",headline).end,"2026-10");
