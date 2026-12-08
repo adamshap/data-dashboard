@@ -1,0 +1,79 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const root = path.resolve(__dirname, "../..");
+const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+const helper = fs.readFileSync(path.join(root, "assets/chart-commands.js"), "utf8");
+const recognizer = app.slice(app.indexOf("const seriesLabelObjects="), app.indexOf("async function runChartCommand("));
+const { chartLabelRequest, directSeriesLabelRequest } = vm.runInNewContext(
+  helper + "\n" + recognizer + "\n({chartLabelRequest: ChartCommands.chartLabelRequest, directSeriesLabelRequest})"
+);
+
+const openings = ["", "please", "can you", "could u", "would you please", "pls", "plz", "also"];
+const endings = ["", "please", "thanks", "thx", "for me", "pls"];
+const actions = ["", "show", "put", "place", "display", "write", "add", "move", "i want"];
+const names = ["label", "labels", "the names", "series name", "series labels", "the series names",
+  "variable names", "the line names", "bar labels", "dataset names", "indicator labels", "trace names",
+  "names of the variables", "labels for each series", "labels for every line"];
+const chartPositions = ["on chart", "on the chart", "onto this chart", "directly on the chart",
+  "right on the plot", "inside the graph", "on my chart", "within the current plot", "directly on the graph"];
+const markPositions = ["beside each line", "alongside the bars", "by each series", "next to the lines",
+  "right next to their endpoints", "at the ends", "at their endpoints", "directly", "inline"];
+
+function* requests(verbs, objects, positions) {
+  for (const verb of verbs) for (const object of objects) for (const position of positions)
+    for (const opening of openings) for (const ending of endings) {
+      yield [opening, verb, object, position, ending].filter(Boolean).join(" ");
+    }
+}
+
+const cases = new Set([
+  "put label on chart", "put lable on chrat", "labels on chart", "line names at the ends",
+  "turn on inline labels", "replace the legend with line names", "label each line with its own name",
+  "show series names directly on the chart", "display the names beside each line instead of the legend",
+  "CAN YOU   PUT LABEL ON CHART, PLEASE?"
+]);
+
+function sample(pool, target) {
+  const phrases = [...pool];
+  // Shuffle reproducibly so each sample covers the whole set of wording choices.
+  let seed = 271828;
+  for (let i = phrases.length - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    [phrases[i], phrases[j]] = [phrases[j], phrases[i]];
+  }
+  for (const request of phrases) {
+    cases.add(request);
+    if (cases.size === target) return;
+  }
+  assert.fail("Too few distinct requests for sample");
+}
+
+sample(requests(actions, names, chartPositions), 5000);
+sample(requests(actions, names, markPositions), 10000);
+sample(requests(["label", "name", "tag", "annotate"],
+  ["each series", "each line", "the bars", "all the variables", "both lines", "every dataset", "each indicator"],
+  [...chartPositions, ...markPositions, "with its own name", "with their names"]), 15000);
+sample(requests(["put", "show", "display", "write", "add", "move"],
+  ["lable", "lables", "the labesl", "serise labels", "seires name", "vairable names"],
+  ["on chrat", "directly on the chrat", "on the grpha", "on this chrat", "by each line", "next to the lines"]), 20000);
+
+for (const request of cases) {
+  assert.equal(chartLabelRequest(request), null, request);
+  assert.equal(directSeriesLabelRequest(request), "direct", request);
+}
+for (const request of ["restore the legend", "can you bring back the chart legend, please?", "show legend again"]) {
+  assert.equal(directSeriesLabelRequest(request), "legend", request);
+}
+for (const request of [
+  "label the right axis as Percent", "put GDP growth as the chart title", "add a 2% target",
+  "show CPI directly", "plot lines", "move GDP to the right axis", "hide legend", "remove labels from chart",
+  "put labels on chart; add unemployment", "put labels on chart and then add unemployment"
+]) assert.equal(directSeriesLabelRequest(request), null, request);
+
+console.log(`Passed ${cases.size.toLocaleString("en-US")} distinct direct-series-label requests and routing checks.`);

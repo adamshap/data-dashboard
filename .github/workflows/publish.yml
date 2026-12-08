@@ -38,6 +38,7 @@ jobs:
           python -m unittest discover -s automation/tests -p test_browser_data.py
           node automation/tests/test_barometer_rendering.js
           node automation/tests/test_chart_styles.js
+          node automation/tests/test_direct_series_labels.js
           node automation/tests/test_chart_axes.js
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs

@@ -7958,10 +7958,30 @@ function contextualAddition(input) {
 }
 
 
+const seriesLabelObjects=/(?:(?:the|a|my|our|all|all the) )?(?:(?:series|variable|line|bar|dataset|trace|indicator) )?(?:names?|labels?)/;
+const seriesLabelMarks=/(?:(?:the|each|every|all|all the|both) )?(?:series|variables?|lines?|bars?|datasets?|traces?|indicators?)/;
+const seriesLabelPosition=/(?:(?:right |directly )?(?:on|onto|inside|within) (?:(?:the|this|my) )?(?:current )?(?:chart|plot|graph)|(?:right )?(?:next to|beside|alongside|by) (?:the |their |its |each )?(?:lines?|bars?|series|traces?|endpoints?)|at (?:the |their |each )?(?:ends?|endpoints?)|directly|in[- ]?line)/;
+const seriesLabelPlacementRequest=new RegExp(
+  "^(?:(?:show|put|place|display|print|write|add|move|attach|draw|give me|i (?:want|need)) )?(?:"+
+  seriesLabelObjects.source+"|(?:the )?(?:names?|labels?) (?:for|of) "+seriesLabelMarks.source+
+  ") "+seriesLabelPosition.source+"(?: (?:instead|rather than in the legend|instead of (?:the )?legend))?$"
+);
+const seriesLabelMarkRequest=new RegExp(
+  "^(?:label|name|annotate|tag) "+seriesLabelMarks.source+"(?: "+seriesLabelPosition.source+"| with (?:its|their) (?:own )?names?)?$"
+);
+
 function directSeriesLabelRequest(input) {
-  const text=input.toLowerCase().trim().replace(/[?.!]+$/,"").replace(/\s+/g," ");
+  if (/;|\band then\b/i.test(input)) return null;
+  const text=input.toLowerCase().trim().replace(/\s+/g," ").replace(/[?.!]+$/,"")
+    .replace(/^(?:(?:please|pls|plz|kindly|can (?:you|u)|could (?:you|u)|would you|will you|now|also) +)+/,"")
+    .replace(/(?:,? (?:please|pls|plz|thanks|thx|for me))+$/,"")
+    .replace(/\b(lable|lables|labesl|serise|seires|vairable|chrat|grpha|lablel)\b/g,word=>({
+      lable:"label",lables:"labels",labesl:"labels",serise:"series",seires:"series",
+      vairable:"variable",chrat:"chart",grpha:"graph",lablel:"label",
+    })[word]);
   if (/^(?:show|restore|bring back|use|turn on) (?:the )?(?:chart )?legend(?: again)?$/.test(text)) return "legend";
-  if (/^(?:(?:enable|use|show|add) )?(?:direct|inline|on[- ]chart|end(?:point)?)[- ](?:series )?labels?$/.test(text)) return "direct";
+  if (/^(?:(?:enable|use|show|add|turn on) )?(?:direct|in[- ]?line|on[- ]chart|end(?:point)?)[- ](?:series )?labels?$/.test(text)) return "direct";
+  if (seriesLabelPlacementRequest.test(text) || seriesLabelMarkRequest.test(text)) return "direct";
   const subject=/\b(?:(?:series|variable|line|bar|dataset) (?:names?|labels?)|(?:each|every|all(?: the)?) (?:series|variable|lines?|bars?|datasets?))\b/;
   const placement=/\b(?:next to|beside|alongside|by each|on (?:the |each )?(?:chart|plot|graph|lines?|bars?)|at (?:the |each )?(?:end|endpoint)|in place of (?:the )?legend|instead of (?:the )?legend|without (?:a |the )?legend|directly|inline)\b/;
   const verb=/\b(?:label|name|show|put|place|write|display|print|annotate|add|draw|move|replace|use|attach|mark)\b/;
@@ -7973,7 +7993,7 @@ async function runChartCommand(input,prepared) {
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
-  const labels=directSeriesLabelRequest(input);
+  const labels=prepared?.action==="seriesLabelMode" ? prepared.mode : !chartLabel && directSeriesLabelRequest(input);
   if (labels) {
     if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !chartSeries().length)
       return {error:"Open a time-series line or bar chart to change its series labels.",keepChart:true};
@@ -9614,7 +9634,10 @@ function initChartCommands() {
   }
   async function handleSubmission(submitted) {
     let interpretation;
-    const localCommand=ChartCommands.chartLabelRequest(submitted) || (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
+    const chartLabel=ChartCommands.chartLabelRequest(submitted);
+    const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
+    const localCommand=chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+      (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
     try {
       if (localCommand) interpretation={commands:[{text:submitted,command:localCommand}]};
