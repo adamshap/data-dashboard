@@ -15,7 +15,7 @@ from statistics import mean
 from time import sleep
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from openpyxl import load_workbook
 
@@ -33,10 +33,19 @@ MORTGAGE = "https://www.freddiemac.com/pmms"
 BEA = "https://www.bea.gov/data/gdp/gross-domestic-product"
 GDP_BOOK = "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx"
 
+TRADE_DATA = "https://www.bea.gov/international/detailed-trade-data"
+TRADE_ARCHIVE = "https://apps.bea.gov/international/zip/IDS0182"
+TRADE_GROUP = "International trade"
+AI_IMPORT_CODES = (
+    "M21300", "M21301", "M21320", "M21400",  # Computers, accessories, semiconductors, telecom equipment
+    "M14200", "M14220", "M14240", "M14250", "M14260", "M14290",  # Nonprecious metals
+)
+OIL_EXPORT_BASELINE = "2026-02-28"
+
 FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve spreads",
                     "Credit & financial conditions", "Mortgage rates", "Stock indexes",
                     "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes",
-                    "Household wealth", "Wealth distribution")
+                    "Household wealth", "Wealth distribution", TRADE_GROUP)
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -384,6 +393,98 @@ def consumer_credit():
     return result
 
 
+def detailed_trade_rows(archive, direction, basis, codes):
+    with ZipFile(BytesIO(archive)) as bundle:
+        filename, = (name for name in bundle.namelist()
+                     if f"_{direction}_" in name and name.lower().endswith(".xlsx"))
+        workbook = load_workbook(BytesIO(bundle.read(filename)), read_only=True, data_only=True)
+        try:
+            rows = workbook[f"{basis}, SA"].iter_rows(values_only=True, max_col=14)
+            if next(rows)[0] != f"Monthly {direction} of Goods, {basis}, SA, in Millions of Dollars":
+                raise ValueError("Unexpected BEA detailed trade workbook units")
+            if next(rows) != ("Enduse Code", "Year", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                              "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"):
+                raise ValueError("Unexpected BEA detailed trade workbook columns")
+            values = {code: {} for code in codes}
+            for code, year, *months in rows:
+                code = str(code).strip()
+                if code not in values:
+                    continue
+                for month, amount in enumerate(months, 1):
+                    value = numeric(amount)
+                    if value is None:
+                        continue
+                    stamp = month_end(f"{year:04d}-{month:02d}")
+                    if stamp in values[code]:
+                        raise ValueError(f"Duplicate BEA detailed trade observation for {code}")
+                    values[code][stamp] = value
+        finally:
+            workbook.close()
+    if not all(values.values()):
+        raise ValueError("A required BEA end-use series is missing")
+    return values
+
+
+def trade_series():
+    history = fetch(TRADE_ARCHIVE + "-Hist.zip")
+    current = fetch(TRADE_ARCHIVE + ".zip")
+    def combine(direction, basis, codes):
+        old = detailed_trade_rows(history, direction, basis, codes)
+        new = detailed_trade_rows(current, direction, basis, codes)
+        return {code: old[code] | new[code] for code in codes}
+
+    basket = combine("Imports", "Census-based", AI_IMPORT_CODES)
+    imports = combine("Imports", "BP-based", ("MNMGLD",))["MNMGLD"]
+    exports = combine("Exports", "BP-based", ("XNMGLD", "X111"))
+    gold, oil = exports["XNMGLD"], exports["X111"]
+    trade_url = "https://fred.stlouisfed.org/series/BOPGSTB"
+    headline = {}
+    for row in csv_rows(fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?id=BOPGSTB")):
+        amount = numeric(row["BOPGSTB"])
+        if amount is not None:
+            headline[month_end(row["observation_date"][:7])] = amount / 1000
+
+    dates = set.intersection(*(set(values) for values in basket.values()))
+    ai_sensitive = {day: sum(values[day] for values in basket.values()) / 1000 for day in dates}
+    excluding_gold = {day: headline[day] - (gold[day] - imports[day]) / 1000
+                      for day in headline.keys() & gold.keys() & imports.keys()}
+    oil_baseline = oil[OIL_EXPORT_BASELINE]
+    adjusted = {day: value - (max(0, oil[day] - oil_baseline) / 1000 if day > OIL_EXPORT_BASELINE else 0)
+                for day, value in excluding_gold.items() if day <= OIL_EXPORT_BASELINE or day in oil}
+    for name, records, latest in (
+        ("AI-sensitive imports", ai_sensitive, max(max(values) for values in basket.values())),
+        ("Trade balance excluding gold", excluding_gold, min(max(headline), max(gold), max(imports))),
+        ("Trade balance excluding gold and excess oil exports", adjusted, min(max(excluding_gold), max(oil))),
+    ):
+        year, month = map(int, latest[:7].split("-"))
+        if min(records, default="") != "1999-01-31" or max(records) != latest or len(records) != (year - 1999) * 12 + month:
+            raise ValueError(f"Incomplete {name} history")
+
+    common = dict(unit="usd_billions", horizon="$ billions", aggregation="sum")
+    return [
+        series("bopgstb", "U.S. trade balance", TRADE_GROUP, "BEA and Census Bureau via FRED", trade_url,
+               "Monthly exports minus imports of goods and services on a balance of payments basis. Seasonally adjusted.",
+               headline, aliases=("trade balance", "monthly trade balance", "trade deficit", "US trade deficit",
+                                  "goods and services trade balance", "headline trade balance", "BOPGSTB"), **common),
+        series("trade_balance_ex_gold", "U.S. trade balance excluding gold", TRADE_GROUP, "Chart Genie · BEA and Census Bureau", TRADE_DATA,
+               "Monthly U.S. goods and services balance less net exports of nonmonetary gold on a balance of payments basis. "
+               "Gold exports are subtracted and gold imports are added back. Seasonally adjusted.",
+               excluding_gold, aliases=("trade balance excluding gold", "trade balance without gold", "trade deficit ex gold"), **common),
+        series("trade_balance_ex_gold_oil", "U.S. trade balance excluding gold and excess oil exports", TRADE_GROUP,
+               "Chart Genie · BEA and Census Bureau", TRADE_DATA,
+               "Trade balance excluding nonmonetary gold, less the positive increase in seasonally adjusted petroleum exports "
+               "(end-use code X111) above their February 2026 level from March 2026 onward.",
+               adjusted, aliases=("trade balance excluding gold and oil", "trade balance excluding gold and oil export increase",
+                                  "trade deficit excluding gold and excess oil exports"), **common),
+        series("ai_sensitive_imports", "AI-sensitive imports", TRADE_GROUP, "Chart Genie · Census Bureau and BEA", TRADE_DATA,
+               "Sum of seasonally adjusted monthly Census-basis imports of computers, computer accessories, semiconductors, "
+               "telecommunications equipment, bauxite and aluminum, copper, nickel, tin, zinc, and other nonferrous metals. "
+               "These end-use categories also serve buyers outside data centers.",
+               ai_sensitive, aliases=("imports exposed to data centers", "AI-related imports", "data center imports",
+                                      "AI-sensitive imports", "imports exposed to AI"), **common),
+    ]
+
+
 def proxy_funds_rate():
     book = load_workbook(BytesIO(fetch(SF_FED_PROXY_BOOK)), read_only=True, data_only=True)
     try:
@@ -629,7 +730,7 @@ def safely(name, build, previous):
         if not existing.keys() <= {info["id"] for info, _ in result}:
             raise ValueError("Some indicators were missing from the refresh")
         return result
-    except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+    except (OSError, ValueError, KeyError, IndexError, TypeError, BadZipFile) as error:
         if not existing:
             raise
         print(f"{name}: keeping last verified source observations ({error})", flush=True)
@@ -672,7 +773,7 @@ def main():
                      ("consumer_credit", consumer_credit), ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),
-                     ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution)]
+                     ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution), ("trade", trade_series)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
         if args.only != "financial":
             fiscal_previous = read_previous("fiscal-")

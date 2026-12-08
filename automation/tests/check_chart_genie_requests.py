@@ -93,6 +93,14 @@ def run_case(page, case, url):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkTradeGold"):
+        field = page.locator("#chart-command")
+        field.fill(case["request"])
+        field.press("Enter")
+        page.get_by_text("with and without nonmonetary gold", exact=False).first.wait_for(timeout=15_000)
+        page.locator(".command-result").get_by_role("button", name="Yes", exact=True).click()
+        page.wait_for_function("selected.includes('trade_balance_ex_gold') && selected.includes('bopgstb')",
+                               timeout=15_000)
     return ("miss", problem, result) if problem else ("correct", None, None)
 
 

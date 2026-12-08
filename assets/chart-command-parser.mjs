@@ -5830,7 +5830,11 @@ var require_catalog = __commonJS({
       { id: "nominal_gdp", labels: ["Nominal GDP", "nominal gross domestic product", "current-dollar GDP", "current dollar GDP", "GDP in current dollars", "GDP at current prices"], rates: ["three", "six", "year", "level"], code: "A191RC", provider: "BEA" },
       { id: "totalsl", labels: ["Total consumer credit", "consumer credit", "monthly consumer credit", "consumer credit outstanding", "total consumer credit outstanding", "consumer borrowing"], rates: ["reported"], code: "TOTALSL", provider: "Federal Reserve Board" },
       { id: "revolsl", labels: ["Revolving consumer credit", "revolving credit", "revolving", "revolving consumer credit outstanding"], rates: ["reported"], code: "REVOLSL", provider: "Federal Reserve Board" },
-      { id: "nonrevsl", labels: ["Nonrevolving consumer credit", "nonrevolving credit", "non-revolving credit", "nonrevolving", "non-revolving", "non-revolving consumer credit", "nonrevolving consumer credit outstanding"], rates: ["reported"], code: "NONREVSL", provider: "Federal Reserve Board" }
+      { id: "nonrevsl", labels: ["Nonrevolving consumer credit", "nonrevolving credit", "non-revolving credit", "nonrevolving", "non-revolving", "non-revolving consumer credit", "nonrevolving consumer credit outstanding"], rates: ["reported"], code: "NONREVSL", provider: "Federal Reserve Board" },
+      { id: "bopgstb", labels: ["U.S. trade balance", "trade balance", "trade deficit", "goods and services trade balance", "monthly trade balance", "headline trade balance"], rates: ["reported"], code: "BOPGSTB", provider: "BEA and Census Bureau" },
+      { id: "trade_balance_ex_gold", labels: ["U.S. trade balance excluding gold", "trade balance excluding gold", "trade balance without gold", "trade deficit ex gold"], rates: ["reported"], provider: "BEA and Census Bureau" },
+      { id: "trade_balance_ex_gold_oil", labels: ["U.S. trade balance excluding gold and excess oil exports", "trade balance excluding gold and oil"], rates: ["reported"], provider: "BEA and Census Bureau" },
+      { id: "ai_sensitive_imports", labels: ["AI-sensitive imports", "AI-related imports", "imports exposed to data centers", "data center imports"], rates: ["reported"], provider: "Census Bureau and BEA" }
     );
   }
 });
@@ -7331,6 +7335,8 @@ var require_financial_interpret = __commonJS({
       return comparisonOperands.get(label);
     }
     function resolveComparisonOperand(label) {
+      const trade = tradeOperand(label);
+      if (trade) return trade;
       const broadName = comparisonKey(label).replace(/^(?:u\.?s\.?|american) +/, "").replace(/ (?:data|figures|numbers|statistics|readings|indicators)$/, "");
       const broad = broadComparisonIds.get(broadName);
       if (broad && catalogIds.has(broad)) return broad;
@@ -7477,17 +7483,14 @@ var require_financial_interpret = __commonJS({
       if (lead) body = body.slice(lead[0].length).replace(comparisonQualifier, "");
       else if (relative) body = body.slice(relative[0].length);
       else if (!shortComparisonConnector.test(body)) return null;
-      if (/^compare\b/i.test(lead?.[0] || "") && !shortComparisonConnector.test(body)) {
-        const pair = body.match(/^(.+?) to (.+)$/i);
-        if (pair && comparisonOperandId(pair[1]) && comparisonOperandId(pair[2]))
-          body = pair[1] + " compared to " + pair[2];
-      }
+      const connectors = relative ? / +or +/gi :
+        /\bcompare +$/i.test(lead?.[0] || "") ? new RegExp(comparisonConnector.source + "| +to +", "gi") : comparisonConnector;
       const window = body.match(isoComparisonWindow);
       const period = window && window[1] <= window[2] ? [window[1], window[2]] : void 0;
       if (period) body = body.slice(0, window.index);
       let pair;
       const partial = [];
-      for (const connector of body.matchAll(relative ? / +or +/gi : comparisonConnector)) {
+      for (const connector of body.matchAll(connectors)) {
         const left = comparisonOperandId(body.slice(0, connector.index));
         let operand = body.slice(connector.index + connector[0].length).replace(comparisonQualifier, "");
         let right = comparisonOperandId(operand);
@@ -7497,8 +7500,11 @@ var require_financial_interpret = __commonJS({
             const suffix = operand.slice(boundary.index);
             const timed = grammar3.parse("show [headline] vs [core]" + suffix);
             if (timed?.action === "compare" && (timed.period || timed.months || timed.fullHistory || timed.years)) {
-              operand = operand.slice(0, boundary.index);
-              right = comparisonOperandId(operand);
+              const subject = operand.slice(0, boundary.index);
+              const candidate = comparisonOperandId(subject);
+              if (!candidate) continue;
+              operand = subject;
+              right = candidate;
               time2 = Object.fromEntries(["period", "months", "fullHistory", "years"].filter((key2) => timed[key2] !== void 0).map((key2) => [key2, timed[key2]]));
               break;
             }
@@ -7876,10 +7882,63 @@ var require_financial_interpret = __commonJS({
     var monthlyGdpRequest = new RegExp(
       "\\b(?:" + monthlyGdpFrequency + " (?:data (?:on|for) |(?:levels? of|(?:growth|change) (?:in|of)) )?" + gdpMeasure +
       "|(?:by|per|each|every) month(?: of| for)? " + gdpMeasure +
-      "|" + gdpMeasure + "(?: growth| levels?| data| figures| frequency)? (?:(?:to|at|on) (?:a )?)?" + monthlyGdpFrequency + "(?! (?:forecasts?|projections?|updates?|deflator|price index)\\b)" +
+      "|" + gdpMeasure + "(?: growth| levels?| data| figures| frequency)? (?:(?:to|at|on) (?:a )?)?" + monthlyGdpFrequency + "(?! (?:forecasts?|projections?|updates?|deflator|price index|ai[- ]|artificial intelligence|data[- ]cent(?:er|re)s?|imports?)\\b)" +
       "|" + gdpMeasure + "(?: growth| levels?| data| figures)? (?:by|per|each|every) month\\b)", "i"
     );
     var nominalGdpGrowth = /^(?:(?:please|pls|(?:can|could|would) you) )*(?:(?:show|plot|graph|chart)(?: me)? )?(?:(?:growth (?:of|in) )?(?:nominal|current[- ]dollar) (?:gdp|gross domestic product)(?: growth)?)[?.!]*$/i;
+    var tradeGeography = /^(?:(?:u\.?\s*s\.?(?:a\.?)?|united states|american) )/i;
+    var tradeDirection = /^(?:(?:monthly|headline|official|overall|total|nominal) )*(?:goods and services )?(?:(?:international |external )?trade (?:balance|deficit|gap|surplus)|balance of (?:international )?trade|net exports of goods and services)$/i;
+    var tradeAdjustment = /^(?:ex|excluding|without|less|minus|net of|stripping out|leaving out|adjusted for) (?:the )?(?:non[- ]?monetary )?gold(?: trade| flows?| exports?| effects?)?(?: and (?:the )?(?:(?:increase|rise|jump) in |extra |excess |incremental )?(?:oil|petroleum)(?: exports?)?(?: (?:since|above|after|relative to) (?:feb(?:ruary)?\.? 2026|2026-02))?)?$/i;
+    var aiImportDriver = "(?:ai|artificial intelligence|(?:ai )?data cent(?:er|re)s?)(?: (?:infrastructure|investment|build[- ]?out|boom|equipment|supply chains?))?";
+    var aiImports = new RegExp("^(?:(?:monthly )?(?:us )?)?(?:" + aiImportDriver +
+      "(?:[- ](?:sensitive|related|exposed|linked|driven))? imports|imports (?:in categories )?(?:(?:exposed|sensitive|related|linked|tied|connected) to|associated with|for|used in|driven by|supporting) " +
+      aiImportDriver + "(?: and (?:other )?(?:ai|artificial intelligence)(?:[- ]related)? investment)?)$", "i");
+    function tradeOperand(label) {
+      let name = key(label).replace(/[‐‑–—]/g, "-").replace(tradeGeography, "").replace(/^monthly (?=(?:u\.?\s*s\.?|united states|american) )/i, "");
+      name = name.replace(tradeGeography, "")
+        .replace(/\b(?:trad balance|trade ballance|trade balnce|trade defecit|trade defict)\b/gi, "trade balance")
+        .replace(/\b(?:improts|impots|importts)\b/gi, "imports").replace(/\bdta centers?\b/gi, "data centers");
+      const named = name.match(/^\[?(bopgstb|trade_balance_ex_gold(?:_oil)?|ai_sensitive_imports)\]?$/);
+      if (named) return named[1];
+      if (aiImports.test(name.replace(/\bdata[- ]centres?\b/gi, "data center").replace(/\bdata-center/gi, "data center").replace(/\ba\.i\./gi, "ai"))) return "ai_sensitive_imports";
+      const base = name.match(/^(.*?) ((?:ex|excluding|without|less|minus|net of|stripping out|leaving out|adjusted for) .+)$/i);
+      if (base && tradeDirection.test(base[1]) && tradeAdjustment.test(base[2]))
+        return / and /.test(base[2]) ? "trade_balance_ex_gold_oil" : "trade_balance_ex_gold";
+      return tradeDirection.test(name) ? "bopgstb" : null;
+    }
+    function tradeRequest(text) {
+      let body = conversationalRequest(text).trim().replace(/[?.!]+$/, "").replace(/’/g, "'").replace(/\s+/g, " ");
+      const opener = /^(?:(?:please|pls|plz|just|(?:can|could|would) (?:you|we|i|u)) )*(?:(?:(?:show|shwo|plot|graph|chart|display|see|pull up)(?: me)?|let me see|i want to see|i'd like to see|what(?:'s| is| are)(?: happening with| the trend in)?|how (?:is|are)|how big is|is|has|track|give me|add|include|overlay) (?:(?:the )?(?:trend|history|data|series|chart) (?:in|on|of|for) )?)?/i;
+      body = body.replace(/^what are we importing (?:for|to support) /i, "imports for ");
+      const lead = body.match(opener)[0];
+      const add = /\b(?:add|include|overlay)\b/i.test(lead);
+      body = body.slice(lead.length).replace(/^(?:the|our) /i, "")
+        .replace(/(?: (?:lately|doing|looking|improving|widening|narrowing|shrinking|changed|over time|on the same chart|to the chart|to this chart|too|as well|data|chart|in billions(?: of dollars)?))+$/i, "")
+        .replace(/^how much (?:are we|is the u\.?s\.?) importing (?:for|to support) /i, "imports for ");
+      const style = body.match(/ as (?:a |an )?(line|bar)s?(?: chart)?$/i);
+      if (style) body = body.slice(0, style.index);
+      const headlineOnly = /\b(?:headline|official|only|just)\b/i.test(lead + body);
+      body = body.replace(/^(?:only|just) (?:the )?/i, "").replace(/ only$/i, "");
+      let id = tradeOperand(body), time = {};
+      if (!id) {
+        for (const boundary of body.matchAll(/ +(?=from |between |since |for |over |during |last |starting )/gi)) {
+          const subject = tradeOperand(body.slice(0, boundary.index));
+          if (!subject) continue;
+          const dated = grammar3.parse("show [bopgstb]" + body.slice(boundary.index));
+          if (dated?.action==="range" && (dated.period || dated.months || dated.years || dated.fullHistory)) {
+            id = subject;
+            time = {period: dated.period, months: dated.months, years: dated.years, fullHistory: dated.fullHistory};
+            break;
+          }
+        }
+      }
+      if (!id) return null;
+      const series = "[" + id + "]";
+      if (!add && /^trade_balance_ex_gold/.test(id)) return { action: "compare", series: "[bopgstb]", other: series, ...time };
+      return { action: add ? "select" : "range", series, ...time,
+        ...style ? {type: style[1].toLowerCase()} : {},
+        ...!add && id==="bopgstb" && !headlineOnly && !/\bbopgstb\b/i.test(body) ? {tradeGoldPrompt:true} : {} };
+    }
     function interpret(text, allowComparison = true) {
       text = text.trim().replace(briefing.preamble, "");
       const exhibit = briefing.parse(text);
@@ -7892,6 +7951,14 @@ var require_financial_interpret = __commonJS({
       }
       if (monthlyGdpRequest.test(text.replace(/\s+/g, " "))) return { action: "quarterlyGDPOnly" };
       if (/\bgrowth\b/i.test(text) && nominalGdpGrowth.test(text)) return { action: "range", series: "[nominal_gdp]", rate: "year" };
+      const trade = tradeRequest(text);
+      if (trade) return trade;
+      if (allowComparison && /\b(?:imports?|improts|impots|importts|trade)\b/i.test(text)) {
+        const comparison = plainComparison(text);
+        if (comparison?.action==="compare" &&
+            [comparison.series, comparison.other].some(operand=>/^\[[a-z0-9_]+\]$/.test(operand) && tradeOperand(operand)))
+          return comparison;
+      }
       const flow = laborFlowRequest(text);
       if (flow && (allowComparison || flow.action !== "compare")) return flow;
       const vehicle = vehiclePriceRequest(text);

@@ -3747,6 +3747,7 @@ function chartTitle() {
   const items=selected.map(id=>data.series.find(s=>s.id===id));
   if (typeof chartGenie!=="undefined" && chartGenie && !chartAnalysis.length) {
     const ids=items.map(item=>item.id);
+    if (ids.length>1 && ids.every(id=>id==="bopgstb" || id.startsWith("trade_balance_ex_"))) return "U.S. Trade Balance";
     if (ids.length===1 && ids[0]==="civpart") return "U.S. Labor Force Participation Rate";
     if (ids.length===2 && ids.includes("supply_headline_pce") && ids.includes("demand_headline_pce"))
       return "Supply and Demand Contributions to Headline PCE Inflation";
@@ -5297,7 +5298,9 @@ async function requestedMonthlyFrequency(input,command) {
   }
   const text=input.trim().replace(/\s+/g," ");
   if (!monthlyFrequencyWording.test(text)) return null;
-  const join=/ +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with) +/i;
+  const join=command?.action==="compare" && /\bcompare\b/i.test(text)
+    ? / +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with|to) +/i
+    : / +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with) +/i;
   const parts=[command?.series,command?.other,text].flatMap(part=>typeof part==="string" ? part.split(join) : []);
   for (const part of parts) {
     if (!monthlyFrequencyWording.test(part)) continue;
@@ -7882,7 +7885,16 @@ async function runChartCommand(input,prepared) {
   const participationFollowup = participationGroup && selected.length > 0 &&
     selected.every(id => id === "civpart" || id.startsWith("lns113") || id.startsWith("family_lfpr_"))
     ? {action:"demographics",measure:"participation",groups:[ChartCommands.demographicKey(participationGroup[1])]} : null;
-  const command=chartLabel || (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) || participationFollowup || contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
+  const removeTradeGold=selected.includes("bopgstb") && !selected.includes("commodity_gold") &&
+    /^(?:(?:please|pls|can you|could you) )?(?:remove|exclude|strip out|take out|leave out|without) (?:the )?(?:nonmonetary )?gold(?: (?:from|in) (?:the )?trade balance)?[?.!]*$/i.test(input.trim());
+  const tradeFollowup=removeTradeGold ? {action:"select",series:"[trade_balance_ex_gold]",addToChart:true} : null;
+  if (prepared===undefined && /\b(?:bopgstb|trade|imports?|improts|impots|importts)\b/i.test(input))
+    prepared=await interpretChartGenie(input);
+  const tradeAddition=prepared?.action==="select" &&
+    /^\[(?:bopgstb|trade_balance_ex_gold(?:_oil)?|ai_sensitive_imports)\]$/.test(prepared.series) ? prepared : null;
+  const command=chartLabel || (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) ||
+    participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
+    (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;
@@ -8055,6 +8067,8 @@ async function executeSubmittedChartCommand(input,prepared) {
     }
     else if (["clear","clearSeries"].includes(command?.action)) lastChartPlot=undefined;
     if (command?.fullHistory) setRange("all");
+    if (command?.tradeGoldPrompt && selected.length===1 && selected[0]==="bopgstb")
+      outcome.tradeGoldPrompt="Would you like to compare the trade balance with and without nonmonetary gold?";
     if (command?.action==="compare" && command.compareMovement) outcome.message+=comparePlottedMovement(chartSeries());
     if (command?.action==="compare" && command.compareContributions) {
       const lines=chart.data.datasets.filter(line=>line.seriesId && !line.isAnalysis);
@@ -8965,7 +8979,7 @@ function initChartCommands() {
   const ghostText=ghost.querySelector(".command-ghost-text");
   const ghostPrefix=ghost.querySelector(".command-ghost-prefix");
   const ghostSuffix=ghost.querySelector(".command-ghost-suffix");
-  let prediction="",pendingDetrend,pendingReference,pendingStyle,pendingSeries,pendingOperand;
+  let prediction="",pendingDetrend,pendingReference,pendingTradeGold,pendingStyle,pendingSeries,pendingOperand;
   function resumeSeries(prompt,id) {
     if (input.readOnly || pendingSeries!==prompt) return;
     pendingSeries=undefined;
@@ -9092,6 +9106,25 @@ function initChartCommands() {
       result.append(button);
     }
   };
+  async function answerTradeGold(show) {
+    pendingTradeGold=undefined;
+    if (show && selected.includes("bopgstb"))
+      return submitCommands(["Add trade balance excluding gold"]);
+    result.textContent="Kept the headline trade balance.";
+    return {status:"worked",reason:result.textContent};
+  }
+  function askTradeGold(question) {
+    pendingTradeGold=question;
+    result.append(" "+question+" ");
+    for (const show of [true,false]) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="command-choice";
+      button.textContent=show ? "Yes" : "No";
+      button.addEventListener("click",()=>answerTradeGold(show));
+      result.append(button);
+    }
+  }
   function atEnd() {
     return input.selectionStart===input.value.length && input.selectionEnd===input.value.length;
   }
@@ -9332,6 +9365,9 @@ function initChartCommands() {
       if (match) return resumeSeries(prompt,match.id);
     }
     pendingSeries=undefined;
+    if (pendingTradeGold && parts.length===1 && /^(?:yes|no)[.!?]*$/i.test(parts[0]))
+      return answerTradeGold(/^yes/i.test(parts[0]));
+    pendingTradeGold=undefined;
     if (pendingReference && parts.length===1 && /^(?:yes|no)[.!]?$/i.test(parts[0])) {
       labelReference(pendingReference,/^yes/i.test(parts[0]));
       return {status:"worked",reason:"Applied reference-label choice."};
@@ -9369,7 +9405,7 @@ function initChartCommands() {
     prediction="";
     result.textContent="";
     const messages=[];
-    let completion,referencePrompt,styleOutcome,seriesOutcome,completedChart,showHelp;
+    let completion,referencePrompt,tradeGoldPrompt,styleOutcome,seriesOutcome,completedChart,showHelp;
     let status="worked", reason="Command completed.";
     const links=[];
     commandChoiceOverrides=choices;
@@ -9400,6 +9436,7 @@ function initChartCommands() {
         else if (outcome.error) status="failed";
         if (outcome.links) links.push(...outcome.links);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
+        if (outcome.tradeGoldPrompt) tradeGoldPrompt=outcome.tradeGoldPrompt;
         if (outcome.stylePrompt) {styleOutcome=outcome;break;}
         if (outcome.completion) {
           completion=outcome.completion;
@@ -9432,6 +9469,7 @@ function initChartCommands() {
       if (seriesOutcome) showSeriesPrompt(seriesOutcome.outcome,seriesOutcome.parts,commandChoiceOverrides);
       else if (styleOutcome) showStylePrompt(styleOutcome);
       else if (referencePrompt && chartAnalysis.includes(referencePrompt.line)) askReferenceLabel(referencePrompt);
+      else if (tradeGoldPrompt && selected.length===1 && selected[0]==="bopgstb") askTradeGold(tradeGoldPrompt);
       else if (showHelp) {
         guide.open=true;
         guideToggle.focus();
