@@ -3131,6 +3131,7 @@ function heatmapEligible(s) {
   if (!s.rates.reported) return Boolean(s.rates[selectedSeriesRate(s, "heatmap")]);
   return ["percent","pp","ratio","share","per_1000"].includes(s.unit)
     || ["expectation","trend"].includes(s.measure_type)
+    || ["cfnai","cfnai_ma3","cfnai_diffusion"].includes(s.id)
     || s.id.endsWith("_change") || s.id === "sf_fed_weather_payrolls";
 }
 function heatmapSeries(s, dates, rate = "year") {

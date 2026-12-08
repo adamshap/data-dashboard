@@ -9,6 +9,8 @@ for (const unit of ["percent","pp","share","ratio","per_1000"])
 assert.equal(ctx.heatmapEligible({id:"reported_forecast",measure_type:"expectation",rates:{reported:[]}}),true);
 assert.equal(ctx.heatmapEligible({id:"jobs_change",unit:"thousands",rates:{reported:[]}}),true);
 assert.equal(ctx.heatmapEligible({id:"growth",rates:{year:[]}}),true);
+for(const id of ["cfnai","cfnai_ma3","cfnai_diffusion"])
+  assert.equal(ctx.heatmapEligible({id,unit:"index_level",rates:{reported:[]}}),true);
 assert.equal(ctx.heatmapAtVerticalEdge(0,1000,480,-10),true);
 assert.equal(ctx.heatmapAtVerticalEdge(0,1000,480,10),false);
 assert.equal(ctx.heatmapAtVerticalEdge(520,1000,480,10),true);
