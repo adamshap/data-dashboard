@@ -124,7 +124,7 @@ def publish(history_path=None):
     specs = specifications()
     dest = ROOT / "demographics-data.json"
     old = json.loads(dest.read_bytes()) if dest.exists() else {"dates": [], "series": []}
-    previous = {item["code"]: item for item in old["series"]}
+    previous = {item["code"]: item for item in old["series"] if item.get("code") in specs}
     if history_path:
         values = historical(history_path, specs)
     else:
