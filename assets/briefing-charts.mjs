@@ -52,8 +52,9 @@ export function parse(text) {
   const horizonCount=new Set([...q.matchAll(/\b(12|6|3|1)[ -]*(?:months?|mos?|m)\b/g)].map(match=>match[1])).size;
   const trendBars=/\b(?:trend(?:s|ing)?[ -]+(?:bar(?:s| charts?| plots?| graphs?)|columns?)|(?:bar(?:s| charts?| plots?| graphs?)|columns?) (?:of|for|showing) (?:[^,.]+ )?trends?)\b/.test(q);
   const barsByHorizon=/\b(?:bars?|columns?|grouped|side.by.side)\b/.test(q) &&
-    /\b(?:by|across|at|for|over) (?:the )?(?:(?:different|multiple|several|each|four|growth|inflation|annualized|annualised) )*(?:frequenc(?:y|ies)|horizons?|(?:lookback |time )?windows?|tenors?|intervals?|period lengths?|time spans?)\b/.test(q);
-  const horizonsRequest=trendBars || barsByHorizon ||
+    /\b(?:by|across|at|for|over) (?:the )?(?:(?:different|multiple|several|each|four|growth|inflation|annualized|annualised) )*(?:frequenc(?:y|ies)|horizons?|(?:lookback |time )?windows?|tenors?|intervals?|period lengths?|time spans?|time[ -]?frames?)\b/.test(q);
+  const frequencyChart=/\b(?:frequency (?:bar )?(?:chart|plot|graph)|(?:cpi|pce)(?: inflation)? (?:by|across) (?:frequency|(?:time |lookback )?windows?|time[ -]?frames?)|(?:cpi|pce)(?: inflation)? pace)\b/.test(q);
+  const horizonsRequest=trendBars || barsByHorizon || frequencyChart ||
     /\b(?:(?:inflation|cpi|pce) trends|momentum|horizons?|snap(?:shot)?|scorecard|report card|quick[ -]?look|grouped bars|run rates?|rates? at a glance|pulse|dashboard bars|1m\/3m\/6m\/12m|2016\s*-\s*19 average)\b/.test(q)
     || horizonCount>=2 || /\b(?:(?:1\s*[,/]\s*3\s*[,/]\s*6\s*(?:[,/&]|and)\s*12)|(?:12\s*[,/]\s*6\s*[,/]\s*3\s*(?:[,/&]|and)\s*1))\b/.test(q);
   const allDates=[...q.matchAll(new RegExp("\\b"+dateText+"\\b","g"))].map(m=>m[0]);
@@ -76,6 +77,9 @@ export function parse(text) {
 
 export function edit(text,previous) {
   const q=normalizedRequest(text);
+  const family=q.match(/^(?:same(?: (?:chart|bars|snapshot))? (?:for|with|using)|(?:switch|change)(?: (?:this|it|the chart))? to|(?:show|use) the) (cpi|pce)(?: version)?$/)?.[1]
+    || q.match(/^(?:the )?(cpi|pce) version(?: please)?$/)?.[1];
+  if (family && previous.kind==="headline") return {...previous,family};
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (date && previous.kind!=="labor") return {...previous,end:dateKey(date[1],true)};
   const window=q.match(new RegExp("^(since|from|through|as of) ("+dateText+")$"));

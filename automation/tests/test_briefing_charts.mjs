@@ -45,6 +45,11 @@ for (const [request, family] of [
   ["show me the CPI trend bar chart","cpi"],
   ["show me the PCE trend bar chart","pce"],
   ["show me the bar chart of pce by frequency","pce"],
+  ["PCE frequency chart","pce"],
+  ["show PCE inflation by window","pce"],
+  ["PCE inflation pace","pce"],
+  ["PCE bar chart by timeframe","pce"],
+  ["CPI inflation pace","cpi"],
   ["CPI-U trend bars", "cpi"],
   ["Consumer Price Index trend bars", "cpi"],
 ]) check(request,{kind:"headline",family});
@@ -76,6 +81,10 @@ assert.equal(edit("use Aug 2026",headline).end,"2026-08");
 assert.deepEqual(edit("baseline 2017-19",headline).years,["2017","2019"]);
 assert.equal(edit("Oct26",headline).end,"2026-10");
 assert.equal(edit("last print",headline).end,null);
+const pce = edit("same chart for PCE",headline);
+assert.deepEqual(pce,{...headline,family:"pce"});
+assert.deepEqual(edit("CPI version",pce),headline);
+assert.equal(edit("switch to PCE",parse("core CPI buckets")),null);
 assert.deepEqual(edit("avg '17-'19",headline).years,["2017","2019"]);
 assert.deepEqual(edit("17-19 avg",headline).years,["2017","2019"]);
 assert.equal(edit("through Sep26",parse("real wage bill")).end,"2026-09");
@@ -85,6 +94,14 @@ const snapshot=makeModel(headline,inflation,weights);
 assert.equal(snapshot.groups.length,2);
 assert.equal(snapshot.title,"CPI trend bar chart");
 assert.equal(snapshot.labels.length,5);
+const pceSnapshot=makeModel(pce,inflation,weights);
+assert.deepEqual(pceSnapshot.labels,snapshot.labels);
+assert.deepEqual(pceSnapshot.groups.map(group=>group.label),["Headline PCE","Core PCE"]);
+for (const [i,id] of ["headline","core"].entries()) {
+  const rates=inflation.series.find(series=>series.id===id).rates;
+  const month=inflation.dates.indexOf(pce.end);
+  assert.deepEqual(pceSnapshot.groups[i].values.slice(0,4),["year","six","three","annualized"].map(rate=>rates[rate][month]));
+}
 assert.equal(snapshot.groups[0].values[3],inflation.series.find(s=>s.id==="cpi").rates.annualized[inflation.dates.indexOf("2026-09")]);
 const categories=makeModel(parse("CPI components September 2026"),inflation,weights);
 assert.equal(categories.groups.length,3);
