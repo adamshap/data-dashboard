@@ -1083,6 +1083,8 @@ var ChartCommands = (() => {
   var industryBoth = new RegExp("^" + industryJoint + "$", "i");
   var demographicGroups = [
     ["women", "Women", ["female", "females", "female workers"]],
+    ["mothers", "Mothers", ["mother", "moms", "mothers with children under 18", "women with children under 18"]],
+    ["fathers", "Fathers", ["father", "dads", "fathers with children under 18", "men with children under 18"]],
     ["men", "Men", ["male", "males", "male workers"]],
     ["white", "White", ["white workers", "white americans", "white people", "white workers and job seekers"]],
     ["black", "Black or African American", ["black workers", "black people", "black americans", "african american", "african americans", "african american workers", "african-american workers", "black or african american"]],

@@ -7761,7 +7761,11 @@ async function runChartCommand(input,prepared) {
     if (briefingView) {briefingView=undefined;draw();renderSources();}
   }
   if (isTargetCorrection(input)) return correctLastSeriesEdit(input);
-  const command=(scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) || contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
+  const participationGroup = input.trim().match(/^(?:(?:what about|same for|of|for) )?(women|men|mothers?|moms|fathers?|dads)[?.!]*$/i);
+  const participationFollowup = participationGroup && selected.length > 0 &&
+    selected.every(id => id === "civpart" || id.startsWith("lns113") || id.startsWith("family_lfpr_"))
+    ? {action:"demographics",measure:"participation",groups:[ChartCommands.demographicKey(participationGroup[1])]} : null;
+  const command=(scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) || participationFollowup || contextualAddition(input) || (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
   chartEditDepth++;

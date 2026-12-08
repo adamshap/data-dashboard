@@ -9,6 +9,7 @@ import pandas as pd
 import requests
 
 from barometer import atomic_json
+from family_participation import update_family_participation
 from labor import measure, native_unit, observation_month
 from update import clean
 
@@ -163,10 +164,16 @@ def publish(history_path=None):
         item["rates"] = {"reported": clean(item.pop("_rates")["reported"].reindex(dates))}
     payload = dict(dates=list(map(str, dates)), latest_month=str(dates[-1]), series=items,
                    groups=list(groups.items()))
+    update_family_participation(payload, old)
+    save(payload)
+    print(f"Published {len(payload['series'])} BLS demographic series through {dates[-1]}")
+
+
+def save(payload):
+    dest = ROOT / "demographics-data.json"
     atomic_json(dest, payload)
     atomic_json(ROOT / "demographics-manifest.json",
                 {"version": hashlib.sha256(dest.read_bytes()).hexdigest()[:16]})
-    print(f"Published {len(items)} BLS demographic series through {dates[-1]}")
 
 
 if __name__ == "__main__":

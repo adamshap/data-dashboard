@@ -2535,6 +2535,8 @@ var require_chart_commands = __commonJS({
       }
       const demographicGroups = [
         ["women", "Women", ["female", "females", "female workers"]],
+        ["mothers", "Mothers", ["mother", "moms", "mothers with children under 18", "women with children under 18"]],
+        ["fathers", "Fathers", ["father", "dads", "fathers with children under 18", "men with children under 18"]],
         ["men", "Men", ["male", "males", "male workers"]],
         ["white", "White", ["white workers", "white americans", "white people", "white workers and job seekers"]],
         ["black", "Black or African American", ["black workers", "black people", "black americans", "african american", "african americans", "african american workers", "african-american workers", "black or african american"]],
@@ -7859,6 +7861,12 @@ var require_financial_interpret = __commonJS({
       text = text.trim().replace(briefing.preamble, "");
       const exhibit = briefing.parse(text);
       if (exhibit) return exhibit;
+      const chartRequest = text.replace(/\s+/g, " ").match(/^(?:(?:please|pls|plz|(?:can|could|would|will) (?:you|u)) )*(?:(?:make|maek|mkae|create|draw|build|generate|produce|show|give|get|need|want)(?: (?:me|us))? |can i (?:get|see) |let me see |i (?:want|need) )?(?:a |the )?(?:chart|graph|plot) (showing|that shows|of|for|with|comparing|that compares) (.+)$/i);
+      if (chartRequest) {
+        const [, relation, body] = chartRequest;
+        const pair = /compar/i.test(relation) && !shortComparisonConnector.test(body) && body.match(/^(.+?) to (.+)$/i);
+        text = "show " + (pair && comparisonOperandId(pair[1]) ? pair[1] + " compared to " + pair[2] : body);
+      }
       const flow = laborFlowRequest(text);
       if (flow && (allowComparison || flow.action !== "compare")) return flow;
       const vehicle = vehiclePriceRequest(text);
