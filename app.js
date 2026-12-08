@@ -9372,6 +9372,7 @@ function initChartCommands() {
     buttonFor("Show the last 5 years","","Last 5 years"),
     buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
     buttonFor("Show PCE excluding gasoline","","PCE without gasoline"),
+    ...(chartGenie ? [buttonFor("PCE less used cars","")] : []),
     buttonFor("Make this a bar chart","","Use bars"),
     ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
     ...(chartGenie ? [
