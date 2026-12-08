@@ -98,5 +98,14 @@
   {"group": "GDP and consumer credit", "request": "add consumer credit", "result": {"series": ["nominal_gdp", "totalsl"]}, "setup": ["show nominal GDP"]},
   {"group": "GDP and consumer credit", "request": "monthly GDP", "result": {"series": ["unrate"], "message": ["GDP is available quarterly"]}, "setup": ["show unemployment rate"]},
   {"group": "GDP and consumer credit", "request": "show real GDP by month", "result": {"series": ["totalsl"], "message": ["GDP is available quarterly"]}, "setup": ["show consumer credit"]},
-  {"group": "GDP and consumer credit", "request": "take m/m", "result": {"series": ["nominal_gdp"], "message": ["GDP is available quarterly"]}, "setup": ["show nominal GDP"]}
+  {"group": "GDP and consumer credit", "request": "take m/m", "result": {"series": ["nominal_gdp"], "message": ["GDP is available quarterly"]}, "setup": ["show nominal GDP"]},
+  {"group": "Quarterly frequency", "request": "show monthly ECI", "setup": ["show unemployment rate"], "result": {"series": ["unrate"], "message": ["available only quarterly", "monthly observations"]}},
+  {"group": "Quarterly frequency", "request": "GDP deflator monthly", "setup": ["show consumer credit"], "result": {"series": ["totalsl"], "message": ["GDP price index is available quarterly"]}},
+  {"group": "Quarterly frequency", "request": "show monthly wage growth by education", "setup": ["show consumer credit"], "result": {"series": ["totalsl"], "message": ["available only quarterly", "monthly observations"]}},
+  {"group": "Quarterly frequency", "request": "labor productivity m/m", "setup": ["show consumer credit"], "result": {"series": ["totalsl"], "message": ["available only quarterly", "monthly observations"]}},
+  {"group": "Quarterly frequency", "request": "take m/m", "setup": ["show ECIWAG"], "result": {"series": ["eciwag"], "message": ["available quarterly", "monthly observations"]}},
+  {"group": "Quarterly frequency", "request": "change the frequency to monthly", "setup": ["show GDP price index"], "result": {"series": ["gdp_prices"], "message": ["GDP price index is available quarterly"]}},
+  {"group": "Quarterly frequency", "request": "compare real GDP vs monthly consumer credit", "setup": [], "result": {"series": ["real_gdp", "totalsl"]}},
+  {"group": "Quarterly frequency", "request": "show monthly core PCE", "setup": [], "result": {"series": ["core"], "rates": {"core": "monthly"}}},
+  {"group": "Quarterly frequency", "request": "show real GDP over the last 12 months", "setup": [], "result": {"series": ["real_gdp"], "months": 12}}
 ]

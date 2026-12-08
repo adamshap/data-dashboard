@@ -5238,16 +5238,70 @@ function periodGrowthValues(command) {
   return {input,values};
 }
 
-function quarterlyGDPOnly() {
-  return {message:"Official U.S. GDP is available quarterly. Try asking for quarterly GDP or Q/Q GDP growth.",keepChart:true};
+function quarterlyFrequencyNotice(items) {
+  const quarterly=[...new Map(items.filter(item=>item?.frequency==="Quarterly").map(item=>[item.id,item])).values()];
+  if (!quarterly.length) return null;
+  const officialGDP=quarterly.every(item=>["real_gdp","nominal_gdp"].includes(item.id));
+  const subject=officialGDP ? "Official U.S. GDP is available quarterly" :
+    quarterly.length===1 ? legendSeriesName(quarterly[0])+" is available quarterly in Chart Genie" :
+    "This request includes data available only quarterly in Chart Genie";
+  return {message:subject+". A monthly rate requires monthly observations. Try a quarterly view.",keepChart:true};
+}
+
+const monthlyFrequencyWording=/\b(?:(?:(?:at|on|in|as|to|with) (?:an? )?)?(?:monthly|month[- ](?:over|to|by)[- ]month|m\s*\/\s*m|mom|(?:1[- ]month|1m) (?:ann\.?|annualized))(?: (?:basis|frequency|rates?|data|figures|readings|observations))?(?: (?:for|of|in|on)(?= [a-z]))?|(?:by|each|every|per) month)\b/i;
+function monthlyFrequencyItems(command,subject) {
+  if (command?.action==="demographics") {
+    const ids=(command.measures || [command]).flatMap(measure=>{
+      const source=demographicSeries(measure,command.groups).find(source=>command.groups.every(group=>source.has(group)));
+      return source ? command.groups.map(group=>source.get(group)) : [];
+    });
+    return ids.map(id=>data.series.find(item=>item.id===id));
+  }
+  if (command?.broadTopics) return command.broadTopics.map(id=>data.series.find(item=>item.id===id));
+  const names=[command?.series || subject,command?.other].filter(name=>typeof name==="string" && name);
+  return names.flatMap(name=>{
+    const match=findCommandSeries(name,data.series);
+    if (match.series) return [match.series];
+    return match.candidates?.every(item=>item.frequency==="Quarterly") ? match.candidates : [];
+  });
+}
+async function requestedMonthlyFrequency(input,command) {
+  if (!data) return null;
+  if (command?.action==="quarterlyGDPOnly") {
+    return quarterlyFrequencyNotice(data.series.filter(item=>item.id==="real_gdp"));
+  }
+  const monthlyRate=["monthly","annualized"].includes(command?.rate);
+  const chartFrequencyEdit=/^(?:(?:pls|please) )?(?:change|switch|set|make|show) (?:that|this|it|the chart|the frequency)(?: to)? (?:monthly|month[- ]by[- ]month)[?.!]*$/i.test(input.trim());
+  if ((command?.action==="rateAll" && monthlyRate) ||
+      (command?.action==="periodGrowth" && command.growth==="month") || chartFrequencyEdit) {
+    return quarterlyFrequencyNotice(chartInputIds(selected,data.series).map(id=>data.series.find(item=>item.id===id)));
+  }
+  if (monthlyRate) {
+    const notice=quarterlyFrequencyNotice(monthlyFrequencyItems(command));
+    if (notice) return notice;
+  }
+  const text=input.trim().replace(/\s+/g," ");
+  if (!monthlyFrequencyWording.test(text)) return null;
+  const join=/ +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with) +/i;
+  const parts=[command?.series,command?.other,text].flatMap(part=>typeof part==="string" ? part.split(join) : []);
+  for (const part of parts) {
+    if (!monthlyFrequencyWording.test(part)) continue;
+    const subject=part.replace(monthlyFrequencyWording," ").replace(/\s+/g," ").trim()
+      .replace(/^(?:(?:please|pls|can you|could you) )*(?:show|plot|chart|graph|display|compare|add|give)(?: me)? +/i,"")
+      .replace(/^(?:(?:growth|change|levels?) (?:of|in|for) |the )+/i,"")
+      .replace(/(?: (?:growth|change|levels?))?[?.!]*$/i,"").trim();
+    if (!subject) continue;
+    const candidate=await interpretChartGenie("show "+subject);
+    const notice=quarterlyFrequencyNotice(monthlyFrequencyItems(candidate,subject));
+    if (notice) return notice;
+  }
+  return null;
 }
 async function takePeriodGrowth(growth) {
   if (treasuryCurveQuery || recessionQuery) return {error:"Choose a calendar-date chart to change its growth rate."};
   const unit={year:"Y/Y",month:"M/M",quarter:"Q/Q"}[growth];
   const raw=selected.map(id=>data.series.find(s=>s.id===id));
   const original=chartAnalysis.filter(s=>!["reference","benchmark"].includes(s.kind));
-  if (growth==="month" && !original.length && raw.length && raw.every(s=>["real_gdp","nominal_gdp"].includes(s?.id)))
-    return quarterlyGDPOnly();
   if (!original.length && raw.length && growth!=="quarter") {
     const rate=growth==="year" ? "year" : "monthly";
     const items=chartSeries();
@@ -7793,6 +7847,12 @@ async function runChartCommand(input,prepared) {
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
+  if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && (prepared?.action==="quarterlyGDPOnly" || monthlyFrequencyWording.test(input) ||
+      ["monthly","annualized"].includes(prepared?.rate))) {
+    if (prepared===undefined) prepared=await interpretChartGenie(input);
+    const notice=await requestedMonthlyFrequency(input,prepared);
+    if (notice) return notice;
+  }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel) {
     const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
     const request=engine?.parse(input,briefingView?.command) || (engine && briefingView && engine.edit(input,briefingView.command));
@@ -7837,7 +7897,6 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
-  if (parsedCommand?.action==="quarterlyGDPOnly") return quarterlyGDPOnly();
   if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);
   if (scatterView && parsedCommand?.action==="scatterAxisInfo") {
     const axis=parsedCommand.axis;
