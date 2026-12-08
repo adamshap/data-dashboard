@@ -5296,8 +5296,8 @@ async function requestedMonthlyFrequency(input,command) {
     const notice=quarterlyFrequencyNotice(monthlyFrequencyItems(command));
     if (notice) return notice;
   }
-  const text=input.trim().replace(/\s+/g," ");
-  if (!monthlyFrequencyWording.test(text)) return null;
+  if (!monthlyFrequencyWording.test(input)) return null;
+  const text=(await chartCommandParser()).correctRelationSpelling(input).trim().replace(/\s+/g," ");
   const join=command?.action==="compare" && /\bcompare\b/i.test(text)
     ? / +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with|to) +/i
     : / +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with) +/i;
@@ -9179,7 +9179,8 @@ function initChartCommands() {
       buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart"),
       buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart"),
       buttonFor("Core CPI trend bar chart by category","","Core CPI trend bar chart by category"),
-      buttonFor("Real labor income growth since 2018","","Real labor income")
+      buttonFor("Real labor income growth since 2018","","Real labor income"),
+      buttonFor("AI-sensitive imports","")
     ] : []),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
     buttonFor("Go back to January 2020","","Start in Jan 2020"),

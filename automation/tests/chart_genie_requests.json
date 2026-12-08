@@ -119,5 +119,10 @@
   {"group": "Trade charts", "request": "compare real GDP to monthly AI sensitive imports over the last 5 years", "result": {"series": ["real_gdp", "ai_sensitive_imports"], "months": 60}},
   {"group": "Trade charts", "request": "show the trade balance", "setup": [], "result": {"series": ["bopgstb"]}, "checkTradeGold": true},
   {"group": "Trade charts", "request": "remove gold", "setup": ["show the trade balance"], "result": {"series": ["bopgstb", "trade_balance_ex_gold"], "axisCount": 1}},
-  {"group": "Trade charts", "request": "show the US trade balance excluding gold and the increase in oil exports since Feb 2026", "setup": [], "result": {"series": ["bopgstb", "trade_balance_ex_gold_oil"], "axisCount": 1}}
+  {"group": "Trade charts", "request": "show the US trade balance excluding gold and the increase in oil exports since Feb 2026", "setup": [], "result": {"series": ["bopgstb", "trade_balance_ex_gold_oil"], "axisCount": 1}},
+  {"group": "Comparison spelling", "request": "show CPI vesrus unemployment rate", "setup": [], "result": {"series": ["cpi", "unrate"]}},
+  {"group": "Comparison spelling", "request": "compare real GDP vesrus monthly consumer credit", "result": {"series": ["real_gdp", "totalsl"]}},
+  {"group": "Comparison spelling", "request": "make a chart showing nominal GDP veruss consumer credit", "setup": [], "result": {"series": ["nominal_gdp", "totalsl"]}},
+  {"group": "Comparison spelling", "request": "take realtive to its 2015-16 avg", "setup": ["show unemployment rate"], "result": {"analysis": {"kind": "relative", "ids": ["unrate"]}}},
+  {"group": "Comparison spelling", "request": "title this chart GDP vesrus jobs", "setup": ["show real GDP"], "result": {"series": ["real_gdp"], "shownTitle": "GDP vesrus jobs"}}
 ]

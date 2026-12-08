@@ -8306,13 +8306,49 @@ function complete(text, context = {}) {
 }
 
 // ../chart-genie-engine/browser-parser.mjs
+function relationMisspellings(word, common) {
+  const variants = new Set(common);
+  for (let i = 0; i <= word.length; i++) {
+    const prefix = word.slice(0, i);
+    const suffix = word.slice(i);
+    if (suffix) variants.add(prefix + suffix.slice(1));
+    if (suffix.length > 1) variants.add(prefix + suffix[1] + suffix[0] + suffix.slice(2));
+    for (const letter of "abcdefghijklmnopqrstuvwxyz") {
+      variants.add(prefix + letter + suffix);
+      if (suffix) variants.add(prefix + letter + suffix.slice(1));
+    }
+  }
+  variants.delete(word);
+  return variants;
+}
+const relativeMisspellings = relationMisspellings("relative", ["relitve", "relitive", "relitave", "relavite", "reletive", "raltive"]);
+const versusMisspellings = relationMisspellings("versus", ["vsus", "vrsus", "vers", "verses", "versuz", "versas", "vereses"]);
+const freeTextActions = new Set(["chartText","event","shade","labelSeries","scatterLabel","renameShading"]);
+function correctRelationSpelling(text) {
+  return text.replace(/\[[^\]\r\n]+\]|"[^"]*"|“[^”]*”|(?<![\w])'[^'\r\n]+'|‘[^’]*’|\b([a-z]{4,9})\b/gi,
+    (token, word, offset, source) => {
+      if (!word) return token;
+      const lower = word.toLowerCase();
+      if (relativeMisspellings.has(lower) && /^\s+to\b/i.test(source.slice(offset + token.length))) return "relative";
+      if (versusMisspellings.has(lower)) return "versus";
+      return token;
+    });
+}
 var browser_parser_default = {
+  correctRelationSpelling,
   split(text) {
-    return import_chart_commands2.default.split(text).flatMap(import_inflation_exclusions2.default.splitBasketComparison);
+    return import_chart_commands2.default.split(text).flatMap(part => {
+      const requests = import_inflation_exclusions2.default.splitBasketComparison(correctRelationSpelling(part));
+      return requests.length > 1 ? requests : [part];
+    });
   },
   parse(text) {
     try {
-      return import_financial_interpret2.default.interpret(text) ?? null;
+      const corrected = correctRelationSpelling(text);
+      const parsed = import_financial_interpret2.default.interpret(corrected) ?? null;
+      return corrected !== text && freeTextActions.has(parsed?.action)
+        ? import_financial_interpret2.default.interpret(text) ?? null
+        : parsed;
     } finally {
       import_chart_commands2.default.clearRequestCache();
     }
