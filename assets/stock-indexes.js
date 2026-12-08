@@ -10,7 +10,7 @@ const StockIndexes = (() => {
     if (indexes.some(id=>!data.series.some(s=>s.id===id))) await load();
     if (indexes.some(id=>!data.series.some(s=>s.id===id))) return {error:"Stock index data are temporarily unavailable."};
     if (!command.add) chartAnalysis.splice(0);
-    if (!await changeSelection(ids)) return {error:"Could not load the requested stock index."};
+    if (!await changeSelection(ids,{newChart:!command.add})) return {error:"Could not load the requested stock index."};
     const rows=indexes.map(id=>data.series.find(s=>s.id===id));
     if (command.month) {
       const month=new Date().toLocaleDateString("sv-SE",{timeZone:"America/New_York"}).slice(0,7);

@@ -7884,7 +7884,7 @@ var require_financial_interpret = __commonJS({
       text = text.trim().replace(briefing.preamble, "");
       const exhibit = briefing.parse(text);
       if (exhibit) return exhibit;
-      const chartRequest = text.replace(/\s+/g, " ").match(/^(?:(?:please|pls|plz|(?:can|could|would|will) (?:you|u)) )*(?:(?:make|maek|mkae|create|draw|build|generate|produce|show|give|get|need|want)(?: (?:me|us))? |can i (?:get|see) |let me see |i (?:want|need) )?(?:a |the )?(?:chart|graph|plot) (showing|that shows|of|for|with|comparing|that compares) (.+)$/i);
+      const chartRequest = text.replace(/\s+/g, " ").match(/^(?:(?:please|pls|plz|(?:can|could|would|will) (?:you|u)) )*(?:(?:make|maek|mkae|create|draw|build|generate|produce|show|give|get|need|want|start)(?: (?:me|us))? |can i (?:get|see) |let me see |i (?:want|need) )?(?:a |the )?(?:new )?(?:chart|graph|plot) (showing|that shows|of|for|with|comparing|that compares) (.+)$/i);
       if (chartRequest) {
         const [, relation, body] = chartRequest;
         const pair = /compar/i.test(relation) && !shortComparisonConnector.test(body) && body.match(/^(.+?) to (.+)$/i);

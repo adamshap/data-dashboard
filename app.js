@@ -1483,30 +1483,44 @@ function filterPicker() {
   });
   $("series-empty").hidden = shown !== 0;
 }
-function changeSelection(next) {
+function changeSelection(next,{newChart=false}={}) {
   const request=++selectionRequest, snapshot=data;
   if (snapshot?.browser_schema===1 && next.some(id=>snapshot.series.some(s=>s.id===id && !s.historyLoaded))) {
     pendingSelection=next;
     syncPicker();
     $("chart-feedback").textContent="Loading series…";
     return DashboardData.ensure(snapshot,next).then(()=>{
-      if (data===snapshot && request===selectionRequest) applySelection(next);
+      if (data===snapshot && request===selectionRequest) applySelection(next,{newChart});
       return selected.join() === next.join();
     }).catch(async error=>{
       if (data===snapshot && request===selectionRequest) {
         // An open tab may reference an older chunk after a new deployment.
         // Fetch the current manifest before reporting a missing history.
-        try {await load();if(data!==snapshot) return selected.join() === next.join();} catch {}
+        try {
+          await load();
+          if (data!==snapshot) {
+            const applied=selected.join()===next.join();
+            if (applied && newChart && request===selectionRequest) {
+              clearAxisLabels();
+              draw();
+            }
+            return applied;
+          }
+        } catch {}
         if (data===snapshot && request===selectionRequest) {pendingSelection=null;syncPicker();$("chart-feedback").textContent="Unable to load that series. Please try again.";}
       }
       console.error("Series load failed",error);
       return false;
     });
   }
-  applySelection(next);
+  applySelection(next,{newChart});
   return true;
 }
-function applySelection(next,{preserveDateRange=false}={}) {
+function clearAxisLabels() {
+  for (const key of ["x","y","right"]) delete chartText[key];
+}
+function applySelection(next,{preserveDateRange=false,newChart=false}={}) {
+  if (newChart) clearAxisLabels();
   pendingSelection=null;
   $("chart-feedback").textContent="";
   const followLatest = !preserveDateRange && $("end").value === latest();
@@ -2390,7 +2404,7 @@ async function showScatter(command) {
     scatterView=undefined;
     chartAnalysis.length=0;
     for (const axis of axes) if (axis.rate) chartRates[axis.id]=axis.rate;
-    applySelection(axes.map(axis=>axis.id));
+    applySelection(axes.map(axis=>axis.id),{newChart:true});
   }
   scatterView=view;
   if (addedAxis && !selected.includes(addedAxis)) applySelection([...selected,addedAxis],{preserveDateRange:true});
@@ -2609,7 +2623,7 @@ function drawBriefing() {
   chart=new Chart(canvas,config);
   return true;
 }
-async function executeBriefing(command,engine) {
+async function executeBriefing(command,engine,{newChart=false}={}) {
   if (command.kind==="exit") {
     if (!briefingView) return {error:"There is no briefing chart open.",keepChart:true};
     briefingView=undefined;draw();renderSources();
@@ -2627,6 +2641,7 @@ async function executeBriefing(command,engine) {
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
     scatterView=undefined;displayedScatter=undefined;
     if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
+    if (newChart) clearAxisLabels();
     briefingView={model,engine,command};
     draw();
     return {message:model.title+" · "+model.date+".",keepChart:true};
@@ -5669,8 +5684,9 @@ async function showAnchoredPath(command) {
   const next=command.addToChart ? [...selected] : ChartCommands.chartSelectionAfter("transform",selected,ids);
   const retained=command.addToChart ? [...chartAnalysis] : analysisAfterTransform(ids);
   if (retained.length+entries.length>5) return {error:"Remove an analysis line before adding another."};
+  const newChart=!command.addToChart && ids.some(id=>!chartInputIds().includes(id));
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...entries);
-  await changeSelection(next);
+  await changeSelection(next,{newChart});
   if (!command.addToChart || command.base || command.end) setCommandDateRange([start,end]);
   draw();renderSources();
   return {message:growth ? "Showing cumulative growth since "+label+"." : "Normalized to 100 in "+label+"."};
@@ -5699,7 +5715,7 @@ async function showHistoricalAverage(command,intent="add") {
     sourceUnit:chartDataset(item,[],rate,selectedChartType(),next.indexOf(series.id)).unit};
   if (!deriveChartValues(benchmark,[item],rate)?.values.some(Number.isFinite))
     return {error:"There are no usable observations in that historical window."};
-  if (!await changeSelection(next)) return {error:"Could not select the requested series."};
+  if (!await changeSelection(next,{newChart:intent==="replace"})) return {error:"Could not select the requested series."};
   if (intent==="replace") chartAnalysis.length=0;
   if (match.rate) chartRates[series.id]=rate;
   if (index>=0) chartAnalysis.splice(index,1);
@@ -6274,7 +6290,7 @@ async function showBriefingChart(command) {
   const last=requested.map(({series})=>series.through).sort().at(-1);
   if (command.period && (command.period[0]>last || command.period[1]<$("start").min))
     return {error:"That range is outside the available chart dates."};
-  if (!await changeSelection(ids)) return {error:"Could not load those series."};
+  if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load those series."};
   chartAnalysis.length=0;
   const mixedLevels=command.seriesRates && rates.some(rate=>rate.resolved==="level") && rates.some(rate=>rate.resolved!=="level");
   for (const [i,{series}] of requested.entries()) {
@@ -6387,7 +6403,7 @@ async function showContributions(command,intent) {
   const rates=requested.map(match=>chartOverlayRate(match,rate,quarterly,snapshot));
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
-  if (!await changeSelection(next)) return {error:"Could not load the requested contributions."};
+  if (!await changeSelection(next,{newChart:intent==="replace"})) return {error:"Could not load the requested contributions."};
   if (intent==="replace") chartAnalysis.length=0;
   for (const id of [...defaultLines,...partIds]) {
     chartRates[id]=rate;
@@ -6683,7 +6699,7 @@ async function showPceBasket(command,edit) {
   if (edit) applyBasketEdit(entry,edit);
   else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
-    await changeSelection([]);
+    await changeSelection([],{newChart:true});
   } else chartAnalysis.push(entry);
   if (!edit) showBasketPeriod(result,period,quarterly);
   draw();renderSources();
@@ -6748,7 +6764,7 @@ async function showCpiBasket(command,edit) {
   if (edit) applyBasketEdit(entry,edit);
   else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
-    await changeSelection([]);
+    await changeSelection([],{newChart:true});
   } else chartAnalysis.push(entry);
   if (!edit) showBasketPeriod(result,period);
   draw();renderSources();
@@ -6950,8 +6966,9 @@ async function showGap(command) {
     if (chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
     chartAnalysis.push(gap);
   } else {
+    const newChart=named && ids.some(id=>!chartInputIds().includes(id));
     chartAnalysis.splice(0,chartAnalysis.length,gap);
-    await changeSelection([]);
+    await changeSelection([],{newChart});
   }
   if (period) setCommandDateRange(period);
   draw();renderSources();
@@ -7855,8 +7872,9 @@ async function runChartCommand(input,prepared) {
   }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel) {
     const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
-    const request=engine?.parse(input,briefingView?.command) || (engine && briefingView && engine.edit(input,briefingView.command));
-    if (request) return executeBriefing(request,engine);
+    const newChart=engine?.parse(input,briefingView?.command);
+    const request=newChart || (engine && briefingView && engine.edit(input,briefingView.command));
+    if (request) return executeBriefing(request,engine,{newChart:Boolean(newChart)});
     if (briefingView) {briefingView=undefined;draw();renderSources();}
   }
   if (isTargetCorrection(input)) return correctLastSeriesEdit(input);
@@ -7986,7 +8004,7 @@ async function executeSubmittedChartCommand(input,prepared) {
     const matches=items.filter(s=>s.name.toLowerCase().includes(name) || s.id.toLowerCase()===name);
     const match=chosen ? items.find(s=>s.id===chosen) : matches.length===1 ? matches[0] : undefined;
     if (!match) return {error:"Which plotted series would you like to keep?",candidates:matches.length ? matches : items,choiceKey:key};
-    command={action:"range",series:"["+match.id+"]"};
+    command={action:"range",series:"["+match.id+"]",keepAxisLabels:true};
     input="";
   }
   if (command?.action==="catalogSeriesChoice") {
@@ -8622,7 +8640,7 @@ async function executeChartCommand(input,prepared) {
       }
       const rate=requestedRate && commandRateChoice(match.series,requestedRate,match.series.frequency==="Quarterly");
       if (explicitRate && !rate) return {error:legendSeriesName(match.series)+" does not offer that rate in this view."};
-      if (!await changeSelection([match.series.id])) return {error:"Could not load the requested series."};
+      if (!await changeSelection([match.series.id],{newChart:intent==="replace" && !command.keepAxisLabels})) return {error:"Could not load the requested series."};
       if (intent==="replace") chartAnalysis.length=0;
       if (rate) chartRates[match.series.id]=rate;
       if (command.type) chartStyles[match.series.id]={...chartStyles[match.series.id],type:command.type};
@@ -8663,7 +8681,7 @@ async function executeChartCommand(input,prepared) {
     if (first.series.id===second.series.id) return {error:"Choose two different series."};
     const results=[first,second];
     const next=results.map(item=>item.series.id);
-    if (!await changeSelection(next)) return {error:"Could not load both series. Try again."};
+    if (!await changeSelection(next,{newChart:intent==="replace"})) return {error:"Could not load both series. Try again."};
     if (intent==="replace") chartAnalysis.length=0;
     const items=chartSeries();
     const sharedRate=command.rate || first.rate || second.rate || "year";
@@ -8750,7 +8768,7 @@ async function executeChartCommand(input,prepared) {
     if (other) other.series=items[1];
   }
   if (command.action==="style" && (intent==="replace" || !selected.includes(id))) {
-    if (!await changeSelection([id])) return {error:"Could not load "+name+"."};
+    if (!await changeSelection([id],{newChart:intent==="replace"})) return {error:"Could not load "+name+"."};
     if (intent==="replace") chartAnalysis.length=0;
     items=chartSeries();
     primary.series=items[0];
@@ -8844,8 +8862,9 @@ async function executeChartCommand(input,prepared) {
       restoreRates();return {error:"Remove an analysis line before adding another. The chart supports five overlays."};
     } else overlays.push(command);
     if (replacingInputs) {
+      const newChart=inputIds.some(id=>!chartInputIds().includes(id));
       chartAnalysis.splice(0,chartAnalysis.length,...overlays);
-      await changeSelection(transformedSelection);
+      await changeSelection(transformedSelection,{newChart});
     }
     if (command.period && !["benchmark","relative"].includes(command.kind)) {
       const {dates}=derived.input;
