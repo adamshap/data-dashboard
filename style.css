@@ -1801,13 +1801,13 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
   max-height: min(65dvh, 33rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 10px 12px 6px;
+  padding: 8px 10px 6px;
   border: 1px solid #d6e1e7;
   border-radius: 8px;
   background: #fff;
   box-shadow: 0 5px 16px #24364016;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.3;
 }
 .command-guide-panel p { margin: 0; }
 .chart-feedback { margin: 4px 0; color: #526b79; font-size: 14px; }
@@ -1940,12 +1940,13 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
 }
 .command-series-choices button:hover { background: #edf3f6; }
 :is(.command-examples, .command-help-examples):empty { display:none; }
-.command-help-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 12px 20px; }
-.command-help-examples h3 { grid-column: 1 / -1; margin: 6px 0 0; padding-top: 8px; border-top: 1px solid #d6e1e7; color: #243640; font-size: 1rem; font-weight: 700; }
+.command-help-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 4px 12px; }
+.command-help-examples h3 { grid-column: 1 / -1; margin: 4px 0 0; padding-top: 4px; border-top: 1px solid #d6e1e7; color: #243640; font-size: 1rem; font-weight: 700; }
 .command-help-examples h4 { margin: 0; font-size: .9rem; font-weight: 600; }
 .command-help-examples .command-examples { margin-top: 0; }
 .command-help-examples > .command-examples { grid-column: 1 / -1; }
 :is(.command-examples, .command-help-examples) button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.command-guide-panel .command-examples button { min-height: 26px; }
 
 #command-help { margin: 4px 0 0; color: #60727d; font-size: 12px; }
 :is(.command-examples, .command-help-examples) button:hover { color: #174f7c; }
@@ -1962,7 +1963,7 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
 :is(#chart-analysis-legend, #chart-event-legend) button { min-width: 26px; min-height: 28px; padding: 0; border: 0; background: transparent; }
 @media (max-width: 640px) {
   .command-examples { gap: 0 10px; }
-  .command-help-examples { gap: 8px 12px; }
+  .command-help-examples { grid-template-columns: 1fr; }
   :is(.command-examples, .command-help-examples) button { font-size: 13px; text-align: left; }
   .command-series-choices-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .command-series-choice-group { gap: 1px 6px; padding-bottom: 1px; }
