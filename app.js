@@ -1501,7 +1501,7 @@ function changeSelection(next,{newChart=false}={}) {
           if (data!==snapshot) {
             const applied=selected.join()===next.join();
             if (applied && newChart && request===selectionRequest) {
-              clearAxisLabels();
+              clearCustomChartText();
               draw();
             }
             return applied;
@@ -1516,11 +1516,11 @@ function changeSelection(next,{newChart=false}={}) {
   applySelection(next,{newChart});
   return true;
 }
-function clearAxisLabels() {
-  for (const key of ["x","y","right"]) delete chartText[key];
+function clearCustomChartText() {
+  for (const key of Object.keys(chartText)) delete chartText[key];
 }
 function applySelection(next,{preserveDateRange=false,newChart=false}={}) {
-  if (newChart) clearAxisLabels();
+  if (newChart) clearCustomChartText();
   pendingSelection=null;
   $("chart-feedback").textContent="";
   const followLatest = !preserveDateRange && $("end").value === latest();
@@ -2641,7 +2641,7 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
     scatterView=undefined;displayedScatter=undefined;
     if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
-    if (newChart) clearAxisLabels();
+    if (newChart) clearCustomChartText();
     briefingView={model,engine,command};
     draw();
     return {message:model.title+" · "+model.date+".",keepChart:true};

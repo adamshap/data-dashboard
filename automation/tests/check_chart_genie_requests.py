@@ -32,6 +32,8 @@ SNAPSHOT = """async text => {
         start: $("start").value, end: $("end").value,
         axisLabels: Object.fromEntries(Object.entries(chartText).filter(([key]) => key !== "title")),
         leftAxisLabel: chart.options.scales.y?.title?.text,
+        title: chartTitle(),
+        shownTitle: chart.options.plugins.title?.display ? chart.options.plugins.title.text : "",
     };
 }"""
 
@@ -49,6 +51,8 @@ def check_result(result, expected):
         "axisCount": len(set(result["axes"])) == expected.get("axisCount"),
         "axisLabels": result["axisLabels"] == expected.get("axisLabels"),
         "leftAxisLabel": result.get("leftAxisLabel") == expected.get("leftAxisLabel"),
+        "title": result["title"] == expected.get("title"),
+        "shownTitle": result["shownTitle"] == expected.get("shownTitle"),
     }
     if "months" in expected:
         start, end = (item.split("-")[:2] for item in (result["start"], result["end"]))
