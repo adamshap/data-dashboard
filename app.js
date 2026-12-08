@@ -9366,31 +9366,52 @@ function initChartCommands() {
     button.onclick=()=>complete(value,prior);
     return button;
   }
-  guide.querySelector(".command-help-examples").append(
-    buttonFor("Add unemployment rate",""),
-    buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade Mar–Jun 2020"),
-    buttonFor("Show the last 5 years","","Last 5 years"),
-    buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
-    buttonFor("Show PCE excluding gasoline","","PCE without gasoline"),
-    ...(chartGenie ? [buttonFor("PCE less used cars","")] : []),
-    buttonFor("Make this a bar chart","","Use bars"),
-    ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
-    ...(chartGenie ? [
-      buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart"),
-      buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart"),
-      buttonFor("Real labor income growth since 2018","","Real labor income"),
-      buttonFor("AI-sensitive imports",""),
-      buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP"),
-      buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")
-    ] : []),
-    buttonFor("Add a 4-period moving average of this series","","Moving average"),
-    buttonFor("Go back to January 2020","","Start in Jan 2020"),
-    buttonFor("Add recession bars","","Recession bars"),
-    buttonFor("Change the color to green","","Change color"),
-    buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
-    buttonFor("Detrend this series using a linear trend","","Detrend"),
-    buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
-  );
+  const helpExamples=guide.querySelector(".command-help-examples");
+  for (const [topic,buttons] of [
+    ["Inflation",[
+      buttonFor("Show PCE excluding gasoline","","PCE without gasoline"),
+      ...(chartGenie ? [buttonFor("PCE less used cars","")] : []),
+      ...(chartGenie ? [buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart")] : []),
+      ...(chartGenie ? [buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart")] : []),
+    ]],
+    ["Labor market",[
+      buttonFor("Add unemployment rate",""),
+      ...(chartGenie ? [buttonFor("Real labor income growth since 2018","","Real labor income")] : []),
+      ...(chartGenie ? [buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")] : []),
+    ]],
+    ["Trade and forecasts",[
+      ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
+      ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
+    ]],
+    ["Dates and annotations",[
+      buttonFor("Show the last 5 years","","Last 5 years"),
+      buttonFor("Go back to January 2020","","Start in Jan 2020"),
+      buttonFor("Add recession bars","","Recession bars"),
+      buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade Mar–Jun 2020"),
+    ]],
+    ["Chart style",[
+      buttonFor("Make this a bar chart","","Use bars"),
+      ...(chartGenie ? [buttonFor("Scatter CPI inflation vs unemployment","","Scatter plot")] : []),
+      buttonFor("Change the color to green","","Change color"),
+    ]],
+    ["Series analysis",[
+      buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
+      buttonFor("Add a 4-period moving average of this series","","Moving average"),
+      buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
+      buttonFor("Detrend this series using a linear trend","","Detrend"),
+      buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
+    ]],
+  ]) {
+    if (!buttons.length) continue;
+    const group=document.createElement("section");
+    const heading=document.createElement("h3");
+    heading.textContent=topic;
+    const examples=document.createElement("div");
+    examples.className="command-examples";
+    examples.append(...buttons);
+    group.append(heading,examples);
+    helpExamples.append(group);
+  }
 
   let suggestionTimer, suggestionRequest;
   function updateSuggestions(failed, alternatives) {

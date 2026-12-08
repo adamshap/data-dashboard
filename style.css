@@ -1937,6 +1937,9 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
 }
 .command-series-choices button:hover { background: #edf3f6; }
 :is(.command-examples, .command-help-examples):empty { display:none; }
+.command-help-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 12px 20px; }
+.command-help-examples h3 { margin: 0; font-size: .9rem; font-weight: 600; }
+.command-help-examples .command-examples { margin-top: 0; }
 :is(.command-examples, .command-help-examples) button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 
 #command-help { margin: 4px 0 0; color: #60727d; font-size: 12px; }
