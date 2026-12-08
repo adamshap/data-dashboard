@@ -9378,7 +9378,6 @@ function initChartCommands() {
     ...(chartGenie ? [
       buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart"),
       buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart"),
-      buttonFor("Core CPI trend bar chart by category","","Core CPI trend bar chart by category"),
       buttonFor("Real labor income growth since 2018","","Real labor income"),
       buttonFor("AI-sensitive imports",""),
       buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP"),
