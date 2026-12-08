@@ -48,7 +48,8 @@ OIL_EXPORT_BASELINE = "2026-02-28"
 FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve spreads",
                     "Credit & financial conditions", "Mortgage rates", "Stock indexes",
                     "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes",
-                    "Household wealth", "Wealth distribution", TRADE_GROUP)
+                    "Household wealth", "Wealth distribution", TRADE_GROUP,
+                    "Commercial bank credit", "Money stock", "Reserve aggregates", "Market valuation")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -396,6 +397,117 @@ def consumer_credit():
     return result
 
 
+def fed_monthly_catalog(group, release, specs):
+    """Read Fed Board series distributed by FRED and preserve their reported units."""
+    out = []
+    for start in range(0, len(specs), 10):
+        batch = specs[start:start + 10]
+        rows = list(csv_rows(fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?" +
+                                  urlencode({"id": ",".join(spec[0] for spec in batch)}))))
+        for code, name, aliases, adjustment, divisor in batch:
+            values = {month_end(row["observation_date"][:7]): value / divisor for row in rows
+                      if (value := numeric(row[code])) is not None}
+            out.append(series(code.lower(), name, group, f"Federal Reserve Board · {release} via FRED",
+                              "https://fred.stlouisfed.org/series/" + code,
+                              f"{name}. U.S. monthly levels in billions of dollars, {adjustment}.",
+                              values, aliases=(code, *aliases), unit="usd_billions", horizon="$ billions"))
+    return out
+
+
+def commercial_bank_credit():
+    pairs = (
+        ("LOANINV", "LOANINVNSA", "Bank credit", ("bank credit", "commercial bank credit", "total bank credit", "bank credit at commercial banks")),
+        ("INVEST", "INVESTNSA", "Securities in bank credit", ("bank investment securities", "investment securities at commercial banks", "bank securities holdings", "securities in bank credit")),
+        ("USGSEC", "USGSECNSA", "Treasury and agency securities", ("treasury and agency securities at banks", "bank holdings of Treasury and agency securities")),
+        ("OTHSEC", "OTHSECNSA", "Other securities", ("other securities at commercial banks",)),
+        ("LOANS", "LOANSNSA", "Loans and leases in bank credit", ("bank loans and leases", "loans and leases", "bank lending", "total bank loans")),
+        ("BUSLOANS", "BUSLOANSNSA", "Commercial and industrial loans", ("C&I loans", "C and I loans", "CI loans", "bank business loans", "commercial industrial loans")),
+        ("REALLN", "REALLNNSA", "Real estate loans", ("bank real estate loans", "real estate lending at banks")),
+        ("CREACBM027SBOG", "CREACBM027NBOG", "Commercial real estate loans", ("CRE loans", "commercial real estate lending", "commercial real estate loans at banks")),
+        ("RREACBM027SBOG", "RREACBM027NBOG", "Residential real estate loans", ("residential real estate lending at banks", "bank residential real estate loans")),
+        ("CONSUMER", "CONSUMERNSA", "Consumer loans", ("consumer loans", "bank consumer loans", "consumer loans at commercial banks")),
+        ("AOLACBM027SBOG", "AOLACBM027NBOG", "All other loans and leases", ("other bank loans", "other commercial bank loans", "other loans and leases", "all other loans and leases")),
+    )
+    specs = []
+    for adjusted, unadjusted, name, aliases in pairs:
+        title = name + " · All commercial banks"
+        specs.append((adjusted, title, aliases, "seasonally adjusted", 1))
+        specs.append((unadjusted, title + " (NSA)",
+                      tuple(f"{alias} {suffix}" for alias in aliases for suffix in ("NSA", "unadjusted", "not seasonally adjusted")),
+                      "not seasonally adjusted", 1))
+    return fed_monthly_catalog("Commercial bank credit", "H.8", specs)
+
+
+def money_and_reserves():
+    stocks = (
+        ("M1SL", "M1 money stock", ("M1", "M1 money supply"), "seasonally adjusted", 1),
+        ("M1NS", "M1 money stock (NSA)", ("M1 NSA", "M1 unadjusted", "M1 not seasonally adjusted"), "not seasonally adjusted", 1),
+        ("M2SL", "M2 money stock", ("M2", "money supply", "money stock", "M2 money supply", "broad money"), "seasonally adjusted", 1),
+        ("M2NS", "M2 money stock (NSA)", ("M2 NSA", "M2 unadjusted", "M2 not seasonally adjusted"), "not seasonally adjusted", 1),
+        ("M3SL", "M3 money stock (discontinued)", ("M3", "M3 money supply", "M3 money stock"), "seasonally adjusted", 1),
+        ("M3NS", "M3 money stock (NSA, discontinued)", ("M3 NSA", "M3 unadjusted"), "not seasonally adjusted", 1),
+        ("MDLM", "Other liquid deposits", (), "seasonally adjusted", 1),
+        ("STDSL", "Small-denomination time deposits", ("small time deposits",), "seasonally adjusted", 1),
+        ("RMFSL", "Retail money market funds", ("retail money market fund balances",), "seasonally adjusted", 1),
+    )
+    reserves = (
+        ("BOGMBASE", "Monetary base", ("base money", "high powered money", "monetary base total"), "not seasonally adjusted", 1),
+        ("MBCURRCIR", "Currency in circulation · Monetary base", ("currency in circulation", "currency component of the monetary base"), "not seasonally adjusted", 1),
+        ("BOGMBBM", "Reserve balances · Monetary base", ("reserve balances", "bank reserves at the Fed", "monetary base reserve balances"), "not seasonally adjusted", 1),
+        ("TOTRESNS", "Total reserves of depository institutions", ("total reserves", "reserve aggregates", "aggregate reserves"), "not seasonally adjusted", 1),
+        ("NONBORRES", "Nonborrowed reserves", ("non-borrowed reserves",), "not seasonally adjusted", 1),
+        ("BORROW", "Total borrowings from the Federal Reserve", ("borrowed reserves", "Fed borrowings"), "not seasonally adjusted", 1000),
+    )
+    return fed_monthly_catalog("Money stock", "H.6", stocks) + fed_monthly_catalog("Reserve aggregates", "H.6", reserves)
+
+
+def reserve_interest_rates():
+    specs = (
+        ("IORB", "Interest rate on reserve balances (IORB)", ("IORB rate", "interest on reserve balances")),
+        ("IOER", "Interest rate on excess reserves (IOER, discontinued)", ("IOER", "interest on excess reserves")),
+        ("IORR", "Interest rate on required reserves (IORR, discontinued)", ("IORR", "interest on required reserves")),
+    )
+    rows = list(csv_rows(fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?id=IORB,IOER,IORR")))
+    today = date.today().isoformat()
+    return [series(code.lower(), name, "Policy & funding rates", "Federal Reserve Board via FRED",
+                   "https://fred.stlouisfed.org/series/" + code,
+                   "Federal Reserve administered interest rate. Last available daily reading in each month.",
+                   {row["observation_date"]: value for row in rows if row["observation_date"] <= today
+                    and (value := numeric(row[code])) is not None},
+                   aliases=(code, *aliases), aggregation="last") for code, name, aliases in specs]
+
+
+def reverse_repo_operations():
+    specs = (
+        ("RRPTTLD", "Total Fed reverse repo operations", ("total RRP", "total reverse repo", "reverse repos total", "overnight and term reverse repos")),
+        ("RRPONTSYD", "Overnight reverse repo operations (ON RRP)", ("ON RRP", "ONRRP", "reverse repo", "overnight RRP", "overnight reverse repo facility")),
+        ("RRPTMTSYD", "Term reverse repo operations", ("term RRP", "term reverse repos", "term reverse repurchase agreements")),
+    )
+    rows = list(csv_rows(fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?id=RRPTTLD,RRPONTSYD,RRPTMTSYD")))
+    out = []
+    for code, name, aliases in specs:
+        values = {row["observation_date"]: value for row in rows
+                  if (value := numeric(row[code])) is not None}
+        note = " For term operations, months with no reported term award are blank." if code == "RRPTMTSYD" else ""
+        out.append(series(code.lower(), name, "Fed balance sheet", "New York Fed · Open market operations via FRED",
+                          "https://fred.stlouisfed.org/series/" + code,
+                          "Monthly average of reported daily reverse repo operation awards, in billions of dollars." + note,
+                          monthly_average(values), aliases=(code, *aliases), unit="usd_billions", horizon="$ billions"))
+    return out
+
+
+def cape_ratio():
+    url = "https://datahub.io/core/s-and-p-500"
+    rows = csv_rows(fetch("https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv"))
+    values = {row["Date"]: value for row in rows if (value := numeric(row["PE10"])) is not None and value > 0
+              and row["Date"][:7] <= date.today().isoformat()[:7]}
+    return [series("shiller_cape", "Shiller CAPE ratio", "Market valuation", "Robert J. Shiller via DataHub", url,
+                   "U.S. stock price divided by the preceding 10-year average of inflation-adjusted earnings. The newest month can be provisional.",
+                   values, aliases=("CAPE", "CAPE ratio", "Shiller PE", "Shiller PE ratio", "P/E10",
+                                    "cyclically adjusted price earnings ratio", "S&P 500 CAPE"),
+                   unit="ratio", horizon="Price / earnings", aggregation="last")]
+
+
 def detailed_trade_rows(archive, direction, basis, codes):
     with ZipFile(BytesIO(archive)) as bundle:
         filename, = (name for name in bundle.namelist()
@@ -529,7 +641,19 @@ def funding_benchmarks():
 
 def exchange_rates():
     return federal_reserve_series((
-        ("DTWEXBGS", "Nominal broad U.S. dollar index", "index_level", "Index (Jan. 2006 = 100)", ("dollar index", "broad dollar", "us dollar strength", "trade weighted dollar")),
+        ("DTWEXBGS", "Nominal broad U.S. dollar index", "index_level", "Index (Jan. 2006 = 100)",
+         ("dollar index", "broad dollar", "us dollar strength", "trade weighted dollar", "trade weighted exchange rate",
+          "US trade weighted exchange rate", "trade weighted US exchange rate", "trade weighted US dollar",
+          "nominal effective exchange rate", "NEER", "nominal trade weighted exchange rate")),
+        ("RTWEXBGS", "Real broad U.S. dollar index", "index_level", "Index (Jan. 2006 = 100)",
+         ("real trade weighted exchange rate", "real US trade weighted exchange rate", "real effective exchange rate", "REER",
+          "real trade weighted dollar", "real broad dollar", "inflation adjusted trade weighted dollar")),
+        ("DTWEXAFEGS", "Nominal dollar index · Advanced foreign economies", "index_level", "Index (Jan. 2006 = 100)",
+         ("AFE dollar index", "trade weighted dollar advanced economies", "advanced economies dollar index")),
+        ("RTWEXAFEGS", "Real dollar index · Advanced foreign economies", "index_level", "Index (Jan. 2006 = 100)", ("real AFE dollar index",)),
+        ("DTWEXEMEGS", "Nominal dollar index · Emerging market economies", "index_level", "Index (Jan. 2006 = 100)",
+         ("EME dollar index", "trade weighted dollar emerging markets", "emerging markets dollar index")),
+        ("RTWEXEMEGS", "Real dollar index · Emerging market economies", "index_level", "Index (Jan. 2006 = 100)", ("real EME dollar index",)),
         ("DEXUSEU", "U.S. dollars per euro", "exchange_rate", "USD per EUR", ("eur usd", "euro dollar", "dollars per euro")),
         ("DEXJPUS", "Japanese yen per U.S. dollar", "exchange_rate", "JPY per USD", ("usd jpy", "dollar yen", "yen exchange rate")),
         ("DEXUSUK", "U.S. dollars per British pound", "exchange_rate", "USD per GBP", ("gbp usd", "pound dollar", "sterling exchange rate")),
@@ -545,6 +669,8 @@ def fed_balance_sheet():
         ("WRESBAL", "Reserve balances with Federal Reserve Banks", "usd_billions", "Billions of current dollars", ("bank reserves", "fed reserve balances", "reserve balances at the fed")),
         ("WSHOMCB", "Federal Reserve holdings of mortgage-backed securities", "usd_billions", "Billions of current dollars", ("fed mbs holdings", "fed mortgage holdings", "fed mortgage backed securities")),
         ("WSHOTSL", "Federal Reserve holdings of Treasury securities", "usd_billions", "Billions of current dollars", ("fed treasury holdings", "treasuries on fed balance sheet", "fed holdings of treasuries")),
+        ("WLRRAL", "Total reverse repo liabilities · Fed balance sheet", "usd_billions", "Billions of current dollars",
+         ("Fed reverse repo liabilities", "Fed balance sheet reverse repos", "total Fed reverse repos outstanding")),
     ), 10)
 
 
@@ -850,7 +976,11 @@ def main():
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("sf_fed_proxy", proxy_funds_rate),
                      ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
-                     ("consumer_credit", consumer_credit), ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
+                     ("consumer_credit", consumer_credit), ("commercial_bank_credit", commercial_bank_credit),
+                     ("money_and_reserves", money_and_reserves), ("reserve_interest_rates", reserve_interest_rates),
+                     ("reverse_repo_operations", reverse_repo_operations),
+                     ("cape_ratio", cape_ratio),
+                     ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),
                      ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution), ("trade", trade_series)]

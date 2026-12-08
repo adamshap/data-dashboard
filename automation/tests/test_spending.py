@@ -189,7 +189,8 @@ class SpendingTests(unittest.TestCase):
                 if s['measure_type']=='sentiment':self.assertEqual(s['unit'],'index')
                 elif s['measure_type']=='gdp_contribution':self.assertEqual(s['unit'],'pp')
                 elif s['measure_type']=='reported':
-                    self.assertEqual(s['unit'],'percent')
+                    self.assertEqual(s['unit'],'index_level' if s['id'] in
+                                     {'cfnai','cfnai_ma3','cfnai_diffusion'} else 'percent')
                     self.assertEqual(set(s['rates']),{'reported'})
                 else:self.assertEqual(len(s['levels']),len(d['dates']))
                 if s['frequency']=='Quarterly':

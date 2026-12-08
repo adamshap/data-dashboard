@@ -7969,6 +7969,10 @@ function resolvePriceBasisComparison(command) {
   return {...command,action:"compare",series:"["+first.id+"]",other:"["+second.id+"]"};
 }
 async function executeSubmittedChartCommand(input,prepared) {
+  if (chartGenie && /\b(?:vvix|ovx|vix|cboe (?:market )?volatility index)\b/i.test(input)) {
+    return {message:"Cboe publishes VIX, VVIX, and OVX history. Public charting requires Cboe permission.",
+      links:[["Cboe volatility index data","https://www.cboe.com/tradable-products/vix/vix-historical-data"]],keepChart:true};
+  }
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
   if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);
   if (scatterView && parsedCommand?.action==="scatterAxisInfo") {

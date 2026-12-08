@@ -90,7 +90,10 @@ PUBLIC_ACTIVITY_SPECS=[
  ('new_home_sales','New One Family Houses Sold: United States','HSN1F','Housing investment','Census via FRED · New residential sales','growth','Thousands of houses, SAAR'),
  ('fhfa_house_prices','Purchase Only House Price Index for the United States','HPIPONM226S','Housing investment','FHFA via FRED · House prices','growth','Index January 1991=100, SA'),
  ('mortgage_rate_30y','30-Year Fixed Rate Mortgage Average in the United States','MORTGAGE30US','Housing investment','Freddie Mac via FRED · Mortgage rates','weekly','Percent'),
- ('gdpnow_atlanta','GDPNow','GDPNOW','Overview','Atlanta Fed via FRED · GDPNow','forecast','Percent change at annual rate')]
+ ('gdpnow_atlanta','GDPNow','GDPNOW','Overview','Atlanta Fed via FRED · GDPNow','forecast','Percent change at annual rate'),
+ ('cfnai','Chicago Fed National Activity Index','CFNAI','Overview','Chicago Fed · National Activity Index','index','Standard deviations from trend'),
+ ('cfnai_ma3','Chicago Fed National Activity Index · 3-month average','CFNAIMA3','Overview','Chicago Fed · National Activity Index','index','Standard deviations from trend'),
+ ('cfnai_diffusion','Chicago Fed National Activity Index · Diffusion','CFNAIDIFF','Overview','Chicago Fed · National Activity Index','index','Diffusion index')]
 
 DASHBOARD_ADDITIONS={spec[0] for spec in PUBLIC_ACTIVITY_SPECS+INCOME_OUTPUT_SPECS}|{'real_final_sales','gdpnow_ny'}
 
@@ -122,6 +125,7 @@ DEFLATORS={'WPSFD49207':'PPI finished goods','WPSFD4131':'PPI finished goods exc
 GROUPS=[
  ['Overview · Total activity',['real_gdp','real_gdp_per_capita','real_gdi','real_gdp_gdi_average','real_private_final','real_domestic_final','real_final_sales','output_gap','census_idea'],'Overview'],
  ['Overview · GDP nowcasts',['gdpnow_atlanta','gdpnow_ny'],'Overview'],
+ ['Overview · National activity index',['cfnai','cfnai_ma3','cfnai_diffusion'],'Overview'],
  ['Overview · Contributions to GDP',['gdp_contrib_'+s[0] for s in GDP_CONTRIBUTION_SPECS],'Overview'],
  ['Households · Spending',['real_pce','real_goods','real_services']+[s[0] for s in SERVICE_SPECS]+['real_durables','real_nondurables','real_retail'],'Households'],
  ['Households · Income & saving',['real_income','real_disposable_income','real_income_ex_transfers','personal_saving_rate'],'Households'],
@@ -229,18 +233,25 @@ def public_activity_item(raw,spec):
         'real_manufacturing_trade_sales':'St. Louis Fed spliced real manufacturing, wholesale and retail sales series. Uses the published historical splice.',
         'mortgage_rate_30y':'Monthly average of the Freddie Mac weekly 30-year fixed mortgage rate. The latest month can be partial.',
         'gdpnow_atlanta':'One nowcast per target quarter. Historical quarters use the final estimate before the advance GDP release.',
+        'cfnai':'Weighted average of 85 national indicators. Zero indicates growth at its historical trend.',
+        'cfnai_ma3':'Published three-month moving average of the CFNAI.',
+        'cfnai_diffusion':'Three-month average of the breadth of positive contributions among the CFNAI indicators.',
     }
     definition=details.get(key,name+'. '+level_unit+'.')+' Source: '+source_url
     if mode in ('growth','quarterly'):
         item=activity(key,name,source,values,family,definition,code,quarterly=mode=='quarterly')
         item['level_unit']=level_unit
     else:
-        item=dict(id=key,name=name,provider_name=name,source=source,family=family,code=code,unit='percent',
+        item=dict(id=key,name=name,provider_name=name,source=source,family=family,code=code,unit='index_level' if mode=='index' else 'percent',
             measure_type='reported',frequency='Quarterly' if mode=='forecast' else 'Monthly',
             horizon='Quarterly annualized' if mode=='forecast' else level_unit,level_unit=level_unit,
             through=str(latest),definition=definition,_rates={'reported':values})
         if mode=='forecast':item['source_period']=f'{latest.year} Q{latest.quarter}'
         if mode=='weekly':item['partial_month']=True
+        if mode=='index':
+            item['aliases']=[code, *{'cfnai':['national activity index', 'Chicago Fed activity index'],
+                                    'cfnai_ma3':['CFNAI MA3','CFNAI 3-month average'],
+                                    'cfnai_diffusion':['CFNAI diffusion','CFNAI diffusion index']}[key]]
     item['source_url']=source_url
     return [item]
 

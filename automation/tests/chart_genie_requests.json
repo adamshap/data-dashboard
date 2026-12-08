@@ -135,5 +135,18 @@
   {"group": "Treasury debt", "request": "US debt held by the public vs intragovernmental", "result": {"series": ["federal_debt_public", "federal_debt_intragov"]}},
   {"group": "Treasury debt", "request": "compare Treasury bills vs Treasury notes", "result": {"series": ["treasury_debt_bills_total", "treasury_debt_notes_total"]}},
   {"group": "Treasury debt", "request": "show me the debt ceiling", "result": {"series": ["federal_debt_limit"]}},
-  {"group": "Treasury debt", "request": "show historical national debt", "result": {"series": ["federal_debt_historical"]}}
+  {"group": "Treasury debt", "request": "show historical national debt", "result": {"series": ["federal_debt_historical"]}},
+  {"group": "Fed banking and money", "request": "plot IORB vs SOFR", "result": {"series": ["iorb", "sofr"]}},
+  {"group": "Fed banking and money", "request": "show bank credit at commercial banks", "result": {"series": ["loaninv"]}},
+  {"group": "Fed banking and money", "request": "plot C&I loans vs CRE loans", "result": {"series": ["busloans", "creacbm027sbog"]}},
+  {"group": "Fed banking and money", "request": "show M1 vs M2", "result": {"series": ["m1sl", "m2sl"]}},
+  {"group": "Fed banking and money", "request": "plot total reserves vs nonborrowed reserves", "result": {"series": ["totresns", "nonborres"]}},
+  {"group": "Fed banking and money", "request": "show ON RRP", "result": {"series": ["rrpontsyd"]}},
+  {"group": "Fed banking and money", "request": "plot term reverse repo", "result": {"series": ["rrptmtsyd"]}},
+  {"group": "Fed banking and money", "request": "show total reverse repo", "result": {"series": ["rrpttld"]}},
+  {"group": "Fed banking and money", "request": "plot US trade weighted exchange rate", "result": {"series": ["dtwexbgs"]}},
+  {"group": "Fed banking and money", "request": "show the real trade weighted exchange rate", "result": {"series": ["rtwexbgs"]}},
+  {"group": "Fed banking and money", "request": "show Shiller CAPE ratio", "result": {"series": ["shiller_cape"]}},
+  {"group": "Fed banking and money", "request": "show CFNAI", "result": {"series": ["cfnai"]}},
+  {"group": "Fed banking and money", "request": "compare CFNAI vs CFNAI MA3", "result": {"series": ["cfnai", "cfnai_ma3"]}}
 ]
