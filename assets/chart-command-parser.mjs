@@ -7871,12 +7871,12 @@ var require_financial_interpret = __commonJS({
       if (add) return "add " + add.slice(1).find(Boolean);
       return q;
     }
-    var gdpMeasure = "(?:(?:u\\.?s\\.?|american|real|nominal|current[- ]dollar) )*(?:gdp\\b|gross domestic product\\b)(?![ -]?(?:now|forecast|projection|tracker|update|deflator|price index)\\b)";
+    var gdpMeasure = "(?:(?:u\\.?s\\.?|american|real|nominal|current[- ]dollar) )*(?:gdp\\b|gross domestic product\\b)(?![ -]?(?:now|forecasts?|projections?|tracker|updates?|deflator|price index)\\b)";
     var monthlyGdpFrequency = "(?:monthly|month[- ](?:over|to)[- ]month|m\\s*/\\s*m|mom)\\b";
     var monthlyGdpRequest = new RegExp(
       "\\b(?:" + monthlyGdpFrequency + " (?:data (?:on|for) |(?:levels? of|(?:growth|change) (?:in|of)) )?" + gdpMeasure +
       "|(?:by|per|each|every) month(?: of| for)? " + gdpMeasure +
-      "|" + gdpMeasure + "(?: growth| levels?| data| figures)? (?:(?:to|at|on) (?:a )?)?" + monthlyGdpFrequency +
+      "|" + gdpMeasure + "(?: growth| levels?| data| figures| frequency)? (?:(?:to|at|on) (?:a )?)?" + monthlyGdpFrequency + "(?! (?:forecasts?|projections?|updates?|deflator|price index)\\b)" +
       "|" + gdpMeasure + "(?: growth| levels?| data| figures)? (?:by|per|each|every) month\\b)", "i"
     );
     var nominalGdpGrowth = /^(?:(?:please|pls|(?:can|could|would) you) )*(?:(?:show|plot|graph|chart)(?: me)? )?(?:(?:growth (?:of|in) )?(?:nominal|current[- ]dollar) (?:gdp|gross domestic product)(?: growth)?)[?.!]*$/i;
