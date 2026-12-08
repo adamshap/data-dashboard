@@ -24,6 +24,8 @@ def package(output):
     for name in ('index.html','chart-genie.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','barometer-year.json','activity-barometer.json','gdp-forecast.json','gdp-year-forecast.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)
+    if (ROOT/'projection-data'/'index.json').exists():
+        shutil.copytree(ROOT/'projection-data',output/'projection-data',dirs_exist_ok=True)
     shutil.copy2(ROOT/'automation/cpi-contribution-weights.json',output/'assets/briefing-cpi-weights.json')
     inflation = output/'data.json'
     snapshot = json.loads(inflation.read_bytes())

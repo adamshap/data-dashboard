@@ -25,7 +25,8 @@ class FinanceCatalogTests(unittest.TestCase):
         for item in series.values():
             values = item["rates"]["reported"]
             self.assertEqual(len(values), len(dates))
-            self.assertGreaterEqual(sum(value is not None for value in values), 8)
+            self.assertGreaterEqual(sum(value is not None for value in values),
+                                    1 if item.get("feed") == "chicago_labor" else 8)
             self.assertEqual(item["through"], next(d for d, v in reversed(list(zip(dates, values))) if v is not None))
             self.assertTrue(item["source_url"].startswith("https://"))
             for field in ("name", "provider_name", "source", "definition"):

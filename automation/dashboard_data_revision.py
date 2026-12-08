@@ -20,4 +20,7 @@ def data_revision(root):
     digest = sha256()
     for name in DATA_INPUTS:
         digest.update(sha256((root / name).read_bytes()).digest())
+    for name in ("projection-data/index.json", "assets/chicago-fed-labor-probabilities.json"):
+        if (root / name).is_file():
+            digest.update(sha256((root / name).read_bytes()).digest())
     return digest.hexdigest()

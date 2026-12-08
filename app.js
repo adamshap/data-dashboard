@@ -27,6 +27,11 @@ const dashboardSources = [
   {prefix:"fiscal-",origin:"Fiscal",genieOnly:true}
 ];
 const foreignCatalogs=new Map();
+const budgetProjections=()=>import("./assets/budget-projections.mjs?v="+chartCommandParserVersion);
+const projectionOrigin="Budget projections";
+let projectionCatalog, projectionItems=[];
+let chicagoLaborForecastEdition;
+const chicagoLaborSource="https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/latest-release";
 let catalogRequest, includeCommandCatalogs=chartGenie, appliedCatalogs=[];
 const downloadPrefix = chartGenie ? "chart-genie" : laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
@@ -754,6 +759,9 @@ function displayValue(s, value) {
   if (s.unit === "usd_share" || s.unit === "commodity_price") return "$"+format(value);
   if (s.unit === "exchange_rate") return format(value);
   if (s.unit === "index_level") return format(value);
+  if (s.unit === "ratio") return format(value);
+  if (s.projection_vintage && !["percent","pp"].includes(s.unit))
+    return format(value)+(/percent|%/i.test(s.unit) ? "%" : "");
   if (s.measure_type === "activity_level") return new Intl.NumberFormat("en-US",{maximumFractionDigits:s.unit === "thousands" ? 0 : 2}).format(value)+(s.unit === "thousands" ? " thousand" : " mn");
   if (s.unit === "index") return s.id === "scb_sentiment" ? value.toFixed(3) : format(value);
   return s.unit === "share"
@@ -1846,7 +1854,7 @@ function renderSources() {
     }
     host.replaceChildren();
     const documented=new Set([...document.querySelectorAll("[data-source-series]")].flatMap(entry=>entry.dataset.sourceSeries.split(/\s+/)));
-    for (const source of dashboardSources) {
+    for (const source of [...dashboardSources,{origin:projectionOrigin,genieOnly:true}]) {
       let members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id) && (source.genieOnly || !documented.has(s.id)));
       if (source.origin==="PCE Detail" && chartAnalysis.some(item=>item.kind==="pceExclusion")) {
         const p=document.createElement("p"),link=document.createElement("a");
@@ -3310,7 +3318,7 @@ function renderHeatmap() {
       label.scope = "row";
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
-      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? ["longterm_share","initial_claims_per_1000"].includes(s.id) ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.measure_type === "activity_level" ? (s.unit === "thousands" ? " (thous., SAAR)" : " (mn, SAAR)") : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : s.unit === "index" ? s.id === "gscpi" ? " (std. dev.)" : " (index)" : " (%)");
+      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? ["longterm_share","initial_claims_per_1000"].includes(s.id) ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.measure_type === "activity_level" ? (s.unit === "thousands" ? " (thous., SAAR)" : " (mn, SAAR)") : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : ["index","index_level"].includes(s.unit) ? s.id === "gscpi" || /standard deviations/i.test(s.horizon) ? " (std. dev.)" : " (index)" : " (%)");
       const nameText=label.textContent;label.replaceChildren(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
@@ -3502,6 +3510,14 @@ async function load(initial = false) {
     readDashboardManifest(dataPrefix,initial),
     includeCommandCatalogs ? refreshCommandCatalogs(initial) : []
   ]);
+  if (initial && typeof chartGenie!=="undefined" && chartGenie && selected.some(id=>id.startsWith("projection_"))) {
+    try {
+      const engine=await budgetProjections();
+      projectionItems=await engine.restore(selected);
+      if (projectionItems.length) projectionCatalog=engine.snapshot(projectionItems);
+    } catch (error) {console.error("Saved budget projections unavailable",error);}
+  }
+  if (typeof projectionCatalog!=="undefined" && projectionCatalog) refreshed=[...refreshed,projectionCatalog];
   if (version===m.version && refreshed.length===appliedCatalogs.length &&
       refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) return;
   const needed=chartInputIds(pendingSelection || selected);
@@ -3763,6 +3779,9 @@ function chartTitle() {
   const items=selected.map(id=>data.series.find(s=>s.id===id));
   if (typeof chartGenie!=="undefined" && chartGenie && !chartAnalysis.length) {
     const ids=items.map(item=>item.id);
+    const release=ids[0]?.match(/^cflmi_ur_(advance|final|revised)_/);
+    if (release && ids.every(id=>id.startsWith("cflmi_ur_"+release[1]+"_")))
+      return "Chicago Fed Unemployment Forecast · "+release[1][0].toUpperCase()+release[1].slice(1);
     if (ids.length>1 && ids.every(id=>id==="bopgstb" || id.startsWith("trade_balance_ex_"))) return "U.S. Trade Balance";
     if (ids.length===1 && ids[0]==="civpart") return "U.S. Labor Force Participation Rate";
     if (ids.length===2 && ids.includes("supply_headline_pce") && ids.includes("demand_headline_pce"))
@@ -3784,7 +3803,7 @@ function chartTitle() {
   if (typeof chartGenie!=="undefined" && chartGenie && items.some(s=>s.dashboardOrigin)) {
     if (items.every(s=>s.contribution_scope==="gdp")) return "Contributions to Real GDP Growth";
     if (items.length===1) return displaySeriesName(items[0]);
-    const topics=dashboardSources.map(({origin})=>origin).filter(origin=>items.some(s=>(s.dashboardOrigin || "Inflation")===origin));
+    const topics=[...dashboardSources.map(({origin})=>origin),projectionOrigin].filter(origin=>items.some(s=>(s.dashboardOrigin || "Inflation")===origin));
     return new Intl.ListFormat("en",{type:"conjunction"}).format(topics);
   }
   if (contributionScopes.size===1)
@@ -7883,6 +7902,10 @@ async function runChartCommand(input,prepared) {
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
+  if (chartGenie && !chartLabel) {
+    const chicago=await chicagoLaborRequest(input);
+    if (chicago) return chicago;
+  }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && (prepared?.action==="quarterlyGDPOnly" || monthlyFrequencyWording.test(input) ||
       ["monthly","annualized"].includes(prepared?.rate))) {
     if (prepared===undefined) prepared=await interpretChartGenie(input);
@@ -7968,8 +7991,110 @@ function resolvePriceBasisComparison(command) {
   const [first,second]=command.nominalFirst ? [nominal,real] : [real,nominal];
   return {...command,action:"compare",series:"["+first.id+"]",other:"["+second.id+"]"};
 }
+async function chicagoLaborRequest(input) {
+  const chicago=/\b(?:chicago fed|chicago federal reserve|cflmi)\b/i.test(input);
+  const forecast=/\b(?:unemployment(?: rate)?|u\.?r\.?)\b/i.test(input);
+  const explicitEdition=input.match(/\b(advance|final|revised)\b/i)?.[1].toLowerCase();
+  const histogram=/\b(?:histogram|probabilit(?:y|ies)|odds)\b/i.test(input);
+  if (!((chicago && (histogram || forecast && !/\bcontributions?\b/i.test(input) &&
+        (explicitEdition || /\b(?:forecast|nowcast|real[- ]time)\b/i.test(input)))) ||
+        (histogram && chicagoLaborForecastEdition && /^\s*(?:(?:show(?: me)?|plot|make|give me)\s+)?(?:a |the )?(?:histogram|probabilities|odds)\b/i.test(input)) ||
+        (chicagoLaborForecastEdition && /^(?:use |show )?(?:advance|final|revised)(?: instead)?[?.!]*$/i.test(input.trim())))) return null;
+  const m=input.match(/\b(20\d\d)-(0[1-9]|1[0-2])\b/);
+  const named=input.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ .]+(20\d\d)\b/i);
+  const period=m?.[0] || (named && named[2]+"-"+String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0"));
+  if (histogram) {
+    try {
+      const response=await fetch("assets/chicago-fed-labor-probabilities.json",{cache:"no-cache"});
+      if (!response.ok) throw Error("Probabilities unavailable.");
+      const history=await response.json();
+      const requestedEdition=explicitEdition || chicagoLaborForecastEdition;
+      const date=period || Object.keys(history).reverse().find(date=>requestedEdition ? history[date][requestedEdition] : true);
+      const releases=history[date];
+      const edition=requestedEdition || (releases?.final ? "final" : releases?.advance ? "advance" : "revised");
+      const bins=releases?.[edition];
+      if (!bins?.length) return {error:"No published "+edition+" probability histogram is available"+(date?" for "+month(date):"")+".",keepChart:true};
+      const model={kind:"unemploymentHistogram",title:"Unemployment rate forecast probabilities",
+        subtitle:month(date)+" · "+edition[0].toUpperCase()+edition.slice(1)+" release",date,edition,bins,
+        note:"The bars show the published probabilities for changes from the last reported BLS unemployment rate.",
+        source:"Federal Reserve Bank of Chicago · Labor Market Indicators"};
+      const engine=await briefingModule();
+      chicagoLaborForecastEdition=edition;
+      displayBriefingHistogram(model,engine);
+      return {message:model.title+" · "+model.subtitle+".",links:[["Chicago Fed release",chicagoLaborSource]],keepChart:true};
+    } catch (error) {
+      console.error("Chicago Fed forecast probabilities unavailable",error);
+      return {error:"The Chicago Fed forecast probabilities couldn’t be loaded.",keepChart:true};
+    }
+  }
+  const editions=["advance","final","revised"];
+  const edition=explicitEdition || editions.filter(type=>data.series.some(item=>item.id==="cflmi_ur_"+type+"_50"))
+    .sort((a,b)=>data.series.find(item=>item.id==="cflmi_ur_"+b+"_50").through.localeCompare(
+      data.series.find(item=>item.id==="cflmi_ur_"+a+"_50").through) || Number(b==="final")-Number(a==="final"))[0];
+  const one=input.match(/\b(?:p(16|25|50|75|84)|(16|25|50|75|84)(?:th)? percentile)\b/i);
+  const ids=(one ? [one[1] || one[2]] : [16,25,50,75,84]).map(p=>"cflmi_ur_"+edition+"_"+p);
+  const add=/^\s*(?:please )?add\b/i.test(input);
+  const next=add ? [...new Set([...selected,...ids])] : ids;
+  if (!edition || !ids.every(id=>data.series.some(item=>item.id===id)))
+    return {error:"The Chicago Fed "+(edition || "")+" unemployment forecast isn’t available.",keepChart:true};
+  if (period) {
+    await DashboardData.ensure(data,ids);
+    const index=data.dates.indexOf(period);
+    if (index<0 || !ids.every(id=>Number.isFinite(data.series.find(item=>item.id===id).rates.reported[index])))
+      return {error:"No published "+edition+" forecast is available for "+month(period)+".",keepChart:true};
+  }
+  if (briefingView) briefingView=undefined;
+  if (!await changeSelection(next,{newChart:!add})) return {error:"The Chicago Fed unemployment forecast couldn’t be loaded."};
+  chicagoLaborForecastEdition=edition;
+  if (!add) {
+    chartAnalysis.length=0;
+    setRange("all");
+    if (period) setCommandDateRange([period,period]);
+  }
+  draw();renderSources();
+  return {message:"Showing the Chicago Fed "+edition+" unemployment forecast"+(one?".":" at the 16th, 25th, 50th, 75th, and 84th percentiles.")};
+}
+
+function displayBriefingHistogram(model,engine) {
+  scatterView=undefined;displayedScatter=undefined;
+  if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
+  clearCustomChartText();
+  briefingView={model,engine,command:{kind:"unemploymentHistogram",edition:model.edition,date:model.date}};
+  draw();
+}
+
+async function plotBudgetProjection(input) {
+  const engine=await budgetProjections();
+  if (!engine.isProjectionRequest(input)) return null;
+  try {
+    const result=await engine.resolve(input,commandChoiceOverrides);
+    if (result.error) return result;
+    const incoming=engine.snapshot(result.items).snapshot.series;
+    const next=result.add ? [...new Set([...selected,...incoming.map(item=>item.id)])] : incoming.map(item=>item.id);
+    const known=new Map([...projectionItems,...result.items].map(item=>[item.vintage+"-"+item.key,item]));
+    projectionItems=[...known.values()];
+    projectionCatalog=engine.snapshot(projectionItems);
+    await load();
+    if (!await changeSelection(next,{newChart:!result.add})) return {error:"Could not load the budget projections."};
+    const first=result.items.map(item=>item.dates[0][0]).sort()[0];
+    const last=incoming.map(item=>item.through).sort().at(-1);
+    if (result.add) setCommandDateRange([[$("start").value,first].sort()[0],[$("end").value,last].sort().at(-1)]);
+    else {chartAnalysis.length=0;setCommandDateRange([first,last]);}
+    draw();renderSources();
+    return {message:"Showing "+incoming.map(item=>item.name).join(" and ")+"."};
+  } catch (error) {
+    console.error("Budget projection archive error",error);
+    return {error:"The budget projection data couldn’t be loaded. Try again.",keepChart:true};
+  }
+}
 async function executeSubmittedChartCommand(input,prepared) {
-  if (chartGenie && /\b(?:vvix|ovx|vix|cboe (?:market )?volatility index)\b/i.test(input)) {
+  if (chartGenie && prepared?.action!=="chartText" &&
+      !(/\boutput gap\b/i.test(input) && !/\b(?:forecast|projections?|vintage)\b/i.test(input)) &&
+      /\b(?:cbo|omb|congressional budget office|office of management and budget|president'?s budget)\b/i.test(input)) {
+    const projection=await plotBudgetProjection(input);
+    if (projection) return projection;
+  }
+  if (chartGenie && prepared?.action!=="chartText" && /\b(?:vvix|ovx|vix|cboe (?:market )?volatility index)\b/i.test(input)) {
     return {message:"Cboe publishes VIX, VVIX, and OVX history. Public charting requires Cboe permission.",
       links:[["Cboe volatility index data","https://www.cboe.com/tradable-products/vix/vix-historical-data"]],keepChart:true};
   }
@@ -9231,7 +9356,9 @@ function initChartCommands() {
       buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart"),
       buttonFor("Core CPI trend bar chart by category","","Core CPI trend bar chart by category"),
       buttonFor("Real labor income growth since 2018","","Real labor income"),
-      buttonFor("AI-sensitive imports","")
+      buttonFor("AI-sensitive imports",""),
+      buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP"),
+      buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")
     ] : []),
     buttonFor("Add a 4-period moving average of this series","","Moving average"),
     buttonFor("Go back to January 2020","","Start in Jan 2020"),

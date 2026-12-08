@@ -34,6 +34,10 @@ SNAPSHOT = """async text => {
         leftAxisLabel: chart.options.scales.y?.title?.text,
         title: chartTitle(),
         shownTitle: chart.options.plugins.title?.display ? chart.options.plugins.title.text : "",
+        projectionVintages: selected.map(id=>data.series.find(item=>item.id===id)?.projection_vintage).filter(Boolean),
+        histogram: briefingView?.model.kind==="unemploymentHistogram" ? {
+            month:briefingView.model.date, edition:briefingView.model.edition, probabilities:rendered[0]?.data
+        } : null,
     };
 }"""
 
@@ -53,6 +57,9 @@ def check_result(result, expected):
         "leftAxisLabel": result.get("leftAxisLabel") == expected.get("leftAxisLabel"),
         "title": result["title"] == expected.get("title"),
         "shownTitle": result["shownTitle"] == expected.get("shownTitle"),
+        "projectionVintages": (result["projectionVintages"] == expected.get("projectionVintages")
+                               and len(result["rendered"]) == len(result["projectionVintages"])),
+        "histogram": result["histogram"] == expected.get("histogram"),
     }
     if "months" in expected:
         start, end = (item.split("-")[:2] for item in (result["start"], result["end"]))

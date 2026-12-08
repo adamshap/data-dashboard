@@ -49,7 +49,8 @@ FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve sp
                     "Credit & financial conditions", "Mortgage rates", "Stock indexes",
                     "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes",
                     "Household wealth", "Wealth distribution", TRADE_GROUP,
-                    "Commercial bank credit", "Money stock", "Reserve aggregates", "Market valuation")
+                    "Commercial bank credit", "Money stock", "Reserve aggregates", "Market valuation",
+                    "Chicago Fed labor market indicators")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -92,9 +93,9 @@ def fiscal_rows(endpoint, fields, **filters):
 
 
 def series(id, name, group, source, url, definition, records, *, aliases=(), unit="percent",
-           horizon="Percent", aggregation="mean", frequency="Monthly", published=None):
+           horizon="Percent", aggregation="mean", frequency="Monthly", published=None, minimum=8):
     records = {str(day): round(value, 7) for day, value in records.items() if value is not None}
-    if len(records) < 8:
+    if len(records) < minimum:
         raise ValueError(f"Insufficient observations for {name}")
     latest = max(records)
     monthly = {}
@@ -506,6 +507,88 @@ def cape_ratio():
                    values, aliases=("CAPE", "CAPE ratio", "Shiller PE", "Shiller PE ratio", "P/E10",
                                     "cyclically adjusted price earnings ratio", "S&P 500 CAPE"),
                    unit="ratio", horizon="Price / earnings", aggregation="last")]
+
+
+def chicago_labor_indicators():
+    url = "https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/latest-release"
+    workbook_url = "https://api.data.chicagofed.org/CFLMI/chi-labor-market-indicators.xlsx"
+    workbook = load_workbook(BytesIO(fetch(workbook_url)), read_only=True, data_only=True)
+    group = "Chicago Fed labor market indicators"
+    editions = {"a": "advance", "f": "final", "r": "revised"}
+    percentiles = (16, 25, 50, 75, 84)
+    out = []
+
+    def add(id, name, definition, values, aliases=(), unit="percent"):
+        out.append(series(id, name, group, "Federal Reserve Bank of Chicago · Labor Market Indicators",
+                          url, definition, values, aliases=aliases, unit=unit, minimum=1,
+                          horizon="Percentage points" if unit == "pp" else "Percent"))
+
+    def rows(name, title_row):
+        entries = iter(workbook[name].iter_rows(min_row=title_row, values_only=True))
+        header = next(entries)
+        return [dict(zip(header, row)) for row in entries if isinstance(row[0], datetime)]
+
+    try:
+        rates = rows("1. Rates", 1)
+        for id, field, name, aliases in (
+            ("layoffs", "layoffs_other_seps", "Layoffs and other separations rate", ("Chicago Fed separation rate", "Chicago Fed layoffs rate", "Chicago Fed job separations")),
+            ("hiring", "hiring_rate_uw", "Hiring rate for unemployed workers", ("Chicago Fed hiring rate", "Chicago Fed job finding rate", "Chicago Fed unemployment outflow rate")),
+            ("fcr", "fcr", "Flow-consistent unemployment rate", ("Chicago Fed FCR", "flow consistent unemployment", "flow consistent unemployment rate")),
+            ("cps_separations", "s", "CPS-derived job separation rate", ("Chicago Fed CPS separation rate",)),
+            ("cps_hiring", "f", "CPS-derived job finding rate", ("Chicago Fed CPS job finding rate",)),
+        ):
+            add("cflmi_"+id, "Chicago Fed · "+name, name+" from the Chicago Fed Labor Market Indicators workbook.",
+                {row["date"].date().isoformat(): numeric(row[field]) for row in rates}, aliases)
+
+        forecasts = rows("2. Chicago Fed Real-Time UR", 2)
+        for suffix, edition in editions.items():
+            for percentile in percentiles:
+                label = f"{percentile}th percentile"
+                add(f"cflmi_ur_{edition}_{percentile}", f"{label} · Chicago Fed {edition} unemployment forecast",
+                    f"The {label} of the Chicago Fed's {edition} real-time forecast for the U.S. unemployment rate.",
+                    {row["date"].date().isoformat(): numeric(row[f"forecast{percentile}{suffix}"]) for row in forecasts},
+                    (f"Chicago Fed {edition} UR {label}", f"Chicago Fed {edition} UR p{percentile}"))
+        add("cflmi_official_u3", "BLS unemployment rate (unrounded) · Chicago Fed workbook",
+            "Official civilian unemployment divided by the civilian labor force, before rounding.",
+            {row["date"].date().isoformat(): numeric(row["official_u3"]) for row in forecasts},
+            ("Chicago Fed workbook unrounded unemployment rate", "unrounded BLS unemployment rate"))
+
+        contributions = rows("3. Real-Time UR Contributions", 2)
+        for edition in editions.values():
+            for field, label in (("hiring_rate_uw", "Hiring contribution"), ("layoffs_other_seps", "Separations contribution")):
+                values = {row["date"].date().isoformat(): numeric(row[field]) for row in contributions
+                          if row["release"] == edition}
+                if any(value is not None for value in values.values()):
+                    add(f"cflmi_{edition}_{field}_contribution", f"Chicago Fed {edition} UR forecast · {label}",
+                        f"{label} to the median unemployment rate forecast in the {edition} release.", values,
+                        (f"Chicago Fed {edition} {label}",), "pp")
+
+        probabilities = {}
+        probability_rows = iter(workbook["4. Real-Time UR Probs"].values)
+        next(probability_rows)
+        labels = next(probability_rows)
+        for row in probability_rows:
+            if not isinstance(row[0], datetime) or row[1] not in editions.values():
+                continue
+            period = row[0].date().isoformat()[:7]
+            bins = [(label.replace("<=", "≤").replace(">=", "≥"), value)
+                    for label, raw in zip(labels[2:], row[2:])
+                    if label and (value := numeric(raw)) is not None]
+            if not bins:
+                continue
+            if any(not 0 <= value <= 100 for _, value in bins) or abs(sum(value for _, value in bins)-100) > 1:
+                raise ValueError(f"Chicago Fed probability bins do not sum to 100 for {period} {row[1]}")
+            probabilities.setdefault(period, {})[row[1]] = bins
+    finally:
+        workbook.close()
+    path = ROOT / "assets/chicago-fed-labor-probabilities.json"
+    previous = json.loads(path.read_bytes()) if path.exists() else {}
+    combined = {key: {**previous.get(key, {}), **probabilities.get(key, {})}
+                for key in sorted(previous.keys() | probabilities.keys())}
+    temporary = path.with_suffix(".tmp")
+    temporary.write_bytes((json.dumps(combined, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+    temporary.replace(path)
+    return out
 
 
 def detailed_trade_rows(archive, direction, basis, codes):
@@ -980,6 +1063,7 @@ def main():
                      ("money_and_reserves", money_and_reserves), ("reserve_interest_rates", reserve_interest_rates),
                      ("reverse_repo_operations", reverse_repo_operations),
                      ("cape_ratio", cape_ratio),
+                     ("chicago_labor", chicago_labor_indicators),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),

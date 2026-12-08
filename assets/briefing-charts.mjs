@@ -173,6 +173,9 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
 }
 
 export function csvRows(model) {
+  if(model.kind==="unemploymentHistogram")
+    return [["Forecast month","Release","Change in unemployment rate","Probability (%)"],
+      ...model.bins.map(([label,value])=>[model.date,model.edition,label,value])];
   if(model.kind==="bars") return [["Category",...model.labels],...model.groups.map(g=>[Array.isArray(g.label)?g.label.join(" "):g.label,...g.values])];
   return [["Month",...model.lines.map(line=>line.label),...(number(model.baseline)?[model.baselineLabel]:[])],
     ...model.dates.map((date,i)=>[date,...model.lines.map(line=>line.values[i]??""),...(number(model.baseline)?[model.baseline]:[])])];
@@ -212,6 +215,23 @@ const briefingRecessions={
 };
 
 export function configuration(model,exporting=false) {
+  if(model.kind==="unemploymentHistogram") {
+    return {type:"bar",plugins:[briefingLabels],data:{
+      labels:model.bins.map(([label])=>label.replace(/ pp/g,"").replace("No change","0.0").replace(/-/g,"−")),
+      datasets:[{label:"Forecast probability",shortLabel:"",data:model.bins.map(([,value])=>value),
+        backgroundColor:"#346c92",borderRadius:2,categoryPercentage:.92,barPercentage:.93}]
+    },options:{responsive:!exporting,maintainAspectRatio:false,animation:false,devicePixelRatio:exporting?1:undefined,
+      layout:{padding:{top:exporting?55:22,left:4,right:10}},
+      plugins:{legend:{display:false},briefingLabels:{enabled:true,exporting},tooltip:{callbacks:{
+        title:([point])=>model.bins[point.dataIndex][0],
+        label:({parsed})=>parsed.y.toFixed(1)+"% probability"
+      }}},
+      scales:{x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:model.bins.length>8,font:{size:exporting?29:11}},
+        title:{display:true,text:"Change in unemployment rate (percentage points)",font:{size:exporting?28:12}}},
+        y:{beginAtZero:true,grace:"15%",ticks:{callback:value=>value+"%",font:{size:exporting?28:12}},
+          grid:{color:"#e4eaef"}}}
+    }};
+  }
   const bar=model.kind==="bars";
   const datasets=bar ? model.labels.map((label,i)=>({
     label,shortLabel:i===4?label.replace(/–(\d{2})(\d{2})/,"–$2"):label.replace("-month","m"),data:model.groups.map(group=>group.values[i]),
