@@ -91,5 +91,12 @@
   {"group": "labor and education", "request": "show employment by education level", "result": {"series": ["lns12027659", "lns12027660", "lns12027689", "lns12027662"]}},
   {"group": "inflation exclusions", "request": "show PCE less new car and washing machines", "result": {"message": ["includes other major appliances"], "analysis": {"kind": "pceExclusion"}}},
   {"group": "price series", "request": "change to CPI", "setup": ["show new car inflation"], "clarification": {"question": "No exact CPI match", "choices": ["New vehicles (CPI)"]}, "result": {"series": ["cpi_detail_seta01"]}},
-  {"group": "labor and education", "request": "plot E to U rate", "result": {"series": ["lns17400000_rate"]}}
+  {"group": "labor and education", "request": "plot E to U rate", "result": {"series": ["lns17400000_rate"]}},
+  {"group": "GDP and consumer credit", "request": "nominal GDP vs consumer credit", "result": {"series": ["nominal_gdp", "totalsl"], "rates": {"nominal_gdp": "level"}, "axisCount": 1}},
+  {"group": "GDP and consumer credit", "request": "compare current dollar GDP to consumer credit", "result": {"series": ["nominal_gdp", "totalsl"]}},
+  {"group": "GDP and consumer credit", "request": "revolving vs nonrevolving consumer credit", "result": {"series": ["revolsl", "nonrevsl"]}},
+  {"group": "GDP and consumer credit", "request": "add consumer credit", "result": {"series": ["nominal_gdp", "totalsl"]}, "setup": ["show nominal GDP"]},
+  {"group": "GDP and consumer credit", "request": "monthly GDP", "result": {"series": ["unrate"], "message": ["GDP is available quarterly"]}, "setup": ["show unemployment rate"]},
+  {"group": "GDP and consumer credit", "request": "show real GDP by month", "result": {"series": ["totalsl"], "message": ["GDP is available quarterly"]}, "setup": ["show consumer credit"]},
+  {"group": "GDP and consumer credit", "request": "take m/m", "result": {"series": ["nominal_gdp"], "message": ["GDP is available quarterly"]}, "setup": ["show nominal GDP"]}
 ]

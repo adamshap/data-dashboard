@@ -155,6 +155,7 @@ NOMINAL_PCE_CODES={
     'real_services_finance':'DIFSRC','real_services_other':'DOTSRC','real_services_nonprofit':'DNPIRC',
 }
 NOMINAL_GDP_CODES={
+    'real_gdp':'A191RC',
     'real_business':'A008RC','real_structures':'B009RC','real_equipment':'Y033RC','real_intellectual':'Y001RC',
     'real_residential':'A011RC','real_exports':'B020RC','real_exports_goods':'A253RC','real_exports_services':'A646RC',
     'real_imports':'B021RC','real_imports_goods':'A255RC','real_imports_services':'B656RC',
@@ -324,6 +325,11 @@ def nominal_item(spec,values,source,definition,quarterly=False,published=None):
     if real_id=='real_pce':
         name='Nominal consumer spending (PCE)'
     unit='Millions of current dollars, SAAR' if source.startswith('BEA') else 'Millions of current dollars, SA'
+    if real_id=='real_gdp':
+        name='Nominal GDP (annual rate)'
+        # Use billions so nominal GDP and consumer credit share a dollar axis.
+        values=values/1000
+        unit='Billions of current dollars'
     if real_id in {'real_net_exports','real_inventory_investment'}:
         # Signed nominal flows are published dollar amounts, so percent changes are not meaningful.
         values=ordered(values)

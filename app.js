@@ -5238,11 +5238,16 @@ function periodGrowthValues(command) {
   return {input,values};
 }
 
+function quarterlyGDPOnly() {
+  return {message:"Official U.S. GDP is available quarterly. Try asking for quarterly GDP or Q/Q GDP growth.",keepChart:true};
+}
 async function takePeriodGrowth(growth) {
   if (treasuryCurveQuery || recessionQuery) return {error:"Choose a calendar-date chart to change its growth rate."};
   const unit={year:"Y/Y",month:"M/M",quarter:"Q/Q"}[growth];
   const raw=selected.map(id=>data.series.find(s=>s.id===id));
   const original=chartAnalysis.filter(s=>!["reference","benchmark"].includes(s.kind));
+  if (growth==="month" && !original.length && raw.length && raw.every(s=>["real_gdp","nominal_gdp"].includes(s?.id)))
+    return quarterlyGDPOnly();
   if (!original.length && raw.length && growth!=="quarter") {
     const rate=growth==="year" ? "year" : "monthly";
     const items=chartSeries();
@@ -7832,6 +7837,7 @@ async function runChartCommand(input,prepared) {
 }
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="quarterlyGDPOnly") return quarterlyGDPOnly();
   if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);
   if (scatterView && parsedCommand?.action==="scatterAxisInfo") {
     const axis=parsedCommand.axis;
@@ -8604,7 +8610,7 @@ async function executeChartCommand(input,prepared) {
     const sharedRate=command.rate || first.rate || second.rate || "year";
     for (const [i,item] of items.entries()) {
       const shortIndex=item.measure_type==="cpi_detail" && !item.rates.year?.some(Number.isFinite) && item.levels?.some(Number.isFinite);
-      const desired=results[i].rate || command.rate || (shortIndex ? "level" : sharedRate);
+      const desired=results[i].rate || command.rate || (shortIndex || item.id==="nominal_gdp" && !first.rate && !second.rate ? "level" : sharedRate);
       if (desired && hasSeriesRates(item) && rateChoices(null,[item]).some(([value])=>value===desired)) chartRates[item.id]=desired;
       const type=command.types?.[i];
       if (type) chartStyles[item.id]={...chartStyles[item.id],type};

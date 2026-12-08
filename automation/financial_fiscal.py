@@ -357,6 +357,33 @@ def federal_reserve_series(specs, group, *, start=None):
     return list(observations.values())
 
 
+def consumer_credit():
+    group = FINANCIAL_GROUPS[3]
+    specs = (
+        ("TOTALSL", "Total consumer credit", ("consumer credit", "consumer credit outstanding",
+          "total consumer credit outstanding", "consumer borrowing")),
+        ("REVOLSL", "Revolving consumer credit", ("revolving credit", "revolving consumer credit outstanding")),
+        ("NONREVSL", "Nonrevolving consumer credit", ("nonrevolving credit", "non-revolving credit",
+          "non-revolving consumer credit", "nonrevolving consumer credit outstanding")),
+    )
+    codes = ",".join(code for code, _, _ in specs)
+    raw = fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?" + urlencode({"id": codes}))
+    rows = list(csv_rows(raw))
+    result = []
+    for code, name, aliases in specs:
+        balances = {}
+        for row in rows:
+            value = numeric(row.get(code))
+            if value is not None:
+                balances[month_end(row["observation_date"][:7])] = value / 1000
+        result.append(series(code.lower(), name, group, "Federal Reserve Board · G.19 via FRED",
+                             "https://fred.stlouisfed.org/series/" + code,
+                             "Consumer credit outstanding, seasonally adjusted. Excludes loans secured by real estate.",
+                             balances, aliases=(*aliases, code), unit="usd_billions",
+                             horizon="$ billions", aggregation="last"))
+    return result
+
+
 def proxy_funds_rate():
     book = load_workbook(BytesIO(fetch(SF_FED_PROXY_BOOK)), read_only=True, data_only=True)
     try:
@@ -642,7 +669,7 @@ def main():
             feeds = [("yields", lambda: treasury_yields({k: v for k, v in previous.items() if v[0].get("feed") == "yields"})),
                      ("policy", policy_rates), ("sf_fed_proxy", proxy_funds_rate),
                      ("funding_benchmarks", funding_benchmarks), ("credit", corporate_credit), ("conditions", financial_conditions),
-                     ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
+                     ("consumer_credit", consumer_credit), ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),
                      ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution)]

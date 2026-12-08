@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"app.js"),"utf8"),data=JSON.parse(fs.readFileSync(path.join(root,"spending-data.json"),"utf8"));
 const nominalRows=data.series.filter(s=>s.chart_only);
-assert.equal(nominalRows.length,36);
+assert.equal(nominalRows.length,37);
 assert.ok(nominalRows.every(s=>s.dashboard_only && s.price_basis==="Nominal" && s.levels.some(Number.isFinite)));
 data.series=data.series.filter(s=>!s.chart_only);
 const rate={value:"year",options:[],closest:()=>({}),replaceChildren(...v){this.options=v}},ctx=vm.createContext({spendingView:true,data,selected:["real_pce","news_sentiment"],previousRate:"year",chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"â€”":v.toFixed(2),axisLabel:()=>"Percent"});
