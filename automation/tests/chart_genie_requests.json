@@ -153,6 +153,8 @@
   {"group": "Chicago Fed labor", "request": "Chicago Fed final unemployment forecast", "result": {"series": ["cflmi_ur_final_16", "cflmi_ur_final_25", "cflmi_ur_final_50", "cflmi_ur_final_75", "cflmi_ur_final_84"]}},
   {"group": "Chicago Fed labor", "request": "plot Chicago Fed layoffs rate vs Chicago Fed hiring rate", "result": {"series": ["cflmi_layoffs", "cflmi_hiring"]}},
   {"group": "Chicago Fed labor", "request": "Chicago Fed final unemployment histogram for November 2026", "result": {"histogram": {"month": "2026-11", "edition": "final", "probabilities": [4.1, 8.7, 19.2, 29.5, 22.3, 10.4, 5.7]}}},
+  {"group": "Chicago Fed labor", "request": "chigaco fed unememployment histogarm fianl Nov '26", "result": {"histogram": {"month": "2026-11", "edition": "final", "probabilities": [4.1, 8.7, 19.2, 29.5, 22.3, 10.4, 5.7]}}},
+  {"group": "Chicago Fed labor", "request": "UR hist advnace Oct 26", "result": {"histogram": {"month": "2026-10", "edition": "advance", "probabilities": [5.5, 10.6, 21.8, 29.5, 19.5, 8.7, 4.3]}}},
   {"group": "Chicago Fed labor", "setup": ["Chicago Fed advance UR forecast"], "request": "show a histogram for October 2026", "result": {"histogram": {"month": "2026-10", "edition": "advance", "probabilities": [5.5, 10.6, 21.8, 29.5, 19.5, 8.7, 4.3]}}},
   {"group": "Budget projections", "request": "compare CBO debt held by the public projections from 2025-01 and 2026-02", "result": {"projectionVintages": ["CBO 2025-01", "CBO 2026-02"], "start": "2025-09"}},
   {"group": "Budget projections", "request": "compare CBO and OMB GDP growth projections", "result": {"projectionVintages": ["CBO 2026-02", "OMB FY2027"]}},

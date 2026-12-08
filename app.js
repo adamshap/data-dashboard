@@ -7993,17 +7993,25 @@ function resolvePriceBasisComparison(command) {
   return {...command,action:"compare",series:"["+first.id+"]",other:"["+second.id+"]"};
 }
 async function chicagoLaborRequest(input) {
+  input=input.replace(/\b(?:chi|chigaco|chicgao|chcago)[ .-]+fed\b/gi,"Chicago Fed")
+    .replace(/\b(?:unememployment|unemployement|unemplyment|unemploymnt|unemp)\b/gi,"unemployment")
+    .replace(/\b(?:hist|histgram|histogarm|histogra[mn]m|historgam)\b/gi,"histogram")
+    .replace(/\b(?:probabilites|probablities|probablity|probablities|probs)\b/gi,"probabilities")
+    .replace(/\b(?:advnace|adavnce|advanve)\b/gi,"advance")
+    .replace(/\b(?:fianl|finl|fainal)\b/gi,"final")
+    .replace(/\bnoveme?ber\b/gi,"November")
+    .replace(/\boctber\b/gi,"October");
   const chicago=/\b(?:chicago fed|chicago federal reserve|cflmi)\b/i.test(input);
   const forecast=/\b(?:unemployment(?: rate)?|u\.?r\.?)\b/i.test(input);
   const explicitEdition=input.match(/\b(advance|final|revised)\b/i)?.[1].toLowerCase();
   const histogram=/\b(?:histogram|probabilit(?:y|ies)|odds)\b/i.test(input);
   if (!((chicago && (histogram || forecast && !/\bcontributions?\b/i.test(input) &&
         (explicitEdition || /\b(?:forecast|nowcast|real[- ]time)\b/i.test(input)))) ||
-        (histogram && chicagoLaborForecastEdition && /^\s*(?:(?:show(?: me)?|plot|make|give me)\s+)?(?:a |the )?(?:histogram|probabilities|odds)\b/i.test(input)) ||
+        (histogram && (forecast || chicagoLaborForecastEdition && /^\s*(?:(?:please|pls|could you|can i|can you)\s+)*(?:(?:show(?: me)?|plot|make|give me|see)\s+)?(?:a |the )?(?:histogram|probabilit(?:y|ies)|odds)\b/i.test(input))) ||
         (chicagoLaborForecastEdition && /^(?:use |show )?(?:advance|final|revised)(?: instead)?[?.!]*$/i.test(input.trim())))) return null;
   const m=input.match(/\b(20\d\d)-(0[1-9]|1[0-2])\b/);
-  const named=input.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ .]+(20\d\d)\b/i);
-  const period=m?.[0] || (named && named[2]+"-"+String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0"));
+  const named=input.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ .,-]+['’]?((?:20)?\d\d)\b/i);
+  const period=m?.[0] || (named && (named[2].length===2?"20":"")+named[2]+"-"+String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0"));
   if (histogram) {
     try {
       const response=await fetch("assets/chicago-fed-labor-probabilities.json",{cache:"no-cache"});
