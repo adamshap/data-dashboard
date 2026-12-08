@@ -137,9 +137,25 @@ function hasReportedMeasures() {
 function isLaborView() { return typeof laborView !== "undefined" && laborView; }
 function isLaborSeries(s) { return isLaborView() || ["Labor Market","Education"].includes(s.dashboardOrigin); }
 const housingLevelSeries=new Set(["real_residential","housing_starts","housing_permits","housing_under_construction","housing_completions","new_home_sales"]);
+let spendingPricePairCache;
+function spendingPricePairs() {
+  if (spendingPricePairCache?.catalog===data.series) return spendingPricePairCache.pairs;
+  const catalog=new Map(data.series.map(item=>[item.id,item]));
+  const pairs=new Map();
+  for (const nominal of catalog.values()) {
+    if (nominal.price_basis!=="Nominal") continue;
+    const realId=nominal.real_counterpart ||
+      (nominal.detail_kind==="nominal" ? nominal.id.replace("pce_detail_nominal_","pce_detail_real_") : null);
+    const real=catalog.get(realId);
+    if (real) pairs.set(real.id,{real,nominal});
+  }
+  spendingPricePairCache={catalog:data.series,pairs};
+  return pairs;
+}
 function supportsActivityLevels(s) {
   return housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
-    (s.measure_type==="real_activity" && ["Households","Businesses"].includes(s.family) && /dollars/.test(s.level_unit || ""));
+    (s.measure_type==="real_activity" && ["Households","Businesses"].includes(s.family) && /dollars/.test(s.level_unit || "")) ||
+    (typeof chartGenie!=="undefined" && chartGenie && s.id.startsWith("real_") && spendingPricePairs().has(s.id));
 }
 function supportsSeriesLevels(s) { return isLaborSeries(s) || supportsActivityLevels(s) || s.measure_type==="cpi_detail"; }
 function isActivityLevel(s) {
@@ -7925,6 +7941,33 @@ async function runChartCommand(input,prepared) {
     rememberChartEdit(before,outcome && !outcome.error && !outcome.stylePrompt ? command : undefined);
   }
 }
+function resolvePriceBasisComparison(command) {
+  const pairs=spendingPricePairs();
+  const eligible=[...pairs.values()].map(({real})=>real);
+  const aliases={gdp:"real_gdp","gross domestic product":"real_gdp",pce:"real_pce",
+    "personal consumption expenditures":"real_pce","consumer spending":"real_pce","household spending":"real_pce",
+    "retail sales":"real_retail","business investment":"real_business","government spending":"real_government",
+    "government purchases":"real_government","equipment investment":"real_equipment","housing investment":"real_residential"};
+  const name=command.series;
+  const lookup=commandSeriesKey(name).replace(/^(?:us|u s|american) /,"");
+  const choiceKey="price-basis:"+lookup;
+  const preferred=commandChoiceOverrides?.get(choiceKey) || aliases[lookup];
+  const match=preferred && pairs.has(preferred) ? {series:pairs.get(preferred).real} :
+    findCommandSeries("real "+name,eligible);
+  const result=match.error && !match.candidates?.length ? findCommandSeries(name,eligible) : match;
+  if (!result.series) {
+    const candidates=result.candidates;
+    return {error:candidates?.length ? "Which measure should I compare in nominal and real terms?" :
+      "I couldn’t find matching nominal and real series for “"+name+"”.",choiceKey,candidates,keepChart:true};
+  }
+  const {nominal,real}=pairs.get(result.series.id);
+  if (["monthly","annualized"].includes(command.rate) && [real,nominal].some(series=>series.frequency==="Quarterly"))
+    return quarterlyFrequencyNotice([real,nominal]);
+  if (command.rate!=="level" && ![real,nominal].every(hasSeriesRates))
+    return {error:"The matched nominal and real series are available as levels.",keepChart:true};
+  const [first,second]=command.nominalFirst ? [nominal,real] : [real,nominal];
+  return {...command,action:"compare",series:"["+first.id+"]",other:"["+second.id+"]"};
+}
 async function executeSubmittedChartCommand(input,prepared) {
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
   if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);
@@ -7957,6 +8000,10 @@ async function executeSubmittedChartCommand(input,prepared) {
     return StockIndexes.show(parsedCommand,context);
   }
   let command=parsedCommand;
+  if (command?.action==="comparePriceBasis") {
+    command=resolvePriceBasisComparison(command);
+    if (command.error || command.keepChart) return command;
+  }
   if (command?.action==="catalogEditSource") {
     const key="catalog-edit-source:"+input.toLowerCase(),id=commandChoiceOverrides?.get(key);
     if (!selected.includes(id)) return {error:"Which plotted line do you mean?",choiceKey:key,candidates:chartSeries()};

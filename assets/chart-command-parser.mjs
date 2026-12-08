@@ -7939,6 +7939,37 @@ var require_financial_interpret = __commonJS({
         ...style ? {type: style[1].toLowerCase()} : {},
         ...!add && id==="bopgstb" && !headlineOnly && !/\bbopgstb\b/i.test(body) ? {tradeGoldPrompt:true} : {} };
     }
+    var priceBasisWord = "(nominal|real|current[- ]dollar|inflation[- ]adjusted)";
+    var priceBasisJoin = " (?:vs\\.?|versus|against|and|with|to|compared (?:to|with)) ";
+    var priceBasisPair = new RegExp("^" + priceBasisWord + "(?: (.+?))?" + priceBasisJoin + priceBasisWord + "(?: (.+))?$", "i");
+    var priceBasisAfter = new RegExp("^(.+?) " + priceBasisWord + priceBasisJoin + priceBasisWord + "$", "i");
+    function priceBasisRequest(text) {
+      const input = text.trim().replace(/[?.!]+$/, "").replace(/\s+/g, " ");
+      let body = input.replace(comparisonLead, "").replace(/^the /i, "");
+      let time = {};
+      for (const boundary of body.matchAll(/ +(?=from |between |since |through |for |over |during |last |starting )/gi)) {
+        const dated = grammar3.parse("show [headline] vs [core]" + body.slice(boundary.index));
+        if (dated?.action==="compare" && (dated.period || dated.months || dated.years || dated.fullHistory)) {
+          time = Object.fromEntries(["period","months","years","fullHistory"].filter(key=>dated[key]!==void 0).map(key=>[key,dated[key]]));
+          body = body.slice(0,boundary.index);
+          break;
+        }
+      }
+      const query = grammar3.seriesQuery(body);
+      const terms = query.name.match(priceBasisPair);
+      const after = !terms && query.name.match(priceBasisAfter);
+      if (!terms && !after) return null;
+      const first = terms?.[1] || after[2], second = terms?.[3] || after[3];
+      const nominal = word=>/^(?:nominal|current[- ]dollar)$/i.test(word);
+      if (nominal(first)===nominal(second)) return null;
+      const left = terms?.[2], right = terms?.[4];
+      const name = value=>value?.replace(/^the /i,"").replace(/ (?:growth(?: rates?)?|levels?)$/i,"").trim();
+      if (left && right && key(name(left))!==key(name(right))) return null;
+      const subject = name(left || right || after?.[1]);
+      if (!subject || /^(?:it|this|that|anything)$/i.test(subject)) return null;
+      const rate = query.rate || (/\bgrowth(?: rates?)?$/i.test(query.name) ? "year" : "level");
+      return {action:"comparePriceBasis",series:subject,nominalFirst:nominal(first),rate,...time};
+    }
     function interpret(text, allowComparison = true) {
       text = text.trim().replace(briefing.preamble, "");
       const exhibit = briefing.parse(text);
@@ -7951,6 +7982,8 @@ var require_financial_interpret = __commonJS({
       }
       if (monthlyGdpRequest.test(text.replace(/\s+/g, " "))) return { action: "quarterlyGDPOnly" };
       if (/\bgrowth\b/i.test(text) && nominalGdpGrowth.test(text)) return { action: "range", series: "[nominal_gdp]", rate: "year" };
+      const priceBasis = allowComparison && /\b(?:nominal|current[- ]dollar)\b/i.test(text) && priceBasisRequest(text);
+      if (priceBasis) return priceBasis;
       const trade = tradeRequest(text);
       if (trade) return trade;
       if (allowComparison && /\b(?:imports?|improts|impots|importts|trade)\b/i.test(text)) {

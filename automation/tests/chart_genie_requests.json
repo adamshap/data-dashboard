@@ -124,5 +124,10 @@
   {"group": "Comparison spelling", "request": "compare real GDP vesrus monthly consumer credit", "result": {"series": ["real_gdp", "totalsl"]}},
   {"group": "Comparison spelling", "request": "make a chart showing nominal GDP veruss consumer credit", "setup": [], "result": {"series": ["nominal_gdp", "totalsl"]}},
   {"group": "Comparison spelling", "request": "take realtive to its 2015-16 avg", "setup": ["show unemployment rate"], "result": {"analysis": {"kind": "relative", "ids": ["unrate"]}}},
-  {"group": "Comparison spelling", "request": "title this chart GDP vesrus jobs", "setup": ["show real GDP"], "result": {"series": ["real_gdp"], "shownTitle": "GDP vesrus jobs"}}
+  {"group": "Comparison spelling", "request": "title this chart GDP vesrus jobs", "setup": ["show real GDP"], "result": {"series": ["real_gdp"], "shownTitle": "GDP vesrus jobs"}},
+  {"group": "Spending price basis", "request": "nominal vs real gdp", "result": {"series": ["nominal_gdp", "real_gdp"], "rates": {"nominal_gdp": "level", "real_gdp": "level"}, "axisCount": 2}},
+  {"group": "Spending price basis", "request": "nominal vs real PCE growth", "result": {"series": ["nominal_pce", "real_pce"], "rates": {"nominal_pce": "year", "real_pce": "year"}}},
+  {"group": "Spending price basis", "request": "government spending nominal vs real", "result": {"series": ["nominal_government", "real_government"], "rates": {"nominal_government": "level", "real_government": "level"}}},
+  {"group": "Spending price basis", "request": "plot nominal versus real business investment over the last 5 years", "result": {"series": ["nominal_business", "real_business"], "months": 60}},
+  {"group": "Spending price basis", "request": "current-dollar vs inflation-adjusted retail sales", "result": {"series": ["nominal_retail", "real_retail"]}}
 ]
