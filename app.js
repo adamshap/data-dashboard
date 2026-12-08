@@ -2821,8 +2821,11 @@ const directSeriesLabelsPlugin={
   }
 };
 function draw() {
-  if (chartGenie && drawBriefing()) return;
-  if (chartGenie && drawScatter()) return;
+  const labelToggle=$("series-label-toggle");
+  if (chartGenie && (drawBriefing() || drawScatter())) {
+    if (labelToggle) labelToggle.hidden=true;
+    return;
+  }
   rememberViewPreferences();
   updateDateRangeLabel();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
@@ -2838,6 +2841,11 @@ function draw() {
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
   if (typeof chartGenie!=="undefined" && chartGenie) assignAnalysisUnits(datasets,overlays);
   const hasDatasets=Boolean(datasets.length || overlays.length);
+  if (labelToggle) {
+    labelToggle.hidden=!desktopChartStyling();
+    labelToggle.disabled=!hasDatasets;
+    labelToggle.setAttribute("aria-pressed",String(directLabels));
+  }
   syncDateSlider(hasDatasets);
   for (const id of ["csv","png","share"]) $(id).disabled=!hasDatasets;
   renderChartAnalysis(overlays);
@@ -3788,6 +3796,9 @@ document.addEventListener("pointerdown", (event) => {
 $("recessions")?.addEventListener("change", () => {
   renderSources();
   draw();
+});
+$("series-label-toggle")?.addEventListener("click",()=>{
+  setSeriesLabelMode(chartText.seriesLabels==="direct" ? "legend" : "direct");
 });
 function selectFamily(family) {
   seriesFamily = family;
@@ -8089,21 +8100,22 @@ function directSeriesLabelRequest(input) {
   if (/^replace (?:the )?legend with (?:direct |inline |on[- ]chart )?(?:series|variable|line|bar) (?:names|labels)$/.test(text)) return "direct";
   return null;
 }
+function setSeriesLabelMode(mode) {
+  if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !chart?.data.datasets.length)
+    return {error:"Open a time-series line or bar chart to change its series labels.",keepChart:true};
+  const before=captureChartEdit();
+  if (mode==="direct") chartText.seriesLabels="direct";
+  else delete chartText.seriesLabels;
+  draw();
+  rememberChartEdit(before);
+  return {message:mode==="direct" ? "Labeled each series directly on the chart." : "Restored the legend."};
+}
 async function runChartCommand(input,prepared) {
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
   const labels=prepared?.action==="seriesLabelMode" ? prepared.mode : !chartLabel && directSeriesLabelRequest(input);
-  if (labels) {
-    if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !chartSeries().length)
-      return {error:"Open a time-series line or bar chart to change its series labels.",keepChart:true};
-    const before=captureChartEdit();
-    if (labels==="direct") chartText.seriesLabels="direct";
-    else delete chartText.seriesLabels;
-    draw();
-    rememberChartEdit(before);
-    return {message:labels==="direct" ? "Labeled each series directly on the chart." : "Restored the legend."};
-  }
+  if (labels) return setSeriesLabelMode(labels);
   if (chartGenie && !chartLabel) {
     const chicago=await chicagoLaborRequest(input);
     if (chicago) return chicago;

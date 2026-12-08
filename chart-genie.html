@@ -132,13 +132,16 @@
               ><button data-years="20" aria-pressed="false">20Y</button
               ><button data-years="all" aria-pressed="false">All</button>
             </div>
-            <label class="recession-option"
-              ><input
-                type="checkbox"
-                id="recessions"
-                disabled
-              />Recessions</label
-            >
+            <div class="chart-display-options">
+              <label class="recession-option"
+                ><input
+                  type="checkbox"
+                  id="recessions"
+                  disabled
+                />Recessions</label
+              >
+              <button class="series-label-toggle" id="series-label-toggle" type="button" aria-pressed="false" hidden disabled>Label series</button>
+            </div>
           </div>
         </div>
         <div id="unanswered-chart" role="status" hidden>
