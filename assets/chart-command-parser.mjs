@@ -1649,7 +1649,7 @@ var require_chart_commands = __commonJS({
       const growthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|total) (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: (?:of|in|for))? (.+?) (?:since|from|starting (?:in|from|at)) " + baseDate + "(?: (?:to|through|until) " + baseDate + ")?$", "i");
       const shortGrowthRequest = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?cumulative (.+?) (?:since|from|starting (?:in|from|at)) " + baseDate + "(?: (?:to|through|until) " + baseDate + ")?$", "i");
       const currentRangeGrowth = new RegExp("^(?:(?:show|compare|calculate|compute) )?(?:the )?(?:cumulative|compounded|running total)(?: (?:percent(?:age)? )?(?:change|growth|increase|decline|price change|inflation)(?: to date)?)?(?: (?:of|in|for))? (.+)$", "i");
-      const normalizeRequest = new RegExp("^(?:show )?(?:normali[sz]e|index|rebase) (.+?) (?:to(?: 100 (?:in|on|at))?|using|relative to) " + baseDate + "$", "i");
+      const normalizeRequest = new RegExp("^(?:show )?(?:normali[sz]e|index|rebase) (.+?) (?:to(?: 100 (?:in|on|at))?|using|relative to|at) " + baseDate + "$", "i");
       function sharedPce(text) {
         const pair = text.match(/^(?:the )?(core|headline)(?: (pce|cpi))? (?:and|&|versus|vs\.?|against) (core|headline)(?: (pce|cpi))?(?: inflation| prices| price (?:inflation|growth))?$/i);
         if (!pair || pair[1].toLowerCase() === pair[3].toLowerCase()) return null;
@@ -2091,7 +2091,7 @@ var require_chart_commands = __commonJS({
       const referenceBeforeValue = new RegExp("^" + referenceIssuer + referenceNoun + "(?: (?:at|of|for|on|set at|set to|drawn at|is))? " + referenceValue + "(?: inflation)?$", "i");
       const referenceLabel = new RegExp("^(?:the )?" + referenceIssuer + targetNoun + "$", "i");
       const targetWords = /\b(?:target|goal|objective|aim)\b/i;
-      const changeReference = new RegExp("^(?:change|move|set|raise|lower|update|adjust) (?:(?:the|my|our|this|that) )?(?:" + referenceValue + " )?(?:(?:inflation )?(?:target|goal|objective)(?: line)?|reference line)(?: from " + referenceValue + ")? (?:up |down )?(?:to|at) " + referenceValue + "$", "i");
+      const changeReference = new RegExp("^(?:change|move|set|raise|lower|update|adjust|replace) (?:(?:the|my|our|this|that) )?(?:" + referenceValue + " )?(?:(?:inflation )?(?:target|goal|objective)(?: line)?|reference line)(?: from " + referenceValue + ")? (?:up |down )?(?:to|at|with) " + referenceValue + "$", "i");
       function percentReference(text) {
         const detail = text.trim().replace(/^(?:an? |the )/i, "").replace(/\btwo[ -](?=(?:percent|per cent|pct)\b)/gi, "2 ").replace(/ as (?:an? |the )?((?:inflation )?(?:target|goal|objective|aim)(?: line)?)$/i, " $1").replace(/ (?:as (?:an? )?(?:(?:horizontal|flat|dashed) )?line|overlaid)$/i, "");
         const specified = detail.replace(/^(?:my|our|your) /i, "");
@@ -3329,10 +3329,10 @@ var require_chart_commands = __commonJS({
           const rebase = /^rebase\b/i.test(text);
           const isBaseDate = rebase && /\b(?:in|at|on) (?:\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4})$/i.test(text);
           const ageBand = /\b(?:ages?|aged) \d{2}\s*[–—-]\s*\d{2}$/i.test(text) || /\b(?:unemployment|jobless|participation|epop|employment|wage|pay|tracker)\b.*\b(?:16\s*[–—-]\s*(?:19|24)|25\s*[–—-]\s*54)$/i.test(text);
-          const dates = !period && (text.match(window) || !isBaseDate && !ageBand && text.match(shortWindow));
-          const single = !period && !isBaseDate && text.match(singleWindow);
           const since = !period && (text.match(namedSeriesOnwards) || text.match(sinceWindow));
           const through = !period && text.match(throughWindow);
+          const dates = !period && (text.match(window) || !isBaseDate && !ageBand && !since && !through && text.match(shortWindow));
+          const single = !period && !isBaseDate && text.match(singleWindow);
           const hpLambda = lambda === void 0 && text.match(smoothing);
           if (dates) {
             period = dates.slice(1).map((date) => dateOnlyEndpoint(date) || date);
@@ -3542,8 +3542,8 @@ var require_chart_commands = __commonJS({
             (m) => ({ action: "removeTrend", trend: m[1]?.toLowerCase(), series: m[2] })
           ],
           [
-            /^(?:(?:show|plot|add) (?:a |an |the )?)?(\d+)[ -]?(month|quarter|year|period)s? (exponential moving average|moving average|moving median)(?: (?:of|for|to) (.+))?$/i,
-            (m) => ({ action: "overlay", kind: { "moving average": "rolling", "moving median": "rollingMedian", "exponential moving average": "ema" }[m[3].toLowerCase()], window: Number(m[1]), frequency: m[2].toLowerCase(), series: m[4], period })
+            /^(?:(?:show|plot|add|take) (?:a |an |the )?)?((?:\d+)[ -]?(?:month|quarter|year|period)s? (?:(?:centered|centred|exponential) )?(?:moving average|moving median))(?: (?:of|for|to) (.+))?$/i,
+            (m) => ({ action: "overlay", ...parseFilter(m[1]), series: m[2], period })
           ],
           [/^rebase (.+?) to 100(?: (?:in|at|on) (\d{4}(?:-\d{2})?|\d{2}|[a-z]+ \d{4}))?$/i, (m) => ({ action: "overlay", kind: "rebase", series: m[1], base: m[2], period })],
           [/^(?:take (?:the )?(?:natural )?log of|log) (.+)$/i, (m) => ({ action: "overlay", kind: "log", series: m[1], period })],
@@ -8013,6 +8013,14 @@ var require_financial_interpret = __commonJS({
       }
       const flow = laborFlowRequest(text);
       if (flow && (allowComparison || flow.action !== "compare")) return flow;
+      const standalone = text.replace(/[?.!]+$/, "").replace(simplePlotLead, "");
+      const commonPlot = standalone.match(/^(?:the )?(pce inflation|core pce inflation|wti oil prices)(?: (since .+))?$/i);
+      if (commonPlot) {
+        const id = {"pce inflation":"headline","core pce inflation":"core","wti oil prices":"commodity_wti"}[commonPlot[1].toLowerCase()];
+        return commonPlot[2] ? grammar3.parse("show ["+id+"] "+commonPlot[2]) : {action:"range",series:"["+id+"]"};
+      }
+      if (/^remove (?:a |an |the )?(?:(?:linear|quadratic|cubic|exponential|logarithmic|power) )?trend(?: ?line)? (?:for|of|from) /i.test(text))
+        return grammar3.parse(text);
       const vehicle = vehiclePriceRequest(text);
       if (vehicle) return vehicle;
       const datedSeries = datedChartRequest(text, allowComparison);
@@ -8078,7 +8086,7 @@ var require_financial_interpret = __commonJS({
         const style = addSingle[2].match(/ as (?:a |an )?(line|bar)s?(?: chart)?$/i);
         const label = style ? addSingle[2].slice(0, style.index) : addSingle[2];
         const name = comparisonKey(label);
-        const published = additiveAliases.has(name) || joltsRates.has(name.replace(/^jolts /, ""));
+        const published = additiveAliases.has(name) || joltsRates.has(name.replace(/^jolts /, "")) || exactChartOperand(label);
         const single = published && singleSeriesRequest(label, true, style?.[1] || (addSingle[1].toLowerCase() === "overlay" ? "line" : void 0));
         if (single) return single;
       }
@@ -8209,6 +8217,8 @@ var require_financial_interpret = __commonJS({
       if (parsed?.action === "compare" && typeof parsed.series === "string" && typeof parsed.other === "string") {
         return { ...parsed, series: joltsOperand(parsed.series), other: joltsOperand(parsed.other) };
       }
+      const bare = !parsed && comparisonOperandId(text.replace(/[?.!]+$/, ""));
+      if (typeof bare === "string" && catalogIds.has(bare)) return {action:"range",series:"["+bare+"]"};
       return parsed;
     }
     module.exports = { interpret, catalog: catalog2, michiganSurveyNames: seriesNames.michiganSurveyNames };
@@ -8386,6 +8396,17 @@ function correctRelationSpelling(text) {
       return token;
     });
 }
+function normalizeRequestPhrasing(text) {
+  return text.trim()
+    .replace(/,? (?:please|pls|plz)[.!?]*$/i, "")
+    .replace(/^also (?=add\b)/i, "")
+    .replace(/^(shwo)(?= )/i, "show")
+    .replace(/^keep (?=(?:just )?(?:the )?last \d+ (?:years?|months?|quarters?)[.!?]*$)/i, "show ")
+    .replace(/^cum (?=(?:growth|change)\b)/i, "cumulative ")
+    .replace(/^linear detrend (.+?)[?.!]*$/i, "detrend $1 using a linear trend")
+    .replace(/^strip (?:the )?linear trend from (.+?)[?.!]*$/i, "detrend $1 using a linear trend")
+    .replace(/^(include|overlay) (.+?) (?:too|as well|to (?:this|the current) (?:chart|plot|graph))[?.!]*$/i, "$1 $2");
+}
 var browser_parser_default = {
   correctRelationSpelling,
   split(text) {
@@ -8396,7 +8417,7 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
-      const corrected = correctRelationSpelling(text);
+      const corrected = correctRelationSpelling(normalizeRequestPhrasing(text));
       const parsed = import_financial_interpret2.default.interpret(corrected) ?? null;
       return corrected !== text && freeTextActions.has(parsed?.action)
         ? import_financial_interpret2.default.interpret(text) ?? null
