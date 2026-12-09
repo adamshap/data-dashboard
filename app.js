@@ -2242,20 +2242,10 @@ function chartAxisEditTarget(instance,{x,y}) {
   const vertical=Object.values(instance.scales).filter(scale=>scale.axis==="y" && scale.options.display!==false);
   for (const scale of vertical) {
     const {position,title}=scale.options;
-    if (!["left","right"].includes(position) || !title.display || !title.text ||
-        x<scale.left || x>scale.right || y<scale.top || y>scale.bottom) continue;
-    const fontSize=title.font?.size || 12;
-    const edge=position==="left" ? x-scale.left : scale.right-x;
-    const padding=typeof title.padding==="number" ? title.padding : title.padding?.top ?? 4;
-    if (edge>fontSize*1.4+padding+4) continue;
-    const ctx=instance.ctx;
-    ctx.save();
-    ctx.font=fontSize+"px "+(title.font?.family || "Source Sans");
-    const length=ctx.measureText(title.text).width;
-    ctx.restore();
-    if (Math.abs(y-(scale.top+scale.bottom)/2)>length/2+10) continue;
+    if (!["left","right"].includes(position) || scale.left>=scale.right ||
+        x<scale.left || x>=scale.right || y<scale.top || y>scale.bottom) continue;
     const primary=vertical.find(axis=>axis.options.position===position);
-    return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:title.text};
+    return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:title?.text || ""};
   }
 }
 const chartAxisEditPlugin={

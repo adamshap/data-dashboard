@@ -28,6 +28,13 @@ assert.equal(ctx.hitsChartGridline(gridChart,{x:5,y:31}),false);
 ctx.chartText.hideGridlines=true;
 assert.equal(ctx.hitsChartGridline(gridChart,{x:80,y:31}),false);
 delete ctx.chartText.hideGridlines;
+const axisChart={scales:{
+  y:{id:"y",axis:"y",left:0,right:70,top:15,bottom:245,options:{position:"left",title:{text:"Percent"}}},
+  right:{id:"right",axis:"y",left:300,right:370,top:15,bottom:245,options:{position:"right",title:{text:"Dollars"}}},
+}};
+assert.equal(ctx.chartAxisEditTarget(axisChart,{x:60,y:35}).key,"y");
+assert.equal(ctx.chartAxisEditTarget(axisChart,{x:310,y:35}).key,"right");
+assert.equal(ctx.chartAxisEditTarget(axisChart,{x:140,y:35}),undefined);
 const mixedChart = {
   data: {datasets:[{seriesId:"headline"},{seriesId:"core"}]},
   getSortedVisibleDatasetMetas:()=>[
