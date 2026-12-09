@@ -9834,6 +9834,7 @@ function initChartCommands() {
       ...(chartGenie ? [buttonFor("36m ar","","36-month annualized change")] : []),
       buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
       buttonFor("Detrend this series using a linear trend","","Detrend"),
+      buttonFor("Add the HP trend of this series","","HP Filter"),
       ...(chartGenie ? [buttonFor("Residualize CPI inflation on unemployment and the federal funds rate","","Residualize")] : []),
       buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
     ]],
