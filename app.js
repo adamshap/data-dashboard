@@ -2753,9 +2753,6 @@ const directSeriesLabelsPlugin={
     if (state && (state.drag || (event.type==="click" && state.suppressClick) ||
         (event.native?.pointerType!=="touch" && desktopChartStyling() && seriesLabelHit(state.boxes,event.x,event.y)))) return false;
   },
-  beforeLayout(instance,_,options) {
-    instance.options.layout.padding={right:options.enabled ? Math.round(instance.width*.27) : 0};
-  },
   afterDatasetsDraw(instance,_,options) {
     const state=seriesLabelInteractions.get(instance);
     if (state) state.boxes=[];
@@ -2773,9 +2770,10 @@ const directSeriesLabelsPlugin={
       return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:dataset.directLabel || dataset.label,color:dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
-    const x=instance.width-instance.options.layout.padding.right+6, width=instance.width-x-4;
-    if (width<10) return;
     let size=options.fontSize || 12;
+    const inset=options.fontSize ? 8 : 4;
+    const width=Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
+    if (width<10) return;
     const setLines=()=>{
       ctx.font="600 "+size+"px Source Sans, sans-serif";
       for (const label of labels) label.lines=canvasLines(ctx,label.text,width);
@@ -2800,20 +2798,23 @@ const directSeriesLabelsPlugin={
     for (const label of [...labels.filter(label=>!label.position),...labels.filter(label=>label.position)]) {
       const textWidth=Math.min(width,Math.max(...label.lines.map(line=>ctx.measureText(line).width)));
       const labelHeight=label.lines.length*step;
-      const labelX=label.position ? Math.min(right-textWidth,left+label.position[0]*(right-left)) : x;
-      const labelTop=label.position ? Math.min(bottom-labelHeight,top+label.position[1]*(bottom-top)) : label.top;
+      const gap=options.fontSize ? 16 : 8;
+      const preferredX=label.position ? left+label.position[0]*(right-left) :
+        label.x+textWidth+gap+inset<=right ? label.x+gap : label.x-textWidth-gap;
+      const labelX=Math.max(left+inset,Math.min(right-textWidth-inset,preferredX));
+      const preferredTop=label.position ? top+label.position[1]*(bottom-top) : label.top;
+      const labelTop=Math.max(top,Math.min(bottom-labelHeight,preferredTop));
       const y=labelTop+step/2;
       ctx.strokeStyle=ctx.fillStyle=label.color;
       ctx.lineWidth=options.fontSize ? 2 : 1;
       if (!label.position) {
-        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(right,y);ctx.stroke();
+        const edge=Math.max(labelX,Math.min(labelX+textWidth,label.x));
+        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(edge,y);ctx.stroke();
       }
       label.lines.forEach((line,i)=>{
-        if (label.position) {
-          ctx.strokeStyle="#fff";
-          ctx.lineWidth=options.fontSize ? 5 : 3;
-          ctx.strokeText(line,labelX,y+i*step,width);
-        }
+        ctx.strokeStyle="#fff";
+        ctx.lineWidth=options.fontSize ? 5 : 3;
+        ctx.strokeText(line,labelX,y+i*step,width);
         ctx.fillText(line,labelX,y+i*step,width);
       });
       state?.boxes.push({key:label.key,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});

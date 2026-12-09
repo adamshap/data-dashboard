@@ -85,6 +85,7 @@ def run_case(page, case, url):
             return "miss", "setup did not complete", setup["error"] or request
 
     before = page.evaluate("() => [...selected]")
+    plot_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]") if case.get("checkPlotSize") else None
     result = page.evaluate(SNAPSHOT, case["request"])
     clarification = case.get("clarification")
     correct = case.get("result")
@@ -105,6 +106,10 @@ def run_case(page, case, url):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and plot_size is not None:
+        current_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]")
+        if any(abs(before - after) > 1 for before, after in zip(plot_size, current_size)):
+            problem = f"plot resized from {plot_size} to {current_size}"
     if not problem and case.get("checkTradeGold"):
         field = page.locator("#chart-command")
         field.fill(case["request"])
