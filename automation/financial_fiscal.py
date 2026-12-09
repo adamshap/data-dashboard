@@ -1028,6 +1028,11 @@ def safely(name, build, previous):
 
 
 def write_catalog(prefix, groups, members):
+    if prefix == "fiscal-":
+        # MSPD publishes some holder/security combinations with no or negligible
+        # balances. Evaluate the full history in billions before listing them.
+        members = [(item, values) for item, values in members
+                   if item.get("feed") != "debt_composition" or any(abs(value) >= 0.5 for value in values.values())]
     repeated = sorted(id for id, count in Counter(item["id"] for item, _ in members).items() if count > 1)
     if repeated:
         raise ValueError(f"{prefix} duplicate series IDs: {', '.join(repeated)}")

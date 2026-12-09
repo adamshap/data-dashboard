@@ -63,6 +63,9 @@ class FinanceCatalogTests(unittest.TestCase):
     def test_fiscal_snapshot_and_identities(self):
         values = self.load("fiscal")
         self.assertFalse(any(key.startswith("treasury_debt_r_e_a_series_") for key in values))
+        self.assertNotIn("treasury_debt_federal_financing_bank_public", values)
+        self.assertNotIn("treasury_debt_floating_rate_notes_intragov", values)
+        self.assertIn("treasury_debt_floating_rate_notes_public", values)
         for receipts, outlays, deficit, balance in zip(values["federal_receipts"], values["federal_outlays"],
                                                        values["federal_deficit"], values["federal_budget_balance"]):
             if None not in (receipts, outlays, deficit, balance):
