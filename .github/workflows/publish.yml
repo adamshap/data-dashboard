@@ -150,6 +150,7 @@ jobs:
         env:
           EXPECTED_RELEASE: ${{ needs.build.outputs.release }}
         run: |
+          python automation/chart_genie_parser.py
           python automation/tests/check_chart_genie_requests.py --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport both --output chart-genie-live.json
       - uses: actions/upload-artifact@v7
