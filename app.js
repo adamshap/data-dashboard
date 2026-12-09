@@ -103,6 +103,7 @@ if(savedView) {
   for (const key of ["title","x","y","right","seriesLabels"]) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
+  if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   const positions=Object.entries(savedView.chartText?.seriesLabelPositions || {}).filter(([key,position])=>
     /^(?:series|analysis):.{1,320}$/.test(key) && Array.isArray(position) && position.length===2 &&
     position.every(value=>Number.isFinite(value) && value>=0 && value<=1));
@@ -881,7 +882,8 @@ function chartHeading() {
 function valueScales(size, datasets = [], preferences = {}) {
   const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
   const scales={
-    y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},grid:{color:c=>c.tick.value === 0 ? "#b1bdc4" : "#edf0f2"},ticks:{font}},
+    y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},
+      grid:{color:c=>c.tick.value===0 ? "#b1bdc4" : "#edf0f2",lineWidth:c=>chartText.hideGridlines && c.tick.value!==0 ? 0 : 1,tickWidth:1},ticks:{font}},
     sentiment:{axis:"y",display:items.some(s=>seriesAxis(s)==="sentiment"),position:"right",title:{display:true,text:items.some(s=>s.measure_type === "index") ? "Indexes (std. dev.)" : "Sentiment (std. dev.)",font},grid:{drawOnChartArea:false},ticks:{font}},
     ismi:{axis:"y",display:items.some(s=>seriesAxis(s)==="ismi"),position:"right",title:{display:true,text:"ISMI (share)",font},grid:{drawOnChartArea:false},ticks:{font}}
   };
@@ -2205,6 +2207,12 @@ function seriesAtChartClick(chart, event) {
   }
   return closestLine;
 }
+function hitsChartGridline(instance,{x,y}) {
+  if (chartText.hideGridlines) return false;
+  const scale=instance.scales.y, area=instance.chartArea;
+  if (!scale?.options.display || x<area.left || x>area.right || y<area.top || y>area.bottom) return false;
+  return scale.ticks.some((tick,i)=>tick.value!==0 && Math.abs(y-scale.getPixelForTick(i))<=4);
+}
 function scatterAxis(ref,quarterly) {
   if (ref.analysis) {
     const index=chartAnalysis.findIndex(line=>line.label===ref.analysis);
@@ -3035,10 +3043,10 @@ function draw() {
       onClick: (event, elements, instance) => {
         if (!desktopChartStyling() || event.native?.pointerType === "touch") return;
         const target = seriesAtChartClick(instance, event);
-        if (target === undefined) return;
         const box = instance.canvas.getBoundingClientRect();
-        openChartStyle(target,
-          {left:box.left+event.x,top:box.top+event.y,bottom:box.top+event.y});
+        const anchor={left:box.left+event.x,top:box.top+event.y,bottom:box.top+event.y};
+        if (target!==undefined) openChartStyle(target,anchor);
+        else if (chartGenie && hitsChartGridline(instance,event)) openGridlineMenu(anchor);
       },
       interaction: { intersect: false, mode: "index" },
       plugins: {
@@ -4400,7 +4408,95 @@ setInterval(() => {
 }, 300000);
 
 
-let chartStyleMenu, styledSeries;
+let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu;
+function openGridlineMenu(anchor) {
+  if (!gridlineMenu) {
+    gridlineMenu=document.createElement("dialog");
+    gridlineMenu.className="chart-style-menu chart-gridline-menu";
+    gridlineMenu.setAttribute("aria-label","Chart gridlines");
+    gridlineMenu.innerHTML='<button type="button" class="style-remove">Remove gridlines</button>';
+    gridlineMenu.firstElementChild.onclick=()=>{
+      const before=captureChartEdit();
+      gridlineMenu.close();
+      chartText.hideGridlines=true;
+      draw();
+      rememberChartEdit(before);
+    };
+    gridlineMenu.addEventListener("click",event=>{
+      if (event.target===gridlineMenu) gridlineMenu.close();
+    });
+    document.body.append(gridlineMenu);
+  }
+  gridlineMenu.showModal();
+  gridlineMenu.style.left=Math.max(12,Math.min(anchor.left,innerWidth-gridlineMenu.offsetWidth-12))+"px";
+  gridlineMenu.style.top=Math.max(12,Math.min(anchor.bottom+8,innerHeight-gridlineMenu.offsetHeight-12))+"px";
+}
+function spectrumColor(hue,saturation,brightness) {
+  const channel=offset=>{
+    const sector=(offset+hue/60)%6;
+    const value=brightness*(1-saturation*Math.max(0,Math.min(sector,4-sector,1)));
+    return Math.round(255*value).toString(16).padStart(2,"0");
+  };
+  return "#"+channel(5)+channel(3)+channel(1);
+}
+function bindStyleColorPicker(host) {
+  const plane=host.querySelector(".style-color-plane"), marker=plane.firstElementChild;
+  const hueInput=host.querySelector("input");
+  let color, hue=0, saturation=1, brightness=1;
+  function paint() {
+    plane.style.setProperty("--spectrum-hue",hue);
+    marker.style.left=saturation*100+"%";
+    marker.style.top=(1-brightness)*100+"%";
+    marker.style.background=color;
+    plane.setAttribute("aria-label","Color saturation "+Math.round(saturation*100)+"%, brightness "+
+      Math.round(brightness*100)+"%. Use the arrow keys to adjust.");
+    hueInput.value=String(hue);
+  }
+  function choose() {
+    const chosen=spectrumColor(hue,saturation,brightness);
+    if (chosen===color) paint();
+    else {
+      color=chosen;
+      paint();
+      setChartStyle({color:chosen});
+    }
+  }
+  hueInput.addEventListener("input",()=>{
+    hue=Number(hueInput.value);
+    choose();
+  });
+  plane.addEventListener("click",event=>{
+    if (event.detail===0) return;
+    const box=plane.getBoundingClientRect();
+    saturation=Math.max(0,Math.min(1,(event.clientX-box.left)/box.width));
+    brightness=Math.max(0,Math.min(1,(box.bottom-event.clientY)/box.height));
+    choose();
+  });
+  plane.addEventListener("keydown",event=>{
+    const direction={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const step=event.shiftKey ? .1 : .02;
+    saturation=Math.max(0,Math.min(1,saturation+direction[0]*step));
+    brightness=Math.max(0,Math.min(1,brightness+direction[1]*step));
+    choose();
+  });
+  return {
+    sync(value) {
+      if (value===color) return;
+      color=ChartCommands.commandColor(value) || "#000000";
+      const [r,g,b]=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255);
+      brightness=Math.max(r,g,b);
+      const spread=brightness-Math.min(r,g,b);
+      saturation=brightness ? spread/brightness : 0;
+      if (spread) {
+        const sector=brightness===r ? (g-b)/spread : brightness===g ? 2+(b-r)/spread : 4+(r-g)/spread;
+        hue=Math.round((sector*60+360)%360);
+      }
+      paint();
+    }
+  };
+}
 function initChartStyleMenu() {
   const hint=document.createElement("p");hint.id="chart-style-hint";hint.className="chart-style-hint";hint.hidden=true;
   hint.textContent="Click a series to change its style.";
@@ -4413,7 +4509,7 @@ function initChartStyleMenu() {
   chartStyleMenu=document.createElement("dialog");
   chartStyleMenu.className="chart-style-menu";
   chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");
-  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Series color"></div><form class="style-custom-color"><input type="text" aria-label="Custom series color" placeholder="Color name or hex" maxlength="48"><button type="submit">Apply</button></form><div class="style-lines" role="group" aria-label="Line style"></div><button type="button" class="style-stack style-remove" hidden>Stack contribution bars</button><button type="button" class="style-remove">Remove series</button>';
+  chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Preset series colors"></div><div class="style-custom-color" role="group" aria-label="Custom series color"><button type="button" class="style-color-plane" aria-label="Color saturation and brightness"><span aria-hidden="true"></span></button><input class="style-color-hue" type="range" min="0" max="360" step="1" aria-label="Color hue"></div><div class="style-lines" role="group" aria-label="Line style"></div><button type="button" class="style-stack style-remove" hidden>Stack contribution bars</button><button type="button" class="style-remove">Remove series</button>';
   chartStyleMenu.querySelector("button").onclick=()=>chartStyleMenu.close();
   chartStyleMenu.querySelector(".style-stack").onclick=()=>{
     const enabled=!stackedChartDatasets().some(d=>d.seriesId===styledSeries);
@@ -4435,7 +4531,7 @@ function initChartStyleMenu() {
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button => {
     button.onclick = () => setChartStyle({type:button.dataset.chartStyle});
   });
-  const colorNames=["Blue","Burgundy","Teal","Ochre","Violet","Green"];
+  const colorNames=["Blue","Burgundy","Teal","Ochre","Violet","Slate","Clay","Green"];
   [...colors,"#447457"].forEach((color,i)=>{
     const button=document.createElement("button");button.type="button";
     button.setAttribute("aria-label",colorNames[i]);button.dataset.color=color;
@@ -4443,20 +4539,7 @@ function initChartStyleMenu() {
     button.onclick=()=>setChartStyle({color});
     chartStyleMenu.querySelector(".style-colors").append(button);
   });
-  const customColor=chartStyleMenu.querySelector(".style-custom-color");
-  const colorInput=customColor.querySelector("input");
-  colorInput.addEventListener("input",()=>colorInput.setCustomValidity(""));
-  customColor.addEventListener("submit",event=>{
-    event.preventDefault();
-    const color=ChartCommands.commandColor(colorInput.value);
-    if (!color) {
-      colorInput.setCustomValidity("Enter a color name, hex code, or RGB value.");
-      colorInput.reportValidity();
-      return;
-    }
-    setChartStyle({color});
-    colorInput.value=color;
-  });
+  styleColorPicker=bindStyleColorPicker(chartStyleMenu.querySelector(".style-custom-color"));
   for (const line of ["regular","bold","dashed","dotted"]) {
     const button=document.createElement("button");button.type="button";button.dataset.line=line;
     button.textContent=line[0].toUpperCase()+line.slice(1);button.onclick=()=>setChartStyle(["dashed","dotted"].includes(line) ? {line} : {line,width:undefined});
@@ -4486,6 +4569,7 @@ function refreshChartStyleMenu() {
   if (!dataset) return false;
   const label=analysis ? dataset.label : displaySeriesName(data.series.find(s=>s.id===styledSeries));
   chartStyleMenu.querySelector("h3").textContent=label;
+  styleColorPicker.sync(dataset.borderColor);
   chartStyleMenu.querySelectorAll("[data-color]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.color===dataset.borderColor)));
   const style=analysis ? chartAnalysis[styledSeries].style : chartStyles[styledSeries];
   const line=style?.line || (datasetLinePattern(dataset));
@@ -4502,9 +4586,6 @@ function refreshChartStyleMenu() {
 function openChartStyle(target,box) {
   if (!desktopChartStyling()) return;
   styledSeries=target;
-  const colorInput=chartStyleMenu.querySelector(".style-custom-color input");
-  colorInput.value="";
-  colorInput.setCustomValidity("");
   if (!refreshChartStyleMenu()) return;
   chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
   chartStyleMenu.showModal();

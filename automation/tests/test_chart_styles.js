@@ -4,6 +4,11 @@ const source=fs.readFileSync(path.join(__dirname,"../../app.js"),"utf8");
 const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
 const palette=["#174f7c","#8b4857","#669c99","#a88340","#6974a0"];
 const ctx=vm.createContext({colors:palette,chartStyles:{},chartText:{},spendingView:false,displayedScatter:undefined,isLaborView:()=>false,selected:["headline"],data:{series:[{id:"headline",name:"Headline PCE",family:"PCE"},{id:"core",name:"Core PCE",family:"PCE"}]},displaySeriesName:s=>s.name});
+vm.runInContext(slice("function spectrumColor(","function bindStyleColorPicker("),ctx);
+for (const [hue,color] of ["#ff0000","#ffff00","#00ff00","#00ffff","#0000ff","#ff00ff","#ff0000"].entries())
+  assert.equal(ctx.spectrumColor(hue*60,1,1),color);
+assert.equal(ctx.spectrumColor(180,0,.5),"#808080");
+assert.equal(ctx.spectrumColor(240,.5,0),"#000000");
 vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG("),ctx);
 for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]]) {
   ctx.matchMedia=query=>{
@@ -13,6 +18,16 @@ for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]
   assert.equal(ctx.desktopChartStyling(),fine && hover,"Style editing requires a fine pointer with hover");
 }
 vm.runInContext(slice("function seriesAtChartClick(", "function draw("), ctx);
+const gridChart={
+  chartArea:{left:10,right:180,top:10,bottom:180},
+  scales:{y:{options:{display:true},ticks:[{value:2},{value:0},{value:-2}],getPixelForTick:i=>[30,95,160][i]}},
+};
+assert.equal(ctx.hitsChartGridline(gridChart,{x:80,y:31}),true);
+assert.equal(ctx.hitsChartGridline(gridChart,{x:80,y:95}),false,"Zero is a reference line");
+assert.equal(ctx.hitsChartGridline(gridChart,{x:5,y:31}),false);
+ctx.chartText.hideGridlines=true;
+assert.equal(ctx.hitsChartGridline(gridChart,{x:80,y:31}),false);
+delete ctx.chartText.hideGridlines;
 const mixedChart = {
   data: {datasets:[{seriesId:"headline"},{seriesId:"core"}]},
   getSortedVisibleDatasetMetas:()=>[
