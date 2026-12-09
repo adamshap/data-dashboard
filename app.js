@@ -5993,20 +5993,20 @@ function findChartOverlay(query,catalog,total,preferred) {
   const plotted=preferred?.length && findCommandSeries(target,preferred);
   return plotted?.series || plotted?.candidates?.length ? plotted : findCommandSeries(target,catalog);
 }
-function chartOverlayList(text,catalog,total,preferred,normalize=query=>query) {
+function chartOverlayList(text,catalog,total,preferred,lookup=query=>findChartOverlay(query,catalog,total,preferred)) {
   // Prefer complete series names before treating a conjunction as a list separator.
   const separators=[...text.matchAll(/\s*,\s*(?:(?:and|plus)\s+)?|\s+(?:and|plus)\s+/gi)];
   const cache=new Map();
   function resolve(start,index) {
     if (cache.has(start)) return cache.get(start);
     const query=text.slice(start).trim();
-    const full=findChartOverlay(normalize(query),catalog,total,preferred);
+    const full=lookup(query);
     if (full.series) return [full];
     let error=[{...full,query}];
     let ambiguous;
     for (let i=separators.length-1;i>=index;i--) {
       const separator=separators[i];
-      const match=findChartOverlay(normalize(text.slice(start,separator.index).trim()),catalog,total,preferred);
+      const match=lookup(text.slice(start,separator.index).trim());
       if (match.error && !match.candidates?.length) continue;
       const rest=resolve(separator.index+separator[0].length,i+1);
       if (match.series && rest.every(item=>item.series)) {
@@ -6014,7 +6014,7 @@ function chartOverlayList(text,catalog,total,preferred,normalize=query=>query) {
         ambiguous=undefined;
         break;
       }
-      if (match.candidates?.length && rest.every(item=>item.series)) ambiguous ||= [match,...rest];
+      if (rest.every(item=>item.series || item.candidates?.length)) ambiguous ||= [match,...rest];
       else if (match.series) error=rest;
     }
     cache.set(start,ambiguous || error);
@@ -6057,6 +6057,40 @@ function deriveResidualizedValues(command,items,rate,quarterly) {
   const fitted=ChartCommands.residualize(values,controls);
   return fitted.error ? fitted : {...fitted,input:{dates:points.map(({d})=>d)}};
 }
+const residualSeriesAliases=new Map([
+  ["headline","headline"],["core","core"],["infl","headline"],["oil","commodity_wti"],["crude","commodity_wti"],
+  ["oil price","commodity_wti"],["oil prices","commodity_wti"],["crude oil","commodity_wti"],
+  ["fed funds","effective_fed_funds"],["ffr","effective_fed_funds"],["effr","effective_fed_funds"],
+  ["ur","unrate"],["unemp","unrate"],["ppi","ppi"],["nfp","payems_change"],["ahe","ces0500000003"],
+  ["ui claims","icsa"],["cons sentiment","consumer_sentiment"],
+  ...["2y","5y","10y","30y"].map(term=>[term,"treasury_"+term]),
+]);
+function findResidualSeries(text,catalog,plotted,parser) {
+  const query=ChartCommands.seriesQuery(text);
+  const name=commandSeriesKey(query.name);
+  const id=residualSeriesAliases.get(name);
+  if (id && !query.conflictingRates) {
+    const series=catalog.find(item=>item.id===id);
+    if (series) return {series,rate:query.rate};
+  }
+  if (name==="rates" || name==="interest rates") {
+    const choiceKey="residualize:rates";
+    const candidates=["effective_fed_funds","treasury_10y","mortgage_rate_30y"].flatMap(id=>catalog.filter(item=>item.id===id));
+    const series=candidates.find(item=>item.id===commandChoiceOverrides?.get(choiceKey));
+    if (series) return {series,rate:query.rate};
+    if (candidates.length>1) return {error:"Which interest rate should I use?",choiceKey,candidates};
+  }
+  const found=findChartOverlay(text.replace(/^the /i,""),catalog,null,plotted);
+  if (found.series || query.conflictingRates) return found;
+  // Reuse explicit series matches from ordinary chart requests, including labor
+  // flows and aliases such as LFPR and open jobs.
+  const parsed=parser?.parse("show "+text);
+  if (parsed?.action==="range" && parsed.series && !parsed.broadTopics) {
+    const match=findChartOverlay(parsed.series,catalog,null,plotted);
+    if (match.series) return {...match,rate:query.rate || parsed.rate || match.rate};
+  }
+  return found;
+}
 async function addResidualizedSeries(command) {
   const error=message=>({error:message,keepChart:true});
   if (!command.controls) return error("Name the controls, for example “residualize CPI inflation on unemployment and the federal funds rate.”");
@@ -6070,17 +6104,13 @@ async function addResidualizedSeries(command) {
   const chosen=commandChoiceOverrides?.get(targetKey);
   if (implicit && plotted.length>1 && !chosen)
     return {error:"Which series should I residualize?",choiceKey:targetKey,candidates:plotted,keepChart:true};
-  const lookup=text=>text.replace(/^the /i,"")
-    .replace(/^core$/i,"[core]")
-    .replace(/^oil prices?$/i,"[commodity_wti]")
-    .replace(/^(?:(?:effective )?fed(?:eral)? funds(?: rate)?|ffr|effr)$/i,"[effective_fed_funds]")
-    .replace(/^ur$/i,"[unrate]")
-    .replace(/^ppi$/i,"[ppi]");
+  const parser=await chartCommandParser().catch(()=>null);
+  const lookup=text=>findResidualSeries(text,catalog,plotted,parser);
   const analysisLine=implicit ? (!plotted.length && chartAnalysis.length===1 ? chartAnalysis[0] : undefined) :
     chartAnalysis.find(line=>line.label.toLowerCase()===command.series.toLowerCase());
   const primary=analysisLine ? {series:catalog.find(item=>item.id===analysisLine.ids[0])} :
     implicit ? {series:plotted.find(series=>series.id===chosen) || plotted[0]} :
-    findChartOverlay(lookup(command.series),catalog,null,plotted);
+    lookup(command.series);
   if (primary.error) return {...primary,keepChart:true};
   if (!primary.series) return error("Plot or name the series you want to residualize.");
   const controls=chartOverlayList(command.controls.replace(/\s+\+\s+/g,", "),catalog,null,plotted,lookup);
