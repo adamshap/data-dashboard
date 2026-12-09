@@ -2343,7 +2343,8 @@ function drawScatter() {
   if (recessionLabel) recessionLabel.hidden=Boolean(displayedScatter);
   if (!displayedScatter) {
     if (chart?.config.type==="scatter") {chart.destroy();chart=undefined;}
-    canvas.setAttribute("aria-label","Selected economic series over time. Exact chart values are available in the CSV download.");
+    canvas.setAttribute("aria-label",chartCSVRestricted(chartInputIds()) ? "Selected economic series over time." :
+      "Selected economic series over time. Exact chart values are available in the CSV download.");
     return false;
   }
   const model=displayedScatter, hasPoints=Boolean(model.points.length);
@@ -2384,7 +2385,7 @@ function drawScatter() {
   renderChartAnalysis([]);
   syncDateSlider(true);
   updateDateRangeLabel();
-  for (const id of ["csv","png","share"]) $(id).disabled=!hasPoints;
+  updateChartDownloadControls(hasPoints,scatterInputIds(model));
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.summary+". Click a dot to label it or change its style.");
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
   labeledAxes(config.options.scales,12);
@@ -2707,7 +2708,7 @@ function drawBriefing() {
   $("empty-chart").hidden=true;
   $("chart-tooltip").hidden=true;
   $("chart-note").textContent=model.note+" Source: "+model.source+".";
-  for (const id of ["csv","png","share"]) $(id).disabled=false;
+  updateChartDownloadControls(true,[]);
   const canvas=$("chart");
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+". Values are available in the CSV download.");
   chart?.destroy();
@@ -2913,7 +2914,7 @@ function draw() {
     labelToggle.setAttribute("aria-pressed",String(directLabels));
   }
   syncDateSlider(hasDatasets);
-  for (const id of ["csv","png","share"]) $(id).disabled=!hasDatasets;
+  updateChartDownloadControls(hasDatasets,chartInputIds());
   renderChartAnalysis(overlays);
   renderChartEvents();
   const hasBars = [...datasets,...overlays].some(d => d.type === "bar");
@@ -3958,6 +3959,18 @@ $("series-picker")?.addEventListener("keydown", (e) => {
     $("series-picker").querySelector("summary").focus();
   }
 });
+function chartCSVRestricted(ids) {
+  return data.series.some(series=>series.csv_download===false && ids.includes(series.id));
+}
+function scatterInputIds(model) {
+  return [...model.x.ids,...model.plots.flatMap(plot=>plot.axis.ids)];
+}
+function updateChartDownloadControls(hasData,ids) {
+  const restricted=chartCSVRestricted(ids);
+  $("csv").disabled=!hasData || restricted;
+  $("csv").title=restricted ? "CSV is unavailable for charts that include Redfin existing home sales." : "";
+  for (const id of ["png","share"]) $(id).disabled=!hasData;
+}
 function chartCSVRows(series,dates,rate,includeRecessions) {
   return [
     [
@@ -3983,6 +3996,8 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
   ];
 }
 if (!overviewPage) $("csv").onclick = () => {
+  const ids=briefingView ? [] : displayedScatter ? scatterInputIds(displayedScatter) : chartInputIds();
+  if (chartCSVRestricted(ids)) return;
   let rows;
   if (briefingView) rows=briefingView.engine.csvRows(briefingView.model);
   else if (displayedScatter) {

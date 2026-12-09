@@ -33,6 +33,11 @@ SF_FED_PROXY = "https://www.frbsf.org/research-and-insights/data-and-indicators/
 SF_FED_PROXY_BOOK = "https://www.frbsf.org/wp-content/uploads/proxy-funds-rate-data.xlsx"
 FED_RESEARCH = "https://www.federalreserve.gov/econres/economic-research-data.htm"
 MORTGAGE = "https://www.freddiemac.com/pmms"
+REDFIN_HOME_SALES = "https://www.redfin.com/news/data-center/existing-home-sales/"
+REDFIN_DOWNLOADS = "https://www.redfin.com/news/data-center/downloads/"
+REDFIN_HOME_SALES_CSV = (
+    "https://redfin-public-data.s3.us-west-2.amazonaws.com/redfin_data_center/ehs/monthly/country.csv"
+)
 BEA = "https://www.bea.gov/data/gdp/gross-domestic-product"
 GDP_BOOK = "https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx"
 
@@ -50,7 +55,7 @@ FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve sp
                     "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes",
                     "Household wealth", "Wealth distribution", TRADE_GROUP,
                     "Commercial bank credit", "Money stock", "Reserve aggregates", "Market valuation",
-                    "Chicago Fed labor market indicators")
+                    "Chicago Fed labor market indicators", "Housing market")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -266,6 +271,30 @@ def financial_stress():
                    "Monthly average of the daily global financial stress index. Positive values indicate above-average stress.",
                    monthly_average(values), aliases=("financial stress", "market stress", "financial stress index", "OFR FSI"),
                    unit="index_level", horizon="Index")]
+
+
+def redfin_home_sales():
+    records = {}
+    for row in csv_rows(fetch(REDFIN_HOME_SALES_CSV)):
+        if row["REGION NAME"] != "National" or row["FREQUENCY"] != "Monthly":
+            continue
+        period = date.fromisoformat(row["PERIOD END"]).isoformat()
+        value = numeric(row["SEASONALLY ADJUSTED ANNUAL RATE"])
+        if period in records or period != month_end(period[:7]) or value is None or value <= 0:
+            raise ValueError("Invalid Redfin national home sales observation")
+        records[period] = value / 1_000_000
+    item, values = series(
+        "redfin_existing_home_sales", "Existing home sales (Redfin)", "Housing market",
+        "Redfin", REDFIN_HOME_SALES,
+        "Redfin's estimate of U.S. closed resales, seasonally adjusted at an annual rate. "
+        "Redfin calibrates regional estimates to historical NAR totals. "
+        "Data provided by Redfin for noncommercial use. CSV downloads are unavailable for this series.",
+        records, aliases=("existing home sales", "existing house sales", "existing homes sold",
+                          "home resales", "redfin existing home sales"),
+        unit="home_sales_millions", horizon="Millions of homes (SAAR)",
+    )
+    item.update(csv_download=False, source_license=REDFIN_DOWNLOADS)
+    return [(item, values)]
 
 
 def mortgage_rates():
@@ -1074,7 +1103,8 @@ def main():
                      ("cape_ratio", cape_ratio),
                      ("chicago_labor", chicago_labor_indicators),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
-                     ("mortgages", mortgage_rates), ("commodities", commodity_prices),
+                     ("mortgages", mortgage_rates), ("redfin_home_sales", redfin_home_sales),
+                     ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),
                      ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution), ("trade", trade_series)]
             financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]

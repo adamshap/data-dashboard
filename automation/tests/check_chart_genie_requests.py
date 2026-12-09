@@ -35,6 +35,7 @@ SNAPSHOT = """async text => {
         leftAxisLabel: chart.options.scales.y?.title?.text,
         title: chartTitle(),
         shownTitle: chart.options.plugins.title?.display ? chart.options.plugins.title.text : "",
+        csvDisabled: $("csv").disabled,
         directLabels: Boolean(chart.options.plugins.directSeriesLabels?.enabled && $("legend").hidden),
         projectionVintages: selected.map(id=>data.series.find(item=>item.id===id)?.projection_vintage).filter(Boolean),
         histogram: briefingView?.model.kind==="unemploymentHistogram" ? {
@@ -61,6 +62,7 @@ def check_result(result, expected):
         "leftAxisLabel": result.get("leftAxisLabel") == expected.get("leftAxisLabel"),
         "title": result["title"] == expected.get("title"),
         "shownTitle": result["shownTitle"] == expected.get("shownTitle"),
+        "csvDisabled": result["csvDisabled"] == expected.get("csvDisabled"),
         "directLabels": result["directLabels"] == expected.get("directLabels"),
         "projectionVintages": (result["projectionVintages"] == expected.get("projectionVintages")
                                and len(result["rendered"]) == len(result["projectionVintages"])),
