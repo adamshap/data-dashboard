@@ -907,6 +907,8 @@ def treasury_debt_composition():
         label = security if security != "_" else kind.removeprefix("Total ") + " Treasury debt"
         names = shorthand.get(security, shorthand.get(kind, (label,) if label != "Other" else ("other nonmarketable debt",)))
         slug = re.sub(r"[^a-z0-9]+", "_", (kind if security == "_" else security).lower()).strip("_")
+        if slug == "r_e_a_series":
+            continue
         title = names[0] if security in ("Bills", "Notes", "Bonds") else label
         for index, (holder, suffixes) in enumerate((
             ("public", ("held by the public", "held by public", "public holdings", "publicly held")),
