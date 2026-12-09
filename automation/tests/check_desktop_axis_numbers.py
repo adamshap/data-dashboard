@@ -1,0 +1,95 @@
+"""Click y-axis numbers across the Chart Genie renderers."""
+import argparse
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+from check_chart_genie_requests import SITE, route_site, wait_for_release
+
+
+CASES = (
+    ("line", ["show CPI"], "#chart", "y"),
+    ("bar", ["show CPI", "make this a bar chart"], "#chart", "y"),
+    ("right axis", ["show CPI vs WTI"], "#chart", "right"),
+    ("scatter", ["scatter CPI vs unemployment"], "#chart", "y"),
+    ("second scatter axis", ["scatter CPI and WTI against unemployment"], "#chart", "yRight"),
+    ("briefing", ["PCE trend bar chart"], "#chart", "y"),
+    ("histogram", ["Chicago Fed final unemployment histogram for November 2026"], "#chart", "y"),
+    ("Treasury curve", ["show the Treasury yield curve"], "#treasury-curve-canvas", "y"),
+    ("recession comparison", ["compare Core PCE across the 2007 and 2020 recessions"],
+     "#recession-canvas", "y"),
+)
+
+TICK = """(canvas,id) => {
+    const instance=Chart.getChart(canvas), scale=instance.scales[id];
+    const labels=scale.getLabelItems(), item=labels[Math.floor(labels.length/2)];
+    instance.ctx.save();
+    instance.ctx.font=item.font.string;
+    const width=instance.ctx.measureText(item.label).width;
+    instance.ctx.restore();
+    const [x,y]=item.options.translation;
+    return {x:x+(item.options.textAlign==="right" ? -width/2 : item.options.textAlign==="left" ? width/2 : 0),
+        y:y+item.textOffset,size:item.font.size};
+}"""
+
+
+def submit(page, command):
+    outcome = page.evaluate("async text => { const r=await runChartCommand(text); return r.error || null; }", command)
+    assert outcome is None, (command, outcome)
+
+
+def check(page, case, url, mobile=False):
+    name, commands, canvas, axis = case
+    page.goto(url, wait_until="domcontentloaded")
+    page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length>=6")
+    for command in commands:
+        submit(page, command)
+    locator = page.locator(canvas)
+    locator.scroll_into_view_if_needed()
+    if name == "bar":
+        assert locator.evaluate("el=>Chart.getChart(el).getDatasetMeta(0).type") == "bar"
+    tick = locator.evaluate(TICK, axis)
+    position = {key: tick[key] for key in ("x", "y")}
+    menu = page.get_by_role("dialog", name="Y-axis number font size")
+    if mobile:
+        locator.tap(position=position)
+        expect(menu).to_be_hidden()
+        assert locator.evaluate(TICK, axis)["size"] == tick["size"]
+        print(f"Touch {name}: y-axis numbers keep their size.")
+        return
+    locator.click(position=position)
+    expect(menu).to_be_visible()
+    menu.get_by_role("button", name="Increase y-axis number size").click()
+    assert locator.evaluate(TICK, axis)["size"] == tick["size"] + 2, name
+    page.keyboard.press("Escape")
+    submit(page, "undo")
+    assert locator.evaluate(TICK, axis)["size"] == tick["size"], name
+    print(f"Desktop {name}: y-axis numbers resize and undo.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path)
+    parser.add_argument("--release")
+    parser.add_argument("--channel")
+    args = parser.parse_args()
+    url = SITE + "chart-genie.html"
+    if args.release:
+        wait_for_release(args.release)
+        url += "?release=" + args.release
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=args.channel)
+        for mobile, width in ((False, 1366), (True, 390)):
+            context = browser.new_context(viewport={"width": width, "height": 850},
+                                          is_mobile=mobile, has_touch=mobile)
+            context.add_init_script("localStorage.setItem('skipgc','t'); sessionStorage.clear()")
+            if args.site:
+                route_site(context, args.site.resolve())
+            page = context.new_page()
+            for case in (CASES[:1] if mobile else CASES):
+                check(page, case, url, mobile)
+            context.close()
+
+
+if __name__ == "__main__":
+    main()

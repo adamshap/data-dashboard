@@ -67,6 +67,7 @@
   {"group": "inflation exclusions", "request": "show PCE less new car", "result": {"message": ["excluding New autos"], "analysis": {"kind": "pceExclusion"}}},
   {"group": "reference lines", "request": "add the 2% target", "setup": ["show core PCE"], "result": {"analysis": {"kind": "reference", "level": 2}}},
   {"group": "scatter", "request": "make this a scatter", "setup": ["show CPI vs unemployment rate"], "result": {"scatterX": "unrate"}},
+  {"group": "scatter", "request": "back to the time series", "setup": ["show CPI vs unemployment rate", "make this a scatter"], "result": {"series": ["cpi", "unrate"], "scatterX": null}},
   {"group": "price series", "request": "show used vs new car inflation", "result": {"series": ["pce_detail_price_12", "pce_detail_price_5"]}},
   {"group": "market", "request": "plot wti versus corn (maize)", "result": {"series": ["commodity_wti", "commodity_corn"], "axisCount": 2}},
   {"group": "chart transforms", "request": "take y/y", "setup": ["show core PCE", "take m/m"], "result": {"series": ["core"], "rates": {"core": "year"}}},

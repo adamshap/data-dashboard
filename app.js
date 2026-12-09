@@ -107,7 +107,7 @@ if(savedView) {
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
   const valueLabelSizes=Object.entries(savedView.chartText?.valueLabelSizes || {}).filter(([id,size])=>
-    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+)$/.test(id) &&
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|scatter:y(?:Right)?|(?:briefing|treasury|recession):y)$/.test(id) &&
     Number.isInteger(size) && size>=10 && size<=28);
   if (valueLabelSizes.length) chartText.valueLabelSizes=Object.fromEntries(valueLabelSizes);
   const extraTitles=Object.entries(savedView.chartText?.extraAxisTitles || {}).filter(([id,title])=>
@@ -2243,29 +2243,41 @@ function hitsAxisTick(ctx,scale,x,y) {
   ctx.restore();
   return hit;
 }
-function chartAxisEditTarget(instance,{x,y}) {
-  if (hitsAxisTick(instance.ctx,instance.scales.x,x,y)) return {kind:"date"};
+function setValueTickSize(scale,size) {
+  scale.ticks={...scale.ticks,font:{...scale.ticks?.font,size}};
+}
+function applyValueLabelSizes(scales,view,factor=1,defaultSize) {
+  for (const [id,scale] of Object.entries(scales)) {
+    if (id==="x" || scale.axis==="x") continue;
+    const size=chartText.valueLabelSizes?.[view+":"+id] ?? defaultSize;
+    if (size!==undefined) setValueTickSize(scale,Math.round(size*factor));
+  }
+  return scales;
+}
+function chartAxisEditTarget(instance,{x,y},numbersOnly,view) {
+  if (!numbersOnly && hitsAxisTick(instance.ctx,instance.scales.x,x,y)) return {kind:"date"};
   const vertical=Object.values(instance.scales).filter(scale=>scale.axis==="y" && scale.options.display!==false);
   for (const scale of vertical) {
     const {position,title}=scale.options;
     if (!["left","right"].includes(position) || scale.left>=scale.right ||
         x<scale.left || x>=scale.right || y<scale.top-4 || y>scale.bottom+4) continue;
-    if (hitsAxisTick(instance.ctx,scale,x,y)) return {kind:"value",id:scale.id};
+    if (hitsAxisTick(instance.ctx,scale,x,y)) return {kind:"value",id:scale.id,key:view ? view+":"+scale.id : scale.id};
+    if (numbersOnly) continue;
     const primary=vertical.find(axis=>axis.options.position===position);
     return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:title?.text || ""};
   }
 }
 const chartAxisEditPlugin={
   id:"chartAxisEdit",
-  beforeEvent(instance,{event}) {
+  beforeEvent(instance,{event},options) {
     if (!desktopChartStyling() || event.native?.pointerType==="touch" ||
         !["mousemove","click"].includes(event.type)) return;
-    const target=chartAxisEditTarget(instance,event);
+    const target=chartAxisEditTarget(instance,event,options.numbersOnly,options.view);
     if (target) instance.canvas.style.cursor="pointer";
     else if (instance.canvas.style.cursor==="pointer") instance.canvas.style.cursor="";
     if (!target || event.type!=="click") return;
     const rect=instance.canvas.getBoundingClientRect();
-    openAxisEditMenu(target,{left:rect.left+event.x,bottom:rect.top+event.y});
+    openAxisEditMenu(target,{left:rect.left+event.x,bottom:rect.top+event.y},instance);
     return false;
   }
 };
@@ -2389,6 +2401,9 @@ function drawScatter() {
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.summary+". Click a dot to label it or change its style.");
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
   labeledAxes(config.options.scales,12);
+  applyValueLabelSizes(config.options.scales,"scatter");
+  config.plugins.unshift(chartAxisEditPlugin);
+  config.options.plugins.chartAxisEdit={numbersOnly:true,view:"scatter"};
   if (chart?.config.type==="scatter") {
     chart.data=config.data;
     chart.options=config.options;
@@ -2714,6 +2729,9 @@ function drawBriefing() {
   chart?.destroy();
   const config=engine.configuration(model);
   labeledAxes(config.options.scales,12);
+  applyValueLabelSizes(config.options.scales,"briefing");
+  config.plugins=[chartAxisEditPlugin,...(config.plugins || [])];
+  config.options.plugins.chartAxisEdit={numbersOnly:true,view:"briefing"};
   chart=new Chart(canvas,config);
   return true;
 }
@@ -3085,7 +3103,7 @@ function draw() {
     return;
   }
   chart = new Chart($("chart"), {
-    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,...(chartGenie ? [chartAxisEditPlugin,genieTooltipInteraction] : [])],
+    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : [])],
     type: chartType,
     data: cfg,
     options: {
@@ -3108,6 +3126,7 @@ function draw() {
       },
       interaction: { intersect: false, mode: "index" },
       plugins: {
+        chartAxisEdit: {numbersOnly:!chartGenie},
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(12),
         directSeriesLabels: {enabled:directLabels,interactive:chartGenie},
@@ -4326,6 +4345,7 @@ async function createBriefingPNG({engine,model},title) {
   plot.width=2220;plot.height=noteY-subtitleY-65;
   const config=engine.configuration(model,true);
   labeledAxes(config.options.scales,38);
+  applyValueLabelSizes(config.options.scales,"briefing",28/12);
   const renderer=new Chart(plot,config);
   ctx.drawImage(plot,90,subtitleY+24);
   renderer.destroy();
@@ -4367,6 +4387,7 @@ function createScatterPNG(model,title) {
   plot.width=2220;plot.height=sourceTop-60-top;
   const config=ScatterChart.configuration(model,{width:plot.width,exporting:true});
   labeledAxes(config.options.scales,38);
+  applyValueLabelSizes(config.options.scales,"scatter",32/13);
   const renderer=new Chart(plot,config);
   ctx.drawImage(plot,90,top);
   renderer.destroy();
@@ -4481,7 +4502,7 @@ setInterval(() => {
 
 
 let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu, axisEditMenu;
-function openAxisEditMenu(target,anchor) {
+function openAxisEditMenu(target,anchor,instance) {
   if (!axisEditMenu) {
     axisEditMenu=document.createElement("dialog");
     axisEditMenu.className="chart-style-menu chart-axis-edit-menu";
@@ -4493,7 +4514,8 @@ function openAxisEditMenu(target,anchor) {
   if (target.kind==="date" || target.kind==="value") {
     const dates=target.kind==="date";
     const label=dates ? "date label" : "y-axis number";
-    const getSize=()=>(dates ? chartText.dateLabelSize : chartText.valueLabelSizes?.[target.id]) || 12;
+    const getSize=()=>(dates ? chartText.dateLabelSize :
+      chartText.valueLabelSizes?.[target.key] ?? instance.scales[target.id].options.ticks.font?.size) || 12;
     axisEditMenu.setAttribute("aria-label",dates ? "Date label font size" : "Y-axis number font size");
     axisEditMenu.innerHTML='<div class="chart-axis-font"><button type="button" aria-label="Decrease '+label+' size">−</button><output aria-live="polite"></output><button type="button" aria-label="Increase '+label+' size">+</button></div>';
     const [smaller,larger]=axisEditMenu.querySelectorAll("button");
@@ -4504,11 +4526,16 @@ function openAxisEditMenu(target,anchor) {
       larger.disabled=size>=28;
     };
     for (const [button,change] of [[smaller,-2],[larger,2]]) button.onclick=()=>{
+      if (!dates && !instance.canvas) {axisEditMenu.close();return;}
       const before=captureChartEdit();
       const size=Math.max(10,Math.min(28,getSize()+change));
-      if (dates) chartText.dateLabelSize=size;
-      else (chartText.valueLabelSizes ||= {})[target.id]=size;
-      draw();
+      if (dates) {chartText.dateLabelSize=size;draw();}
+      else {
+        (chartText.valueLabelSizes ||= {})[target.key]=size;
+        setValueTickSize(instance.config.options.scales[target.id],size);
+        instance.update("none");
+        rememberViewPreferences();
+      }
       showSize();
       rememberChartEdit(before);
     };
@@ -6583,16 +6610,16 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
   };
   recessionChart?.destroy();
   recessionChart=new Chart($("recession-canvas"),{
-    type:"line",data:{labels:offsets,datasets},plugins:[peakLine],
+    type:"line",data:{labels:offsets,datasets},plugins:[chartAxisEditPlugin,peakLine],
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
-      plugins:{legend:{position:"top",align:"start",labels:{boxWidth:20,usePointStyle:true,pointStyle:"line"}},
+      plugins:{chartAxisEdit:{numbersOnly:true,view:"recession"},legend:{position:"top",align:"start",labels:{boxWidth:20,usePointStyle:true,pointStyle:"line"}},
         tooltip:{callbacks:{title:([point])=>point.label==="0" ? "Recession peak" : interval+" "+point.label+" from peak",
           label:point=>recessionPeakLabel(paths[point.datasetIndex].calendar[point.dataIndex],quarterly)+" · "+formatAnalysisValue(point.raw)}}},
-      scales:{x:{title:{display:true,text:interval+"s from peak"},grid:{display:false},
+      scales:applyValueLabelSizes({x:{title:{display:true,text:interval+"s from peak"},grid:{display:false},
         ticks:{maxRotation:0,maxTicksLimit:9,callback:function(value){
           const offset=Number(this.getLabelForValue(value));
           return offset===0 ? "Peak" : offset>0 ? "+"+offset : String(offset);
-        }}},y:{title:{display:true,text:unit},grid:{color:"#edf0f2"}}}},
+        }}},y:{title:{display:true,text:unit},grid:{color:"#edf0f2"}}},"recession")},
   });
   $("recession-csv").onclick=()=>{
     const rows=[[interval+"s from peak",...datasets.flatMap(({label})=>[label+" date",label+" ("+unit+")"])],
@@ -8182,18 +8209,19 @@ async function showTreasuryCurve(command) {
   treasuryCurveChart?.destroy();
   const realOnly=mode==="real" || mode==="breakeven";
   treasuryCurveChart=new Chart($("treasury-curve-canvas"),{
+    plugins:[chartAxisEditPlugin],
     type:"line",data:{datasets:curves.map(({label,points},i)=>({
       label,data:points.filter(point=>Number.isFinite(point.y)),borderColor:colors[i%colors.length],
       backgroundColor:colors[i%colors.length],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
     }))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},
-      plugins:{legend:{display:curves.length>1},tooltip:{callbacks:{
+      plugins:{chartAxisEdit:{numbersOnly:true,view:"treasury"},legend:{display:curves.length>1},tooltip:{callbacks:{
         title:([item])=>item.raw.tenor.replace(" yr","-year").replace(" mo","-month"),
         label:item=>item.dataset.label+" · "+format(item.raw.y)+"%",
       }}},
-      scales:{x:{type:"linear",min:realOnly ? 5 : 0,max:30,grid:{display:false},
+      scales:applyValueLabelSizes({x:{type:"linear",min:realOnly ? 5 : 0,max:30,grid:{display:false},
         title:{display:true,text:"Maturity"},ticks:{stepSize:5,callback:value=>value===0 ? "" : value+"y"}},
-        y:{title:{display:true,text:"Percent"}}}},
+        y:{title:{display:true,text:"Percent"}}},"treasury")},
   });
   treasuryCurveQuery={mode,dates:[...command.dates]};
   rememberViewPreferences();
@@ -8265,7 +8293,7 @@ async function correctLastSeriesEdit(input) {
   return {message:"Applied the correction to "+legendSeriesName(item)+"."};
 }
 function captureChartEdit() {
-  return data && chart ? structuredClone(chartViewSnapshot()) : null;
+  return data && (chart || treasuryCurveChart || recessionChart) ? structuredClone(chartViewSnapshot()) : null;
 }
 function rememberChartEdit(before,command,chosen) {
   if (!before) return;
@@ -8348,6 +8376,11 @@ async function restoreChartEdit(previous) {
       const restored=await showRecessionComparison(command,previous.recessionQuery);
       if (restored.error) return {message:"Undid the last chart change. The recession comparison is unavailable."};
     }
+  }
+  for (const [view,auxiliary] of [["treasury",treasuryCurveChart],["recession",recessionChart]]) {
+    if (!auxiliary) continue;
+    applyValueLabelSizes(auxiliary.config.options.scales,view,1,12);
+    auxiliary.update("none");
   }
   rememberViewPreferences();
   return {message:"Undid the last chart change."};
@@ -8585,7 +8618,8 @@ async function runChartCommand(input,prepared) {
     const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
     const newChart=engine?.parse(input,briefingView?.command);
     const request=newChart || (engine && briefingView && engine.edit(input,briefingView.command));
-    if (request) return executeBriefing(request,engine,{newChart:Boolean(newChart)});
+    if (request && (request.kind!=="exit" || briefingView || !scatterView))
+      return executeBriefing(request,engine,{newChart:Boolean(newChart)});
     if (briefingView) {briefingView=undefined;draw();renderSources();}
   }
   if (isTargetCorrection(input)) return correctLastSeriesEdit(input);

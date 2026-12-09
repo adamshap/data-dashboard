@@ -61,6 +61,8 @@ jobs:
           node automation/tests/test_chart_renderer.js _site
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Check desktop y-axis number controls
+        run: python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
         timeout-minutes: 12
         run: |
