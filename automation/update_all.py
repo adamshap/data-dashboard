@@ -21,6 +21,7 @@ from price_pressures import URL as PPM_URL,parse as parse_ppm
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
 from recessions import URL as RECESSION_URL,parse_recessions
 from source_releases import collect as collect_releases,due as release_dates_due
+from michigan_release import MICHIGAN_HOME
 from broad_indicators import BEA_BROAD_URL,SPF_NEAR_URL,SPF_CORE_NEAR_URL,CLEVELAND_EXPECTATIONS_URL,BROAD_IDS,parse_broad_prices,parse_spf_near,parse_cleveland_expectations
 from producer_import_prices import PPI_URL,IMPORT_URL,parse_ppi,parse_imports
 
@@ -327,7 +328,7 @@ def run(force=False):
     if check_expectations or ny_sce_needs_refresh(gathered,datetime.now(timezone.utc)):
         tasks.append(('Expectations · NY Fed',lambda:parse_ny(fetch(NY_URL))))
     if check_expectations:
-        tasks.extend([('Expectations · Michigan',lambda:parse_michigan(fetch(MICH_URL))),('Expectations · Markets',lambda:parse_market(fetch(MARKET_URL))),('Expectations · Treasury breakeven',lambda:fetch_treasury_breakeven(fetch))])
+        tasks.extend([('Expectations · Michigan',lambda:parse_michigan(fetch(MICH_URL),fetch(MICHIGAN_HOME))),('Expectations · Markets',lambda:parse_market(fetch(MARKET_URL))),('Expectations · Treasury breakeven',lambda:fetch_treasury_breakeven(fetch))])
         def broad():
             values,frame=parse_broad_prices(fetch(BEA_BROAD_URL))
             saved_indexes['BEA broad price indexes']=frame

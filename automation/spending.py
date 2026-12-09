@@ -19,6 +19,7 @@ from update import rates, clean
 from pressure_indicators import GSCPI_URL,SHORTAGE_URL,SHORTAGE_PAGE,EPU_URL,CATEGORIES_URL,CATEGORIES,SHORTAGES,parse_gscpi,parse_shortages,parse_epu,parse_categories
 from activity_indicators import PRODUCTIVITY_URL,GAP_URL,TFP_URL,TFP_PAGE,PRODUCTIVITY_SPECS,parse_productivity,parse_gap,parse_tfp
 from source_releases import day, text, match, record, collect
+from michigan_release import MICHIGAN_HOME, with_latest_release
 from beige_book import BEIGE_URL,BEIGE_PAGE,BEIGE_SOURCE,parse_beige
 from census_constraints import SOURCE as CENSUS_CONSTRAINTS, SPECS as CENSUS_CONSTRAINT_SPECS, updates as census_constraint_updates
 
@@ -543,13 +544,15 @@ def mich_frame(raw,columns):
     return f,pd.PeriodIndex(dates)
 
 
-def parse_michigan(raw,components):
+def parse_michigan(raw,components,release=None):
     f,dates=mich_frame(raw,['ICS_ALL']);c,cdates=mich_frame(components,['ICC','ICE'])
     result=[]
     for frame,index,column,key,name in [(f,dates,'ICS_ALL','consumer_sentiment','Index of Consumer Sentiment'),(c,cdates,'ICC','consumer_conditions','Current Economic Conditions Index'),(c,cdates,'ICE','consumer_expectations','Index of Consumer Expectations')]:
         values=pd.Series(pd.to_numeric(frame[column],errors='coerce').to_numpy(),index=index)
+        values,metadata=with_latest_release(values,key,release)
         result.append(sentiment(key,name,'Michigan Surveys of Consumers',values,
             'University of Michigan Surveys of Consumers, '+name+'. Published monthly index level, not a spending growth rate. Historical survey gaps are left blank. Source: Surveys of Consumers, University of Michigan.'))
+        result[-1].update(metadata)
     if len({s['through'] for s in result})!=1:raise ValueError('Michigan sentiment vintages disagree')
     return result
 
@@ -769,7 +772,7 @@ def run(cache=None):
     cached_workbook=lru_cache(maxsize=3)(get_source)
     def get(url):
         return cached_workbook(url) if url in (BEA_PCE,BEA_GDP,BEA_INVESTMENT) else get_source(url)
-    tasks=[('Census IDEA',lambda:parse_idea(get(IDEA_URL),get(IDEA_CALENDAR))),('Housing starts',lambda:parse_quantity(get(HOUSING_URL),'HOUST')),('Vehicle assemblies',lambda:parse_quantity(get(ASSEMBLIES_URL),'MVATOTASSS')),('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
+    tasks=[('Census IDEA',lambda:parse_idea(get(IDEA_URL),get(IDEA_CALENDAR))),('Housing starts',lambda:parse_quantity(get(HOUSING_URL),'HOUST')),('Vehicle assemblies',lambda:parse_quantity(get(ASSEMBLIES_URL),'MVATOTASSS')),('BEA data-center investment',lambda:parse_data_centers(get(BEA_INVESTMENT))),('Census manufacturing constraints',lambda:census_constraint_updates(get)),('Beige Book supply chains',lambda:parse_beige(get(BEIGE_URL))),('Real personal income',lambda:parse_income(get(INCOME_URL))),('NY Fed supply chain pressure',lambda:parse_gscpi(get(GSCPI_URL))),('Caldara shortages',lambda:parse_shortages(get(SHORTAGE_URL))),('US policy uncertainty',lambda:parse_epu(get(EPU_URL))),('Policy uncertainty categories',lambda:parse_categories(get(CATEGORIES_URL))),('Labor productivity',lambda:parse_productivity(get(PRODUCTIVITY_URL))),('CBO output gap',lambda:parse_gap(get(GAP_URL))),('SF Fed TFP',lambda:parse_tfp(get(TFP_URL))),('BEA household spending',lambda:parse_pce(get(BEA_PCE))),('BEA real GDP',lambda:parse_gdp(get(BEA_GDP))),('Production and retail',lambda:production_updates(get)),('Manufacturing shipments and orders',lambda:parse_manufacturing(get(M3_URL))),('Michigan sentiment',lambda:parse_michigan(get(MICH),get(MICH_COMPONENTS),get(MICHIGAN_HOME))),('Business outlook',lambda:parse_philly(get(PHILLY))),('News sentiment',lambda:parse_news(get(NEWS)))]
     tasks.append(('New York Fed Staff Nowcast',lambda:ny_nowcast(get(NY_NOWCAST_BOOK),datetime.now(timezone.utc))))
     tasks += [(spec[1], lambda spec=spec:public_activity_item(
         get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+spec[2]),spec)) for spec in PUBLIC_ACTIVITY_SPECS]

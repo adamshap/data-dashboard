@@ -19,7 +19,7 @@ SCHEDULES = {
     "update-labor.yml": (EASTERN, tuple((hour, 15) for hour in range(24)), False),
     "update-spending.yml": (EASTERN, tuple((hour, 36) for hour in range(24)), False),
     "update-financial-fiscal.yml": (EASTERN, ((16, 47), (21, 47)), True),
-    "update-chart-price-curves.yml": (EASTERN, ((18, 33),), True),
+    "update-chart-price-curves.yml": (EASTERN, ((18, 33), (20, 33)), True),
     "update-pce-detail.yml": (EASTERN, ((13, 17),), True),
 }
 GRACE = timedelta(minutes=25)

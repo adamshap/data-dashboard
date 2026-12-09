@@ -12,7 +12,8 @@ from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
 from sklearn.model_selection import TimeSeriesSplit
 from threadpoolctl import threadpool_limits
-from pce_wti import fetch_prices, oil_signal
+from pce_wti import fetch_prices, oil_signal, save_prices
+from source_status import wti_refresh_due
 
 ROOT=Path(__file__).resolve().parents[1]
 GRID=[dict(max_depth=depth,min_samples_leaf=leaf,max_features=.5)
@@ -201,18 +202,23 @@ def run(rebuild=False):
     if config['model']!='ridge' or len(config['predictors'])!=81:
         raise ValueError('Unexpected inflation barometer specification')
     data=json.loads(raw)
+    checked_at=datetime.now(ZoneInfo('America/Los_Angeles'))
+    state_path=ROOT/'automation/barometer-state.json'
+    previous_state=json.loads(state_path.read_bytes()) if state_path.exists() else {}
+    oil_check=checked_at.isoformat() if wti_refresh_due(previous_state,checked_at) else previous_state.get('wti_checked_at')
     with urlopen(WTI_URL,timeout=30) as response:
         wti_raw=response.read()
     wti_change=wti_monthly_change(wti_raw)
     daily_prices=fetch_prices()
-    as_of=datetime.now(ZoneInfo('America/Los_Angeles')).date()
+    as_of=checked_at.date()
     live_oil=live_oil_input(wti_change,daily_prices,as_of)
     wti_digest=hashlib.sha256(wti_raw).hexdigest()
     for horizon,artifact in [(3,config['public_artifact']),(12,'barometer-year.json')]:
-        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha,wti_change,wti_digest,live_oil)
+        publish_horizon(data,config,horizon,ROOT/artifact,version,source_sha,wti_change,wti_digest,live_oil,oil_check)
+    save_prices(daily_prices)
 
 
-def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,live_oil):
+def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,live_oil,oil_check):
     history=ridge_history(data,config,horizon,wti_change=wti_change,
                           live_wti_month=pd.Period(live_oil['wti_through'],'M'),
                           live_wti_change=live_oil['wti_monthly_change'] if live_oil['wti_basis']=='daily_average' else None)
@@ -233,6 +239,7 @@ def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti
         'Historical estimates use revised indicators and approximate publication lags.')
     if horizon==3:
         atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,wti_source_sha256=wti_digest,
+        wti_checked_at=oil_check,
         history=[dict(origin=k,forecast=v) for k,v in history.items()]))
     atomic_json(output,public)
     print(f"Inflation Barometer: {latest} through {public['target_end']}: {history[latest]:.3f}%")

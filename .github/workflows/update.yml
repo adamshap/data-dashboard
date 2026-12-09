@@ -39,13 +39,13 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: python automation/check_release.py
       - uses: actions/setup-python@v7
-        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.check_wti == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
-        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.check_wti == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
       - run: python -m unittest discover -s automation/tests
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_chart_axes.js
@@ -82,7 +82,7 @@ jobs:
         run: python automation/report_refresh.py "BEA-linked CPI and PPI release vintages" python -u automation/pce_components.py
       - name: Refresh the Inflation Barometer from validated data
         id: barometer
-        if: steps.calendar.outputs.fetch_sources == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.check_wti == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: python automation/report_refresh.py "Inflation Barometer refresh" python -u automation/barometer.py
       - name: Save validated data, including BEA if Dallas is pending
@@ -90,10 +90,10 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group inflation
-          git add automation/pce-first-releases.json automation/pce-component-releases.json data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json automation/barometer-state.json
+          git add automation/pce-first-releases.json automation/pce-component-releases.json automation/pce-wti-daily.csv data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi
-          git add automation/expectations-state.json automation/cpi-breadth-weights.json automation/cpi-breadth-prices.csv.gz automation/breadth-api-state.json
+          git add automation/barometer-state.json automation/expectations-state.json automation/cpi-breadth-weights.json automation/cpi-breadth-prices.csv.gz automation/breadth-api-state.json
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else

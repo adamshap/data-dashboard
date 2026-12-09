@@ -38,6 +38,19 @@ def expectations_due(state,now):
         return checked.tzinfo is None or now-checked>=timedelta(hours=6)
     except (KeyError,TypeError,ValueError):return True
 
+
+def wti_refresh_due(state, now):
+    """Let an hourly run cover a missed 5 p.m. Pacific oil refresh."""
+    local = now.astimezone(ZoneInfo('America/Los_Angeles'))
+    close = local.replace(hour=17, minute=0, second=0, microsecond=0)
+    if local < close:
+        return False
+    try:
+        checked = datetime.fromisoformat(state['wti_checked_at'])
+        return checked.tzinfo is None or checked < close
+    except (KeyError, TypeError, ValueError):
+        return True
+
 def ny_sce_needs_refresh(series, now):
     """Keep checking for the prior month's SCE after the release window opens."""
     today = now.astimezone(ZoneInfo('America/New_York')).date()

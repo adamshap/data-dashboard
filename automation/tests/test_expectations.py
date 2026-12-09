@@ -6,7 +6,8 @@ import unittest
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from expectations import parse_ny,parse_michigan,parse_market
-from source_status import expectations_due, ny_sce_needs_refresh, ny_sce_retry_due
+from source_status import expectations_due, ny_sce_needs_refresh, ny_sce_retry_due, wti_refresh_due
+from spending import parse_michigan as parse_michigan_sentiment
 
 class ExpectationsTests(unittest.TestCase):
     def test_michigan_rates_are_reported_not_transformed(self):
@@ -17,6 +18,36 @@ class ExpectationsTests(unittest.TestCase):
             self.assertEqual(item['family'],'Expectations')
             self.assertTrue(item['_rates']['monthly'].isna().all())
             self.assertTrue(item['_rates']['year'].isna().all())
+
+    def test_michigan_uses_the_official_release_until_the_csv_catches_up(self):
+        release = b'''<h1>Preliminary Results for December 2026</h1>
+          <table id="front_table">
+            <tr><td>Index of Consumer Sentiment</td><td>55.7</td><td>51.5</td></tr>
+            <tr><td>Current Economic Conditions</td><td>50.8</td><td>49.4</td></tr>
+            <tr><td>Index of Consumer Expectations</td><td>58.8</td><td>52.9</td></tr>
+          </table>
+          <a>Long-Run Inflation Expectations in Recent and Longer Historical Context</a>
+          <p>Year-ahead inflation expectations ticked down from 3.7% last month to 3.5% this month.
+          Long-run inflation expectations were unchanged at 3.2%.</p>'''
+        inflation = b'Month,YYYY,PX_MD,PX5_MD\nNovember,2026,3.7,3.3\n'
+        indexes = b'Month,YYYY,ICS_ALL\nNovember,2026,51.5\n'
+        components = b'Month,YYYY,ICC,ICE\nNovember,2026,49.4,52.9\n'
+        items = parse_michigan(inflation,release) + parse_michigan_sentiment(indexes,components,release)
+        self.assertEqual({item['through'] for item in items},{'2026-12'})
+        self.assertEqual({item['source_edition'] for item in items},{'preliminary'})
+        self.assertEqual([item['_rates']['reported'].iloc[-1] for item in items],[3.5,3.2,55.7,50.8,58.8])
+        final = parse_michigan(inflation+b'December,2026,3.6,3.2\n',release)
+        self.assertEqual(final[0]['_rates']['reported'].iloc[-1],3.6)
+        self.assertNotIn('source_edition',final[0])
+        with self.assertRaisesRegex(ValueError,'labeled current inflation estimate'):
+            parse_michigan(inflation,release.replace(b'to 3.5% this month',b'last month'))
+
+    def test_missed_evening_oil_check_is_covered_by_an_hourly_run(self):
+        before=datetime.fromisoformat('2026-12-09T00:55:00+00:00')
+        after=datetime.fromisoformat('2026-12-09T01:33:00+00:00')
+        self.assertFalse(wti_refresh_due({},before))
+        self.assertTrue(wti_refresh_due({'wti_checked_at':before.isoformat()},after))
+        self.assertFalse(wti_refresh_due({'wti_checked_at':'2026-12-08T17:10:00-08:00'},after))
 
     def test_ny_uses_median_expectations_and_distinct_horizons(self):
         rows=[[None]*14 for _ in range(4)]

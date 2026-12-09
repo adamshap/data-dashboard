@@ -4,6 +4,7 @@ import re
 from urllib.parse import urljoin
 import pandas as pd
 from openpyxl import load_workbook
+from michigan_release import with_latest_release
 
 NY_URL='https://www.newyorkfed.org/medialibrary/interactives/sce/sce/downloads/data/frbny-sce-data.xlsx'
 MICH_URL='https://www.sca.isr.umich.edu/files/tbmpx1px5.csv'
@@ -40,7 +41,7 @@ def parse_ny(raw):
             'Survey of Consumer Expectations, Federal Reserve Bank of New York: median expected inflation rate over a one-year period '+('starting now.' if n==1 else 'starting '+str(n-1)+' years from now.')+' This is a reported annual expectation, not an observed inflation change or an average over '+str(n)+' years.'))
     return result
 
-def parse_michigan(raw):
+def parse_michigan(raw, release=None):
     f=pd.read_csv(BytesIO(raw.replace(b'\r\r\n',b'\n')))
     if list(f.columns)!=['Month','YYYY','PX_MD','PX5_MD']:raise ValueError('Michigan expectations schema changed')
     dates=pd.to_datetime(f.Month.astype(str)+' '+f.YYYY.astype(str),format='%B %Y').dt.to_period('M')
@@ -48,9 +49,11 @@ def parse_michigan(raw):
     result=[]
     for key,name,column,horizon in [('exp_mich_1','Michigan · 1-year ahead','PX_MD','Next 12 months'),('exp_mich_5_10','Michigan · 5–10 years','PX5_MD','Annual inflation over next 5–10 years')]:
         values=pd.Series(pd.to_numeric(f[column],errors='coerce').values,index=pd.PeriodIndex(dates))
+        values,metadata=with_latest_release(values,key,release)
         if pd.isna(values.iloc[-1]):raise ValueError('Missing latest Michigan expectation')
         result.append(expectation(key,name,'Michigan Surveys of Consumers',horizon,values,
             'University of Michigan Surveys of Consumers: median expected price change, '+horizon.lower()+'. Reported annual percent; not seasonally adjusted. Historical gaps are preserved. Source: Surveys of Consumers, University of Michigan.'))
+        result[-1].update(metadata)
     return result
 
 def fetch_treasury_breakeven(fetch):

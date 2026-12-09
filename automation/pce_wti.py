@@ -63,16 +63,17 @@ def fetch_prices():
     return prices
 
 
-def update():
-    prices = fetch_prices()
+def save_prices(prices):
     # Store only reported trading-day prices. Weekends and holidays have no observations.
     normalized = ["observation_date,"+SERIES]
     normalized.extend(f"{day},{value:g}" for rows in prices.values() for day, value in rows)
-    temp = PATH.with_suffix(".tmp")
-    temp.write_text("\n".join(normalized)+"\n", encoding="utf-8", newline="\n")
-    temp.replace(PATH)
+    content = ("\n".join(normalized)+"\n").encode("utf-8")
+    if not PATH.exists() or PATH.read_bytes() != content:
+        temp = PATH.with_suffix(".tmp")
+        temp.write_bytes(content)
+        temp.replace(PATH)
     print("Daily WTI through", prices[max(prices)][-1][0])
 
 
 if __name__ == "__main__":
-    update()
+    save_prices(fetch_prices())

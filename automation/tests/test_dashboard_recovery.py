@@ -36,6 +36,11 @@ class DashboardRecoveryTests(unittest.TestCase):
         failed = run("2026-12-07T18:19:00Z", "failure")
         self.assertIn("ended in failure", retry_reason("update-pce-detail.yml", [failed], now, {}))
 
+    def test_retries_missed_late_market_close_refresh(self):
+        now = datetime.fromisoformat("2026-12-09T02:10:00+00:00")
+        early_run = run("2026-12-08T23:36:00Z")
+        self.assertIn("01:33:00", retry_reason("update-chart-price-curves.yml", [early_run], now, {}))
+
     def test_ny_survey_recovery_accounts_for_release_window(self):
         now = datetime.fromisoformat("2026-12-07T17:20:00+00:00")
         completed = run("2026-12-07T15:55:00Z")
