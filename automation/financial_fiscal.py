@@ -2,7 +2,7 @@
 import argparse
 import csv
 from calendar import monthrange
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from hashlib import sha256
@@ -716,7 +716,6 @@ def proxy_funds_rate():
 def funding_benchmarks():
     return federal_reserve_series((
         ("DPRIME", "Bank prime loan rate", "percent", "Percent", ("prime rate", "US prime rate", "bank prime")),
-        ("IORB", "Interest rate on reserve balances", "percent", "Percent", ("IORB rate", "interest on reserve balances")),
         ("DCPF3M", "90-day AA financial commercial paper rate", "percent", "Percent", ("90-day financial CP", "AA financial CP rate")),
         ("DCPN3M", "90-day AA nonfinancial commercial paper rate", "percent", "Percent", ("90-day nonfinancial CP", "AA nonfinancial CP rate")),
     ), 0, start="1950-01-01")
@@ -1027,6 +1026,9 @@ def safely(name, build, previous):
 
 
 def write_catalog(prefix, groups, members):
+    repeated = sorted(id for id, count in Counter(item["id"] for item, _ in members).items() if count > 1)
+    if repeated:
+        raise ValueError(f"{prefix} duplicate series IDs: {', '.join(repeated)}")
     present = {day for _, values in members for day in values}
     year, month = map(int, min(present).split("-"))
     last_y, last_m = map(int, max(present).split("-"))

@@ -89,6 +89,16 @@ class FinanceCatalogTests(unittest.TestCase):
             finance.write_catalog("test-", ["Test"], [item])
             self.assertEqual(original, (path.read_bytes(), path.stat().st_mtime_ns))
 
+    def test_duplicate_series_fail_before_writing_snapshot(self):
+        item = (dict(id="iorb", group="Test"), {"2026-10": 3})
+        with tempfile.TemporaryDirectory() as output, patch.object(finance, "ROOT", Path(output)):
+            finance.write_catalog("test-", ["Test"], [item])
+            paths = sorted(Path(output).iterdir())
+            original = [path.read_bytes() for path in paths]
+            with self.assertRaisesRegex(ValueError, "duplicate series IDs: iorb"):
+                finance.write_catalog("test-", ["Test"], [item, item])
+            self.assertEqual([path.read_bytes() for path in paths], original)
+
 
 if __name__ == "__main__":
     unittest.main()
