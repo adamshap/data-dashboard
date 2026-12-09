@@ -110,6 +110,15 @@ def run_case(page, case, url):
         current_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]")
         if any(abs(before - after) > 1 for before, after in zip(plot_size, current_size)):
             problem = f"plot resized from {plot_size} to {current_size}"
+    if not problem and case.get("checkColorSpectrum") and page.evaluate("desktopChartStyling()"):
+        page.locator("#legend .series-style-trigger").first.click()
+        spectrum = page.locator(".style-color-plane")
+        background = spectrum.evaluate("element => getComputedStyle(element).backgroundImage")
+        spectrum.hover()
+        if "linear-gradient" not in background or spectrum.evaluate(
+            "element => getComputedStyle(element).backgroundImage"
+        ) != background:
+            problem = "color spectrum disappears on hover"
     if not problem and case.get("checkTradeGold"):
         field = page.locator("#chart-command")
         field.fill(case["request"])

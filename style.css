@@ -1659,7 +1659,7 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
 .style-colors > button[aria-pressed="true"] { border-color:var(--option-color); }
 .style-lines { display:flex; gap:4px; margin-top:14px; padding:3px; border-radius:8px; background:#f0f4f6; }
 .style-custom-color { display:grid; gap:8px; margin:8px 0; }
-.style-color-plane { position:relative; width:100%; height:105px; padding:0; border:0; border-radius:6px; cursor:crosshair;
+.style-custom-color > .style-color-plane { position:relative; width:100%; height:105px; padding:0; border:0; border-radius:6px; cursor:crosshair;
   background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(var(--spectrum-hue,0) 100% 50%)); }
 .style-color-plane span { position:absolute; width:12px; height:12px; box-sizing:border-box; border:2px solid #fff;
   border-radius:50%; box-shadow:0 0 0 1px #243640; transform:translate(-50%,-50%); pointer-events:none; }
