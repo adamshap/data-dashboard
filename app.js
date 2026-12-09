@@ -106,6 +106,10 @@ if(savedView) {
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
+  const valueLabelSizes=Object.entries(savedView.chartText?.valueLabelSizes || {}).filter(([id,size])=>
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+)$/.test(id) &&
+    Number.isInteger(size) && size>=10 && size<=28);
+  if (valueLabelSizes.length) chartText.valueLabelSizes=Object.fromEntries(valueLabelSizes);
   const extraTitles=Object.entries(savedView.chartText?.extraAxisTitles || {}).filter(([id,title])=>
     /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+)$/.test(id) &&
     typeof title==="string" && title.trim().length && title.length<=120);
@@ -925,6 +929,8 @@ function valueScales(size, datasets = [], preferences = {}) {
       scale.title.text=[...new Set([...units,...plotted.map(d=>d.axisUnitLabel).filter(Boolean)])].join(" / ");
     }
     scale.beginAtZero=barAxes.has(id);
+    const labelSize=chartText.valueLabelSizes?.[id];
+    if (labelSize) scale.ticks={...scale.ticks,font:{...font,size:Math.round(size*labelSize/12)}};
   }
   for (const [id,bounds] of Object.entries(barAxisBounds(datasets.filter(d => barAxes.has(d.yAxisID))))) {
     const ticks={...scales[id].ticks,...bounds.ticks};Object.assign(scales[id],bounds);scales[id].ticks=ticks;
@@ -2223,27 +2229,28 @@ function hitsChartGridline(instance,{x,y}) {
   if (!scale?.options.display || x<area.left || x>area.right || y<area.top || y>area.bottom) return false;
   return scale.ticks.some((tick,i)=>tick.value!==0 && Math.abs(y-scale.getPixelForTick(i))<=4);
 }
+function hitsAxisTick(ctx,scale,x,y) {
+  if (!scale?.options.ticks?.display || y<scale.top-4 || y>scale.bottom+4) return false;
+  ctx.save();
+  const hit=scale.getLabelItems().some(({label,font,textOffset,options})=>{
+    const [labelX,labelY]=options.translation;
+    if (Math.abs(y-labelY-textOffset)>font.lineHeight/2+4) return false;
+    ctx.font=font.string;
+    const width=ctx.measureText(label).width;
+    const left=labelX-(options.textAlign==="right" ? width : options.textAlign==="left" ? 0 : width/2);
+    return x>=left-4 && x<=left+width+4;
+  });
+  ctx.restore();
+  return hit;
+}
 function chartAxisEditTarget(instance,{x,y}) {
-  const dates=instance.scales.x;
-  if (dates?.options.ticks.display && y>=dates.top && y<=dates.bottom) {
-    const ctx=instance.ctx;
-    ctx.save();
-    const dateHit=dates.getLabelItems().some(({label,font,textOffset,options})=>{
-      const [labelX,labelY]=options.translation;
-      if (Math.abs(y-labelY-textOffset)>font.lineHeight/2+4) return false;
-      ctx.font=font.string;
-      const width=ctx.measureText(label).width;
-      const left=labelX-(options.textAlign==="right" ? width : options.textAlign==="left" ? 0 : width/2);
-      return x>=left-5 && x<=left+width+5;
-    });
-    ctx.restore();
-    if (dateHit) return {kind:"date"};
-  }
+  if (hitsAxisTick(instance.ctx,instance.scales.x,x,y)) return {kind:"date"};
   const vertical=Object.values(instance.scales).filter(scale=>scale.axis==="y" && scale.options.display!==false);
   for (const scale of vertical) {
     const {position,title}=scale.options;
     if (!["left","right"].includes(position) || scale.left>=scale.right ||
-        x<scale.left || x>=scale.right || y<scale.top || y>scale.bottom) continue;
+        x<scale.left || x>=scale.right || y<scale.top-4 || y>scale.bottom+4) continue;
+    if (hitsAxisTick(instance.ctx,scale,x,y)) return {kind:"value",id:scale.id};
     const primary=vertical.find(axis=>axis.options.position===position);
     return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:title?.text || ""};
   }
@@ -4468,19 +4475,24 @@ function openAxisEditMenu(target,anchor) {
     });
     document.body.append(axisEditMenu);
   }
-  if (target.kind==="date") {
-    axisEditMenu.setAttribute("aria-label","Date label font size");
-    axisEditMenu.innerHTML='<div class="chart-axis-font"><button type="button" aria-label="Decrease date label size">−</button><output aria-live="polite"></output><button type="button" aria-label="Increase date label size">+</button></div>';
+  if (target.kind==="date" || target.kind==="value") {
+    const dates=target.kind==="date";
+    const label=dates ? "date label" : "y-axis number";
+    const getSize=()=>(dates ? chartText.dateLabelSize : chartText.valueLabelSizes?.[target.id]) || 12;
+    axisEditMenu.setAttribute("aria-label",dates ? "Date label font size" : "Y-axis number font size");
+    axisEditMenu.innerHTML='<div class="chart-axis-font"><button type="button" aria-label="Decrease '+label+' size">−</button><output aria-live="polite"></output><button type="button" aria-label="Increase '+label+' size">+</button></div>';
     const [smaller,larger]=axisEditMenu.querySelectorAll("button");
     const showSize=()=>{
-      const size=chartText.dateLabelSize || 12;
+      const size=getSize();
       axisEditMenu.querySelector("output").textContent=size+" px";
       smaller.disabled=size<=10;
       larger.disabled=size>=28;
     };
     for (const [button,change] of [[smaller,-2],[larger,2]]) button.onclick=()=>{
       const before=captureChartEdit();
-      chartText.dateLabelSize=Math.max(10,Math.min(28,(chartText.dateLabelSize || 12)+change));
+      const size=Math.max(10,Math.min(28,getSize()+change));
+      if (dates) chartText.dateLabelSize=size;
+      else (chartText.valueLabelSizes ||= {})[target.id]=size;
       draw();
       showSize();
       rememberChartEdit(before);

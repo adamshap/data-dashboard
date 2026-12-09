@@ -9,7 +9,7 @@ const ismi = { id: "ismi", name: "ISMI", measure_type: "momentum", rates: {repor
 const pce = {id:"headline",rates:{year:[3.8],monthly:[.3]}};
 const forecast = {id:"forecast",measure_type:"expectation",rates:{reported:[2.5]}};
 const rate = {value:"monthly",options:[],closest:()=>({}),replaceChildren(...options){this.options=options}};
-const ctx = vm.createContext({data:{series:[ismi,pce,forecast]},selected:["headline","ismi"],previousRate:"year",chartRates:{headline:"monthly"},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},axisLabel:()=>"Percent",format:String});
+const ctx = vm.createContext({data:{series:[ismi,pce,forecast]},selected:["headline","ismi"],previousRate:"year",chartRates:{headline:"monthly"},chartText:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},axisLabel:()=>"Percent",format:String});
 vm.runInContext(functions,ctx);
 assert.equal(ctx.observationLabel({source_period:"2026 Q4",through:"2026-11"}),"2026 Q4");
 assert.equal(ctx.observationLabel({source_as_of:"2026-11-27",through:"2026-11"}),"Nov 27, 2026");
@@ -44,6 +44,14 @@ for(const size of [12,24]){
  assert.equal(scales.ismi.grid.drawOnChartArea,false);
  assert.equal(scales.y.display,true);
 }
+ctx.chartText.valueLabelSizes={y:16};
+assert.equal(ctx.valueScales(12).y.ticks.font.size,16);
+assert.equal(ctx.valueScales(12).y.title.font.size,12);
+assert.equal(ctx.valueScales(40).y.ticks.font.size,53);
+assert.equal(ctx.valueScales(40).ismi.ticks.font.size,40);
+ctx.chartText.valueLabelSizes={right:14};
+assert.equal(ctx.valueScales(12).right.ticks.font.size,14);
+assert.equal(ctx.valueScales(12).y.ticks.font.size,12);
 ctx.syncRateMode();assert.equal(rate.value,"series");
 assert.equal(ctx.hasSeriesRates(ismi),false);
 assert.equal(ctx.hasSeriesRates(forecast),false);

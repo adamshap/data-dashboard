@@ -35,6 +35,12 @@ const axisChart={scales:{
 assert.equal(ctx.chartAxisEditTarget(axisChart,{x:60,y:35}).key,"y");
 assert.equal(ctx.chartAxisEditTarget(axisChart,{x:310,y:35}).key,"right");
 assert.equal(ctx.chartAxisEditTarget(axisChart,{x:140,y:35}),undefined);
+axisChart.ctx={save(){},restore(){},measureText:()=>({width:18})};
+axisChart.scales.y.options.ticks={display:true};
+axisChart.scales.y.getLabelItems=()=>[{label:"2.6",font:{string:"12px sans-serif",lineHeight:14},textOffset:0,
+  options:{translation:[64,55],textAlign:"right"}}];
+assert.equal(ctx.chartAxisEditTarget(axisChart,{x:56,y:55}).kind,"value");
+assert.equal(ctx.chartAxisEditTarget(axisChart,{x:9,y:55}).kind,"title");
 const mixedChart = {
   data: {datasets:[{seriesId:"headline"},{seriesId:"core"}]},
   getSortedVisibleDatasetMetas:()=>[
