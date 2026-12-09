@@ -893,7 +893,7 @@ function labeledAxes(scales,size) {
 function chartHeading() {
   return {display:Boolean(chartText.title),text:chartText.title || "",font:{family:"Source Sans",size:20,weight:"500"}};
 }
-function valueScales(size, datasets = [], preferences = {}) {
+function valueScales(size, datasets = [], preferences = {}, labelSizes = {}) {
   const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
   const scales={
     y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},
@@ -929,7 +929,7 @@ function valueScales(size, datasets = [], preferences = {}) {
       scale.title.text=[...new Set([...units,...plotted.map(d=>d.axisUnitLabel).filter(Boolean)])].join(" / ");
     }
     scale.beginAtZero=barAxes.has(id);
-    const labelSize=chartText.valueLabelSizes?.[id];
+    const labelSize=labelSizes[id];
     if (labelSize) scale.ticks={...scale.ticks,font:{...font,size:Math.round(size*labelSize/12)}};
   }
   for (const [id,bounds] of Object.entries(barAxisBounds(datasets.filter(d => barAxes.has(d.yAxisID))))) {
@@ -3064,7 +3064,7 @@ function draw() {
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
   if (chart) {
-    const scales = valueScales(12,cfg.datasets,chartYBounds);
+    const scales = valueScales(12,cfg.datasets,chartYBounds,chartText.valueLabelSizes);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
     if (!scales.analysis && chart.options.scales.analysis) delete chart.options.scales.analysis;
     for (const id of Object.keys(chart.options.scales))
@@ -3137,7 +3137,7 @@ function draw() {
             },
           },
         },
-        ...valueScales(12,cfg.datasets,chartYBounds),
+        ...valueScales(12,cfg.datasets,chartYBounds,chartText.valueLabelSizes),
       },12),
     },
   });
@@ -4234,7 +4234,7 @@ async function createChartPNG(title = chartTitle()) {
   plot.width = 2200;
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
-  const scales=valueScales(40,datasets,chartYBounds);
+  const scales=valueScales(40,datasets,chartYBounds,chartText.valueLabelSizes);
   for (const [id,scale] of Object.entries(scales)) {
     const units=new Set(datasets.filter(d=>d.yAxisID===id).map(d=>d.pngUnit).filter(Boolean));
     if (units.size && [...units].every(unit=>unit==="pp" || unit==="%"))
