@@ -27,7 +27,8 @@ SNAPSHOT = """async text => {
         clarifies: Boolean(reply.choiceKey || reply.completion || reply.stylePrompt),
         selected, rendered: rendered.map(line => line.seriesId),
         axes: rendered.map(line => line.yAxisID),
-        analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency}) => ({kind, ids, level, growth, window, frequency})),
+        analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize}) =>
+            ({kind, ids, level, growth, window, frequency, annualize})),
         rates: chartRates, scatterX: scatterView?.x?.id,
         start: $("start").value, end: $("end").value,
         axisLabels: Object.fromEntries(Object.entries(chartText).filter(([key]) => key !== "title")),
@@ -47,6 +48,8 @@ def check_result(result, expected):
     statements = {
         "series": (sorted(result["selected"]) == sorted(expected.get("series", []))
                    and set(result["rendered"]) == set(expected.get("series", []))),
+        "selected": sorted(result["selected"]) == sorted(expected.get("selected", [])),
+        "rendered": set(result["rendered"]) == set(expected.get("rendered", [])),
         "message": all(part in result["message"] for part in expected.get("message", [])),
         "analysis": any(all(item.get(key) == value for key, value in expected.get("analysis", {}).items())
                         for item in result["analyses"]),

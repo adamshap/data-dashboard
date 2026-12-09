@@ -4007,7 +4007,9 @@ function pngUnitLabel(unit) {
 }
 function pngAnalysisUnits(command,dataset) {
   // Nested transformations use the basis of their input, even after changing the original chart's rate.
-  if (command.kind==="periodGrowth") return {unit:"%",horizon:{year:"y/y",month:"m/m",quarter:"q/q"}[command.growth]};
+  if (command.kind==="periodGrowth") return {unit:"%",horizon:command.window===undefined
+    ? {year:"y/y",month:"m/m",quarter:"q/q"}[command.growth]
+    : growthWindowLabel(command)+(command.annualize ? " ann." : "")};
   const origin=command.seriesInput || command.gapInput;
   const inherited=origin && pngAnalysisUnits(origin,dataset);
   if (["pceExclusion","cpiExclusion"].includes(command.kind)) return {unit:"%",horizon:pngHorizon(command.exclusionRate,command.quarterly)};
@@ -5424,11 +5426,39 @@ function analysisInput(command, items, rate) {
   }
   return {dates,values,sample,other:other && selectPeriod(other),period};
 }
+const growthMonths={month:1,quarter:3,year:12};
+function growthWindowLabel({window,frequency}) {
+  return window+"-"+frequency;
+}
+function compoundPublishedGrowth(rates,lag,annualize,quarterly) {
+  const inputs=quarterly ? [["three",3,4],["six",6,2],["year",12,1]] :
+    [["monthly",1,1],["annualized",1,12],["three",3,4],["six",6,2],["year",12,1]];
+  let values;
+  for (const [key,step,sourcePower] of inputs) {
+    const observations=rates[key];
+    if (lag%step || !observations?.some(Number.isFinite)) continue;
+    const totals=[],gaps=[];
+    const power=annualize ? 12/lag : 1;
+    const candidate=observations.map((observation,i)=>{
+      const available=Number.isFinite(observation) && observation>-100;
+      totals[i]=(totals[i-step] ?? 0)+(available ? Math.log1p(observation/100)/sourcePower : 0);
+      gaps[i]=(gaps[i-step] ?? 0)+Number(!available);
+      if (i<lag || gaps[i]!==gaps[i-lag]) return null;
+      const change=100*Math.expm1((totals[i]-totals[i-lag])*power);
+      return Number.isFinite(change) ? change : null;
+    });
+    values=values ? values.map((value,i)=>value ?? candidate[i]) : candidate;
+  }
+  return values;
+}
 function periodGrowthValues(command) {
   const dates=data.dates, source=data.series.find(item=>item.id===command.ids[0]);
   if (!source) return null;
+  const custom=command.window!==undefined;
+  const lag=custom ? command.window*growthMonths[command.frequency] : growthMonths[command.growth];
+  if (!Number.isSafeInteger(lag) || lag<1 || lag>=dates.length) return null;
   const quarterly=command.growth==="quarter" || command.sourceQuarterly;
-  if (command.growth==="month" && quarterly) return null;
+  if ((quarterly && lag%3) || (custom && source.frequency==="Annual" && lag%12)) return null;
   const input={dates};
   const item=quarterly ? asQuarterlySeries(source,dates) : source;
   let levels;
@@ -5445,19 +5475,24 @@ function periodGrowthValues(command) {
   } else {
     const native=command.growth==="quarter" ? item.rates.three :
       item.rates[command.growth==="month" ? "monthly" : "year"];
-    if (!item.rates.reported && native?.some(Number.isFinite)) {
+    if (!custom && !item.rates.reported && native?.some(Number.isFinite)) {
       const values=command.growth==="quarter" ? native.map(v=>Number.isFinite(v) && v>=-100
         ? 100*Math.expm1(Math.log1p(v/100)/4) : null) : native;
       return {input,values};
     }
     levels=item.levels?.some(Number.isFinite) ? item.levels : item.rates.reported;
+    if (custom && !levels?.some(Number.isFinite)) {
+      const values=compoundPublishedGrowth(item.rates,lag,command.annualize,quarterly);
+      return values && {input,values};
+    }
   }
   if (!levels) return null;
-  const lag={month:1,quarter:3,year:12}[command.growth];
   const values=levels.map((value,i)=>{
     const previous=levels[i-lag];
-    return Number.isFinite(value) && Number.isFinite(previous) && previous>0
-      ? 100*(value/previous-1) : null;
+    if (!Number.isFinite(value) || !Number.isFinite(previous) || previous<=0) return null;
+    const ratio=value/previous;
+    const change=command.annualize ? Math.expm1(Math.log(ratio)*12/lag) : ratio-1;
+    return Number.isFinite(change) ? 100*change : null;
   });
   return {input,values};
 }
@@ -5523,19 +5558,45 @@ async function requestedMonthlyFrequency(input,command) {
   }
   return null;
 }
-async function takePeriodGrowth(growth) {
-  if (treasuryCurveQuery || recessionQuery) return {error:"Choose a calendar-date chart to change its growth rate."};
-  const unit={year:"Y/Y",month:"M/M",quarter:"Q/Q"}[growth];
+async function takePeriodGrowth(command) {
+  const {growth,window,frequency,annualize,series,mode}=command;
+  const custom=window!==undefined;
+  if (treasuryCurveQuery || recessionQuery || (custom && (scatterView || contributionStack)))
+    return {error:"Choose a time-series chart to change its growth rate."};
+  const lag=custom && window*growthMonths[frequency];
+  if (custom && (!Number.isSafeInteger(lag) || lag<1)) return {error:"Choose a positive whole-number window in months, quarters, or years."};
+  const unit=custom ? growthWindowLabel(command) : {year:"Y/Y",month:"M/M",quarter:"Q/Q"}[growth];
+  const description=unit+(annualize ? " annualized percentage change" : " percentage change");
+  const add=mode==="add", newChart=mode==="new";
   const raw=selected.map(id=>data.series.find(s=>s.id===id));
   const original=chartAnalysis.filter(s=>!["reference","benchmark"].includes(s.kind));
-  if (!original.length && raw.length && growth!=="quarter") {
+  if (!custom && !original.length && raw.length && growth!=="quarter") {
     const rate=growth==="year" ? "year" : "monthly";
     const items=chartSeries();
     if (items.every(s=>commandRateChoice(s,rate)===rate))
       return formatPlottedSeries({rate},items);
   }
-  const next=[],replaced=new Set(),failed=[];
-  const sources=[...raw.map(item=>({item})),...original.map(line=>({line}))];
+  const next=[],replaced=new Set(),failed=[],incompatible=[];
+  let sources=[...raw.map(item=>({item})),...original.map(line=>({line}))];
+  if (series) {
+    const line=!newChart && original.find(entry=>commandSeriesKey(entry.label)===commandSeriesKey(series));
+    if (line) sources=[{line}];
+    else {
+      if (chartGenie && !includeCommandCatalogs) {
+        includeCommandCatalogs=true;
+        await load();
+      }
+      const resolved=await interpretChartGenie("show "+series);
+      const operand=["range","select"].includes(resolved?.action) ? resolved.series || series : series;
+      const match=findCommandSeries(operand,data.series);
+      if (!match.series) return {...match,keepChart:true};
+      const snapshot=data, request=selectionRequest, id=match.series.id;
+      try {await DashboardData.ensure(snapshot,[id]);}
+      catch {return {error:"Could not load the history for "+legendSeriesName(match.series)+"."};}
+      if (data!==snapshot || selectionRequest!==request) return {error:"The chart changed while loading the series. Try again."};
+      sources=[{item:data.series.find(item=>item.id===id)}];
+    }
+  }
   for (const {item,line} of sources) {
     const prior=line?.kind==="periodGrowth" ? line : null;
     const source=prior ? prior.seriesInput : line;
@@ -5543,18 +5604,28 @@ async function takePeriodGrowth(growth) {
     const nativeQuarter=ids.some(id=>data.series.find(s=>s.id===id)?.frequency==="Quarterly");
     const sourceQuarterly=prior?.sourceQuarterly ?? (nativeQuarter || source?.quarterly===true);
     const name=prior?.sourceLabel || source?.label || legendSeriesName(item || data.series.find(s=>s.id===ids[0]));
+    const step=data.series.find(s=>s.id===ids[0])?.frequency==="Annual" ? 12 : sourceQuarterly ? 3 : 1;
+    if (custom && lag%step) {
+      incompatible.push(name+" needs a window in whole "+(step===12 ? "years" : "quarters")+".");
+      continue;
+    }
     const entry={kind:"periodGrowth",growth,ids,sourceQuarterly,sourceLabel:name,sourceUnit:"percent",
-      label:name+" · "+unit+" % change",...(source ? {seriesInput:source} : {}),
+      ...(custom ? {window,frequency,annualize} : {}),
+      label:name+" · "+unit+(annualize ? " ann. % change" : " % change"),...(source ? {seriesInput:source} : {}),
       style:line?.style || (item && chartStyles[item.id]),axis:line?.axis || (item && chartAxes[item.id])};
     if (!periodGrowthValues(entry)?.values.some(Number.isFinite)) {failed.push(name);continue;}
-    next.push(entry);
-    replaced.add(item ? item.id : line);
+    if (!custom || !next.some(existing=>existing.label===entry.label &&
+      existing.ids.join()===entry.ids.join() && existing.seriesInput===entry.seriesInput)) next.push(entry);
+    if (!add) replaced.add(item ? item.id : line);
   }
-  if (!next.length) return {error:failed.length ? "No comparable observations for "+unit+" growth in "+failed.join(", ")+".":"Plot a series first."};
-  const retained=chartAnalysis.filter(line=>!replaced.has(line));
+  const unavailable=[...incompatible];
+  if (failed.length) unavailable.push("No comparable observations for "+description+" in "+failed.join(", ")+".");
+  if (!next.length) return {error:unavailable.join(" ") || "Plot a series first or name a series."};
+  const retained=newChart ? [] : chartAnalysis.filter(line=>!replaced.has(line) &&
+    !(add && line.kind==="periodGrowth" && next.some(entry=>entry.label===line.label && entry.ids.join()===line.ids.join())));
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...next);
-  await changeSelection(selected.filter(id=>!replaced.has(id)));
-  return {message:"Showing "+unit+" percentage change."+ (failed.length ? " Unavailable for "+failed.join(", ")+".":"")};
+  await changeSelection(newChart ? [] : selected.filter(id=>!replaced.has(id)),{newChart});
+  return {message:["Showing "+description+".",...unavailable].join(" ")};
 }
 function deriveChartValues(command, items, rate) {
   if (command.kind==="residualized") {
@@ -5743,7 +5814,8 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       ...original,label,type,order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       ...(command.kind==="residualized" ? {directLabel:label} : {}),
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
-      yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,spanGaps:false,
+      yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,
+      spanGaps:command.kind==="periodGrowth" && command.window!==undefined && (primary.frequency==="Annual" || command.sourceQuarterly && !quarterlyChart()),
       ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
@@ -8929,7 +9001,7 @@ async function executeChartCommand(input,prepared) {
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
   const parsed=prepared!==undefined ? prepared : await interpretChartGenie(input);
-  if (parsed?.action==="periodGrowth") return takePeriodGrowth(parsed.growth);
+  if (parsed?.action==="periodGrowth") return takePeriodGrowth(parsed);
   if (parsed?.action==="alignDataStart") {
     const datasets=chart?.data.datasets.filter((line,index)=>chart.isDatasetVisible(index) &&
       !["benchmark","reference"].includes(chartAnalysis[line.analysisIndex]?.kind)) || [];
@@ -9758,6 +9830,7 @@ function initChartCommands() {
     ["Series analysis",[
       buttonFor("Normalize Core PCE to 100 in January 2020","","Core PCE · Jan 2020 = 100"),
       buttonFor("Add a 4-period moving average of this series","","Moving average"),
+      ...(chartGenie ? [buttonFor("36m ar","","36-month annualized change")] : []),
       buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
       buttonFor("Detrend this series using a linear trend","","Detrend"),
       ...(chartGenie ? [buttonFor("Residualize CPI inflation on unemployment and the federal funds rate","","Residualize CPI inflation")] : []),
