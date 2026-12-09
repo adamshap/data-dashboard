@@ -104,6 +104,12 @@ if(savedView) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
+  const dateLabelSize=savedView.chartText?.dateLabelSize;
+  if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
+  const extraTitles=Object.entries(savedView.chartText?.extraAxisTitles || {}).filter(([id,title])=>
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+)$/.test(id) &&
+    typeof title==="string" && title.trim().length && title.length<=120);
+  if (extraTitles.length) chartText.extraAxisTitles=Object.fromEntries(extraTitles);
   const positions=Object.entries(savedView.chartText?.seriesLabelPositions || {}).filter(([key,position])=>
     /^(?:series|analysis):.{1,320}$/.test(key) && Array.isArray(position) && position.length===2 &&
     position.every(value=>Number.isFinite(value) && value>=0 && value<=1));
@@ -873,6 +879,10 @@ function labeledAxes(scales,size) {
   for (const [key,axis] of [["x",scales.x],["y",left],["right",right]]) {
     if (axis && chartText[key])
       axis.title={...axis.title,display:true,text:chartText[key],font:{family:"Source Sans",size}};
+  }
+  for (const [id,axis] of vertical) {
+    const title=chartText.extraAxisTitles?.[id];
+    if (title) axis.title={...axis.title,display:true,text:title,font:{family:"Source Sans",size}};
   }
   return scales;
 }
@@ -2213,6 +2223,55 @@ function hitsChartGridline(instance,{x,y}) {
   if (!scale?.options.display || x<area.left || x>area.right || y<area.top || y>area.bottom) return false;
   return scale.ticks.some((tick,i)=>tick.value!==0 && Math.abs(y-scale.getPixelForTick(i))<=4);
 }
+function chartAxisEditTarget(instance,{x,y}) {
+  const dates=instance.scales.x;
+  if (dates?.options.ticks.display && y>=dates.top && y<=dates.bottom) {
+    const ctx=instance.ctx;
+    ctx.save();
+    const dateHit=dates.getLabelItems().some(({label,font,textOffset,options})=>{
+      const [labelX,labelY]=options.translation;
+      if (Math.abs(y-labelY-textOffset)>font.lineHeight/2+4) return false;
+      ctx.font=font.string;
+      const width=ctx.measureText(label).width;
+      const left=labelX-(options.textAlign==="right" ? width : options.textAlign==="left" ? 0 : width/2);
+      return x>=left-5 && x<=left+width+5;
+    });
+    ctx.restore();
+    if (dateHit) return {kind:"date"};
+  }
+  const vertical=Object.values(instance.scales).filter(scale=>scale.axis==="y" && scale.options.display!==false);
+  for (const scale of vertical) {
+    const {position,title}=scale.options;
+    if (!["left","right"].includes(position) || !title.display || !title.text ||
+        x<scale.left || x>scale.right || y<scale.top || y>scale.bottom) continue;
+    const fontSize=title.font?.size || 12;
+    const edge=position==="left" ? x-scale.left : scale.right-x;
+    const padding=typeof title.padding==="number" ? title.padding : title.padding?.top ?? 4;
+    if (edge>fontSize*1.4+padding+4) continue;
+    const ctx=instance.ctx;
+    ctx.save();
+    ctx.font=fontSize+"px "+(title.font?.family || "Source Sans");
+    const length=ctx.measureText(title.text).width;
+    ctx.restore();
+    if (Math.abs(y-(scale.top+scale.bottom)/2)>length/2+10) continue;
+    const primary=vertical.find(axis=>axis.options.position===position);
+    return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:title.text};
+  }
+}
+const chartAxisEditPlugin={
+  id:"chartAxisEdit",
+  beforeEvent(instance,{event}) {
+    if (!desktopChartStyling() || event.native?.pointerType==="touch" ||
+        !["mousemove","click"].includes(event.type)) return;
+    const target=chartAxisEditTarget(instance,event);
+    if (target) instance.canvas.style.cursor="pointer";
+    else if (instance.canvas.style.cursor==="pointer") instance.canvas.style.cursor="";
+    if (!target || event.type!=="click") return;
+    const rect=instance.canvas.getBoundingClientRect();
+    openAxisEditMenu(target,{left:rect.left+event.x,bottom:rect.top+event.y});
+    return false;
+  }
+};
 function scatterAxis(ref,quarterly) {
   if (ref.analysis) {
     const index=chartAnalysis.findIndex(line=>line.label===ref.analysis);
@@ -3016,6 +3075,7 @@ function draw() {
     chart.options.scales.x.offset = hasBars;
     chart.options.scales.x.stacked = hasContributionStack;
     chart.options.scales.x.title = {display:false};
+    chart.options.scales.x.ticks.font.size=chartText.dateLabelSize || 12;
     labeledAxes(chart.options.scales,12);
     chart.options.plugins.title=chartHeading();
     chart.config.type = chartType;
@@ -3027,7 +3087,7 @@ function draw() {
     return;
   }
   chart = new Chart($("chart"), {
-    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,...(chartGenie ? [genieTooltipInteraction] : [])],
+    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,...(chartGenie ? [chartAxisEditPlugin,genieTooltipInteraction] : [])],
     type: chartType,
     data: cfg,
     options: {
@@ -3073,7 +3133,7 @@ function draw() {
           ticks: {
             maxTicksLimit: responsiveTickLimit(window.innerWidth),
             maxRotation: 0,
-            font: { family: "Source Sans", size: 12 },
+            font: { family: "Source Sans", size: chartText.dateLabelSize || 12 },
             callback: function (value) {
               const d = this.getLabelForValue(value);
               return chartDateLabel(d);
@@ -4211,7 +4271,7 @@ async function createChartPNG(title = chartTitle()) {
           ticks: {
             maxTicksLimit: 7,
             maxRotation: 0,
-            font: { size: 40, family: "Source Sans" },
+            font: { size: Math.round(40*(chartText.dateLabelSize || 12)/12), family: "Source Sans" },
             callback: function (v) {
               return chartDateLabel(this.getLabelForValue(v));
             },
@@ -4408,7 +4468,60 @@ setInterval(() => {
 }, 300000);
 
 
-let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu;
+let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu, axisEditMenu;
+function openAxisEditMenu(target,anchor) {
+  if (!axisEditMenu) {
+    axisEditMenu=document.createElement("dialog");
+    axisEditMenu.className="chart-style-menu chart-axis-edit-menu";
+    axisEditMenu.addEventListener("click",event=>{
+      if (event.target===axisEditMenu) axisEditMenu.close();
+    });
+    document.body.append(axisEditMenu);
+  }
+  if (target.kind==="date") {
+    axisEditMenu.setAttribute("aria-label","Date label font size");
+    axisEditMenu.innerHTML='<div class="chart-axis-font"><button type="button" aria-label="Decrease date label size">−</button><output aria-live="polite"></output><button type="button" aria-label="Increase date label size">+</button></div>';
+    const [smaller,larger]=axisEditMenu.querySelectorAll("button");
+    const showSize=()=>{
+      const size=chartText.dateLabelSize || 12;
+      axisEditMenu.querySelector("output").textContent=size+" px";
+      smaller.disabled=size<=10;
+      larger.disabled=size>=28;
+    };
+    for (const [button,change] of [[smaller,-2],[larger,2]]) button.onclick=()=>{
+      const before=captureChartEdit();
+      chartText.dateLabelSize=Math.max(10,Math.min(28,(chartText.dateLabelSize || 12)+change));
+      draw();
+      showSize();
+      rememberChartEdit(before);
+    };
+    showSize();
+  } else {
+    axisEditMenu.setAttribute("aria-label","Edit y-axis label");
+    axisEditMenu.innerHTML='<form><label>Y-axis label<input type="text" maxlength="120" autofocus></label><button type="submit">Apply</button></form>';
+    const form=axisEditMenu.querySelector("form"), input=form.querySelector("input");
+    input.value=target.text;
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const before=captureChartEdit(), text=input.value.trim();
+      if (target.key) {
+        if (text) chartText[target.key]=text;
+        else delete chartText[target.key];
+      } else {
+        const titles=chartText.extraAxisTitles ||= {};
+        if (text) titles[target.id]=text;
+        else delete titles[target.id];
+      }
+      axisEditMenu.close();
+      draw();
+      rememberChartEdit(before);
+    };
+  }
+  axisEditMenu.showModal();
+  axisEditMenu.style.left=Math.max(12,Math.min(anchor.left,innerWidth-axisEditMenu.offsetWidth-12))+"px";
+  axisEditMenu.style.top=Math.max(12,Math.min(anchor.bottom+8,innerHeight-axisEditMenu.offsetHeight-12))+"px";
+  axisEditMenu.querySelector("input")?.select();
+}
 function openGridlineMenu(anchor) {
   if (!gridlineMenu) {
     gridlineMenu=document.createElement("dialog");
