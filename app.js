@@ -10038,7 +10038,6 @@ function initChartCommands() {
       buttonFor("PCE less used cars",""),
       ...(chartGenie ? [buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart")] : []),
       ...(chartGenie ? [buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart")] : []),
-      ...(chartGenie ? [buttonFor("Real labor income growth since 2018","","Real labor income")] : []),
       ...(chartGenie ? [buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")] : []),
       ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
       ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
