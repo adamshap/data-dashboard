@@ -89,6 +89,8 @@
   {"group": "labor flows", "request": "shwo U -> E rate?", "result": {"series": ["lns17100000_rate"]}},
   {"group": "reference lines", "setup": ["show core PCE", "add a 2% target"], "request": "replace the target with 3.5%", "result": {"analysis": {"kind": "reference", "level": 3.5}}},
   {"group": "Residualization", "request": "Residualize CPI inflation on unemployment and the federal funds rate", "result": {"message": ["Residuals are centered at the sample mean"], "analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},
+  {"group": "Residualization", "request": "res core wrt oil prices", "result": {"analysis": {"kind": "residualized", "ids": ["core","commodity_wti"]}}},
+  {"group": "Residualization", "setup": ["compare CPI and unemployment", "make this a scatter"], "request": "res core wrt oil prices", "result": {"analysis": {"kind": "residualized", "ids": ["core","commodity_wti"]}}},
   {"group": "Residualization", "request": "resid CPI ~ UR + FFR", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},
   {"group": "Residualization", "setup": ["show CPI inflation"], "request": "rez it wrt unemployment and fed funds", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},
   {"group": "Residualization", "setup": ["show CPI inflation"], "request": "res wrt UR and FFR", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},

@@ -6059,18 +6059,20 @@ function deriveResidualizedValues(command,items,rate,quarterly) {
 }
 async function addResidualizedSeries(command) {
   const error=message=>({error:message,keepChart:true});
-  if (scatterView || briefingView || treasuryCurveQuery || recessionQuery)
-    return error("Open a time-series chart before residualizing a series.");
   if (!command.controls) return error("Name the controls, for example “residualize CPI inflation on unemployment and the federal funds rate.”");
   const snapshot=data, request=selectionRequest;
   const catalog=snapshot.series.filter(series=>!series.unavailable);
   const plotted=selected.map(id=>catalog.find(series=>series.id===id)).filter(Boolean);
   const implicit=/^(?:it|(?:this|that)(?: series| line)?|(?:the )?(?:current|plotted) (?:series|line)|the series)?$/i.test(command.series);
+  if (implicit && (scatterView || briefingView || treasuryCurveQuery || recessionQuery))
+    return error("Name the time series you want to residualize.");
   const targetKey="residualize:outcome";
   const chosen=commandChoiceOverrides?.get(targetKey);
   if (implicit && plotted.length>1 && !chosen)
     return {error:"Which series should I residualize?",choiceKey:targetKey,candidates:plotted,keepChart:true};
   const lookup=text=>text.replace(/^the /i,"")
+    .replace(/^core$/i,"[core]")
+    .replace(/^oil prices?$/i,"[commodity_wti]")
     .replace(/^(?:(?:effective )?fed(?:eral)? funds(?: rate)?|ffr|effr)$/i,"[effective_fed_funds]")
     .replace(/^ur$/i,"[unrate]")
     .replace(/^ppi$/i,"[ppi]");
@@ -6116,6 +6118,9 @@ async function addResidualizedSeries(command) {
   if (existing<0 && chartAnalysis.length>=5) return error("Remove an analysis line before adding another.");
   if (existing>=0) Object.assign(chartAnalysis[existing],entry);
   else chartAnalysis.push(entry);
+  scatterView=undefined;
+  briefingView=undefined;
+  if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
   draw();renderSources();
   const redundant=fitted.rank<controls.length ? " Constant or redundant controls were dropped from the fit." : "";
   return {message:"Added "+entry.label+" using "+analysisObservationCount(fitted.observations)+
@@ -9884,6 +9889,10 @@ function initChartCommands() {
     if (submitted!==input.value || input.readOnly) return {status:"failed",reason:"Superseded before execution."};
     const parts=interpretation.commands.map(command=>command.text);
     if (!parts.length) {markUnanswered(true);result.textContent="Enter a chart question.";return {status:"clarification",reason:result.textContent};}
+    if (localCommand?.action==="residualize") {
+      pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
+      return submitCommands(parts,new Map(),new Map([[submitted,localCommand]]));
+    }
     if (correctableEdit?.awaitingName && parts.length===1 &&
         !/^(?:plot|show|compare|undo|scratch|remove|add|drop|make|put|change|graph|chart)\b/i.test(submitted)) {
       const edit=correctableEdit, answer=interpretation.commands[0]?.command;
