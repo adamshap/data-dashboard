@@ -46,6 +46,7 @@ jobs:
           node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js
           node automation/tests/test_trade_requests.mjs
+          node automation/tests/test_labor_economist_requests.mjs
           node automation/tests/test_date_range_picker.js
           node automation/tests/test_date_slider.js
           node automation/tests/test_source_details.js

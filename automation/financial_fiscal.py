@@ -55,7 +55,7 @@ FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve sp
                     "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes",
                     "Household wealth", "Wealth distribution", TRADE_GROUP,
                     "Commercial bank credit", "Money stock", "Reserve aggregates", "Market valuation",
-                    "Chicago Fed labor market indicators", "Housing market")
+                    "Chicago Fed labor market indicators", "Housing market", "Labor market")
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
@@ -271,6 +271,19 @@ def financial_stress():
                    "Monthly average of the daily global financial stress index. Positive values indicate above-average stress.",
                    monthly_average(values), aliases=("financial stress", "market stress", "financial stress index", "OFR FSI"),
                    unit="index_level", horizon="Index")]
+
+
+def involuntary_part_time():
+    code = "LNS12032194"
+    url = "https://fred.stlouisfed.org/series/" + code
+    records = {month_end(row["observation_date"][:7]): numeric(row[code])
+               for row in csv_rows(fetch("https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + code))}
+    return [series(
+        code.lower(), "Employed part time for economic reasons", "Labor market", "BLS via FRED", url,
+        "Seasonally adjusted number of people employed part time for economic reasons in the CPS.",
+        records, aliases=("PTER", "involuntary PT", "involuntary part-time employment"),
+        unit="thousands", horizon="Thousands of people",
+    )]
 
 
 def redfin_home_sales():
@@ -1104,6 +1117,7 @@ def main():
                      ("chicago_labor", chicago_labor_indicators),
                      ("term", term_premium), ("chicago", chicago_conditions), ("stress", financial_stress),
                      ("mortgages", mortgage_rates), ("redfin_home_sales", redfin_home_sales),
+                     ("involuntary_part_time", involuntary_part_time),
                      ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),
                      ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution), ("trade", trade_series)]

@@ -1,4 +1,12 @@
 [
+  {"group": "labor economist shorthand", "request": "P(E|U) v P(U|E) since 2020-03", "result": {"series": ["lns17100000_rate", "lns17400000_rate"], "start": "2020-03"}},
+  {"group": "labor economist shorthand", "request": "BA+ UR", "result": {"series": ["lns14027662"]}},
+  {"group": "labor economist shorthand", "request": "UR 25-54 since 2021-01", "result": {"series": ["lns14000060"], "start": "2021-01"}},
+  {"group": "labor economist shorthand", "request": "ECI comp", "result": {"series": ["ecicom"]}},
+  {"group": "labor economist shorthand", "request": "PTER", "result": {"series": ["lns12032194"]}},
+  {"group": "labor economist shorthand", "request": "NFP v CPS emp chg since 2020-03", "result": {"series": ["payems_change", "ce16ov_change"], "start": "2020-03"}},
+  {"group": "labor economist shorthand", "request": "AHE v real AHE", "result": {"series": ["ces0500000003", "real_ces0500000003"]}},
+  {"group": "labor economist shorthand", "setup": ["NFP"], "request": "add JOLTS quits rate", "result": {"series": ["payems_change", "jtsqur"]}},
   {"group": "housing activity", "request": "show existing home sales", "result": {"series": ["redfin_existing_home_sales"], "csvDisabled": true}},
   {"group": "housing activity", "setup": ["show existing home sales"], "request": "add new home sales", "result": {"series": ["redfin_existing_home_sales", "new_home_sales"], "csvDisabled": true}},
   {"group": "housing activity", "setup": ["show existing home sales"], "request": "show new home sales", "result": {"series": ["new_home_sales"], "csvDisabled": false}},
