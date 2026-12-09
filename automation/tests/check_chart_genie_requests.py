@@ -27,7 +27,7 @@ SNAPSHOT = """async text => {
         clarifies: Boolean(reply.choiceKey || reply.completion || reply.stylePrompt),
         selected, rendered: rendered.map(line => line.seriesId),
         axes: rendered.map(line => line.yAxisID),
-        analyses: chartAnalysis.map(({kind, ids, level, growth}) => ({kind, ids, level, growth})),
+        analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency}) => ({kind, ids, level, growth, window, frequency})),
         rates: chartRates, scatterX: scatterView?.x?.id,
         start: $("start").value, end: $("end").value,
         axisLabels: Object.fromEntries(Object.entries(chartText).filter(([key]) => key !== "title")),

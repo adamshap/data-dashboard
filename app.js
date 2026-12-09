@@ -9102,6 +9102,15 @@ async function executeChartCommand(input,prepared) {
     if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
     command.series="["+target.id+"]";
   }
+  const movingAverage=command.action==="overlay" && ["centered","rolling","rollingMedian","ema"].includes(command.kind);
+  if (movingAverage) {
+    if (scatterView || briefingView) return {error:"Open a time-series chart before adding a moving average.",keepChart:true};
+    const scope=command.series || "";
+    if (!scope || isContextualSeries(scope) || /^(?:it|(?:the|this|my|our|(?:the )?current) (?:chart|plot|graph|line))$/i.test(scope)) {
+      const series=collectivePlotScope.test(scope) ? scope : "series";
+      return applyToPlottedSeries({...command,series,filter:false,addToChart:true});
+    }
+  }
   if (command.action==="axis") return assignChartAxis(command);
   if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
     return {error:"Choose at least one month."};
@@ -9313,7 +9322,8 @@ async function executeChartCommand(input,prepared) {
   const namedPlotOnEmptyChart=!chart?.data.datasets.length && command.series &&
     /^(?:show|plot|graph|chart|display)\b/i.test(input.trim());
   const replacingInputs=command.action==="overlay" && (intent==="transform" || namedPlotOnEmptyChart);
-  const canAdd=replacingInputs || (command.action==="style" && intent==="replace") || command.filter || ["detrend","hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
+  const canAdd=replacingInputs || (command.action==="style" && intent==="replace") || command.filter ||
+    movingAverage && intent==="add" || ["detrend","hpTrend","hpCycle","trailingTrend","trailingCycle","relative","relativeTrailing"].includes(command.kind);
   const available=canAdd ? data.series : items;
   if (command.action==="deselect" && /,| (?:and|plus) /i.test(command.series)) {
     const matches=chartOverlayList(command.series,items);

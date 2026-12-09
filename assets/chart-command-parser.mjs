@@ -1016,6 +1016,37 @@ var require_chart_commands = __commonJS({
         const kind = methodName === "gaussian" ? "gaussian" : methodName === "moving median" ? "rollingMedian" : shape === "exponential" ? "ema" : ["centered", "centred"].includes(shape) ? "centered" : "rolling";
         return { kind, frequency, window: Number(size || (kind === "gaussian" ? 2 : kind === "centered" ? 5 : 12)) };
       }
+      const movingAverageSpan = new RegExp("\\b(\\d+|" + countWords.join("|") +
+        ")\\s*-?\\s*(months?|mos?|mths?|m|quarters?|qtrs?|q|years?|yrs?|y|periods?|observations?|obs)\\b\\.?", "g");
+      function movingAverageMethod(phrase) {
+        let method = phrase.toLowerCase().trim().replace(/^(?:a|an|the) /, "");
+        method = method
+          .replace(/\b(?:centerd|centerred|centred|cenetered|cntrd|ctr)\b/g, "centered")
+          .replace(/\b(?:centered )?cma\b$/, "centered moving average")
+          .replace(/\b(?:(?:moving|mov|mv) (?:avg|avge)|mavg|ma)\b$/, "moving average")
+          .replace(movingAverageSpan, (_, size, unit) => {
+            const count = Number(size) || countWords.indexOf(size) + 1;
+            return count+"-"+(unit[0]==="m" ? "month" : unit[0]==="q" ? "quarter" : unit[0]==="y" ? "year" : "period");
+          })
+          .replace(/^(centered|trailing|simple|exponential) (\d+-\w+) /, "$2 $1 ")
+          .replace(/\b(centered|trailing|simple|exponential) (avg|average)$/, "$1 moving average");
+        if (!/\bmoving average$/.test(method)) return null;
+        return parseFilter(method);
+      }
+      function movingAverageRequest(text, period) {
+        if (!/\b(?:moving|mov|mv|ma|mavg|cma|avg|avge|average)\b/i.test(text)) return null;
+        const smooth = text.match(/^(?:smooth|smth|filter) (.+?) (?:with|using|via) (.+)$/i);
+        if (smooth) {
+          const method = movingAverageMethod(smooth[2]);
+          if (method) return {action:"overlay",...method,series:smooth[1],period,filter:true};
+        }
+        const body = text.replace(/^(?:add(?: in)?|include|overlay|append|insert|put(?: in)?|show(?: me)?|plot|graph|chart|take|apply|draw|give me) /i, "");
+        const named = body.match(/^(.+?) (?:of|for|to|on) (.+)$/i);
+        const method = movingAverageMethod(named?.[1] || body);
+        if (!method) return null;
+        const series = named?.[2];
+        return {action:"overlay",...method,series,period};
+      }
       const dateRangePattern = /^([^;]+?) (?:and|to|through|thru|until|up to) (.+)$/i;
       function shadePeriod(text) {
         const clean = text.trim().replace(/\b(?:the )?(?:year|start of|end of) (?=\d{4}\b)/gi, "");
@@ -3178,6 +3209,11 @@ var require_chart_commands = __commonJS({
       function parseUncached(input) {
         const raw = input.trim();
         const withoutPunctuation = raw.replace(/[.!?]+$/, "");
+        if (/\b(?:moving|mov|mv|ma|mavg|cma|avg|avge|average)\b/i.test(raw)) {
+          const movingAverage = movingAverageRequest(normalize(withoutPunctuation));
+          if (movingAverage && !/ (?:since|from|between|during|through|in|last|past) (?:\d|[a-z]+ \d{4})/i.test(movingAverage.series || ""))
+            return movingAverage;
+        }
         const focusedRequest = implicitPlottedEdit(withoutPunctuation) || editTrendStart(withoutPunctuation) || followUpPeriod(withoutPunctuation) || datedTrend(withoutPunctuation) || spendingRanking(withoutPunctuation);
         if (focusedRequest) return focusedRequest;
         if (undoChartRequest.test(withoutPunctuation)) return { action: "undoChart" };
@@ -3480,6 +3516,8 @@ var require_chart_commands = __commonJS({
           ...pairedPce.rate ? { rate: pairedPce.rate } : {},
           ...recentMonths === void 0 ? {} : { months: recentMonths }
         };
+        const movingAverage = movingAverageRequest(text,period);
+        if (movingAverage) return movingAverage;
         const filtering = text.match(/^(?:filter |show (?:the )?filtered (?:version of )?)(.+?) (?:using|with|via) (.+)$/i);
         if (filtering) {
           const method = parseFilter(filtering[2]);
@@ -8002,6 +8040,10 @@ var require_financial_interpret = __commonJS({
       text = text.trim().replace(briefing.preamble, "");
       const exhibit = briefing.parse(text);
       if (exhibit) return exhibit;
+      if (/\b(?:moving|mov|mv|ma|mavg|cma)\b|\b(?:centered|centred|centerd|centerred|cenetered|cntrd|ctr) (?:average|avg)\b/i.test(text)) {
+        const average = grammar3.parse(text);
+        if (average?.action==="overlay" && ["centered","rolling","rollingMedian","ema"].includes(average.kind)) return average;
+      }
       const chartRequest = text.replace(/\s+/g, " ").match(/^(?:(?:please|pls|plz|(?:can|could|would|will) (?:you|u)) )*(?:(?:make|maek|mkae|create|draw|build|generate|produce|show|give|get|need|want|start)(?: (?:me|us))? |can i (?:get|see) |let me see |i (?:want|need) )?(?:a |the )?(?:new )?(?:chart|graph|plot) (showing|that shows|of|for|with|comparing|that compares) (.+)$/i);
       if (chartRequest) {
         const [, relation, body] = chartRequest;
@@ -8463,7 +8505,10 @@ function normalizeRequestPhrasing(text) {
     .replace(/\bcenterd (?=moving average\b)/gi,"centered ")
     .replace(/\b(\d+)\s*(?:mo|mth)(?= (?:(?:centered|centred) )?moving average\b)/gi,"$1-month")
     .replace(/^(.+?) ((?:(?:centered|centred) )?moving average)[?.!]*$/i,(match,series,filter)=>
-      /\b(?:\d+|add|show|plot|filter|smooth|using|with)\b/i.test(series) ? match : "filter "+series+" with "+filter)
+      /\d|\b(?:add|show|plot|filter|smooth|smth|using|with|include|overlay|append|insert|put|graph|chart|take|apply|draw|give)\b/i.test(series) ||
+      /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(series) ||
+      /^(?:centered|centred|centerd|centerred|cenetered|cntrd|ctr|trailing|simple|exponential)$/i.test(series)
+        ? match : "filter "+series+" with "+filter)
     .replace(/^(?:(?:show|plot|graph|chart|add|overlay|include) )?ur(?=$|[?.!]+$)/i,match=>match.replace(/ur$/i,"unemployment rate"))
     .replace(/\b(vs\.?|versus|against) ur\b(?=$|[?.!]| (?:since|from|with)\b)/gi,"$1 unemployment rate")
     .replace(/^(shwo)(?= )/i, "show")
