@@ -9574,7 +9574,7 @@ function initChartCommands() {
         <summary>Help</summary>
         <div class="command-guide-panel">
           <p>Add or remove series, change the date range or rates, and switch between lines and bars.
-            Change colors or axes, add labels, shade a date range, or mark an event. Try “label the left axis Inflation (%)” or “title this chart Inflation over time.”
+            Change colors or axes, add labels, shade a date range, or mark an event.
             Compare series, add a moving or historical average, calculate a gap, or detrend a series. Type “undo” to reverse a chart command.</p>
           <div class="command-help-examples" role="group" aria-label="Example chart commands"></div>
         </div>
