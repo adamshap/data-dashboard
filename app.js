@@ -9818,7 +9818,7 @@ function initChartCommands() {
     ["Example edit commands"],
     ["Dates and annotations",[
       buttonFor("Show the last 5 years","","Last 5 years"),
-      buttonFor("Go back to January 2020","","Start in Jan 2020"),
+      buttonFor("Go back to January 2020","","Start"),
       buttonFor("Add recession bars","","Recession bars"),
       buttonFor("Add an event in March 2020 labeled Early pandemic","","Add an event"),
       buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade"),
