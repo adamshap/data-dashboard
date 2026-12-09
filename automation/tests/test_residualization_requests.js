@@ -17,7 +17,7 @@ const controls = ["unemployment", "the federal funds rate", "UR, FFR", "10-year 
   "the labor force participation rate and consumer sentiment", "unemployment and FFR plus real consumption"];
 const openings = ["", "please ", "can you ", "could u ", "pls ", "plz ", "also ", "would you please "];
 const endings = ["", "?", " pls", ", please", " thx!", " for me", " thanks"];
-const connectors = ["on", "against", "wrt", "with respect to", "controlling for", "conditional on",
+const connectors = ["on", "against", "wrt", "w.r.t.", "w/r/t", "with respect to", "controlling for", "conditional on",
   "with controls for", "using", "by", "vs."];
 
 function* generate(patterns, targets, predictors) {
@@ -54,9 +54,9 @@ function testFamily(cases, count) {
 
 testFamily(generate(patterns(["residualize", "residualise", "show residualized", "plot residuals of",
   "graph the residualised values of", "show residuals from regressing"], connectors), outcomes, controls), 5000);
-for (const shorthand of ["resid", "rez"]) {
-  testFamily(generate(patterns([shorthand, "plot " + shorthand], connectors),
-    [...outcomes, "", "it", "this line", "current series"], controls), 2500);
+for (const [shorthand, count] of [["resid", 1500], ["rez", 1500], ["res", 2000]]) {
+  testFamily(generate(patterns([shorthand, shorthand + ".", "plot " + shorthand], connectors),
+    [...outcomes, "", "it", "this line", "current series"], controls), count);
 }
 const formula = ["resid", "rez", "residualize", "plot resid"].flatMap(verb =>
   [" ~ ", "~", " | ", "|"].map(join => (series, controls) => verb + " " + series + join + controls));
@@ -74,8 +74,12 @@ testFamily(generate(patterns(["residulize", "residulise", "residuaize", "residul
 assert.equal(selected.size, 30000);
 assert.equal(residualizationRequest("rez").controls, undefined);
 assert.equal(residualizationRequest("resid on UR").series, "");
+assert.equal(residualizationRequest("res wrt UR and FFR").series, "");
+assert.equal(residualizationRequest("res wrt UR and FFR").controls, "UR and FFR");
+assert.equal(residualizationRequest("res. CPI w.r.t. unemployment").series, "CPI");
+assert.equal(residualizationRequest("res wrt").controls, undefined);
 assert.equal(residualizationRequest("rez it on WTI and add the sample mean back").controls, "WTI");
-for (const request of ["show CPI", "show reserve balances", "show residential investment", "plot residential prices",
+for (const request of ["show CPI", "show reserve balances", "show residential investment", "plot residential prices", "plot real estate",
   "add a linear trend", "regress GDP on CPI", "resid CPI on WTI; show GDP", "rez it and then plot CPI"]) {
   assert.equal(residualizationRequest(request), null, request);
 }

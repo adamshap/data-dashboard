@@ -71,6 +71,8 @@
   {"group": "Residualization", "request": "Residualize CPI inflation on unemployment and the federal funds rate", "result": {"message": ["Residuals are centered at the sample mean"], "analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},
   {"group": "Residualization", "request": "resid CPI ~ UR + FFR", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},
   {"group": "Residualization", "setup": ["show CPI inflation"], "request": "rez it wrt unemployment and fed funds", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},
+  {"group": "Residualization", "setup": ["show CPI inflation"], "request": "res wrt UR and FFR", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate","effective_fed_funds"]}}},
+  {"group": "Residualization", "request": "res. CPI w.r.t. unemployment", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate"]}}},
   {"group": "Residualization", "request": "pls residulize CPI on unemployment", "result": {"analysis": {"kind": "residualized", "ids": ["cpi","unrate"]}}},
   {"group": "chart transforms", "request": "take relative to its 2015-16 avg", "setup": ["show unemployment rate"], "result": {"message": ["Subtracted the 2015–2016 average"], "analysis": {"kind": "relative", "ids": ["unrate"]}}},
   {"group": "scatter", "request": "make this a scatter", "setup": ["show CPI vs unemployment rate", "add core PCE"], "clarification": {"question": "Which series should go on the X axis?", "choices": ["Headline CPI", "Unemployment", "Core PCE"]}, "checkInput": true},
