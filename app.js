@@ -6025,17 +6025,19 @@ function chartOverlayList(text,catalog,total,preferred,normalize=query=>query) {
 function residualizationRequest(input) {
   if (/;|\band then\b/i.test(input)) return null;
   const text=input.trim().replace(/\s+/g," ").replace(/[?!.]+$/,"")
-    .replace(/^(?:(?:please|pls|can you|could you|would you) )+/i,"").replace(/,? please$/i,"");
-  const lead=/^(?:(?:show|plot|graph|add) (?:me )?(?:the )?)?(?:residuali[sz](?:e|ing)|residuali[sz]ed(?: values)?(?: (?:of|for))?|residuals? (?:from regressing|of|for))\b/i.exec(text);
+    .replace(/^(?:(?:please|pls|plz|now|also|(?:can|could|would|will) (?:you|u)) )+/i,"")
+    .replace(/(?:,? (?:please|pls|plz|thanks|thx|for me))+$/i,"");
+  const lead=/^(?:(?:show|plot|graph|add|give|display|chart) (?:me )?(?:the )?)?(?:residuals? (?:from (?:regressing|a regression of)|of|for)|residuali[sz]ed(?: values)?(?: (?:of|for))?|residuali[sz](?:e|ing)|resid(?:s|ual|uals)?|residulize|residulise|residuaize|residulazed|residualzie|residialize|rez)\b/i.exec(text);
   const body=lead && text.slice(lead[0].length).trim();
-  const parts=body && /^(.*?)(?:^| )(?:with respect to|controlling for|using|against|on|by) (.+)$/i.exec(body);
-  const regression=!lead && /^regress (.+?) on (.+?) and (?:show|plot|add) (?:the )?(?:mean-adjusted |recentered )?residuals$/i.exec(text);
-  const partial=!lead && /^partial out (.+?) from (.+)$/i.exec(text);
+  const parts=body && /^(.*?)(?:\s*[~|]\s*|(?:^| )(?:with respect to|w\.?r\.?t\.?|controlling for|conditional on|with controls? for|using|against|on|by|vs\.?) )(.+)$/i.exec(body);
+  const regression=!lead && /^regress (.+?) (?:on|against) (.+?) and (?:show|plot|add|give(?: me)?|return|keep) (?:the )?(?:mean-adjusted |recentered )?(?:residuals|resids|resid)$/i.exec(text);
+  const partial=!lead && /^(?:(?:partial|net) out|remove the (?:linear )?effect of) (.+?) from (.+)$/i.exec(text);
   if (partial) return {action:"residualize",series:partial[2],controls:partial[1]};
   if (!lead && !regression) return null;
   const match=parts || regression;
   const series=match ? match[1].trim() : body || "";
-  return {action:"residualize",series,controls:match?.[2]?.replace(/ (?:and )?(?:add(?: back)?|plus) (?:back )?(?:the |its )?(?:sample )?mean(?: back)?$/i,"")};
+  const controls=match?.[2]?.replace(/ (?:and )?(?:add(?: back)?|plus) (?:back )?(?:the |its )?(?:sample )?mean(?: back)?$/i,"");
+  return {action:"residualize",series,controls};
 }
 function deriveResidualizedValues(command,items,rate,quarterly) {
   const [start,end]=[$("start").value,$("end").value];
@@ -6062,13 +6064,14 @@ async function addResidualizedSeries(command) {
   const snapshot=data, request=selectionRequest;
   const catalog=snapshot.series.filter(series=>!series.unavailable);
   const plotted=selected.map(id=>catalog.find(series=>series.id===id)).filter(Boolean);
-  const implicit=/^(?:(?:it|this|that|this series|that series|the series|the plotted series))?$/i.test(command.series);
+  const implicit=/^(?:it|(?:this|that)(?: series| line)?|(?:the )?(?:current|plotted) (?:series|line)|the series)?$/i.test(command.series);
   const targetKey="residualize:outcome";
   const chosen=commandChoiceOverrides?.get(targetKey);
   if (implicit && plotted.length>1 && !chosen)
     return {error:"Which series should I residualize?",choiceKey:targetKey,candidates:plotted,keepChart:true};
   const lookup=text=>text.replace(/^the /i,"")
-    .replace(/^(?:(?:effective )?fed(?:eral)? funds rate|ffr)$/i,"[effective_fed_funds]")
+    .replace(/^(?:(?:effective )?fed(?:eral)? funds(?: rate)?|ffr|effr)$/i,"[effective_fed_funds]")
+    .replace(/^ur$/i,"[unrate]")
     .replace(/^ppi$/i,"[ppi]");
   const analysisLine=implicit ? (!plotted.length && chartAnalysis.length===1 ? chartAnalysis[0] : undefined) :
     chartAnalysis.find(line=>line.label.toLowerCase()===command.series.toLowerCase());
@@ -6077,7 +6080,7 @@ async function addResidualizedSeries(command) {
     findChartOverlay(lookup(command.series),catalog,null,plotted);
   if (primary.error) return {...primary,keepChart:true};
   if (!primary.series) return error("Plot or name the series you want to residualize.");
-  const controls=chartOverlayList(command.controls,catalog,null,plotted,lookup);
+  const controls=chartOverlayList(command.controls.replace(/\s+\+\s+/g,", "),catalog,null,plotted,lookup);
   const unresolved=controls.find(control=>control.error);
   if (unresolved) return {...unresolved,keepChart:true};
   const matches=[primary,...controls];
