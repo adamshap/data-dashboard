@@ -96,11 +96,18 @@ def run_case(page, case, url):
                 and all(any(option in label for label in result["choices"])
                         for option in clarification["choices"])
                 and result["selected"] == before):
-            if case.get("checkInput"):
+            if case.get("checkInput") or case.get("choose"):
                 field = page.locator("#chart-command")
                 field.fill(case["request"])
                 field.press("Enter")
                 page.get_by_text(clarification["question"], exact=False).first.wait_for(timeout=15_000)
+            if choice := case.get("choose"):
+                page.locator(".command-series-choices").get_by_role("button", name=choice["label"], exact=True).click()
+                page.wait_for_function(
+                    "ids => ids.every(id => selected.includes(id) && chart.data.datasets.some"
+                    "(line => line.seriesId === id && line.data.some(Number.isFinite)))",
+                    arg=choice["series"], timeout=15_000,
+                )
             return "clarification", None, None
         return "miss", "unexpected clarification", result["error"]
     if result["error"]:

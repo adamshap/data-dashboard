@@ -1,4 +1,6 @@
 [
+  {"group": "earnings follow-ups", "setup": ["AHE"], "request": "add another earnings series", "clarification": {"question": "Which earnings series would you like to add?", "choices": ["Median weekly earnings", "Average weekly earnings"]}, "choose": {"label": "Median weekly earnings", "series": ["ces0500000003", "leu0252881500q"]}},
+  {"group": "earnings follow-ups", "setup": ["AHE"], "request": "overlay another hourly earnings line", "clarification": {"question": "Which earnings series would you like to add?", "choices": ["Hourly earnings, production and nonsupervisory workers", "Real average hourly earnings"]}},
   {"group": "labor economist shorthand", "request": "P(E|U) v P(U|E) since 2020-03", "result": {"series": ["lns17100000_rate", "lns17400000_rate"], "start": "2020-03"}},
   {"group": "labor economist shorthand", "request": "BA+ UR", "result": {"series": ["lns14027662"]}},
   {"group": "labor economist shorthand", "request": "UR 25-54 since 2021-01", "result": {"series": ["lns14000060"], "start": "2021-01"}},

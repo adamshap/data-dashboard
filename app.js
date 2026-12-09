@@ -8475,12 +8475,32 @@ function recentCatalogEdit(input,chosen) {
 const catalogEditReference="(?:it|that(?: one| line| measure)?|the (?:one (?:i just added|we just switched to)|most recent line))";
 const catalogSwitchRequest=new RegExp("^(?:switch|swap|replace|change) "+catalogEditReference+" (?:to|for|with) (.+)$");
 const catalogRemoveRequest=new RegExp("^(?:(?:remove|drop|rm|get rid of) "+catalogEditReference+"|take "+catalogEditReference+" off)$");
+const earningsOptions={
+  ces0500000003:"Average hourly earnings",
+  ces0500000011:"Average weekly earnings",
+  leu0252881500q:"Median weekly earnings",
+  ahetpi:"Hourly earnings, production and nonsupervisory workers",
+  real_ces0500000003:"Real average hourly earnings",
+  real_ces0500000011:"Real average weekly earnings",
+  leu0252881600q:"Real median weekly earnings",
+  real_ahetpi:"Real hourly earnings, production and nonsupervisory workers",
+};
 function contextualAddition(input) {
-  if (!chartGenie || !selected.length) return null;
+  if (!chartGenie) return null;
   input=normalizeCatalogEdit(input);
+  const label=followupLabel(input);
+  const earnings=label?.match(/^(?:(?:another|different|more|one more|additional) )(?:(hourly|weekly) )?earnings(?: (?:series|measure|line|indicator))?$/);
+  if (earnings) {
+    const available=new Set(data.series.map(series=>series.id));
+    const candidates=Object.keys(earningsOptions).filter(id=>available.has(id) && !selected.includes(id) &&
+      (!earnings[1] || earningsOptions[id].toLowerCase().includes(earnings[1])));
+    if (candidates.length)
+      return {action:"catalogSeriesChoice",reason:"Which earnings series would you like to add?",candidates,
+        choiceLabels:earningsOptions,addToChart:true};
+  }
+  if (!selected.length) return null;
   const edit=recentCatalogEdit(input);
   if (edit) return edit;
-  const label=followupLabel(input);
   const fragment=input.trim().replace(/[?.!]+$/,"");
   const bare=!label && /weight|wtd|<|≥|>=|below|under|at least|negative|deflation|or higher|or more/i.test(fragment);
   if (!label && !bare) return null;
@@ -8872,7 +8892,8 @@ async function executeSubmittedChartCommand(input,prepared) {
     if (!id || !command.candidates.includes(id)) {
       const candidates=command.candidates.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
       return {error:command.reason,candidates,choiceKey:key,
-        choiceLabels:candidates.map(s=>s.name+" · "+[s.unit,s.code || s.id].filter(Boolean).join(" · "))};
+        choiceLabels:candidates.map(s=>command.choiceLabels?.[s.id] ||
+          s.name+" · "+[s.unit,s.code || s.id].filter(Boolean).join(" · "))};
     }
     command={...command,action:command.addToChart ? "select" : "range",series:"["+id+"]"};
     input="";
