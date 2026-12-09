@@ -1,4 +1,8 @@
 [
+  {"group": "Custom growth windows", "setup": ["show CPI"], "request": "show 16-month change annualized", "result": {"analysis": {"kind": "periodGrowth", "ids": ["cpi"], "window": 16, "frequency": "month", "annualize": true}}},
+  {"group": "Custom growth windows", "setup": ["show Core PCE"], "request": "16m pct chg ann.", "result": {"analysis": {"kind": "periodGrowth", "ids": ["core"], "window": 16, "frequency": "month", "annualize": true}}},
+  {"group": "Custom growth windows", "request": "show 16-month change in CPI at an annual rate", "result": {"analysis": {"kind": "periodGrowth", "ids": ["cpi"], "window": 16, "frequency": "month", "annualize": true}}},
+  {"group": "Custom growth windows", "request": "CPI 16-month change (annualised)", "result": {"analysis": {"kind": "periodGrowth", "ids": ["cpi"], "window": 16, "frequency": "month", "annualize": true}}},
   {"group": "earnings follow-ups", "setup": ["AHE"], "request": "add another earnings series", "clarification": {"question": "Which earnings series would you like to add?", "choices": ["Median weekly earnings", "Average weekly earnings"]}, "choose": {"label": "Median weekly earnings", "series": ["ces0500000003", "leu0252881500q"]}},
   {"group": "earnings follow-ups", "setup": ["AHE"], "request": "overlay another hourly earnings line", "clarification": {"question": "Which earnings series would you like to add?", "choices": ["Hourly earnings, production and nonsupervisory workers", "Real average hourly earnings"]}},
   {"group": "labor economist shorthand", "request": "P(E|U) v P(U|E) since 2020-03", "result": {"series": ["lns17100000_rate", "lns17400000_rate"], "start": "2020-03"}},

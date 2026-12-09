@@ -8577,12 +8577,16 @@ function hasResolvedOperands(command) {
 }
 const customGrowthDuration = "(\\d+)\\s*[-–]?\\s*(months?|mths?|mos?|m|quarters?|qtrs?|qs?|years?|yrs?|ys?)";
 const percentGrowthWording = "(?:(?:percent(?:age)?|pct\\.?|%)\\s*(?:change|chg|growth)|growth(?:\\s+rate)?|rate(?:\\s+(?:of\\s+)?(?:change|chg))|change|chg)";
-const annualGrowthWording = "(?:a\\.?r\\.?|ann\\.?|annual\\s+rate(?:\\s+of\\s+change)?|annuali[sz]ed(?:\\s+(?:rate|" + percentGrowthWording + "))?)";
+const annualGrowthModifier = "(?:annuali[sz]ed|ann\\.?|a\\.?r\\.?|(?:at\\s+)?(?:(?:an?|the)\\s+)?annual\\s+rate)";
+const annualGrowthTail = "\\s*[, ]\\s*(?:\\(" + annualGrowthModifier + "\\)|" + annualGrowthModifier + ")";
+const annualGrowthWording = "(?:a\\.?r\\.?|ann\\.?|annual\\s+rate(?:\\s+of\\s+change)?|annuali[sz]ed(?:\\s+(?:rate|" +
+  percentGrowthWording + "))?|" + percentGrowthWording + annualGrowthTail + ")";
 const customGrowthMeasure = "(" + annualGrowthWording + "|" + percentGrowthWording + ")";
 const windowFirstGrowth = new RegExp("^" + customGrowthDuration + "\\s+" + customGrowthMeasure + "(?:\\s+(?:(?:of|in|for|on)\\s+)?(.+))?$", "i");
 const measureFirstGrowth = new RegExp("^" + customGrowthMeasure + "\\s+(?:(?:of|in|for|on)\\s+(.+?)\\s+)?(?:over|across|using)\\s+(?:(?:the\\s+)?(?:last|past|previous)\\s+)?" + customGrowthDuration + "$", "i");
 const seriesFirstGrowth = new RegExp("^(.+?)\\s+(?:(?:at|to|using)\\s+(?:(?:an?|the)\\s+)?)?" + customGrowthDuration + "\\s+" + customGrowthMeasure + "$", "i");
 const annualGrowth = new RegExp("^" + annualGrowthWording + "$", "i");
+const trailingAnnualGrowth = new RegExp(annualGrowthTail + "$", "i");
 function customGrowthRequest(text) {
   const clean = text.trim().replace(/\s+/g, " ").replace(/[?!]+$/, "").replace(/[.]$/, "")
     .replace(/,? (?:please|pls|plz|instead)$/i, "")
@@ -8592,13 +8596,16 @@ function customGrowthRequest(text) {
   const forward = body.match(windowFirstGrowth), reverse = !forward && body.match(measureFirstGrowth);
   const suffix = !forward && !reverse && body.match(seriesFirstGrowth);
   if (!forward && !reverse && !suffix) return null;
-  const [count, unit, measure, subject] = forward ? forward.slice(1) :
+  const [count, unit, measure, rawSubject] = forward ? forward.slice(1) :
     reverse ? [reverse[3], reverse[4], reverse[1], reverse[2]] : [suffix[2], suffix[3], suffix[4], suffix[1]];
+  const postposed = rawSubject?.match(trailingAnnualGrowth);
+  const subject = postposed ? rawSubject.slice(0, postposed.index).trim() : rawSubject;
   const frequency = { m: "month", q: "quarter", y: "year" }[unit[0].toLowerCase()];
   const series = subject && !/^(?:it|this|them|both|all|(?:(?:this|these|both|all|the|current) )*(?:series|charts?|plots?|lines?))$/i.test(subject) ? subject : undefined;
   const mode = /^(?:add|include|overlay)$/i.test(verb?.[1]) ? "add" :
     series && (!verb || /^(?:show|plot|graph|chart|display|give)$/i.test(verb[1])) ? "new" : "edit";
-  return { action: "periodGrowth", window: Number(count), frequency, annualize: annualGrowth.test(measure), series, mode };
+  return { action: "periodGrowth", window: Number(count), frequency,
+    annualize: annualGrowth.test(measure) || Boolean(postposed), series, mode };
 }
 var browser_parser_default = {
   correctRelationSpelling,
