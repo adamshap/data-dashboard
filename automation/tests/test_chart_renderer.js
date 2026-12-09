@@ -11,6 +11,20 @@ const contents = name => fs.readFileSync(path.join(input, name), "utf8");
 const helper = vm.runInNewContext(contents("assets/chart-commands.js") + "\nChartCommands;");
 assert.equal(typeof helper.bounds, "function");
 assert.equal(typeof helper.transform, "function");
+{
+  const x = [-2,-1,0,1,2,null,5];
+  const z = [2,-1,-2,-1,2,4,6];
+  const expectedResiduals = [-1,2,0,-2,1];
+  const outcome = expectedResiduals.map((residual,i)=>10+3*x[i]-2*z[i]+residual).concat(900,null);
+  const fit = helper.residualize(outcome,[x,z.map(value=>value*1e8),x.map(value=>value===null ? null : value*2)]);
+  assert.equal(fit.observations,5);
+  assert.equal(fit.rank,2);
+  assert.equal(fit.mean,10);
+  expectedResiduals.forEach((residual,i)=>assert.ok(Math.abs(fit.values[i]-10-residual)<1e-12));
+  assert.deepEqual(Array.from(fit.values.slice(5)),[null,null]);
+  assert.match(helper.residualize([1,2,3],[[1,0,-1],[1,-2,1]]).error,/Too few overlapping observations/);
+  assert.match(helper.residualize([1,2,3],[[2,2,2]]).error,/do not vary/);
+}
 const targets = [
   ["chart title", "title"], ["plot caption", "title"], ["heading for the graph", "title"],
   ["X axis label", "x"], ["horizontal axis title", "x"], ["label for the bottom axis", "x"],

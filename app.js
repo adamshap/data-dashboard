@@ -86,7 +86,9 @@ if(savedView) {
   selected=[...new Set(savedView.selected)];
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,12).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
-    entry.ids.length>=1 && (entry.kind==="pceExclusion" ? entry.ids.length<=800 && entry.ids.length%2===0 : entry.ids.length<=2) && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
+    entry.ids.length>=1 && (entry.kind==="pceExclusion" ? entry.ids.length<=800 && entry.ids.length%2===0 :
+      entry.kind==="residualized" ? entry.ids.length>=2 && Array.isArray(entry.sourceRates) && entry.sourceRates.length===entry.ids.length :
+      entry.ids.length<=2) && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
   if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
     event && typeof event.label==="string" && event.label.length<=80 && Array.isArray(event.period) &&
     event.period.length===2 && event.period.every(date=>typeof date==="string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date))));
@@ -389,8 +391,7 @@ function chartInputIds(ids=selected, catalog) {
   const dependencies=hasAnalysis ? chartAnalysis.flatMap(item=>item.ids) : [];
   return [...new Set([...ids,...dependencies])].filter(id=>!catalog || catalog.some(series=>series.id===id));
 }
-function quarterlyChart() {
-  const ids=chartInputIds();
+function quarterlyChart(ids=chartInputIds()) {
   // Preserve native observations that cannot be represented by a quarterly
   // growth rate, including short CPI histories published only as index levels.
   if (typeof chartGenie!=="undefined" && chartGenie && data.series.some(s=>
@@ -4019,6 +4020,7 @@ function pngAnalysisUnits(command,dataset) {
   const inputUnit=(item,unit)=>item?.measure_type==="published_finance" && item.unit===unit
     ? plottedUnit(item) : pngUnitLabel(unit);
   const publishedUnit=command.sourceUnit || dataset.unit;
+  if (command.kind==="residualized") return inherited || {unit:inputUnit(inputs[0],publishedUnit),horizon:rates[0]};
   const unit=inherited?.unit || (horizon && rates.every(Boolean) && !["pp","zscore","labor_zscore"].includes(publishedUnit) ? "%" : inputUnit(inputs[0],publishedUnit));
   if (command.kind==="rebase") return {unit:"index (base 100)"};
   if (!origin && ["cumulative_percent","normalized_index"].includes(publishedUnit)) return {unit:pngUnitLabel(publishedUnit)};
@@ -5555,6 +5557,10 @@ async function takePeriodGrowth(growth) {
   return {message:"Showing "+unit+" percentage change."+ (failed.length ? " Unavailable for "+failed.join(", ")+".":"")};
 }
 function deriveChartValues(command, items, rate) {
+  if (command.kind==="residualized") {
+    const fitted=deriveResidualizedValues(command,items,rate,quarterlyChart());
+    return fitted.error ? null : fitted;
+  }
   if (command.kind==="periodGrowth") return periodGrowthValues(command);
   if (command.kind==="cpiExclusion") {
     if (command.ids.length>1) {
@@ -5722,7 +5728,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
-    const sameUnits=!command.gapInput && !command.seriesInput && ["reference","alternateRate","benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing"].includes(command.kind);
+    const sameUnits=!command.gapInput && !command.seriesInput && ["reference","alternateRate","benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing","residualized"].includes(command.kind);
     const style=command.style;
     const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
@@ -5735,6 +5741,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const label=name+(relativePercent?" (pp)":"");
     return [{
       ...original,label,type,order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
+      ...(command.kind==="residualized" ? {directLabel:label} : {}),
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,spanGaps:false,
       ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
@@ -5986,31 +5993,129 @@ function findChartOverlay(query,catalog,total,preferred) {
   const plotted=preferred?.length && findCommandSeries(target,preferred);
   return plotted?.series || plotted?.candidates?.length ? plotted : findCommandSeries(target,catalog);
 }
-function chartOverlayList(text,catalog,total,preferred) {
+function chartOverlayList(text,catalog,total,preferred,normalize=query=>query) {
   // Prefer complete series names before treating a conjunction as a list separator.
   const separators=[...text.matchAll(/\s*,\s*(?:(?:and|plus)\s+)?|\s+(?:and|plus)\s+/gi)];
   const cache=new Map();
   function resolve(start,index) {
     if (cache.has(start)) return cache.get(start);
     const query=text.slice(start).trim();
-    const full=findChartOverlay(query,catalog,total,preferred);
+    const full=findChartOverlay(normalize(query),catalog,total,preferred);
     if (full.series) return [full];
     let error=[{...full,query}];
+    let ambiguous;
     for (let i=separators.length-1;i>=index;i--) {
       const separator=separators[i];
-      const match=findChartOverlay(text.slice(start,separator.index).trim(),catalog,total,preferred);
-      if (match.error) continue;
+      const match=findChartOverlay(normalize(text.slice(start,separator.index).trim()),catalog,total,preferred);
+      if (match.error && !match.candidates?.length) continue;
       const rest=resolve(separator.index+separator[0].length,i+1);
-      if (rest.every(item=>item.series)) {
+      if (match.series && rest.every(item=>item.series)) {
         error=[match,...rest];
+        ambiguous=undefined;
         break;
       }
-      error=rest;
+      if (match.candidates?.length && rest.every(item=>item.series)) ambiguous ||= [match,...rest];
+      else if (match.series) error=rest;
     }
-    cache.set(start,error);
-    return error;
+    cache.set(start,ambiguous || error);
+    return ambiguous || error;
   }
   return resolve(0,0);
+}
+function residualizationRequest(input) {
+  if (/;|\band then\b/i.test(input)) return null;
+  const text=input.trim().replace(/\s+/g," ").replace(/[?!.]+$/,"")
+    .replace(/^(?:(?:please|pls|can you|could you|would you) )+/i,"").replace(/,? please$/i,"");
+  const lead=/^(?:(?:show|plot|graph|add) (?:me )?(?:the )?)?(?:residuali[sz](?:e|ing)|residuali[sz]ed(?: values)?(?: (?:of|for))?|residuals? (?:from regressing|of|for))\b/i.exec(text);
+  const body=lead && text.slice(lead[0].length).trim();
+  const parts=body && /^(.*?)(?:^| )(?:with respect to|controlling for|using|against|on|by) (.+)$/i.exec(body);
+  const regression=!lead && /^regress (.+?) on (.+?) and (?:show|plot|add) (?:the )?(?:mean-adjusted |recentered )?residuals$/i.exec(text);
+  const partial=!lead && /^partial out (.+?) from (.+)$/i.exec(text);
+  if (partial) return {action:"residualize",series:partial[2],controls:partial[1]};
+  if (!lead && !regression) return null;
+  const match=parts || regression;
+  const series=match ? match[1].trim() : body || "";
+  return {action:"residualize",series,controls:match?.[2]?.replace(/ (?:and )?(?:add(?: back)?|plus) (?:back )?(?:the |its )?(?:sample )?mean(?: back)?$/i,"")};
+}
+function deriveResidualizedValues(command,items,rate,quarterly) {
+  const [start,end]=[$("start").value,$("end").value];
+  const points=data.dates.map((d,i)=>({d,i})).filter(({d})=>d>=start && d<=end && (!quarterly || +d.slice(5,7)%3===0));
+  const columns=command.ids.slice(0,1+(command.residualControlCount ?? command.ids.length-1)).map((id,j)=>{
+    if (j===0 && command.seriesInput) {
+      const source=deriveChartValues(command.seriesInput,items,rate);
+      const byDate=new Map(source?.input.dates.map((date,i)=>[date,source.values[i]]));
+      return points.map(({d})=>byDate.get(d));
+    }
+    const item=items.find(series=>series.id===id);
+    const values=item && chartValuesFor(item,command.sourceRates?.[j] || rate);
+    return points.map(({i})=>values?.[i]);
+  });
+  const [values,...controls]=columns;
+  const fitted=ChartCommands.residualize(values,controls);
+  return fitted.error ? fitted : {...fitted,input:{dates:points.map(({d})=>d)}};
+}
+async function addResidualizedSeries(command) {
+  const error=message=>({error:message,keepChart:true});
+  if (scatterView || briefingView || treasuryCurveQuery || recessionQuery)
+    return error("Open a time-series chart before residualizing a series.");
+  if (!command.controls) return error("Name the controls, for example “residualize CPI inflation on unemployment and the federal funds rate.”");
+  const snapshot=data, request=selectionRequest;
+  const catalog=snapshot.series.filter(series=>!series.unavailable);
+  const plotted=selected.map(id=>catalog.find(series=>series.id===id)).filter(Boolean);
+  const implicit=/^(?:(?:it|this|that|this series|that series|the series|the plotted series))?$/i.test(command.series);
+  const targetKey="residualize:outcome";
+  const chosen=commandChoiceOverrides?.get(targetKey);
+  if (implicit && plotted.length>1 && !chosen)
+    return {error:"Which series should I residualize?",choiceKey:targetKey,candidates:plotted,keepChart:true};
+  const lookup=text=>text.replace(/^the /i,"")
+    .replace(/^(?:(?:effective )?fed(?:eral)? funds rate|ffr)$/i,"[effective_fed_funds]")
+    .replace(/^ppi$/i,"[ppi]");
+  const analysisLine=implicit ? (!plotted.length && chartAnalysis.length===1 ? chartAnalysis[0] : undefined) :
+    chartAnalysis.find(line=>line.label.toLowerCase()===command.series.toLowerCase());
+  const primary=analysisLine ? {series:catalog.find(item=>item.id===analysisLine.ids[0])} :
+    implicit ? {series:plotted.find(series=>series.id===chosen) || plotted[0]} :
+    findChartOverlay(lookup(command.series),catalog,null,plotted);
+  if (primary.error) return {...primary,keepChart:true};
+  if (!primary.series) return error("Plot or name the series you want to residualize.");
+  const controls=chartOverlayList(command.controls,catalog,null,plotted,lookup);
+  const unresolved=controls.find(control=>control.error);
+  if (unresolved) return {...unresolved,keepChart:true};
+  const matches=[primary,...controls];
+  const primaryIds=matches.map(match=>match.series.id);
+  const ids=[...primaryIds,...(analysisLine?.ids.filter(id=>!primaryIds.includes(id)) || [])];
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return error("Could not load the series for the regression.");}
+  if (data!==snapshot || request!==selectionRequest) return error("The chart changed while loading the series. Try the request again.");
+  const quarterly=quarterlyChart(chartInputIds([...selected,...ids]));
+  const inputs=ids.map(id=>{
+    const series=snapshot.series.find(item=>item.id===id);
+    return quarterly ? asQuarterlySeries(series,snapshot.dates) : series;
+  });
+  const rate=$("rate").value;
+  const sourceRates=inputs.map((series,i)=>matches[i]?.rate ? commandRateChoice(series,matches[i].rate,quarterly) : selectedSeriesRate(series,rate));
+  const unavailable=sourceRates.findIndex(value=>!value);
+  if (unavailable>=0) return error(legendSeriesName(inputs[unavailable])+" does not offer that rate in this view.");
+  if (!analysisLine && primaryIds.slice(1).some((id,i)=>id===ids[0] && sourceRates[i+1]===sourceRates[0]))
+    return error("Choose controls other than the series being residualized.");
+  const controlNames=inputs.slice(1,primaryIds.length).map(item=>legendSeriesName(item));
+  const outcome=analysisLine?.label || legendSeriesName(inputs[0]);
+  const original=analysisLine && chart.data.datasets.find(dataset=>dataset.analysisIndex===chartAnalysis.indexOf(analysisLine));
+  const label=outcome+" · residualized on "+controlNames.slice(0,2).join(" and ")+
+    (controlNames.length>2 ? " + "+(controlNames.length-2)+" more" : "");
+  const entry={kind:"residualized",ids,sourceRates,label:label.slice(0,300),
+    ...(analysisLine ? {seriesInput:structuredClone(analysisLine),residualControlCount:controls.length} : {}),
+    sourceUnit:original?.unit || analysisLine?.sourceUnit || chartDataset(inputs[0],[],sourceRates[0],selectedChartType(),0).unit};
+  const fitted=deriveResidualizedValues(entry,inputs,rate,quarterly);
+  if (fitted.error) return error(fitted.error);
+  const existing=chartAnalysis.findIndex(line=>line.kind===entry.kind && line.ids.join()===ids.join() &&
+    line.sourceRates.join()===sourceRates.join() && JSON.stringify(line.seriesInput)===JSON.stringify(entry.seriesInput));
+  if (existing<0 && chartAnalysis.length>=5) return error("Remove an analysis line before adding another.");
+  if (existing>=0) Object.assign(chartAnalysis[existing],entry);
+  else chartAnalysis.push(entry);
+  draw();renderSources();
+  const redundant=fitted.rank<controls.length ? " Constant or redundant controls were dropped from the fit." : "";
+  return {message:"Added "+entry.label+" using "+analysisObservationCount(fitted.observations)+
+    " in the displayed period. Residuals are centered at the sample mean of "+formatAnalysisValue(fitted.mean)+"."+redundant};
 }
 function chartOverlayRate(match,stackRate,quarterly,snapshot) {
   const {series,rate}=match;
@@ -8114,6 +8219,13 @@ async function runChartCommand(input,prepared) {
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
+  const residual=chartGenie && (prepared?.action==="residualize" ? prepared : residualizationRequest(input));
+  if (residual) {
+    const before=captureChartEdit();
+    const result=await addResidualizedSeries(residual);
+    if (!result.error) rememberChartEdit(before);
+    return result;
+  }
   const labels=prepared?.action==="seriesLabelMode" ? prepared.mode : !chartLabel && directSeriesLabelRequest(input);
   if (labels) return setSeriesLabelMode(labels);
   if (chartGenie && !chartLabel) {
@@ -9599,6 +9711,7 @@ function initChartCommands() {
       buttonFor("Add a 4-period moving average of this series","","Moving average"),
       buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
       buttonFor("Detrend this series using a linear trend","","Detrend"),
+      ...(chartGenie ? [buttonFor("Residualize CPI inflation on unemployment and the federal funds rate","","Residualize CPI inflation")] : []),
       buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
     ]],
     ["Example chart requests"],
@@ -9749,6 +9862,7 @@ function initChartCommands() {
     const chartLabel=ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
     const localCommand=chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+      (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
     try {

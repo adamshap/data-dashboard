@@ -50,6 +50,7 @@ var ChartCommands = (() => {
     pceExclusionRates: () => pceExclusionRates,
     plottedBreakdownDimension: () => plottedBreakdownDimension,
     plottedPosition: () => plottedPosition,
+    residualize: () => residualize,
     seriesQuery: () => seriesQuery,
     shadePeriod: () => shadePeriod,
     statistic: () => statistic,
@@ -1371,6 +1372,45 @@ var ChartCommands = (() => {
     return sorted[index] + (position - index) * (sorted[Math.min(index + 1, sorted.length - 1)] - sorted[index]);
   }
   var median = (values) => quantile(values, 0.5);
+  function residualize(values, controls) {
+    const indices=[];
+    for (let i=0;i<values.length;i++) {
+      if (Number.isFinite(values[i]) && controls.every(column=>Number.isFinite(column[i]))) indices.push(i);
+    }
+    const observations=indices.length;
+    if (observations<3) return {error:"Too few observations overlap across the outcome and controls in the displayed period."};
+    const dot=(a,b)=>a.reduce((sum,value,i)=>sum+value*b[i],0);
+    const center=column=>{
+      const sample=indices.map(i=>column[i]);
+      const mean=sample.reduce((sum,value)=>sum+value,0)/observations;
+      return {mean,values:sample.map(value=>value-mean)};
+    };
+    const subtractProjection=(column,basis)=>{
+      const weight=dot(column,basis);
+      for (let i=0;i<observations;i++) column[i]-=weight*basis[i];
+    };
+    // An orthonormal basis avoids inverting the cross-product matrix. Normalize
+    // the controls first and reorthogonalize to handle differently scaled series.
+    const basis=[];
+    for (const control of controls) {
+      const {values:column}=center(control);
+      const scale=Math.sqrt(dot(column,column));
+      if (!scale) continue;
+      const vector=column.map(value=>value/scale);
+      for (const existing of basis) subtractProjection(vector,existing);
+      for (const existing of basis) subtractProjection(vector,existing);
+      const norm=Math.sqrt(dot(vector,vector));
+      if (norm<=1e-10) continue;
+      basis.push(vector.map(value=>value/norm));
+      if (basis.length+1>=observations) return {error:"Too few overlapping observations for these controls. Extend the date range or use fewer controls."};
+    }
+    if (!basis.length) return {error:"The controls do not vary in the overlapping sample."};
+    const {mean,values:residuals}=center(values);
+    for (const vector of basis) subtractProjection(residuals,vector);
+    const output=values.map(()=>null);
+    indices.forEach((index,i)=>{output[index]=mean+residuals[i];});
+    return {values:output,observations,mean,rank:basis.length};
+  }
   function statistic(kind, values, other = [], percentile) {
     const paired = kind === "correlation" || kind === "covariance";
     const indices = values.flatMap((v, i) => Number.isFinite(v) && (!paired || Number.isFinite(other[i])) ? [i] : []);
