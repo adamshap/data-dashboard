@@ -6201,6 +6201,7 @@ var require_series_names = __commonJS({
     }
     function repairedNames(name, loose = false) {
       const ids = /* @__PURE__ */ new Set();
+      const keyboardIds = /* @__PURE__ */ new Set();
       for (const match of name.toLowerCase().matchAll(/\b[a-z]{3,}\b/g)) {
         const word = match[0];
         if (!loose && vocabulary.has(word)) continue;
@@ -6212,13 +6213,23 @@ var require_series_names = __commonJS({
           const swapped = word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2);
           if (swapped !== word && vocabulary.has(swapped)) corrections.add(swapped);
         }
+        if (!loose && word.length >= 5) {
+          for (let i = 0; i < word.length; i++) {
+            for (const neighbor of nearbyKeys.get(word[i]) || "") {
+              const fixed = word.slice(0, i) + neighbor + word.slice(i + 1);
+              if (!vocabulary.has(fixed)) continue;
+              const repaired = name.slice(0, match.index) + fixed + name.slice(match.index + word.length);
+              for (const id of index2.get(normalized(repaired)) || []) keyboardIds.add(id);
+            }
+          }
+        }
         for (const correction of corrections) {
           const fixed = name.slice(0, match.index) + correction + name.slice(match.index + word.length);
           const matched = loose ? tentative.get(normalized(fixed)) || tentative.get(informalKey(fixed)) : index2.get(normalized(fixed));
           for (const id of matched || []) ids.add(id);
         }
       }
-      return [...ids];
+      return [...(ids.size ? ids : keyboardIds)];
     }
     var before = new RegExp("^(?:(?:the|a|an) )?(?:(?:published|available|recorded|reported|historical|official|economic) )?" + descriptors + " (?:for|on|of|covering|tracking|measuring) ", "i");
     var after = new RegExp(" (?:as (?:a |an )?)?(?:(?:published|available|recorded|reported|historical|official|economic) )?" + descriptors + "$", "i");
@@ -8386,6 +8397,40 @@ function relationMisspellings(word, common) {
 const relativeMisspellings = relationMisspellings("relative", ["relitve", "relitive", "relitave", "relavite", "reletive", "raltive"]);
 const versusMisspellings = relationMisspellings("versus", ["vsus", "vrsus", "vers", "verses", "versuz", "versas", "vereses"]);
 const freeTextActions = new Set(["chartText","event","shade","labelSeries","scatterLabel","renameShading"]);
+const keyboardRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+const nearbyKeys = new Map(keyboardRows.flatMap((row,y)=>[...row].map((letter,x)=>[
+  letter, keyboardRows.slice(Math.max(0,y-1),y+2).flatMap(neighbor=>[...neighbor.slice(Math.max(0,x-1),x+2)])
+    .filter(candidate=>candidate!==letter)
+])));
+const commandWords = ("show plot display visualize graph chart compare against relative series average median annual " +
+  "monthly quarterly percentile deviation covariance correlation variance filter overlay superimpose detrend detrended " +
+  "trailing centered centred moving smooth rebase normalize normalise trend between through since quarter period change " +
+  "remove clear divide multiply subtract logarithmic exponential quadratic linear cubic axis axes inflation regression " +
+  "scatter scatterplot residualize residualise residuals cumulative compounded excluding without annotation recession " +
+  "participation housing unemployment employment economic indicators target credit consumer sentiment earnings wage " +
+  "production industrial payroll payrolls retail treasury weighted exchange market interest openings expectations " +
+  "shelter headline core funds federal range lowest highest seasonal annualized nominal real legend").split(" ");
+const knownWords = new Set([...commandWords,...rows.flatMap(row=>row.labels.flatMap(label=>label.toLowerCase().match(/[a-z]+/g)||[])),
+  "please","could","would","showing","from","then","this","month","year","years","months","values","spread",
+  "basis","point","points","shift","flow","flows","watch","short","long","lower","upper","level","rate","rates",
+  "bars","lines","color","left","right","while","gold","hold","house","float","sort","mean","means","angle","centre","centres"]);
+const commandTypos = new Map();
+for (const word of new Set(commandWords.filter(word=>word.length>=4))) {
+  for (let index=0;index<word.length;index++) {
+    const start=word.slice(0,index), tail=word.slice(index+1), letter=word[index], next=word[index+1];
+    const variants=[start+tail,start+letter+letter+tail,...(nearbyKeys.get(letter)||[]).map(key=>start+key+tail)];
+    if (next && next!==letter) variants.push(start+next+letter+word.slice(index+2));
+    for (const variant of variants) {
+      if (knownWords.has(variant)) continue;
+      const existing=commandTypos.get(variant);
+      commandTypos.set(variant,existing===undefined || existing===word ? word : null);
+    }
+  }
+}
+function correctCommandSpelling(text) {
+  return text.replace(/\[[^\]\r\n]+\]|"[^"]*"|“[^”]*”|(?<![\w])'[^'\r\n]+'|‘[^’]*’|\b([a-z]{3,})\b/gi,
+    (token,word)=>word && commandTypos.get(word.toLowerCase()) || token);
+}
 function correctRelationSpelling(text) {
   return text.replace(/\[[^\]\r\n]+\]|"[^"]*"|“[^”]*”|(?<![\w])'[^'\r\n]+'|‘[^’]*’|\b([a-z]{4,9})\b/gi,
     (token, word, offset, source) => {
@@ -8400,12 +8445,40 @@ function normalizeRequestPhrasing(text) {
   return text.trim()
     .replace(/,? (?:please|pls|plz)[.!?]*$/i, "")
     .replace(/^also (?=add\b)/i, "")
+    .replace(/^((?:(?:please|pls|plz|(?:can|could|would) (?:you|u)) )*)(plt|grph|cmp|scat|norm|dtrnd|ad)(?= )/i,
+      (_,prefix,word)=>prefix+({plt:"plot",grph:"graph",cmp:"compare",scat:"scatter",norm:"normalize",dtrnd:"detrend",ad:"add"})[word.toLowerCase()])
+    .replace(/^comp (?=.+ (?:v\.?|vs\.?|versus|against|with) .+)/i, "compare ")
+    .replace(/^(.+?\S) v\.? (\S.*)$/i,
+      (match,left,right)=>/^(?:show|plot|chart|graph|display|scatter|add)$/i.test(left) ? match : left+" versus "+right)
+    .replace(/\b(?:nom\.? gdp|gdp nominal)\b/gi,"nominal GDP")
+    .replace(/\b(?:gpd|g\.d\.p)(?:\.(?=\s|$))?(?=\b|\s|$)/gi,"GDP")
+    .replace(/\b(c\.p\.i|p\.c\.e|p\.p\.i)\.?\b/gi,(_match,letters)=>letters.replace(/\./g,"").toUpperCase())
+    .replace(/\b(?:unemp|unempl)\b/gi,"unemployment")
+    .replace(/\bmtg rates?\b/gi,"mortgage rates")
+    .replace(/\bind\.? prod\.?\b/gi,"industrial production")
+    .replace(/\bcons\.? sent\.?\b/gi,"consumer sentiment")
+    .replace(/^(?:mthly|mnthly) /i,"show monthly ")
+    .replace(/\b(?:mthly|mnthly)\b/gi,"monthly")
+    .replace(/\b(?:mv|mov|moving) (?:avg|avge)\b/gi,"moving average")
+    .replace(/\bcenterd (?=moving average\b)/gi,"centered ")
+    .replace(/\b(\d+)\s*(?:mo|mth)(?= (?:(?:centered|centred) )?moving average\b)/gi,"$1-month")
+    .replace(/^(.+?) ((?:(?:centered|centred) )?moving average)[?.!]*$/i,(match,series,filter)=>
+      /\b(?:\d+|add|show|plot|filter|smooth|using|with)\b/i.test(series) ? match : "filter "+series+" with "+filter)
+    .replace(/^(?:(?:show|plot|graph|chart|add|overlay|include) )?ur(?=$|[?.!]+$)/i,match=>match.replace(/ur$/i,"unemployment rate"))
+    .replace(/\b(vs\.?|versus|against) ur\b(?=$|[?.!]| (?:since|from|with)\b)/gi,"$1 unemployment rate")
     .replace(/^(shwo)(?= )/i, "show")
     .replace(/^keep (?=(?:just )?(?:the )?last \d+ (?:years?|months?|quarters?)[.!?]*$)/i, "show ")
     .replace(/^cum (?=(?:growth|change)\b)/i, "cumulative ")
     .replace(/^linear detrend (.+?)[?.!]*$/i, "detrend $1 using a linear trend")
     .replace(/^strip (?:the )?linear trend from (.+?)[?.!]*$/i, "detrend $1 using a linear trend")
     .replace(/^(include|overlay) (.+?) (?:too|as well|to (?:this|the current) (?:chart|plot|graph))[?.!]*$/i, "$1 $2");
+}
+function hasResolvedOperands(command) {
+  if (!command) return false;
+  if (command.categoryId || command.categoryChoices?.length || command.candidates?.length ||
+      command.broadTopics?.length || command.indexes?.length || freeTextActions.has(command.action)) return true;
+  const knownOperand = value=>typeof value==="string" && (/^\[[a-z0-9_]+\]$/i.test(value) || index.has(value.toLowerCase()));
+  return knownOperand(command.series) && (!command.other || knownOperand(command.other));
 }
 var browser_parser_default = {
   correctRelationSpelling,
@@ -8417,10 +8490,14 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
-      const corrected = correctRelationSpelling(normalizeRequestPhrasing(text));
-      const parsed = import_financial_interpret2.default.interpret(corrected) ?? null;
+      const phrased = normalizeRequestPhrasing(text);
+      const original = correctRelationSpelling(phrased);
+      const corrected = correctRelationSpelling(correctCommandSpelling(phrased));
+      const first = import_financial_interpret2.default.interpret(original) ?? null;
+      const parsed = corrected === original || hasResolvedOperands(first) ? first :
+        import_financial_interpret2.default.interpret(corrected) ?? first;
       return corrected !== text && freeTextActions.has(parsed?.action)
-        ? import_financial_interpret2.default.interpret(text) ?? null
+        ? import_financial_interpret2.default.interpret(text) ?? parsed
         : parsed;
     } finally {
       import_chart_commands2.default.clearRequestCache();

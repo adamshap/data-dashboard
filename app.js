@@ -6026,8 +6026,9 @@ function residualizationRequest(input) {
   if (/;|\band then\b/i.test(input)) return null;
   const text=input.trim().replace(/\s+/g," ").replace(/[?!.]+$/,"")
     .replace(/^(?:(?:please|pls|plz|now|also|(?:can|could|would|will) (?:you|u)) )+/i,"")
-    .replace(/(?:,? (?:please|pls|plz|thanks|thx|for me))+$/i,"");
-  const lead=/^(?:(?:show|plot|graph|add|give|display|chart) (?:me )?(?:the )?)?(?:residuals? (?:from (?:regressing|a regression of)|of|for)|residuali[sz]ed(?: values)?(?: (?:of|for))?|residuali[sz](?:e|ing)|resid(?:s|ual|uals)?|residulize|residulise|residuaize|residulazed|residualzie|residialize|res|rez)\b\.?/i.exec(text);
+    .replace(/(?:,? (?:please|pls|plz|thanks|thx|for me))+$/i,"")
+    .replace(/\b(?:contorlling|contolling|controling) (?=for\b)/gi,"controlling ");
+  const lead=/^(?:(?:show|plot|graph|add|give|display|chart) (?:me )?(?:the )?)?(?:residuals? (?:from (?:regressing|a regression of)|of|for)|residuali[sz]ed(?: values)?(?: (?:of|for))?|residuali[sz](?:e|ing)|resid(?:s|ual|uals)?|residulize|residulise|residuaize|residulazed|residualzie|residialize|resiudalize|residalize|resd|res|rez)\b\.?/i.exec(text);
   const body=lead && text.slice(lead[0].length).trim();
   const parts=body && /^(.*?)(?:\s*[~|]\s*|(?:^| )(?:with respect to|w[./]?r[./]?t\.?|controlling for|conditional on|with controls? for|using|against|on|by|vs\.?) )(.+)$/i.exec(body);
   const regression=!lead && /^regress (.+?) (?:on|against) (.+?) and (?:show|plot|add|give(?: me)?|return|keep) (?:the )?(?:mean-adjusted |recentered )?(?:residuals|resids|resid)$/i.exec(text);
