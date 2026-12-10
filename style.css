@@ -2081,8 +2081,8 @@ body[data-dashboard="genie"] .recession-option[hidden] { display:none; }
   .canvas-wrap.scatter-active { height:355px; }
 }
 
+body[data-dashboard="genie"] main { padding-top: 12px; }
 @media (max-width: 640px) {
-  body[data-dashboard="genie"] main { padding-top: 12px; }
   body[data-dashboard="genie"] .dashboard-navigation { margin-bottom: 10px; }
   body[data-dashboard="genie"] .dashboard-related { margin-top: 3px; }
   body[data-dashboard="genie"] .heading { align-items: center; margin-bottom: 10px; }
