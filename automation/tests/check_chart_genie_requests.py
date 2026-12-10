@@ -261,6 +261,29 @@ def run_case(page, case, url):
         }""", {"base": base, "source": case.get("normalizationSource", "reported")})
         if not checks or not all(checks):
             return "miss", "normalization", "One or more curves did not match the published values rebased to 100."
+    if not problem and case.get("checkScatterPointEditor"):
+        editor = page.locator("#scatter-style")
+        field = editor.get_by_role("textbox", name="Label this dot")
+        page.get_by_role("button", name="Edit dots", exact=True).click()
+        editor.wait_for()
+        if field.is_visible() or not editor.get_by_text("Click a dot on the chart to label it.").is_visible():
+            return "miss", "scatter point editor", "The series editor did not distinguish a single point label."
+        editor.get_by_role("button", name="Cancel").click()
+        page.locator("#chart").scroll_into_view_if_needed()
+        x, y = page.evaluate("""() => {
+            const bounds = chart.canvas.getBoundingClientRect();
+            const {left,right,top,bottom} = chart.chartArea;
+            const dot = chart.getDatasetMeta(0).data.find(point=>
+                point.x>left+20 && point.x<right-20 && point.y>top+20 && point.y<bottom-20);
+            return [bounds.left+dot.x, bounds.top+dot.y];
+        }""")
+        page.mouse.click(x, y)
+        field.wait_for(timeout=5000)
+        field.fill("Observed release")
+        editor.get_by_role("button", name="Apply").click()
+        if page.evaluate("""() => chart.data.datasets.flatMap(set=>set.data)
+            .filter(point=>point.label==="Observed release").length""") != 1:
+            return "miss", "scatter point editor", "Applying a label did not annotate the selected dot."
     if not problem and case.get("checkPolynomialControls"):
         order = page.get_by_role("combobox", name="Regression order")
         if order.input_value() != str(correct["regressionDegree"]):

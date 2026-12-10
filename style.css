@@ -2070,6 +2070,8 @@ body[data-overview] .inflation-pressure > h2 { margin-top:9px; }
 .scatter-key:hover { text-decoration:underline; }
 .scatter-fit-label { display:inline-block; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 .scatter-style-inputs { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:.8rem 1.1rem; }
+.scatter-style-inputs [hidden], #scatter-dot-label-help[hidden] { display:none; }
+#scatter-dot-label-help { margin:.65rem 0 0; color:#49636d; font-size:.9rem; }
 .scatter-style-inputs input[type="color"] { width:3rem; height:2rem; padding:0; cursor:pointer; }
 #scatter-equation {
   grid-column:1/-1;

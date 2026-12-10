@@ -137,6 +137,7 @@
   {"group": "add-series edits", "setup": ["show CPI"], "request": "also add federal funds rate", "result": {"series": ["cpi","effective_fed_funds"]}},
   {"group": "add-series edits", "setup": ["show CPI"], "request": "include housing starts to this chart", "result": {"series": ["cpi","housing_starts"]}},
   {"group": "scatter", "request": "scatter CPI against unemployment with a regression line please", "result": {"scatterX": "unrate"}},
+  {"group": "scatter", "request": "scatter CPI vs unemployment", "result": {"scatterX": "unrate"}, "checkScatterPointEditor": true},
   {"group": "scatter", "setup": ["scatter CPI vs unemployment with a regression line"], "request": "lighten the color of dots", "result": {"scatterX": "unrate", "message": ["Lightened the scatter dots"]}, "checkDotColor": "lighter"},
   {"group": "scatter", "setup": ["scatter CPI and WTI against unemployment with a regression line", "lighten dots"], "request": "darken dots", "result": {"scatterX": "unrate", "message": ["Darkened the scatter dots"]}, "checkDotColor": "darker"},
   {"group": "Axis label editing", "setup": ["show CPI"], "request": "increase font size of y-axis label", "result": {"leftAxisTitleSize": 14, "leftTickSize": 12}, "checkFontCommandInput": true},

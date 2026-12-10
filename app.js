@@ -2736,28 +2736,31 @@ function openScatterStyle(index,date) {
   const plot=displayedScatter?.plots[index];
   if (!plot) return;
   const dialog=$("scatter-style");
-  $("scatter-style-title").textContent=plot.axis.name;
+  $("scatter-style-title").textContent=date ? plot.axis.name+" · "+chartDateLabel(date) : plot.axis.name;
   const label=$("scatter-dot-label");
   label.hidden=label.labels[0].hidden=!date;
+  $("scatter-dot-label-help").hidden=Boolean(date);
   label.value=scatterView.labels?.[index]?.[date] || "";
-  if (date) label.labels[0].textContent="Point label · "+date;
-  const defaultColor=plot.dotColor || plot.color;
+  const defaultColor=plot.dotColor || plot.color, defaultSize=plot.radius || 4;
   $("scatter-dot-color").value=defaultColor;
-  $("scatter-dot-size").value=plot.radius || 4;
+  $("scatter-dot-size").value=defaultSize;
   $("scatter-style-form").onsubmit=event=>{
     event.preventDefault();
     const before=captureChartEdit();
     const styles=[...(scatterView.styles || [])];
     if (date) updateScatterLabel(index,date,label.value.trim());
-    const color=$("scatter-dot-color").value;
-    styles[index]={...styles[index],radius:Number($("scatter-dot-size").value),
-      ...(color!==defaultColor ? {color,dotColor:undefined} : {})};
-    scatterView={...scatterView,styles};
+    const color=$("scatter-dot-color").value, radius=Number($("scatter-dot-size").value);
+    if (color!==defaultColor || radius!==defaultSize) {
+      styles[index]={...styles[index],...(radius!==defaultSize ? {radius} : {}),
+        ...(color!==defaultColor ? {color,dotColor:undefined} : {})};
+      scatterView={...scatterView,styles};
+    }
     dialog.close();
     draw();
     rememberChartEdit(before);
   };
   dialog.showModal();
+  if (date) label.focus();
 }
 function drawBriefing() {
   const header=$("briefing-heading");

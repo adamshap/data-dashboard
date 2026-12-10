@@ -176,13 +176,14 @@
           <form id="scatter-style-form">
             <h2 id="scatter-style-title"></h2>
             <div class="scatter-style-inputs">
-              <label for="scatter-dot-label" hidden>Point label</label>
+              <label for="scatter-dot-label" hidden>Label this dot</label>
               <input id="scatter-dot-label" type="text" maxlength="100" hidden />
               <label for="scatter-dot-color">Dot color</label>
               <input id="scatter-dot-color" type="color" />
               <label for="scatter-dot-size">Dot size</label>
               <input id="scatter-dot-size" type="range" min="2" max="9" step="1" />
             </div>
+            <p id="scatter-dot-label-help">Click a dot on the chart to label it.</p>
             <div class="png-title-actions">
               <button type="button" id="scatter-style-cancel">Cancel</button>
               <button type="submit">Apply</button>
