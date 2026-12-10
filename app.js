@@ -3650,7 +3650,10 @@ function renderHeatmap() {
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr"), rate = "heatmap";
-  $("heatmap-rate-note").textContent = "Year-over-year growth where applicable. Rates, shares and ratios keep their published units.";
+  const ranked = $("heatmap-sort")?.value === "distance";
+  $("heatmap-rate-note").textContent =
+    "Year-over-year growth where applicable. Rates, shares and ratios keep their published units." +
+    (ranked ? " The sort uses standard deviations from the 2016–2019 average. Above and below average count equally." : "");
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -3663,7 +3666,6 @@ function renderHeatmap() {
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
   $("heatmap-detail").textContent = "";
   let rowIndex = 0, previousFamily = "";
-  const ranked = $("heatmap-sort")?.value === "distance";
   const grouped = spendingView || isLaborView();
   $("heatmap-table").classList.toggle("heatmap-grouped",!ranked && grouped);
   const groups = heatmapGroups(visibleSeriesGroups()).flatMap(([group, ids, , manufacturing]) => {
