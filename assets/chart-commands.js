@@ -1633,8 +1633,12 @@ var ChartCommands = (() => {
     if (baseIndex < 0) return [];
     const base = levels?.[baseIndex];
     if (levels) {
-      if (!Number.isFinite(base) || base <= 0) return [];
-      return levels.map((value, i) => (!growth || i >= baseIndex) && Number.isFinite(value) ? (value / base - (growth ? 1 : 0)) * 100 : null);
+      if (!Number.isFinite(base) || base === 0 || (growth && base < 0)) return [];
+      return levels.map((value, i) => {
+        if ((growth && i < baseIndex) || !Number.isFinite(value)) return null;
+        if (!growth && value === 0) return 0;
+        return (value / base - (growth ? 1 : 0)) * 100;
+      });
     }
     const valid = (change) => Number.isFinite(change) && change > -100;
     if (!monthly2 || ![monthly2[baseIndex], monthly2[baseIndex + 1]].some(valid)) return [];

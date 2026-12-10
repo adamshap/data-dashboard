@@ -101,6 +101,11 @@ def run_case(page, case, url):
         if setup["error"] or setup["clarifies"]:
             return "miss", "setup did not complete", setup["error"] or request
 
+    dot_style = """() => ({
+        dots: chart.data.datasets.filter(set=>set.scatterIndex!==undefined).map(set=>set.pointHoverBackgroundColor),
+        fits: chart.data.datasets.filter(set=>set.type==="line").map(set=>set.borderColor)
+    })"""
+    before_dots = page.evaluate(dot_style) if case.get("checkDotColor") else None
     before = page.evaluate("() => [...selected]")
     plot_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]") if case.get("checkPlotSize") else None
     result = page.evaluate(SNAPSHOT, case["request"])
@@ -198,19 +203,34 @@ def run_case(page, case, url):
         field.press("Enter")
         if page.evaluate("chart.scales.y.options.title.text") != "Consumer price growth":
             return "miss", "scatter y-axis label", "The edited title was not drawn."
+    if not problem and before_dots is not None:
+        after_dots = page.evaluate(dot_style)
+
+        def brightness(hex_color):
+            return sum(bytes.fromhex(hex_color.removeprefix("#")))
+
+        deltas = [brightness(after) - brightness(before)
+                  for before, after in zip(before_dots["dots"], after_dots["dots"], strict=True)]
+        direction = 1 if case["checkDotColor"] == "lighter" else -1
+        if (not deltas or any(direction*delta <= 0 for delta in deltas)
+                or len(set(after_dots["dots"])) != len(after_dots["dots"])
+                or after_dots["fits"] != before_dots["fits"]):
+            return "miss", "scatter dot color", "The dot colors or regression lines changed incorrectly."
     if not problem and (base := case.get("checkNormalization")):
-        checks = page.evaluate("""base => {
+        checks = page.evaluate("""({base, source}) => {
             const labels = chart.data.labels;
             const anchor = labels.indexOf(base);
-            const nextMonth = anchor+1;
+            const next = anchor+1;
             return chart.data.datasets.map(line=>{
-                const source = data.series.find(series=>series.id===line.seriesId).rates.reported;
-                const basis = source[data.dates.indexOf(base)];
-                const next = source[data.dates.indexOf(labels[nextMonth])];
+                const item = data.series.find(series=>series.id===line.seriesId);
+                const nextIndex = data.dates.indexOf(labels[next]);
+                const values = item.rates[source];
+                const expected = source==="quarterlyGrowth" ? 100*(1+item.rates.three[nextIndex]/100)**0.25 :
+                    100*values[nextIndex]/values[data.dates.indexOf(base)];
                 return line.unit==="normalized_index" && line.data[anchor]===100 &&
-                    Math.abs(line.data[nextMonth] - 100*next/basis)<1e-9;
+                    Math.abs(line.data[next] - expected)<1e-9;
             });
-        }""", base)
+        }""", {"base": base, "source": case.get("normalizationSource", "reported")})
         if not checks or not all(checks):
             return "miss", "normalization", "One or more curves did not match the published values rebased to 100."
     if not problem and case.get("checkPolynomialControls"):

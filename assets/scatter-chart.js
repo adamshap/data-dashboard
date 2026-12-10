@@ -131,9 +131,10 @@
     for (const [index,plot] of model.plots.entries()) {
       const size=plot.points.length;
       const radius=plot.radius ? plot.radius*(exporting?2.25:1) : exporting ? (size>450?6:9) : size>450 ? 2.6 : narrow ? 3.3 : 4;
+      const dotColor=plot.dotColor || plot.color;
       datasets.push({label:plot.axis.name,scatterIndex:index,yAxisID:axisId(index),
-        data:[...plot.points].sort((a,b)=>a.x-b.x),backgroundColor:plot.color+"a3",
-        pointBorderWidth:0,pointHoverBackgroundColor:plot.color,pointRadius:radius,pointHoverRadius:radius+3,
+        data:[...plot.points].sort((a,b)=>a.x-b.x),backgroundColor:dotColor+"a3",
+        pointBorderWidth:0,pointHoverBackgroundColor:dotColor,pointRadius:radius,pointHoverRadius:radius+3,
         pointHitRadius:7,order:2});
     }
     for (const [index,plot] of model.plots.entries()) {

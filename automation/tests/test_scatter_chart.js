@@ -58,6 +58,42 @@ console.log("Scatter pairing configuration and regression calculations passed.")
 
 const scatterEdits=require("../../assets/scatter-edits.js");
 const labels=require("../../assets/scatter-labels.js");
+const subjects=["dots","the dot color","the color of dots","points","markers","scatter dots","scatter points",
+  "scatter markers","point color","marker color"];
+const openers=["","please ","can you ","could you please ","pls "];
+const endings=[""," please"," on this scatter plot"," on the chart"," on my plot"];
+const dotColorCases=new Set();
+for (const [verb,tone] of [["lighten","lighter"],["darken","darker"]]) {
+  for (const subject of subjects) {
+    const commands=[
+      verb+" "+subject,
+      "make "+subject+" "+tone,
+      ...["a bit","much","slightly","a little"].map(amount=>"make "+subject+" "+amount+" "+tone),
+      "set "+subject+" to a "+tone+" shade",
+      "use a "+tone+" shade for "+subject,
+      "use a slightly "+tone+" color for "+subject,
+      "change "+subject+" to a "+tone+" color",
+    ];
+    for (const command of commands) for (const prefix of openers) for (const suffix of endings) {
+      const phrase=prefix+command+suffix;
+      assert.ok(!dotColorCases.has(phrase),phrase);
+      dotColorCases.add(phrase);
+      const match=scatterEdits.parse(phrase);
+      assert.equal(match?.action,"scatterDotColor",phrase);
+      assert.equal(match.direction,tone,phrase);
+    }
+  }
+}
+assert.equal(dotColorCases.size,5000);
+assert.deepEqual(scatterEdits.parse("lighen dost"),{action:"scatterDotColor",direction:"lighter",shade:"lighter"});
+assert.deepEqual(scatterEdits.parse("draken the scatter dots a little"),{action:"scatterDotColor",direction:"darker",shade:"a little darker"});
+for (const text of ["lighten the gridlines","make the regression line darker","darken the chart title"])
+  assert.equal(scatterEdits.parse(text),null,text);
+const colored=configuration({...model,plots:[{...plot,dotColor:"#728c99",regression}]},{exporting:true});
+assert.equal(colored.data.datasets[0].backgroundColor,"#728c99a3");
+assert.equal(colored.data.datasets[0].pointHoverBackgroundColor,"#728c99");
+assert.equal(colored.data.datasets[1].borderColor,"#9d4834");
+console.log("Passed all 5,000 scatter dot color phrases and dot-only styling checks.");
 assert.deepEqual(scatterEdits.parse("what’s on the x-axis?"),{action:"scatterAxisInfo",axis:"x"});
 assert.deepEqual(scatterEdits.parse("change the vertical axis"),{action:"scatterAxisEdit",axis:"y"});
 assert.deepEqual(scatterEdits.parse("replace unemployment with core PCE"),{action:"scatterAxisEdit",from:"unemployment",series:"core PCE"});

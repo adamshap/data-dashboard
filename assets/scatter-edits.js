@@ -9,9 +9,27 @@
   const assign=new RegExp("^("+axis+")\\s*[:=]\\s*(.+)$","i");
   const unspecified=new RegExp("^(?:change|replace|set|choose|switch) (?:the )?("+axis+")$","i");
   const which=new RegExp("^(?:what(?:'s| is)(?: plotted| shown)? on|what (?:variable|series) is on|which (?:variable|series) is on|identify|tell me what(?:'s| is) on) (?:the )?("+axis+")$","i");
+  const dotMarks="(?:(?:scatter(?:[- ]?plot)?|data) )?(?:dots?|dost|points?|markers?)";
+  const dotColor="(?:(?:the )?(?:"+dotMarks+"(?: colou?rs?)?|colou?rs? of (?:the )?"+dotMarks+"))";
+  const strength="(slightly|somewhat|a bit|a little|much|even)";
+  const colorStrength="(?:"+strength+" )?";
+  const lightenDots=new RegExp("^(lighten|lighen|brighten|darken|draken) "+dotColor+"(?: "+strength+")?$","i");
+  const makeDots=new RegExp("^(?:make|render) "+dotColor+" "+colorStrength+"(lighter|darker|brighter)$","i");
+  const changeDots=new RegExp("^(?:change|set|switch) "+dotColor+" to (?:a )?"+colorStrength+"(lighter|darker|brighter)(?: colou?r| shade)?$","i");
+  const useDotColor=new RegExp("^(?:use|apply) (?:a )?"+colorStrength+"(lighter|darker|brighter) (?:colou?r|shade) (?:for|on) "+dotColor+"$","i");
+  function parseDotColor(text){
+    const verb=lightenDots.exec(text);
+    const match=verb || makeDots.exec(text) || changeDots.exec(text) || useDotColor.exec(text);
+    if(!match)return null;
+    const [tone,strength]=verb ? [match[1],match[2]] : [match[2],match[1]];
+    const direction=/^(?:dark|drak)/i.test(tone) ? "darker" : "lighter";
+    return {action:"scatterDotColor",direction,shade:[strength?.toLowerCase(),direction].filter(Boolean).join(" ")};
+  }
   function parse(input){
     const text=input.trim().replace(/[’]/g,"'").replace(/^(?:(?:could|can|would) you (?:please )?|please |pls )/i,"")
       .replace(/[?!.]+$/,"").replace(/\s+(?:(?:on|to) (?:this|the|my) (?:scatter(?: ?plot)?|chart|plot)|please|pls)$/i,"").trim();
+    const dots=parseDotColor(text);
+    if(dots)return dots;
     const line=/^(?:(add|show|draw|overlay|plot|include|insert|put in|put|give me|display|turn on|hide|remove|drop|delete|turn off|take out) )?(?:(?:a|an|the) )?(?:45[ -]?(?:degree|deg|°)s?(?:[ -](?:reference|equality))?(?: line)?|(?:y\s*=\s*x|1\s*:\s*1|one.to.one|identity|equality|parity|line of equality|slope.one)(?: (?:reference )?line)?)(?: (on|off))?$/i.exec(text);
     if(line)return {action:"scatterEquality",enabled:!(/^(hide|remove|drop|delete|turn off|take out)$/i.test(line[1])||line[2]?.toLowerCase()==="off")};
     if (/^(?:swap|switch|reverse) (?:the )?(?:x(?:[ -]axis)? (?:and|with) y|y(?:[ -]axis)? (?:and|with) x|axes)/i.test(text)) return null;

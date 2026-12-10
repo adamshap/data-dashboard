@@ -2339,7 +2339,7 @@ function scatterModel(view,start,end) {
       points.push({x:value,y:paired,date,label:view.labels?.[index]?.[date]});
     }
     const style=view.styles?.[index];
-    return {axis,points,color:style?.color || ScatterChart.colors[index],radius:style?.radius,
+    return {axis,points,color:style?.color || ScatterChart.colors[index],dotColor:style?.dotColor,radius:style?.radius,
       regression:view.regression ? ScatterChart.fit(points,view.regressionDegree || 1) : null};
   });
   const points=plots.flatMap(plot=>plot.points).sort((a,b)=>a.date.localeCompare(b.date));
@@ -2385,7 +2385,7 @@ function drawScatter() {
     if (model.plots.length>1) {
       const button=document.createElement("button");
       button.type="button";button.className="scatter-key";
-      button.style.setProperty("--dot-color",plot.color);
+      button.style.setProperty("--dot-color",plot.dotColor || plot.color);
       button.textContent=plot.axis.name+" · "+plot.points.length.toLocaleString("en");
       button.setAttribute("aria-label","Edit dots for "+plot.axis.name);
       button.onclick=()=>openScatterStyle(index);
@@ -2716,14 +2716,17 @@ function openScatterStyle(index,date) {
   label.hidden=label.labels[0].hidden=!date;
   label.value=scatterView.labels?.[index]?.[date] || "";
   if (date) label.labels[0].textContent="Point label · "+date;
-  $("scatter-dot-color").value=plot.color;
+  const defaultColor=plot.dotColor || plot.color;
+  $("scatter-dot-color").value=defaultColor;
   $("scatter-dot-size").value=plot.radius || 4;
   $("scatter-style-form").onsubmit=event=>{
     event.preventDefault();
     const before=captureChartEdit();
     const styles=[...(scatterView.styles || [])];
     if (date) updateScatterLabel(index,date,label.value.trim());
-    styles[index]={color:$("scatter-dot-color").value,radius:Number($("scatter-dot-size").value)};
+    const color=$("scatter-dot-color").value;
+    styles[index]={...styles[index],radius:Number($("scatter-dot-size").value),
+      ...(color!==defaultColor ? {color,dotColor:undefined} : {})};
     scatterView={...scatterView,styles};
     dialog.close();
     draw();
@@ -5945,7 +5948,7 @@ function deriveChartValues(command, items, rate) {
   if (["cumulativeGrowth","normalizedIndex"].includes(command.kind)) {
     const series=items.find(s=>s.id===command.ids[0]);
     if (!series) return null;
-    const values=levelPathFor(series,data.dates.indexOf(command.base),command.kind);
+    const values=levelPathFor(series,data.dates.indexOf(command.base),command.kind,command.sourceRates?.[0]);
     return values.length ? {input:{dates:data.dates},values} : null;
   }
   const input=analysisInput(command,items,rate);
@@ -6186,15 +6189,29 @@ function recentCommandPeriod(months) {
   const last=data.dates.findLastIndex(date=>date<=end);
   return [data.dates[Math.max(0,last-months+1)],end];
 }
-function levelPathFor(series,base,kind) {
-  // Index reported observations directly when rebasing, including rates and sales.
-  if (kind==="cumulativeGrowth" && series.rates.reported &&
+function levelPathFor(series,base,kind,rate) {
+  const growth=kind==="cumulativeGrowth";
+  if (growth && series.rates.reported &&
       !["index","index_level","sentiment","activity_level","usd_share"].includes(series.unit) &&
       !["index","sentiment","activity_level"].includes(series.measure_type)) return [];
   const levels=series.levels?.some(Number.isFinite) ? series.levels : series.rates.reported;
-  // A price series can be chained from genuine one-month changes if its index levels are unavailable.
-  const monthly=(!series.measure_type && !series.rates.reported) ? series.rates.monthly : null;
-  return ChartCommands.anchoredPath(levels,monthly,base,kind==="cumulativeGrowth");
+  if (levels) return ChartCommands.anchoredPath(levels,null,base,growth);
+  // A contribution is a published observation at the chosen horizon, not a growth factor.
+  if (!growth && ["pce_contribution","cpi_contribution"].includes(series.measure_type))
+    return ChartCommands.anchoredPath(valuesFor(series,rate || "series"),null,base,false);
+  // Chain successive price changes if the source does not publish an index level.
+  if (!series.measure_type && series.frequency==="Quarterly" && !growth && series.rates.three?.some(Number.isFinite)) {
+    const quarters=data.dates.flatMap((date,i)=>+date.slice(5)%3===0 ? [i] : []);
+    const changes=quarters.map(i=>{
+      const annualized=series.rates.three[i];
+      return Number.isFinite(annualized) && annualized>-100 ? 100*Math.expm1(Math.log1p(annualized/100)/4) : null;
+    });
+    const path=ChartCommands.anchoredPath(null,changes,quarters.indexOf(base),false);
+    if (!path.length) return [];
+    const byQuarter=new Map(quarters.map((i,j)=>[i,path[j]]));
+    return data.dates.map((_,i)=>byQuarter.get(i) ?? null);
+  }
+  return ChartCommands.anchoredPath(null,!series.measure_type ? series.rates.monthly : null,base,growth);
 }
 function commandBaseBounds(text,quarterly) {
   const quarter=text.match(/^(\d{4})[ -]?q([1-4])$|^q([1-4]) (\d{4})$/i);
@@ -6226,23 +6243,29 @@ async function showAnchoredPath(command) {
   catch { return {error:"Could not load the requested series."}; }
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   const series=ids.map(id=>snapshot.series.find(s=>s.id===id));
-  const quarterly=series.some(s=>s.frequency==="Quarterly");
+  const next=command.addToChart ? [...selected] : ChartCommands.chartSelectionAfter("transform",selected,ids);
+  const retained=command.addToChart ? [...chartAnalysis] : analysisAfterTransform(ids);
+  if (retained.length+ids.length>5) return {error:"Remove an analysis line before adding another."};
+  const growth=command.kind==="cumulativeGrowth";
+  const quarterly=growth ? series.some(s=>s.frequency==="Quarterly") :
+    quarterlyChart([...next,...ids,...retained.flatMap(entry=>entry.ids)]);
   const inputs=quarterly ? series.map(s=>asQuarterlySeries(s,snapshot.dates)) : series;
+  const rates=inputs.map(s=>selectedSeriesRate(s,"series"));
   const bounds=command.base ? commandBaseBounds(command.base,quarterly) : [$("start").value,$("end").value];
   const ending=command.end ? commandBaseBounds(command.end,quarterly) : null;
   if (!bounds || (command.end && !ending)) return {error:"Use a valid date such as March 2020 or 2020-03."};
   const base=snapshot.dates.findIndex((date,index)=>date>=bounds[0] && date<=bounds[1] &&
-    (!quarterly || +date.slice(5)%3===0) && inputs.every(s=>levelPathFor(s,index,command.kind).length));
+    (!quarterly || +date.slice(5)%3===0) && inputs.every((s,i)=>levelPathFor(s,index,command.kind,rates[i]).length));
   if (base<0) return {error:command.base ?
-    "Choose a date with a positive level or an available monthly price history for each series." :
+    (growth ? "Choose a date with a positive level or an available monthly price history for each series." :
+      "Choose a base date with a nonzero observation or usable price changes for every series.") :
     "There is no usable starting observation in the chart’s date range."};
   const baseMonth=snapshot.dates[base];
   const end=ending?.[1] || (!command.base && $("end").value) || inputs.map(s=>s.through).sort().at(-1);
   if (end<baseMonth) return {error:"The end date must be on or after the base date."};
-  const growth=command.kind==="cumulativeGrowth";
   let start=baseMonth;
   if (!growth) {
-    const paths=inputs.map(s=>levelPathFor(s,base,command.kind));
+    const paths=inputs.map((s,i)=>levelPathFor(s,base,command.kind,rates[i]));
     const first=snapshot.dates.findIndex((date,i)=>(!quarterly || +date.slice(5)%3===0) &&
       paths.some(path=>Number.isFinite(path[i])));
     const historyStart=snapshot.dates[first] || baseMonth;
@@ -6250,12 +6273,9 @@ async function showAnchoredPath(command) {
     start=visibleStart<baseMonth && visibleStart>historyStart ? visibleStart : historyStart;
   }
   const label=quarterly ? `Q${+baseMonth.slice(5)/3} ${baseMonth.slice(0,4)}` : month(baseMonth);
-  const entries=series.map((s,colorIndex)=>({kind:command.kind,base:baseMonth,ids:[s.id],colorIndex,
+  const entries=series.map((s,colorIndex)=>({kind:command.kind,base:baseMonth,ids:[s.id],colorIndex,sourceRates:[rates[colorIndex]],
     sourceUnit:growth ? "cumulative_percent" : "normalized_index",
     label:legendSeriesName(s)+(growth ? " · Cumulative growth since " : " · 100 in ")+label}));
-  const next=command.addToChart ? [...selected] : ChartCommands.chartSelectionAfter("transform",selected,ids);
-  const retained=command.addToChart ? [...chartAnalysis] : analysisAfterTransform(ids);
-  if (retained.length+entries.length>5) return {error:"Remove an analysis line before adding another."};
   const newChart=!command.addToChart && ids.some(id=>!chartInputIds().includes(id));
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...entries);
   await changeSelection(next,{newChart});
@@ -8924,6 +8944,13 @@ async function executeSubmittedChartCommand(input,prepared) {
     scatterView={...scatterView,equality:parsedCommand.enabled};
     draw();
     return {message:parsedCommand.enabled?"Added the equality line (y = x).":"Removed the equality line.",keepChart:true};
+  }
+  if (scatterView && parsedCommand?.action==="scatterDotColor") {
+    const styles=displayedScatter.plots.map((plot,index)=>({...scatterView.styles?.[index],
+      dotColor:ChartCommands.commandColor(parsedCommand.shade+" "+(plot.dotColor || plot.color))}));
+    scatterView={...scatterView,styles};
+    draw();
+    return {message:parsedCommand.direction==="darker" ? "Darkened the scatter dots." : "Lightened the scatter dots.",keepChart:true};
   }
   if (parsedCommand?.action==="scatterLabel") return labelScatterPoint(parsedCommand);
   if (parsedCommand?.action==="archiveRequired") {
