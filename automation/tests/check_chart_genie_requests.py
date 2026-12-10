@@ -210,6 +210,15 @@ def run_case(page, case, url):
         field.press("Enter")
         if page.evaluate("id => chart.scales[id].options.title.text", axis_id) != changed:
             return "miss", "scatter axis label", "The edited title was not drawn."
+    if not problem and (grid_state := case.get("checkGridlines")):
+        widths = page.evaluate("""() => Object.values(chart.scales).filter(scale=>
+            scale.options.display!==false && scale.options.grid.display && scale.options.grid.drawOnChartArea
+        ).flatMap(scale=>scale.ticks.map(tick=>[tick.value,scale.getLineWidthForValue(tick.value)]))""")
+        nonzero_visible = any(value != 0 and width > 0 for value, width in widths)
+        zero_visible = any(value == 0 and width > 0 for value, width in widths)
+        if (not widths or nonzero_visible != (grid_state == "restored")
+                or grid_state == "zeroOnly" and not zero_visible):
+            return "miss", "gridlines", {"state": grid_state, "widths": widths}
     if not problem and before_dots is not None:
         after_dots = page.evaluate(dot_style)
 

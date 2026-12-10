@@ -9,8 +9,8 @@ const root = path.resolve(__dirname, "../..");
 const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
 const helper = fs.readFileSync(path.join(root, "assets/chart-commands.js"), "utf8");
 const recognizer = app.slice(app.indexOf("const seriesLabelObjects="), app.indexOf("async function runChartCommand("));
-const { chartLabelRequest, directSeriesLabelRequest } = vm.runInNewContext(
-  helper + "\n" + recognizer + "\n({chartLabelRequest: ChartCommands.chartLabelRequest, directSeriesLabelRequest})"
+const { chartLabelRequest, directSeriesLabelRequest, chartGridlineRequest } = vm.runInNewContext(
+  helper + "\n" + recognizer + "\n({chartLabelRequest: ChartCommands.chartLabelRequest, directSeriesLabelRequest, chartGridlineRequest})"
 );
 
 const openings = ["", "please", "can you", "could u", "would you please", "pls", "plz", "also"];
@@ -77,3 +77,34 @@ for (const request of [
 ]) assert.equal(directSeriesLabelRequest(request), null, request);
 
 console.log(`Passed ${cases.size.toLocaleString("en-US")} distinct direct-series-label requests and routing checks.`);
+
+const lineSubjects=["gridlines","grid lines","grid-lines","the grid","all gridlines","all the grid lines",
+  "horizontal and vertical gridlines","the background grid","all background grid lines","plot grid lines"];
+const lineOpeners=["","please ","can you ","could you please ","pls ","kindly ","plz ","would you ","could u ","can you please "];
+const lineEndings=[""," on the chart"," on this chart"," on my chart"," in the current plot",
+  " on this plot"," on the graph"," in this scatter plot"," on the current graph"," in my plot"];
+const off=["remove","hide","turn off","disable","erase","drop","clear","delete","get rid of","take out",
+  "switch off","ditch","lose","kill","strip out","suppress","no","without","i don't want"];
+const on=["show","restore","turn on","enable","add","bring back","put back","switch on","re-enable","reinstate",
+  "return","redraw","redisplay","unhide","display","draw","include","i want"];
+const gridlineCases=new Set();
+for (const label of lineSubjects) {
+  for (const [hidden, commands] of [
+    [true,[...off.map(verb=>verb+" "+label),"make "+label+" disappear"]],
+    [false,[...on.map(verb=>verb+" "+label),"switch "+label+" on","make "+label+" visible"]],
+  ]) for (const command of commands) for (const prefix of lineOpeners) for (const suffix of lineEndings) {
+    const phrase=prefix+command+suffix;
+    assert.ok(!gridlineCases.has(phrase),phrase);
+    gridlineCases.add(phrase);
+    const parsed=chartGridlineRequest(phrase);
+    assert.equal(parsed?.action,"chartGridlines",phrase);
+    assert.equal(parsed.hidden,hidden,phrase);
+  }
+}
+assert.equal(gridlineCases.size,40000);
+assert.equal(chartGridlineRequest("pls hide gridliens")?.hidden,true);
+assert.equal(chartGridlineRequest("remove all gridlines except the zero line")?.hidden,true);
+assert.equal(chartGridlineRequest("restore the grid again")?.hidden,false);
+for (const request of ["remove the zero line","show a reference line","remove gridline labels","remove this series"])
+  assert.equal(chartGridlineRequest(request),null,request);
+console.log("Passed 20,000 hide and 20,000 restore gridline requests.");

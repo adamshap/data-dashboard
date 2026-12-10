@@ -881,7 +881,17 @@ function assignAnalysisUnits(series,overlays) {
     axisUnits.set(axis,label);
   }
 }
+function chartGridlineWidth({scale,tick}) {
+  return !chartText.hideGridlines || (scale?.type!=="category" && tick?.value===0) ? 1 : 0;
+}
+function applyGridlineMode(scales) {
+  for (const scale of Object.values(scales)) {
+    (scale.grid ||= {}).lineWidth=chartGridlineWidth;
+  }
+  return scales;
+}
 function labeledAxes(scales,size) {
+  applyGridlineMode(scales);
   if (!Object.keys(chartText).length) return scales;
   const vertical=Object.entries(scales).filter(([id,axis])=>id!=="x" && axis.display!==false);
   const left=vertical.find(([,axis])=>axis.position!=="right")?.[1];
@@ -907,7 +917,7 @@ function valueScales(size, datasets = [], preferences = {}, labelSizes = {}) {
   const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
   const scales={
     y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},
-      grid:{color:c=>c.tick.value===0 ? "#b1bdc4" : "#edf0f2",lineWidth:c=>chartText.hideGridlines && c.tick.value!==0 ? 0 : 1,tickWidth:1},ticks:{font}},
+      grid:{color:c=>c.tick.value===0 ? "#b1bdc4" : "#edf0f2",tickWidth:1},ticks:{font}},
     sentiment:{axis:"y",display:items.some(s=>seriesAxis(s)==="sentiment"),position:"right",title:{display:true,text:items.some(s=>s.measure_type === "index") ? "Indexes (std. dev.)" : "Sentiment (std. dev.)",font},grid:{drawOnChartArea:false},ticks:{font}},
     ismi:{axis:"y",display:items.some(s=>seriesAxis(s)==="ismi"),position:"right",title:{display:true,text:"ISMI (share)",font},grid:{drawOnChartArea:false},ticks:{font}}
   };
@@ -4634,11 +4644,8 @@ function openGridlineMenu(anchor) {
     gridlineMenu.setAttribute("aria-label","Chart gridlines");
     gridlineMenu.innerHTML='<button type="button" class="style-remove">Remove gridlines</button>';
     gridlineMenu.firstElementChild.onclick=()=>{
-      const before=captureChartEdit();
       gridlineMenu.close();
-      chartText.hideGridlines=true;
-      draw();
-      rememberChartEdit(before);
+      setChartGridlines(true);
     };
     gridlineMenu.addEventListener("click",event=>{
       if (event.target===gridlineMenu) gridlineMenu.close();
@@ -6695,11 +6702,11 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
       plugins:{chartAxisEdit:{numbersOnly:true,view:"recession"},legend:{position:"top",align:"start",labels:{boxWidth:20,usePointStyle:true,pointStyle:"line"}},
         tooltip:{callbacks:{title:([point])=>point.label==="0" ? "Recession peak" : interval+" "+point.label+" from peak",
           label:point=>recessionPeakLabel(paths[point.datasetIndex].calendar[point.dataIndex],quarterly)+" · "+formatAnalysisValue(point.raw)}}},
-      scales:applyValueLabelSizes({x:{title:{display:true,text:interval+"s from peak"},grid:{display:false},
+      scales:applyValueLabelSizes(applyGridlineMode({x:{title:{display:true,text:interval+"s from peak"},grid:{display:false},
         ticks:{maxRotation:0,maxTicksLimit:9,callback:function(value){
           const offset=Number(this.getLabelForValue(value));
           return offset===0 ? "Peak" : offset>0 ? "+"+offset : String(offset);
-        }}},y:{title:{display:true,text:unit},grid:{color:"#edf0f2"}}},"recession")},
+        }}},y:{title:{display:true,text:unit},grid:{color:"#edf0f2"}}}),"recession")},
   });
   $("recession-csv").onclick=()=>{
     const rows=[[interval+"s from peak",...datasets.flatMap(({label})=>[label+" date",label+" ("+unit+")"])],
@@ -8299,9 +8306,9 @@ async function showTreasuryCurve(command) {
         title:([item])=>item.raw.tenor.replace(" yr","-year").replace(" mo","-month"),
         label:item=>item.dataset.label+" · "+format(item.raw.y)+"%",
       }}},
-      scales:applyValueLabelSizes({x:{type:"linear",min:realOnly ? 5 : 0,max:30,grid:{display:false},
+      scales:applyValueLabelSizes(applyGridlineMode({x:{type:"linear",min:realOnly ? 5 : 0,max:30,grid:{display:false},
         title:{display:true,text:"Maturity"},ticks:{stepSize:5,callback:value=>value===0 ? "" : value+"y"}},
-        y:{title:{display:true,text:"Percent"}}},"treasury")},
+        y:{title:{display:true,text:"Percent"}}}),"treasury")},
   });
   treasuryCurveQuery={mode,dates:[...command.dates]};
   rememberViewPreferences();
@@ -8703,6 +8710,36 @@ function setAxisTitleFont(command) {
   return {message:reset ? label+" returned to its default size." : label+" font size is "+next+" px."};
 }
 
+const gridlineObject="(?:(?:all (?:of )?)?(?:the )?(?:(?:both )?horizontal and vertical |background |plot |chart )?grid(?:[- ]?l(?:ines?|iens?))?)";
+const hideGridlineRequest=new RegExp("^(?:"+
+  "(?:remove|hide|turn off|disable|erase|drop|clear|delete|get rid of|take out|switch off|ditch|lose|kill|strip out|suppress|no|without|i don['’]t want) "+gridlineObject+
+  "|(?:turn|switch) "+gridlineObject+" off|make "+gridlineObject+" disappear)$","i");
+const showGridlineRequest=new RegExp("^(?:"+
+  "(?:show|restore|turn on|enable|add|bring back|put back|switch on|re-enable|reinstate|return|redraw|redisplay|unhide|display|draw|include|i want) "+gridlineObject+
+  "|(?:turn|switch) "+gridlineObject+" on|make "+gridlineObject+" visible(?: again)?)$","i");
+function chartGridlineRequest(input) {
+  const text=input.trim().replace(/\s+/g," ")
+    .replace(/^(?:(?:please|pls|plz|kindly|(?:can|could|would) (?:you|u)) )+/i,"")
+    .replace(/[?.!]+$/,"").replace(/,? (?:please|pls|plz)$/i,"")
+    .replace(/ (?:from|on|in) (?:the |this |my |our )?(?:current )?(?:chart|graph|plot|scatter(?: plot)?)$/i,"");
+  const hideText=text.replace(/(?:,? (?:but )?keep| except(?: for)?) (?:the )?(?:(?:zero|0)[- ](?:line|axis)|y\s*=\s*0)$/i,"");
+  if (hideGridlineRequest.test(hideText)) return {action:"chartGridlines",hidden:true};
+  if (showGridlineRequest.test(text.replace(/ again$/i,""))) return {action:"chartGridlines",hidden:false};
+  return null;
+}
+function setChartGridlines(hidden) {
+  const secondary=treasuryCurveQuery ? treasuryCurveChart : recessionQuery ? recessionChart : null;
+  if (!secondary && !chart?.data.datasets.length) return {error:"Open a chart to change its gridlines.",keepChart:true};
+  const before=captureChartEdit();
+  if (hidden) chartText.hideGridlines=true;
+  else delete chartText.hideGridlines;
+  if (secondary) secondary.update("none");
+  else draw();
+  rememberViewPreferences();
+  rememberChartEdit(before);
+  return {message:hidden ? "Removed chart gridlines." : "Restored chart gridlines.",keepChart:true};
+}
+
 function setSeriesLabelMode(mode) {
   if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !chart?.data.datasets.length)
     return {error:"Open a time-series line or bar chart to change its series labels.",keepChart:true};
@@ -8714,6 +8751,8 @@ function setSeriesLabelMode(mode) {
   return {message:mode==="direct" ? "Labeled each series directly on the chart." : "Restored the legend."};
 }
 async function runChartCommand(input,prepared) {
+  const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);
+  if (gridlines) return setChartGridlines(gridlines.hidden);
   const axisFont=prepared?.action==="axisTitleFont" ? prepared : chartAxisFontRequest(input);
   if (axisFont) return setAxisTitleFont(axisFont);
   const chartLabel=ChartCommands.chartLabelRequest(input);
@@ -10382,7 +10421,7 @@ function initChartCommands() {
     let interpretation;
     const chartLabel=ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
-    const localCommand=chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
