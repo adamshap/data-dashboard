@@ -2110,5 +2110,8 @@ body[data-dashboard="genie"] .recession-option[hidden] { display:none; }
     gap: 0 4px;
     align-content: start;
   }
+  body[data-dashboard="genie"] #legend > .series-choice:only-child { grid-column: 1 / -1; }
   body[data-dashboard="genie"] #legend .series-controls { flex-wrap: wrap; gap: 0 5px; }
+  body[data-dashboard="genie"] .chart-actions { justify-content: space-between; gap: 4px 6px; }
+  body[data-dashboard="genie"] .chart-actions button { min-height: 34px; font-size: 13px; }
 }

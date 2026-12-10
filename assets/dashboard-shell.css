@@ -36,7 +36,8 @@
   .dashboard-tabs a { font-size:14px; padding-inline:3px; }
 }
 @media (max-width:340px) {
-  .dashboard-tabs a { font-size:13px; padding-inline:2px; }
+  .dashboard-tabs { justify-content: space-between; }
+  .dashboard-tabs a { flex: 0 1 auto; font-size: 13px; padding-inline: 2px; }
 }
 
 .dashboard-related a[aria-current="page"] {
