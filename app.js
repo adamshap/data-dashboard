@@ -6187,7 +6187,9 @@ function recentCommandPeriod(months) {
   return [data.dates[Math.max(0,last-months+1)],end];
 }
 function levelPathFor(series,base,kind) {
-  if (series.rates.reported && !["index","index_level","sentiment","activity_level","usd_share"].includes(series.unit) &&
+  // Index reported observations directly when rebasing, including rates and sales.
+  if (kind==="cumulativeGrowth" && series.rates.reported &&
+      !["index","index_level","sentiment","activity_level","usd_share"].includes(series.unit) &&
       !["index","sentiment","activity_level"].includes(series.measure_type)) return [];
   const levels=series.levels?.some(Number.isFinite) ? series.levels : series.rates.reported;
   // A price series can be chained from genuine one-month changes if its index levels are unavailable.

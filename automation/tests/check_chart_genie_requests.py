@@ -198,6 +198,21 @@ def run_case(page, case, url):
         field.press("Enter")
         if page.evaluate("chart.scales.y.options.title.text") != "Consumer price growth":
             return "miss", "scatter y-axis label", "The edited title was not drawn."
+    if not problem and (base := case.get("checkNormalization")):
+        checks = page.evaluate("""base => {
+            const labels = chart.data.labels;
+            const anchor = labels.indexOf(base);
+            const nextMonth = anchor+1;
+            return chart.data.datasets.map(line=>{
+                const source = data.series.find(series=>series.id===line.seriesId).rates.reported;
+                const basis = source[data.dates.indexOf(base)];
+                const next = source[data.dates.indexOf(labels[nextMonth])];
+                return line.unit==="normalized_index" && line.data[anchor]===100 &&
+                    Math.abs(line.data[nextMonth] - 100*next/basis)<1e-9;
+            });
+        }""", base)
+        if not checks or not all(checks):
+            return "miss", "normalization", "One or more curves did not match the published values rebased to 100."
     if not problem and case.get("checkPolynomialControls"):
         order = page.get_by_role("combobox", name="Regression order")
         if order.input_value() != str(correct["regressionDegree"]):

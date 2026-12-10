@@ -184,6 +184,7 @@
   {"group": "published indicators", "request": "michigan", "result": {"series": ["consumer_sentiment"]}},
   {"group": "published indicators", "request": "michigan inflation expectations", "clarification": {"question": "Which Michigan inflation expectations horizon", "choices": ["Michigan · 1-year ahead", "Michigan · 5–10 years"]}, "checkInput": true},
   {"group": "chart transforms", "request": "Normalize Core PCE to 100 in January 2020", "result": {"message": ["Normalized to 100 in Jan 2020"], "analysis": {"kind": "normalizedIndex", "ids": ["core"]}}},
+  {"group": "chart transforms", "setup": ["show existing home sales vs 30-year fixed mortgage rate"], "request": "normalize series to jan 2015", "result": {"message": ["Normalized to 100 in Jan 2015"], "rendered": ["redfin_existing_home_sales", "mortgage_rate_30y"], "axisCount": 1, "csvDisabled": true}, "checkNormalization": "2015-01"},
   {"group": "labor and education", "request": "show unemployment by education level", "result": {"series": ["lns14027659", "lns14027660", "lns14027689", "lns14027662"]}},
   {"group": "labor and education", "request": "show wages by education level", "result": {"series": ["leu0252916700q", "leu0252917300q", "leu0254929400q", "leu0252918500q"]}},
   {"group": "labor and education", "request": "show employment by education level", "result": {"series": ["lns12027659", "lns12027660", "lns12027689", "lns12027662"]}},
