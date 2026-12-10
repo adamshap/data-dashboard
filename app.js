@@ -3642,8 +3642,13 @@ function rankHeatmapRows(rows) {
   return rows.map(row => {
     const {values, latestIndex, mean, sd} = row.stats;
     const score = heatmapScore(values[latestIndex], mean, sd);
-    return {...row, depth:0, parent:null, distance:score === null ? -Infinity : Math.abs(score)};
-  }).sort((a,b) => a.distance === b.distance ? 0 : a.distance > b.distance ? -1 : 1);
+    return {...row, depth:0, parent:null, score};
+  }).sort((a,b) => {
+    if (a.score === b.score) return 0;
+    if (a.score === null) return 1;
+    if (b.score === null) return -1;
+    return b.score - a.score;
+  });
 }
 function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
@@ -3653,7 +3658,7 @@ function renderHeatmap() {
   const ranked = $("heatmap-sort")?.value === "distance";
   $("heatmap-rate-note").textContent =
     "Year-over-year growth where applicable. Rates, shares and ratios keep their published units." +
-    (ranked ? " The sort uses standard deviations from the 2016–2019 average. Above and below average count equally." : "");
+    (ranked ? " Sorted in standard deviations from the 2016–2019 average, from most above to most below." : "");
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -3771,7 +3776,7 @@ function syncHeatmapView() {
     ? "Current values and 2016–2019 pre-pandemic averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
     : "Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using year-over-year growth where applicable. Use arrow keys to move between value cells.";
   if ($("heatmap-sort")?.value === "distance")
-    $("heatmap-table").caption.textContent += " Sorted by absolute standard deviations from the pre-pandemic average.";
+    $("heatmap-table").caption.textContent += " Sorted from most above to most below the pre-pandemic average, in standard deviations.";
   document.querySelectorAll("[data-heatmap-view]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
