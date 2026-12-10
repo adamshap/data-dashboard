@@ -7349,26 +7349,27 @@ var require_financial_interpret = __commonJS({
     }
     var broadComparisonNames = {
       SP500: ["stock market", "stocks", "equity market", "equities", "stock indexes", "stock indices"],
-      treasury_10y: ["interest rate", "interest rates", "long term rates", "long-term rates", "benchmark interest rates", "treasury yields", "bond yields", "nominal 10y treasury yield"],
+      treasury_2y: ["2y tsy"],
+      treasury_10y: ["interest rate", "interest rates", "long term rates", "long-term rates", "benchmark interest rates", "treasury yields", "bond yields", "nominal 10y treasury yield", "10y tsy"],
       treasury_real_10y: ["real 10y", "10-year tips yield"],
-      effective_fed_funds: ["policy rate", "policy rates", "fed rate", "fed rates", "fed funds rate", "federal funds rate", "effective fed funds rate", "short-term policy rates"],
-      mortgage_rate_30y: ["mortgage rate", "mortgage rates", "home loan rates"],
-      commodity_wti: ["oil", "oil prices", "crude oil", "crude oil prices", "wti oil", "wti oil prices"],
+      effective_fed_funds: ["policy rate", "policy rates", "fed rate", "fed rates", "fed funds", "fed funds rate", "fed fnuds", "federal funds rate", "effective fed funds rate", "short-term policy rates"],
+      mortgage_rate_30y: ["mortgage rate", "mortgage rates", "home loan rates", "30y mortgage rates", "30y mortgage rate"],
+      commodity_wti: ["oil", "oil prices", "crude oil", "crude oil prices", "wti oil", "wti oil prices", "wti olie"],
       dtwexbgs: ["dollar", "us dollar", "u.s. dollar", "dollar strength", "dollar index"],
       consumer_sentiment: ["consumer sentiment", "household sentiment"],
       housing_starts: ["housing starts", "new housing starts", "total housing starts"],
       housing_permits: ["housing permits", "building permits"],
-      headline: ["inflation", "inflaiton", "infaltion", "pce inflation", "headline pce inflation"],
-      core: ["core pce inflation", "pce excluding food and energy", "pce ex food and energy"],
+      headline: ["inflation", "inflaiton", "infaltion", "pce inflation", "headline pce", "headline pce inflation"],
+      core: ["core pce", "core pce inflation", "pce excluding food and energy", "pce ex food and energy"],
       cpi: ["cpi inflation", "consumer price inflation", "headline consumer price inflation"],
-      core_cpi: ["core cpi inflation"],
+      core_cpi: ["core cpi", "core cpi inflation", "core cpi infaltion"],
       market_core: ["market-based core pce", "market based core pce inflation"],
       trimmed: ["trimmed mean pce"],
       median_pce: ["cleveland fed median pce"],
       median_cpi: ["cleveland fed median cpi"],
       trimmed_cpi: ["cleveland fed trimmed mean cpi"],
       pce_nonhousing_services: ["pce services ex energy and housing", "core pce services ex housing"],
-      cpi_shelter: ["cpi shelter", "shelter cpi"],
+      cpi_shelter: ["cpi shelter", "shelter cpi", "sheltr cpi"],
       cpi_energy: ["cpi energy", "energy cpi"],
       ppi: ["ppi", "ppi final demand", "final demand ppi", "producer price index"],
       ppi_core: ["core ppi ex trade services", "ppi excluding food, energy and trade services"],
@@ -7397,13 +7398,16 @@ var require_financial_interpret = __commonJS({
       treasury_10y_2y: ["10y minus 2y treasury yield", "10-year minus 2-year treasury yield", "2s10s slope"],
       gscpi: ["global supply chain pressure index", "global supply chain pressures index"],
       civpart: ["participation rate", "lfp", "lfpr", "lfp rate", "lfpr rate"],
+      nfci: ["financial condtions index", "chicago fed financial conditions"],
+      icsa: ["initial unemployment claims"],
+      lns17100000_rate: ["u to e rate", "ue rate", "job finding rate"],
       unrate: ["u-3 jobless rate"],
       u6rate: ["u-6", "broad unemployment rate"],
       vacancy_unemployment: ["openings per unemployed worker", "v/u ratio"],
-      jtsjol: ["open jobs", "job openings"],
-      jtsqur: ["job quits rate"],
+      jtsjol: ["open jobs", "job openings", "open jbos"],
+      jtsqur: ["job quits rate", "quitz rate"],
       eciwag: ["private-sector eci wages", "eci wages and salaries"],
-      ces0500000003: ["average hourly earnings", "private hourly earnings"],
+      ces0500000003: ["average hourly earnings", "private hourly earnings", "hourly earnings"],
       awhaetp: ["average weekly hours", "private-sector average weekly hours"],
       sahmrealtime: ["sahm rule indicator", "real-time sahm rule"],
       wgt_data_overall_overall: ["atlanta wage growth tracker"],
@@ -7533,7 +7537,7 @@ var require_financial_interpret = __commonJS({
       quarter: /^(?:q\/?q|qoq|quarter\/quarter|(?:quarter|qtr) (?:on|over) (?:quarter|qtr)|previous quarter percent change)$/
     };
     var durationNumbers = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
-    var duration = new RegExp("(\\d+|" + durationNumbers.join("|") + ")\\s*[- ]?\\s*(years?|yrs?|y|months?|mos?|mths?|quarters?|qtrs?)");
+    var duration = new RegExp("(\\d+|" + durationNumbers.join("|") + ")\\s*[- ]?\\s*(years?|yrs?|y|months?|mos?|mths?|m|quarters?|qtrs?|q)\\b");
     var knownFollowupNames = new Map(Object.entries({
       real_private_final: ["private demand", "private dom demand", "private demand GDP"],
       real_gdi: ["GDI", "real GDI"],
@@ -7556,7 +7560,7 @@ var require_financial_interpret = __commonJS({
       if (span) {
         const before = q.slice(0, span.index).trim();
         const after = q.slice(span.index + span[0].length).trim();
-        const prefix = /^(?:just )?(?:only )?(?:show(?: me)? (?:just )?(?:the )?|zoom(?: in)?(?: to)? |cut to |go back )?(?:(?:the )?(?:last|past|pas) )?$/;
+        const prefix = /^(?:keep )?(?:just )?(?:only )?(?:show(?: me)? (?:just )?(?:the )?|zoom(?: in)?(?: to)? |cut to |go back )?(?:(?:the )?(?:last|past|pas) )?$/;
         const postfix = /^(?:only|window|lookback)?$/;
         if ((!before || prefix.test(before + " ")) && postfix.test(after) && (/(?:last|past|pas|go back|\bjust\b)/.test(before) || /^(?:window|lookback)$/.test(after))) {
           const n = Number(span[1]) || durationNumbers.indexOf(span[1]) + 1;
@@ -8076,11 +8080,16 @@ var require_financial_interpret = __commonJS({
     }
     function interpret(text, allowComparison = true) {
       text = text.trim().replace(briefing.preamble, "");
+      const placement = text.match(/^put (.+?) on (?:this|the same|the current) (?:chart|plot|graph)[?.!]*$/i);
+      const placed = placement && singleSeriesRequest(placement[1], true);
+      if (placed) return placed;
       const exhibit = briefing.parse(text);
       if (exhibit) return exhibit;
-      const scoped = text.match(/^(.*?\b\d+[ -]month moving average (?:of|for) )(.+?)([?.!]?)$/i) || text.match(/^((?:put|move) )(.+?)( on (?:the )?(?:right|left) axis[?.!]?)$/i);
+      const averageOperand = text.match(/^(.*?\b\d+[ -]month moving average (?:of|for) )(.+?)([?.!]?)$/i);
+      const axisOperand = text.match(/^((?:put|move) )(.+?)( (?:on|to) (?:the )?(?:(?:right|left) axis|rhs|lhs)[?.!]?)$/i);
+      const scoped = averageOperand || axisOperand;
       if (scoped) {
-        const id = resolve(scoped[2]);
+        const id = axisOperand ? exactChartOperand(scoped[2]) : resolve(scoped[2]);
         if (id) {
           const edit = grammar3.parse(scoped[1] + "[" + id + "]" + scoped[3]);
           if (edit && ["overlay", "axis"].includes(edit.action)) return edit;
@@ -8173,12 +8182,12 @@ var require_financial_interpret = __commonJS({
         const operand = singleSeriesRequest(fragment[1], true);
         if (operand) return operand;
       }
-      const addSingle = text.match(/^(?:please )?(add|include|overlay) (.+?)(?: (?:on|to|onto) (?:this|my|the|the current) (?:chart|plot|graph))?$/i);
+      const addSingle = text.match(/^(?:please )?(add|include|overlay) (.+?)(?: (?:on|to|onto) (?:this|my|the|the current) (?:chart|plot|graph))?[?.!]*$/i);
       if (addSingle) {
         const style = addSingle[2].match(/ as (?:a |an )?(line|bar)s?(?: chart)?$/i);
         const label = style ? addSingle[2].slice(0, style.index) : addSingle[2];
         const name = comparisonKey(label);
-        const id = resolve(label);
+        const id = exactChartOperand(label);
         const published = additiveAliases.has(name) || joltsRates.has(name.replace(/^jolts /, "")) || exactChartOperand(label);
         const single = published && singleSeriesRequest(
           id ? "[" + id + "]" : label,
@@ -8570,7 +8579,7 @@ function normalizeRequestPhrasing(text) {
   ).replace(/^comp (?=.+ (?:v\.?|vs\.?|versus|against|with) .+)/i, "compare ").replace(/\bv\s+u(?=\s+ratio\b)/gi, "V/U").replace(
     /^(.+?\S) v\.? (\S.*)$/i,
     (match, left, right) => /^(?:show|plot|chart|graph|display|scatter|add)$/i.test(left) ? match : left + " versus " + right
-  ).replace(/\b(?:nom\.? gdp|gdp nominal)\b/gi, "nominal GDP").replace(/\b(?:gpd|g\.d\.p)(?:\.(?=\s|$))?(?=\b|\s|$)/gi, "GDP").replace(/\b(c\.p\.i|p\.c\.e|p\.p\.i)\.?\b/gi, (_match, letters) => letters.replace(/\./g, "").toUpperCase()).replace(/\b(?:unemp|unempl)\b/gi, "unemployment").replace(/\bmtg rates?\b/gi, "mortgage rates").replace(/\bind\.? prod\.?\b/gi, "industrial production").replace(/\bcons\.? sent\.?\b/gi, "consumer sentiment").replace(/^(?:mthly|mnthly) /i, "show monthly ").replace(/\b(?:mthly|mnthly)\b/gi, "monthly").replace(/\b(?:mv|mov|moving) (?:avg|avge)\b/gi, "moving average").replace(/\bcenterd (?=moving average\b)/gi, "centered ").replace(/\b(\d+)\s*(?:mo|mth)(?= (?:(?:centered|centred) )?moving average\b)/gi, "$1-month").replace(/^(.+?) ((?:(?:centered|centred) )?moving average)[?.!]*$/i, (match, series, filter) => /\d|\b(?:add|show|plot|filter|smooth|smth|using|with|include|overlay|append|insert|put|graph|chart|take|apply|draw|give)\b/i.test(series) || /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(series) || /^(?:centered|centred|centerd|centerred|cenetered|cntrd|ctr|trailing|simple|exponential)$/i.test(series) ? match : "filter " + series + " with " + filter).replace(/^(?:(?:show|plot|graph|chart|add|overlay|include) )?ur(?=$|[?.!]+$)/i, (match) => match.replace(/ur$/i, "unemployment rate")).replace(/\b(vs\.?|versus|against) ur\b(?=$|[?.!]| (?:since|from|with)\b)/gi, "$1 unemployment rate").replace(/^(shwo)(?= )/i, "show").replace(/^keep (?=(?:just )?(?:the )?last \d+ (?:years?|months?|quarters?)[.!?]*$)/i, "show ").replace(/^cum (?=(?:growth|change)\b)/i, "cumulative ").replace(/^linear detrend (.+?)[?.!]*$/i, "detrend $1 using a linear trend").replace(/^strip (?:the )?linear trend from (.+?)[?.!]*$/i, "detrend $1 using a linear trend").replace(/^(include|overlay) (.+?) (?:too|as well|to (?:this|the current) (?:chart|plot|graph))[?.!]*$/i, "$1 $2");
+  ).replace(/\b(?:nom\.? gdp|gdp nominal)\b/gi, "nominal GDP").replace(/\b(core|headline) pec\b/gi, "$1 PCE").replace(/\b((?:right|left) )axs\b/gi, "$1axis").replace(/\baginst\b/gi, "against").replace(/\b(?:gpd|g\.d\.p)(?:\.(?=\s|$))?(?=\b|\s|$)/gi, "GDP").replace(/\b(c\.p\.i|p\.c\.e|p\.p\.i)\b\.?/gi, (_match, letters) => letters.replace(/\./g, "").toUpperCase()).replace(/\b(?:unemp|unempl)\b/gi, "unemployment").replace(/\bmtg rates?\b/gi, "mortgage rates").replace(/\bind\.? prod\.?\b/gi, "industrial production").replace(/\bcons\.? sent\.?\b/gi, "consumer sentiment").replace(/^(?:mthly|mnthly) /i, "show monthly ").replace(/\b(?:mthly|mnthly)\b/gi, "monthly").replace(/\b(?:mv|mov|moving) (?:avg|avge)\b/gi, "moving average").replace(/\bcenterd (?=moving average\b)/gi, "centered ").replace(/\b(\d+)\s*(?:mo|mth)(?= (?:(?:centered|centred) )?moving average\b)/gi, "$1-month").replace(/^(.+?) ((?:(?:centered|centred) )?moving average)[?.!]*$/i, (match, series, filter) => /\d|\b(?:add|show|plot|filter|smooth|smth|using|with|include|overlay|append|insert|put|graph|chart|take|apply|draw|give)\b/i.test(series) || /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(series) || /^(?:centered|centred|centerd|centerred|cenetered|cntrd|ctr|trailing|simple|exponential)$/i.test(series) ? match : "filter " + series + " with " + filter).replace(/^(?:(?:show|plot|graph|chart|add|overlay|include) )?ur(?=$|[?.!]+$)/i, (match) => match.replace(/ur$/i, "unemployment rate")).replace(/\b(vs\.?|versus|against) ur\b(?=$|[?.!]| (?:since|from|with)\b)/gi, "$1 unemployment rate").replace(/^(shwo)(?= )/i, "show").replace(/^((?:(?:please|pls|plz) )*)shwo(?= )/i, "$1show").replace(/,? (?:please|pls|plz)(?=[.!?]*$)/i, "").replace(/^((?:(?:please|pls|plz) )*)also (?:show|plot|graph) (.+)$/i, "$1add $2").replace(/^keep (?=(?:just )?(?:the )?last \d+ (?:years?|months?|quarters?)[.!?]*$)/i, "show ").replace(/^cum (?=(?:growth|change)\b)/i, "cumulative ").replace(/^linear detrend (.+?)[?.!]*$/i, "detrend $1 using a linear trend").replace(/^strip (?:the )?linear trend from (.+?)[?.!]*$/i, "detrend $1 using a linear trend").replace(/^(include|overlay) (.+?) (?:too|as well|to (?:this|the current) (?:chart|plot|graph))[?.!]*$/i, "$1 $2");
 }
 function hasResolvedOperands(command) {
   if (!command) return false;

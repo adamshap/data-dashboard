@@ -58,6 +58,8 @@ def check_result(result, expected):
         "scatterX": result.get("scatterX") == expected.get("scatterX"),
         "start": result["start"] == expected.get("start"),
         "axisCount": len(set(result["axes"])) == expected.get("axisCount"),
+        "seriesAxes": all(dict(zip(result["rendered"], result["axes"])).get(series) == axis
+                          for series, axis in expected.get("seriesAxes", {}).items()),
         "axisLabels": result["axisLabels"] == expected.get("axisLabels"),
         "leftAxisLabel": result.get("leftAxisLabel") == expected.get("leftAxisLabel"),
         "title": result["title"] == expected.get("title"),
