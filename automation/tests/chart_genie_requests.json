@@ -143,6 +143,7 @@
   {"group": "Axis label editing", "setup": ["show CPI", "set y axis title font size to 18 px"], "request": "make the y axis label smaller", "result": {"leftAxisTitleSize": 16, "leftTickSize": 12}},
   {"group": "Axis label editing", "setup": ["show CPI", "set y axis title font size to 18 px"], "request": "reset y axis label font size", "result": {"leftAxisTitleSize": 12, "leftTickSize": 12}},
   {"group": "Axis label editing", "setup": ["scatter CPI vs unemployment", "label y axis Inflation (%)"], "request": "increase y-axis title font size to 20 px", "result": {"scatterX": "unrate", "leftAxisLabel": "Inflation (%)", "leftAxisTitleSize": 20}, "checkScatterAxisTitle": true},
+  {"group": "Axis label editing", "setup": ["scatter CPI vs unemployment"], "request": "label x axis Unemployment (%)", "result": {"scatterX": "unrate"}, "checkScatterAxisTitle": "x"},
   {"group": "scatter", "setup": ["scatter CPI vs unemployment"], "request": "add a polynomial regression line of order 4", "result": {"scatterX": "unrate", "regressionDegree": 4}, "checkPolynomialControls": true},
   {"group": "scatter", "request": "scatter CPI vs unemployment with a cubic regression line", "result": {"scatterX": "unrate", "regressionDegree": 3}},
   {"group": "scatter", "setup": ["scatter CPI vs unemployment with a cubic regression line"], "request": "set regression order to 2", "result": {"scatterX": "unrate", "regressionDegree": 2}},

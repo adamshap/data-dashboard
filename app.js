@@ -2265,7 +2265,22 @@ function applyValueLabelSizes(scales,view,factor=1,defaultSize) {
   return scales;
 }
 function chartAxisEditTarget(instance,{x,y},numbersOnly,view) {
-  if (!numbersOnly && hitsAxisTick(instance.ctx,instance.scales.x,x,y)) return {kind:"date"};
+  const horizontal=instance.scales.x;
+  if (!numbersOnly && hitsAxisTick(instance.ctx,horizontal,x,y)) return {kind:"date"};
+  const xTitle=horizontal?.options.title;
+  if (view==="scatter" && xTitle?.display && y>=horizontal.top && y<=horizontal.bottom) {
+    const lines=[xTitle.text].flat();
+    const font=Chart.helpers.toFont(xTitle.font);
+    const bottom=horizontal.bottom-Chart.helpers.toPadding(xTitle.padding).bottom;
+    if (y>=bottom-lines.length*font.lineHeight-3 && y<=bottom+3) {
+      instance.ctx.save();
+      instance.ctx.font=font.string;
+      const width=Math.max(...lines.map(line=>instance.ctx.measureText(line).width));
+      instance.ctx.restore();
+      if (Math.abs(x-(horizontal.left+horizontal.right)/2)<=width/2+4)
+        return {kind:"title",id:"x",key:"x",text:lines.join(" ")};
+    }
+  }
   const vertical=Object.values(instance.scales).filter(scale=>scale.axis==="y" && scale.options.display!==false);
   for (const scale of vertical) {
     const {position,title}=scale.options;
@@ -4582,7 +4597,7 @@ function openChartEditMenu(target,anchor,instance) {
     showSize();
   } else {
     const seriesLabel=target.kind==="seriesLabel";
-    const label=seriesLabel ? "Series label" : "Y-axis label";
+    const label=seriesLabel ? "Series label" : target.key==="x" ? "X-axis label" : "Y-axis label";
     axisEditMenu.setAttribute("aria-label","Edit "+label.toLowerCase());
     axisEditMenu.innerHTML='<form><label>'+label+'<input type="text" maxlength="120" autofocus></label><button type="submit">Apply</button></form>';
     const form=axisEditMenu.querySelector("form"), input=form.querySelector("input");

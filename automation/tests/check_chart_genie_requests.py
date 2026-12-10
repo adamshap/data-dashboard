@@ -188,21 +188,28 @@ def run_case(page, case, url):
         if page.evaluate("chart.scales.y.options.ticks.font.size") != correct["leftTickSize"]:
             return "miss", "axis title font", "Changing the axis title resized the tick numbers."
     if not problem and case.get("checkScatterAxisTitle") and page.evaluate("desktopChartStyling()"):
-        x, y = page.evaluate("""() => {
-            const axis = chart.scales.y;
+        axis_id = "x" if case["checkScatterAxisTitle"] == "x" else "y"
+        x, y = page.evaluate("""id => {
+            const axis = chart.scales[id];
             const canvas = chart.canvas.getBoundingClientRect();
-            return [canvas.left+axis.left+8, canvas.top+(axis.top+axis.bottom)/2];
-        }""")
+            if (id === "y") return [canvas.left+axis.left+8, canvas.top+(axis.top+axis.bottom)/2];
+            const title = axis.options.title;
+            const bottom = axis.bottom-Chart.helpers.toPadding(title.padding).bottom;
+            return [canvas.left+(axis.left+axis.right)/2, canvas.top+bottom-Chart.helpers.toFont(title.font).lineHeight/2];
+        }""", axis_id)
         page.mouse.click(x, y)
-        editor = page.get_by_role("dialog", name="Edit y-axis label")
+        editor = page.get_by_role("dialog", name=f"Edit {axis_id}-axis label")
         field = editor.get_by_role("textbox")
         field.wait_for(timeout=5000)
-        if field.input_value() != "Inflation (%)":
-            return "miss", "scatter y-axis label", "The active axis title was not prefilled."
-        field.fill("Consumer price growth")
+        original, changed = ("Inflation (%)", "Consumer price growth") if axis_id == "y" else (
+            "Unemployment (%)", "Share unemployed"
+        )
+        if field.input_value() != original:
+            return "miss", "scatter axis label", "The active axis title was not prefilled."
+        field.fill(changed)
         field.press("Enter")
-        if page.evaluate("chart.scales.y.options.title.text") != "Consumer price growth":
-            return "miss", "scatter y-axis label", "The edited title was not drawn."
+        if page.evaluate("id => chart.scales[id].options.title.text", axis_id) != changed:
+            return "miss", "scatter axis label", "The edited title was not drawn."
     if not problem and before_dots is not None:
         after_dots = page.evaluate(dot_style)
 
