@@ -23,8 +23,16 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     assert.equal(ctx.selectedSeriesRate(item,"series"),rate,raw.id+" "+rate+" selected");
     ctx.dates=data.dates.map((d,i)=>({d,i})).filter(x=>!ctx.quarterlyChart() || +x.d.slice(5)%3===0);
     const plotted=ctx.chartDatasets([item],ctx.dates,"series",ctx.selectedChartType());
-    assert.equal(plotted[0].pointRadius,0,"No persistent point markers");
-    assert.equal(plotted[0].pointHoverRadius,0,"No hover point markers");
+    const dataset=plotted[0];
+    if (Array.isArray(dataset.pointRadius)) {
+      assert.equal(dataset.spanGaps,false);
+      assert.deepEqual(Array.from(dataset.pointRadius),dataset.data.map((value,i)=>
+        Number.isFinite(value) && !Number.isFinite(dataset.data[i-1]) && !Number.isFinite(dataset.data[i+1]) ? 3 : 0));
+    }
+    if (dataset.type==='line' && !dataset.spanGaps && !Array.isArray(dataset.pointRadius))
+      assert.ok(dataset.data.every((value,i)=>!Number.isFinite(value) ||
+        Number.isFinite(dataset.data[i-1]) || Number.isFinite(dataset.data[i+1])), "Every observation has a segment or a marker");
+    assert.deepEqual(dataset.pointHoverRadius,dataset.pointRadius,"Isolated markers remain visible on hover");
     assert.deepEqual(Array.from(plotted[0].rawValues),ctx.dates.map(x=>expected[x.i]),raw.id+" "+rate+" raw chart data");
     if (!ctx.isIndexMeasure(item)) assert.deepEqual(Array.from(plotted[0].data),ctx.dates.map(x=>expected[x.i]),raw.id+" "+rate+" plotted values");
     const rows=ctx.chartCSVRows([item],ctx.dates,"series",false);
@@ -47,6 +55,8 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     await ctx.createChartPNG();
     assert.deepEqual(Array.from(exported.data.datasets[0].data),Array.from(plotted[0].data),raw.id+" "+rate+" PNG values match chart");
     const png=exported.data.datasets[0];
+    if (Array.isArray(dataset.pointRadius))
+      assert.deepEqual(Array.from(png.pointRadius),Array.from(dataset.pointRadius,radius=>radius*2));
     assert.ok(png.pngUnit && png.label.includes(png.pngUnit),raw.id+" "+rate+" exported unit");
     const horizon=ctx.pngHorizon(rate,item.frequency==="Quarterly");
     if(horizon) assert.ok(png.label.includes(horizon),raw.id+" "+rate+" exported horizon");

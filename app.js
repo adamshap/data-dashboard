@@ -2074,11 +2074,20 @@ async function addToContributionStack(requested) {
   draw();renderSources();
   return {message:"Stacked "+new Intl.ListFormat("en").format(parts.map(contributionLabel))+" contributions."};
 }
+function linePointRadii(values, spanGaps) {
+  const observed = values.map(Number.isFinite);
+  if (spanGaps) return observed.filter(Boolean).length === 1 ? 3 : 0;
+  // An isolated observation has no line segment to make it visible.
+  const radii = observed.map((exists, i) => exists && !observed[i-1] && !observed[i+1] ? 3 : 0);
+  return radii.includes(3) ? radii : 0;
+}
 function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
   const visibleValues=dates.map(x=>x.closes ? x.closes[s.id] ?? null : plottedValues[x.i]);
   const type = seriesChartType(s.id, chartType);
   const stacked=type==="bar" && contributionScope(s) && canStackContributions();
+  const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || !!s.stock_closes || s.observation_schedule === "beige_book";
+  const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
   return {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
@@ -2095,14 +2104,14 @@ function chartDataset(s,dates,rate,chartType,j) {
     backgroundColor: seriesColor(s, j),
     borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
     borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
-    pointRadius: type==="line" && visibleValues.filter(Number.isFinite).length===1 ? 3 : 0,
-    pointHoverRadius: 0,
+    pointRadius,
+    pointHoverRadius: pointRadius,
     skipNull: false,
     ...barWidthOptions(typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.barWidth),
     categoryPercentage: .9,
     pointHitRadius: 12,
     tension: 0,
-    spanGaps: s.frequency === "Quarterly" || s.frequency === "Annual" || !!s.stock_closes || s.observation_schedule === "beige_book",
+    spanGaps,
   };
 }
 function chartDatasets(items,dates,rate,chartType) {
@@ -4239,6 +4248,7 @@ function pngDataset(dataset) {
   if (!compact && suffix && !parts.includes(suffix)) parts.push(suffix);
   return {...dataset,label:compact ? compact.label+" · "+compact.base+" = 100" : parts.join(" · "),
     pngRebase:compact,pngUnit:unit,data:[...dataset.data],
+    pointRadius:Array.isArray(dataset.pointRadius) ? dataset.pointRadius.map(radius=>radius*2) : dataset.pointRadius,
     borderWidth:dataset.borderWidth*1.75,borderDash:dataset.borderDash?.map(value=>value*1.75) || []};
 }
 function canvasLines(ctx, text, width) {
@@ -6120,12 +6130,14 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const relativePercent=["relative","relativeTrailing"].includes(command.kind) && unit==="percent";
     const name=primary.detail_kind==="price" ? command.label.replace(primary.name,displaySeriesName(primary)) : command.label;
     const label=name+(relativePercent?" (pp)":"");
+    const spanGaps=command.kind==="periodGrowth" && command.window!==undefined && (primary.frequency==="Annual" || command.sourceQuarterly && !quarterlyChart());
+    const pointRadius=type==="line" ? linePointRadii(values,spanGaps) : 0;
     return [{
       ...original,label,type,order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       ...(command.kind==="residualized" ? {directLabel:label} : {}),
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,
-      spanGaps:command.kind==="periodGrowth" && command.window!==undefined && (primary.frequency==="Annual" || command.sourceQuarterly && !quarterlyChart()),
+      spanGaps,pointRadius,pointHoverRadius:pointRadius,
       ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
     }];
