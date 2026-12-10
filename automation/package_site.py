@@ -11,19 +11,23 @@ from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
 from pce_detail import add_rates
-from pce_nowcast import add_nowcast, annualize, load_first_releases
-from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast
+from pce_nowcast import MEASURES, add_nowcast, annualize, forecast, load_first_releases
+from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast, evaluate_measure
 from stock_indexes import stage_stocks
 from dashboard_data_revision import REVISION_FILE, data_revision
 from chart_genie_parser import verify_parser
 
 ROOT=Path(__file__).resolve().parents[1]
+def nowcast_position(value):
+    return max(0,min(1,0.5+(value-2)/12))
+
+
 def package(output):
     validate(ROOT)
     verify_parser(ROOT)
     output.mkdir(parents=True,exist_ok=True)
     (output / REVISION_FILE).write_text(data_revision(ROOT)+'\n', encoding='ascii')
-    for name in ('index.html','chart-genie.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','barometer-year.json','activity-barometer.json','gdp-forecast.json','gdp-year-forecast.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
+    for name in ('index.html','chart-genie.html','googleccef145d9de8210f.html', 'analytics-preferences.html','style.css','app.js','barometer.json','barometer-quarter.json','barometer-year.json','barometer-measures.json','activity-barometer.json','gdp-forecast.json','gdp-year-forecast.json','wage-barometer.json','tightness-barometer.json','employment-barometer.json','data.json','manifest.json','inflation.csv','inflation.xlsx','spending.html','spending-data.json','spending-manifest.json','spending.csv','spending.xlsx','labor.html','labor-data.json','labor-manifest.json','labor.csv','labor.xlsx'):
         shutil.copy2(ROOT/name,output/name)
     shutil.copytree(ROOT/'assets',output/'assets',dirs_exist_ok=True)
     if (ROOT/'projection-data'/'index.json').exists():
@@ -31,7 +35,9 @@ def package(output):
     shutil.copy2(ROOT/'automation/cpi-contribution-weights.json',output/'assets/briefing-cpi-weights.json')
     inflation = output/'data.json'
     snapshot = json.loads(inflation.read_bytes())
-    forecasts = add_nowcast(snapshot)
+    first_releases = load_first_releases()
+    estimates = {measure: forecast(snapshot, measure=measure) for measure in MEASURES if measure != "headline"}
+    estimates["headline"] = add_nowcast(snapshot)
     inflation_dates = snapshot["dates"]
     inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     manifest_path = output/'manifest.json'
@@ -81,27 +87,35 @@ def package(output):
         elif page=='spending.html':html=html.replace(BASE_URL+'spending-preview.png',spending_image)
         else:html=html.replace(BASE_URL+'labor-preview.png',labor_image)
         if page == 'index.html':
+            forecasts = estimates['headline']
             if forecasts:
                 i, value, _ = forecasts[0]
                 monthly = 100*math.expm1(math.log1p(value/100)/12)
-                # The dial spans +/- 6 annualized percentage points around the 2% target.
-                angle = math.pi * (1-max(0,min(1,0.5+(value-2)/12)))
+                # The dial spans +/- 6 annualized percentage points around 2%.
+                angle = math.pi * (1-nowcast_position(value))
                 html = (html.replace('NOWCAST_PERIOD',date.fromisoformat(inflation_dates[i]+'-01').strftime('%B %Y'))
                         .replace('NOWCAST_READING',f'{value:.2f}% <span class="barometer-monthly">({monthly:.2f}% m/m)</span>')
-                        .replace('<!-- PCE estimate status -->', '').replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
+                        .replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
             else:
-                html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('<!-- PCE estimate status -->','<p class="note">No current estimate available.</p>')
+                html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('role="status" hidden></p>','role="status">No current estimate available.</p>',1)
                 html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')
             scores, _ = evaluate_pce_nowcast()
             complete = scores["CPI and PPI"]
-            if complete:
-                targets = load_first_releases()["headline"]
-                history = []
-                for day, monthly_error, _ in complete:
-                    value = annualize(targets[day][1]+monthly_error)
-                    history.append(dict(date=day, value=round(value,4), position=max(0,min(1,0.5+(value-2)/12))))
-                html = html.replace('id="pce-nowcast-history">[]', 'id="pce-nowcast-history">'+json.dumps(history,separators=(',',':')))
+            targets = first_releases["headline"]
+            history = [(month, annualize(targets[month][1]+error)) for month, error, _ in complete]
+            nowcasts = {}
+            for measure, rows in estimates.items():
+                historical = history if measure == "headline" else evaluate_measure(measure, first_releases)
+                record = {"history": [dict(date=day, value=round(value,4), position=nowcast_position(value))
+                                      for day, value in historical]}
+                if rows:
+                    i, value, _ = rows[0]
+                    record.update(period=inflation_dates[i], value=value, position=nowcast_position(value),
+                                  monthly=100*math.expm1(math.log1p(value/100)/12))
+                nowcasts[measure] = record
+            html = html.replace('id="inflation-nowcast-measures">{}',
+                                'id="inflation-nowcast-measures">'+json.dumps(nowcasts,separators=(',',':'),allow_nan=False))
         for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
             digest=hashlib.sha256((ROOT/name).read_bytes())
             if name == 'app.js':

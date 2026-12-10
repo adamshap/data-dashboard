@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from pce_wti import load_prices, oil_signal
 import statistics
 
-from pce_nowcast import CPI, PPI, annualize, bridge_prediction, component_signals, historical_example, load_first_releases
+from pce_nowcast import CPI, PPI, annualize, bridge_prediction, component_signals, historical_example, load_first_releases, release_signals
 
 
 def evaluate(start="2020-01", include_wti=True, include_components=True):
@@ -54,6 +54,41 @@ def evaluate(start="2020-01", include_wti=True, include_components=True):
         else:
             misses.append(period)
     return errors, misses
+
+
+def evaluate_measure(measure, history, start="2020-01"):
+    """Recreate each monthly estimate as of the day before its first release."""
+    targets = history[measure]
+    oil_prices = load_prices()
+    rows = []
+    for period, (release, _) in sorted(targets.items()):
+        if period < start:
+            continue
+        before_release = date.fromisoformat(release) - timedelta(days=1)
+        origin = before_release.isoformat()
+        prior = max((day for day, (published, _) in targets.items()
+                     if day < period and published <= origin), default=None)
+        if prior is None:
+            continue
+        a, b = (date.fromisoformat(day+"-01") for day in (period, prior))
+        gap = (a.year-b.year)*12+a.month-b.month
+        signals = tuple(key for key in release_signals(measure)
+                        if (row := history[key].get(period)) and row[0] <= origin)
+        oil = oil_signal(oil_prices, period, (before_release-timedelta(days=7)).isoformat())
+        signal_sets = (signals, ()) if measure in CPI and signals else (signals,)
+        for inputs in signal_sets:
+            example = historical_example(history, period, gap, inputs, measure=measure)
+            if example is None or example[3] > origin:
+                continue
+            details = component_signals(history, period, inputs, origin)
+            features = example[0] + ([oil[0]] if oil else [])
+            value, _ = bridge_prediction(history, period, gap, inputs, origin, features,
+                                         oil_prices if oil else None, details=details,
+                                         detail_values=[history[k][period][1] for k in details], measure=measure)
+            if value is not None:
+                rows.append((period, annualize(value)))
+                break
+    return rows
 
 
 def report():

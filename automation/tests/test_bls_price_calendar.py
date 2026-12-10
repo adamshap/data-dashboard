@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from barometer import live_bls_features
 from bls_price_calendar import expected_prices, parse_schedule
 from recover_dashboard_updates import retry_reason
+from pce_nowcast import historical_example, release_signals
 
 
 def release(name, date, reference):
@@ -18,6 +19,20 @@ def release(name, date, reference):
 
 
 class BLSPriceReleaseTests(unittest.TestCase):
+    def test_cpi_nowcast_uses_its_own_lags_and_only_pre_release_signals(self):
+        history = {
+            "core_cpi": {"2026-01": ("2026-02-10", 0.1), "2026-02": ("2026-03-10", 0.2),
+                         "2026-03": ("2026-04-10", 0.3), "2026-04": ("2026-05-10", 0.4)},
+            "ppi": {"2026-04": ("2026-05-10", 0.8)},
+        }
+        self.assertNotIn("cpi", release_signals("core_cpi"))
+        self.assertIsNone(historical_example(history, "2026-04", 1, ("ppi",), measure="core_cpi"))
+        history["ppi"]["2026-04"] = ("2026-05-09", 0.8)
+        values, target, _, cutoff = historical_example(history, "2026-04", 1, ("ppi",), measure="core_cpi")
+        self.assertEqual(values[0], 0.3)
+        self.assertAlmostEqual(values[1], 0.2)
+        self.assertEqual((values[2], target, cutoff), (0.8, 0.4, "2026-05-09"))
+
     def test_each_release_advances_on_its_own_embargo_in_either_order(self):
         for cpi_first in (True, False):
             with self.subTest(cpi_first=cpi_first):

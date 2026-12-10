@@ -57,6 +57,11 @@ class SharingPreviewTests(unittest.TestCase):
                         rendered=re.search(pattern,html,flags=re.S)[0]
                         self.assertNotIn('NOWCAST_READING',rendered)
                         self.assertIn('<h3 id="pce-nowcast-heading">Monthly PCE nowcast</h3>',rendered)
+                        payload=json.loads(re.search(r'id="inflation-nowcast-measures">(.*?)</script>',rendered)[1])
+                        self.assertEqual(set(payload),{'headline','core','cpi','core_cpi'})
+                        for record in payload.values():
+                            self.assertGreater(len(record['history']),36)
+                            self.assertTrue(all(0 <= row['position'] <= 1 for row in record['history']))
                         html=re.sub(pattern,'',html,flags=re.S)
                         original=re.sub(pattern,'',original,flags=re.S)
                     self.assertEqual(html.split('<body',1)[1],original.split('<body',1)[1])

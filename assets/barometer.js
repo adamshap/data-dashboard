@@ -1,6 +1,25 @@
 /* Compact inflation/activity dials with responsive, accessible history charts. */
 (() => {
   "use strict";
+  const selector = document.getElementById?.("inflation-measure");
+  const selectedMeasure = () => selector?.value || "headline";
+  const measureName = () => selector?.selectedOptions[0]?.textContent || "Headline PCE";
+  const inflationReference = () => selectedMeasure() === "headline" ? "2% target" : "2% reference";
+  const formatMonth = (month, style = "short") => new Intl.DateTimeFormat("en-US", {
+    month:style, year:"numeric", timeZone:"UTC"
+  }).format(new Date(month + "-01T00:00:00Z"));
+  const pendingBundles = new Map();
+  async function loadBundle(version) {
+    if (!pendingBundles.has(version)) {
+      const pending = fetch("barometer-measures.json?v=" + (version || Date.now()), {cache:"no-store"})
+        .then(response => {
+          if (!response.ok) throw Error("Inflation forecasts unavailable");
+          return response.json();
+        }).finally(() => pendingBundles.delete(version));
+      pendingBundles.set(version, pending);
+    }
+    return pendingBundles.get(version);
+  }
   for (const root of document.querySelectorAll("#pce-nowcast-barometer, #inflation-3-barometer, #inflation-12-barometer, #activity-barometer, #gdp-forecast-barometer, #gdp-year-forecast-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {
   const nowcast = root.id === "pce-nowcast-barometer";
   const horizon = root.id === "inflation-12-barometer" ? 12 : 3;
@@ -12,6 +31,7 @@
   const employment = root.id === "employment-barometer";
   const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness || employment;
   const barometerName = forecast ? forecastName : employment ? "Employment Nowcast" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
+  const inflation = !gdp && !labor;
   const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(2) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + (Math.round(value / 10) * 10).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
@@ -42,7 +62,11 @@
       gradient.append(node("stop",{offset,"stop-color":color}));
     const defs=node("defs");defs.append(gradient);
     const area=`M${left},${y(.5).toFixed(2)} `+history.map((row,i)=>`L${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" ")+` L${right},${y(.5).toFixed(2)} Z`;
-    const marks = [node("title", {}, "Historical "+barometerName+" readings"),defs,
+    const title = "Historical " + (inflation
+      ? measureName() + " " + (nowcast ? "monthly nowcast" : horizon + "-month forecast")
+      : barometerName) + " readings";
+    if (inflation) svg.setAttribute("aria-label", title + ". Use the left and right arrow keys to inspect months.");
+    const marks = [node("title", {}, title),defs,
       node("path",{d:area,fill:"url(#"+root.id+"-history-temperature)","fill-opacity":.92,"pointer-events":"none",class:"barometer-history-area"}),
       node("line", {x1:left,y1:y(.5),x2:right,y2:y(.5),class:"barometer-target-line"}),
       node("polyline", {points:history.map((row,i) => `${x(time[i]).toFixed(2)},${y(row.position).toFixed(2)}`).join(" "),class:"barometer-history-line"})];
@@ -91,11 +115,41 @@
     host.ontoggle = () => { if (!host.open) hide(); };
   }
   if (nowcast) {
-    historyData=JSON.parse(document.getElementById("pce-nowcast-history").textContent);
-    if (historyData.length) {
-      root.querySelector(".barometer-history").hidden=false;
-      renderHistory(historyData);
+    const nowcasts = JSON.parse(document.getElementById("inflation-nowcast-measures").textContent);
+    function updateNowcast() {
+      const estimate = nowcasts[selectedMeasure()];
+      const instrument = root.querySelector(".barometer-instrument");
+      const status = root.querySelector(".barometer-status");
+      const period = root.querySelector(".barometer-period");
+      const available = Number.isFinite(estimate?.value);
+      instrument.hidden = !available;
+      status.hidden = available;
+      status.textContent = available ? "" : "No current estimate available.";
+      period.textContent = available ? formatMonth(estimate.period, "long") : "";
+      root.querySelector("h3").textContent = "Monthly nowcast";
+      const reference = inflationReference();
+      root.querySelector(".barometer-reference").textContent = reference;
+      if (available) {
+        const monthly = document.createElement("span");
+        monthly.className = "barometer-monthly";
+        monthly.textContent = "(" + displayValue(estimate.monthly) + " m/m)";
+        root.querySelector(".barometer-reading").replaceChildren(displayValue(estimate.value) + " ", monthly);
+        const needle = root.querySelector(".barometer-needle");
+        const angle = Math.PI * (1 - estimate.position);
+        needle.setAttribute("x2", (240 + 166 * Math.cos(angle)).toFixed(3));
+        needle.setAttribute("y2", (207 - 166 * Math.sin(angle)).toFixed(3));
+        root.querySelector(".barometer-dial").setAttribute("aria-label",
+          measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.value) +
+          " annualized, " + displayValue(estimate.monthly) + " month over month, relative to the " + reference + ".");
+      }
+      root.querySelector(".barometer-history-tooltip span:last-child").textContent =
+        measureName() + " · monthly annualized";
+      historyData = estimate?.history || [];
+      root.querySelector(".barometer-history").hidden = !historyData.length;
+      if (historyData.length) renderHistory(historyData);
     }
+    selector?.addEventListener("change", updateNowcast);
+    updateNowcast();
     continue;
   }
   async function load(expectedVersion) {
@@ -104,9 +158,17 @@
     const current = ++request;
     try {
       const file = forecast ? (yearForecast ? "gdp-year-forecast.json" : "gdp-forecast.json") : labor ? (employment ? "employment-barometer.json" : wage ? "wage-barometer.json" : "tightness-barometer.json") : activity ? "activity-barometer.json" : horizon === 12 ? "barometer-year.json" : "barometer-quarter.json";
-      const response = await fetch(file + "?v=" + (expectedVersion || Date.now()), {cache:"no-store"});
-      if (!response.ok) throw Error("Barometer unavailable");
-      const result = await response.json();
+      let result;
+      const measure = selectedMeasure();
+      if (inflation && measure !== "headline") {
+        const bundle = await loadBundle(expectedVersion);
+        result = bundle.measures?.[measure]?.[horizon];
+        if (result?.measure !== measure) throw Error("Inflation measure unavailable");
+      } else {
+        const response = await fetch(file + "?v=" + (expectedVersion || Date.now()), {cache:"no-store"});
+        if (!response.ok) throw Error("Barometer unavailable");
+        result = await response.json();
+      }
       if (current !== request) return;
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
       if (employment ? result.target_rate !== "monthly_change" : yearForecast ? result.target_rate !== "four_quarter_growth" : wage || gdp ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== horizon) throw Error("Barometer horizon unavailable");
@@ -143,10 +205,13 @@
         headingPeriod.title = "As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
       } else {
         const horizonLabel = horizon === 12 ? "Next 12 months" : "Next 3 months · annualized";
-        const inflationLabel = horizon === 12 ? "Headline PCE inflation" : "Annualized headline PCE inflation";
-        root.querySelector(".barometer-history-tooltip span:last-child").textContent=horizonLabel;
-        root.querySelector(".barometer-dial").setAttribute("aria-label","Current inflation pressure " + (result.position > .5 ? "above" : result.position < .5 ? "below" : "at") + " the 2% target. " + inflationLabel + " over the next "+horizon+" months " + latestValue.toFixed(2) + "%.");
-        const formatMonth = m => new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(m + "-01T00:00:00Z"));
+        const reference = inflationReference();
+        root.querySelector(".barometer-reference").textContent = reference;
+        root.querySelector(".barometer-history .note").textContent = "Hover or tap for values · line: " + reference + ".";
+        root.querySelector(".barometer-history-tooltip span:last-child").textContent = horizonLabel;
+        root.querySelector(".barometer-dial").setAttribute("aria-label",
+          measureName() + " inflation over the next " + horizon + " months: " + latestValue.toFixed(2) +
+          "%, relative to the " + reference + ".");
         const [year, month] = result.as_of.split("-").map(Number);
         const firstForecastMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
         root.querySelector(".barometer-period").textContent = formatMonth(firstForecastMonth)+" – "+formatMonth(result.target_end);
@@ -171,6 +236,16 @@
       root.querySelector(".barometer-status").hidden = false;
     }
   }
+  if (inflation && selector) selector.addEventListener("change", () => {
+    root.querySelector(".barometer-instrument").hidden = true;
+    root.querySelector(".barometer-history").hidden = true;
+    root.querySelector(".barometer-period").textContent = "";
+    const status = root.querySelector(".barometer-status");
+    status.textContent = "Loading barometer…";
+    status.hidden = false;
+    historyData = [];
+    load(sourceVersion);
+  });
   if (gdp || labor) {
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState === "visible") load(sourceVersion);});
     setInterval(()=>{if(document.visibilityState === "visible") load(sourceVersion);},300000);
@@ -178,4 +253,5 @@
   window.addEventListener(labor ? "labor-data-updated" : (gdp) ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.barometerVersion || event.detail.version));
   document.addEventListener("DOMContentLoaded",() => load(sourceVersion),{once:true});
   }
+  if (selector) selector.disabled = false;
 })();

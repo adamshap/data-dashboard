@@ -1,4 +1,4 @@
-"""Monthly headline PCE bridge regressions conditional on released CPI and PPI."""
+"""Monthly inflation bridge regressions conditional on available releases."""
 from datetime import date, timedelta
 import json
 from pathlib import Path
@@ -12,18 +12,23 @@ from pce_wti import load_prices, oil_signal
 
 CPI = ("cpi", "core_cpi")
 PPI = ("ppi", "ppi_ex_food_energy")
+MEASURES = {"headline": "Headline PCE", "core": "Core PCE", "cpi": "Headline CPI", "core_cpi": "Core CPI"}
 
 
-def historical_example(history, period, gap, signals):
+def release_signals(target):
+    return PPI if target in CPI else CPI + PPI
+
+
+def historical_example(history, period, gap, signals, *, measure="headline"):
     """A training row uses only first prints available before its target release."""
-    target = history["headline"].get(period)
+    target = history[measure].get(period)
     if target is None:
         return None
     y, m = map(int, period.split("-"))
     def earlier(lag):
         year, month = divmod(y*12+m-1-lag, 12)
         return f"{year}-{month+1:02}"
-    lags = [history["headline"].get(earlier(lag)) for lag in range(gap, gap+3)]
+    lags = [history[measure].get(earlier(lag)) for lag in range(gap, gap+3)]
     observations = [history[k].get(period) for k in signals]
     if any(row is None or row[0] >= target[0] for row in lags+observations):
         return None
@@ -45,16 +50,16 @@ def load_first_releases():
     return {key: series["observations"] for key, series in raw.items()}
 
 
-def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None):
+def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None, *, measure="headline"):
     x, y = [], []
     # The detailed producer indexes are published without seasonal adjustment.
     has_nsa_components = any(code in PPI_COMPONENTS for code in signals)
     def season(month):
         return [float(int(month[-2:]) == j) for j in range(1, 13)]
-    for past in sorted(history["headline"]):
+    for past in sorted(history[measure]):
         if past >= period:
             break
-        example = historical_example(history, past, gap, signals)
+        example = historical_example(history, past, gap, signals, measure=measure)
         if example and example[2] <= origin:
             features = example[0]
             if oil_prices is not None:
@@ -89,8 +94,8 @@ def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, 
 
 
 def bridge_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None,
-                      details=(), detail_values=()):
-    baseline = fit_prediction(history, period, gap, signals, origin, now, oil_prices, oil_days)
+                      details=(), detail_values=(), *, measure="headline"):
+    baseline = fit_prediction(history, period, gap, signals, origin, now, oil_prices, oil_days, measure=measure)
     if baseline is None or not details:
         return baseline, 0
     # Keep the headline bridge as the anchor while letting the detailed inputs
@@ -98,7 +103,7 @@ def bridge_prediction(history, period, gap, signals, origin, now, oil_prices=Non
     split = 2 + len(signals)
     detailed_now = [*now[:split], *detail_values, *now[split:]]
     detailed = fit_prediction(history, period, gap, (*signals, *details), origin, detailed_now,
-                              oil_prices, oil_days)
+                              oil_prices, oil_days, measure=measure)
     if detailed is None:
         return baseline, 0
     return baseline + 0.25*(detailed-baseline), len(details)
@@ -108,16 +113,16 @@ def annualize(monthly):
     return 100*math.expm1(12*math.log1p(monthly/100))
 
 
-def forecast(snapshot, today=None):
+def forecast(snapshot, today=None, *, measure="headline"):
     dates = snapshot["dates"]
     month = (today or date.today()).strftime("%Y-%m")
     monthly = {s["id"]: s["rates"]["monthly"] for s in snapshot["series"]
-               if s["id"] in ("headline", *CPI, *PPI)}
+               if s["id"] in (measure, *CPI, *PPI)}
     history = load_first_releases()
     oil_prices = load_prices()
     as_of = (today or date.today()).isoformat()
     def available(key, pos):
-        archived = history[key].get(dates[pos])
+        archived = history.get(key, {}).get(dates[pos])
         if archived and archived[0] <= as_of:
             return archived[1]
         # New dashboard releases can arrive before the archival calendar updates.
@@ -126,24 +131,28 @@ def forecast(snapshot, today=None):
         if values and values[pos] is not None and snapshot["updated_at"][:10] <= as_of:
             return round(values[pos], 1)
         return None
-    latest = max(i for i in range(len(dates)) if available("headline", i) is not None)
+    latest = max(i for i in range(len(dates)) if available(measure, i) is not None)
     estimates = []
     for i in range(latest+1, len(dates)):
         if dates[i] > month or i-latest > 3:
             break
-        signals = [key for key in (*CPI, *PPI) if available(key,i) is not None]
-        details = component_signals(history, dates[i], signals, as_of)
-        lags = [available("headline", pos) for pos in range(latest-2,latest+1)]
+        signals = [key for key in release_signals(measure) if available(key,i) is not None]
+        lags = [available(measure, pos) for pos in range(latest-2,latest+1)]
         if any(v is None for v in lags):
             continue
-        now = [lags[-1], sum(lags)/3, *[available(key,i) for key in signals]]
         oil = oil_signal(oil_prices, dates[i], as_of)
-        if oil:
-            now.append(oil[0])
         oil_days = oil[1] if oil and dates[i] == month else None
-        value, detail_count = bridge_prediction(
-            history, dates[i], i-latest, signals, as_of, now, oil_prices if oil else None, oil_days,
-            details, [available(key,i) for key in details])
+        signal_sets = [signals, []] if measure in CPI and signals else [signals]
+        for signals in signal_sets:
+            details = component_signals(history, dates[i], signals, as_of)
+            now = [lags[-1], sum(lags)/3, *[available(key,i) for key in signals]]
+            if oil:
+                now.append(oil[0])
+            value, detail_count = bridge_prediction(
+                history, dates[i], i-latest, signals, as_of, now, oil_prices if oil else None, oil_days,
+                details, [available(key,i) for key in details], measure=measure)
+            if value is not None:
+                break
         if value is not None:
             inputs = [title for keys, title in ((CPI,"CPI"), (PPI,"PPI")) if any(k in signals for k in keys)]
             if detail_count:

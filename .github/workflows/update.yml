@@ -101,7 +101,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group inflation
-          git add automation/pce-first-releases.json automation/pce-component-releases.json automation/pce-wti-daily.csv data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json cpi-detail-data.json.gz cpi-detail-manifest.json
+          git add automation/pce-first-releases.json automation/pce-component-releases.json automation/pce-wti-daily.csv data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json barometer-measures.json cpi-detail-data.json.gz cpi-detail-manifest.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi
           git add automation/barometer-state.json automation/expectations-state.json automation/cpi-breadth-weights.json automation/cpi-breadth-prices.csv.gz automation/breadth-api-state.json

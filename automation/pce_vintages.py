@@ -12,7 +12,8 @@ from urllib3.util.retry import Retry
 
 ARCHIVE = Path(__file__).with_name("pce-first-releases.json")
 BASE = "https://www.mql5.com/en/economic-calendar/united-states/"
-SERIES = {"headline":"pce-price-index-mm", "cpi":"consumer-price-index-mm",
+SERIES = {"headline":"pce-price-index-mm", "core":"core-pce-price-index-mm",
+          "cpi":"consumer-price-index-mm",
           "core_cpi":"consumer-price-index-ex-food-energy-mm", "ppi":"producer-price-index-mm",
           "ppi_ex_food_energy":"producer-price-index-ex-food-energy-mm"}
 

@@ -3,7 +3,7 @@ from pathlib import Path
 import argparse,json
 
 GROUPS={
-    'inflation':('manifest.json',('barometer-quarter.json','barometer-year.json',)),
+    'inflation':('manifest.json',('barometer-quarter.json','barometer-year.json','barometer-measures.json')),
     'activity':('spending-manifest.json',('activity-barometer.json','gdp-forecast.json','gdp-year-forecast.json')),
     'labor':('labor-manifest.json',('wage-barometer.json','tightness-barometer.json','employment-barometer.json')),
 }
