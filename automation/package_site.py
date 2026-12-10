@@ -116,7 +116,7 @@ def package(output):
                 nowcasts[measure] = record
             html = html.replace('id="inflation-nowcast-measures">{}',
                                 'id="inflation-nowcast-measures">'+json.dumps(nowcasts,separators=(',',':'),allow_nan=False))
-        for name in ('style.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
+        for name in ('style.css','assets/dashboard-shell.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
             digest=hashlib.sha256((ROOT/name).read_bytes())
             if name == 'app.js':
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
