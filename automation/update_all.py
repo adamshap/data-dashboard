@@ -5,6 +5,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import os
 import re
 import urllib.request
 import numpy as np
@@ -288,7 +289,9 @@ def run(force=False):
     with pd.ExcelFile(ROOT/'inflation.xlsx') as x: saved_indexes['BEA price indexes']=x.parse('BEA price indexes')
     gathered={s['id']:s for s in old_extra}
     period=pd.Period(datetime.now(timezone.utc).strftime('%Y-%m'),freq='M')-1
-    cpi_pending=force or cpi_needs_refresh(gathered,str(period))
+    cpi_expected=os.environ.get('CPI_EXPECTED',str(period))
+    ppi_expected=os.environ.get('PPI_EXPECTED',str(period))
+    cpi_pending=force or cpi_needs_refresh(gathered,cpi_expected)
     tasks=[]
     for label,key,url,parser in [('Zillow','zillow_zori',ZILLOW_URL,parse_zillow)]:
         if force or check_expectations or key not in gathered or gathered[key]['through']<str(period):
@@ -298,7 +301,8 @@ def run(force=False):
     # Independent release families: do not wait for CPI or the later BEA release.
     # Six-hour refreshes also pick up revisions within the current reference month.
     for label,ids,url,parser,sheet in [('PPI',PPI_IDS,PPI_URL,parse_ppi,'PPI price indexes'),('Import prices',IMPORT_IDS,IMPORT_URL,parse_imports,'Import price indexes')]:
-        if force or check_expectations or any(key not in gathered or gathered[key]['through']<str(period) for key in ids):
+        expected=ppi_expected if label=='PPI' else str(period)
+        if force or check_expectations or any(key not in gathered or gathered[key]['through']<expected for key in ids):
             def price_task(url=url,parser=parser,sheet=sheet):
                 values,frame=parser(fetch(url))
                 saved_indexes[sheet]=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str))
@@ -409,7 +413,7 @@ def run(force=False):
         elif key=='acyclical_pce':items.insert(5,new)
         else:items.append(new)
     current.update(dates=dates.astype(str).tolist(),series=items,latest_month=str(dates[-1]),
-        cpi_through=min((s.get('source_as_of',s['through']) for s in items if s['family']=='CPI' and s['id'] not in cpi_contributions.IDS),default=''),
+        cpi_through=gathered.get('cpi',{}).get('through',''),
         sources={**current['sources'],'Cleveland Fed':'https://www.clevelandfed.org/indicators-and-data/median-cpi','Median PCE':'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation','Atlanta Fed':ATLANTA,'BLS via FRED':BLS_FRED,'SF Fed':SF_DATA,'Supply & demand dashboard':SD_DATA,'BEA nonhousing services':BEA_SURVEY,'NY Fed SCE':NY_URL,'Michigan Surveys of Consumers':MICH_URL,'Market inflation compensation':MARKET_URL,'Philadelphia Fed SPF':SPF_URL,'SPF PCE forecast':SPF_PCE_URL,'Atlanta Fed BIE':BIE_URL,'New York Fed MCT':MCT_URL,'ISMI dashboard':ISMI_URL,'St. Louis Fed pressure':PPM_URL})
     current['sources'].update({'BEA broad prices':BEA_BROAD_URL,'SPF near-term PCE':SPF_NEAR_URL,'SPF near-term core PCE':SPF_CORE_NEAR_URL,'Cleveland Fed expectations':CLEVELAND_EXPECTATIONS_URL,TREASURY_SOURCE:TREASURY_PAGE})
     current['sources'][cpi_contributions.SOURCE]=cpi_contributions.WEIGHT_PAGE

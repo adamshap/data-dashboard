@@ -26,7 +26,6 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install -r automation/requirements.txt
-      - run: python automation/cpi_detail.py
       - run: python automation/treasury_curves.py
       - run: python automation/pce_wti.py
       - run: python automation/education.py
@@ -35,7 +34,7 @@ jobs:
       - name: Save changed source data
         id: commit
         run: |
-          git add cpi-detail-data.json.gz cpi-detail-manifest.json treasury-curves.json.gz stock-closes.json.gz automation/pce-wti-daily.csv education-data.json education-manifest.json demographics-data.json demographics-manifest.json
+          git add treasury-curves.json.gz stock-closes.json.gz automation/pce-wti-daily.csv education-data.json education-manifest.json demographics-data.json demographics-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

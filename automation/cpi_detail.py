@@ -1,5 +1,6 @@
 
 """Build a compact Chart Genie catalog of national CPI-U item indexes."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from collections import defaultdict
 import csv
@@ -7,7 +8,9 @@ import gzip
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
+import os
 import re
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
@@ -172,7 +175,40 @@ def add_exclusions(series, dates, points, latest, paths):
         raise ValueError("CPI excluding new vehicles is missing through the latest CPI release")
 
 
-def build():
+def latest_api_points(codes, expected):
+    """Supplement stale bulk archives with the official release-month indexes."""
+    year, month = expected.split("-")
+    key = os.environ.get("BLS_API_KEY")
+    size = 50 if key else 25
+    cache_path = ROOT/"automation"/"cpi-detail-release-cache.json"
+    cached = json.loads(cache_path.read_bytes()) if cache_path.exists() else {}
+    prices = cached.get("prices", {}) if cached.get("month") == expected else {}
+    ordered = sorted(codes - prices.keys())
+    for start in range(0, len(ordered), size):
+        batch = ordered[start:start+size]
+        payload = dict(seriesid=batch, startyear=year, endyear=year)
+        if key:
+            payload["registrationkey"] = key
+        request = Request("https://api.bls.gov/publicAPI/v2/timeseries/data/",
+                          data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+        with urlopen(request, timeout=30) as response:
+            result = json.load(response)
+        series = result.get("Results", {}).get("series", [])
+        if result.get("status") != "REQUEST_SUCCEEDED" or {item["seriesID"] for item in series} != set(batch):
+            raise ValueError(f"BLS CPI detail API batch {start//size+1}: {result.get('status')} "
+                             f"({len(series)} of {len(batch)} series); {result.get('message', [])}")
+        for item in series:
+            for row in item["data"]:
+                if row["year"] == year and row["period"] == "M"+month and re.fullmatch(r"\d+(?:\.\d+)?", row["value"]):
+                    prices[item["seriesID"]] = float(row["value"])
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        pending = cache_path.with_suffix(".tmp")
+        pending.write_text(json.dumps(dict(month=expected, prices=prices), sort_keys=True)+"\n",encoding="utf-8")
+        pending.replace(cache_path)
+    return {code: prices[code] for code in codes & prices.keys()}
+
+
+def build(expected=""):
     items = list(rows(fetch(BLS + "cu.item")))
     names = {row["item_code"]: row["item_name"] for row in items}
     meta = {row["series_id"]: row for row in rows(fetch(BLS + "cu.series"))
@@ -197,6 +233,15 @@ def build():
         if len(values) >= 2:
             by_item[meta[code]["item_code"]].append(code)
     chosen = [max(codes, key=lambda code: (max(points[code]), code[2]=="S")) for codes in by_item.values()]
+    if expected > latest:
+        active = {code for code in chosen if latest in points[code]}
+        codes = active | {"CUUR0000"+code[8:] for code in active if latest in points.get("CUUR0000"+code[8:], {})}
+        for code, value in latest_api_points(codes, expected).items():
+            points[code][expected] = value
+        if expected not in points["CUSR0000SA0"] or expected not in points["CUUR0000SA0"]:
+            raise ValueError(f"BLS has not published the national CPI indexes for {expected}")
+        latest = expected
+        chosen = [max(codes, key=lambda code: (max(points[code]), code[2]=="S")) for codes in by_item.values()]
     if len(chosen) < 250 or not any(code.endswith("SETB01") for code in chosen):
         raise ValueError("Incomplete national CPI index catalog")
     start = min(min(points[code]) for code in chosen)
@@ -225,8 +270,8 @@ def build():
                 groups=[[group,ids,group] for group,ids in groups.items()])
 
 
-def main():
-    snapshot=build()
+def main(expected=""):
+    snapshot=build(expected)
     data=(json.dumps(snapshot,ensure_ascii=False,separators=(",",":"),allow_nan=False)+"\n").encode()
     manifest=ROOT/"cpi-detail-manifest.json"
     latest=snapshot["latest_month"]
@@ -238,4 +283,6 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expected", default="")
+    main(parser.parse_args().expected)

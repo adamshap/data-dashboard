@@ -10,12 +10,14 @@ from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
 from dashboard_data_revision import REVISION_FILE, data_revision
+from bls_price_calendar import expected_prices
 from source_status import ny_sce_retry_due
 
 EASTERN = ZoneInfo("America/New_York")
 PACIFIC = ZoneInfo("America/Los_Angeles")
 SCHEDULES = {
-    "update.yml": (EASTERN, tuple((hour, 31) for hour in range(24)), False),
+    "update.yml": (EASTERN, tuple((hour, 31) for hour in range(24) if hour != 8) +
+                   ((8, 31), (8, 41), (8, 51), (9, 1), (9, 11), (9, 21)), False),
     "update-labor.yml": (EASTERN, tuple((hour, 15) for hour in range(24)), False),
     "update-spending.yml": (EASTERN, tuple((hour, 36) for hour in range(24)), False),
     "update-financial-fiscal.yml": (EASTERN, ((16, 47), (21, 47)), True),
@@ -57,10 +59,13 @@ def active(runs):
     return any(run["status"] != "completed" for run in runs)
 
 
-def retry_reason(workflow, runs, now, survey):
+def retry_reason(workflow, runs, now, survey, bls_pending=False):
     if active(runs):
         return None
     latest = max(runs, key=created, default=None)
+    if (workflow == "update.yml" and bls_pending and
+            (latest is None or created(latest) < now - timedelta(minutes=15))):
+        return "a scheduled BLS price release is missing from the data"
     if latest and created(latest) >= now - COOLDOWN:
         return None
     if workflow == "update.yml" and ny_sce_retry_due(survey, runs, now):
@@ -98,6 +103,16 @@ def main(dry_run):
     now = datetime.now(timezone.utc)
     series = json.loads((ROOT / "data.json").read_bytes())["series"]
     survey = {item["id"]: item for item in series}
+    detail = json.loads((ROOT / "cpi-detail-manifest.json").read_bytes())
+    try:
+        prices = expected_prices(now)
+    except ValueError as exc:
+        print(f"Release-specific recovery unavailable: {exc}")
+        prices = {"cpi": "", "ppi": ""}
+    bls_pending = (detail["through"] < prices["cpi"] or
+                   any(survey.get(key, {}).get("through", "") < prices[release]
+                       for release, keys in (("cpi", ("cpi", "core_cpi")), ("ppi", ("ppi", "ppi_core")))
+                       for key in keys))
     messages, errors, update_runs = [], [], []
     dispatched = False
 
@@ -111,7 +126,7 @@ def main(dry_run):
         try:
             runs = list_runs(workflow)
             update_runs.extend(runs)
-            reason = retry_reason(workflow, runs, now, survey)
+            reason = retry_reason(workflow, runs, now, survey, bls_pending)
             if reason:
                 dispatch(workflow, reason)
                 dispatched = True

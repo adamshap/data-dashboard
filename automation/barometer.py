@@ -13,7 +13,7 @@ from xgboost import XGBRegressor
 from sklearn.model_selection import TimeSeriesSplit
 from threadpoolctl import threadpool_limits
 from pce_wti import fetch_prices, oil_signal, save_prices
-from source_status import wti_refresh_due
+from source_status import CPI_IDS, PPI_IDS, wti_refresh_due
 
 ROOT=Path(__file__).resolve().parents[1]
 GRID=[dict(max_depth=depth,min_samples_leaf=leaf,max_features=.5)
@@ -136,7 +136,25 @@ def ridge_features(base):
     return pd.concat([base-base.shift().rolling(36,min_periods=24).mean(),base.diff(3)],axis=1)
 
 
-def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None, live_wti_change=None):
+def live_bls_features(data, config, dates):
+    """Use more recent published price observations for the live row only."""
+    latest_pce = pd.Period(data['bea_through'], freq='M')
+    series = {row['id']: row for row in data['series']}
+    features, months = {}, {}
+    for spec in config['predictors']:
+        key = spec['id']
+        if key not in CPI_IDS | PPI_IDS:
+            continue
+        values = pd.Series(series[key]['rates'][spec['rate']], index=dates, dtype=float)
+        last = values.last_valid_index()
+        if last is not None and last > latest_pce:
+            features[key] = ridge_features(values.to_frame(key)).loc[last].to_numpy()
+            months[key] = str(last)
+    return features, months
+
+
+def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None, live_wti_change=None,
+                  live_prices=None):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -160,6 +178,8 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
     residual=target-base.core
     last=dates.get_loc(data['bea_through'])
     live_features=features.iloc[[last]].copy()
+    for key, values in (live_prices or {}).items():
+        live_features.loc[:,live_features.columns==key]=values
     if live_wti_month is not None:
         change=wti_change.get(live_wti_month,np.nan) if live_wti_change is None else live_wti_change
         if not np.isfinite(change):
@@ -219,9 +239,11 @@ def run(rebuild=False):
 
 
 def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,live_oil,oil_check):
+    live_prices,price_months=live_bls_features(data,config,pd.PeriodIndex(data['dates'],freq='M'))
     history=ridge_history(data,config,horizon,wti_change=wti_change,
                           live_wti_month=pd.Period(live_oil['wti_through'],'M'),
-                          live_wti_change=live_oil['wti_monthly_change'] if live_oil['wti_basis']=='daily_average' else None)
+                          live_wti_change=live_oil['wti_monthly_change'] if live_oil['wti_basis']=='daily_average' else None,
+                          live_prices=live_prices)
     latest=max(history)
     low=min(history,key=history.get)
     high=max(history,key=history.get)
@@ -232,7 +254,7 @@ def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti
     public=dict(schema_version=6,version=version,source_sha256=source_sha,model='ridge',
         forecast_horizon_months=horizon,target_rate='forward_three_month_annualized' if horizon==3 else 'forward_twelve_month',units='percent',
         as_of=latest,target_end=rows[-1]['target_end'],value=history[latest],position=rows[-1]['position'],
-        scale=scale,history=rows,wti_source_sha256=wti_digest,**live_oil,
+        scale=scale,history=rows,wti_source_sha256=wti_digest,bls_input_months=price_months,**live_oil,
         methodology=f'Trailing 12-month core PCE plus a ridge correction from {len(config["predictors"])} indicators. '
         'The current forecast compares the latest available monthly WTI average with the prior month, using daily prices for a partial month. '
         f'Target is the annualized headline PCE price change over the following {horizon} months. '
