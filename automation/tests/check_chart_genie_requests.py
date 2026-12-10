@@ -135,6 +135,17 @@ def run_case(page, case, url):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkLatestBasket"):
+        latest_is_visible = page.evaluate("""() => {
+            const entry = chartAnalysis.at(-1);
+            const items = entry.ids.map(id=>data.series.find(item=>item.id===id));
+            const result = deriveChartValues(entry,items,"series");
+            const last = result.values.findLastIndex(Number.isFinite);
+            const displayed = chart.data.labels.indexOf(result.input.dates[last]);
+            return displayed>=0 && chart.data.datasets.some(line=>Number.isFinite(line.data[displayed]));
+        }""")
+        if not latest_is_visible:
+            return "miss", "latest basket observation", "The chart clipped the newest published month."
     if not problem and plot_size is not None:
         current_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]")
         if any(abs(before - after) > 1 for before, after in zip(plot_size, current_size)):

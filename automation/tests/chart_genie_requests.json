@@ -186,6 +186,7 @@
   {"group": "labor and education", "request": "U to E rate", "result": {"series": ["lns17100000_rate"]}},
   {"group": "inflation exclusions", "request": "show PCE less washing machines", "result": {"message": ["includes other major appliances"], "analysis": {"kind": "pceExclusion"}}},
   {"group": "inflation exclusions", "request": "show CPI less washing machines", "result": {"message": ["includes other major appliances"], "analysis": {"kind": "cpiExclusion"}}},
+  {"group": "inflation exclusions", "setup": ["show PCE inflation"], "request": "show CPI less used cars m/m", "result": {"analysis": {"kind": "cpiExclusion"}}, "checkLatestBasket": true},
   {"group": "published indicators", "request": "show the SF Fed proxy rate", "result": {"series": ["sf_fed_proxy_funds_rate"]}},
   {"group": "published indicators", "request": "michigan", "result": {"series": ["consumer_sentiment"]}},
   {"group": "published indicators", "request": "michigan inflation expectations", "clarification": {"question": "Which Michigan inflation expectations horizon", "choices": ["Michigan · 1-year ahead", "Michigan · 5–10 years"]}, "checkInput": true},

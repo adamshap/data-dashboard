@@ -7359,10 +7359,14 @@ function pceBasketCategories(text,snapshot) {
 function isBasketLine(entry) {
   return entry.kind==="pceExclusion" || entry.kind==="cpiExclusion";
 }
-function showBasketPeriod(result,period,quarterly=false) {
+function showBasketPeriod(result,period,quarterly=false,followLatest=false) {
   if (period) {setCommandDateRange(period);return;}
   const dates=result.input.dates.filter((_,i)=>Number.isFinite(result.values[i]));
   const start=$("start").value,end=$("end").value;
+  if (followLatest && dates.at(-1)>end) {
+    setCommandDateRange([start,dates.at(-1)]);
+    return;
+  }
   if (dates.some(d=>d>=start && d<=end)) return;
   const before=dates.filter(d=>d<start), after=dates.filter(d=>d>end);
   const count=quarterly ? 4 : 12;
@@ -7447,12 +7451,13 @@ async function showPceBasket(command,edit) {
       (!period?.[0] || result.input.dates[i]>=period[0]) && (!period?.[1] || result.input.dates[i]<=period[1])))
     return {error:"These exclusions have no usable BEA price and spending overlap for the requested dates."};
   if ((command.addToChart || edit) && !edit?.entry && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  const followLatest=$("end").value===latest();
   if (edit) applyBasketEdit(entry,edit);
   else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
     await changeSelection([],{newChart:true});
   } else chartAnalysis.push(entry);
-  if (!edit) showBasketPeriod(result,period,quarterly);
+  if (!edit) showBasketPeriod(result,period,quarterly,followLatest);
   draw();renderSources();
   const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
   return {message:description+(plan.official ? " (published by BEA)." : " (Chart Genie estimate).")+
@@ -7512,12 +7517,13 @@ async function showCpiBasket(command,edit) {
       (!period?.[0] || result.input.dates[i]>=period[0]) && (!period?.[1] || result.input.dates[i]<=period[1])))
     return {error:"This exclusion has no weighted CPI data for the requested dates."};
   if ((command.addToChart || edit) && !edit?.entry && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  const followLatest=$("end").value===latest();
   if (edit) applyBasketEdit(entry,edit);
   else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
     await changeSelection([],{newChart:true});
   } else chartAnalysis.push(entry);
-  if (!edit) showBasketPeriod(result,period);
+  if (!edit) showBasketPeriod(result,period,false,followLatest);
   draw();renderSources();
   const description=edit ? "Updated the chart to "+entry.label : command.addToChart ? "Added "+entry.label+" to the chart" : "Showing "+entry.label;
   return {message:description+(entry.exclusionOfficial ? " (published by BLS)." : " (Chart Genie estimate).")+
