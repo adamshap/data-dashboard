@@ -63,5 +63,5 @@ body.dashboard-companion {
   .dashboard-shell { padding-inline: 16px; }
 }
 @media (max-width: 360px) {
-  .dashboard-shell { padding-inline: 12px; }
+  body.dashboard-companion .container { padding-inline: 16px; }
 }
