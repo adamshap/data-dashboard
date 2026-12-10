@@ -40,6 +40,7 @@ class ExtraTests(unittest.TestCase):
 
     def test_bea_refresh_preserves_existing_cpi_even_when_unchanged(self):
         original=json.loads((update_all.ROOT/'data.json').read_text(encoding='utf-8'))
+        original['cpi_through']=next(row['through'] for row in original['series'] if row['id']=='cpi')
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             (root/'data.json').write_text(json.dumps(original),encoding='utf-8')
