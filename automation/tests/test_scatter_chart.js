@@ -1,7 +1,7 @@
 "use strict";
 
 const assert=require("node:assert/strict");
-const {fit,configuration}=require("../../assets/scatter-chart.js");
+const {fit,configuration,maxDegree}=require("../../assets/scatter-chart.js");
 
 const points=[{x:3,y:7},{x:1,y:3},{x:2,y:5},{x:4,y:9}];
 const regression=fit(points);
@@ -35,6 +35,25 @@ assert.equal(dual.options.scales.yRight,undefined);
 const mixed=configuration({...model,plots:[plot,{...second,axis:{unit:"index"}}]});
 assert.equal(mixed.data.datasets[1].yAxisID,"yRight");
 assert.equal(mixed.options.scales.yRight.position,"right");
+const shifted=Array.from({length:25},(_,i)=>{
+  const t=(i-12)/12;
+  return {x:1e8+i,y:2-3*t+4*t**2-2*t**3};
+});
+const cubic=fit(shifted,3);
+assert.equal(cubic.degree,3);
+assert.equal(cubic.r2,1);
+assert.equal(cubic.curve.length,121);
+assert.ok(Math.abs(cubic.curve[60].y-2)<1e-12);
+assert.ok(Math.abs(cubic.curve[120].y-1)<1e-12);
+assert.match(cubic.equation,/t³.*t =/);
+assert.equal(fit(shifted,maxDegree).r2,1);
+assert.equal(fit(shifted,0),null);
+assert.equal(fit(shifted,maxDegree+1),null);
+assert.equal(fit(shifted.slice(0,3),3),null);
+assert.equal(fit(shifted.map(point=>({...point,x:1})),2),null);
+assert.equal(fit(shifted.map(point=>({...point,y:2})),2).r2,null);
+const polyPng=configuration({...model,plots:[{...plot,points:shifted,regression:cubic}]},{width:2200,exporting:true});
+assert.equal(polyPng.data.datasets[1].data,cubic.curve);
 console.log("Scatter pairing configuration and regression calculations passed.");
 
 const scatterEdits=require("../../assets/scatter-edits.js");

@@ -106,6 +106,9 @@ if(savedView) {
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
+  const axisTitleSizes=Object.entries(savedView.chartText?.axisTitleSizes || {}).filter(([key,size])=>
+    ["x","y","right"].includes(key) && Number.isInteger(size) && size>=10 && size<=32);
+  if (axisTitleSizes.length) chartText.axisTitleSizes=Object.fromEntries(axisTitleSizes);
   const valueLabelSizes=Object.entries(savedView.chartText?.valueLabelSizes || {}).filter(([id,size])=>
     /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|scatter:y(?:Right)?|(?:briefing|treasury|recession):y)$/.test(id) &&
     Number.isInteger(size) && size>=10 && size<=28);
@@ -118,6 +121,9 @@ if(savedView) {
     /^(?:series|analysis):.{1,320}$/.test(key) && Array.isArray(position) && position.length===2 &&
     position.every(value=>Number.isFinite(value) && value>=0 && value<=1));
   if (positions.length) chartText.seriesLabelPositions=Object.fromEntries(positions);
+  const labelText=Object.entries(savedView.chartText?.seriesLabelText || {}).filter(([key,text])=>
+    /^(?:series|analysis):.{1,320}$/.test(key) && typeof text==="string" && text.trim() && text.length<=120);
+  if (labelText.length) chartText.seriesLabelText=Object.fromEntries(labelText);
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
@@ -881,8 +887,12 @@ function labeledAxes(scales,size) {
   const left=vertical.find(([,axis])=>axis.position!=="right")?.[1];
   const right=vertical.find(([,axis])=>axis.position==="right")?.[1];
   for (const [key,axis] of [["x",scales.x],["y",left],["right",right]]) {
-    if (axis && chartText[key])
-      axis.title={...axis.title,display:true,text:chartText[key],font:{family:"Source Sans",size}};
+    if (!axis) continue;
+    const customSize=chartText.axisTitleSizes?.[key];
+    if (chartText[key])
+      axis.title={...axis.title,display:true,text:chartText[key],font:{...axis.title?.font,family:"Source Sans",size}};
+    if (customSize && axis.title?.display)
+      axis.title={...axis.title,font:{...axis.title.font,size:Math.round(customSize*size/12)}};
   }
   for (const [id,axis] of vertical) {
     const title=chartText.extraAxisTitles?.[id];
@@ -2262,9 +2272,9 @@ function chartAxisEditTarget(instance,{x,y},numbersOnly,view) {
     if (!["left","right"].includes(position) || scale.left>=scale.right ||
         x<scale.left || x>=scale.right || y<scale.top-4 || y>scale.bottom+4) continue;
     if (hitsAxisTick(instance.ctx,scale,x,y)) return {kind:"value",id:scale.id,key:view ? view+":"+scale.id : scale.id};
-    if (numbersOnly) continue;
+    if (numbersOnly && view!=="scatter") continue;
     const primary=vertical.find(axis=>axis.options.position===position);
-    return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:title?.text || ""};
+    return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:[title?.text || ""].flat().join(" ")};
   }
 }
 const chartAxisEditPlugin={
@@ -2277,7 +2287,7 @@ const chartAxisEditPlugin={
     else if (instance.canvas.style.cursor==="pointer") instance.canvas.style.cursor="";
     if (!target || event.type!=="click") return;
     const rect=instance.canvas.getBoundingClientRect();
-    openAxisEditMenu(target,{left:rect.left+event.x,bottom:rect.top+event.y},instance);
+    openChartEditMenu(target,{left:rect.left+event.x,bottom:rect.top+event.y},instance);
     return false;
   }
 };
@@ -2330,7 +2340,7 @@ function scatterModel(view,start,end) {
     }
     const style=view.styles?.[index];
     return {axis,points,color:style?.color || ScatterChart.colors[index],radius:style?.radius,
-      regression:view.regression ? ScatterChart.fit(points) : null};
+      regression:view.regression ? ScatterChart.fit(points,view.regressionDegree || 1) : null};
   });
   const points=plots.flatMap(plot=>plot.points).sort((a,b)=>a.date.localeCompare(b.date));
   const sources=[...new Set([x,...verticals].flatMap(axis=>axis.ids).map(id=>data.series.find(item=>item.id===id)?.source).filter(Boolean))];
@@ -2364,6 +2374,8 @@ function drawScatter() {
   $("scatter-summary").textContent=model.summary;
   $("scatter-equality").checked=Boolean(scatterView.equality);
   $("scatter-regression").checked=Boolean(scatterView.regression);
+  $("scatter-regression-order").closest("label").hidden=!scatterView.regression;
+  $("scatter-regression-order").value=String(scatterView.regressionDegree || 1);
   $("scatter-edit-dots").hidden=model.plots.length>1;
   const equation=$("scatter-equation");
   equation.hidden=!scatterView.regression && model.plots.length===1;
@@ -2385,7 +2397,11 @@ function drawScatter() {
         fit.className="scatter-fit-label";
         fit.textContent=[plot.regression.equation,plot.regression.statistic].filter(Boolean).join("   ·   ");
         row.append(fit);
-      } else row.append("Regression needs three paired observations with different X values.");
+      } else {
+        const degree=scatterView.regressionDegree || 1;
+        row.append(degree===1 ? "Regression needs three paired observations and at least two distinct X values." :
+          "Order "+degree+" regression needs at least "+(degree+1)+" distinct paired X values.");
+      }
     }
     return row;
   }));
@@ -2485,7 +2501,10 @@ async function showScatter(command) {
     }
   }
   const [y,x,secondY]=axes;
-  const view={x,y,secondY,styles:named ? undefined : scatterView?.styles,regression:Boolean(command.regression)};
+  if (command.regressionDegree!==undefined && !ScatterChart.validDegree(command.regressionDegree))
+    return {error:"Choose a whole-number regression order from 1 to "+ScatterChart.maxDegree+".",keepChart:true};
+  const view={x,y,secondY,styles:named ? undefined : scatterView?.styles,
+    regression:Boolean(command.regression),regressionDegree:command.regressionDegree};
   const oldest=snapshot.dates[0],newest=snapshot.dates.at(-1);
   const months=command.months || (Number(command.years)>0 ? Number(command.years)*12 : 0);
   const explicit=command.period || command.fullHistory || months;
@@ -2612,9 +2631,11 @@ function swapScatterAxes() {
   }
   return setScatterAxis({series:vertical.analysis || "["+vertical.id+"]",swap:true});
 }
-function setScatterRegression(enabled) {
+function setScatterRegression(enabled,degree=enabled ? 1 : scatterView?.regressionDegree) {
   if (!scatterView) return {error:"Open a scatter plot before adding a regression.",keepChart:true};
-  scatterView={...scatterView,regression:enabled};
+  if (enabled && !ScatterChart.validDegree(degree))
+    return {error:"Choose a whole-number regression order from 1 to "+ScatterChart.maxDegree+".",keepChart:true};
+  scatterView={...scatterView,regression:enabled,regressionDegree:degree};
   draw();
   return {message:enabled ? displayedScatter?.plots.some(plot=>plot.regression) ? "Showing the regression line and equation."
     : "The paired observations do not support a regression." : "Hid the regression line and equation."};
@@ -2647,9 +2668,16 @@ function initScatterControls() {
     scatterView={...scatterView,equality:event.target.checked};
     draw();rememberChartEdit(before);
   };
+  const order=$("scatter-regression-order");
+  order.replaceChildren(...Array.from({length:ScatterChart.maxDegree},(_,i)=>new Option(String(i+1),String(i+1))));
+  order.onchange=()=>{
+    const before=captureChartEdit();
+    setScatterRegression(true,Number(order.value));
+    rememberChartEdit(before);
+  };
   $("scatter-regression").onchange=event=>{
     const before=captureChartEdit();
-    setScatterRegression(event.target.checked);
+    setScatterRegression(event.target.checked,Number(order.value));
     rememberChartEdit(before);
   };
   $("scatter-exit").onclick=()=>{
@@ -2778,7 +2806,7 @@ function enableSeriesLabelDragging(instance) {
     if (event.pointerType==="touch" || event.button!==0 || !desktopChartStyling()) return;
     const [x,y]=point(event), label=seriesLabelHit(state.boxes,x,y);
     if (!label) return;
-    state.drag={key:label.key,offsetX:x-label.x,offsetY:y-label.y,startX:x,startY:y,pointer:event.pointerId};
+    state.drag={key:label.key,label,offsetX:x-label.x,offsetY:y-label.y,startX:x,startY:y,pointer:event.pointerId};
     state.suppressClick=true;
     canvas.setPointerCapture(event.pointerId);
     canvas.style.cursor="grabbing";
@@ -2813,6 +2841,14 @@ function enableSeriesLabelDragging(instance) {
     }
     instance.draw();
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (commit && !drag.position && chartText.seriesLabels==="direct") {
+      const bounds=canvas.getBoundingClientRect();
+      const {key,text,x,bottom}=drag.label;
+      openChartEditMenu({kind:"seriesLabel",key,text},{
+        left:bounds.left+x*bounds.width/instance.width,
+        bottom:bounds.top+bottom*bounds.height/instance.height
+      },instance);
+    }
   }
   listen("pointerup",event=>finish(event,true));
   listen("pointercancel",event=>finish(event,false));
@@ -2850,7 +2886,7 @@ const directSeriesLabelsPlugin={
       const key=dataset.isAnalysis ? "analysis:"+(chartAnalysis[dataset.analysisIndex]?.label || dataset.label) :
         "series:"+dataset.seriesId;
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
-      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:dataset.directLabel || dataset.label,color:dataset.borderColor}];
+      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
     let size=options.fontSize || 12;
@@ -2900,7 +2936,7 @@ const directSeriesLabelsPlugin={
         ctx.strokeText(line,labelX,y+i*step,width);
         ctx.fillText(line,labelX,y+i*step,width);
       });
-      state?.boxes.push({key:label.key,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});
+      state?.boxes.push({key:label.key,text:label.text,x:labelX,y:labelTop,right:labelX+textWidth,bottom:labelTop+labelHeight});
     }
     ctx.restore();
   }
@@ -2967,7 +3003,7 @@ function draw() {
   });
   const styleHint=$("chart-style-hint");
   $("legend").hidden=directLabels;
-  styleHint.textContent=directLabels && chartGenie ? "Drag a series label to move it." : "Click a series to change its style.";
+  styleHint.textContent=directLabels && chartGenie ? "Click a label to edit it or drag it to move it." : "Click a series to change its style.";
   styleHint.hidden = (directLabels && !chartGenie) || !desktopChartStyling() || !hasDatasets;
   $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
@@ -4369,7 +4405,8 @@ function createScatterPNG(model,title) {
     if (model.plots.length===1 && !regression) continue;
     ctx.fillStyle=model.plots.length===1 ? ScatterChart.fitColor : color;
     ctx.font='600 29px "Source Sans"';
-    const label=model.plots.length===1 ? "Linear regression" : axis.name+" · "+points.length.toLocaleString("en")+" paired";
+    const fitName=regression?.degree>1 ? "Polynomial regression (order "+regression.degree+")" : "Linear regression";
+    const label=model.plots.length===1 ? fitName : axis.name+" · "+points.length.toLocaleString("en")+" paired";
     for (const line of canvasLines(ctx,[label,regression?.equation,regression?.statistic].filter(Boolean).join("   ·   "),2220)) {
       detail+=41;
       ctx.fillText(line,90,detail);
@@ -4502,7 +4539,7 @@ setInterval(() => {
 
 
 let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu, axisEditMenu;
-function openAxisEditMenu(target,anchor,instance) {
+function openChartEditMenu(target,anchor,instance) {
   if (!axisEditMenu) {
     axisEditMenu=document.createElement("dialog");
     axisEditMenu.className="chart-style-menu chart-axis-edit-menu";
@@ -4541,14 +4578,20 @@ function openAxisEditMenu(target,anchor,instance) {
     };
     showSize();
   } else {
-    axisEditMenu.setAttribute("aria-label","Edit y-axis label");
-    axisEditMenu.innerHTML='<form><label>Y-axis label<input type="text" maxlength="120" autofocus></label><button type="submit">Apply</button></form>';
+    const seriesLabel=target.kind==="seriesLabel";
+    const label=seriesLabel ? "Series label" : "Y-axis label";
+    axisEditMenu.setAttribute("aria-label","Edit "+label.toLowerCase());
+    axisEditMenu.innerHTML='<form><label>'+label+'<input type="text" maxlength="120" autofocus></label><button type="submit">Apply</button></form>';
     const form=axisEditMenu.querySelector("form"), input=form.querySelector("input");
     input.value=target.text;
     form.onsubmit=event=>{
       event.preventDefault();
       const before=captureChartEdit(), text=input.value.trim();
-      if (target.key) {
+      if (seriesLabel) {
+        const labels=chartText.seriesLabelText ||= {};
+        if (text) labels[target.key]=text;
+        else delete labels[target.key];
+      } else if (target.key) {
         if (text) chartText[target.key]=text;
         else delete chartText[target.key];
       } else {
@@ -8581,6 +8624,48 @@ function directSeriesLabelRequest(input) {
   if (/^replace (?:the )?legend with (?:direct |inline |on[- ]chart )?(?:series|variable|line|bar) (?:names|labels)$/.test(text)) return "direct";
   return null;
 }
+const axisTitleName=String.raw`(?:(?:left|right)(?:[- ]hand)?(?:[ -]y)?[ -]|(?:primary|secondary|vertical|horizontal)[ -]|[xy][ -]?)?axis(?: [xy])?`;
+const axisTitleFontTarget=String.raw`(?:${axisTitleName} (?:label|title)|(?:label|title) (?:on|of|for) (?:the )?${axisTitleName})`;
+const axisTitleFontMeasure=String.raw`(?:font(?: size)?|(?:font )?size|text size)`;
+const axisTitleFontRequest=new RegExp(
+  String.raw`^(increase|enlarge|raise|decrease|reduce|shrink|lower|change|set|reset) (?:the )?(?:${axisTitleFontMeasure} (?:of|for|on) (?:the )?(${axisTitleFontTarget})|(${axisTitleFontTarget}) ${axisTitleFontMeasure})(?: (to|by) (-?\d+)(?: *px| pixels?)?)?$`, "i");
+const axisTitleFontAdjective=new RegExp(
+  String.raw`^make (?:the )?(${axisTitleFontTarget}) (bigger|larger|smaller)$`, "i");
+function chartAxisFontRequest(input) {
+  const text=input.trim().toLowerCase().replace(/^(?:(?:please|pls|plz|(?:can|could|would) (?:you|u)) +)+/,"")
+    .replace(/[?.!]+$/,"").replace(/,? please$/,"").replace(/[–—]/g,"-").replace(/\s+/g," ");
+  const match=axisTitleFontRequest.exec(text), adjective=axisTitleFontAdjective.exec(text);
+  if (!match && !adjective) return null;
+  const target=match?.[2] || match?.[3] || adjective[1];
+  const key=/\b(?:right|secondary)\b/.test(target) ? "right" :
+    /\b(?:x[ -]?axis|axis x|horizontal)\b/.test(target) ? "x" : "y";
+  const verb=match?.[1] || adjective[2];
+  const direction=/^(?:decrease|reduce|shrink|lower|smaller)$/.test(verb) ? -1 : 1;
+  const value=match?.[5]===undefined ? undefined : Number(match[5]);
+  return {action:"axisTitleFont",key,reset:verb==="reset",size:match?.[4]==="to" ? value : undefined,
+    step:["set","change"].includes(verb) && value===undefined ? undefined : direction*(value ?? 2)};
+}
+function setAxisTitleFont(command) {
+  const {key,reset,size,step}=command;
+  const axis=key==="x" ? chart?.scales.x : Object.values(chart?.scales || {}).find(scale=>scale.axis==="y" &&
+    scale.options.display!==false && scale.options.position===(key==="right" ? "right" : "left"));
+  const label=key==="x" ? "X-axis label" : key==="right" ? "Right Y-axis label" : "Y-axis label";
+  if (!axis?.options.title?.display || treasuryCurveQuery || recessionQuery)
+    return {error:"There is no "+label.toLowerCase()+" on this chart.",keepChart:true};
+  if (!reset && size===undefined && step===undefined)
+    return {error:"Give a font size, such as 18 px.",keepChart:true};
+  const before=captureChartEdit();
+  const current=chartText.axisTitleSizes?.[key] ?? axis.options.title.font?.size ?? 12;
+  const next=Math.max(10,Math.min(32,size ?? current+step));
+  const sizes=chartText.axisTitleSizes ||= {};
+  if (reset) delete sizes[key];
+  else sizes[key]=next;
+  draw();
+  rememberViewPreferences();
+  rememberChartEdit(before);
+  return {message:reset ? label+" returned to its default size." : label+" font size is "+next+" px."};
+}
+
 function setSeriesLabelMode(mode) {
   if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !chart?.data.datasets.length)
     return {error:"Open a time-series line or bar chart to change its series labels.",keepChart:true};
@@ -8592,6 +8677,8 @@ function setSeriesLabelMode(mode) {
   return {message:mode==="direct" ? "Labeled each series directly on the chart." : "Restored the legend."};
 }
 async function runChartCommand(input,prepared) {
+  const axisFont=prepared?.action==="axisTitleFont" ? prepared : chartAxisFontRequest(input);
+  if (axisFont) return setAxisTitleFont(axisFont);
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
@@ -9408,7 +9495,7 @@ async function executeChartCommand(input,prepared) {
     return {message:"Added "+command.label+" · "+eventPeriodLabel(period)+".",eventLine:shade ? undefined : event};
   }
   if (command.action==="scatterPlot") return showScatter(command);
-  if (command.action==="scatterRegression") return setScatterRegression(command.regression);
+  if (command.action==="scatterRegression") return setScatterRegression(command.regression,command.regressionDegree);
   if (scatterView && command.action==="overlay" && command.kind==="trend" && command.trend==="linear" && !command.series)
     return setScatterRegression(true);
   if (command.action==="scatterExit") return exitScatter();
@@ -10251,7 +10338,7 @@ function initChartCommands() {
     let interpretation;
     const chartLabel=ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
-    const localCommand=chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);

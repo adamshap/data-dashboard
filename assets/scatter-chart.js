@@ -9,7 +9,12 @@
     return new Intl.NumberFormat("en",{maximumSignificantDigits:4}).format(value);
   };
 
-  function fit(points) {
+  const maxDegree=10;
+  const validDegree=degree=>Number.isInteger(degree) && degree>=1 && degree<=maxDegree;
+
+  function fit(points,degree=1) {
+    if (!validDegree(degree)) return null;
+    if (degree>1) return fitPolynomial(points,degree);
     if (points.length<3) return null;
     let n=0,mx=0,my=0,xx=0,yy=0,xy=0;
     for (const {x,y} of points) {
@@ -28,6 +33,53 @@
     const [min,max]=points.reduce(([lo,hi],point)=>[Math.min(lo,point.x),Math.max(hi,point.x)],[Infinity,-Infinity]);
     return {slope,intercept,r2,endpoints:[min,max].map(x=>({x,y:my+slope*(x-mx)})),
       equation:"ŷ = "+format(intercept)+" "+(slope<0?"−":"+")+" "+format(Math.abs(slope))+" × x",
+      statistic:r2===null ? "" : "R² = "+r2.toFixed(3)};
+  }
+
+  function fitPolynomial(points,degree) {
+    if (new Set(points.map(point=>point.x)).size<=degree) return null;
+    const [min,max]=points.reduce(([lo,hi],point)=>[Math.min(lo,point.x),Math.max(hi,point.x)],[Infinity,-Infinity]);
+    const scale=(max-min)/2, center=min+scale;
+    const t=points.map(point=>(point.x-center)/scale);
+    const y=points.map(point=>point.y);
+    const dot=(a,b)=>a.reduce((sum,value,index)=>sum+value*b[index],0);
+    const basis=[], upper=Array.from({length:degree+1},()=>Array(degree+1).fill(0));
+
+    // Fit in a scaled X coordinate using QR so the powers stay well conditioned.
+    for (let power=0;power<=degree;power++) {
+      const column=t.map(value=>value**power);
+      for (let order=0;order<power;order++) {
+        const project=dot(basis[order],column);
+        upper[order][power]=project;
+        for (let row=0;row<column.length;row++) column[row]-=project*basis[order][row];
+      }
+      const length=Math.sqrt(dot(column,column));
+      if (!(length>1e-10)) return null;
+      upper[power][power]=length;
+      basis.push(column.map(value=>value/length));
+    }
+    const coefficients=basis.map(column=>dot(column,y));
+    for (let order=degree;order>=0;order--) {
+      for (let power=order+1;power<=degree;power++) coefficients[order]-=upper[order][power]*coefficients[power];
+      coefficients[order]/=upper[order][order];
+    }
+    if (!coefficients.every(Number.isFinite)) return null;
+    const evaluate=value=>coefficients.reduceRight((sum,coefficient)=>sum*value+coefficient,0);
+    const mean=y.reduce((sum,value)=>sum+value,0)/y.length;
+    const total=y.reduce((sum,value)=>sum+(value-mean)**2,0);
+    const residual=y.reduce((sum,value,index)=>sum+(value-evaluate(t[index]))**2,0);
+    const r2=total>0 ? Math.max(0,Math.min(1,1-residual/total)) : null;
+    const curve=Array.from({length:121},(_,i)=>{
+      const value=i/60-1;
+      return {x:i===120 ? max : min+(max-min)*i/120,y:evaluate(value)};
+    });
+    const superscript="⁰¹²³⁴⁵⁶⁷⁸⁹";
+    const terms=coefficients.slice(1).map((coef,index)=>{
+      const exponent=index ? String(index+1).replace(/\d/g,digit=>superscript[digit]) : "";
+      return (coef<0 ? "−" : "+")+" "+format(Math.abs(coef))+" × t"+exponent;
+    });
+    const coordinate="t = (x "+(center<0 ? "+" : "−")+" "+Math.abs(center)+") / "+scale;
+    return {degree,curve,r2,equation:"ŷ = "+format(coefficients[0])+" "+terms.join(" ")+" · "+coordinate,
       statistic:r2===null ? "" : "R² = "+r2.toFixed(3)};
   }
 
@@ -87,7 +139,7 @@
     for (const [index,plot] of model.plots.entries()) {
       if (!plot.regression) continue;
       const color=multiple ? plot.color : fitColor;
-      datasets.push({label:plot.axis.name+" regression",yAxisID:axisId(index),data:plot.regression.endpoints,
+      datasets.push({label:plot.axis.name+" regression",yAxisID:axisId(index),data:plot.regression.curve || plot.regression.endpoints,
         type:"line",showLine:true,borderColor:color,borderWidth:exporting?6:2.4,
         borderDash:exporting?[18,11]:[7,5],pointRadius:0,pointHitRadius:0,order:1});
     }
@@ -134,7 +186,7 @@
           "X  "+format(item.raw.x)+(model.x.unit?" "+model.x.unit:""),
           "Y  "+format(item.raw.y)+(model.plots[item.dataset.scatterIndex].axis.unit?" "+model.plots[item.dataset.scatterIndex].axis.unit:"")]}}}}};
   }
-  const api={fit,configuration,colors,fitColor};
+  const api={fit,configuration,colors,fitColor,validDegree,maxDegree};
   if (typeof module==="object") module.exports=api;
   else root.ScatterChart=api;
 })(globalThis);

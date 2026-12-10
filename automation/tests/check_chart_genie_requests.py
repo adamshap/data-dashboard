@@ -30,9 +30,13 @@ SNAPSHOT = """async text => {
         analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize}) =>
             ({kind, ids, level, growth, window, frequency, annualize})),
         rates: chartRates, scatterX: scatterView?.x?.id,
+        regressionDegree: displayedScatter?.plots[0].regression
+            ? displayedScatter.plots[0].regression.degree || 1 : null,
         start: $("start").value, end: $("end").value,
         axisLabels: Object.fromEntries(Object.entries(chartText).filter(([key]) => key !== "title")),
         leftAxisLabel: chart.options.scales.y?.title?.text,
+        leftAxisTitleSize: chart.scales.y?.options.title?.font?.size,
+        leftTickSize: chart.scales.y?.options.ticks?.font?.size,
         title: chartTitle(),
         shownTitle: chart.options.plugins.title?.display ? chart.options.plugins.title.text : "",
         csvDisabled: $("csv").disabled,
@@ -56,12 +60,15 @@ def check_result(result, expected):
                         for item in result["analyses"]),
         "rates": all(result["rates"].get(key) == value for key, value in expected.get("rates", {}).items()),
         "scatterX": result.get("scatterX") == expected.get("scatterX"),
+        "regressionDegree": result["regressionDegree"] == expected.get("regressionDegree"),
         "start": result["start"] == expected.get("start"),
         "axisCount": len(set(result["axes"])) == expected.get("axisCount"),
         "seriesAxes": all(dict(zip(result["rendered"], result["axes"])).get(series) == axis
                           for series, axis in expected.get("seriesAxes", {}).items()),
         "axisLabels": result["axisLabels"] == expected.get("axisLabels"),
         "leftAxisLabel": result.get("leftAxisLabel") == expected.get("leftAxisLabel"),
+        "leftAxisTitleSize": result.get("leftAxisTitleSize") == expected.get("leftAxisTitleSize"),
+        "leftTickSize": result.get("leftTickSize") == expected.get("leftTickSize"),
         "title": result["title"] == expected.get("title"),
         "shownTitle": result["shownTitle"] == expected.get("shownTitle"),
         "csvDisabled": result["csvDisabled"] == expected.get("csvDisabled"),
@@ -81,6 +88,8 @@ def check_result(result, expected):
 
 def run_case(page, case, url):
     # Start on a fresh chart so a previous edit cannot satisfy a check.
+    if page.url.startswith(SITE):
+        page.evaluate("sessionStorage.clear()")
     page.goto(url, wait_until="domcontentloaded")
     page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length >= 6", timeout=60_000)
     for request in case.get("setup", []):
@@ -121,6 +130,38 @@ def run_case(page, case, url):
         current_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]")
         if any(abs(before - after) > 1 for before, after in zip(plot_size, current_size)):
             problem = f"plot resized from {plot_size} to {current_size}"
+    if not problem and case.get("checkDirectLabelEdit") and page.evaluate("desktopChartStyling()"):
+        label = page.evaluate("""() => {
+            const {x, y, right, bottom, key, text} = seriesLabelInteractions.get(chart).boxes.at(-1);
+            const bounds = chart.canvas.getBoundingClientRect();
+            return {x: bounds.left+(x+right)/2, y: bounds.top+(y+bottom)/2, key, text};
+        }""")
+        page.mouse.click(label["x"], label["y"])
+        editor = page.get_by_role("dialog", name="Edit series label")
+        field = editor.get_by_role("textbox")
+        field.wait_for(timeout=5000)
+        if field.input_value() != label["text"]:
+            return "miss", "series label editor", "The current label was not prefilled."
+        field.fill("Inflation benchmark")
+        field.press("Enter")
+        query = "key => seriesLabelInteractions.get(chart)?.boxes.find(box => box.key === key)?.text"
+        if page.evaluate(query, label["key"]) != "Inflation benchmark":
+            return "miss", "series label editor", "The new label was not drawn."
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function(
+            f"key => ({query})(key) === 'Inflation benchmark'", arg=label["key"], timeout=15_000
+        )
+        point = page.evaluate("""key => {
+            const {x, y, right, bottom} = seriesLabelInteractions.get(chart).boxes.find(box => box.key === key);
+            const bounds = chart.canvas.getBoundingClientRect();
+            return [bounds.left+(x+right)/2, bounds.top+(y+bottom)/2];
+        }""", label["key"])
+        page.mouse.move(*point)
+        page.mouse.down()
+        page.mouse.move(point[0]-35, point[1]+25, steps=5)
+        page.mouse.up()
+        if editor.is_visible() or not page.evaluate("key => Boolean(chartText.seriesLabelPositions?.[key])", label["key"]):
+            return "miss", "series label editor", "Dragging did not move the label independently."
     if not problem and case.get("checkColorSpectrum") and page.evaluate("desktopChartStyling()"):
         page.locator("#legend .series-style-trigger").first.click()
         spectrum = page.locator(".style-color-plane")
@@ -130,6 +171,43 @@ def run_case(page, case, url):
             "element => getComputedStyle(element).backgroundImage"
         ) != background:
             problem = "color spectrum disappears on hover"
+    if not problem and case.get("checkFontCommandInput"):
+        field = page.locator("#chart-command")
+        field.fill("set y-axis label font size to 19 px")
+        field.press("Enter")
+        page.wait_for_function("chart.scales.y.options.title.font.size === 19", timeout=5000)
+        if page.evaluate("chart.scales.y.options.ticks.font.size") != correct["leftTickSize"]:
+            return "miss", "axis title font", "Changing the axis title resized the tick numbers."
+    if not problem and case.get("checkScatterAxisTitle") and page.evaluate("desktopChartStyling()"):
+        x, y = page.evaluate("""() => {
+            const axis = chart.scales.y;
+            const canvas = chart.canvas.getBoundingClientRect();
+            return [canvas.left+axis.left+8, canvas.top+(axis.top+axis.bottom)/2];
+        }""")
+        page.mouse.click(x, y)
+        editor = page.get_by_role("dialog", name="Edit y-axis label")
+        field = editor.get_by_role("textbox")
+        field.wait_for(timeout=5000)
+        if field.input_value() != "Inflation (%)":
+            return "miss", "scatter y-axis label", "The active axis title was not prefilled."
+        field.fill("Consumer price growth")
+        field.press("Enter")
+        if page.evaluate("chart.scales.y.options.title.text") != "Consumer price growth":
+            return "miss", "scatter y-axis label", "The edited title was not drawn."
+    if not problem and case.get("checkPolynomialControls"):
+        order = page.get_by_role("combobox", name="Regression order")
+        if order.input_value() != str(correct["regressionDegree"]):
+            return "miss", "polynomial regression", "The selector did not reflect the requested order."
+        order.select_option("5")
+        equation = page.locator("#scatter-equation")
+        if "t⁵" not in equation.inner_text() or not page.evaluate("""() =>
+            chart.data.datasets.some(dataset => dataset.type === "line" && dataset.data.length > 2)"""):
+            return "miss", "polynomial regression", "The updated equation or curve was missing."
+        with page.expect_download() as pending_download:
+            page.locator("#png").click()
+            page.get_by_role("dialog", name="Save chart as PNG").get_by_role("button", name="Save PNG").click()
+        if pending_download.value.failure():
+            return "miss", "polynomial regression", "The chart PNG failed to export."
     if not problem and case.get("checkTradeGold"):
         field = page.locator("#chart-command")
         field.fill(case["request"])
@@ -200,7 +278,7 @@ def main():
                 continue
             counts[viewport] = Counter(correct=0, clarification=0, miss=0)
             context = browser.new_context(viewport={"width": width, "height": 850})
-            context.add_init_script("try { localStorage.setItem('skipgc', 't'); sessionStorage.clear(); } catch {}")
+            context.add_init_script("try { localStorage.setItem('skipgc', 't'); } catch {}")
             context.route("**/*goatcounter*", lambda route: route.abort())
             # Verify that a browser with Cloudflare blocked can still interpret and render requests.
             context.route("https://*.workers.dev/**", lambda route: route.abort())
