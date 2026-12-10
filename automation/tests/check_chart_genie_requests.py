@@ -89,7 +89,11 @@ def check_result(result, expected):
 def run_case(page, case, url):
     # Start on a fresh chart so a previous edit cannot satisfy a check.
     if page.url.startswith(SITE):
-        page.evaluate("sessionStorage.clear()")
+        page.evaluate("""() => {
+            if (typeof rememberViewPreferences === "function")
+                window.removeEventListener("pagehide", rememberViewPreferences);
+            sessionStorage.clear();
+        }""")
     page.goto(url, wait_until="domcontentloaded")
     page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length >= 6", timeout=60_000)
     for request in case.get("setup", []):
