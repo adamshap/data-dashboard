@@ -2112,6 +2112,16 @@ body[data-dashboard="genie"] .recession-option[hidden] { display:none; }
   }
   body[data-dashboard="genie"] #legend > .series-choice:only-child { grid-column: 1 / -1; }
   body[data-dashboard="genie"] #legend .series-controls { flex-wrap: wrap; gap: 0 5px; }
-  body[data-dashboard="genie"] .chart-actions { justify-content: space-between; gap: 4px 6px; }
-  body[data-dashboard="genie"] .chart-actions button { min-height: 34px; font-size: 13px; }
+  body[data-dashboard="genie"]:not(.unanswered-chart) .chart-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 4px;
+  }
+  body[data-dashboard="genie"] .chart-actions button {
+    min-height: 34px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  body[data-dashboard="genie"] .chart-actions span { margin-left: 2px; }
 }
