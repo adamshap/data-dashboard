@@ -188,6 +188,7 @@ def run_case(page, case, url):
         if page.evaluate("chart.scales.y.options.ticks.font.size") != correct["leftTickSize"]:
             return "miss", "axis title font", "Changing the axis title resized the tick numbers."
     if not problem and case.get("checkScatterAxisTitle") and page.evaluate("desktopChartStyling()"):
+        page.locator("#chart").scroll_into_view_if_needed()
         axis_id = "x" if case["checkScatterAxisTitle"] == "x" else "y"
         x, y = page.evaluate("""id => {
             const axis = chart.scales[id];
