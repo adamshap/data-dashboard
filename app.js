@@ -741,7 +741,7 @@ function visibleSeriesGroups() {
 }
 function manufacturingBasisSelect(context) {
   const select = document.createElement("select");
-  select.className = "manufacturing-basis";
+  select.className = overviewPage ? "manufacturing-basis dashboard-select" : "manufacturing-basis";
   select.setAttribute("aria-label", context);
   select.title = "PPI-adjusted volume estimate or original nominal data";
   for (const [value, name] of [["real", "PPI-adjusted"], ["nominal", "Nominal"]]) {
