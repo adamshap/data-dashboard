@@ -2,6 +2,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.join(__dirname,'../..'),source=fs.readFileSync(path.join(root,'app.js'),'utf8'),ctx=vm.createContext({});
 vm.runInContext(source.slice(source.indexOf('function chartContextNote('),source.indexOf('function renderSources(')),ctx);
+vm.runInContext(source.slice(source.indexOf('const providerWebsites ='),source.indexOf('function sourceDisplayName(')),ctx);
+const sticky={id:"sticky_cpi",source:"Atlanta Fed",definition:"Sticky price CPI"};
+const previous={source_releases:{"Atlanta Fed":{url:"https://www.atlantafed.org/data/research-data"}}};
+assert.equal(ctx.seriesSourceWebsite(sticky,previous),"https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi");
+assert.equal(ctx.seriesSourceWebsite({id:"test",source:"Provider",definition:"See https://example.org/data."},{}),"https://example.org/data");
+assert.equal(ctx.seriesSourceWebsite({id:"test",source:"Provider"},{}),null);
 const raw='Supply/demand series are contributions, in percentage points. Their 3- and 6-month views are unavailable. CPI gaps reflect missing BLS October 2025 data. Quarterly view; incomplete quarters omitted.';
 const condensed=ctx.chartContextNote(raw);
 assert.ok(!condensed.includes('contributions, in percentage points'));

@@ -147,6 +147,8 @@ def collect(content, previous=None, fetch=download, now=None):
             if len(rows) != 1 or period_in(name) != through:
                 raise ValueError('Atlanta release is for a different month')
             at = rows[0]['UpdatedDate'][:10]
+            url = ('https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi' if alias == 'CPI'
+                   else 'https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations')
         elif k == 'SF Fed':
             url = 'https://www.frbsf.org/research-and-insights/data-and-indicators/cyclical-and-acyclical-core-pce-inflation/'
             raw = get(url)

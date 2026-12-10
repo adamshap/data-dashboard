@@ -1220,6 +1220,8 @@ td .info {
 .heatmap-toolbar label { font-size: 13px; color: #60727d; }
 .heatmap-toolbar select { background: #f5f8f9; border-color: transparent; border-radius: 8px; font-size: 14px; }
 .heatmap-toolbar .note { margin: 0 0 4px; max-width: 590px; }
+.heatmap-toolbar .heatmap-sort-label { display: inline-flex; align-items: center; gap: 8px; width: auto; }
+#heatmap-sort { width: auto; min-width: 0; }
 .heatmap-key {
   display: flex;
   align-items: center;

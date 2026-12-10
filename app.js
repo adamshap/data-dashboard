@@ -710,8 +710,7 @@ function definitionButton(s, text, row, columns, context) {
     const meta=document.createElement("div");meta.className="definition-meta";
     const full=document.createElement("details"),summary=document.createElement("summary"),name=document.createElement("p");
     full.className="definition-fullname";summary.textContent="Full name";name.textContent=s.provider_name || s.name;full.append(summary,name);meta.append(full);
-    const record=data.series_releases?.[s.id] || data.source_releases?.[sourceReleaseKey(s)];
-    const url=s.definition.match(/https:\/\/[^\s]+/)?.[0] || record?.url;
+    const url=seriesSourceWebsite(s,data);
     if (url) {const a=document.createElement("a");a.textContent="Source ↗";a.href=url;a.target="_blank";a.rel="noopener noreferrer";meta.append(a);}
     cell.append(meta);detail.append(cell);row.after(detail);button.setAttribute("aria-expanded","true");
   };
@@ -1119,7 +1118,14 @@ function renderSourceDates() {
   $("source-date-rows").replaceChildren();
   for (const [source, entries] of sources) {
     const row=document.createElement("tr"),name=document.createElement("td"),dates=document.createElement("td");
-    name.textContent=sourceDisplayName(source);
+    const title=sourceDisplayName(source);
+    const firstLink=entries.map(({item,snapshot})=>seriesSourceWebsite(item,snapshot)).find(Boolean);
+    const provider=sourceWebsite(source,firstLink);
+    if (provider) {
+      const link=document.createElement("a");
+      link.href=provider;link.textContent=title;link.target="_blank";link.rel="noopener noreferrer";
+      name.append(link);
+    } else name.textContent=title;
     dates.textContent=Array.from(new Set(entries.map(({item})=>observationLabel(item)))).join(" · ");
     const dated=entries.flatMap(({item,snapshot})=>{
       const release=snapshot.series_releases?.[item.id] || matchingRelease(source,[item],snapshot);
@@ -1127,14 +1133,15 @@ function renderSourceDates() {
     });
     const releases=Array.from(new Map(dated.map(r=>[r.kind+"/"+r.date,r])).values());
     for (const release of releases.length ? releases : [null]) {
-      const note = document.createElement(release ? "a" : "span");
-      note.className = "source-release-date";
+      const url=release && sourceWebsite(source,release.url);
+      const note=document.createElement(url ? "a" : "span");
+      note.className="source-release-date";
       if (release) {
-      note.href = release.url;
-      note.target = "_blank";
-      note.rel = "noopener";
-      note.textContent = release.kind + " " + observationLabel({source_as_of: release.date});
-      note.setAttribute("aria-label", name.textContent + ": " + note.textContent + ". View source");
+        note.textContent=release.kind + " " + observationLabel({source_as_of:release.date});
+        if (url) {
+          note.href=url;note.target="_blank";note.rel="noopener noreferrer";
+          note.setAttribute("aria-label", title + ": " + note.textContent + ". View source");
+        }
       } else {
         note.textContent = "Release date unavailable";
       }
@@ -1146,6 +1153,36 @@ function renderSourceDates() {
   $("recorded-release").textContent = "Dates link to the provider. “Updated” is the provider’s posting date; “FRED updated” is FRED’s posting date. Dates are verified for the data period shown.";
   if (isLaborView()) $("recorded-release").textContent = "Provider release dates are shown when verified. Posting dates and calculation-input updates are labeled separately; unavailable dates are never guessed.";
   if (spendingView) $("recorded-release").textContent += " ‘Inputs updated’ is the latest verified posting date of a manufacturing estimate’s Census and PPI inputs.";
+}
+const providerWebsites = new Map([
+  ["Atlanta Fed", "https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi"],
+  ["Atlanta Fed BIE", "https://www.atlantafed.org/research-and-data/surveys/business-inflation-expectations"],
+  ["New York Fed MCT", "https://www.newyorkfed.org/research/policy/mct"],
+  ["Michigan Surveys of Consumers", "https://www.sca.isr.umich.edu/"],
+  ["Supply & demand dashboard", "https://adamshap.github.io/supply-demand-webapp/"],
+  ["Lansing and Shapiro / SF Fed", "https://adamshap.github.io/ismi-webapp/"],
+  ["Zillow", "https://www.zillow.com/research/data/"],
+  ["NBER recession dates / FRED", "https://fred.stlouisfed.org/series/USREC"],
+  ["U.S. Treasury · Breakeven inflation curve", "https://home.treasury.gov/data/treasury-coupon-issues-and-corporate-bond-yield-curves/treasury-coupon-issues/"],
+  ["BEA · GDP release", "https://www.bea.gov/data/gdp/gross-domestic-product"],
+  ["BEA · Real GDP", "https://www.bea.gov/data/gdp/gross-domestic-product"],
+  ["BEA · Nominal GDP", "https://www.bea.gov/data/gdp/gross-domestic-product"],
+  ["BEA · Nominal final sales", "https://www.bea.gov/itable/national-gdp-and-personal-income"],
+  ["BEA · Household spending", "https://www.bea.gov/data/consumer-spending/main"],
+  ["BEA · Nominal household spending", "https://www.bea.gov/data/consumer-spending/main"],
+  ["BEA · Fixed investment", "https://www.bea.gov/itable/national-gdp-and-personal-income"],
+  ["BEA · Nominal fixed investment", "https://www.bea.gov/itable/national-gdp-and-personal-income"],
+  ["Chart Genie", "index.html#inflation-pressure-heading"],
+]);
+function sourceWebsite(source,url) {
+  return providerWebsites.get(source) || (/^https:\/\/[^/\s]+/.test(url || "") ? url : null);
+}
+function seriesSourceWebsite(series,snapshot) {
+  const key=sourceReleaseKey(series);
+  const definitionURL=series.definition?.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, "");
+  const url=series.source_url || definitionURL || snapshot.series_releases?.[series.id]?.url ||
+    snapshot.source_releases?.[key]?.url || snapshot.sources?.[key];
+  return sourceWebsite(key,url);
 }
 function sourceReleaseKey(s) {
   return s.source === "Cleveland Fed"
@@ -1881,7 +1918,7 @@ function renderSources() {
       const p=document.createElement("p");
       members.forEach((s,index)=>{
         if(index) p.append(", ");
-        const url=s.definition.match(/https:\/\/[^\s]+/)?.[0] || data.series_releases?.[s.id]?.url;
+        const url=seriesSourceWebsite(s,data);
         if(url) {const link=document.createElement("a");link.href=url;link.textContent=displaySeriesName(s);link.target="_blank";link.rel="noopener noreferrer";p.append(link);}
         else p.append(displaySeriesName(s));
       });
@@ -1927,9 +1964,12 @@ function renderSources() {
       if (!members.length) continue;
       if (source.genieOnly) {
         for (const s of members) {
-          const p=document.createElement("p"),link=document.createElement("a");
-          link.href=s.source_url;link.textContent=s.source;
-          p.append(legendSeriesName(s)+": "+s.definition+" ",link);
+          const p=document.createElement("p");
+          p.append(legendSeriesName(s)+": "+s.definition+" ");
+          const url=seriesSourceWebsite(s,data);
+          if (url) {
+            const link=document.createElement("a");link.href=url;link.textContent=s.source;p.append(link);
+          }
           if (s.source_license) {
             const license=document.createElement("a");
             license.href=s.source_license; license.textContent="Data licence"; p.append(" · ",license);
@@ -3598,6 +3638,13 @@ function heatmapGroupLabels(group, grouped = false) {
   const family=parts.shift();
   return {family:family === "Flows" ? "Job flows" : family,title:parts.join(" · ")};
 }
+function rankHeatmapRows(rows) {
+  return rows.map(row => {
+    const {values, latestIndex, mean, sd} = row.stats;
+    const score = heatmapScore(values[latestIndex], mean, sd);
+    return {...row, depth:0, parent:null, distance:score === null ? -Infinity : Math.abs(score)};
+  }).sort((a,b) => a.distance === b.distance ? 0 : a.distance > b.distance ? -1 : 1);
+}
 function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
@@ -3616,39 +3663,55 @@ function renderHeatmap() {
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
   $("heatmap-detail").textContent = "";
   let rowIndex = 0, previousFamily = "";
-  $("heatmap-table").classList.toggle("heatmap-grouped",spendingView || isLaborView());
-  for (const [group, ids, , manufacturing] of heatmapGroups(visibleSeriesGroups())) {
+  const ranked = $("heatmap-sort")?.value === "distance";
+  const grouped = spendingView || isLaborView();
+  $("heatmap-table").classList.toggle("heatmap-grouped",!ranked && grouped);
+  const groups = heatmapGroups(visibleSeriesGroups()).flatMap(([group, ids, , manufacturing]) => {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(s=>s && !s.picker_only && heatmapEligible(s) && laborHeatmapVisible(s));
-    if (!items.length) continue;
-    const headings=heatmapGroupLabels(group,spendingView || isLaborView());
-    if (headings.family && headings.family!==previousFamily) {
-      const familyRow=document.createElement("tr"),familyCell=document.createElement("th"),familyName=document.createElement("span");
-      familyRow.className="heatmap-family";familyCell.colSpan=15;familyCell.scope="rowgroup";
-      familyName.textContent=headings.family;familyName.setAttribute("role","heading");familyName.setAttribute("aria-level","4");
-      familyCell.append(familyName);familyRow.append(familyCell);$("heatmap-body").append(familyRow);
-      previousFamily=headings.family;
+    if (!items.length) return [];
+    const rows = heatmapHierarchy(items).map(row=>({...row,stats:heatmapSeries(row.series,data.dates,rate)}));
+    return [{group,manufacturing,rows}];
+  });
+  const rankedManufacturing = $("ranked-manufacturing-basis");
+  if (rankedManufacturing) {
+    rankedManufacturing.hidden = !ranked || !groups.some(group=>group.manufacturing);
+    rankedManufacturing.querySelector("select")?.remove();
+    if (!rankedManufacturing.hidden)
+      rankedManufacturing.append(manufacturingBasisSelect("Heat map manufacturing values"));
+  }
+  const displayed = ranked ? [{rows:rankHeatmapRows(groups.flatMap(group=>group.rows))}] : groups;
+  for (const {group, manufacturing, rows} of displayed) {
+    if (group) {
+      const headings=heatmapGroupLabels(group,grouped);
+      if (headings.family && headings.family!==previousFamily) {
+        const familyRow=document.createElement("tr"),familyCell=document.createElement("th"),familyName=document.createElement("span");
+        familyRow.className="heatmap-family";familyCell.colSpan=15;familyCell.scope="rowgroup";
+        familyName.textContent=headings.family;familyName.setAttribute("role","heading");familyName.setAttribute("aria-level","4");
+        familyCell.append(familyName);familyRow.append(familyCell);$("heatmap-body").append(familyRow);
+        previousFamily=headings.family;
+      }
+      const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
+      groupRow.className = "heatmap-group";
+      if(headings.family) groupRow.classList.add("heatmap-subgroup");
+      groupLabel.colSpan = 15;
+      groupLabel.scope = "rowgroup";
+      const groupName = document.createElement("span");
+      groupName.textContent = headings.title;
+      if (manufacturing) {
+        groupName.classList.add("manufacturing-heading");
+        groupName.append(manufacturingBasisSelect("Heat map manufacturing values"));
+      }
+      groupLabel.append(groupName);
+      groupRow.append(groupLabel);
+      $("heatmap-body").append(groupRow);
     }
-    const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
-    groupRow.className = "heatmap-group";
-    if(headings.family) groupRow.classList.add("heatmap-subgroup");
-    groupLabel.colSpan = 15;
-    groupLabel.scope = "rowgroup";
-    const groupName = document.createElement("span");
-    groupName.textContent = headings.title;
-    if (manufacturing) {
-      groupName.classList.add("manufacturing-heading");
-      groupName.append(manufacturingBasisSelect("Heat map manufacturing values"));
-    }
-    groupLabel.append(groupName);
-    groupRow.append(groupLabel);
-    $("heatmap-body").append(groupRow);
-    for (const {series:s,depth,parent} of heatmapHierarchy(items)) {
-      const stats = heatmapSeries(s, data.dates, rate), row = document.createElement("tr"), label = document.createElement("th");
+    for (const {series:s,depth,parent,stats} of rows) {
+      const row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
-      label.textContent = heatmapSeriesName(s,parent) + (isLaborView() ? ["longterm_share","initial_claims_per_1000"].includes(s.id) ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.measure_type === "activity_level" ? (s.unit === "thousands" ? " (thous., SAAR)" : " (mn, SAAR)") : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : ["index","index_level"].includes(s.unit) ? s.id === "gscpi" || /standard deviations/i.test(s.horizon) ? " (std. dev.)" : " (index)" : " (%)");
+      label.textContent = (ranked ? displaySeriesName(s) : heatmapSeriesName(s,parent)) + (isLaborView() ? ["longterm_share","initial_claims_per_1000"].includes(s.id) ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.measure_type === "activity_level" ? (s.unit === "thousands" ? " (thous., SAAR)" : " (mn, SAAR)") : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : ["index","index_level"].includes(s.unit) ? s.id === "gscpi" || /standard deviations/i.test(s.horizon) ? " (std. dev.)" : " (index)" : " (%)");
       const nameText=label.textContent;label.replaceChildren(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
@@ -3658,7 +3721,7 @@ function renderHeatmap() {
           score = heatmapScore(value, stats.mean, stats.sd), shown = isLaborView() ? laborDisplay(s,value,rate) : displayValue(s, value),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${isLaborView() ? laborDisplay(s,stats.mean,rate) : displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
-          deviation = spendingView && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
+          deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
           rateLabel = seriesRateLabel(s,rate),
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
             : `${displaySeriesName(s)}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`;
@@ -3689,6 +3752,7 @@ function renderHeatmap() {
   }
   syncHeatmapView();
 }
+$("heatmap-sort")?.addEventListener("change",renderHeatmap);
 let heatmapMobileView = "current";
 function syncHeatmapView() {
   if (!$("heatmap-table")) return;
@@ -3704,6 +3768,8 @@ function syncHeatmapView() {
   $("heatmap-table").caption.textContent = currentOnly
     ? "Current values and 2016–2019 pre-pandemic averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
     : "Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using year-over-year growth where applicable. Use arrow keys to move between value cells.";
+  if ($("heatmap-sort")?.value === "distance")
+    $("heatmap-table").caption.textContent += " Sorted by absolute standard deviations from the pre-pandemic average.";
   document.querySelectorAll("[data-heatmap-view]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
@@ -6677,7 +6743,7 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
     panel.setAttribute("aria-labelledby","recession-comparison-title");
     panel.innerHTML='<div class="recession-comparison-header"><h3 id="recession-comparison-title"></h3><div><button type="button" id="recession-csv">Chart CSV</button><button type="button" id="recession-close">Close comparison</button></div></div>'+
       '<div class="recession-plot"><canvas id="recession-canvas" role="img" aria-describedby="recession-caption"></canvas></div>'+
-      '<p class="note" id="recession-caption"><span></span> <a href="https://www.nber.org/research/data/us-business-cycle-expansions-and-contractions">NBER recession dates</a></p>';
+      '<p class="note" id="recession-caption"><span></span> <a href="https://fred.stlouisfed.org/series/USREC">NBER recession dates via FRED</a></p>';
     document.querySelector(".chart-commands").after(panel);
     $("recession-close").onclick=()=>{
       const before=captureChartEdit();
