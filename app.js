@@ -9036,6 +9036,21 @@ function catalogTopicPeriod(window, through) {
   const current=period(window.year || year);
   return {period:window.year || !current || current[0]<=through ? current : period(year-1)};
 }
+function shorthandGrowthOrContributions(input) {
+  const text=input.trim().replace(/[.!?]+$/,"")
+    .replace(/^(?:please )?(?:show(?: me)?|plot|chart|graph|give me) /i,"").toLowerCase();
+  const gdp="(?:(real|nominal) )?(?:gdp|gross domestic product)";
+  const annual="(?:(?:quarterly|q[ /-]?q) )?annuali[sz]ed";
+  const growth="(?:growth|change)(?: rate)?";
+  const match=text.match(new RegExp("^(?:"+gdp+" (?:"+annual+"(?: "+growth+")?|"+growth+" "+annual+")|"+
+    annual+" "+gdp+"(?: "+growth+")?)$"));
+  if (match) return {action:"range",series:match.includes("nominal")?"[nominal_gdp]":"[real_gdp]",rate:"three"};
+  if (!/^(?:the |its )?(?:growth |inflation )?contributions?$/.test(text)) return null;
+  const scopes=new Set(chartSeries().map(item=>contributionScope(item) ||
+    ({real_gdp:"gdp",cpi:"cpiHeadline",core_cpi:"cpiCore",headline:"headline",core:"core"})[item.id]).filter(Boolean));
+  const target=!briefingView && !scatterView && !recessionQuery && !treasuryCurveQuery && scopes.size===1 ? [...scopes][0] : null;
+  return target ? {action:"contributions",target,allSubcategories:true} : {action:"clarifyContributionScope"};
+}
 function catalogTopicCommand(input, parsed) {
   if (typeof ChartTopicRequests==="undefined" || !data) return null;
   const request=ChartTopicRequests.match(input);
@@ -9095,7 +9110,7 @@ async function runChartCommand(input,prepared) {
   if (chartGenie && !chartLabel) {
     if (prepared===undefined && typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input))
       prepared=await interpretChartGenie(input);
-    const topic=catalogTopicCommand(input,prepared);
+    const topic=shorthandGrowthOrContributions(input) || catalogTopicCommand(input,prepared);
     if (topic) prepared=topic;
   }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && (prepared?.action==="quarterlyGDPOnly" || monthlyFrequencyWording.test(input) ||
@@ -9317,6 +9332,9 @@ async function executeSubmittedChartCommand(input,prepared) {
       links:[["Cboe volatility index data","https://www.cboe.com/tradable-products/vix/vix-historical-data"]],keepChart:true};
   }
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="clarifyContributionScope")
+    return {error:"Contributions to which measure?",clarification:true,keepChart:true,
+      suggestions:["Show contributions to GDP","Show contributions to core CPI","Show contributions to headline PCE"]};
   if (parsedCommand?.action==="clarifyDemographicMeasure") {
     const groups=parsedCommand.groups || [parsedCommand.group];
     const cohort=groups.join(" and ");
