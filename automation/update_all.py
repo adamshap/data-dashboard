@@ -8,6 +8,7 @@ import json
 import os
 import re
 import urllib.request
+from urllib.parse import urlsplit
 import numpy as np
 import pandas as pd
 import update
@@ -25,6 +26,7 @@ from source_releases import collect as collect_releases,due as release_dates_due
 from michigan_release import MICHIGAN_HOME
 from broad_indicators import BEA_BROAD_URL,SPF_NEAR_URL,SPF_CORE_NEAR_URL,CLEVELAND_EXPECTATIONS_URL,BROAD_IDS,parse_broad_prices,parse_spf_near,parse_cleveland_expectations
 from producer_import_prices import PPI_URL,IMPORT_URL,parse_ppi,parse_imports
+from fred_download import read as read_source
 
 ROOT=Path(__file__).resolve().parents[1]
 CLEVELAND='https://www.clevelandfed.org/-/media/files/webcharts/'
@@ -53,7 +55,9 @@ EXTRA_IDS=set(cpi_contributions.IDS)|set(CPI_BREADTH_IDS)|RENT_IDS|PCE_EXTRA_IDS
 
 def fetch(url,timeout=90):
     req=urllib.request.Request(url,headers={'User-Agent':'Inflation-data-dashboard/1.0','Cache-Control':'no-cache'})
-    with urllib.request.urlopen(req,timeout=timeout) as r: return r.read()
+    if urlsplit(url).hostname == 'fred.stlouisfed.org':
+        timeout = min(timeout, 30)
+    return read_source(req, timeout=timeout)
 
 def pce_contributions(raw,current):
     prices, spending, published, lines = parse_pce(raw, include_lines=True)

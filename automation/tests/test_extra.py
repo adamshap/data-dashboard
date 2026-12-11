@@ -2,7 +2,7 @@ from io import BytesIO
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 import tempfile
 import json
 import pandas as pd
@@ -12,6 +12,13 @@ from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,SF_CONTRIBUTI
 import update_all
 
 class ExtraTests(unittest.TestCase):
+    def test_inflation_fred_download_retries_with_bounded_timeouts(self):
+        with patch('fred_download.request.urlopen', side_effect=[TimeoutError(), BytesIO(b'data')]) as download, \
+             patch('fred_download.sleep') as delay:
+            self.assertEqual(update_all.fetch(update_all.RECESSION_URL), b'data')
+        self.assertEqual([item.kwargs['timeout'] for item in download.call_args_list], [30, 30])
+        self.assertEqual(delay.call_args_list, [call(5)])
+
     def test_supply_demand_contributions_and_annualization(self):
         f=pd.DataFrame({'date':['2026m9','2026m10']})
         for scope in ('hdln','core'):

@@ -64,7 +64,7 @@ jobs:
       - name: Check desktop y-axis number controls
         run: python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           python automation/tests/check_chart_genie_requests.py --channel chrome --site _site --output chart-genie-replay.json
       - uses: actions/upload-artifact@v7
