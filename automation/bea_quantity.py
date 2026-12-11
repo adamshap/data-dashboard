@@ -15,9 +15,6 @@ from pathlib import Path
 import re
 from urllib.request import Request, urlopen
 
-from openpyxl import load_workbook
-
-
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://apps.bea.gov/national/Release/XLS/"
 ACCOUNTS = "https://www.bea.gov/itable/national-gdp-and-personal-income"
@@ -83,6 +80,8 @@ def display_component(label):
 
 
 def parse_nipa_book(raw, source):
+    from openpyxl import load_workbook
+
     result = []
     fixed = "/FixedAssets/" in source
     with closing(load_workbook(BytesIO(raw),read_only=True,data_only=True)) as book:
