@@ -5084,7 +5084,11 @@ const preferredCommandSeries=new Map([
   ["housing services inflation","housing"],["housing services","housing"],
   ["core goods inflation","core_goods"],["core goods","core_goods"],
   ["core goods pce","core_goods"],["core pce goods","core_goods"],
-  ["core services pce","core_services"],["core pce services","core_services"],
+  ["core services","core_services"],["core services pce","core_services"],["core pce services","core_services"],
+  ["pce core services","core_services"],["pce core goods","core_goods"],
+  ["core services cpi","cpi_services_ex_energy"],["core cpi services","cpi_services_ex_energy"],
+  ["cpi core services","cpi_services_ex_energy"],["cpi services excluding energy","cpi_services_ex_energy"],
+  ["core goods cpi","cpi_core_goods"],["core cpi goods","cpi_core_goods"],["cpi core goods","cpi_core_goods"],
 
   ["real hourly earnings","real_ces0500000003"],["private domestic final sales","real_private_final"],
   ["private domestic final purchases","real_private_final"],["final sales to private domestic purchasers","real_private_final"],
@@ -5965,6 +5969,9 @@ function periodGrowthValues(command) {
   if ((quarterly && lag%3) || (custom && source.frequency==="Annual" && lag%12)) return null;
   const input={dates};
   const item=quarterly ? asQuarterlySeries(source,dates) : source;
+  if (!quarterly && command.frequency==="month" && lag===3 && command.annualize &&
+      !command.seriesInput && item.unit!=="pp" && item.rates.three?.some(Number.isFinite))
+    return {input,values:item.rates.three};
   let levels;
   if (command.seriesInput) {
     const series=command.ids.map(id=>data.series.find(s=>s.id===id)).map(s=>
@@ -6063,8 +6070,9 @@ async function requestedMonthlyFrequency(input,command) {
   return null;
 }
 async function takePeriodGrowth(command) {
-  const {growth,window,frequency,annualize,series,mode}=command;
+  const {growth,window,frequency,annualize,mode}=command;
   const custom=window!==undefined;
+  const series=custom ? command.series?.replace(/ +(?:in|at|as|on|using)$/i,"").replace(/ +series$/i,"") : command.series;
   if (treasuryCurveQuery || recessionQuery || (custom && (scatterView || contributionStack)))
     return {error:"Choose a time-series chart to change its growth rate."};
   const lag=custom && window*growthMonths[frequency];
@@ -9350,6 +9358,8 @@ async function runChartCommand(input,prepared) {
     if (chicago) return chicago;
   }
   if (chartGenie && !chartLabel) {
+    const conventionalRate=input.replace(/\b3[ -]?m(?:o(?:nths?)?)? *(?:\/ *| +)3[ -]?m(?:o(?:nths?)?)?\b(?: +ann(?:uali[sz]ed)?\.?)?/gi,"3-month annualized");
+    if (conventionalRate!==input) prepared=await interpretChartGenie(conventionalRate);
     const asksContributions=/\bcontributions?\b|\bwhat (?:drove|drives|is driving|made up|contributed to|contributes to|is contributing to) (?:this|that|it)\b/i.test(input);
     if (prepared===undefined && (asksContributions || typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)))
       prepared=await interpretChartGenie(input);
