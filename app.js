@@ -7008,6 +7008,26 @@ function participationFollowupGroup(text) {
   const sexSpecificEducation=typeof current==="string" && current.match(/^(?:women|men)( with .+)$/);
   return sexSpecificEducation && ["men","women"].includes(group) ? group+sexSpecificEducation[1] : group;
 }
+function educationEarningsFollowup(input) {
+  const text=normalizeCatalogEdit(input);
+  const addition=followupLabel(text);
+  const replacement=text.match(/^(?:what about|how about|same for|switch to) (?:the )?(.*)$/i)?.[1];
+  const group=(addition || replacement)?.toLowerCase();
+  if (!group || !/^(?:men|women|males|females)$/.test(group) || !selected.length) return null;
+  const items=chartSeries();
+  const cohorts=items.map(item=>item.education_measure==="weekly earnings" &&
+    item.education_group?.match(/^(?:men|women) with (.+)$/)?.[1]);
+  if (!cohorts[0] || !cohorts.every(cohort=>cohort===cohorts[0])) return null;
+  const rates=items.map(item=>selectedSeriesRate(item,$("rate").value));
+  if (!rates.every(rate=>rate===rates[0])) return null;
+  const targetGroup=ChartCommands.demographicKey(group)+" with "+cohorts[0];
+  const target=data.series.find(item=>item.education_measure==="weekly earnings" && item.education_group===targetGroup);
+  if (!target) return null;
+  const seriesRates={[target.id]:rates[0]};
+  return addition ? {action:"select",series:"["+target.id+"]",seriesRates,addToChart:true} :
+    {action:"briefingChart",broadTopics:[target.id],seriesRates,period:[$("start").value,$("end").value],
+      laborContext:{groups:[targetGroup]}};
+}
 async function showDemographicChart(command,intent,input) {
   const {groups}=command;
   const ids=new Set(),seriesRates={};
@@ -8959,7 +8979,8 @@ async function runChartCommand(input,prepared) {
     /^\[(?:bopgstb|trade_balance_ex_gold(?:_oil)?|ai_sensitive_imports)\]$/.test(prepared.series) ? prepared : null;
   const cumulative=!scatterView && cumulativeBaseRequest(input,chartAnalysis.some(line=>line.kind==="cumulativeGrowth"));
   const command=chartLabel || (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) ||
-    cumulative || participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
+    cumulative || (chartGenie && educationEarningsFollowup(input)) ||
+    participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
     (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
