@@ -11,10 +11,11 @@ from pathlib import Path
 DEFAULTS={'':{'headline','core'},'spending-':{'real_pce'},'labor-':{'unrate','vacancy_unemployment'}}
 
 def public_labor_snapshot(data):
-    """Keep employment counts available internally for changes and models."""
+    """Keep duplicate employment counts internal except for requested industry levels."""
+    industry_levels={'ces6562000001','uslah'}
     hidden={s['id'] for s in data['series']
             if not s['id'].endswith('_change') and s['group'] in
-            {'Employment · Payroll levels','Employment · Household survey'}}
+            {'Employment · Payroll levels','Employment · Household survey'} and s['id'] not in industry_levels}
     return {**data,
             'series':[s for s in data['series'] if s['id'] not in hidden],
             'groups':[['Employment · Household changes' if name=='Employment · Household survey' else name,

@@ -8983,6 +8983,43 @@ function setSeriesLabelMode(mode) {
   rememberChartEdit(before);
   return {message:mode==="direct" ? "Labeled each series directly on the chart." : "Restored the legend."};
 }
+function catalogTopicPeriod(window, through) {
+  if (!window || !through) return {};
+  if (window.months) return {months:window.months};
+  if (window.since) return {period:[window.since,through]};
+  const year=Number(through.slice(0,4));
+  if (window.fall) {
+    const fallYear=year-Number(through.slice(5)<"09");
+    const end=fallYear+"-11";
+    return {period:[fallYear+"-09",through<end ? through : end]};
+  }
+  const period=yr=>ChartCommands.bounds([window.month+" "+yr,window.month+" "+yr]);
+  const current=period(window.year || year);
+  return {period:window.year || !current || current[0]<=through ? current : period(year-1)};
+}
+function catalogTopicCommand(input, parsed) {
+  if (typeof ChartTopicRequests==="undefined" || !data) return null;
+  const request=ChartTopicRequests.match(input);
+  if (!request) return null;
+  if (request.ids[0]==="@market") {
+    if (parsed===undefined) return parsed;
+    const index=data.series.find(item=>item.id==="SP500");
+    return {...(parsed?.action==="stockIndex" ? parsed : {action:"stockIndex",indexes:["SP500"],add:request.add}),
+      ...catalogTopicPeriod(request.period,index?.through)};
+  }
+  const items=data.series.filter(item=>request.ids.includes(item.id));
+  if (!items.length) return null;
+  if (request.base)
+    return {action:"anchoredPath",kind:"cumulativeGrowth",series:"[cpi]",base:request.base,addToChart:request.add};
+  const choiceKey="catalog:"+input.toLowerCase();
+  const picked=items.find(item=>item.id===commandChoiceOverrides?.get(choiceKey));
+  if (request.question && !picked && (items.length>1 || request.ids.length===1))
+    return {action:"catalogSeriesChoice",candidates:request.ids.filter(id=>items.some(item=>item.id===id)),
+      reason:request.question,addToChart:request.add};
+  const item=picked || items[0];
+  return {action:request.add ? "select" : "range",series:"["+item.id+"]",rate:request.rate,
+    ...catalogTopicPeriod(request.period,item.through)};
+}
 async function runChartCommand(input,prepared) {
   const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);
   if (gridlines) return setChartGridlines(gridlines.hidden);
@@ -9003,6 +9040,11 @@ async function runChartCommand(input,prepared) {
   if (chartGenie && !chartLabel) {
     const chicago=await chicagoLaborRequest(input);
     if (chicago) return chicago;
+  }
+  if (chartGenie && !chartLabel) {
+    const topic=catalogTopicCommand(input,prepared);
+    if (topic) prepared=topic;
+    else if (topic===undefined) prepared=catalogTopicCommand(input,await interpretChartGenie(input));
   }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && (prepared?.action==="quarterlyGDPOnly" || monthlyFrequencyWording.test(input) ||
       ["monthly","annualized"].includes(prepared?.rate))) {
