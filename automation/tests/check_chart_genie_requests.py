@@ -27,8 +27,8 @@ SNAPSHOT = """async text => {
         clarifies: Boolean(reply.choiceKey || reply.completion || reply.stylePrompt),
         selected, rendered: rendered.map(line => line.seriesId),
         axes: rendered.map(line => line.yAxisID),
-        analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize}) =>
-            ({kind, ids, level, growth, window, frequency, annualize})),
+        analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize, base}) =>
+            ({kind, ids, level, growth, window, frequency, annualize, base})),
         rates: chartRates, scatterX: scatterView?.x?.id,
         regressionDegree: displayedScatter?.plots[0].regression
             ? displayedScatter.plots[0].regression.degree || 1 : null,
@@ -62,6 +62,7 @@ def check_result(result, expected):
         "scatterX": result.get("scatterX") == expected.get("scatterX"),
         "regressionDegree": result["regressionDegree"] == expected.get("regressionDegree"),
         "start": result["start"] == expected.get("start"),
+        "end": result["end"] == expected.get("end"),
         "axisCount": len(set(result["axes"])) == expected.get("axisCount"),
         "seriesAxes": all(dict(zip(result["rendered"], result["axes"])).get(series) == axis
                           for series, axis in expected.get("seriesAxes", {}).items()),

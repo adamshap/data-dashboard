@@ -6337,6 +6337,65 @@ function commandBaseBounds(text,quarterly) {
   }
   return range;
 }
+function cumulativeBaseRequest(input, hasCumulativeGrowth) {
+  const text=input.toLowerCase().trim().replace(/\s+/g," ")
+    .replace(/^(?:(?:and |ok(?:ay)?[,]? |now |actually[,]? |(?:please|pls|plz) |(?:can|could|would) (?:you|u) |i (?:want|need) (?:you )?to ))+/,"")
+    .replace(/[.!?]+$/,"")
+    .replace(/(?:,? (?:please|pls|plz|instead|this time|for this chart|for the same series|keep the (?:chart )?(?:range|window)|without (?:zooming(?: out)?|changing the (?:chart )?(?:range|window))))+$/,"");
+  const match=text.match(/(?:^| )(['’]?\d{2}|\d{4}(?:-\d{2})?|\d{4}[ -]?q[1-4]|q[1-4] \d{4}|[a-z]{3,9}\.? \d{4})$/);
+  if (!match) return null;
+  // A month name can otherwise swallow the date connector (e.g. “since 2014”).
+  const rawDate=match[1];
+  const date=rawDate.replace(/^['’]|\.(?= )/g,"");
+  const named=date.match(/^([a-z]+) (\d{4})$/);
+  const fullDate=commandBaseBounds(date,false);
+  const base=fullDate ? date : named?.[2];
+  if (!base || !commandBaseBounds(base,false)) return null;
+  const lead=text.slice(0,text.length-(fullDate ? rawDate.length : base.length)).trim().replace(/[,:]+$/,"");
+  const growth="(?:cumulative|cumm?ulative|cum\\.?|compounded|running total|total) (?:growth|change|increase|return|chg)";
+  const startAt="since|from|starting(?: in| from| at)?|start(?: in| from| at)?|as of|back to|beginning in|sicne|sinc|form|frm";
+  const connector="(?:"+startAt+"|to|at|in)";
+  const explicit=new RegExp("^(?:(?:show|shwo|plot|graph|chart|display|calculate|compute|take|use|do|give me|show me|"+
+    "(?:change|switch|set|make) (?:(?:it|this|the (?:plot|chart|calculation)) )?to) )?(?:the )?"+
+    growth+" (?:(?:of|for|on) (?:both series|all series|the series|these series|this|it|them) )?"+connector+"$");
+  if (explicit.test(lead)) return hasCumulativeGrowth ? {action:"editCumulativeBase",base} :
+    {action:"anchoredPath",kind:"cumulativeGrowth",base,...(/\bboth series\b/.test(lead) ? {count:2} : {})};
+  if (!hasCumulativeGrowth) return null;
+  const implicit=new RegExp("^(?:(?:show(?: me)?|shwo|plot|plt|graph|display|use|do|try|make|calculate|compute|recalculate|redo|rerun|switch) "+
+    "(?:(?:it|this|that|them|the same|same thing) )?)?(?:"+startAt+")$");
+  const baseline=new RegExp("^(?:(?:change|move|shift|adjust|set|reset|update|switch|make|use|pick|start|begin|recalculate|redo) )?"+
+    "(?:the |our |its )?(?:(?:"+growth+"|growth|calculation|calcs?) )?"+
+    "(?:base(?: ?line| date| year| month| period)?|start(?:ing)?(?: date| year| month| point| period)|anchor(?: date| year| point| month)?|"+
+    "reference (?:date|year|month|period)|reference point)(?: "+connector+")?$");
+  const restart=new RegExp("^(?:(?:start|begin|anchor|reanchor|rebase|rabase|recalculate|redo) (?:(?:it|this|that|the growth|the calculation|the "+growth+") )?)"+
+    "(?:"+connector+")?$");
+  return !lead || implicit.test(lead) || baseline.test(lead) || restart.test(lead) ? {action:"editCumulativeBase",base} : null;
+}
+function editCumulativeBase(base) {
+  const quarterly=quarterlyChart();
+  const bounds=commandBaseBounds(base,quarterly);
+  const indices=chartAnalysis.flatMap((entry,index)=>entry.kind==="cumulativeGrowth" ? [index] : []);
+  const lines=indices.map(index=>chartAnalysis[index]);
+  const items=chartSeries(chartInputIds());
+  const sources=lines.map(line=>items.find(item=>item.id===line.ids[0]));
+  const chosen=firstCommonGrowthBase(data.dates,sources,lines,bounds,quarterly,$("end").value);
+  if (!chosen) return {error:"Choose a base date on or before the chart’s end with a positive observation for every cumulative series.",keepChart:true};
+  const label=quarterly ? `Q${+chosen.slice(5)/3} ${chosen.slice(0,4)}` : month(chosen);
+  indices.forEach((index,i)=>{
+    const nextLabel=legendSeriesName(sources[i])+" · Cumulative growth since "+label;
+    if (lastChartPlot?.kind==="analysis" && lastChartPlot.label===lines[i].label)
+      lastChartPlot={...lastChartPlot,label:nextLabel};
+    chartAnalysis[index]={...lines[i],base:chosen,label:nextLabel};
+  });
+  draw();renderSources();
+  return {message:"Recalculated cumulative growth since "+label+"."};
+}
+function firstCommonGrowthBase(dates,sources,lines,bounds,quarterly,end) {
+  if (!bounds || !lines.length || sources.some(source=>!source)) return undefined;
+  return dates.find((date,index)=>date>=bounds[0] && date<=bounds[1] && date<=end &&
+    (!quarterly || +date.slice(5)%3===0) &&
+    sources.every((series,i)=>levelPathFor(series,index,"cumulativeGrowth",lines[i].sourceRates?.[0]).length));
+}
 async function showAnchoredPath(command) {
   const snapshot=data;
   const requested=command.names || (command.series ? [command.series] : []);
@@ -8898,8 +8957,9 @@ async function runChartCommand(input,prepared) {
     prepared=await interpretChartGenie(input);
   const tradeAddition=prepared?.action==="select" &&
     /^\[(?:bopgstb|trade_balance_ex_gold(?:_oil)?|ai_sensitive_imports)\]$/.test(prepared.series) ? prepared : null;
+  const cumulative=!scatterView && cumulativeBaseRequest(input,chartAnalysis.some(line=>line.kind==="cumulativeGrowth"));
   const command=chartLabel || (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) ||
-    participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
+    cumulative || participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
     (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
   const before=chartEditDepth ? null : captureChartEdit();
@@ -9539,6 +9599,7 @@ async function executeChartCommand(input,prepared) {
   const breakdown=dimension && plottedBreakdown(dimension);
   if (breakdown?.error) return breakdown;
   const parsed=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsed?.action==="editCumulativeBase") return editCumulativeBase(parsed.base);
   if (parsed?.action==="periodGrowth") return takePeriodGrowth(parsed);
   if (parsed?.action==="alignDataStart") {
     const datasets=chart?.data.datasets.filter((line,index)=>chart.isDatasetVisible(index) &&
