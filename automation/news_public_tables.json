@@ -1,0 +1,365 @@
+{
+  "histories": [
+    {
+      "url": "https://www.bea.gov/sites/default/files/papers/BEA-WP2026-6.pdf#page=39",
+      "source": "BEA working paper · Mallatt (2026), Table 2",
+      "group": "Economy & industries",
+      "month": "12",
+      "columns": [
+        ["human_capital_investment_cost", "Human capital investment · Cost-based research estimate", "real_trillions", "Trillions of 2017 dollars", "Selected years from BEA Working Paper 2026-6, Table 2. Cost-based formal education investment, including time costs. Research estimates with the PCE deflator."],
+        ["human_capital_investment_income", "Human capital investment · Income-based research estimate", "real_trillions", "Trillions of 2017 dollars", "Selected years from BEA Working Paper 2026-6, Table 2. Estimates the increase in lifetime earnings from formal education. Research estimates with the PCE deflator."],
+        ["human_capital_gdp_cost", "Real GDP with human capital · Cost-based research estimate", "real_trillions", "Trillions of 2017 dollars", "Selected years from BEA Working Paper 2026-6, Table 2. GDP adjusted to include the additional formal education investment measured under the cost-based approach."],
+        ["human_capital_gdp_income", "Real GDP with human capital · Income-based research estimate", "real_trillions", "Trillions of 2017 dollars", "Selected years from BEA Working Paper 2026-6, Table 2. GDP adjusted to account for formal education investment estimated using projected lifetime earnings."]
+      ],
+      "observations": [[1995,1.06,4.17,11.68,14.47],[2000,1.40,4.13,14.45,16.73],[2005,1.62,4.50,16.58,18.95],[2010,1.84,5.31,17.28,20.16],[2015,1.90,4.75,19.50,21.74],[2018,2.05,4.93,21.05,23.26],[2019,2.09,4.91,21.63,23.76],[2020,2.09,4.84,21.14,23.20],[2021,2.33,4.95,23.12,24.85],[2022,2.13,5.10,23.58,25.87],[2023,2.13,5.14,23.92,26.24]]
+    },
+    {
+      "url": "https://www.bls.gov/news.release/tenure.t01.htm",
+      "source": "BLS · Current Population Survey",
+      "group": "Labor market",
+      "month": "01",
+      "released": "2026-09-24",
+      "columns": [
+        [
+          "median_job_tenure",
+          "Median years with current employer",
+          "years",
+          "Years",
+          "Median years with the current employer for employed wage and salary workers age 16 or older. Published survey observations from BLS Table 1."
+        ]
+      ],
+      "observations": [
+        [
+          2014,
+          4.6
+        ],
+        [
+          2016,
+          4.2
+        ],
+        [
+          2018,
+          4.2
+        ],
+        [
+          2020,
+          4.1
+        ],
+        [
+          2022,
+          4.1
+        ],
+        [
+          2024,
+          3.9
+        ],
+        [
+          2026,
+          4.1
+        ]
+      ]
+    },
+    {
+      "url": "https://www.bls.gov/news.release/disp.htm",
+      "source": "BLS · Worker Displacement",
+      "group": "Labor market",
+      "month": "01",
+      "columns": [
+        [
+          "displaced_reemployment_rate",
+          "Reemployment of long-tenured displaced workers",
+          "percent",
+          "Percent of long-tenured displaced workers",
+          "Share employed on the survey date. Long-tenured displaced workers are age 20 or older and had held the lost job for at least three years. The rate is not a monthly job-finding hazard."
+        ]
+      ],
+      "observations": [
+        [
+          2020,
+          70.1
+        ],
+        [
+          2022,
+          65.2
+        ],
+        [
+          2024,
+          65.7
+        ],
+        [
+          2026,
+          66.1
+        ]
+      ]
+    },
+    {
+      "url": "https://www.bls.gov/news.release/famee.htm",
+      "source": "BLS · Employment Characteristics of Families",
+      "group": "Labor market",
+      "month": "12",
+      "released": "2026-04-23",
+      "columns": [
+        [
+          "families_with_unemployed_member",
+          "Families with an unemployed member",
+          "thousands",
+          "Thousands of families",
+          "CPS annual average number of families with at least one unemployed member. The 2025 annual average excludes October."
+        ],
+        [
+          "families_with_unemployed_share",
+          "Share of families with an unemployed member",
+          "percent",
+          "Percent of families",
+          "Share of CPS families with at least one unemployed member. The 2025 annual average excludes October."
+        ]
+      ],
+      "observations": [
+        [
+          2022,
+          3975,
+          4.7
+        ],
+        [
+          2023,
+          4012,
+          4.8
+        ],
+        [
+          2024,
+          4497,
+          5.3
+        ],
+        [
+          2025,
+          4864,
+          5.7
+        ]
+      ]
+    },
+    {
+      "url": "https://www.bea.gov/data/intl-trade-investment/activities-us-multinational-enterprises-mnes",
+      "source": "BEA · Activities of U.S. Multinational Enterprises",
+      "group": "International trade",
+      "month": "12",
+      "released": "2026-11-20",
+      "columns": [
+        [
+          "us_mne_affiliate_employment",
+          "U.S. multinationals · Employment at foreign affiliates",
+          "millions",
+          "Millions of people",
+          "Employees of majority-owned foreign affiliates of U.S. multinational enterprises. Published annual release values, rounded to one decimal million."
+        ],
+        [
+          "us_mne_affiliate_capex",
+          "U.S. multinationals · Capital expenditures at foreign affiliates",
+          "usd_billions",
+          "Billions of current dollars",
+          "Expenditures for property, plant and equipment by majority-owned foreign affiliates of U.S. multinational enterprises. Published annual release values."
+        ]
+      ],
+      "observations": [
+        [
+          2021,
+          13.8,
+          187.9
+        ],
+        [
+          2022,
+          14,
+          196.7
+        ],
+        [
+          2023,
+          14,
+          214
+        ],
+        [
+          2024,
+          14.3,
+          216.2
+        ]
+      ]
+    }
+  ],
+  "employment_projection": {
+    "url": "https://www.bls.gov/emp/tables/employment-by-major-industry-sector.htm",
+    "released": "2026-08-27",
+    "years": [
+      2015,
+      2025,
+      2035
+    ],
+    "sectors": [
+      [
+        "total",
+        "Total employment",
+        153542.5,
+        170280.8,
+        176198.5
+      ],
+      [
+        "self_employed",
+        "Self-employed workers",
+        9491.6,
+        9822.3,
+        9974.2
+      ],
+      [
+        "wage_salary",
+        "Total wage and salary employment",
+        144050.9,
+        160458.6,
+        166224.3
+      ],
+      [
+        "agriculture",
+        "Agriculture, forestry, fishing and hunting",
+        1479,
+        1462.4,
+        1484.1
+      ],
+      [
+        "mining",
+        "Mining, quarrying, and oil and gas extraction",
+        760.2,
+        573.5,
+        577.3
+      ],
+      [
+        "utilities",
+        "Utilities",
+        556,
+        601.3,
+        660.1
+      ],
+      [
+        "construction",
+        "Construction",
+        6461.4,
+        8266.7,
+        8677.4
+      ],
+      [
+        "manufacturing",
+        "Manufacturing",
+        12309.8,
+        12633.7,
+        12705.8
+      ],
+      [
+        "wholesale",
+        "Wholesale trade",
+        5780.7,
+        6059.5,
+        6184.7
+      ],
+      [
+        "retail",
+        "Retail trade",
+        15558.8,
+        15440.9,
+        15413.4
+      ],
+      [
+        "transportation",
+        "Transportation and warehousing",
+        4858.7,
+        6639.5,
+        6846.8
+      ],
+      [
+        "information",
+        "Information",
+        2749.5,
+        2861.9,
+        3012.9
+      ],
+      [
+        "finance",
+        "Finance and insurance",
+        6034.7,
+        6739.3,
+        6893.6
+      ],
+      [
+        "real_estate",
+        "Real estate and rental and leasing",
+        2088.5,
+        2456.7,
+        2539.7
+      ],
+      [
+        "professional",
+        "Professional, scientific and technical services",
+        8658.4,
+        10779.2,
+        11705.9
+      ],
+      [
+        "management",
+        "Management of companies and enterprises",
+        2292.6,
+        2623.7,
+        2730.4
+      ],
+      [
+        "administrative",
+        "Administrative and waste services",
+        8823.2,
+        9013.1,
+        9093.5
+      ],
+      [
+        "education",
+        "Private educational services",
+        3471.9,
+        4048.8,
+        4150.9
+      ],
+      [
+        "healthcare",
+        "Private health care and social assistance",
+        18557.3,
+        23290,
+        25494.8
+      ],
+      [
+        "arts",
+        "Arts, entertainment and recreation",
+        2166.7,
+        2681.7,
+        2834.8
+      ],
+      [
+        "accommodation",
+        "Accommodation and food services",
+        12994,
+        14202.1,
+        14809.5
+      ],
+      [
+        "other_services",
+        "Other services",
+        6420.6,
+        6575.7,
+        6822.6
+      ],
+      [
+        "federal",
+        "Federal government",
+        2756.9,
+        2903.3,
+        2804.8
+      ],
+      [
+        "state_local",
+        "State and local government",
+        19272,
+        20605.5,
+        20781.3
+      ]
+    ]
+  }
+}

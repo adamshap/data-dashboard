@@ -2144,6 +2144,8 @@ function chartDataset(s,dates,rate,chartType,j) {
     backgroundColor: seriesColor(s, j),
     borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
     borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
+    ...(type==="line" && s.projection_base ? {segment:{borderDash:({p1DataIndex})=>
+      data.dates[dates[p1DataIndex]?.i]>s.projection_base ? [6,4] : seriesLineStyle(s).dash}} : {}),
     pointRadius,
     pointHoverRadius: pointRadius,
     skipNull: false,
@@ -9013,13 +9015,24 @@ function catalogTopicCommand(input, parsed) {
   if (request.base)
     return {action:"anchoredPath",kind:"cumulativeGrowth",series:"[cpi]",base:request.base,addToChart:request.add};
   const choiceKey="catalog:"+input.toLowerCase();
+  if (request.compare && items.length===2 && !request.add) {
+    const [first,second]=request.ids;
+    const through=items.map(item=>item.through).sort().at(-1);
+    return {action:"compare",series:"["+first+"]",other:"["+second+"]",...catalogTopicPeriod(request.period,through)};
+  }
   const picked=items.find(item=>item.id===commandChoiceOverrides?.get(choiceKey));
-  if (request.question && !picked && (items.length>1 || request.ids.length===1))
+  const question=request.question || (request.compare && request.add ? "Which employment flow would you like to add?" : undefined);
+  if (question && !picked && (items.length>1 || request.ids.length===1))
     return {action:"catalogSeriesChoice",candidates:request.ids.filter(id=>items.some(item=>item.id===id)),
-      reason:request.question,addToChart:request.add};
+      reason:question,addToChart:request.add};
   const item=picked || items[0];
+  const window=item.projection_range ? {period:item.projection_range}
+    : request.period?.month && ["Annual","Quarterly"].includes(item.frequency)
+      ? {period:[(request.period.year || item.through.slice(0,4))+"-01",
+                 (request.period.year || item.through.slice(0,4))+"-12"]}
+      : catalogTopicPeriod(request.period,item.through);
   return {action:request.add ? "select" : "range",series:"["+item.id+"]",rate:request.rate,
-    ...catalogTopicPeriod(request.period,item.through)};
+    ...window};
 }
 async function runChartCommand(input,prepared) {
   const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);

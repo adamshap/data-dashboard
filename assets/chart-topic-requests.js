@@ -107,9 +107,63 @@ const ChartTopicRequests=(()=>{
     ["industrial production", "industrial_production"],
     ["mothers in the workforce | working or job-seeking mothers | participation of mothers | labor force participation of mothers | how many moms are in the job market", "family_lfpr_mothers"],
     ["unemployment among immigrants | jobless rate of people born abroad | unemployment for foreign-born workers | jobless immigrants | joblessness of people born overseas", "lnu04073395"],
+    ["economic effects of el nino | how weather changes the economy | the economy during el nino | what weather shocks do to prices | the effect of unusual weather on spending", "Which related chart would you like? NOAA tracks El Niño and the SF Fed estimates weather-adjusted payroll growth.", ["noaa_enso_oni","sf_fed_weather_payrolls"]],
+    ["el nino index | la nina index | oceanic nino index | noaa oni | enso index", "noaa_enso_oni"],
+    ["weather-adjusted payrolls | weather-adjusted payroll growth", "sf_fed_weather_payrolls"],
+    ["the jobs outlook | expected future job gains | expected payroll gains | payroll employment forecast | payroll forecast", "Which SPF payroll forecast period?", ["spf_payroll_current","spf_payroll_next","spf_payroll_two","spf_payroll_three","spf_payroll_four"]],
+    ["what firms expect for hiring | companies' plans for staffing | what executives say about jobs ahead | employer hiring expectations", "Which hiring outlook? The Philadelphia Fed survey covers regional manufacturers. The SPF forecasts U.S. payrolls.", ["philly_fed_expected_hiring","spf_payroll_next"]],
+    ["neutral interest rate | neither-stimulative-nor-restrictive rate | where interest rates are neutral | the natural real rate | neutral borrowing costs | r star | rstar | neutral real interest rate", "Which New York Fed r-star model?", ["rstar_ny_fed","rstar_ny_fed_lw"]],
+    ["company profits | earnings of us corporations | profits at american businesses | how much companies make | corporate earnings economy-wide | corporate profits", "corporate_profits"],
+    ["corporate profits after tax | after-tax company profits", "corporate_profits_after_tax"],
+    ["multinational activity | american companies' overseas affiliates | what us multinationals do abroad", "Which measure of U.S. multinational activity abroad?", ["us_mne_affiliate_employment","us_mne_affiliate_capex"]],
+    ["jobs at us-owned companies overseas | jobs at us companies abroad | us foreign affiliates employment", "us_mne_affiliate_employment"],
+    ["investment by american multinational firms | spending by us affiliates abroad | capital spending by us multinationals abroad", "us_mne_affiliate_capex"],
+    ["foreign direct investment | foreign-owned investment in america | investment coming from overseas | foreign firms investing in the us | us inbound fdi", "foreign_direct_investment"],
+    ["investment by foreign affiliates", "Would you like U.S. inward direct investment or capital spending at foreign affiliates of U.S. companies?", ["foreign_direct_investment","us_mne_affiliate_capex"]],
+    ["outdoor recreation output | economic value of outdoor recreation | the outdoor economy | how big the recreation economy is | outdoor recreation gdp", "Which measure of outdoor recreation’s economic contribution?", ["outdoor_real_value","outdoor_nominal_value","outdoor_gdp_share"]],
+    ["camping and boating's contribution to gdp", "Which related GDP share would you like?", ["outdoor_boating_gdp_share","outdoor_gdp_share"]],
+    ["outdoor recreation share of gdp", "outdoor_gdp_share"],
+    ["the current account | the us external balance | the balance on us transactions with the world | balance of payments current account | the gap in international transactions | current account balance | current account deficit", "current_account"],
+    ["investment in worker skills | economic value of education and training | spending on workforce skills | human capital investment", "Which research estimate of investment in formal education?", ["human_capital_investment_cost","human_capital_investment_income"]],
+    ["how skills add to output | gdp including human capital", "Which research estimate of GDP including human capital?", ["human_capital_gdp_cost","human_capital_gdp_income"]],
+    ["inequality in household incomes | how income is divided | how incomes are distributed | household income inequality | income distribution", "Which measure of household income distribution?", ["household_income_gini","household_income_share_1","household_income_share_2","household_income_share_3","household_income_share_4","household_income_share_5","household_income_share_6"]],
+    ["who gets national income", "Which measure of income distribution?", ["employee_share_national_income","household_income_gini","household_income_share_5"]],
+    ["the share going to high earners | top income shares", "Top 5 percent or highest fifth of households?", ["household_income_share_6","household_income_share_5"]],
+    ["prices paid for imported fuel | cost of fuel imports | imported energy prices | what imported petroleum costs | prices of fuel from overseas | import fuel prices", "import_fuel_prices"],
+    ["producer energy prices | energy prices at the wholesale level | what fuel producers get | wholesale fuel prices | energy ppi", "ppi_energy"],
+    ["the energy part of producer inflation | energy ppi inflation", "ppi_energy_yoy"],
+    ["how long people stay with employers | time on the job with one employer | typical job tenure | how long workers keep jobs | years with the same employer | median job tenure", "median_job_tenure"],
+    ["access to paid time off | workers with paid leave | who can take paid days off | employers offering paid leave | how many workers have paid time off | paid leave access", "Which paid-leave benefit? These series measure the share of civilian workers with access.", ["paid_vacation_access","paid_sick_leave_access","paid_holidays_access"]],
+    ["paid sick leave | access to paid sick leave", "paid_sick_leave_access"],
+    ["access to paid vacation | paid vacation access", "paid_vacation_access"],
+    ["workers finding jobs after layoffs | reemployment of laid-off workers | work after a job lost | getting work after being displaced | displaced workers reemployment", "displaced_reemployment_rate"],
+    ["how many displaced workers get new jobs", "Would you like the BLS reemployment share for long-tenured displaced workers?", ["displaced_reemployment_rate"]],
+    ["prices for imported air travel | fares on foreign carriers | prices for international passenger air imports | what americans pay foreign airlines | import air passenger fares", "import_air_fares"],
+    ["workers offered retirement plans | access to employer retirement plans | employer pension coverage | how many jobs have retirement benefits | retirement plans at work", "Which measure of employer retirement benefits?", ["retirement_plan_access","retirement_plan_participation"]],
+    ["retirement plan access", "retirement_plan_access"],
+    ["how many people work from home | workers teleworking | people working remotely | telework workers", "telework_workers"],
+    ["remote working | remote work rate | telework share", "telework_share"],
+    ["work from home availability | which jobs let people work at home", "Which measure of actual telework? BLS tracks workers who did some or all of their work remotely.", ["telework_share","telework_all_hours"]],
+    ["job growth over the next decade | long run employment projections | 10 year jobs forecast | bls employment projections", "bls_projection_total"],
+    ["long run industry employment projections | forecast future jobs by industry | future job growth by sector | where jobs are projected to grow", "Which BLS industry employment projection?", ["bls_projection_total","bls_projection_healthcare","bls_projection_professional","bls_projection_accommodation","bls_projection_construction","bls_projection_transportation","bls_projection_retail","bls_projection_manufacturing","bls_projection_finance","bls_projection_education","bls_projection_state_local","bls_projection_federal","bls_projection_agriculture","bls_projection_mining","bls_projection_utilities","bls_projection_wholesale","bls_projection_information","bls_projection_real_estate","bls_projection_management","bls_projection_administrative","bls_projection_arts","bls_projection_other_services","bls_projection_self_employed","bls_projection_wage_salary"]],
+    ["school meal prices | cost of a school lunch | what parents pay for school cafeteria meals | how much school meals cost | school lunch prices", "cpi_detail_ssfv031a", "level"],
+    ["school lunch inflation | school meal inflation", "cpi_detail_ssfv031a", "year"],
+    ["workers' share of national income | share of income going to workers | compensation share of national income", "employee_share_national_income"],
+    ["labor's share of output | the share of output paid to workers | labor income share | nonfarm business labor share", "prs85006173"],
+    ["prices for goods sold abroad | cost of american exports | export prices | what america charges overseas | export price index", "export_prices"],
+    ["price growth on us exports | export price inflation", "export_prices_yoy"],
+    ["pay differences by race | weekly earnings by race | earnings by racial group | racial differences in pay | weekly pay by race and ethnicity", "Which race or ethnicity for median weekly earnings?", ["weekly_earnings_white","weekly_earnings_black","weekly_earnings_asian","weekly_earnings_hispanic"]],
+    ["gross job gains and losses | jobs created and destroyed | private sector job creation and destruction | total jobs firms added and cut | gross private job flows", "@compare", ["private_gross_job_gains","private_gross_job_losses"]],
+    ["gross job gains", "private_gross_job_gains"],
+    ["gross job losses", "private_gross_job_losses"],
+    ["pay in oil and gas extraction | earnings of drilling workers | wages in oil production | what oilfield workers earn | hourly pay in oil and gas extraction", "Which group of oil and gas extraction workers?", ["oil_gas_hourly_pay","oil_gas_production_pay"]],
+    ["families with someone out of work | families with an unemployed person", "families_with_unemployed_member"],
+    ["households with a family member unemployed", "Would you like the number or share of families with an unemployed member?", ["families_with_unemployed_member","families_with_unemployed_share"]],
+    ["unemployment among families | families affected by unemployment", "Number or share of families with an unemployed member?", ["families_with_unemployed_member","families_with_unemployed_share"]],
   ];
 
   const key=value=>value.toLowerCase().replace(/[’‘]/g,"'").replace(/'/g,"")
+    .replace(/\br\s*\*/g,"r star")
     .replace(/\b(?:infaltoin|infaltion|inflaton)\b/g,"inflation")
     .replace(/\b(?:unemploymnt|unemployemnt)\b/g,"unemployment")
     .replace(/\blabour\b/g,"labor").replace(/[^a-z0-9]+/g," ").trim();
@@ -130,7 +184,8 @@ const ChartTopicRequests=(()=>{
     const add=/^(?:(?:please|pls|plz) )?(?:also (?:plot|show|chart)|add|include|overlay) /.test(subject);
     subject=subject.replace(/^(?:(?:please|pls|plz) )?(?:also (?:plot|show|chart)|add|include|overlay) /,"")
       .replace(requestLead,"").replace(/^me /,"").replace(/^(?:please|pls|plz) /,"");
-    while (casualTail.test(subject)) subject=subject.replace(casualTail,"");
+    while (casualTail.test(subject) && !subjects.has(subject.replace(/^the /,"")))
+      subject=subject.replace(casualTail,"");
     const leadingFrame=subject.match(questionFrame);
     if (leadingFrame) subject=leadingFrame[1] || leadingFrame[2];
     let period;
@@ -153,7 +208,7 @@ const ChartTopicRequests=(()=>{
       period={fall:true};
     }
     const future=subject.match(/ (next year|going forward)$/);
-    if (future && /(?:forecast|outlook|expected inflation|sees prices headed)/.test(subject))
+    if (future)
       subject=subject.slice(0,future.index);
     const frame=subject.match(questionFrame);
     if (frame) subject=frame[1] || frame[2];
@@ -162,9 +217,15 @@ const ChartTopicRequests=(()=>{
     const rule=subjects.get(exact) || (exact.startsWith("us ") && subjects.get(exact.slice(3)));
     if (!rule) return null;
     const [first,second]=rule;
+    if (future && first!=="bls_projection_total" && !(Array.isArray(second) &&
+        second.some(id=>/^(?:exp_spf_|spf_payroll_|bls_projection_)/.test(id)))) return null;
     if (future?.[1]==="next year" && Array.isArray(second) && second.includes("exp_spf_pce_next"))
       return {ids:["exp_ny_1","exp_mich_1","exp_market_1"],question:"Which one-year inflation expectation?",add,period};
-    return {ids:Array.isArray(second) ? second : [first], question:Array.isArray(second) ? first : undefined,
+    if (future?.[1]==="next year" && (first==="bls_projection_total" ||
+        second?.some?.(id=>id.startsWith("bls_projection_") || id.startsWith("spf_payroll_"))))
+      return {ids:["spf_payroll_four","bls_projection_total"],question:"Four-quarters-ahead payroll forecast or BLS ten-year employment projection?",add,period};
+    return {ids:Array.isArray(second) ? second : [first], compare:first==="@compare",
+      question:Array.isArray(second) && first!=="@compare" ? first : undefined,
       rate:typeof second==="string" ? second : undefined,period,add};
   }
 

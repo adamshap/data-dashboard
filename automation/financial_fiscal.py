@@ -18,6 +18,7 @@ from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
 from openpyxl import load_workbook
+from news_series import NEWS_GROUPS, feeds as news_feeds
 
 ROOT = Path(__file__).resolve().parents[1]
 TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates"
@@ -55,14 +56,14 @@ FINANCIAL_GROUPS = ("Policy & funding rates", "Treasury yields", "Yield curve sp
                     "Energy commodities", "Metals", "Agricultural commodities", "Dollar & exchange rates", "Fed balance sheet", "Commodity indexes",
                     "Household wealth", "Wealth distribution", TRADE_GROUP,
                     "Commercial bank credit", "Money stock", "Reserve aggregates", "Market valuation",
-                    "Chicago Fed labor market indicators", "Housing market", "Labor market")
+                    "Chicago Fed labor market indicators", "Housing market", "Labor market", *NEWS_GROUPS)
 FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Federal debt", "Share of GDP")
 
 
 def fetch(url):
     for attempt in range(3):
         try:
-            request = url if url.startswith("https://fred.stlouisfed.org/") else Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            request = url if isinstance(url, Request) or url.startswith("https://fred.stlouisfed.org/") else Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urlopen(request, timeout=25) as response:
                 return response.read()
         except OSError:
@@ -1102,7 +1103,7 @@ def write_catalog(prefix, groups, members):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--only", choices=("financial", "fiscal"))
+    parser.add_argument("--only", choices=("financial", "fiscal", "news"))
     args = parser.parse_args()
     with ThreadPoolExecutor(max_workers=8) as pool:
         if args.only != "fiscal":
@@ -1121,8 +1122,15 @@ def main():
                      ("commodities", commodity_prices),
                      ("exchange", exchange_rates), ("fed_balance", fed_balance_sheet),
                      ("household_wealth", household_wealth), ("wealth_distribution", wealth_distribution), ("trade", trade_series)]
-            financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds]
-        if args.only != "financial":
+            additional = list(news_feeds(fetch, series, previous))
+            if args.only == "news":
+                names = {name for name, _ in additional}
+                kept = [pair for pair in previous.values() if pair[0].get("feed") not in names]
+                financial = [pool.submit(safely, name, fn, previous) for name, fn in additional]
+            else:
+                kept = []
+                financial = [pool.submit(safely, name, fn, previous) for name, fn in feeds + additional]
+        if args.only not in ("financial", "news"):
             fiscal_previous = read_previous("fiscal-")
             budget_future = pool.submit(safely, "budget", budget, fiscal_previous)
             debt_future = pool.submit(safely, "debt", federal_debt, fiscal_previous)
@@ -1131,8 +1139,8 @@ def main():
             limit_future = pool.submit(safely, "debt_limit", federal_debt_limit, fiscal_previous)
             gdp = pool.submit(nominal_gdp)
         if args.only != "fiscal":
-            write_catalog("financial-", FINANCIAL_GROUPS, [item for future in financial for item in future.result()])
-        if args.only != "financial":
+            write_catalog("financial-", FINANCIAL_GROUPS, kept + [item for future in financial for item in future.result()])
+        if args.only not in ("financial", "news"):
             fiscal = budget_future.result() + debt_future.result() + composition_future.result()
             fiscal += history_future.result() + limit_future.result()
             fiscal += safely("ratios", lambda: fiscal_ratios(gdp.result(), fiscal), fiscal_previous)

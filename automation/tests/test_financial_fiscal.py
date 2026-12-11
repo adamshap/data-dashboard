@@ -25,8 +25,8 @@ class FinanceCatalogTests(unittest.TestCase):
         for item in series.values():
             values = item["rates"]["reported"]
             self.assertEqual(len(values), len(dates))
-            self.assertGreaterEqual(sum(value is not None for value in values),
-                                    1 if item.get("feed") == "chicago_labor" else 8)
+            minimum = {"chicago_labor":1, "published_news_tables":3}.get(item.get("feed"),8)
+            self.assertGreaterEqual(sum(value is not None for value in values), minimum)
             self.assertEqual(item["through"], next(d for d, v in reversed(list(zip(dates, values))) if v is not None))
             self.assertTrue(item["source_url"].startswith("https://"))
             for field in ("name", "provider_name", "source", "definition"):
@@ -49,6 +49,24 @@ class FinanceCatalogTests(unittest.TestCase):
     def test_stock_fund_proxies_are_absent(self):
         series = self.load("financial")
         self.assertFalse({"oneq_total_return", "qqqm_total_return", "tsp_c_fund", "tsp_s_fund"} & series.keys())
+
+    def test_new_publisher_series_preserve_units_and_sparse_dates(self):
+        snapshot = json.loads((finance.ROOT / "financial-data.json").read_bytes())
+        series = {item["id"]: item for item in snapshot["series"]}
+        dates = snapshot["dates"]
+        profits = series["corporate_profits"]["rates"]["reported"]
+        self.assertGreater(next(value for value in reversed(profits) if value is not None), 100)
+        rates = series["export_prices_yoy"]["rates"]["reported"]
+        levels = series["export_prices"]["rates"]["reported"]
+        for previous, current, change in zip(levels, levels[12:], rates[12:]):
+            if None not in (previous, current):
+                self.assertAlmostEqual(100*(current/previous-1), change, places=5)
+            else:
+                self.assertIsNone(change)
+        projection = series["bls_projection_total"]
+        observed = [month for month, value in zip(dates, projection["rates"]["reported"]) if value is not None]
+        self.assertEqual(observed, [projection["projection_range"][0], projection["projection_base"],
+                                    projection["projection_range"][1]])
 
     def test_sf_fed_proxy_is_monthly_and_keeps_negative_rates(self):
         snapshot = json.loads((finance.ROOT / "financial-data.json").read_bytes())
