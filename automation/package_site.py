@@ -16,6 +16,7 @@ from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast, evaluate_meas
 from stock_indexes import stage_stocks
 from dashboard_data_revision import REVISION_FILE, data_revision
 from chart_genie_parser import verify_parser
+from bea_quantity import materialize as materialize_bea_quantity
 
 ROOT=Path(__file__).resolve().parents[1]
 def nowcast_position(value):
@@ -67,8 +68,12 @@ def package(output):
     cpi=output/'cpi-detail-data.json'
     cpi.write_bytes(gzip.decompress((ROOT/'cpi-detail-data.json.gz').read_bytes()))
     shutil.copy2(ROOT/'cpi-detail-manifest.json',output/'cpi-detail-manifest.json')
+    quantity=output/'bea-quantity-data.json'
+    with gzip.open(ROOT/'bea-quantity-data.json.gz','rt',encoding='utf-8') as source:
+        quantity.write_text(json.dumps(materialize_bea_quantity(json.load(source)),separators=(',',':'),ensure_ascii=False),encoding='utf-8')
+    shutil.copy2(ROOT/'bea-quantity-manifest.json',output/'bea-quantity-manifest.json')
     stage_stocks(output)
-    prefixes=('', 'stock-', 'spending-', 'labor-', 'financial-', 'fiscal-', 'education-', 'demographics-', 'pce-detail-', 'cpi-detail-')
+    prefixes=('', 'stock-', 'spending-', 'labor-', 'financial-', 'fiscal-', 'education-', 'demographics-', 'pce-detail-', 'cpi-detail-', 'bea-quantity-')
     for prefix in prefixes:
         stage(output,prefix)
     packaged_manifests=json.dumps({
@@ -77,6 +82,7 @@ def package(output):
     },separators=(',',':')).replace('<','\\u003c')
     detail.unlink()
     cpi.unlink()
+    quantity.unlink()
     (output/'treasury-curves.json').write_bytes(gzip.decompress((ROOT/'treasury-curves.json.gz').read_bytes()))
     image_url=generate(output)
     spending_image=generate_spending(output)

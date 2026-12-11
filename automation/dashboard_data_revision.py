@@ -5,7 +5,7 @@ DATA_INPUTS = (
     "data.json", "spending-data.json", "labor-data.json",
     "financial-data.json", "fiscal-data.json", "education-data.json",
     "demographics-data.json", "pce-detail-data.json.gz",
-    "cpi-detail-data.json.gz", "treasury-curves.json.gz", "stock-closes.json.gz",
+    "cpi-detail-data.json.gz", "treasury-curves.json.gz", "stock-closes.json.gz", "bea-quantity-data.json.gz",
     "barometer.json", "barometer-quarter.json", "barometer-year.json", "barometer-measures.json",
     "activity-barometer.json", "gdp-forecast.json", "gdp-year-forecast.json",
     "wage-barometer.json", "tightness-barometer.json", "employment-barometer.json",

@@ -21,6 +21,7 @@ const dashboardSources = [
   {prefix:"education-",origin:"Education",genieOnly:true},
   {prefix:"demographics-",origin:"Labor demographics",genieOnly:true},
   {prefix:"pce-detail-",origin:"PCE Detail",genieOnly:true},
+  {prefix:"bea-quantity-",origin:"BEA quantity indexes",genieOnly:true},
   {prefix:"cpi-detail-",origin:"CPI Detail",genieOnly:true},
   {prefix:"financial-",origin:"Financial",genieOnly:true},
   {prefix:"stock-",origin:"Stock indexes",genieOnly:true},
@@ -181,7 +182,7 @@ function spendingPricePairs() {
   return pairs;
 }
 function supportsActivityLevels(s) {
-  return housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
+  return s.quantity_index || housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
     (s.measure_type==="real_activity" && ["Households","Businesses"].includes(s.family) && /dollars/.test(s.level_unit || "")) ||
     (typeof chartGenie!=="undefined" && chartGenie && s.id.startsWith("real_") && spendingPricePairs().has(s.id));
 }
@@ -209,7 +210,7 @@ function selectedSeriesRate(s, rate) {
   if (rate !== "series" && rate !== "heatmap") return rate;
   if (isEmploymentCount(s)) return rate === "heatmap" ? "reported" : chartRates[s.id] === "change" ? "change" : "level";
   if (!hasSeriesRates(s)) return "reported";
-  const defaultsToLevel=s.measure_type==="cpi_detail" || s.chart_only && (s.price_basis==="Nominal" || s.detail_kind==="real");
+  const defaultsToLevel=s.quantity_index || s.measure_type==="cpi_detail" || s.chart_only && (s.price_basis==="Nominal" || s.detail_kind==="real");
   const value = rate === "series" ? chartRates[s.id] || (defaultsToLevel ? "level" : "year") : "year";
   const resolved=s.frequency === "Quarterly" && ["monthly","annualized"].includes(value) ? "three" : value;
   if (supportsSeriesLevels(s) && resolved === "level" && s.levels?.some(Number.isFinite)) return resolved;
@@ -4970,6 +4971,12 @@ const cyclicalRateAliases=new Map(["cyclical","acyclical"].flatMap(kind=>
     kind+" core inflation",kind+" core pce",kind+" core pce inflation",kind+" pce inflation",
     kind+" pce core","core pce "+kind,"core pce "+kind+" inflation"].map(alias=>[alias,kind+"_pce"])));
 const preferredCommandSeries=new Map([
+  ["residential investment quantity index","bea_qty_a011ra_q"],
+  ["real residential investment quantity index","bea_qty_a011ra_q"],
+  ["real residential fixed investment quantity index","bea_qty_a011ra_q"],
+  ["housing investment quantity index","bea_qty_a011ra_q"],
+  ["quantity index for residential investment","bea_qty_a011ra_q"],
+  ["quantity index for real residential investment","bea_qty_a011ra_q"],
   ...cyclicalRateAliases,
   ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
   ["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
@@ -5156,6 +5163,7 @@ const sourceAwareAliases={
   housing_starts:["new homes being built","new houses getting built","new houses started"],
 };
 function commandAliases(series) {
+  if (series.quantity_index) return [series.name,series.code,series.id,...series.aliases];
   if (series.measure_type==="pce_detail") return [displaySeriesName(series),series.name,series.code,...series.aliases].filter(Boolean);
   if (series.measure_type==="cpi_detail") return [series.name,series.code,"CPI "+series.price_category,
     series.price_category+" CPI",series.provider_name];
@@ -5599,6 +5607,7 @@ function laborChoiceLabel(item) {
   })[item.id] || pickerSeriesName(item);
 }
 let commandCatalogSource, commandCatalogEntries, commandLookups, commandLookup, commandGroupNames, commandGroupHeadings, commandChoiceOverrides, financeSeriesNames;
+let quantityCommandLookup, quantityCommandEntries, quantityCommandCodes;
 function commandCatalog() {
   if (commandCatalogSource!==data.series) {
     commandCatalogSource=data.series;
@@ -5614,10 +5623,14 @@ function commandCatalog() {
     });
     const groups=typeof chartGenie!=="undefined" && chartGenie ? chartGenieGroups(pickerContributionGroups()) :
       [...seriesGroups,...(typeof appliedCatalogs==="undefined" ? [] : appliedCatalogs.flatMap(({snapshot})=>snapshot.groups || []))];
-    commandGroupNames=commandGroups(groups,commandCatalogEntries);
+    const regularEntries=commandCatalogEntries.filter(({item})=>!item.quantity_index);
+    quantityCommandEntries=commandCatalogEntries.filter(({item})=>item.quantity_index);
+    quantityCommandCodes=new Set(quantityCommandEntries.map(({item})=>item.code.toLowerCase()));
+    quantityCommandLookup=undefined;
+    commandGroupNames=commandGroups(groups,regularEntries);
     commandGroupHeadings=new Map(groups.flatMap(([name,ids])=>ids.map(id=>[id,name])));
     commandLookups=new Map();
-    commandLookup=ChartCommands.createSeriesLookup(commandCatalogEntries,commandGroupNames,commandDefaults());
+    commandLookup=ChartCommands.createSeriesLookup(regularEntries,commandGroupNames,commandDefaults());
 
   }
   return commandCatalogEntries;
@@ -5629,7 +5642,8 @@ function commandDefaults() {
 }
 function commandSourceLookup(origin) {
   if (!commandLookups.has(origin)) {
-    const entries=commandCatalogEntries.filter(({item})=>(item.dashboardOrigin || dashboardSources.find(source=>source.prefix===dataPrefix).origin)===origin);
+    const entries=commandCatalogEntries.filter(({item})=>!item.quantity_index &&
+      (item.dashboardOrigin || dashboardSources.find(source=>source.prefix===dataPrefix).origin)===origin);
     commandLookups.set(origin,ChartCommands.createSeriesLookup(entries,commandGroupNames,commandDefaults()));
   }
   return commandLookups.get(origin);
@@ -5684,6 +5698,21 @@ function findCommandSeries(text,items) {
   const operand=source ? text.slice(0,source.index) : text;
   commandCatalog();
   const rawKey=commandSeriesKey(operand);
+  if (quantityCommandEntries.length && (/\b(?:quantity|volume) index(?:es)?\b/.test(rawKey) || quantityCommandCodes.has(rawKey))) {
+    quantityCommandLookup ||= ChartCommands.createSeriesLookup(quantityCommandEntries,new Map(),commandDefaults());
+    const frequency=rawKey.match(/^(monthly|quarterly|annual)\b|\b(monthly|quarterly|annual)(?: nsa)?$/)?.slice(1).find(Boolean);
+    const {name,rate,conflictingRates}=frequency ? {name:operand} : ChartCommands.seriesQuery(operand);
+    if (conflictingRates) return {error:"Choose one rate per series."};
+    const key=commandSeriesKey(name).replace(/\bvolume index\b/,"quantity index").replace(/\bquantity index of\b/,"quantity index for");
+    const {ids=[]}=quantityCommandLookup.candidates(key);
+    const allowed=new Set(ids);
+    const candidates=items.filter(item=>allowed.has(item.id) && (!frequency || item.frequency.toLowerCase()===frequency));
+    const picked=candidates.find(item=>item.id===commandChoiceOverrides?.get(rawKey));
+    const sameConcept=candidates.length>1 && candidates.every(item=>item.code===candidates[0].code);
+    const standard=sameConcept && candidates.find(item=>item.frequency==="Quarterly" && item.seasonal_adjustment!=="NSA");
+    if (picked || standard || candidates.length===1) return {series:picked || standard || candidates[0],rate};
+    if (candidates.length>1) return {error:"Which BEA quantity index?",candidates,choiceKey:rawKey};
+  }
   const sameName=items.filter(item=>item.name?.toLowerCase()===operand.trim().toLowerCase());
   if (sameName.length>1) {
     const chosen=sameName.find(item=>item.id===commandChoiceOverrides?.get(rawKey));

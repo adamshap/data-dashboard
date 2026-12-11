@@ -1,4 +1,11 @@
 [
+  {"group":"BEA quantity indexes","request":"show real residential investment quantity index since 1947","result":{"series":["bea_qty_a011ra_q"],"start":"1947-01"}},
+  {"group":"BEA quantity indexes","request":"show annual residential investment quantity index","result":{"series":["bea_qty_a011ra_a"]}},
+  {"group":"BEA quantity indexes","request":"show monthly new motor vehicles quantity index","result":{"series":["bea_qty_dnmvra_m"]}},
+  {"group":"BEA quantity indexes","request":"show GDP quantity index","result":{"series":["bea_qty_a191ra_q"]}},
+  {"group":"BEA quantity indexes","request":"show value added by industry manufacturing quantity index","result":{"series":["bea_qty_vaqima_q"]}},
+  {"group":"BEA quantity indexes","request":"show kcptotl1es00","result":{"series":["bea_qty_kcptotl1es00_a"]}},
+  {"group":"BEA quantity indexes","request":"show real residential investment","result":{"series":["real_residential"]}},
   {"group":"New public economic data","request":"show the US current account","result":{"series":["current_account"]}},
   {"group":"New public economic data","request":"how much companies make","result":{"series":["corporate_profits"]}},
   {"group":"New public economic data","request":"plot foreign firms investing in the US","result":{"series":["foreign_direct_investment"]}},
