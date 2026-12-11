@@ -227,6 +227,21 @@ def run_case(page, case, url):
         field.press("Enter")
         if page.evaluate("id => chart.scales[id].options.title.text", axis_id) != changed:
             return "miss", "scatter axis label", "The edited title was not drawn."
+    if not problem and case.get("checkHorizontalTickSize") and page.evaluate("desktopChartStyling()"):
+        canvas = page.locator("#chart")
+        canvas.scroll_into_view_if_needed()
+        tick = page.evaluate("""() => {
+            const scale = chart.scales.x;
+            const labels = scale.getLabelItems().filter(item => String(item.label).trim());
+            const {font, options, textOffset} = labels[Math.floor(labels.length / 2)];
+            return {position: {x: options.translation[0], y: options.translation[1] + textOffset}, size: font.size};
+        }""")
+        canvas.click(position=tick["position"])
+        popup = page.get_by_role("dialog", name="X-axis tick label font size")
+        popup.get_by_role("button", name="Increase x-axis tick label size").click(timeout=5000)
+        if page.evaluate("chart.scales.x.getLabelItems()[0].font.size") != tick["size"] + 2:
+            return "miss", "horizontal tick size", "The axis tick labels did not resize."
+        page.keyboard.press("Escape")
     if not problem and (grid_state := case.get("checkGridlines")):
         widths = page.evaluate("""() => Object.values(chart.scales).filter(scale=>
             scale.options.display!==false && scale.options.grid.display && scale.options.grid.drawOnChartArea

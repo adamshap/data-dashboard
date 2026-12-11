@@ -96,7 +96,7 @@ if(savedView) {
     event && typeof event.label==="string" && event.label.length<=80 && Array.isArray(event.period) &&
     event.period.length===2 && event.period.every(date=>typeof date==="string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date))));
   if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
-  for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change"].includes(rate)) chartRates[id]=rate;
+  for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change","quarter","quarterAnnualized"].includes(rate)) chartRates[id]=rate;
   for (const [id,bounds] of Object.entries(savedView.yBounds || {})) {
     if (!["y","right","analysis","sentiment","sentimentLeft","ismi"].includes(id) || !bounds || typeof bounds!=="object") continue;
     const {min,max}=bounds;
@@ -113,11 +113,11 @@ if(savedView) {
     ["x","y","right"].includes(key) && Number.isInteger(size) && size>=10 && size<=32);
   if (axisTitleSizes.length) chartText.axisTitleSizes=Object.fromEntries(axisTitleSizes);
   const valueLabelSizes=Object.entries(savedView.chartText?.valueLabelSizes || {}).filter(([id,size])=>
-    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|scatter:y(?:Right)?|(?:briefing|treasury|recession):y)$/.test(id) &&
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|(?:scatter|briefing|treasury|recession):(?:x|y|yRight))$/.test(id) &&
     Number.isInteger(size) && size>=10 && size<=28);
   if (valueLabelSizes.length) chartText.valueLabelSizes=Object.fromEntries(valueLabelSizes);
   const extraTitles=Object.entries(savedView.chartText?.extraAxisTitles || {}).filter(([id,title])=>
-    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+)$/.test(id) &&
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|(?:treasury|recession):y)$/.test(id) &&
     typeof title==="string" && title.trim().length && title.length<=120);
   if (extraTitles.length) chartText.extraAxisTitles=Object.fromEntries(extraTitles);
   const positions=Object.entries(savedView.chartText?.seriesLabelPositions || {}).filter(([key,position])=>
@@ -210,6 +210,7 @@ function hasSeriesRates(s) {
 }
 function selectedSeriesRate(s, rate) {
   if (rate !== "series" && rate !== "heatmap") return rate;
+  if (rate==="series" && isQuarterGrowthRate(chartRates[s.id])) return chartRates[s.id];
   if (isEmploymentCount(s)) return rate === "heatmap" ? "reported" : chartRates[s.id] === "change" ? "change" : "level";
   if (!hasSeriesRates(s)) return "reported";
   const defaultsToLevel=s.quantity_index || s.measure_type==="cpi_detail" || s.chart_only && (s.price_basis==="Nominal" || s.detail_kind==="real");
@@ -239,7 +240,11 @@ function seriesRateControl(s) {
   for (const [value,label] of choices) {
     const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);
   }
-  select.value=selectedSeriesRate(item,"series");
+  const current=selectedSeriesRate(item,"series");
+  if (isQuarterGrowthRate(current)) {
+    const option=document.createElement("option");option.value=current;option.textContent=seriesRateLabel(item,current);select.append(option);
+  }
+  select.value=current;
 
   select.addEventListener("change",()=>{
     chartRates[s.id]=select.value;renderSources();draw();
@@ -250,6 +255,7 @@ function seriesRateControl(s) {
     year: "YoY", monthly: "MoM", annualized: "1 mo. ann.",
     three: quarterly ? "QoQ ann." : "3 mo. ann.",
     six: quarterly ? "2 qtr. ann." : "6 mo. ann.",
+    quarter:"QoQ", quarterAnnualized:"QoQ ann.",
     change: quarterly ? "Qtr. change" : "Mo. change", level: "Level",
   };
   return compactSeriesSelect(select, labels[select.value] || select.selectedOptions[0]?.textContent || "Rate");
@@ -284,6 +290,7 @@ function quantityChartDivisor(s) {
 }
 function valuesFor(s, rate) {
   if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
+  if (isQuarterGrowthRate(rate)) return quarterGrowthValues(s,rate,selected);
   if (rate === "change" && isEmploymentCount(s)) return employmentChangeValues(s);
   if (s.measure_type === "labor_level") return s.rates.reported;
   if (supportsSeriesLevels(s) && rate === "level") return s.levels;
@@ -407,11 +414,16 @@ function barWidthOptions(barWidth=.72) {
 }
 function chartInputIds(ids=selected, catalog) {
   const hasAnalysis=typeof chartAnalysis!=="undefined" && chartAnalysis.length;
-  if (!catalog && !hasAnalysis) return ids;
+  const quarterParts=ids.filter(id=>chartRates[id]==="quarter");
+  if (!catalog && !hasAnalysis && !quarterParts.length) return ids;
   const dependencies=hasAnalysis ? chartAnalysis.flatMap(item=>item.ids) : [];
-  return [...new Set([...ids,...dependencies])].filter(id=>!catalog || catalog.some(series=>series.id===id));
+  const referenceIds=(catalog || data?.series || []).flatMap(item=>
+    quarterParts.includes(item.id) && contributionScope(item) ? [contributionTotalId(contributionScope(item))] : []);
+  return [...new Set([...ids,...dependencies,...referenceIds])].filter(id=>id && (!catalog || catalog.some(series=>series.id===id)));
 }
 function quarterlyChart(ids=chartInputIds()) {
+  if (ids.some(id=>isQuarterGrowthRate(chartRates[id])) ||
+      chartAnalysis.some(item=>isBasketLine(item) && item.quickQuarterly)) return true;
   // Preserve native observations that cannot be represented by a quarterly
   // growth rate, including short CPI histories published only as index levels.
   if (typeof chartGenie!=="undefined" && chartGenie && data.series.some(s=>
@@ -1004,6 +1016,7 @@ function rateChoices(forced, items = chartSeries()) {
 }
 function seriesRateLabel(s, rate) {
   rate=selectedSeriesRate(s,rate);
+  if (isQuarterGrowthRate(rate)) return rate==="quarter" ? "Quarter-over-quarter" : "Quarter-over-quarter annualized";
   if (isEmploymentCount(s)) return rate === "change" ? (s.frequency === "Quarterly" ? "Quarterly" : "Monthly")+" change (thousands)" : rate === "level" ? "Level (thousands)" : s.level_unit;
   if (rate==="level" && (supportsActivityLevels(s) || s.measure_type==="cpi_detail")) return s.level_unit;
   if (isLaborView() && (rate === "level" || s.measure_type === "labor_level")) return s.level_unit;
@@ -1014,6 +1027,7 @@ function seriesRateLabel(s, rate) {
 }
 function compactTableNote(items, rate, dates) {
   if (rate === "series") return Array.from(new Set(items.flatMap(s=>compactTableNote([s],selectedSeriesRate(s,rate),dates).split(/(?<=\.) /)))).join(" ");
+  if (isQuarterGrowthRate(rate)) return seriesRateLabel(items[0],rate)+" changes.";
   if (rate==="level" && items.every(s=>supportsActivityLevels(s))) return "";
   if (typeof laborView !== "undefined" && laborView) return "Units and observation dates are shown for each series. Wage growth is nominal unless labeled real. Rates and job counts are never shown as percentage growth.";
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
@@ -2051,6 +2065,30 @@ const contributionBreakdowns={
 const supplyDemandPart=/^(supply|demand|ambiguous)_(headline|core)_pce$/;
 const contributionScope=s=>s.contribution_scope || ({headline:"supplyDemandHeadline",core:"supplyDemandCore"})[s.id.match(supplyDemandPart)?.[2]];
 const contributionGroup=s=>s.contribution_group || s.id.match(supplyDemandPart)?.[1];
+const contributionTotalId=scope=>contributionBreakdowns[scope]?.total || scope;
+function isQuarterGrowthRate(rate) {
+  return rate==="quarter" || rate==="quarterAnnualized";
+}
+function quarterGrowthValues(series,rate,ids) {
+  const scope=contributionScope(series);
+  const total=scope ? data.series.find(item=>item.id===contributionTotalId(scope)) : null;
+  const inflationTotal=!scope && data.series.some(item=>ids.includes(item.id) &&
+    item.frequency==="Monthly" && contributionScope(item) && contributionTotalId(contributionScope(item))===series.id);
+  const source=data.series.find(item=>item.id===series.id) || series;
+  const native=series.measure_type==="gdp_contribution" ? source.rates.reported :
+    scope || inflationTotal ? source.rates.three :
+    hasSeriesRates(source) && asQuarterlySeries(source,data.dates).rates.three;
+  if (!native) return [];
+  return native.map((value,i)=>{
+    if (!Number.isFinite(value) || +data.dates[i]?.slice(5)%3!==0) return null;
+    if (rate==="quarterAnnualized") return value;
+    const aggregate=scope ? total?.rates.three?.[i] : value;
+    if (!Number.isFinite(aggregate) || aggregate<-100) return null;
+    const factor=Math.exp(Math.log1p(aggregate/100)/4);
+    // The contribution weights are additive, so all parts get the same conversion.
+    return value/(1+factor+factor**2+factor**3);
+  });
+}
 const contributionLabel=s=>({supply:"Supply-driven",demand:"Demand-driven",ambiguous:"Ambiguous"})[s.id.match(supplyDemandPart)?.[1]]
   || s.name.split(" contribution to ")[0];
 function contributionStackKey(parts) {
@@ -2313,11 +2351,16 @@ function hitsAxisTick(ctx,scale,x,y) {
   ctx.save();
   const hit=scale.getLabelItems().some(({label,font,textOffset,options})=>{
     const [labelX,labelY]=options.translation;
-    if (Math.abs(y-labelY-textOffset)>font.lineHeight/2+4) return false;
+    const dx=x-labelX,dy=y-labelY,rotation=options.rotation || 0;
+    const along=dx*Math.cos(rotation)+dy*Math.sin(rotation);
+    const across=dy*Math.cos(rotation)-dx*Math.sin(rotation);
     ctx.font=font.string;
-    const width=ctx.measureText(label).width;
-    const left=labelX-(options.textAlign==="right" ? width : options.textAlign==="left" ? 0 : width/2);
-    return x>=left-4 && x<=left+width+4;
+    return [label].flat().some((line,i)=>{
+      const width=ctx.measureText(line).width;
+      if (!width || Math.abs(across-textOffset-i*font.lineHeight)>font.lineHeight/2+4) return false;
+      const left=options.textAlign==="right" ? -width : options.textAlign==="left" ? 0 : -width/2;
+      return along>=left-4 && along<=left+width+4;
+    });
   });
   ctx.restore();
   return hit;
@@ -2325,17 +2368,24 @@ function hitsAxisTick(ctx,scale,x,y) {
 function setValueTickSize(scale,size) {
   scale.ticks={...scale.ticks,font:{...scale.ticks?.font,size}};
 }
-function applyValueLabelSizes(scales,view,factor=1,defaultSize) {
+function applyAxisTickSizes(scales,view,factor=1,defaultSize) {
   for (const [id,scale] of Object.entries(scales)) {
-    if (id==="x" || scale.axis==="x") continue;
     const size=chartText.valueLabelSizes?.[view+":"+id] ?? defaultSize;
     if (size!==undefined) setValueTickSize(scale,Math.round(size*factor));
   }
   return scales;
 }
-function chartAxisEditTarget(instance,{x,y},numbersOnly,view) {
+function applyAuxiliaryAxisStyles(scales,view,defaultSize) {
+  const axis=scales.y;
+  axis.editableTitle ||= {...axis.title};
+  const title=chartText.extraAxisTitles?.[view+":y"];
+  axis.title=title ? {...axis.editableTitle,display:true,text:title} : {...axis.editableTitle};
+  return applyAxisTickSizes(scales,view,1,defaultSize);
+}
+function chartAxisEditTarget(instance,{x,y},view) {
   const horizontal=instance.scales.x;
-  if (!numbersOnly && hitsAxisTick(instance.ctx,horizontal,x,y)) return {kind:"date"};
+  if (hitsAxisTick(instance.ctx,horizontal,x,y))
+    return view ? {kind:"value",id:"x",key:view+":x"} : {kind:"date"};
   const xTitle=horizontal?.options.title;
   if (view==="scatter" && xTitle?.display && y>=horizontal.top && y<=horizontal.bottom) {
     const lines=[xTitle.text].flat();
@@ -2356,7 +2406,8 @@ function chartAxisEditTarget(instance,{x,y},numbersOnly,view) {
     if (!["left","right"].includes(position) || scale.left>=scale.right ||
         x<scale.left || x>=scale.right || y<scale.top-4 || y>scale.bottom+4) continue;
     if (hitsAxisTick(instance.ctx,scale,x,y)) return {kind:"value",id:scale.id,key:view ? view+":"+scale.id : scale.id};
-    if (numbersOnly && view!=="scatter") continue;
+    if (view==="treasury" || view==="recession")
+      return {kind:"title",id:view+":"+scale.id,auxiliaryView:view,text:[title?.text || ""].flat().join(" ")};
     const primary=vertical.find(axis=>axis.options.position===position);
     return {kind:"title",id:scale.id,key:scale===primary ? (position==="left" ? "y" : "right") : null,text:[title?.text || ""].flat().join(" ")};
   }
@@ -2366,7 +2417,7 @@ const chartAxisEditPlugin={
   beforeEvent(instance,{event},options) {
     if (!desktopChartStyling() || event.native?.pointerType==="touch" ||
         !["mousemove","click"].includes(event.type)) return;
-    const target=chartAxisEditTarget(instance,event,options.numbersOnly,options.view);
+    const target=chartAxisEditTarget(instance,event,options.view);
     if (target) instance.canvas.style.cursor="pointer";
     else if (instance.canvas.style.cursor==="pointer") instance.canvas.style.cursor="";
     if (!target || event.type!=="click") return;
@@ -2501,9 +2552,9 @@ function drawScatter() {
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.summary+". Click a dot to label it or change its style.");
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
   labeledAxes(config.options.scales,12);
-  applyValueLabelSizes(config.options.scales,"scatter");
+  applyAxisTickSizes(config.options.scales,"scatter");
   config.plugins.unshift(chartAxisEditPlugin);
-  config.options.plugins.chartAxisEdit={numbersOnly:true,view:"scatter"};
+  config.options.plugins.chartAxisEdit={view:"scatter"};
   if (chart?.config.type==="scatter") {
     chart.data=config.data;
     chart.options=config.options;
@@ -2847,9 +2898,9 @@ function drawBriefing() {
   chart?.destroy();
   const config=engine.configuration(model);
   labeledAxes(config.options.scales,12);
-  applyValueLabelSizes(config.options.scales,"briefing");
+  applyAxisTickSizes(config.options.scales,"briefing");
   config.plugins=[chartAxisEditPlugin,...(config.plugins || [])];
-  config.options.plugins.chartAxisEdit={numbersOnly:true,view:"briefing"};
+  config.options.plugins.chartAxisEdit={view:"briefing"};
   chart=new Chart(canvas,config);
   return true;
 }
@@ -3252,7 +3303,6 @@ function draw() {
       },
       interaction: { intersect: false, mode: "index" },
       plugins: {
-        chartAxisEdit: {numbersOnly:!chartGenie},
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(12),
         directSeriesLabels: {enabled:directLabels,interactive:chartGenie},
@@ -4257,6 +4307,7 @@ function chartTitle() {
 }
 function pngHorizon(rate,quarterly) {
   return {year:"y/y",monthly:"m/m",annualized:"1-mo. ann.",
+    quarter:"q/q",quarterAnnualized:"q/q ann.",
     three:quarterly ? "q/q ann." : "3-mo. ann.",six:quarterly ? "2-qtr. ann." : "6-mo. ann."}[rate];
 }
 function pngUnitLabel(unit) {
@@ -4271,7 +4322,10 @@ function pngAnalysisUnits(command,dataset) {
     : growthWindowLabel(command)+(command.annualize ? " ann." : "")};
   const origin=command.seriesInput || command.gapInput;
   const inherited=origin && pngAnalysisUnits(origin,dataset);
-  if (["pceExclusion","cpiExclusion"].includes(command.kind)) return {unit:"%",horizon:pngHorizon(command.exclusionRate,command.quarterly)};
+  const basket=command.kind==="exclusionEffect" ? command.basketInput : command;
+  if (isBasketLine(basket)) return {unit:command.kind==="exclusionEffect"?"pp":"%",
+    horizon:basket.quickQuarterly ? (basket.quarterUnannualized?"3-mo. at quarter-end":"3-mo. ann. at quarter-end") :
+      pngHorizon(basket.exclusionRate,basket.quarterly)};
   const inputs=command.ids.map(id=>data.series.find(series=>series.id===id));
   const rates=inputs.map((series,i)=>{
     const rate=command.sourceRates?.[i] || (series && selectedSeriesRate(series,"series"));
@@ -4505,7 +4559,7 @@ async function createBriefingPNG({engine,model},title) {
   plot.width=2220;plot.height=noteY-subtitleY-65;
   const config=engine.configuration(model,true);
   labeledAxes(config.options.scales,38);
-  applyValueLabelSizes(config.options.scales,"briefing",28/12);
+  applyAxisTickSizes(config.options.scales,"briefing",28/12);
   const renderer=new Chart(plot,config);
   ctx.drawImage(plot,90,subtitleY+24);
   renderer.destroy();
@@ -4548,7 +4602,7 @@ function createScatterPNG(model,title) {
   plot.width=2220;plot.height=sourceTop-60-top;
   const config=ScatterChart.configuration(model,{width:plot.width,exporting:true});
   labeledAxes(config.options.scales,38);
-  applyValueLabelSizes(config.options.scales,"scatter",32/13);
+  applyAxisTickSizes(config.options.scales,"scatter",32/13);
   const renderer=new Chart(plot,config);
   ctx.drawImage(plot,90,top);
   renderer.destroy();
@@ -4674,10 +4728,10 @@ function openChartEditMenu(target,anchor,instance) {
   }
   if (target.kind==="date" || target.kind==="value") {
     const dates=target.kind==="date";
-    const label=dates ? "date label" : "y-axis number";
+    const label=dates ? "date label" : target.id==="x" ? "x-axis tick label" : "y-axis number";
     const getSize=()=>(dates ? chartText.dateLabelSize :
-      chartText.valueLabelSizes?.[target.key] ?? instance.scales[target.id].options.ticks.font?.size) || 12;
-    axisEditMenu.setAttribute("aria-label",dates ? "Date label font size" : "Y-axis number font size");
+      chartText.valueLabelSizes?.[target.key] ?? instance.scales[target.id].getLabelItems()[0]?.font.size) || 12;
+    axisEditMenu.setAttribute("aria-label",label[0].toUpperCase()+label.slice(1)+" font size");
     axisEditMenu.innerHTML='<div class="chart-axis-font"><button type="button" aria-label="Decrease '+label+' size">−</button><output aria-live="polite"></output><button type="button" aria-label="Increase '+label+' size">+</button></div>';
     const [smaller,larger]=axisEditMenu.querySelectorAll("button");
     const showSize=()=>{
@@ -4724,7 +4778,11 @@ function openChartEditMenu(target,anchor,instance) {
         else delete titles[target.id];
       }
       axisEditMenu.close();
-      draw();
+      if (target.auxiliaryView && instance.canvas) {
+        applyAuxiliaryAxisStyles(instance.config.options.scales,target.auxiliaryView);
+        instance.update("none");
+        rememberViewPreferences();
+      } else draw();
       rememberChartEdit(before);
     };
   }
@@ -6068,13 +6126,24 @@ function deriveChartValues(command, items, rate) {
     return fitted.error ? null : fitted;
   }
   if (command.kind==="periodGrowth") return periodGrowthValues(command);
+  if (isBasketLine(command) && command.quickQuarterly) {
+    const raw=items.map(item=>data.series.find(series=>series.id===item.id) || item);
+    const result=deriveChartValues({...command,quickQuarterly:false,quarterly:false},raw,rate);
+    if (!result) return null;
+    const values=result.values.map((value,i)=>{
+      if (!Number.isFinite(value) || +result.input.dates[i].slice(5)%3!==0) return null;
+      return command.quarterUnannualized ? 100*Math.expm1(Math.log1p(value/100)/4) : value;
+    });
+    return {...result,values};
+  }
   if (command.kind==="exclusionEffect") {
     const basket=deriveChartValues(command.basketInput,items,rate);
-    const reference=items.find(item=>item.id===command.referenceId);
+    const reference=(command.basketInput.quickQuarterly ? data.series : items).find(item=>item.id===command.referenceId);
     if (!basket || !reference) return null;
     const horizon={monthly:[1,1],annualized:[1,12],three:[3,4],six:[6,2],year:[12,1]}[command.basketInput.exclusionRate];
     if (!horizon) return null;
-    const [months,power]=horizon;
+    const [months,annualization]=horizon;
+    const power=command.basketInput.quarterUnannualized ? 1 : annualization;
     const levels=command.basketInput.kind==="cpiExclusion" ? reference.rates.exclusion_nsa : reference.levels;
     const indices=new Map(data.dates.map((date,i)=>[date,i]));
     const values=basket.input.dates.map((date,i)=>{
@@ -6904,10 +6973,10 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
   recessionChart=new Chart($("recession-canvas"),{
     type:"line",data:{labels:offsets,datasets},plugins:[chartAxisEditPlugin,peakLine],
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
-      plugins:{chartAxisEdit:{numbersOnly:true,view:"recession"},legend:{position:"top",align:"start",labels:{boxWidth:20,usePointStyle:true,pointStyle:"line"}},
+      plugins:{chartAxisEdit:{view:"recession"},legend:{position:"top",align:"start",labels:{boxWidth:20,usePointStyle:true,pointStyle:"line"}},
         tooltip:{callbacks:{title:([point])=>point.label==="0" ? "Recession peak" : interval+" "+point.label+" from peak",
           label:point=>recessionPeakLabel(paths[point.datasetIndex].calendar[point.dataIndex],quarterly)+" · "+formatAnalysisValue(point.raw)}}},
-      scales:applyValueLabelSizes(applyGridlineMode({x:{title:{display:true,text:interval+"s from peak"},grid:{display:false},
+      scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:{title:{display:true,text:interval+"s from peak"},grid:{display:false},
         ticks:{maxRotation:0,maxTicksLimit:9,callback:function(value){
           const offset=Number(this.getLabelForValue(value));
           return offset===0 ? "Peak" : offset>0 ? "+"+offset : String(offset);
@@ -8618,11 +8687,11 @@ async function showTreasuryCurve(command) {
       backgroundColor:colors[i%colors.length],borderWidth:2.2,pointRadius:0,pointHoverRadius:0,
     }))},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"nearest",axis:"xy",intersect:false},
-      plugins:{chartAxisEdit:{numbersOnly:true,view:"treasury"},legend:{display:curves.length>1},tooltip:{callbacks:{
+      plugins:{chartAxisEdit:{view:"treasury"},legend:{display:curves.length>1},tooltip:{callbacks:{
         title:([item])=>item.raw.tenor.replace(" yr","-year").replace(" mo","-month"),
         label:item=>item.dataset.label+" · "+format(item.raw.y)+"%",
       }}},
-      scales:applyValueLabelSizes(applyGridlineMode({x:{type:"linear",min:realOnly ? 5 : 0,max:30,grid:{display:false},
+      scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:{type:"linear",min:realOnly ? 5 : 0,max:30,grid:{display:false},
         title:{display:true,text:"Maturity"},ticks:{stepSize:5,callback:value=>value===0 ? "" : value+"y"}},
         y:{title:{display:true,text:"Percent"}}}),"treasury")},
   });
@@ -8782,7 +8851,7 @@ async function restoreChartEdit(previous) {
   }
   for (const [view,auxiliary] of [["treasury",treasuryCurveChart],["recession",recessionChart]]) {
     if (!auxiliary) continue;
-    applyValueLabelSizes(auxiliary.config.options.scales,view,1,12);
+    applyAuxiliaryAxisStyles(auxiliary.config.options.scales,view,12);
     auxiliary.update("none");
   }
   rememberViewPreferences();
@@ -9094,6 +9163,84 @@ function shorthandGDPGrowth(input) {
     annual+" "+gdp+"(?: "+growth+")?)$"));
   return match ? {action:"range",series:match.includes("nominal")?"[nominal_gdp]":"[real_gdp]",rate:"three"} : null;
 }
+function quickChartGrowth(input) {
+  let phrase=input.toLowerCase().replace(/[–—-]/g," ").replace(/[^a-z/ ]+/g," ")
+    .replace(/\s*\/\s*/g,"/").replace(/\s+/g," ").trim();
+  phrase=phrase.replace(/^(?:(?:please|pls|plz|can you|could you|would you|now|okay|ok|just) )+/, "")
+    .replace(/(?: (?:please|pls|plz|instead|now|this time|on this chart|for this chart|for the current chart|for all series|for the contributions|for these series))+$/, "");
+  const transition=phrase.match(/^(?:(?:switch|change|convert|move|go) )?from (.+?) to (.+)$/);
+  if (transition && quickChartGrowth(transition[1])) return quickChartGrowth(transition[2]);
+  const objects="(?:this chart|the current chart|the chart|this|it|them|everything|all series|the series|(?:the )?(?:growth )?rate|(?:the )?contributions|the bars)";
+  const switchVerb="(?:switch|change|convert|set|adjust|update|flip|move|turn|transform)";
+  const introduction=new RegExp("^(?:"+switchVerb+" (?:"+objects+" )?(?:to|into|over to)|"+
+    "(?:(?:make|do|render|show|plot|display) "+objects+"(?: (?:as|in))?|put "+objects+" in)|"+
+    "show me|use|take|show|plot|display|do|give me|make) ");
+  phrase=phrase.replace(introduction,"");
+  phrase=phrase.replace(/^(?:the |a )/, "").replace(/(?<!annual) (?:growth(?: rates?)?|percent(?:age)? changes?|rates?|numbers|figures)$/, "");
+  const nonAnnual=/\b(?:not annuali[sz]ed|non annuali[sz]ed|unannuali[sz]ed|without annuali[sz](?:ing|ation)|nonannual(?:i[sz]ed)?|unannual(?:i[sz]ed)?|no annuali[sz](?:ation|ing)|non ann|not ann|no ann|actual|plain|simple|raw)\b/;
+  const annual=/\b(?:annuali[sz](?:ed|e)|annua[l]?i[sz]d|annua[l]?l?zi[sz]ed|annualised|annlzd|ann|saar|at (?:an|the) annual rate)\b/;
+  const raw=nonAnnual.test(phrase), annualized=!raw && annual.test(phrase);
+  phrase=phrase.replace(nonAnnual," ").replace(annual," ").replace(/\s+/g," ").trim()
+    .replace(/ (?:growth(?: rates?)?|percent(?:age)? changes?|rates?|numbers|figures)$/, "");
+  if (/^(?:q\/?q|qoq|q on q|q over q|qtr\/?qtr|quarter\/quarter|quarter (?:over|on|to) quarter|quarterly|qtrly|quaterly|qarterly|quartrly)$/.test(phrase))
+    return {action:"quickChartGrowth",rate:annualized?"quarterAnnualized":"quarter"};
+  if (/^(?:m\/?m|mom|m on m|m over m|mo\/?mo|month\/month|month (?:over|on|to) month|monthly|mthly|montly|monthy)$/.test(phrase))
+    return {action:"quickChartGrowth",rate:annualized?"annualized":"monthly"};
+  return null;
+}
+async function switchChartGrowth(rate) {
+  const ids=[...selected],snapshot=data;
+  if (!ids.length && chartAnalysis.some(isBasketLine) && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery) {
+    const quarterly=isQuarterGrowthRate(rate);
+    const updates=chartAnalysis.map(entry=>{
+      if (!isBasketLine(entry) && entry.kind!=="exclusionEffect") return entry;
+      const next={...(entry.basketInput || entry),exclusionRate:quarterly?"three":rate,
+        quickQuarterly:quarterly,quarterUnannualized:rate==="quarter"};
+      return entry.basketInput ? {...entry,basketInput:next} : next;
+    });
+    const start=$("start").value,end=$("end").value;
+    const sourceIds=chartInputIds();
+    const items=snapshot.series.filter(item=>sourceIds.includes(item.id));
+    if (updates.some((entry,index)=>{
+      if (entry===chartAnalysis[index]) return false;
+      const result=deriveChartValues(entry,items,"series");
+      return !result?.values.some((value,i)=>Number.isFinite(value) && result.input.dates[i]>=start && result.input.dates[i]<=end);
+    })) return {error:"The adjusted basket does not offer this rate in the selected date range.",keepChart:true};
+    chartAnalysis.splice(0,chartAnalysis.length,...updates);
+    draw();renderSources();
+    return {message:quarterly ? "Showing the adjusted basket at quarter-end using three-month changes"+(rate==="quarterAnnualized"?" at an annual rate.":".") :
+      "Showing the adjusted basket using "+(rate==="annualized"?"annualized ":"")+"month-over-month changes."};
+  }
+  if (!ids.length || briefingView || scatterView || treasuryCurveQuery || recessionQuery)
+    return {error:"Choose a time-series chart with published levels or contribution rates.",keepChart:true};
+  const items=ids.map(id=>snapshot.series.find(item=>item.id===id));
+  const quarterly=isQuarterGrowthRate(rate);
+  if (!quarterly && items.some(item=>item.frequency==="Quarterly"))
+    return quarterlyFrequencyNotice(items);
+  if (rate==="quarter") {
+    const referenceIds=items.filter(contributionScope).map(item=>contributionTotalId(contributionScope(item)));
+    try {await DashboardData.ensure(snapshot,[...new Set(referenceIds)].filter(id=>snapshot.series.some(item=>item.id===id)));}
+    catch {return {error:"Could not load the growth totals needed to convert contributions.",keepChart:true};}
+    if (data!==snapshot || selected.join()!==ids.join()) return {error:"The chart changed while loading the data. Try again.",keepChart:true};
+  }
+  const range=$("start").value,end=$("end").value;
+  const available=items.filter(item=>quarterly
+    ? quarterGrowthValues(item,rate,ids).some((value,i)=>Number.isFinite(value) && data.dates[i]>=range && data.dates[i]<=end)
+    : commandRateChoice(item,rate,false));
+  if (!available.length) return {error:"The plotted series do not offer this growth rate in the selected date range.",keepChart:true};
+  if (available.length!==items.length && items.some(contributionScope))
+    return {error:"That growth rate is unavailable for the full contribution chart.",keepChart:true};
+  for(const item of available) chartRates[item.id]=rate;
+  if (!quarterly) for(const item of items) {
+    if (isQuarterGrowthRate(chartRates[item.id]) && !available.includes(item)) delete chartRates[item.id];
+  }
+  draw();renderSources();
+  const label={quarter:"quarter-over-quarter growth",quarterAnnualized:"annualized quarter-over-quarter growth",
+    monthly:"month-over-month growth",annualized:"annualized month-over-month growth"}[rate];
+  const quarterEnd=quarterly && available.some(item=>item.frequency==="Monthly" && contributionScope(item));
+  return {message:"Showing "+label+"."+(quarterEnd?" Inflation contributions use three-month changes ending at each quarter-end.":"")+
+    (available.length<items.length?" Some series do not offer that rate.":"")};
+}
 function contributionFollowup(input,parsed) {
   if (!data || parsed?.action==="contributions" ||
       /^(?:please\s+)?(?:unstack|stack|reorder|remove|hide|change|label|rename|color|format)\b/i.test(input.trim())) return null;
@@ -9191,7 +9338,7 @@ async function runChartCommand(input,prepared) {
     if (prepared===undefined && (asksContributions || typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)))
       prepared=await interpretChartGenie(input);
     const unstack=/^\s*(?:please )?unstack[.!?]*\s*$/i.test(input);
-    const topic=(unstack ? {action:"stackPlotted",enabled:false} : shorthandGDPGrowth(input)) ||
+    const topic=(unstack ? {action:"stackPlotted",enabled:false} : quickChartGrowth(input) || shorthandGDPGrowth(input)) ||
       (asksContributions && contributionFollowup(input,prepared)) || catalogTopicCommand(input,prepared);
     if (topic) prepared=topic;
   }
@@ -9414,6 +9561,7 @@ async function executeSubmittedChartCommand(input,prepared) {
       links:[["Cboe volatility index data","https://www.cboe.com/tradable-products/vix/vix-historical-data"]],keepChart:true};
   }
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="quickChartGrowth") return switchChartGrowth(parsedCommand.rate);
   if (parsedCommand?.action==="exclusionEffect") return showExclusionEffect(parsedCommand.source,parsedCommand.type);
   if (parsedCommand?.action==="clarifyContributionScope")
     return {error:"Contributions to which measure?",clarification:true,keepChart:true,
