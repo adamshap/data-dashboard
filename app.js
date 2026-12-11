@@ -9346,10 +9346,12 @@ function catalogTopicCommand(input, parsed) {
 }
 // Resolve literal chart operands before treating words inside their names as operators.
 function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(name,data.series)) {
-  if (!data || parsed?.action==="compare" || parsed?.action==="comparePriceBasis" ||
+  if (!data || parsed?.action==="comparePriceBasis" ||
       parsed?.action==="basketOrComparison" || parsed?.action==="scatterPlot") return null;
+  const compare=parsed?.action==="compare";
   const stock=parsed?.action==="stockIndex";
-  if (stock && (parsed.indexes.includes("NASDAQ100") || parsed.macro?.length || parsed.indexes.length>1)) return null;
+  const exactName=/^(?:(?:lfpr?|labor force participation(?: rate)?)[ ·-]+(?:mothers|fathers) with children under 18|(?:non)?marketable debt held by the public|real personal consumption expenditures|pce price index|shelter inflation)$/i;
+  if (stock && (parsed.indexes.includes("NASDAQ100") || parsed.indexes.length>1)) return null;
   let phrase=input.trim().replace(/[?.!]+$/,"").replace(/\s+/g," ");
   if (/^(?:add|include|overlay|remove|change|label|normalize|residualize|scatter|take|shade|set|make)\b/i.test(phrase))
     return null;
@@ -9362,6 +9364,7 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
   const education=/\bless than (?:a )?high school\b/i;
   const resolveOperand=side=>{
     if (/^(?:u\.?s\.?|national) unemployment rate$/i.test(side)) return resolve("unemployment rate");
+    if (/^real personal consumption expenditures$/i.test(side)) return resolve("[real_pce]");
     const hit=resolve(side);
     if (hit?.series || !education.test(side)) return hit;
     const name=side.match(/^(labor force participation(?: rate)?|lfpr|lfp|unemployment rate|employment[ -]to[ -]population ratio|epop)(?: of| for)?(?: people| workers| adults)?(?: with)? less than (?:a )?high school(?: diploma| education)?$/i)?.[1]?.toLowerCase();
@@ -9376,9 +9379,13 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
     return item?.series ? {action:"range",series:"["+item.series.id+"]",...period} : null;
   }
   if (sides.length!==2 || sides.some(side=>!side)) return null;
+  const existingPair=compare || stock && parsed.macro?.length;
+  if (existingPair && !sides.some(side=>exactName.test(side)) &&
+      !(compare && /^give me /i.test(parsed.series))) return null;
   const hits=sides.map(resolveOperand);
   const [first,second]=hits.map(hit=>hit?.series);
   if (!first || !second) {
+    if (existingPair) return null;
     const stockSide=stock && hits.findIndex(hit=>parsed.indexes.includes(hit?.series?.id));
     if (stockSide===0 || stockSide===1) {
       const operands=sides.map((label,index)=>({label,series:index===stockSide ?

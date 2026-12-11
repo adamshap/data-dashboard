@@ -417,5 +417,8 @@
   {"group": "Catalog comparison recovery", "request": "graph LFPR · Less than high school (age 25+) since 2015", "result": {"series": ["lns11327659"], "start": "2015-01"}},
   {"group": "Catalog comparison recovery", "request": "show labor force participation for people with less than a high school diploma vs unemployment", "result": {"series": ["lns11327659", "unrate"]}},
   {"group": "Catalog comparison recovery", "request": "show Russell 2000 vs US unemployment rate last 5 years", "result": {"series": ["RUT", "unrate"]}},
+  {"group": "Catalog comparison recovery", "request": "plot LFP · Mothers with children under 18 vs Treasury forward · 5y5y since 2015?", "result": {"series": ["family_lfpr_mothers", "exp_market_5_5"]}},
+  {"group": "Catalog comparison recovery", "request": "display nonmarketable debt held by the public against real 30-year Treasury since 2020", "result": {"series": ["treasury_debt_total_nonmarketable_public", "treasury_real_30y"]}},
+  {"group": "Catalog comparison recovery", "request": "plot Russell 2000 versus Real Personal Consumption Expenditures?", "result": {"series": ["RUT", "real_pce"]}},
   {"group": "Catalog comparison recovery", "request": "corporation income taxes vs import prices without fuel last 5 years", "result": {"series": ["federal_corporate_tax", "import_nonfuel"], "months": 60}}
 ]
