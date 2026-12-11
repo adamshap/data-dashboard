@@ -2944,6 +2944,7 @@ function enableSeriesLabelDragging(instance) {
     return [(event.clientX-bounds.left)*instance.width/bounds.width,(event.clientY-bounds.top)*instance.height/bounds.height];
   };
   listen("pointerdown",event=>{
+    cancelDrag();
     state.suppressClick=false;
     if (event.pointerType==="touch" || event.button!==0 || !desktopChartStyling()) return;
     const [x,y]=point(event), label=seriesLabelHit(state.boxes,x,y);
@@ -2957,6 +2958,7 @@ function enableSeriesLabelDragging(instance) {
   });
   listen("pointermove",event=>{
     if (event.pointerType==="touch") return;
+    if (state.drag?.pointer===event.pointerId && !(event.buttons & 1)) cancelDrag();
     const [x,y]=point(event), drag=state.drag;
     if (!drag) {
       const label=desktopChartStyling() && seriesLabelHit(state.boxes,x,y);
@@ -2992,10 +2994,18 @@ function enableSeriesLabelDragging(instance) {
       },instance);
     }
   }
+  function cancelDrag() {
+    if (state.drag) finish({pointerId:state.drag.pointer},false);
+    state.suppressClick=false;
+  }
   listen("pointerup",event=>finish(event,true));
   listen("pointercancel",event=>finish(event,false));
   listen("lostpointercapture",event=>finish(event,false));
   listen("pointerleave",()=>{if (!state.drag) canvas.style.cursor="";});
+  window.addEventListener("blur",cancelDrag,{signal:events.signal});
+  document.addEventListener("visibilitychange",()=>{
+    if (document.hidden) cancelDrag();
+  },{signal:events.signal});
 }
 
 const directSeriesLabelsPlugin={

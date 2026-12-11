@@ -46,6 +46,20 @@ def check(page, case, url, mobile=False):
         submit(page, command)
     locator = page.locator(canvas)
     locator.scroll_into_view_if_needed()
+    if name == "line" and not mobile:
+        submit(page, "label series")
+        x, y = page.evaluate("""() => {
+            const label = seriesLabelInteractions.get(chart).boxes[0];
+            const rect = chart.canvas.getBoundingClientRect();
+            return [rect.left + (label.x + label.right)/2, rect.top + (label.y + label.bottom)/2];
+        }""")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        assert page.evaluate("Boolean(seriesLabelInteractions.get(chart).drag)")
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        assert not page.evaluate("Boolean(seriesLabelInteractions.get(chart).drag)")
+        page.mouse.up()
+        assert not page.get_by_role("dialog", name="Edit series label").is_visible()
     if name == "bar":
         assert locator.evaluate("el=>Chart.getChart(el).getDatasetMeta(0).type") == "bar"
     tick = locator.evaluate(TICK, axis)
