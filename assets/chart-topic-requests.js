@@ -4,7 +4,9 @@ const ChartTopicRequests=(()=>{
   // Whole subjects only. A chart edit or comparison must keep its own grammar.
   const rules=[
     ["cost of living | prices people pay | overall inflation | what things cost | consumer prices | headline consumer inflation | consumer price inflation | what everyday goods cost", "cpi"],
-    ["gas at the pump | gasoline prices | pump prices | what drivers pay for gas | cost of filling a tank | price at the pump | gas prices at the pump | motor gasoline prices | pump gas prices | what motorists pay for gas", "cpi_detail_setb01", "level"],
+    ["gas at the pump | gas prices | gasoline prices | CPI gasoline prices | CPI gas prices | gas CPI | gasoline CPI | pump prices | what drivers pay for gas | cost of filling a tank | price at the pump | gas prices at the pump | motor gasoline prices | pump gas prices | what motorists pay for gas", "cpi_detail_setb01", "level"],
+    ["CPI m/m | headline CPI m/m | month over month CPI | monthly headline CPI", "cpi", "monthly"],
+    ["share of PCE categories above 3% | share of PCE categories at or above 3% | PCE categories with inflation over 3% | fraction of PCE categories above 3%", "pce_breadth_raw_ge3"],
     ["mortgage rates | home loan rates | borrowing to buy a house | rates for homebuyers | home loan interest rates | house borrowing rates", "mortgage_rate_30y"],
     ["cost of a fixed mortgage", "mortgage_rate_30y"],
     ["sales of existing homes | used house sales | resale housing sales | how many older homes sold | existing houses changing hands | how many existing homes sold | existing housing sales | secondhand home sales | home resales", "redfin_existing_home_sales"],
@@ -27,18 +29,23 @@ const ChartTopicRequests=(()=>{
     ["federal revenue | what washington takes in | government receipts | tax money coming in | us tax collections", "federal_receipts"],
     ["what rate the fed sets | the fed's rate | central bank borrowing rate | fed policy rates | the rate banks lend at overnight | the federal reserve's rate | the fed interest rate | the federal reserve interest rate | where the fed has set rates | the fed's policy rate", "effective_fed_funds"],
     ["treasury yields | what government bonds pay | us government bond rates | interest on treasury securities | rates on government bonds", "treasury_10y"],
+    ["fed funds upper bound | fed funds target upper bound | upper bound of the fed funds target | upper end of fed funds range", "fed_funds_upper"],
+    ["fed funds lower bound | fed funds target lower bound | lower bound of the fed funds target | lower end of fed funds range", "fed_funds_lower"],
+    ["fed funds target range | federal funds target range | fed funds target bounds", "@compare", ["fed_funds_lower","fed_funds_upper"]],
+    ["2-year vs 10-year yields | 2-year versus 10-year yields | 2y vs 10y yields | 2-year vs 10-year Treasury yields | 2s vs 10s", "@compare", ["treasury_2y","treasury_10y"]],
+    ["financial conditions vs 10-year breakeven | financial conditions versus 10-year breakeven | NFCI vs 10-year breakeven | NFCI vs 10y breakeven", "@compare", ["nfci","exp_market_10"]],
     ["prices without food and fuel | inflation without groceries and energy | underlying cpi | consumer inflation excluding food and gas | core consumer prices", "core_cpi"],
     ["financial conditions | how tight money is in markets | market stress | how hard it is to borrow | pressure in financial markets", "Which financial conditions measure?", ["nfci", "excess_bond_premium", "ofr_financial_stress"]],
     ["the stock market | how stocks are doing | the big stock indexes | us share prices | the market for stocks", "@market"],
     ["jobless claims | claims for unemployment checks", "icsa"],
     ["continuing jobless claims | continuing unemployment claims | continued claims", "ccsa"],
     ["people filing for benefits | new unemployment filings | workers applying for benefits", "icsa"],
-    ["payrolls | jobs being added | job gains | job gains and losses | how many jobs employers added | us employee payrolls", "payems_change"],
+    ["payrolls | payroll gains | jobs being added | job gains | job gains and losses | how many jobs employers added | us employee payrolls", "payems_change"],
     ["grocery prices | how expensive groceries are | what people pay for groceries", "cpi_detail_saf11"],
     ["the cost of food | food inflation", "cpi_food"],
     ["joblessness", "unrate"],
     ["workers out of a job | the number of people out of work", "unemploy"],
-    ["the jobless rate | unemployment", "unrate"],
+    ["the jobless rate | unemployment | latest unemployment rate | current unemployment rate | latest jobless rate", "unrate"],
     ["how long people stay unemployed | time out of a job | length of unemployment | typical unemployment spell", "Average or median unemployment duration?", ["uempmean", "uempmed"]],
     ["the average workweek | hours people work per week | weekly hours on the job | whether people are working shorter weeks | hours workers put in", "awhaetp"],
     ["pay after inflation | what wages buy | inflation-adjusted pay | whether earnings keep up with prices", "Which inflation-adjusted earnings measure?", ["real_ces0500000003", "real_ces0500000011", "real_ahetpi"]],
@@ -60,6 +67,7 @@ const ChartTopicRequests=(()=>{
     ["job market tightness | how tight hiring is", "Which measure of labor market tightness?", ["vacancy_unemployment", "unrate", "jtsqur"]],
     ["jobs per unemployed worker | vacancies per job seeker | job openings per unemployed worker | job openings per person out of work", "vacancy_unemployment"],
     ["vacancies versus job seekers", "@compare", ["jtsjol","unemploy"]],
+    ["quits vs layoffs | quits versus layoffs | layoffs vs quits | compare quits and layoffs | compare layoffs and quits", "@compare", ["jtsqul","jtsldl"]],
     ["inflation businesses expect | what firms expect prices to do | business inflation expectations | price expectations at companies | where employers think inflation is headed", "exp_bie"],
     ["the outlook for inflation | inflation forecast | expected inflation ahead | how much inflation is forecast", "Which inflation forecast?", ["headline_pce_nowcast", "exp_spf_pce_next", "exp_spf_core_pce_next"]],
     ["where the fed sees prices headed | fed inflation forecast | fomc inflation forecast", "Would you like an available inflation forecast from the Survey of Professional Forecasters?", ["exp_spf_pce_next", "exp_spf_core_pce_next"]],
@@ -156,6 +164,7 @@ const ChartTopicRequests=(()=>{
     ["school lunch inflation | school meal inflation", "cpi_detail_ssfv031a", "year"],
     ["workers' share of national income | share of income going to workers | compensation share of national income", "employee_share_national_income"],
     ["labor's share of output | the share of output paid to workers | labor income share | nonfarm business labor share", "prs85006173"],
+    ["labor share vs productivity | labor share versus productivity | labor share vs labor productivity", "@compare", ["prs85006173","productivity_nonfarm"]],
     ["prices for goods sold abroad | cost of american exports | export prices | what america charges overseas | export price index", "export_prices"],
     ["price growth on us exports | export price inflation", "export_prices_yoy"],
     ["pay differences by race | weekly earnings by race | earnings by racial group | racial differences in pay | weekly pay by race and ethnicity", "Which race or ethnicity for median weekly earnings?", ["weekly_earnings_white","weekly_earnings_black","weekly_earnings_asian","weekly_earnings_hispanic"]],
@@ -203,6 +212,7 @@ const ChartTopicRequests=(()=>{
   const monthName="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
   const sinceTail=new RegExp("(?: since (?:the (?:start|beginning) of )?((?:(?:"+monthName+") )?(?:19|20)\\d{2})| (?:for|from) ((?:19|20)\\d{2}) onward)$");
   const monthTail=new RegExp(" in ("+monthName+")(?: ((?:19|20)\\d{2}))?$");
+  const monthFirst=new RegExp("^("+monthName+")(?: ((?:19|20)\\d{2}))? (.+)$");
   const cumulative=/^(?:how much (?:prices have risen|more things cost)|price buildup|cpi gains|the rise in consumer prices)$/;
 
   function match(input) {
@@ -218,7 +228,7 @@ const ChartTopicRequests=(()=>{
     const since=subject.match(sinceTail), pandemic=subject.match(pandemicTail), recent=subject.match(recentTail);
     const relative=subject.match(/ (this decade|since last year|over recent years)$/);
     const calendarYear=subject.match(yearTail);
-    const calendarMonth=subject.match(monthTail);
+    const calendarMonth=subject.match(monthTail), leadingMonth=subject.match(monthFirst);
     if (since) {
       subject=subject.slice(0,since.index);
       period={since:since[1] || since[2]};
@@ -239,6 +249,9 @@ const ChartTopicRequests=(()=>{
     } else if (calendarMonth) {
       subject=subject.slice(0,calendarMonth.index);
       period={month:calendarMonth[1],year:calendarMonth[2]};
+    } else if (leadingMonth && subjects.has(leadingMonth[3])) {
+      subject=leadingMonth[3];
+      period={month:leadingMonth[1],year:leadingMonth[2]};
     } else if (subject.endsWith(" this fall")) {
       subject=subject.slice(0,-10);
       period={fall:true};

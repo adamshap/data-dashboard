@@ -390,5 +390,17 @@
   {"group": "Job openings and postings", "request": "show the rate of job openings", "result": {"series": ["jtsjor"]}},
   {"group": "Job openings and postings", "request": "show private sector job openings rate", "result": {"series": ["jts1000jor"]}},
   {"group": "Job openings and postings", "request": "vacancies versus job seekers", "result": {"series": ["jtsjol", "unemploy"]}},
-  {"group": "Job openings and postings", "request": "compare job openings and job postings", "result": {"series": ["jtsjol", "job_postings_indeed"]}}
+  {"group": "Job openings and postings", "request": "compare job openings and job postings", "result": {"series": ["jtsjol", "job_postings_indeed"]}},
+  {"group": "WSJ December coverage", "request": "November 2026 CPI m/m", "result": {"series": ["cpi"], "rates": {"cpi": "monthly"}, "start": "2026-11", "end": "2026-11"}},
+  {"group": "WSJ December coverage", "request": "November 2025 payroll gains", "result": {"series": ["payems_change"], "start": "2025-11", "end": "2025-11"}},
+  {"group": "WSJ December coverage", "request": "latest unemployment rate", "result": {"series": ["unrate"]}},
+  {"group": "WSJ December coverage", "request": "fed funds upper bound", "result": {"series": ["fed_funds_upper"]}},
+  {"group": "WSJ December coverage", "request": "show the fed funds target range", "result": {"series": ["fed_funds_lower", "fed_funds_upper"]}},
+  {"group": "WSJ December coverage", "request": "2-year vs 10-year yields", "result": {"series": ["treasury_2y", "treasury_10y"]}},
+  {"group": "WSJ December coverage", "request": "quits vs layoffs", "result": {"series": ["jtsqul", "jtsldl"]}},
+  {"group": "WSJ December coverage", "request": "labor share vs productivity", "result": {"series": ["prs85006173", "productivity_nonfarm"]}},
+  {"group": "WSJ December coverage", "request": "financial conditions vs 10-year breakeven", "result": {"series": ["nfci", "exp_market_10"]}},
+  {"group": "WSJ December coverage", "request": "show gas prices", "result": {"series": ["cpi_detail_setb01"], "rates": {"cpi_detail_setb01": "level"}}},
+  {"group": "WSJ December coverage", "request": "CPI gasoline prices", "result": {"series": ["cpi_detail_setb01"], "rates": {"cpi_detail_setb01": "level"}}},
+  {"group": "WSJ December coverage", "request": "share of PCE categories above 3%", "result": {"series": ["pce_breadth_raw_ge3"]}}
 ]
