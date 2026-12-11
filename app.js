@@ -9344,6 +9344,60 @@ function catalogTopicCommand(input, parsed) {
   return {action:request.add ? "select" : "range",series:"["+item.id+"]",rate:request.rate,
     ...window};
 }
+// Resolve literal chart operands before treating words inside their names as operators.
+function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(name,data.series)) {
+  if (!data || parsed?.action==="compare" || parsed?.action==="comparePriceBasis" ||
+      parsed?.action==="basketOrComparison" || parsed?.action==="scatterPlot") return null;
+  const stock=parsed?.action==="stockIndex";
+  if (stock && (parsed.indexes.includes("NASDAQ100") || parsed.macro?.length || parsed.indexes.length>1)) return null;
+  let phrase=input.trim().replace(/[?.!]+$/,"").replace(/\s+/g," ");
+  if (/^(?:add|include|overlay|remove|change|label|normalize|residualize|scatter|take|shade|set|make)\b/i.test(phrase))
+    return null;
+  phrase=phrase.replace(/^(?:(?:please|can you|could you|could u|would you) )*(?:(?:show|shwo|plot|graph|chart|display)(?: me)?|quick chart|pull up|give me(?: a chart (?:of|showing))?|i want to see|compare) /i,"");
+  const trailing=phrase.match(/ (?:since ((?:[a-z]{3,9} )?\d{4}(?:-\d{2})?)|(?:(?:over|for) (?:the )?)?(?:last|past) (\d+) (months?|years?))$/i);
+  const period=trailing?.[1] ? {period:[trailing[1],null]} : trailing?.[2] ?
+    {months:Number(trailing[2])*(trailing[3].toLowerCase().startsWith("year")?12:1)} : {};
+  if (trailing) phrase=phrase.slice(0,trailing.index);
+  const sides=phrase.split(/ (?:v\.?|vs\.?|versus|verssu|verus|against|alongside) /i);
+  const education=/\bless than (?:a )?high school\b/i;
+  const resolveOperand=side=>{
+    if (/^(?:u\.?s\.?|national) unemployment rate$/i.test(side)) return resolve("unemployment rate");
+    const hit=resolve(side);
+    if (hit?.series || !education.test(side)) return hit;
+    const name=side.match(/^(labor force participation(?: rate)?|lfpr|lfp|unemployment rate|employment[ -]to[ -]population ratio|epop)(?: of| for)?(?: people| workers| adults)?(?: with)? less than (?:a )?high school(?: diploma| education)?$/i)?.[1]?.toLowerCase();
+    if (!name) return hit;
+    const measure=name.includes("unemployment") ? "unemployment" :
+      name.startsWith("employment") || name==="epop" ? "employment_ratio" : "participation";
+    const series=data.series.find(item=>item.education_group==="less than high school" && item.education_measure===measure);
+    return series ? {series} : hit;
+  };
+  if (sides.length===1 && parsed?.action==="namedGap" && education.test(phrase)) {
+    const item=resolveOperand(phrase);
+    return item?.series ? {action:"range",series:"["+item.series.id+"]",...period} : null;
+  }
+  if (sides.length!==2 || sides.some(side=>!side)) return null;
+  const hits=sides.map(resolveOperand);
+  const [first,second]=hits.map(hit=>hit?.series);
+  if (!first || !second) {
+    const stockSide=stock && hits.findIndex(hit=>parsed.indexes.includes(hit?.series?.id));
+    if (stockSide===0 || stockSide===1) {
+      const operands=sides.map((label,index)=>({label,series:index===stockSide ?
+        "["+hits[index].series.id+"]" : label}));
+      return {action:"compare",comparisonOperands:operands,...period};
+    }
+    if (hits.every(hit=>hit?.series || hit?.candidates?.length))
+      return {action:"compare",comparisonOperands:sides.map(series=>({label:series,series})),...period};
+    return null;
+  }
+  const pair=[first,second];
+  const indexes=pair.filter(item=>item.stock_closes || stock && parsed.indexes.includes(item.id));
+  if (indexes.some(item=>item.id==="NASDAQ100")) return null;
+  if (indexes.length)
+    return {action:"stockIndex",indexes:indexes.map(item=>item.id),
+      macro:pair.filter(item=>!indexes.includes(item)).map(item=>item.id),...period};
+  const operands=pair.map((item,index)=>hits[index].rate ? sides[index] : "["+item.id+"]");
+  return {action:"compare",series:operands[0],other:operands[1],...period};
+}
 async function runChartCommand(input,prepared) {
   const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);
   if (gridlines) return setChartGridlines(gridlines.hidden);
@@ -9369,11 +9423,13 @@ async function runChartCommand(input,prepared) {
     const conventionalRate=input.replace(/\b3[ -]?m(?:o(?:nths?)?)? *(?:\/ *| +)3[ -]?m(?:o(?:nths?)?)?\b(?: +ann(?:uali[sz]ed)?\.?)?/gi,"3-month annualized");
     if (conventionalRate!==input) prepared=await interpretChartGenie(conventionalRate);
     const asksContributions=/\bcontributions?\b|\bwhat (?:drove|drives|is driving|made up|contributed to|contributes to|is contributing to) (?:this|that|it)\b/i.test(input);
-    if (prepared===undefined && (asksContributions || typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)))
+    if (prepared===undefined && (asksContributions || /\b(?:v\.?|vs|versus|verssu|verus|against|alongside|less than (?:a )?high school)\b/i.test(input) ||
+        typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)))
       prepared=await interpretChartGenie(input);
     const unstack=/^\s*(?:please )?unstack[.!?]*\s*$/i.test(input);
     const topic=(unstack ? {action:"stackPlotted",enabled:false} : quickChartGrowth(input) || shorthandGDPGrowth(input)) ||
-      (asksContributions && contributionFollowup(input,prepared)) || catalogTopicCommand(input,prepared);
+      catalogTopicCommand(input,prepared) || resolveCatalogComparison(input,prepared) ||
+      (asksContributions && contributionFollowup(input,prepared));
     if (topic) prepared=topic;
   }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && (prepared?.action==="quarterlyGDPOnly" || monthlyFrequencyWording.test(input) ||

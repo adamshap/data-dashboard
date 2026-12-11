@@ -410,5 +410,12 @@
   {"group": "Five-year inflation expectations", "request": "add five-year ahead inflation expectations", "setup": ["show core PCE"], "result": {"series": ["core","exp_ny_5"]}},
   {"group": "Five-year inflation expectations", "request": "Michigan 5 year inflation expectations", "result": {"series": ["exp_mich_5_10"]}},
   {"group": "Five-year inflation expectations", "request": "Cleveland Fed 5 year inflation expectations", "result": {"series": ["exp_cleveland_5"]}},
-  {"group": "Five-year inflation expectations", "request": "5 year market inflation expectations", "result": {"series": ["exp_market_5"]}}
+  {"group": "Five-year inflation expectations", "request": "5 year market inflation expectations", "result": {"series": ["exp_market_5"]}},
+  {"group": "Catalog comparison recovery", "request": "display Russell 2000 alongside Job change · Durable Goods last 5 years?", "result": {"series": ["RUT", "dmanemp_change"], "months": 60}},
+  {"group": "Catalog comparison recovery", "request": "Job change · Durable Goods v. Russell 2000 since 2019", "result": {"series": ["RUT", "dmanemp_change"], "start": "2019-01"}},
+  {"group": "Catalog comparison recovery", "request": "show EPOP · Ages 16–24 vs LFPR · Less than high school (age 25+)?", "result": {"series": ["lns12324887", "lns11327659"]}},
+  {"group": "Catalog comparison recovery", "request": "graph LFPR · Less than high school (age 25+) since 2015", "result": {"series": ["lns11327659"], "start": "2015-01"}},
+  {"group": "Catalog comparison recovery", "request": "show labor force participation for people with less than a high school diploma vs unemployment", "result": {"series": ["lns11327659", "unrate"]}},
+  {"group": "Catalog comparison recovery", "request": "show Russell 2000 vs US unemployment rate last 5 years", "result": {"series": ["RUT", "unrate"]}},
+  {"group": "Catalog comparison recovery", "request": "corporation income taxes vs import prices without fuel last 5 years", "result": {"series": ["federal_corporate_tax", "import_nonfuel"], "months": 60}}
 ]

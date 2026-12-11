@@ -33,6 +33,21 @@ const StockIndexes = (() => {
       message=rows.map(s=>s.name+" · "+(s.frequency==="Annual"?"year-end":"daily")+" closes through "+s.stock_closes.at(-1)[0]).join(". ");
     }
     draw();
+    if (!command.add && context.length) {
+      const noData=()=>ids.filter(id=>!chart.data.datasets.some(dataset=>dataset.seriesId===id && dataset.data.some(Number.isFinite)));
+      if (noData().length && !command.period && !command.months && !command.month && !command.years && !command.fullHistory) {
+        for (const item of chartSeries()) {
+          const values=valuesFor(item,"series");
+          if (values) showBasketPeriod({input:{dates:data.dates},values},null);
+        }
+        draw();
+      }
+      const missing=noData();
+      if (missing.length) {
+        const names=missing.map(id=>legendSeriesName(data.series.find(item=>item.id===id)));
+        message+=" No observations in the displayed period for "+names.join(" and ")+".";
+      }
+    }
     return {message};
   }
   return {show};
