@@ -6943,6 +6943,12 @@ function demographicSeries({measure,source,pay,ratioOnly,countOnly,changesOnly,r
   }
   return ["bls","bls employment changes","bls earnings percentiles","atlanta","adp"].filter(group=>bySource.has(group)).map(group=>bySource.get(group));
 }
+function participationFollowupGroup(text) {
+  const group=ChartCommands.demographicKey(text);
+  const current=selected.length===1 && data.series.find(item=>item.id===selected[0])?.demographic_group;
+  const sexSpecificEducation=typeof current==="string" && current.match(/^(?:women|men)( with .+)$/);
+  return sexSpecificEducation && ["men","women"].includes(group) ? group+sexSpecificEducation[1] : group;
+}
 async function showDemographicChart(command,intent,input) {
   const {groups}=command;
   const ids=new Set(),seriesRates={};
@@ -6951,8 +6957,8 @@ async function showDemographicChart(command,intent,input) {
     const sameSource=sources.find(source=>groups.every(group=>source.has(group)));
     if (!sameSource) {
       const missing=groups.find(group=>!sources.some(source=>source.has(group)));
-      const name=command.measures ? {wages:"Wage growth","weekly earnings":"Weekly earnings",unemployment:"Unemployment",employment:"Employment",
-        participation:"Labor force participation"}[measure.measure] : "That measure";
+      const name={wages:"Wage growth","weekly earnings":"Weekly earnings",unemployment:"Unemployment",employment:"Employment",
+        participation:"Labor force participation"}[measure.measure] || "That measure";
       if (missing) return {error:name+" is unavailable for "+(demographicLabels.get(missing) || missing)+"."};
       return {error:"There is no comparable series for every requested group from one source. Try a different group or choose a source."};
     }
@@ -8882,8 +8888,9 @@ async function runChartCommand(input,prepared) {
   if (isTargetCorrection(input)) return correctLastSeriesEdit(input);
   const participationGroup = input.trim().match(/^(?:(?:what about|same for|of|for) )?(women|men|mothers?|moms|fathers?|dads)[?.!]*$/i);
   const participationFollowup = participationGroup && selected.length > 0 &&
-    selected.every(id => id === "civpart" || id.startsWith("lns113") || id.startsWith("family_lfpr_"))
-    ? {action:"demographics",measure:"participation",groups:[ChartCommands.demographicKey(participationGroup[1])]} : null;
+    selected.every(id => id === "civpart" || id.startsWith("lns113") || id.startsWith("family_lfpr_") ||
+      data.series.find(item=>item.id===id)?.demographic_measure==="participation")
+    ? {action:"demographics",measure:"participation",groups:[participationFollowupGroup(participationGroup[1])]} : null;
   const removeTradeGold=selected.includes("bopgstb") && !selected.includes("commodity_gold") &&
     /^(?:(?:please|pls|can you|could you) )?(?:remove|exclude|strip out|take out|leave out|without) (?:the )?(?:nonmonetary )?gold(?: (?:from|in) (?:the )?trade balance)?[?.!]*$/i.test(input.trim());
   const tradeFollowup=removeTradeGold ? {action:"select",series:"[trade_balance_ex_gold]",addToChart:true} : null;

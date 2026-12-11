@@ -2642,8 +2642,38 @@ var require_chart_commands = __commonJS({
         ["all workers", "All workers", ["all employees"]]
       ];
       const canonicalDemographicName = (text) => text.toLowerCase().replace(/[–—]/g, "-").replace(/[’']s$/, "").replace(/[’']/g, "").replace(/(\d)\s+to\s+(?=\d)/g, "$1-").replace(/\s*-\s*/g, "-").replace(/^(?:the )/, "").replace(/^(?:workers|people|adults) (?:(?:with (?:an? )?)|(?=ages? |aged |\d))/, "").replace(/\s+yrs?\.?$/, "").replace(/(?:\s+years? old|-year-olds?)$/, "").trim();
+      const educationDemographics = /* @__PURE__ */ new Set([
+        "less than high school",
+        "high school no college",
+        "some college or associate degree",
+        "associate degree",
+        "bachelor's degree only",
+        "bachelor's degree or higher",
+        "advanced degree"
+      ]);
+      for (const sex of ["women", "men"]) {
+        for (const [key, label] of demographicGroups.filter(([key2]) => educationDemographics.has(key2))) {
+          demographicGroups.push([sex + " with " + key, sex[0].toUpperCase() + sex.slice(1) + " \xB7 " + label, []]);
+        }
+      }
       const demographicNames = new Map(demographicGroups.flatMap(([key, , aliases2]) => [key, ...aliases2].map((name) => [canonicalDemographicName(name), key])));
-      const demographicKey = (text) => demographicNames.get(canonicalDemographicName(text));
+      const demographicSex = "women|woman|men|man|females?|males?";
+      const sexFirst = new RegExp("^(" + demographicSex + ")(?: (?:who (?:have|hold|earned)|with|having|aged|ages?))? (.+)$");
+      const sexLast = new RegExp("^(.+?)(?: (?:among|of|for))? (" + demographicSex + ")(?: (?:workers|adults))?$");
+      const sexKey = (word) => /^(?:wom[ae]n|female)/.test(word) ? "women" : "men";
+      function demographicKey(text) {
+        const name = canonicalDemographicName(text).replace(/^all (?=(?:women|men|males?|females?)$)/, "");
+        const known = demographicNames.get(name);
+        if (known) return known;
+        const lead = name.match(sexFirst), tail = lead ? null : name.match(sexLast);
+        if (!lead && !tail) return void 0;
+        const sex = sexKey(lead ? lead[1] : tail[2]);
+        const qualifier = (lead ? lead[2] : tail[1]).replace(/^(?:a|an|the) /, "").replace(/\bcolledge\b/g, "college").replace(/\bdegrees\b/g, "degree");
+        const group = demographicNames.get(qualifier);
+        if (!group || group === "women" || group === "men" || group.includes(" with ")) return void 0;
+        if (educationDemographics.has(group)) return sex + " with " + group;
+        return group + " " + sex;
+      }
       const demographicMeasure = "(?:unemployment(?: rates?| levels?| counts?)?|ur|jobless(?: rates?|ness)?|employment(?:[- ]to[- ]population ratios?|[- ]population ratios?| rates?| changes?| levels?| counts?)?|epop|(?:labor|labour) force participation(?: rates?)?|participation(?: rates?)?|lfpr?(?: rates?)?|(?:(?:real |nominal )?(?:usual )?weekly (?:earnings|pay|wages)(?: growth)?|wage growth tracker|wage tracker|(?:wage|earnings|pay) growth|wages|earnings|(?:base|gross) pay|pay))";
       const demographicSource = "bls|atlanta(?: fed)?|adp(?: pay insights)?";
       const demographicItem = "(?:the )?(?:(?:" + demographicSource + ") )?" + demographicMeasure;
@@ -2678,7 +2708,7 @@ var require_chart_commands = __commonJS({
       const demographicMeasures = "(" + demographicItem + "(?:(?:" + demographicMeasureJoin.source + ")" + demographicItem + "){0,4})";
       const demographicItemParts = new RegExp("^(?:the )?(?:(" + demographicSource + ") )?(" + demographicMeasure + ")$", "i");
       const demographicOpener = "(?:(?:show|shwo)(?: me)?|plot|graph|chart|compare|display|give me|gimme|tell me|pull up|bring up|what (?:is|are|about)|how (?:is|are|do|does)|let me see|i (?:want|would like) to see|i'd like to see)";
-      const demographicShorthand = new RegExp("^(?:" + demographicOpener + " )?(ur|lfpr|epop) +(.+)$", "i");
+      const demographicShorthand = new RegExp("^(?:" + demographicOpener + " )?(ur|lfpr?|epop) +(.+)$", "i");
       const demographicLead = new RegExp("^(?:" + politeLead + ")(?:" + demographicOpener + " )?(?:(?:the )?(?:data|figures|numbers|chart|an overview) (?:on|of|for) )?(?:the )?" + demographicMeasures + "(?: (?:compare|stack up|together))? (?:in|for|among|of|across|by|at|between) +", "i");
       const demographicReverse = new RegExp("^(?:" + politeLead + ")(?:" + demographicOpener + " )?(.+?)(?:['\u2019]s)? " + demographicMeasures + "$", "i");
       const demographicTrend = new RegExp("^(?:is|are|has|have) (.+?)(?:['\u2019]s)? (" + demographicMeasure + ") (?:rising|falling|growing|going up|going down|increasing|decreasing|changed|higher|lower)$", "i");
@@ -2727,21 +2757,21 @@ var require_chart_commands = __commonJS({
         const request = clean.replace(new RegExp("^" + politeLead, "i"), "");
         if (earningsDistribution.test(clean) || wageDistributionPlotLead.test(request) && wageQuestionTopic(topicQuestionText(request)) === "weekly earnings distribution")
           return { action: "demographics", measure: "weekly earnings", groups: ["10th percentile", "25th percentile", "median", "75th percentile", "90th percentile"], period, months };
-        let operand = demographicOperand(clean);
+        const additive = request.match(additiveRequest);
+        const subject = additive ? request.slice(additive[0].length).trimStart() : clean;
+        let operand = demographicOperand(subject);
         if (!operand) {
-          const shorthand2 = request.match(demographicShorthand);
+          const shorthand2 = subject.match(demographicShorthand);
           if (shorthand2 && demographicList(shorthand2[2]).length)
             operand = { sector: shorthand2[2], ...demographicMeasureOptions(shorthand2[1]) };
         }
-        const additiveCutoffs = request.match(additiveRequest);
-        const cutoffRequest = additiveCutoffs ? request.slice(additiveCutoffs[0].length).trimStart() : clean;
-        const cutoffs = !operand && cutoffRequest.match(earningsCutoffs);
+        const cutoffs = !operand && subject.match(earningsCutoffs);
         if (!operand && cutoffs) {
           const sector2 = /\bpercentiles?$/i.test(cutoffs[1]) ? cutoffs[1].replace(/\b(\d{1,2}(?:st|nd|rd|th))\b(?! percentiles?)/gi, "$1 percentile").replace(/\bpercentiles\b/gi, "percentile") : cutoffs[1];
           operand = { sector: sector2, ...demographicMeasureOptions(cutoffs[2]) };
         }
         if (!operand) {
-          const reverse = clean.match(demographicTrend) || clean.match(demographicReverse);
+          const reverse = subject.match(demographicTrend) || subject.match(demographicReverse);
           const share = clean.match(/^what (?:percent(?:age)?|share|fraction) of (.+?) (?:are|is|were|was) (working|employed|in the (?:labor|labour) force)$/i);
           const count = clean.match(/^(?:how many|(?:what is|what's) the number of) (.+?) (?:are|is|were|was) (?:currently )?(employed|unemployed|working|jobless)$/i);
           const growth = clean.match(/^how fast (?:are|were) wages (?:rising|growing|increasing) (?:for|among|in) (.+)$/i);
@@ -2762,9 +2792,21 @@ var require_chart_commands = __commonJS({
         if (!operand?.sector.trim()) return null;
         const education = /^(?:the )?(?:educational attainment|education(?: level| levels| group| groups)?|schooling|degree level|degree levels)$/i.test(operand.sector.trim());
         const sectorLabels = operand.measure === "participation" ? operand.sector.replace(/( (?:versus|vs\.?|against|and|alongside|compared (?:to|with)) )(?:the )?(?:lfpr?(?: rates?)?|(?:labor|labour) force participation(?: rates?)?) (?:of|for|among|in) /gi, "$1") : operand.sector;
-        const groups = education ? ["less than high school", "high school no college", "some college or associate degree", "bachelor's degree or higher"] : demographicList(sectorLabels);
+        let groups = education ? ["less than high school", "high school no college", "some college or associate degree", "bachelor's degree or higher"] : demographicList(sectorLabels);
         if (!groups.length) return null;
-        if (operand.measures) return { action: "demographics", groups: [...new Set(groups)], measures: operand.measures, period, months };
+        const qualified = groups.filter((group) => /^(?:women|men) with /.test(group));
+        if (groups.length === 2 && qualified.length === 1 && !/\ball (?:women|men|males?|females?)\b/i.test(sectorLabels)) {
+          const sex = qualified[0].split(" ")[0], other = sex === "women" ? "men" : "women";
+          groups = groups.map((group) => group === other ? other + qualified[0].slice(sex.length) : group);
+        }
+        if (operand.measures) return {
+          action: "demographics",
+          groups: [...new Set(groups)],
+          measures: operand.measures,
+          period,
+          months,
+          ...additive ? { addToChart: true } : {}
+        };
         const { prefix, sector, ...measure } = operand;
         return {
           action: "demographics",
@@ -2773,7 +2815,7 @@ var require_chart_commands = __commonJS({
           pay: operand.pay || "base",
           period,
           months,
-          ...cutoffs && additiveCutoffs ? { addToChart: true } : {}
+          ...additive ? { addToChart: true } : {}
         };
       }
       const laborPlainQuestions = [
@@ -7805,14 +7847,17 @@ var require_financial_interpret = __commonJS({
       return { action: "compare", series: "[" + y + "]", other: "[" + x + "]", ...time, ...family.rate ? { rate: family.rate } : {} };
     }
     function laborComparison(text) {
-      if (!/\b(?:employment|unemployment|jobless|jobs|payrolls?|wages?|earnings|salaries|participation|pay)\b/i.test(text) || !/\s+(?:vs?\.?|versus|against|alongside|compared (?:with|to))\s+/i.test(text)) return null;
+      if (!/\b(?:employment|unemployment|jobless|jobs|payrolls?|wages?|earnings|salaries|participation|pay|lfpr?|epop|ur)\b/i.test(text)) return null;
+      const comparing = /\s+(?:vs?\.?|versus|against|alongside|compared (?:with|to)|and)\s+/i.test(text);
+      if (!comparing && !/\b(?:add|include|overlay)\b/i.test(text)) return null;
       let body = text.trim().replace(/[?.!]+$/, "").replace(/\s+/g, " ");
       const dates = scatterDateTail.exec(body);
       const time = dates ? comparisonWindow(dates[1]) : {};
       if (Object.keys(time).length) body = body.slice(0, dates.index);
       body = body.replace(/^(?:(?:please|pls|plz|kindly|(?:can|could|would|will) (?:you|u)) )+/i, "").replace(/^shwo /i, "show ");
       const detail = grammar3.demographicRequest(body, time.period, time.months);
-      if (detail?.groups?.length > 1) return detail;
+      if (detail?.groups?.length > 1 || detail?.addToChart) return detail;
+      if (!comparing) return null;
       const industry = grammar3.industryRequest(body, time.period, time.months);
       const sectors = industry?.sector.split(grammar3.industryJoin).map(grammar3.industryKey);
       return sectors?.length > 1 && sectors.every((sector) => grammar3.industrySearchNames.has(sector)) ? { ...industry, sectors } : null;
@@ -8167,6 +8212,8 @@ var require_financial_interpret = __commonJS({
       if (flow && (allowComparison || flow.action !== "compare")) return flow;
       const laborShorthand = laborShorthandRequest(text);
       if (laborShorthand) return laborShorthand;
+      const laborPair = allowComparison && laborComparison(text);
+      if (laborPair) return laborPair;
       const standalone = text.replace(/[?.!]+$/, "").replace(simplePlotLead, "");
       const commonPlot = standalone.match(/^(?:the )?(pce inflation|core pce inflation|wti oil prices)(?: (since .+))?$/i);
       if (commonPlot) {
@@ -8207,8 +8254,6 @@ var require_financial_interpret = __commonJS({
       }
       const shared = allowComparison && sharedComparison(text);
       if (shared) return shared;
-      const laborPair = allowComparison && laborComparison(text);
-      if (laborPair) return laborPair;
       if (/\b(?:averages?|avg|avrg|avarage|averge|mean|detrend|de-trend|log(?:arithm)?|ln|difference)\b/i.test(text)) {
         const contextual = grammar3.implicitPlottedEdit(text);
         if (contextual) return contextual;
@@ -8538,7 +8583,7 @@ function relationMisspellings(word, common) {
 var relativeMisspellings = relationMisspellings("relative", ["relitve", "relitive", "relitave", "relavite", "reletive", "raltive"]);
 var versusMisspellings = relationMisspellings("versus", ["vsus", "vrsus", "vers", "verses", "versuz", "versas", "vereses"]);
 var freeTextActions = /* @__PURE__ */ new Set(["chartText", "event", "shade", "labelSeries", "scatterLabel", "renameShading"]);
-var commandWords = "show plot display visualize graph chart compare against relative series average median annual monthly quarterly percentile deviation covariance correlation variance filter overlay superimpose detrend detrended trailing centered centred moving smooth rebase normalize normalise trend between through since quarter period change remove clear divide multiply subtract logarithmic exponential quadratic linear cubic axis axes inflation regression scatter scatterplot residualize residualise residuals cumulative compounded excluding without annotation recession participation housing unemployment employment economic indicators target credit consumer sentiment earnings wage production industrial payroll payrolls retail treasury weighted exchange market interest openings expectations shelter headline core funds federal range lowest highest seasonal annualized nominal real legend".split(" ");
+var commandWords = "show plot display visualize graph chart compare against relative series average median annual monthly quarterly percentile deviation covariance correlation variance filter overlay superimpose detrend detrended trailing centered centred moving smooth rebase normalize normalise trend between through since quarter period change remove clear divide multiply subtract logarithmic exponential quadratic linear cubic axis axes inflation regression scatter scatterplot residualize residualise residuals cumulative compounded excluding without annotation recession participation college educated degree disability veteran housing unemployment employment economic indicators target credit consumer sentiment earnings wage growth production industrial payroll payrolls retail treasury weighted exchange market interest openings expectations shelter headline core funds federal range lowest highest seasonal annualized nominal real legend".split(" ");
 var knownWords = /* @__PURE__ */ new Set([
   ...commandWords,
   ...rows.flatMap((row) => row.labels.flatMap((label) => label.toLowerCase().match(/[a-z]+/g) || [])),

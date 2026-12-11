@@ -8,6 +8,7 @@ import pandas as pd
 import requests
 
 from labor import fred_item, fred_values
+from cps_education_by_sex import add_sex_by_education
 from update import clean
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,7 @@ GROUPS = [
     ("bachelor's degree or higher", "Bachelor’s degree or higher", "27662", "LEU0252918500Q"),
 ]
 MEASURES = {
+    "participation": ("Labor force participation rate", "LNS113", "Percent"),
     "unemployment": ("Unemployment rate", "LNS140", "Percent"),
     "employment": ("Employment level", "LNS120", "Thousands of persons"),
     "employment_ratio": ("Employment-population ratio", "LNS123", "Percent"),
@@ -37,6 +39,8 @@ def specs_for(measure):
 
 
 def run():
+    dest = ROOT/"education-data.json"
+    previous = json.loads(dest.read_bytes()) if dest.exists() else {}
     series = []
     for measure in MEASURES:
         specs = specs_for(measure)
@@ -60,14 +64,15 @@ def run():
         item["levels"] = clean(s["_levels"].reindex(dates))
         item["rates"] = {k:clean(v.reindex(dates)) for k,v in s["_rates"].items()}
         output.append(item)
+    for item in add_sex_by_education(dates, previous):
+        groups.setdefault(item["group"], []).append(item["id"])
+        output.append(item)
     raw = (json.dumps(dict(dates=list(map(str,dates)),latest_month=str(dates[-1]),series=output,
                           groups=[[name,ids] for name,ids in groups.items()]),separators=(",",":"),ensure_ascii=False,
                       allow_nan=False)+"\n").encode("utf-8")
-    dest = ROOT/"education-data.json"
-    if dest.exists():
-        previous = {s["id"]:s["through"] for s in json.loads(dest.read_bytes())["series"]}
-        if any(s["through"] < previous.get(s["id"],"") for s in output):
-            raise ValueError("FRED returned older education observations")
+    previous_months = {s["id"]:s["through"] for s in previous.get("series", [])}
+    if any(s["through"] < previous_months.get(s["id"],"") for s in output):
+        raise ValueError("A provider returned older education observations")
     dest.write_bytes(raw)
     (ROOT/"education-manifest.json").write_text(json.dumps({"version":hashlib.sha256(raw).hexdigest()[:16]})+"\n",encoding="utf-8",newline="\n")
     print(f"Published {len(output)} education series through {dates[-1]}")
