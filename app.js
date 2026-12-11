@@ -166,6 +166,9 @@ function hasReportedMeasures() {
   );
 }
 function isLaborView() { return typeof laborView !== "undefined" && laborView; }
+function isQuarterGrowthRate(rate) {
+  return rate==="quarter" || rate==="quarterAnnualized";
+}
 function isLaborSeries(s) { return isLaborView() || ["Labor Market","Education"].includes(s.dashboardOrigin); }
 const housingLevelSeries=new Set(["real_residential","housing_starts","housing_permits","housing_under_construction","housing_completions","new_home_sales"]);
 let spendingPricePairCache;
@@ -414,7 +417,7 @@ function barWidthOptions(barWidth=.72) {
 }
 function chartInputIds(ids=selected, catalog) {
   const hasAnalysis=typeof chartAnalysis!=="undefined" && chartAnalysis.length;
-  const quarterParts=ids.filter(id=>chartRates[id]==="quarter");
+  const quarterParts=typeof chartRates==="undefined" ? [] : ids.filter(id=>chartRates[id]==="quarter");
   if (!catalog && !hasAnalysis && !quarterParts.length) return ids;
   const dependencies=hasAnalysis ? chartAnalysis.flatMap(item=>item.ids) : [];
   const referenceIds=(catalog || data?.series || []).flatMap(item=>
@@ -423,7 +426,7 @@ function chartInputIds(ids=selected, catalog) {
 }
 function quarterlyChart(ids=chartInputIds()) {
   if (ids.some(id=>isQuarterGrowthRate(chartRates[id])) ||
-      chartAnalysis.some(item=>isBasketLine(item) && item.quickQuarterly)) return true;
+      typeof chartAnalysis!=="undefined" && chartAnalysis.some(item=>item.quickQuarterly)) return true;
   // Preserve native observations that cannot be represented by a quarterly
   // growth rate, including short CPI histories published only as index levels.
   if (typeof chartGenie!=="undefined" && chartGenie && data.series.some(s=>
@@ -1027,7 +1030,8 @@ function seriesRateLabel(s, rate) {
 }
 function compactTableNote(items, rate, dates) {
   if (rate === "series") return Array.from(new Set(items.flatMap(s=>compactTableNote([s],selectedSeriesRate(s,rate),dates).split(/(?<=\.) /)))).join(" ");
-  if (isQuarterGrowthRate(rate)) return seriesRateLabel(items[0],rate)+" changes.";
+  if (isQuarterGrowthRate(rate))
+    return "Quarter-over-quarter"+(rate==="quarterAnnualized" ? " annualized" : "")+" changes.";
   if (rate==="level" && items.every(s=>supportsActivityLevels(s))) return "";
   if (typeof laborView !== "undefined" && laborView) return "Units and observation dates are shown for each series. Wage growth is nominal unless labeled real. Rates and job counts are never shown as percentage growth.";
   const shown = items.filter(s => Number.isFinite(valuesFor(s, rate)?.[dates.indexOf(s.through)])),
@@ -2066,9 +2070,6 @@ const supplyDemandPart=/^(supply|demand|ambiguous)_(headline|core)_pce$/;
 const contributionScope=s=>s.contribution_scope || ({headline:"supplyDemandHeadline",core:"supplyDemandCore"})[s.id.match(supplyDemandPart)?.[2]];
 const contributionGroup=s=>s.contribution_group || s.id.match(supplyDemandPart)?.[1];
 const contributionTotalId=scope=>contributionBreakdowns[scope]?.total || scope;
-function isQuarterGrowthRate(rate) {
-  return rate==="quarter" || rate==="quarterAnnualized";
-}
 function quarterGrowthValues(series,rate,ids) {
   const scope=contributionScope(series);
   const total=scope ? data.series.find(item=>item.id===contributionTotalId(scope)) : null;
@@ -4323,7 +4324,7 @@ function pngAnalysisUnits(command,dataset) {
   const origin=command.seriesInput || command.gapInput;
   const inherited=origin && pngAnalysisUnits(origin,dataset);
   const basket=command.kind==="exclusionEffect" ? command.basketInput : command;
-  if (isBasketLine(basket)) return {unit:command.kind==="exclusionEffect"?"pp":"%",
+  if (["pceExclusion","cpiExclusion"].includes(basket.kind)) return {unit:command.kind==="exclusionEffect"?"pp":"%",
     horizon:basket.quickQuarterly ? (basket.quarterUnannualized?"3-mo. at quarter-end":"3-mo. ann. at quarter-end") :
       pngHorizon(basket.exclusionRate,basket.quarterly)};
   const inputs=command.ids.map(id=>data.series.find(series=>series.id===id));
@@ -9190,8 +9191,11 @@ function quickChartGrowth(input) {
 }
 async function switchChartGrowth(rate) {
   const ids=[...selected],snapshot=data;
+  const quarterly=isQuarterGrowthRate(rate);
+  const growth=quarterly ? "quarter" : "month";
+  const annualize=rate==="quarterAnnualized" || rate==="annualized";
+  const calculateGrowth=()=>takePeriodGrowth({growth,...(annualize ? {window:1,frequency:growth,annualize} : {})});
   if (!ids.length && chartAnalysis.some(isBasketLine) && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery) {
-    const quarterly=isQuarterGrowthRate(rate);
     const updates=chartAnalysis.map(entry=>{
       if (!isBasketLine(entry) && entry.kind!=="exclusionEffect") return entry;
       const next={...(entry.basketInput || entry),exclusionRate:quarterly?"three":rate,
@@ -9211,10 +9215,10 @@ async function switchChartGrowth(rate) {
     return {message:quarterly ? "Showing the adjusted basket at quarter-end using three-month changes"+(rate==="quarterAnnualized"?" at an annual rate.":".") :
       "Showing the adjusted basket using "+(rate==="annualized"?"annualized ":"")+"month-over-month changes."};
   }
-  if (!ids.length || briefingView || scatterView || treasuryCurveQuery || recessionQuery)
+  if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || (!ids.length && !chartAnalysis.length))
     return {error:"Choose a time-series chart with published levels or contribution rates.",keepChart:true};
+  if (!ids.length) return calculateGrowth();
   const items=ids.map(id=>snapshot.series.find(item=>item.id===id));
-  const quarterly=isQuarterGrowthRate(rate);
   if (!quarterly && items.some(item=>item.frequency==="Quarterly"))
     return quarterlyFrequencyNotice(items);
   if (rate==="quarter") {
@@ -9227,7 +9231,9 @@ async function switchChartGrowth(rate) {
   const available=items.filter(item=>quarterly
     ? quarterGrowthValues(item,rate,ids).some((value,i)=>Number.isFinite(value) && data.dates[i]>=range && data.dates[i]<=end)
     : commandRateChoice(item,rate,false));
-  if (!available.length) return {error:"The plotted series do not offer this growth rate in the selected date range.",keepChart:true};
+  if (!available.length) return items.some(contributionScope)
+    ? {error:"The plotted contributions do not offer this growth rate in the selected date range.",keepChart:true}
+    : calculateGrowth();
   if (available.length!==items.length && items.some(contributionScope))
     return {error:"That growth rate is unavailable for the full contribution chart.",keepChart:true};
   for(const item of available) chartRates[item.id]=rate;
