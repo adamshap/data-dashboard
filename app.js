@@ -5708,7 +5708,9 @@ function findCommandSeries(text,items) {
     const allowed=new Set(ids);
     const candidates=items.filter(item=>allowed.has(item.id) && (!frequency || item.frequency.toLowerCase()===frequency));
     const picked=candidates.find(item=>item.id===commandChoiceOverrides?.get(rawKey));
-    const sameConcept=candidates.length>1 && candidates.every(item=>item.code===candidates[0].code);
+    const concept=item=>item.name.split(" · BEA quantity index",1)[0];
+    const sameConcept=candidates.length>1 &&
+      candidates.every(item=>item.code===candidates[0].code || concept(item)===concept(candidates[0]));
     const standard=sameConcept && candidates.find(item=>item.frequency==="Quarterly" && item.seasonal_adjustment!=="NSA");
     if (picked || standard || candidates.length===1) return {series:picked || standard || candidates[0],rate};
     if (candidates.length>1) return {error:"Which BEA quantity index?",candidates,choiceKey:rawKey};
