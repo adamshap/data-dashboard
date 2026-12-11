@@ -3,12 +3,10 @@ import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from csv import DictReader
 from datetime import datetime
 import gzip
 from hashlib import sha256
-from html import unescape
-from io import BytesIO, StringIO
+from io import BytesIO
 import json
 import math
 from pathlib import Path
@@ -21,12 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://apps.bea.gov/national/Release/XLS/"
 ACCOUNTS = "https://www.bea.gov/itable/national-gdp-and-personal-income"
 FIXED_ASSETS = "https://www.bea.gov/itable/fixed-assets"
-FRED = "https://fred.stlouisfed.org/"
-INDUSTRY_TABLES = {
-    "1459": "Value added by industry",
-    "1987": "Gross output by industry",
-    "1890": "Intermediate inputs by industry",
-}
+INDUSTRY = "https://www.bea.gov/itable/gdp-by-industry"
+INDUSTRY_BOOKS = [
+    (folder, name)
+    for folder, names in (
+        ("GDPxInd", ("ValueAdded", "GrossOutput", "IntermediateInputs", "KLEMS")),
+        ("UGdpxInd", ("ValueAdded", "GrossOutput", "IntermediateInputs")),
+    )
+    for name in names
+]
+LEGACY_INDUSTRY_TABLES = {"1459": "TVA103-Q", "1987": "TGO103-Q", "1890": "TII103-Q"}
 BOOKS = {
     **{f"nipa{i}": BASE + f"Survey/Section{i}All_xls.xlsx" for i in range(1, 9)},
     **{f"underlying{i}": BASE + f"Underlying/Section{i}All_xls.xlsx" for i in (2, 3, 4, 5, 7)},
@@ -158,7 +160,9 @@ def series(records):
         row = max(group,key=lambda x:(max(x["values"]),len(x["values"]),x["released"] or ""))
         frequency = row["frequency"]
         code, adjustment = row["code"], row["adjustment"]
-        variants = tuple(dict.fromkeys([row["title"],*COMMON_ALIASES.get(code,())]))
+        variants = tuple(dict.fromkeys([
+            row["title"], *row.get("legacy_titles", ()), *COMMON_ALIASES.get(code, ())
+        ]))
         freq = frequency.lower()
         description = " · "+freq+(" NSA" if adjustment=="NSA" else "")
         aliases = [f"{label} quantity index {freq}" for label in variants]
@@ -176,7 +180,7 @@ def series(records):
         dataset,link = ("Fixed Assets Accounts",FIXED_ASSETS) if row["fixed"] else ("NIPA",ACCOUNTS)
         provider = "BEA · "+dataset+" quantity indexes"
         if row.get("industry"):
-            provider,link = "BEA · GDP by industry via FRED",row["source"]
+            provider,link = "BEA · GDP by industry",INDUSTRY
         yield dict(id=key,name=title,provider_name=title,code=code,
                    source=provider,source_url=link,
                    source_workbook=row["source"],source_tables=all_tables,
@@ -237,48 +241,75 @@ def fetch(url):
     return read_source(Request(url,headers={"User-Agent":"Chart Genie BEA quantity catalog"}),timeout=50)
 
 
-def industry_indexes(local, table):
-    key, title = table
-    url = FRED+f"release/tables?eid={key}&rid=331"
-    table_path = local/(f"industry-{key}.html") if local else None
-    html = table_path.read_text(encoding="utf-8") if table_path and table_path.exists() else fetch(url).decode("utf-8")
-    if not re.search(r"Chain-Type Quantity Indexes",html,re.I):
-        raise ValueError("FRED did not return a BEA quantity-index release table")
-    labels = {code:unescape(label).strip() for code,label in re.findall(
-              r'<a[^>]*href="(?:https://fred\.stlouisfed\.org)?/series/([A-Z0-9]+)"[^>]*>([^<]+)</a>',html)}
-    if len(labels)<30:
-        raise ValueError("FRED industry release table coverage changed: "+key)
-    codes = list(labels)
-    results = []
-    for start in range(0,len(codes),8):
-        batch = codes[start:start+8]
-        path = local/(f"industry-{key}-{start}.csv") if local else None
-        if path and path.exists():
-            csv = path.read_text(encoding="utf-8")
-        else:
-            csv = fetch(FRED+"graph/fredgraph.csv?id="+",".join(batch)).decode("utf-8-sig")
-            if path:
-                path.write_text(csv,encoding="utf-8")
-        reader = DictReader(StringIO(csv.replace("\r\r\n","\n")))
-        if set(reader.fieldnames)!={"observation_date",*batch}:
-            raise ValueError("FRED did not return the requested industry series")
-        records = {code:{} for code in batch}
-        for row in reader:
-            date = datetime.fromisoformat(row["observation_date"])
-            month = ((date.month-1)//3+1)*3
-            for code in batch:
-                if row[code] not in (".",""):
-                    records[code][f"{date.year}-{month:02d}"] = float(row[code])
-        for code in batch:
-            label = labels[code]
-            if not records[code]:
-                raise ValueError("No observations for "+code)
-            results.append(dict(code=code,title=title+" · "+label,label=label,frequency="Quarterly",
-                                adjustment="SA",base="2017",values=records[code],table=key,
-                                table_title="Chain-type quantity indexes for "+title.lower(),
-                                source=FRED+"series/"+code,released=None,topic="GDP by industry · "+title,
-                                fixed=False,industry=True))
-    return results
+def prior_industry_series(previous):
+    existing = {}
+    for row in previous.get("series", ()):
+        if not row["group"].startswith("GDP by industry · "):
+            continue
+        use = row["source_tables"][0]
+        sheet = LEGACY_INDUSTRY_TABLES.get(use, use)
+        label = row["definition"].split(" Series: ", 1)[1].split(". Index", 1)[0]
+        if use in ("1987", "1890") and label == "Gross domestic product":
+            label = "All industries"
+        title = row["name"].split(" · BEA quantity index", 1)[0]
+        if row["code"] in ("GOQIAI", "IIQIAI"):
+            title = title.split(" · ", 1)[0] + " · Gross domestic product"
+        existing[sheet, label.casefold()] = (row["code"], title)
+    return existing
+
+
+def industry_indexes(local, book_key, existing):
+    from openpyxl import load_workbook
+
+    folder, name = book_key
+    detailed = folder == "UGdpxInd"
+    url = f"https://apps.bea.gov/industry/Release/XLS/{folder}/{name}.xlsx"
+    filename = f"industry-{'underlying' if detailed else 'bea'}-{name}.xlsx"
+    raw = (local / filename).read_bytes() if local else fetch(url)
+    result = []
+    with closing(load_workbook(BytesIO(raw), read_only=True, data_only=True)) as book:
+        for sheet in book:
+            rows = iter(sheet.values)
+            headline = str(next(rows)[0]).removeprefix("U.")
+            prefix = "Chain-Type Quantity Indexes for "
+            if not headline.startswith(prefix):
+                continue
+            basis = str(next(rows)[0])
+            base = re.search(r"(\d{4})\s*=\s*100", basis)
+            if not base:
+                raise ValueError("Unrecognized industry index base: " + sheet.title)
+            release = next(row[0] for row in rows if str(row[0]).startswith("Data published "))
+            released = datetime.strptime(release.removeprefix("Data published "), "%B %d, %Y").date().isoformat()
+            header = next(row for row in rows if row[0] == "Line")
+            frequency = FREQUENCY[sheet.title[-1]]
+            adjustment = "SA" if frequency == "Quarterly" and "seasonally adjusted" in basis.lower() else ""
+            dates = [period_date(value, frequency) for value in header[3:]]
+            measure = headline.removeprefix(prefix).capitalize()
+            if detailed and not measure.endswith("detail level"):
+                measure += " (underlying detail)"
+            for row in rows:
+                line, label = row[:2]
+                if not str(line).isdigit() or not isinstance(label, str):
+                    continue
+                label = display_component(label)
+                values = {
+                    date: value for date, cell in zip(dates, row[3:])
+                    if date and (value := numeric(cell)) is not None
+                }
+                if not values:
+                    continue
+                code = f"{sheet.title.split('-')[0]}L{line}"
+                title = f"{measure} · {label}"
+                code, legacy_title = existing.get((sheet.title, label.casefold()), (code, title))
+                result.append(dict(
+                    code=code, title=title, label=label, frequency=frequency,
+                    adjustment=adjustment, base=base[1], values=values, table=sheet.title,
+                    table_title=headline, source=url, released=released, fixed=False, industry=True,
+                    topic=f"GDP by industry · {measure}", legacy_titles=(legacy_title,),
+                ))
+    if not result:
+        raise ValueError("Missing industry quantity indexes: " + url)
+    return result
 
 
 def download(local, item):
@@ -301,17 +332,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workbooks",type=Path,help="Use verified local copies of the official workbooks")
     args = parser.parse_args()
+    path = ROOT/"bea-quantity-data.json.gz"
+    old = json.loads(gzip.decompress(path.read_bytes())) if path.exists() else {}
+    existing_industry = prior_industry_series(old)
     with ThreadPoolExecutor(max_workers=6) as pool:
         records = [row for workbook in pool.map(lambda item: download(args.workbooks,item), BOOKS.items())
                    for row in workbook]
-        records.extend(row for table in pool.map(lambda item: industry_indexes(args.workbooks,item), INDUSTRY_TABLES.items())
-                       for row in table)
+        records.extend(row for workbook in pool.map(
+            lambda item: industry_indexes(args.workbooks, item, existing_industry), INDUSTRY_BOOKS
+        ) for row in workbook)
     data = snapshot(records)
-    path = ROOT/"bea-quantity-data.json.gz"
-    if path.exists():
-        old = json.loads(gzip.decompress(path.read_bytes()))
+    if old:
         if len(data["series"])<.95*len(old["series"]) or data["latest_month"]<old["latest_month"]:
             raise ValueError("BEA quantity index catalog lost coverage")
+        retained_codes = {(row["code"], row["frequency"]) for row in data["series"]}
+        for (sheet, label), (code, _) in existing_industry.items():
+            if (code, FREQUENCY[sheet[-1]]) not in retained_codes:
+                raise ValueError(f"Industry index lost coverage: {sheet}, {label}")
     raw = (json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":"))+"\n").encode()
     output = BytesIO()
     with gzip.GzipFile(fileobj=output,mode="wb",mtime=0) as stream:

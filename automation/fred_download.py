@@ -1,4 +1,4 @@
-"""Retry transient failures from the public FRED site."""
+"""Retry transient failures from the public economic-data sites."""
 from time import sleep
 from urllib import request
 from urllib.error import HTTPError, URLError
@@ -6,8 +6,8 @@ from urllib.parse import urlsplit
 
 
 def read(source, timeout):
-    is_fred = urlsplit(source.full_url).hostname == "fred.stlouisfed.org"
-    delays = (5, 15, None) if is_fred else (None,)
+    host = urlsplit(source.full_url).hostname
+    delays = (5, 15, None) if host in ("fred.stlouisfed.org", "apps.bea.gov") else (None,)
     for delay in delays:
         try:
             with request.urlopen(source, timeout=timeout) as response:
@@ -21,5 +21,5 @@ def read(source, timeout):
             if delay is None:
                 raise
             reason = str(error)
-        print(f"FRED request failed ({reason}); retrying in {delay} seconds.", flush=True)
+        print(f"Request to {host} failed ({reason}); retrying in {delay} seconds.", flush=True)
         sleep(delay)
