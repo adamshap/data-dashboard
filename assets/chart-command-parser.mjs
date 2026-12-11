@@ -5831,17 +5831,22 @@ var require_briefing_requests = __commonJS({
       if (/pooled estimate|pooled .*payroll/.test(body) && /adp|payroll/.test(body) && /frb|staff|confidence/.test(body)) return "payroll";
       if (/eurodollar/.test(body) && /five.minute|intraday|5.minute/.test(body)) return "intraday";
     }
-    var indicatorMeasures = "(?:indicators|measures|indexes|indices|gauges|proxies|metrics)";
+    var indicatorMeasures = "(?:indicators|measures|indexes|indices|gauges|proxies|metrics|readings|trends)";
     var indicatorGroups = [
-      ["supply(?:[- ]chain)? (?:pressures?|stress|bottlenecks?|constraints?|disruptions?)", ["gscpi", "bbscdi", "shortage"]],
-      ["(?:labor(?: market)?|labour(?: market)?|job market) (?:tightness|slack)", ["vacancy_unemployment", "unrate", "jtsqur"]],
-      ["(?:inflation(?:ary)? pressures?|price pressures?)", ["headline", "core", "trimmed"]],
-      ["(?:economic growth|real (?:economic )?activity)", ["real_gdp", "industrial_production", "payems_change"]],
-      ["(?:consumer|household) demand", ["real_pce", "real_retail", "consumer_sentiment"]],
-      ["housing(?: market)? activity", ["housing_starts", "housing_permits", "mortgage_rate_30y"]],
-      ["wage (?:pressures?|growth)", ["eciwag", "ces0500000003", "hcompbs"]],
-      ["financial (?:conditions|tightness)", ["nfci", "excess_bond_premium", "treasury_10y_2y"]]
-    ].map(([topic, ids]) => [new RegExp("^(?:" + indicatorMeasures + " (?:of|for(?: tracking)?) " + topic + "|" + topic + " " + indicatorMeasures + ")$"), ids]);
+      ["(?:(?:supply|suply)(?:[- ]chain)? (?:pressures?|stress|strain|bottlenecks?|constraints?|disruptions?)|shipping pressure)", ["gscpi", "bbscdi", "shortage"]],
+      ["(?:(?:labor(?: market)?|labour(?: market)?|job market) (?:tightness|tighness|slack)|tight jobs? market)", ["vacancy_unemployment", "unrate", "jtsqur"]],
+      ["(?:(?:inflation(?:ary)?|inflaton|price|pricing) pressures?|inflation heat)", ["headline", "core", "trimmed"]],
+      ["(?:econ(?:omic)? growth|real (?:economic )?activity|growth|real economy|macro activity|economic momentum|real[- ]side activity)", ["real_gdp", "industrial_production", "payems_change"], /^(?:econ(?:omic)? growth|growth|real economy)$/],
+      ["(?:consumer|household) (?:demand|demnd|spending)", ["real_pce", "real_retail", "consumer_sentiment"], /./],
+      ["(?:(?:housing|houisng)(?: market)? (?:activity|momentum|pulse)|housing|building activity|homebuilding activity)", ["housing_starts", "housing_permits", "mortgage_rate_30y"], /^housing$/],
+      ["(?:(?:wage|pay|salary) (?:pressures?|pressurs|heat|growth))", ["eciwag", "ces0500000003", "hcompbs"], /^(?:wage|pay) growth$/],
+      ["(?:(?:financial|finanical|fin|credit) (?:conditions?|tightness))", ["nfci", "excess_bond_premium", "treasury_10y_2y"]]
+    ].map(([topic, ids, needsMeasure]) => ({
+      bare: new RegExp("^(?:" + topic + ")$"),
+      specified: new RegExp("^(?:" + indicatorMeasures + " (?:of|for(?: tracking)?) " + topic + "|" + topic + " " + indicatorMeasures + ")$"),
+      ids,
+      needsMeasure
+    }));
     function parse(text) {
       let body = text.toLowerCase().trim().replace(/[â€™]/g, "'").replace(/[.!?]+$/, "").replace(/\s+/g, " ");
       body = body.replace(preamble, "");
@@ -5854,8 +5859,8 @@ var require_briefing_requests = __commonJS({
         body = body.slice(0, dates.index);
       }
       const subject = body.replace(/^(?:can|could|would) (?:you|u) /, "").replace(/^(?:(?:can i|lemme) see|show us|graph me) /, "").replace(quickLead, "").replace(/^(?:some|a few|several|key|common|the main|a couple of|major) /, "");
-      const group = indicatorGroups.find(([pattern]) => pattern.test(subject));
-      if (group) return chart(group[1], period);
+      const group = indicatorGroups.find(({ bare, specified, needsMeasure }) => specified.test(subject) || bare.test(subject) && !needsMeasure?.test(subject));
+      if (group) return chart(group.ids, period);
       const tagged = /^(?:(?:show|plot|chart|give me) (?:the )?)?(?:(june 2019|september 2016) )?(?:tb|tealbook)(?: a)?[ :]+/.exec(body);
       if (tagged) {
         body = body.slice(tagged[0].length);
@@ -8677,6 +8682,23 @@ function hasResolvedOperands(command) {
   const knownOperand = (value) => typeof value === "string" && (/^\[[a-z0-9_]+\]$/i.test(value) || index.has(value.toLowerCase()));
   return knownOperand(command.series) && (!command.other || knownOperand(command.other));
 }
+function shortChartEdit(text) {
+  const body = text.toLowerCase().replace(/\s+/g, " ").replace(/[.?!]+$/, "").replace(/^(?:(?:now|then|please|pls|plz|(?:can|could|would) (?:you|u)) )+/, "").replace(/,? (?:instead|please|pls|plz)$/, "");
+  const years = body.match(/^(?:(?:show|last|past|just|zoom to|only (?:the )?last) )?(\d+) *(?:years?|yrs?|y)(?: only)?$/);
+  if (years && Number(years[1]) > 0) return { action: "range", years: String(Number(years[1])) };
+  const type = body.match(/^(?:(?:as|use|back to|make (?:it|this)) (?:an? )?)?(bars?|columns?|lines?)(?: chart)?$/)?.[1];
+  if (type) return { action: "styleAll", type: type.startsWith("line") ? "line" : "bar" };
+  const addition = body.match(/^(?:(?:add|include|and|throw in|show) (oil|crude|(?:initial |jobless )?claims)(?: (?:too|as well))?|(?:put (oil|claims) in)|(oil|claims) (?:too|as well))$/);
+  if (addition && (!body.startsWith("show ") || / (?:too|as well)$/.test(body))) {
+    const item = addition.slice(1).find(Boolean);
+    return { action: "select", series: /claims$/.test(item) ? "[icsa]" : "[commodity_wti]" };
+  }
+  if (/^(?:as scatter|(?:scatter|scater)(?: this| it| both)?|make (?:this|it) a scatter(?: plot)?)$/.test(body))
+    return { action: "scatterPlot", regression: false };
+  if (/^(?:(?:change|fix|adjust) (?:it|this)|make (?:it|this) (?:better|different)|do something else|do it differently)$/.test(body))
+    return { action: "clarifyChartEdit" };
+  return null;
+}
 var customGrowthDuration = "(\\d+)\\s*[-\u2013]?\\s*(months?|mths?|mos?|m|quarters?|qtrs?|qs?|years?|yrs?|ys?)";
 var percentGrowthWording = "(?:(?:percent(?:age)?|pct\\.?|%)\\s*(?:change|chg|growth)|growth(?:\\s+rate)?|rate(?:\\s+(?:of\\s+)?(?:change|chg))|change|chg)";
 var annualGrowthModifier = "(?:annuali[sz]ed|ann\\.?|a\\.?r\\.?|(?:at\\s+)?(?:(?:an?|the)\\s+)?annual\\s+rate)";
@@ -8722,6 +8744,8 @@ var browser_parser_default = {
   parse(text) {
     try {
       const phrased = normalizeRequestPhrasing(text);
+      const shortEdit = shortChartEdit(phrased);
+      if (shortEdit) return shortEdit;
       const growth = customGrowthRequest(phrased);
       if (growth) return growth;
       const original = correctRelationSpelling(phrased);

@@ -8889,7 +8889,7 @@ function setAxisTitleFont(command) {
   return {message:reset ? label+" returned to its default size." : label+" font size is "+next+" px."};
 }
 
-const gridlineObject="(?:(?:all (?:of )?)?(?:the )?(?:(?:both )?horizontal and vertical |background |plot |chart )?grid(?:[- ]?l(?:ines?|iens?))?)";
+const gridlineObject="(?:(?:all (?:of )?)?(?:the )?(?:(?:both )?horizontal and vertical |background |plot |chart )?grid(?:s|[- ]?l(?:ines?|iens?))?)";
 const hideGridlineRequest=new RegExp("^(?:"+
   "(?:remove|hide|turn off|disable|erase|drop|clear|delete|get rid of|take out|switch off|ditch|lose|kill|strip out|suppress|no|without|i don['’]t want) "+gridlineObject+
   "|(?:turn|switch) "+gridlineObject+" off|make "+gridlineObject+" disappear)$","i");
@@ -8898,12 +8898,12 @@ const showGridlineRequest=new RegExp("^(?:"+
   "|(?:turn|switch) "+gridlineObject+" on|make "+gridlineObject+" visible(?: again)?)$","i");
 function chartGridlineRequest(input) {
   const text=input.trim().replace(/\s+/g," ")
-    .replace(/^(?:(?:please|pls|plz|kindly|(?:can|could|would) (?:you|u)) )+/i,"")
+    .replace(/^(?:(?:now|please|pls|plz|kindly|(?:can|could|would) (?:you|u)) )+/i,"")
     .replace(/[?.!]+$/,"").replace(/,? (?:please|pls|plz)$/i,"")
     .replace(/ (?:from|on|in) (?:the |this |my |our )?(?:current )?(?:chart|graph|plot|scatter(?: plot)?)$/i,"");
   const hideText=text.replace(/(?:,? (?:but )?keep| except(?: for)?) (?:the )?(?:(?:zero|0)[- ](?:line|axis)|y\s*=\s*0)$/i,"");
-  if (hideGridlineRequest.test(hideText)) return {action:"chartGridlines",hidden:true};
-  if (showGridlineRequest.test(text.replace(/ again$/i,""))) return {action:"chartGridlines",hidden:false};
+  if (hideGridlineRequest.test(hideText) || /^(?:grid|grid ?lines) off$/i.test(hideText)) return {action:"chartGridlines",hidden:true};
+  if (showGridlineRequest.test(text.replace(/ again$/i,"")) || /^(?:grid|grid ?lines) (?:on|back)$/i.test(text)) return {action:"chartGridlines",hidden:false};
   return null;
 }
 function setChartGridlines(hidden) {
@@ -9169,6 +9169,8 @@ async function executeSubmittedChartCommand(input,prepared) {
       links:[["Cboe volatility index data","https://www.cboe.com/tradable-products/vix/vix-historical-data"]],keepChart:true};
   }
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="clarifyChartEdit") return {error:"What would you like to change in the chart?",
+    clarification:true,keepChart:true,suggestions:["Show the last 5 years","Make it bars","Remove gridlines"]};
   if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);
   if (scatterView && parsedCommand?.action==="scatterAxisInfo") {
     const axis=parsedCommand.axis;
@@ -10739,7 +10741,7 @@ function initChartCommands() {
         messages.push(outcome.error || outcome.message);
         reason=outcome.error || outcome.message || "Command completed.";
         if (outcome.stylePrompt || outcome.completion || outcome.referencePrompt || outcome.missingOperand ||
-            (outcome.candidates?.length && outcome.choiceKey) || correctableEdit?.awaitingName) status="clarification";
+            outcome.clarification || (outcome.candidates?.length && outcome.choiceKey) || correctableEdit?.awaitingName) status="clarification";
         else if (outcome.error) status="failed";
         if (outcome.links) links.push(...outcome.links);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
