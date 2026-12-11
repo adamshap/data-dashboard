@@ -8,6 +8,7 @@
   {"group":"Plain-language economic news","request":"quick look at health care hiring","result":{"series":["ces6562000001_change"]}},
   {"group":"Plain-language economic news","request":"do we have numbers on health services employment","result":{"series":["ces6562000001"]}},
   {"group":"Plain-language economic news","request":"plot inflation-adjusted pay","checkInput":true,"clarification":{"question":"Which inflation-adjusted earnings measure?","choices":["Real Average Hourly Earnings","Real Average Weekly Earnings"]}},
+  {"group":"Plain-language economic news","request":"pull up expected inflation ahead next year","clarification":{"question":"Which one-year inflation expectation?","choices":["NY Fed","Michigan"]}},
   {"group":"Plain-language economic news","request":"chart spending tied to data centers","result":{"series":["real_data_centers"]}},
   {"group":"Plain-language economic news","request":"any data on shares of the jobless who find work?","result":{"series":["lns17100000_rate"]}},
   {"group":"Plain-language economic news","request":"can you chart how much prices have risen since 2021?","result":{"analysis":{"kind":"cumulativeGrowth","ids":["cpi"],"base":"2021-01"}}},

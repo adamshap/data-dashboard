@@ -152,8 +152,9 @@ const ChartTopicRequests=(()=>{
       subject=subject.slice(0,-10);
       period={fall:true};
     }
-    if (/ (?:next year|going forward)$/.test(subject) && /(?:forecast|outlook|sees prices headed)/.test(subject))
-      subject=subject.replace(/ (?:next year|going forward)$/,"");
+    const future=subject.match(/ (next year|going forward)$/);
+    if (future && /(?:forecast|outlook|expected inflation|sees prices headed)/.test(subject))
+      subject=subject.slice(0,future.index);
     const frame=subject.match(questionFrame);
     if (frame) subject=frame[1] || frame[2];
     const exact=subject.replace(/^the /,"");
@@ -161,6 +162,8 @@ const ChartTopicRequests=(()=>{
     const rule=subjects.get(exact) || (exact.startsWith("us ") && subjects.get(exact.slice(3)));
     if (!rule) return null;
     const [first,second]=rule;
+    if (future?.[1]==="next year" && Array.isArray(second) && second.includes("exp_spf_pce_next"))
+      return {ids:["exp_ny_1","exp_mich_1","exp_market_1"],question:"Which one-year inflation expectation?",add,period};
     return {ids:Array.isArray(second) ? second : [first], question:Array.isArray(second) ? first : undefined,
       rate:typeof second==="string" ? second : undefined,period,add};
   }
