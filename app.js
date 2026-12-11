@@ -88,6 +88,8 @@ if(savedView) {
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,12).filter(entry=>
     entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
     entry.ids.length>=1 && (entry.kind==="pceExclusion" ? entry.ids.length<=800 && entry.ids.length%2===0 :
+      entry.kind==="exclusionEffect" ? entry.ids.length<=801 && isBasketLine(entry.basketInput || {}) &&
+        Array.isArray(entry.basketInput.ids) && entry.basketInput.ids.every(id=>entry.ids.includes(id)) :
       entry.kind==="residualized" ? entry.ids.length>=2 && Array.isArray(entry.sourceRates) && entry.sourceRates.length===entry.ids.length :
       entry.ids.length<=2) && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
   if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
@@ -2033,7 +2035,7 @@ const contributionBreakdowns={
   gdp:{label:"Real GDP",total:"real_gdp",groups:["consumption","investment","government","net_exports"]},
   cpiHeadline:{label:"Headline CPI",total:"cpi",family:"CPI",groups:["housing","supercore","core_goods","food_energy"]},
   cpiCore:{label:"Core CPI",total:"core_cpi",family:"CPI",groups:["housing","supercore","core_goods"]},
-  headline:{label:"Headline PCE",groups:["housing","supercore","core_goods","food_energy"]},
+  headline:{label:"Headline PCE",groups:["food","energy","core_goods","supercore","housing"]},
   core:{label:"Core PCE",groups:["housing","supercore","core_goods"]},
   cyclicalCore:{label:"Core PCE · Cyclical & acyclical",total:"core",
     title:"Cyclical and Acyclical Contributions to Core PCE Inflation",
@@ -2066,20 +2068,25 @@ function canStackContributions() {
   if (!matchingContributionBars(parts)) return false;
   if (typeof contributionStack!=="undefined" && contributionStack?.key===contributionStackKey(parts))
     return contributionStack.enabled;
-  const expected=contributionBreakdowns[contributionScope(parts[0])]?.groups;
+  const scope=contributionScope(parts[0]);
+  const expected=scope==="headline" && parts.some(s=>contributionGroup(s)==="food_energy") ?
+    ["housing","supercore","core_goods","food_energy"] : contributionBreakdowns[scope]?.groups;
   return expected?.length===parts.length && parts.every(s=>expected.includes(contributionGroup(s)) && seriesAxis(s)==="y");
 }
 function plottedContributionParts() {
   return chartSeries().filter(s=>contributionScope(s));
 }
-function setContributionStack(enabled) {
+function setContributionStack(enabled,{lines=false}={}) {
   const parts=plottedContributionParts();
   if (!matchingContributionBars(parts))
     return {error:"Choose at least two contributions to the same total, with the same rate and axis."};
-  if (enabled) for (const {id} of parts) chartStyles[id]={...chartStyles[id],type:"bar"};
+  if (lines && !canStackContributions()) return {error:"The contribution bars aren’t stacked."};
+  if (enabled || lines) for (const {id} of parts)
+    chartStyles[id]={...chartStyles[id],type:lines?"line":"bar"};
   contributionStack={key:contributionStackKey(parts),enabled};
   draw();
-  return {message:enabled ? "Stacked the contribution bars." : "Separated the contribution bars."};
+  return {message:lines ? "Showing the former contribution stack as separate lines." :
+    enabled ? "Stacked the contribution bars." : "Separated the contribution bars."};
 }
 async function addToContributionStack(requested) {
   const bars=chartSeries().filter(item=>seriesChartType(item.id)==="bar");
@@ -6061,6 +6068,22 @@ function deriveChartValues(command, items, rate) {
     return fitted.error ? null : fitted;
   }
   if (command.kind==="periodGrowth") return periodGrowthValues(command);
+  if (command.kind==="exclusionEffect") {
+    const basket=deriveChartValues(command.basketInput,items,rate);
+    const reference=items.find(item=>item.id===command.referenceId);
+    if (!basket || !reference) return null;
+    const horizon={monthly:[1,1],annualized:[1,12],three:[3,4],six:[6,2],year:[12,1]}[command.basketInput.exclusionRate];
+    if (!horizon) return null;
+    const [months,power]=horizon;
+    const levels=command.basketInput.kind==="cpiExclusion" ? reference.rates.exclusion_nsa : reference.levels;
+    const indices=new Map(data.dates.map((date,i)=>[date,i]));
+    const values=basket.input.dates.map((date,i)=>{
+      const index=indices.get(date), now=levels?.[index], then=levels?.[index-months];
+      return now>0 && then>0 && Number.isFinite(basket.values[i])
+        ? 100*((now/then)**power-1)-basket.values[i] : null;
+    });
+    return {input:basket.input,values};
+  }
   if (command.kind==="cpiExclusion") {
     if (command.ids.length>1) {
       const byId=new Map(items.map(item=>[item.id,item]));
@@ -7421,7 +7444,7 @@ async function showContributions(command,intent) {
   for (const id of [...defaultLines,...partIds]) {
     chartRates[id]=rate;
     chartAxes[id]="left";
-    chartStyles[id]={...chartStyles[id],type:partIds.includes(id)?"bar":"line"};
+    chartStyles[id]={...chartStyles[id],type:partIds.includes(id) && command.type!=="line"?"bar":"line"};
   }
   for (const [i,{series}] of requested.entries()) applyChartOverlay(series.id,"line",rates[i].resolved,total);
   if (command.component && command.barsOnly && parts.length>1)
@@ -7621,6 +7644,37 @@ function pceBasketCategories(text,snapshot) {
 function isBasketLine(entry) {
   return entry.kind==="pceExclusion" || entry.kind==="cpiExclusion";
 }
+const publishedPceExclusions={
+  pce_detail_price_2:["headline",[150]],pce_detail_price_150:["headline",[2]],
+  pce_detail_price_372:["headline",[73]],pce_detail_price_373:["headline",[371]],
+  pce_detail_price_374:["headline",[370]],pce_detail_price_375:["core",[150]],
+  pce_detail_price_376:["core",[2]],pce_detail_price_400:["market",[380]],pce_detail_price_402:["market",[399]]
+};
+async function showExclusionEffect(source,type) {
+  const snapshot=data,cpi=source.kind==="cpiExclusion";
+  const [base,label]=({
+    headline:[1,"headline PCE"],core:[374,"core PCE"],market:[377,"market-based PCE"],marketCore:[402,"core market-based PCE"],
+  })[source.basketBasis] || [1,"headline PCE"];
+  const referenceId=cpi ? CpiBasket.totalId : "pce_detail_price_"+base;
+  const ids=[...new Set([...source.ids,referenceId])];
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load the comparable full inflation basket.",keepChart:true};}
+  if (data!==snapshot) return {error:"The data just updated. Run the request again.",keepChart:true};
+  const entry={kind:"exclusionEffect",ids,referenceId,basketInput:{...source},sourceUnit:"pp",
+    label:"Effect of exclusions on "+(cpi?"headline CPI":label)+" (percentage points)",
+    axis:"right",style:{type:type || "bar",line:"regular"}};
+  const inputs=ids.map(id=>data.series.find(series=>series.id===id)).filter(Boolean);
+  const result=deriveChartValues(entry,inputs,"series");
+  const start=$("start").value,end=$("end").value;
+  if (!result?.values.some((value,i)=>Number.isFinite(value) && result.input.dates[i]>=start && result.input.dates[i]<=end))
+    return {error:"Comparable full-basket and exclusion data are unavailable for this date range.",keepChart:true};
+  const previous=chartAnalysis.findIndex(item=>item.kind==="exclusionEffect" &&
+    item.basketInput.ids.join()===source.ids.join() && item.basketInput.label===source.label);
+  if (previous<0 && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  chartAnalysis.splice(previous<0?chartAnalysis.length:previous,previous<0?0:1,entry);
+  draw();renderSources();
+  return {message:"Showing the exclusion effect as full-basket inflation minus the plotted inflation excluding those categories."};
+}
 function showBasketPeriod(result,period,quarterly=false,followLatest=false) {
   if (period) {setCommandDateRange(period);return;}
   const dates=result.input.dates.filter((_,i)=>Number.isFinite(result.values[i]));
@@ -7801,12 +7855,6 @@ async function extendInflationExclusion(command) {
   if (!isCategory && plotted.series)
     return removePlotted();
   const pceBaseIds={1:"headline",374:"core",377:"market",402:"marketCore"};
-  const publishedPce={
-    pce_detail_price_2:["headline",[150]],pce_detail_price_150:["headline",[2]],
-    pce_detail_price_372:["headline",[73]],pce_detail_price_373:["headline",[371]],
-    pce_detail_price_374:["headline",[370]],pce_detail_price_375:["core",[150]],
-    pce_detail_price_376:["core",[2]],pce_detail_price_400:["market",[380]],pce_detail_price_402:["market",[399]]
-  };
   const baskets=chartAnalysis.flatMap(entry=>{
     if (entry.kind==="pceExclusion") return [{
       kind:"pce",entry,basis:entry.basketBasis || pceBaseIds[entry.ids[0].split("_").at(-1)] || "headline",
@@ -7822,7 +7870,7 @@ async function extendInflationExclusion(command) {
   if (!baskets.length) {
     for (const series of chartSeries()) {
       const id=series.id, rate=selectedSeriesRate(series,$("rate").value);
-      const pce=publishedPce[id] || (id==="headline" ? ["headline",[]] : id==="core" ? ["core",[]] : null);
+      const pce=publishedPceExclusions[id] || (id==="headline" ? ["headline",[]] : id==="core" ? ["core",[]] : null);
       if (pce) baskets.push({kind:"pce",selectedId:id,basis:pce[0],categoryIds:pce[1],rate,
         quarterly:quarterlyChart(),label:legendSeriesName(series)});
       else if (id==="cpi" || id==="cpi_detail_sa0" || CpiBasket.official.has(id))
@@ -9036,7 +9084,7 @@ function catalogTopicPeriod(window, through) {
   const current=period(window.year || year);
   return {period:window.year || !current || current[0]<=through ? current : period(year-1)};
 }
-function shorthandGrowthOrContributions(input) {
+function shorthandGDPGrowth(input) {
   const text=input.trim().replace(/[.!?]+$/,"")
     .replace(/^(?:please )?(?:show(?: me)?|plot|chart|graph|give me) /i,"").toLowerCase();
   const gdp="(?:(real|nominal) )?(?:gdp|gross domestic product)";
@@ -9044,12 +9092,43 @@ function shorthandGrowthOrContributions(input) {
   const growth="(?:growth|change)(?: rate)?";
   const match=text.match(new RegExp("^(?:"+gdp+" (?:"+annual+"(?: "+growth+")?|"+growth+" "+annual+")|"+
     annual+" "+gdp+"(?: "+growth+")?)$"));
-  if (match) return {action:"range",series:match.includes("nominal")?"[nominal_gdp]":"[real_gdp]",rate:"three"};
-  if (!/^(?:the |its )?(?:growth |inflation )?contributions?$/.test(text)) return null;
-  const scopes=new Set(chartSeries().map(item=>contributionScope(item) ||
-    ({real_gdp:"gdp",cpi:"cpiHeadline",core_cpi:"cpiCore",headline:"headline",core:"core"})[item.id]).filter(Boolean));
-  const target=!briefingView && !scatterView && !recessionQuery && !treasuryCurveQuery && scopes.size===1 ? [...scopes][0] : null;
-  return target ? {action:"contributions",target,allSubcategories:true} : {action:"clarifyContributionScope"};
+  return match ? {action:"range",series:match.includes("nominal")?"[nominal_gdp]":"[real_gdp]",rate:"three"} : null;
+}
+function contributionFollowup(input,parsed) {
+  if (!data || parsed?.action==="contributions" ||
+      /^(?:please\s+)?(?:unstack|stack|reorder|remove|hide|change|label|rename|color|format)\b/i.test(input.trim())) return null;
+  if (parsed && !["range","catalogQuestion","select","briefingChart"].includes(parsed.action)) return null;
+  const type=/\b(?:as|in) (?:separate )?lines?\b/i.test(input) ? "line" : undefined;
+  const plotted=briefingView ? [] : chartSeries();
+  const baskets=briefingView ? [] : chartAnalysis.filter(isBasketLine);
+  const aggregateScope={real_gdp:"gdp",nominal_gdp:"gdp",cpi:"cpiHeadline",core_cpi:"cpiCore",
+    headline:"headline",core:"core",goods:"goods",services:"services",pce_nonhousing_services:"supercore"};
+  const inputIds=new Set(briefingView ? [] :
+    chartAnalysis.filter(item=>!isBasketLine(item) && item.kind!=="exclusionEffect").flatMap(item=>item.ids));
+  const inputs=[...plotted,...data.series.filter(item=>inputIds.has(item.id) && !plotted.includes(item))];
+  const scopes=new Set(inputs.map(item=>contributionScope(item) || aggregateScope[item.id] ||
+    (item.family==="CPI" || item.measure_type==="cpi_detail" ? "cpiHeadline" :
+     item.family==="PCE" || item.detail_kind==="price" ? "headline" : null)).filter(Boolean));
+  const displayRate=$("rate").value;
+  for (const item of plotted) {
+    const pce=publishedPceExclusions[item.id], cpi=CpiBasket.official.has(item.id);
+    const exclusionRate=selectedSeriesRate(item,displayRate);
+    if (pce || cpi) baskets.push({kind:pce?"pceExclusion":"cpiExclusion",ids:[item.id],
+      label:legendSeriesName(item),basketBasis:pce?.[0],exclusionOfficialId:Boolean(pce),
+      exclusionRate:horizons.includes(exclusionRate)?exclusionRate:"year"});
+  }
+  if (baskets.length===1) return {action:"exclusionEffect",source:baskets[0],type};
+  const briefing=briefingView?.command;
+  if (briefing?.family) scopes.add(briefing.family==="cpi" ?
+    (briefing.only==="core" || briefing.kind==="components" ? "cpiCore" : "cpiHeadline") :
+    briefing.only==="core" ? "core" : "headline");
+  if (baskets.length || scopes.size!==1) return {action:"clarifyContributionScope"};
+  const [target]=scopes;
+  const rate=plotted.length===1 ? selectedSeriesRate(plotted[0],displayRate) : undefined;
+  const supported=contributionBreakdowns[target]?.rates || horizons;
+  return {action:"contributions",target,type,allSubcategories:true,
+    ...(target!=="gdp" && supported.includes(rate) ? {rate} : {}),
+    ...(briefingView ? {} : {period:parsed?.period || [$("start").value,$("end").value]})};
 }
 function catalogTopicCommand(input, parsed) {
   if (typeof ChartTopicRequests==="undefined" || !data) return null;
@@ -9108,9 +9187,12 @@ async function runChartCommand(input,prepared) {
     if (chicago) return chicago;
   }
   if (chartGenie && !chartLabel) {
-    if (prepared===undefined && typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input))
+    const asksContributions=/\bcontributions?\b|\bwhat (?:drove|drives|is driving|made up|contributed to|contributes to|is contributing to) (?:this|that|it)\b/i.test(input);
+    if (prepared===undefined && (asksContributions || typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)))
       prepared=await interpretChartGenie(input);
-    const topic=shorthandGrowthOrContributions(input) || catalogTopicCommand(input,prepared);
+    const unstack=/^\s*(?:please )?unstack[.!?]*\s*$/i.test(input);
+    const topic=(unstack ? {action:"stackPlotted",enabled:false} : shorthandGDPGrowth(input)) ||
+      (asksContributions && contributionFollowup(input,prepared)) || catalogTopicCommand(input,prepared);
     if (topic) prepared=topic;
   }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && (prepared?.action==="quarterlyGDPOnly" || monthlyFrequencyWording.test(input) ||
@@ -9332,6 +9414,7 @@ async function executeSubmittedChartCommand(input,prepared) {
       links:[["Cboe volatility index data","https://www.cboe.com/tradable-products/vix/vix-historical-data"]],keepChart:true};
   }
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="exclusionEffect") return showExclusionEffect(parsedCommand.source,parsedCommand.type);
   if (parsedCommand?.action==="clarifyContributionScope")
     return {error:"Contributions to which measure?",clarification:true,keepChart:true,
       suggestions:["Show contributions to GDP","Show contributions to core CPI","Show contributions to headline PCE"]};
@@ -9835,7 +9918,8 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="axis" && !command.period) return assignChartAxis(command);
   if (command.action==="labelSeries") return requestPlotLabel(command);
   if (command.action==="color" || command.action==="linePattern") return requestPlotAppearance(command);
-  if (command.action==="stackPlotted") return setContributionStack(command.enabled);
+  if (command.action==="stackPlotted") return setContributionStack(command.enabled,
+    {lines:!command.enabled && /\bunstack\b/i.test(input)});
   if (command.action==="stackContributionAdd") return addToContributionStack(command.parts);
   if (command.action==="reorderStack") return reorderStack(command);
   if (command.action==="repeatChart") return repeatChart(command,input);
