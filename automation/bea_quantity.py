@@ -244,7 +244,7 @@ def fetch(url):
 def prior_industry_series(previous):
     existing = {}
     for row in previous.get("series", ()):
-        if not row["group"].startswith("GDP by industry · "):
+        if not row["code"].startswith(("VAQI", "GOQI", "IIQI")):
             continue
         use = row["source_tables"][0]
         sheet = LEGACY_INDUSTRY_TABLES.get(use, use)
@@ -287,11 +287,19 @@ def industry_indexes(local, book_key, existing):
             measure = headline.removeprefix(prefix).capitalize()
             if detailed and not measure.endswith("detail level"):
                 measure += " (underlying detail)"
-            for row in rows:
+            data_rows = [
+                row for row in rows if str(row[0]).isdigit() and isinstance(row[1], str)
+            ]
+            label_counts = Counter(display_component(row[1]).casefold() for row in data_rows)
+            parents = []
+            for row in data_rows:
                 line, label = row[:2]
-                if not str(line).isdigit() or not isinstance(label, str):
-                    continue
+                indent = len(label) - len(label.lstrip())
                 label = display_component(label)
+                while parents and parents[-1][0] >= indent:
+                    parents.pop()
+                path = " · ".join(part for _, part in parents)
+                parents.append((indent, label))
                 values = {
                     date: value for date, cell in zip(dates, row[3:])
                     if date and (value := numeric(cell)) is not None
@@ -299,7 +307,8 @@ def industry_indexes(local, book_key, existing):
                 if not values:
                     continue
                 code = f"{sheet.title.split('-')[0]}L{line}"
-                title = f"{measure} · {label}"
+                component = f"{path} · {label}" if path and label_counts[label.casefold()] > 1 else label
+                title = f"{measure} · {component}"
                 code, legacy_title = existing.get((sheet.title, label.casefold()), (code, title))
                 result.append(dict(
                     code=code, title=title, label=label, frequency=frequency,
