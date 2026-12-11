@@ -135,6 +135,10 @@ jobs:
     needs: [build, deploy]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [desktop, mobile]
     permissions:
       contents: read
     steps:
@@ -149,13 +153,14 @@ jobs:
       - name: Replay reviewed requests on the deployed site
         env:
           EXPECTED_RELEASE: ${{ needs.build.outputs.release }}
+          VIEWPORT: ${{ matrix.viewport }}
         run: |
           python automation/chart_genie_parser.py
           python automation/tests/check_chart_genie_requests.py --channel chrome --release "$EXPECTED_RELEASE" \
-            --viewport both --output chart-genie-live.json
+            --viewport "$VIEWPORT" --output chart-genie-live.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: chart-genie-live-request-replay
+          name: chart-genie-live-request-replay-${{ matrix.viewport }}
           path: chart-genie-live.json
           if-no-files-found: ignore
