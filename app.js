@@ -7028,6 +7028,59 @@ function educationEarningsFollowup(input) {
     {action:"briefingChart",broadTopics:[target.id],seriesRates,period:[$("start").value,$("end").value],
       laborContext:{groups:[targetGroup]}};
 }
+function demographicConversationEdit(input,context,demographicKey) {
+  const text=normalizeCatalogEdit(input).toLowerCase().replace(/\s+/g," ")
+    .replace(/^(?:(?:now|then|please|pls|(?:can|could|would) (?:you|u)) )+/,"");
+  if (!context.length || context.some(({group,kind})=>!group || !kind)) return null;
+  const words=text.replace(/^(?:what about|how about|show me|give me|just|as|use) +/,"")
+    .replace(/^(?:the|a) /,"").replace(/ instead$/,"");
+  const groupNames=[...new Set(context.map(item=>item.group))];
+  const oldKind=context[0].kind;
+  const specify=(kind,groups,addToChart=false)=>({action:"demographics",groups,addToChart,fromDemographicFollowup:true,
+    measure:kind.startsWith("employment") ? "employment" : kind.startsWith("unemployment") ? "unemployment" : kind,
+    ...(kind==="employment_ratio" ? {ratioOnly:true} : {}),
+    ...(["employment","unemployment_count"].includes(kind) ? {countOnly:true} : {})});
+  if (/^(?:not working|out of work|without jobs|without a job|those not working|those out of work)$/.test(words))
+    return {action:"clarifyDemographicMeasure",groups:groupNames,reason:"workStatus"};
+  if (/^(?:share|percentage|percent|fraction|rate|employment rate|share of them working)$/.test(words) &&
+      context.every(item=>["employment","employment_ratio"].includes(item.kind)))
+    return specify("employment_ratio",groupNames);
+  if (/^(?:count|number|how many|headcount|number of people)$/.test(words) &&
+      context.every(item=>item.kind===oldKind) && /^(?:un)?employment/.test(oldKind))
+    return specify(oldKind.startsWith("unemployment") ? "unemployment_count" : "employment",groupNames);
+  const status=/^(?:(?:those|ones|people) )?(working|employed|with (?:a job|jobs)|unemployed|jobless|looking for (?:a job|jobs|work)|in the (?:labor|labour) force)$/.exec(words)?.[1];
+  if (status) return specify(/force$/.test(status) ? "participation" :
+    /^(?:unemployed|jobless|looking)/.test(status) ? "unemployment_count" : "employment",groupNames);
+  if (!context.every(item=>item.kind===oldKind)) return null;
+  const addition=followupLabel(text) || text.match(/^(?:also (men|women)|(men|women) (?:too|as well))$/)?.slice(1).find(Boolean);
+  const replacement=text.match(/^(?:what about|how about|same for|switch to|for) (.+?)(?: instead)?$/)?.[1];
+  const requested=addition || replacement || "";
+  const target=demographicKey(requested);
+  if (!target) return null;
+  const qualified=groupNames.map(group=>group.match(/^(men|women) with (.+)$/));
+  let groups;
+  if (["men","women"].includes(target) && qualified.every(item=>item && item[2]===qualified[0][2])) {
+    groups=[/^all /.test(requested) ? target : target+" with "+qualified[0][2]];
+  } else if (qualified.every(Boolean) && demographicKey("women with "+target)==="women with "+target) {
+    groups=[...new Set(qualified.map(item=>item[1]+" with "+target))];
+  } else if (qualified.every(Boolean) && /^(?:women|men) with /.test(target)) {
+    groups=[target];
+  }
+  return groups ? specify(oldKind,groups,Boolean(addition)) : null;
+}
+async function plottedDemographicConversation(input) {
+  if (!data || !selected.length) return null;
+  const supported=["employment","employment_ratio","unemployment","unemployment_count","participation"];
+  const context=selected.map(id=>data.series.find(item=>item.id===id)).map(item=>({
+    group:item?.demographic_group || item?.education_group,
+    kind:item?.demographic_measure || item?.education_measure
+  }));
+  if (!context.length || !context.every(item=>supported.includes(item.kind))) return null;
+  const {demographicKey}=await chartCommandParser();
+  const command=demographicConversationEdit(input,context,demographicKey);
+  return command?.action==="demographics" && !command.addToChart ?
+    {...command,period:[$("start").value,$("end").value]} : command;
+}
 async function showDemographicChart(command,intent,input) {
   const {groups}=command;
   const ids=new Set(),seriesRates={};
@@ -7038,7 +7091,8 @@ async function showDemographicChart(command,intent,input) {
       const missing=groups.find(group=>!sources.some(source=>source.has(group)));
       const name={wages:"Wage growth","weekly earnings":"Weekly earnings",unemployment:"Unemployment",employment:"Employment",
         participation:"Labor force participation"}[measure.measure] || "That measure";
-      if (missing) return {error:name+" is unavailable for "+(demographicLabels.get(missing) || missing)+"."};
+      if (missing) return {error:name+" is unavailable for "+(demographicLabels.get(missing) || missing)+".",
+        keepChart:command.fromDemographicFollowup || intent==="add"};
       return {error:"There is no comparable series for every requested group from one source. Try a different group or choose a source."};
     }
     for (const group of groups) {
@@ -8979,7 +9033,7 @@ async function runChartCommand(input,prepared) {
     /^\[(?:bopgstb|trade_balance_ex_gold(?:_oil)?|ai_sensitive_imports)\]$/.test(prepared.series) ? prepared : null;
   const cumulative=!scatterView && cumulativeBaseRequest(input,chartAnalysis.some(line=>line.kind==="cumulativeGrowth"));
   const command=chartLabel || (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) ||
-    cumulative || (chartGenie && educationEarningsFollowup(input)) ||
+    cumulative || (chartGenie && !scatterView && (educationEarningsFollowup(input) || await plottedDemographicConversation(input))) ||
     participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
     (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
@@ -9169,6 +9223,15 @@ async function executeSubmittedChartCommand(input,prepared) {
       links:[["Cboe volatility index data","https://www.cboe.com/tradable-products/vix/vix-historical-data"]],keepChart:true};
   }
   const parsedCommand=prepared!==undefined ? prepared : await interpretChartGenie(input);
+  if (parsedCommand?.action==="clarifyDemographicMeasure") {
+    const groups=parsedCommand.groups || [parsedCommand.group];
+    const cohort=groups.join(" and ");
+    return {error:parsedCommand.reason==="denominator" ?
+      "Should the denominator be the labor force or everyone in the group?" :
+      "Do you mean people who are unemployed and looking for work, or everyone who is not employed?",
+      clarification:true,keepChart:true,suggestions:["Show unemployment count for "+cohort,"Show the unemployment rate for "+cohort,
+        "Show employment rate for "+cohort]};
+  }
   if (parsedCommand?.action==="clarifyChartEdit") return {error:"What would you like to change in the chart?",
     clarification:true,keepChart:true,suggestions:["Show the last 5 years","Make it bars","Remove gridlines"]};
   if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);

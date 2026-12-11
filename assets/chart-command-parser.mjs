@@ -2581,7 +2581,7 @@ var require_chart_commands = __commonJS({
         ["foreign born", "Foreign born", ["foreign-born", "foreign-born workers", "foreign born workers", "immigrant workers", "immigrants"]],
         ["native born", "Native born", ["native-born", "native-born workers", "native born workers", "u.s.-born workers", "us-born workers"]],
         ["married", "Married, spouse present", ["married people", "married workers", "married adults", "married spouse present", "married, spouse present"]],
-        ["advanced degree", "Advanced degree", ["graduate degree", "graduate degrees", "advanced degrees", "graduate degree holders"]],
+        ["advanced degree", "Advanced degree", ["graduate degree", "graduate degrees", "grad degree", "advanced degrees", "graduate degree holders"]],
         ["bachelor's degree only", "Bachelor\u2019s degree only", ["bachelors only", "bachelor degree only"]],
         ["college students", "Enrolled in college", ["college enrollment", "people enrolled in college", "enrolled in college", "students enrolled in college", "college student"]],
         ["ages 20-24", "Ages 20\u201324", ["age 20-24", "aged 20-24", "20-24"]],
@@ -2668,7 +2668,7 @@ var require_chart_commands = __commonJS({
         const lead = name.match(sexFirst), tail = lead ? null : name.match(sexLast);
         if (!lead && !tail) return void 0;
         const sex = sexKey(lead ? lead[1] : tail[2]);
-        const qualifier = (lead ? lead[2] : tail[1]).replace(/^(?:a|an|the) /, "").replace(/\bcolledge\b/g, "college").replace(/\bdegrees\b/g, "degree");
+        const qualifier = (lead ? lead[2] : tail[1]).replace(/^(?:a|an|the) /, "").replace(/^without (?:a )?high school diploma$/, "no high school diploma").replace(/\bcolledge\b/g, "college").replace(/\bdegrees\b/g, "degree");
         const group = demographicNames.get(qualifier);
         if (!group || group === "women" || group === "men" || group.includes(" with ")) return void 0;
         if (educationDemographics.has(group)) return sex + " with " + group;
@@ -2708,6 +2708,29 @@ var require_chart_commands = __commonJS({
       const demographicMeasures = "(" + demographicItem + "(?:(?:" + demographicMeasureJoin.source + ")" + demographicItem + "){0,4})";
       const demographicItemParts = new RegExp("^(?:the )?(?:(" + demographicSource + ") )?(" + demographicMeasure + ")$", "i");
       const demographicOpener = "(?:(?:show|shwo)(?: me)?|plot|graph|chart|compare|display|give me|gimme|tell me|pull up|bring up|what (?:is|are|about)|how (?:is|are|do|does)|let me see|i (?:want|would like) to see|i'd like to see)";
+      const plainDemographicLead = new RegExp("^(?:" + demographicOpener + "|can i see|lemme see) +", "i");
+      const plainWorkStatus = String.raw`(?:working|employed|unemployed|jobless|work|have (?:a job|jobs)|with (?:a job|jobs)|at work|in (?:the )?(?:labor|labour) force|(?:actively )?(?:looking|searching) for (?:work|a job|jobs)|not working|out of work|without (?:a job|jobs)|without work)`;
+      const plainWorkEnd = new RegExp("^(?:the )?(.+?) (?:(?:who|that) )?(?:(?:are|is|were|was) )?(?:currently )?(" + plainWorkStatus + ")$", "i");
+      const plainWorkStart = new RegExp("^(working|employed|unemployed|jobless) (.+)$", "i");
+      function plainDemographicRequest(input) {
+        const text = input.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").replace(/\b(?:arent|aren't) working\b/g, "are not working").replace(/\b(?:don't|dont|do not) work\b/g, "not working").replace(/\b(?:colledge|collge|colege)\b/g, "college").replace(/\b(?:womens|womem)\b/g, "women").replace(/\b(?:wrk|wrok|wroking|wrking)\b/g, (word) => word.length <= 4 ? "work" : "working");
+        const body = text.replace(plainDemographicLead, "").replace(/^the /, "");
+        const prefix = body.match(/^(?:what(?: is|'s)? (?:the )?)?(?:(how many|(?:count|number)(?: of)?)|(share|fraction|percent(?:age)?)(?: of)?) /);
+        const subject = body.slice(prefix?.[0].length || 0);
+        const reversed = subject.match(plainWorkStart);
+        const spoken = subject.match(plainWorkEnd);
+        const cohort = spoken?.[1] || reversed?.[2];
+        const status = spoken?.[2] || reversed?.[1];
+        if (!cohort || !demographicKey(cohort)) return null;
+        if (/^(?:not working|out of work|without )/.test(status))
+          return { sector: cohort, clarifyWorkStatus: true };
+        if (status.includes("force")) return { sector: cohort, measure: "participation" };
+        if (/^(?:unemployed|jobless)|(?:looking|searching) for /.test(status)) {
+          if (prefix?.[2]) return { sector: cohort, clarifyUnemploymentDenominator: true };
+          return { sector: cohort, measure: "unemployment", countOnly: true };
+        }
+        return { sector: cohort, measure: "employment", ...prefix?.[2] ? { ratioOnly: true } : { countOnly: true } };
+      }
       const demographicShorthand = new RegExp("^(?:" + demographicOpener + " )?(ur|lfpr?|epop) +(.+)$", "i");
       const demographicLead = new RegExp("^(?:" + politeLead + ")(?:" + demographicOpener + " )?(?:(?:the )?(?:data|figures|numbers|chart|an overview) (?:on|of|for) )?(?:the )?" + demographicMeasures + "(?: (?:compare|stack up|together))? (?:in|for|among|of|across|by|at|between) +", "i");
       const demographicReverse = new RegExp("^(?:" + politeLead + ")(?:" + demographicOpener + " )?(.+?)(?:['\u2019]s)? " + demographicMeasures + "$", "i");
@@ -2759,7 +2782,14 @@ var require_chart_commands = __commonJS({
           return { action: "demographics", measure: "weekly earnings", groups: ["10th percentile", "25th percentile", "median", "75th percentile", "90th percentile"], period, months };
         const additive = request.match(additiveRequest);
         const subject = additive ? request.slice(additive[0].length).trimStart() : clean;
-        let operand = demographicOperand(subject);
+        const plain = plainDemographicRequest(additive ? subject : request);
+        if (plain?.clarifyWorkStatus || plain?.clarifyUnemploymentDenominator)
+          return {
+            action: "clarifyDemographicMeasure",
+            group: demographicKey(plain.sector),
+            reason: plain.clarifyWorkStatus ? "workStatus" : "denominator"
+          };
+        let operand = plain || demographicOperand(subject);
         if (!operand) {
           const shorthand2 = subject.match(demographicShorthand);
           if (shorthand2 && demographicList(shorthand2[2]).length)
@@ -8697,6 +8727,7 @@ function shortChartEdit(text) {
     return { action: "scatterPlot", regression: false };
   if (/^(?:(?:change|fix|adjust) (?:it|this)|make (?:it|this) (?:better|different)|do something else|do it differently)$/.test(body))
     return { action: "clarifyChartEdit" };
+  if (/^(?:what|how) about (?:last|previous) (?:year|quarter|month)$/.test(body)) return import_chart_commands2.default.parse(body);
   return null;
 }
 var customGrowthDuration = "(\\d+)\\s*[-\u2013]?\\s*(months?|mths?|mos?|m|quarters?|qtrs?|qs?|years?|yrs?|ys?)";
@@ -8735,6 +8766,7 @@ function customGrowthRequest(text) {
 }
 var browser_parser_default = {
   correctRelationSpelling,
+  demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
     return import_chart_commands2.default.split(text).flatMap((part) => {
       const requests = import_inflation_exclusions.default.splitBasketComparison(correctRelationSpelling(part));
