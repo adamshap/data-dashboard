@@ -32,7 +32,7 @@ const ChartTopicRequests=(()=>{
     ["the stock market | how stocks are doing | the big stock indexes | us share prices | the market for stocks", "@market"],
     ["jobless claims | claims for unemployment checks", "Which type of unemployment claim?", ["icsa", "ccsa"]],
     ["people filing for benefits | new unemployment filings | workers applying for benefits", "icsa"],
-    ["payrolls | jobs being added | job gains and losses | how many jobs employers added | us employee payrolls", "payems_change"],
+    ["payrolls | jobs being added | job gains | job gains and losses | how many jobs employers added | us employee payrolls", "payems_change"],
     ["grocery prices | how expensive groceries are | what people pay for groceries", "cpi_detail_saf11"],
     ["the cost of food | food inflation", "cpi_food"],
     ["joblessness", "Unemployment rate or number of unemployed people?", ["unrate", "unemploy"]],
@@ -160,22 +160,42 @@ const ChartTopicRequests=(()=>{
     ["families with someone out of work | families with an unemployed person", "families_with_unemployed_member"],
     ["households with a family member unemployed", "Would you like the number or share of families with an unemployed member?", ["families_with_unemployed_member","families_with_unemployed_share"]],
     ["unemployment among families | families affected by unemployment", "Number or share of families with an unemployed member?", ["families_with_unemployed_member","families_with_unemployed_share"]],
+    ["home prices | house prices | housing prices | national home price index | house price index | prices for homes | home purchase prices", "fhfa_house_prices"],
+    ["rent inflation | rent CPI | rental inflation | rent price growth | CPI rent | prices renters pay | rent costs | CPI for rent", "cpi_rent"],
+    ["layoffs | job layoffs | layoffs and discharges | workers laid off | JOLTS layoffs | people getting laid off | employer layoffs", "jtsldl"],
+    ["layoff rate | layoffs rate | layoffs and discharges rate | rate of layoffs", "jtsldr"],
+    ["exports | exports of goods and services | American exports | exports data | export sales | how much America exports | exports abroad", "nominal_exports"],
+    ["imports of goods and services | American purchases from overseas", "nominal_imports"],
+    ["federal debt | national debt | government debt | government borrowing outstanding | national debt levels | federal debt outstanding | the government's debt", "Gross federal debt or debt held by the public?", ["federal_debt_gross","federal_debt_public"]],
+    ["tariff revenue | customs duties collected | tariff receipts | customs duties | revenue from tariffs | import duties collected | what tariffs bring in | money raised by tariffs", "federal_tariffs"],
+    ["dollar index | trade weighted dollar | broad dollar index | trade weighted exchange rate | broad US dollar | dollar strength | trade weighted US dollar | the dollar against trading partners", "dtwexbgs"],
+    ["consumer credit | consumer debt | consumer borrowing | credit consumers owe | consumer credit outstanding | consumer credit balances | total consumer credit | outstanding consumer loans", "totalsl"],
+    ["credit card delinquencies | credit card delinquency rate | past due credit cards | late credit card payments | late payments on cards | credit cards past due | missed credit card payments | card loan delinquency", "credit_card_delinquency"],
+    ["prices in the consumption deflator | inflation for personal spending | the Fed's preferred inflation measure", "headline"],
+    ["grocery prices | the cost of food | food prices", "cpi_food"],
+    ["plane ticket prices | airline tickets | airfare", "cpi_detail_setg01", "level"],
+    ["energy costs for households | energy inflation | the energy part of inflation", "cpi_energy"],
   ];
 
   const key=value=>value.toLowerCase().replace(/[’‘]/g,"'").replace(/'/g,"")
     .replace(/\br\s*\*/g,"r star")
     .replace(/\b(?:infaltoin|infaltion|inflaton)\b/g,"inflation")
     .replace(/\b(?:unemploymnt|unemployemnt)\b/g,"unemployment")
+    .replace(/\b(?:shwo|intrest|hosuing|mortage|payrols?|consmers?|wgaes|prcies|godos)\b/g,word=>({
+      shwo:"show",intrest:"interest",hosuing:"housing",mortage:"mortgage",payrol:"payroll",
+      payrols:"payrolls",consmer:"consumer",consmers:"consumers",wgaes:"wages",prcies:"prices",godos:"goods",
+    })[word])
     .replace(/\blabour\b/g,"labor").replace(/[^a-z0-9]+/g," ").trim();
   const subjects=new Map(rules.flatMap(([phrases,...target])=>phrases.split(" | ")
     .map(phrase=>[key(phrase).replace(/^the /,""),target])));
-  const requestLead=/^(?:(?:please|pls|plz) )*(?:show|shwo|chart|plot|plt|graph|display|find|pull up|bring up|any data on|any numbers on|what(?:s| is) (?:up|happening) with|do (?:we|you) (?:have (?:numbers|data) on|track)|(?:can|could|would) (?:i|we|you) (?:see|chart|plot|show me)|(?:got|have) anything on|(?:give|let) me(?: see)?|gimme|lemme see|what about|how bad is|i (?:want to see|was wondering about)|quick look at|which numbers (?:show|shwo)|where is|any way to see|trend in) /;
-  const questionFrame=/^(?:how(?:s| is) (.+) (?:looking|doing)|what does (.+) look like)$/;
-  const casualTail=/ (?:please|pls|plz|thanks|on a chart|in the us|in the data|by the numbers|lately|now|recently|these days|over time|as of today|this year|compared with before|in the (?:latest|current) (?:outlook|forecast|projection)|in the new numbers)$/;
+  const requestLead=/^(?:(?:please|pls|plz) )*(?:show|shwo|chart|plot|plt|graph|display|find|pull up|bring up|any data on|any numbers on|what(?:s| is) (?:up|happening) with|what happened to|do (?:we|you) (?:have (?:numbers|data) on|have|track)|(?:can|could|would) (?:i|we|you) (?:see|chart|plot|show me|show|get)|(?:got|have) anything on|got data for|(?:give|let) me(?: see)?|gimme|lemme see|what about|how bad is|(?:i )?want to see|i was wondering about|quick look at|which numbers (?:show|shwo)|where(?: is|s)|any way to see|trend (?:in|for)|look up|looking for|track|need|see|updated numbers on|recent readings on|latest on|how are we doing on|is there a chart of|got|get|history of) /;
+  const questionFrame=/^(?:how(?:s| is) (.+) (?:looking|doing)|what does (.+) look like|how has (.+) moved|how does (.+) look)$/;
+  const casualTail=/ (?:please|pls|plz|thanks|on a chart|in the us|in america|in the data|in recent data|by the numbers|lately|now|recently|these days|over time|as of today|compared with before|in the (?:latest|current) (?:outlook|forecast|projection)|in the new numbers)$/;
   const pandemicTail=/ (since (?:before )?(?:covid(?: 19)?|the pandemic)|before and after 2020)$/;
-  const recentTail=/ (?:(?:over|for) (?:the )?)?(?:the )?(?:past|last) (?:(\d+) (years?|months?)|(year)|few years)$/;
+  const recentTail=/ (?:(?:over|for) (?:the )?)?(?:the )?(?:past|last) (?:(\d+) (years?|months?)|(year)|(decade)|few years)$/;
+  const yearTail=/ (?:(?:for|in) ((?:19|20)\d{2})|(last|this) year)$/;
   const monthName="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
-  const sinceTail=new RegExp(" since ((?:(?:"+monthName+") )?(?:19|20)\\d{2})$");
+  const sinceTail=new RegExp("(?: since (?:the (?:start|beginning) of )?((?:(?:"+monthName+") )?(?:19|20)\\d{2})| (?:for|from) ((?:19|20)\\d{2}) onward)$");
   const monthTail=new RegExp(" in ("+monthName+")(?: ((?:19|20)\\d{2}))?$");
   const cumulative=/^(?:how much (?:prices have risen|more things cost)|price buildup|cpi gains|the rise in consumer prices)$/;
 
@@ -187,19 +207,29 @@ const ChartTopicRequests=(()=>{
     while (casualTail.test(subject) && !subjects.has(subject.replace(/^the /,"")))
       subject=subject.replace(casualTail,"");
     const leadingFrame=subject.match(questionFrame);
-    if (leadingFrame) subject=leadingFrame[1] || leadingFrame[2];
+    if (leadingFrame) subject=leadingFrame.slice(1).find(Boolean);
     let period;
     const since=subject.match(sinceTail), pandemic=subject.match(pandemicTail), recent=subject.match(recentTail);
+    const relative=subject.match(/ (this decade|since last year|over recent years)$/);
+    const calendarYear=subject.match(yearTail);
     const calendarMonth=subject.match(monthTail);
     if (since) {
       subject=subject.slice(0,since.index);
-      period={since:since[1]};
+      period={since:since[1] || since[2]};
     } else if (pandemic) {
       subject=subject.slice(0,pandemic.index);
       period={since:/before/.test(pandemic[1]) ? "2019" : "mar 2020"};
+    } else if (relative) {
+      subject=subject.slice(0,relative.index);
+      const year=new Date().getFullYear();
+      period=relative[1]==="over recent years" ? {months:36} :
+        {since:String(relative[1]==="this decade" ? Math.floor(year/10)*10 : year-1)};
+    } else if (calendarYear) {
+      subject=subject.slice(0,calendarYear.index);
+      period={calendarYear:calendarYear[1],previousYear:calendarYear[2]==="last"};
     } else if (recent) {
       subject=subject.slice(0,recent.index);
-      period={months:recent[1] ? Number(recent[1])*(recent[2][0]==="y" ? 12 : 1) : recent[3] ? 12 : 36};
+      period={months:recent[1] ? Number(recent[1])*(recent[2][0]==="y" ? 12 : 1) : recent[3] ? 12 : recent[4] ? 120 : 36};
     } else if (calendarMonth) {
       subject=subject.slice(0,calendarMonth.index);
       period={month:calendarMonth[1],year:calendarMonth[2]};
@@ -211,10 +241,12 @@ const ChartTopicRequests=(()=>{
     if (future)
       subject=subject.slice(0,future.index);
     const frame=subject.match(questionFrame);
-    if (frame) subject=frame[1] || frame[2];
+    if (frame) subject=frame.slice(1).find(Boolean);
+    while (casualTail.test(subject) && !subjects.has(subject.replace(/^the /,"")))
+      subject=subject.replace(casualTail,"");
     const exact=subject.replace(/^the /,"");
-    if (since && cumulative.test(subject)) return {ids:["cpi"],add,base:since[1]};
-    const rule=subjects.get(exact) || (exact.startsWith("us ") && subjects.get(exact.slice(3)));
+    if (since && cumulative.test(subject)) return {ids:["cpi"],add,base:period.since};
+    const rule=subjects.get(exact) || subjects.get(exact.replace(/^us (?:the )?/,""));
     if (!rule) return null;
     const [first,second]=rule;
     if (future && first!=="bls_projection_total" && !(Array.isArray(second) &&

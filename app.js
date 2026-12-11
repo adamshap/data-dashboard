@@ -9022,6 +9022,10 @@ function catalogTopicPeriod(window, through) {
   if (!window || !through) return {};
   if (window.months) return {months:window.months};
   if (window.since) return {period:[window.since,through]};
+  if ("calendarYear" in window) {
+    const year=window.calendarYear || new Date().getFullYear()-Number(window.previousYear);
+    return {period:[year+"-01",year+"-12"]};
+  }
   const year=Number(through.slice(0,4));
   if (window.fall) {
     const fallYear=year-Number(through.slice(5)<"09");

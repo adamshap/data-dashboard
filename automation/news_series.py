@@ -70,6 +70,11 @@ def fred_history(fetch, pack, group, source, specs):
 
 
 FRED_FEEDS = (
+    ("credit_delinquency", "Credit & financial conditions", "Federal Reserve Board", (
+        ("credit_card_delinquency", "DRCCLACBS", "Credit card loan delinquency rate · Commercial banks",
+         "Quarterly", "percent", "Percent of credit card loans",
+         "Share of credit card loan balances at U.S. commercial banks that are past due 30 days or more or in nonaccrual status. Seasonally adjusted.", 1),
+    )),
     ("national_profits", ECONOMY, "BEA", (
         ("corporate_profits", "A053RC1Q027SBEA", "Corporate profits from current production", "Quarterly", "usd_billions_saar", "Billions of current dollars, SAAR", "Profits before tax with inventory valuation and capital consumption adjustments. Seasonally adjusted annual rate.", 1),
         ("corporate_profits_after_tax", "CPATAX", "Corporate profits after tax", "Quarterly", "usd_billions_saar", "Billions of current dollars, SAAR", "After-tax profits with inventory valuation and capital consumption adjustments. Seasonally adjusted annual rate.", 1),

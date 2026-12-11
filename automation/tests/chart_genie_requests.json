@@ -342,5 +342,11 @@
   {"group": "Direct series labels", "request": "put the variable names next to the lines", "result": {"directLabels": true}},
   {"group": "Direct series labels", "setup": ["compare CPI and core PCE"], "request": "put label on chart", "checkPlotSize": true, "checkDirectLabelEdit": true, "result": {"directLabels": true}},
   {"group": "Direct series labels", "request": "pls put serise lables on the chrat", "result": {"directLabels": true}},
-  {"group": "Direct series labels", "setup": ["label each series directly", "make this a bar chart"], "request": "restore the legend", "result": {"directLabels": false}}
+  {"group": "Direct series labels", "setup": ["label each series directly", "make this a bar chart"], "request": "restore the legend", "result": {"directLabels": false}},
+  {"group": "Newspaper data requests", "request": "history of consumer prices for 2025", "result": {"series": ["cpi"], "start": "2025-01", "end": "2025-12"}},
+  {"group": "Newspaper data requests", "request": "got data for job gains since the start of 2024", "result": {"series": ["payems_change"], "start": "2024-01"}},
+  {"group": "Newspaper data requests", "request": "track mortage rates in America", "clarification": {"question": "Which mortgage rate?", "choices": ["30-year", "15-year"]}},
+  {"group": "Newspaper data requests", "request": "what happened to US workers laid off", "result": {"series": ["jtsldl"]}},
+  {"group": "Newspaper data requests", "request": "show late credit card payments since 2019", "result": {"series": ["credit_card_delinquency"], "start": "2019-01"}},
+  {"group": "Newspaper data requests", "request": "where is tariff revenue now", "result": {"series": ["federal_tariffs"]}}
 ]
