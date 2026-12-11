@@ -65,6 +65,7 @@ jobs:
         run: python automation/barometer.py --rebuild
       - name: Refresh the Chart Genie compensation series
         if: inputs.rebuild_barometer != true
+        id: compensation
         continue-on-error: true
         run: python automation/report_refresh.py "BEA compensation for Chart Genie" python -u automation/briefing_compensation.py
       - name: Refresh the Chart Genie BEA quantity indexes
@@ -112,7 +113,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Check for failed spending refresh steps
-        if: steps.fetch.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.quantity.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.compensation.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.quantity.outcome == 'failure'
         run: |
           echo 'See the failed refresh and its diagnostic in the run summary.'
           exit 1

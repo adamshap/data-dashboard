@@ -5,7 +5,9 @@ from io import StringIO
 import json
 import math
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from fred_download import read as read_source
 
 ROOT = Path(__file__).resolve().parents[1]
 DESTINATION = ROOT / 'assets/briefing-compensation.json'
@@ -38,8 +40,8 @@ def parse(text):
 
 
 def main():
-    with urlopen(Request(URL, headers={'User-Agent': 'Mozilla/5.0'}), timeout=35) as response:
-        values = parse(response.read().decode('utf-8-sig'))
+    raw = read_source(Request(URL, headers={'User-Agent': 'Mozilla/5.0'}), timeout=35)
+    values = parse(raw.decode('utf-8-sig'))
     if DESTINATION.exists() and max(values) < max(json.loads(DESTINATION.read_text(encoding='utf-8'))):
         raise ValueError('BEA compensation download ends before the saved history')
     raw = json.dumps(values, separators=(',', ':')) + '\n'

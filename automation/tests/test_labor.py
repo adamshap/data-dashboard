@@ -3,11 +3,30 @@ import json,sys,unittest,zipfile
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from unittest.mock import patch
+from unittest.mock import call, patch
+from urllib.error import HTTPError
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import labor
 
 class LaborTests(unittest.TestCase):
+    def test_fred_download_retries_timeouts_and_temporary_http_errors(self):
+        url = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE'
+        timeout = TimeoutError('Read timed out')
+        unavailable = HTTPError(url, 503, 'Unavailable', {}, BytesIO())
+        with patch('fred_download.request.urlopen', side_effect=[timeout, unavailable, BytesIO(b'csv')]) as opened, \
+             patch('fred_download.sleep') as delay:
+            self.assertEqual(labor.fetch(url), b'csv')
+            self.assertEqual(opened.call_count, 3)
+            self.assertEqual(delay.call_args_list, [call(5), call(15)])
+
+    def test_fred_download_preserves_errors_after_retry_limit(self):
+        url = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE'
+        with patch('fred_download.request.urlopen', side_effect=TimeoutError('Read timed out')) as opened, \
+             patch('fred_download.sleep'):
+            with self.assertRaises(TimeoutError):
+                labor.fetch(url)
+            self.assertEqual(opened.call_count, 3)
+
     def test_github_metadata_auth_is_not_sent_to_other_sources(self):
         with patch.dict(labor.os.environ,{'GH_TOKEN':'fixture-token'}),patch.object(labor.urllib.request,'urlopen') as opened:
             for url,expected in [('https://api.github.com/repos/hiring-lab/indeed-wage-tracker/commits','Bearer fixture-token'),('https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE',None)]:

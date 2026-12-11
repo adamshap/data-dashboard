@@ -16,6 +16,7 @@ from update import rates, clean
 from source_releases import text, day
 from pressure_indicators import SHORTAGE_URL,SHORTAGE_PAGE,LABOR_SHORTAGE,parse_shortages
 from browser_data import public_labor_snapshot
+from fred_download import read as read_source
 
 ROOT=Path(__file__).resolve().parents[1]
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/wage-growth-tracker/wage-growth-data.xlsx'
@@ -39,7 +40,7 @@ def fetch(url):
     if urlsplit(url).hostname=='api.github.com' and os.environ.get('GH_TOKEN'):
         headers['Authorization']='Bearer '+os.environ['GH_TOKEN']
     req=urllib.request.Request(url,headers=headers)
-    with urllib.request.urlopen(req,timeout=40) as response:return response.read()
+    return read_source(req, timeout=40)
 
 def unchanged_release(previous,dates,s):
     old=next((v for v in previous.get('series',[]) if v['id']==s['id']),None)

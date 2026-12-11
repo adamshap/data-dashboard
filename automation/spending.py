@@ -22,6 +22,7 @@ from source_releases import day, text, match, record, collect
 from michigan_release import MICHIGAN_HOME, with_latest_release
 from beige_book import BEIGE_URL,BEIGE_PAGE,BEIGE_SOURCE,parse_beige
 from census_constraints import SOURCE as CENSUS_CONSTRAINTS, SPECS as CENSUS_CONSTRAINT_SPECS, updates as census_constraint_updates
+from fred_download import read as read_source
 
 ROOT=Path(__file__).resolve().parents[1]
 BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
@@ -188,7 +189,7 @@ NOMINAL_IDS={key for _,keys,_ in NOMINAL_GROUPS for key in keys}
 
 def fetch(url, timeout=45):
     req=urllib.request.Request(url,headers={'User-Agent':'Real-spending-dashboard/1.0','Cache-Control':'no-cache'})
-    with urllib.request.urlopen(req,timeout=timeout) as response:return response.read()
+    return read_source(req, timeout=timeout)
 
 
 def ordered(values):
