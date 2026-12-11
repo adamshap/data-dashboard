@@ -9350,7 +9350,7 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
       parsed?.action==="basketOrComparison" || parsed?.action==="scatterPlot") return null;
   const compare=parsed?.action==="compare";
   const stock=parsed?.action==="stockIndex";
-  const exactName=/^(?:(?:lfpr?|labor force participation(?: rate)?)[ ·-]+(?:mothers|fathers) with children under 18|(?:non)?marketable debt held by the public|real personal consumption expenditures|pce price index|shelter inflation)$/i;
+  const exactName=/^(?:(?:non)?marketable debt held by the public|real personal consumption expenditures|pce price index|shelter inflation)$/i;
   if (stock && (parsed.indexes.includes("NASDAQ100") || parsed.indexes.length>1)) return null;
   let phrase=input.trim().replace(/[?.!]+$/,"").replace(/\s+/g," ");
   if (/^(?:add|include|overlay|remove|change|label|normalize|residualize|scatter|take|shade|set|make)\b/i.test(phrase))
@@ -9360,7 +9360,8 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
   const period=trailing?.[1] ? {period:[trailing[1],null]} : trailing?.[2] ?
     {months:Number(trailing[2])*(trailing[3].toLowerCase().startsWith("year")?12:1)} : {};
   if (trailing) phrase=phrase.slice(0,trailing.index);
-  const sides=phrase.split(/ (?:v\.?|vs\.?|versus|verssu|verus|against|alongside) /i);
+  const comparisonSeparator=/ (?:v\.?|vs\.?|versus|verssu|verus|against|alongside) /i;
+  const sides=phrase.split(comparisonSeparator);
   const education=/\bless than (?:a )?high school\b/i;
   const resolveOperand=side=>{
     if (/^(?:u\.?s\.?|national) unemployment rate$/i.test(side)) return resolve("unemployment rate");
@@ -9380,8 +9381,9 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
   }
   if (sides.length!==2 || sides.some(side=>!side)) return null;
   const existingPair=compare || stock && parsed.macro?.length;
+  const splitInsideName=compare && [parsed.series,parsed.other].some(side=>side && comparisonSeparator.test(side));
   if (existingPair && !sides.some(side=>exactName.test(side)) &&
-      !(compare && /^give me /i.test(parsed.series))) return null;
+      !splitInsideName && !(compare && /^give me /i.test(parsed.series))) return null;
   const hits=sides.map(resolveOperand);
   const [first,second]=hits.map(hit=>hit?.series);
   if (!first || !second) {
