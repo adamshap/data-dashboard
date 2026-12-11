@@ -384,6 +384,8 @@
   {"group": "Three-month inflation", "request": "show core services cpi in 3m annualized", "result": {"rendered": ["cpi_services_ex_energy"], "analysis": {"kind": "periodGrowth", "window": 3, "frequency": "month", "annualize": true}}},
   {"group": "Job openings and postings", "request": "plot hwi series", "result": {"series": ["barnichon_hwi"], "start": "1951-01", "end": "2014-12"}},
   {"group": "Job openings and postings", "request": "Barnichon’s Help-Wanted Index", "result": {"series": ["barnichon_hwi"]}},
+  {"group": "Job openings and postings", "request": "barnichon help waned", "result": {"series": ["barnichon_hwi"], "start": "1951-01", "end": "2014-12"}},
+  {"group": "Job openings and postings", "request": "show Régis Barnichon’s help-wantd index", "result": {"series": ["barnichon_hwi"]}},
   {"group": "Job openings and postings", "request": "plot job posting series", "result": {"series": ["job_postings_indeed"]}},
   {"group": "Job openings and postings", "request": "plot U.S. job openings", "result": {"series": ["jtsjol"]}},
   {"group": "Job openings and postings", "request": "show job openings level", "result": {"series": ["jtsjol"]}},

@@ -56,7 +56,7 @@ const ChartTopicRequests=(()=>{
     ["job openings | job opening | job openings series | job openings level | job openings count | total job openings | total nonfarm job openings | jolts job openings | jolts openings | open jobs | number of open jobs | job vacancies | total vacancies | unfilled jobs | how many vacancies | how many openings employers have | jobs waiting to be filled | number of job vacancies | vacant positions | number of unfilled positions", "jtsjol"],
     ["private job openings | private sector job openings | private sector vacancies | job openings in the private sector | total private job openings", "jts1000jol"],
     ["private job openings rate | private sector job openings rate | private sector vacancy rate | job openings rate in the private sector | total private job openings rate", "jts1000jor"],
-    ["hwi | hwi series | barnichon hwi | barnichons hwi | regis barnichon hwi | regis barnichons hwi | help wanted index | composite help wanted index | help wanted advertising index | barnichon help wanted index | barnichons help wanted index | barnichon composite help wanted index | historical help wanted index", "barnichon_hwi"],
+    ["hwi | hwi series | barnichon hwi | barnichons hwi | regis barnichon hwi | regis barnichons hwi | help wanted | help wanted series | help wanted index | composite help wanted index | help wanted advertising index | barnichon help wanted | barnichons help wanted | regis barnichon help wanted | regis barnichons help wanted | barnichon help wanted series | barnichon help wanted index | barnichons help wanted index | regis barnichon help wanted index | regis barnichons help wanted index | barnichon composite help wanted index | historical help wanted index", "barnichon_hwi"],
     ["job posting | job postings | job posting series | job postings series | job postings index | online job posting | online job postings | online job ads | online job listings | indeed job postings | indeed job postings index | indeed postings | indeed hiring lab job postings", "job_postings_indeed"],
     ["treasury bills | short-term federal borrowing | short-dated government debt", "Treasury bill yields or amount outstanding?", ["treasury_3m", "treasury_debt_bills_total"]],
     ["outstanding t bills", "treasury_debt_bills_total"],
@@ -200,7 +200,8 @@ const ChartTopicRequests=(()=>{
       shwo:"show",intrest:"interest",hosuing:"housing",mortage:"mortgage",payrol:"payroll",
       payrols:"payrolls",consmer:"consumer",consmers:"consumers",wgaes:"wages",prcies:"prices",godos:"goods",
     })[word])
-    .replace(/\blabour\b/g,"labor").replace(/[^a-z0-9]+/g," ").trim();
+    .replace(/\brégis\b/g,"regis").replace(/\blabour\b/g,"labor").replace(/[^a-z0-9]+/g," ")
+    .replace(/\bhelp\s*(?:wanted|waned|wantd|wated|wnted|wantedd)\b/g,"help wanted").trim();
   const subjects=new Map(rules.flatMap(([phrases,...target])=>phrases.split(" | ")
     .map(phrase=>[key(phrase).replace(/^the /,""),target])));
   const requestLead=/^(?:(?:please|pls|plz) )*(?:show|shwo|chart|plot|plt|graph|display|find|pull up|bring up|any data on|any numbers on|what(?:s| is) (?:up|happening) with|what happened to|do (?:we|you) (?:have (?:numbers|data) on|have|track)|(?:can|could|would) (?:i|we|you) (?:see|chart|plot|show me|show|get)|(?:got|have) anything on|got data for|(?:give|let) me(?: see)?|gimme|lemme see|what about|how bad is|(?:i )?want to see|i was wondering about|quick look at|which numbers (?:show|shwo)|where(?: is|s)|any way to see|trend (?:in|for)|look up|looking for|track|need|see|updated numbers on|recent readings on|latest on|how are we doing on|is there a chart of|got|get|history of) /;
