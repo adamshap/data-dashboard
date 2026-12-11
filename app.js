@@ -9001,6 +9001,7 @@ function catalogTopicCommand(input, parsed) {
   if (typeof ChartTopicRequests==="undefined" || !data) return null;
   const request=ChartTopicRequests.match(input);
   if (!request) return null;
+  if (parsed?.action==="demographics" && parsed.groups?.length) return parsed;
   if (request.ids[0]==="@market") {
     if (parsed===undefined) return parsed;
     const index=data.series.find(item=>item.id==="SP500");
@@ -9042,9 +9043,10 @@ async function runChartCommand(input,prepared) {
     if (chicago) return chicago;
   }
   if (chartGenie && !chartLabel) {
+    if (prepared===undefined && typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input))
+      prepared=await interpretChartGenie(input);
     const topic=catalogTopicCommand(input,prepared);
     if (topic) prepared=topic;
-    else if (topic===undefined) prepared=catalogTopicCommand(input,await interpretChartGenie(input));
   }
   if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && (prepared?.action==="quarterlyGDPOnly" || monthlyFrequencyWording.test(input) ||
       ["monthly","annualized"].includes(prepared?.rate))) {
