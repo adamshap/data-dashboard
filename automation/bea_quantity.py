@@ -13,7 +13,9 @@ import json
 import math
 from pathlib import Path
 import re
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from fred_download import read as read_source
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://apps.bea.gov/national/Release/XLS/"
@@ -232,8 +234,7 @@ def snapshot(records):
 
 
 def fetch(url):
-    with urlopen(Request(url,headers={"User-Agent":"Chart Genie BEA quantity catalog"}),timeout=50) as response:
-        return response.read()
+    return read_source(Request(url,headers={"User-Agent":"Chart Genie BEA quantity catalog"}),timeout=50)
 
 
 def industry_indexes(local, table):

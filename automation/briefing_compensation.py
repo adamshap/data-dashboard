@@ -1,12 +1,17 @@
 """Refresh the monthly BEA compensation level used by Chart Genie."""
 import csv
 from datetime import date, datetime
-from io import StringIO
+from decimal import Decimal, ROUND_HALF_UP
+from contextlib import closing
+from io import BytesIO, StringIO
 import json
 import math
 from pathlib import Path
 from urllib.request import Request
 
+from openpyxl import load_workbook
+
+from bea_quantity import BOOKS, period_date
 from fred_download import read as read_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,9 +44,30 @@ def parse(text):
     return values
 
 
+def parse_workbook(raw):
+    with closing(load_workbook(BytesIO(raw), read_only=True, data_only=True)) as book:
+        rows = iter(book['T20600-M'].values)
+        next(rows)
+        if 'Millions of dollars' not in next(rows)[0]:
+            raise ValueError('Unexpected BEA compensation units')
+        months = next(row for row in rows if row[0] == 'Line')
+        compensation = next(row for row in rows if row[2] == 'A033RC')
+        csv_data = 'observation_date,W209RC1\n' + ''.join(
+            f"{month}-01,{(Decimal(str(amount)) / 1000).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}\n"
+            for period, amount in zip(months[3:], compensation[3:])
+            if (month := period_date(period, 'Monthly')) and isinstance(amount, (int, float))
+        )
+    return parse(csv_data)
+
+
 def main():
-    raw = read_source(Request(URL, headers={'User-Agent': 'Mozilla/5.0'}), timeout=35)
-    values = parse(raw.decode('utf-8-sig'))
+    try:
+        raw = read_source(Request(BOOKS['nipa2']), timeout=45)
+        values = parse_workbook(raw)
+    except (OSError, ValueError, KeyError, StopIteration) as error:
+        print(f'BEA compensation workbook unavailable ({error}); trying FRED.', flush=True)
+        raw = read_source(Request(URL, headers={'User-Agent': 'Mozilla/5.0'}), timeout=35)
+        values = parse(raw.decode('utf-8-sig'))
     if DESTINATION.exists() and max(values) < max(json.loads(DESTINATION.read_text(encoding='utf-8'))):
         raise ValueError('BEA compensation download ends before the saved history')
     raw = json.dumps(values, separators=(',', ':')) + '\n'
