@@ -46,7 +46,11 @@ const ChartTopicRequests=(()=>{
     ["shiller valuation | stock prices versus long-run earnings | how expensive stocks are compared with earnings | cyclically adjusted stock valuations | stock market valuation over the cycle", "shiller_cape"],
     ["inflation priced into bonds | where bond traders see inflation | market inflation expectations | what markets expect prices to do | inflation investors expect", "Which horizon for market inflation expectations?", ["exp_market_1", "exp_market_5", "exp_market_10", "exp_market_5_5"]],
     ["how much banks are lending | loans from commercial banks | bank lending | bank credit to customers | credit on bank balance sheets", "loans"],
-    ["open jobs | unfilled jobs | how many vacancies | how many openings employers have | jobs waiting to be filled | number of job vacancies | vacant positions | number of unfilled positions", "jtsjol"],
+    ["job openings | job opening | job openings series | job openings level | job openings count | total job openings | total nonfarm job openings | jolts job openings | jolts openings | open jobs | number of open jobs | job vacancies | total vacancies | unfilled jobs | how many vacancies | how many openings employers have | jobs waiting to be filled | number of job vacancies | vacant positions | number of unfilled positions", "jtsjol"],
+    ["private job openings | private sector job openings | private sector vacancies | job openings in the private sector | total private job openings", "jts1000jol"],
+    ["private job openings rate | private sector job openings rate | private sector vacancy rate | job openings rate in the private sector | total private job openings rate", "jts1000jor"],
+    ["hwi | hwi series | barnichon hwi | barnichons hwi | regis barnichon hwi | regis barnichons hwi | help wanted index | composite help wanted index | help wanted advertising index | barnichon help wanted index | barnichons help wanted index | barnichon composite help wanted index | historical help wanted index", "barnichon_hwi"],
+    ["job posting | job postings | job posting series | job postings series | job postings index | online job posting | online job postings | online job ads | online job listings | indeed job postings | indeed job postings index | indeed postings | indeed hiring lab job postings", "job_postings_indeed"],
     ["treasury bills | short-term federal borrowing | short-dated government debt", "Treasury bill yields or amount outstanding?", ["treasury_3m", "treasury_debt_bills_total"]],
     ["outstanding t bills", "treasury_debt_bills_total"],
     ["what short government paper pays", "treasury_3m"],
@@ -54,7 +58,8 @@ const ChartTopicRequests=(()=>{
     ["how fast job seekers find work | the job finding rate | unemployed people finding jobs | getting a job after unemployment | share of the jobless who find work | shares of the jobless who find work", "lns17100000_rate"],
     ["weeks it takes to find work", "Chart a related measure of unemployment duration or job finding?", ["uempmean", "uempmed", "lns17100000_rate"]],
     ["job market tightness | how tight hiring is", "Which measure of labor market tightness?", ["vacancy_unemployment", "unrate", "jtsqur"]],
-    ["jobs per unemployed worker | vacancies versus job seekers | job openings per person out of work", "vacancy_unemployment"],
+    ["jobs per unemployed worker | vacancies per job seeker | job openings per unemployed worker | job openings per person out of work", "vacancy_unemployment"],
+    ["vacancies versus job seekers", "@compare", ["jtsjol","unemploy"]],
     ["inflation businesses expect | what firms expect prices to do | business inflation expectations | price expectations at companies | where employers think inflation is headed", "exp_bie"],
     ["the outlook for inflation | inflation forecast | expected inflation ahead | how much inflation is forecast", "Which inflation forecast?", ["headline_pce_nowcast", "exp_spf_pce_next", "exp_spf_core_pce_next"]],
     ["where the fed sees prices headed | fed inflation forecast | fomc inflation forecast", "Would you like an available inflation forecast from the Survey of Professional Forecasters?", ["exp_spf_pce_next", "exp_spf_core_pce_next"]],
@@ -81,7 +86,7 @@ const ChartTopicRequests=(()=>{
     ["broad unemployment | hidden joblessness | underemployment | unemployment including discouraged workers | the wider jobless rate", "u6rate"],
     ["output per hour | how much workers produce per hour | labor productivity | how efficiently americans work | productivity growth", "productivity_nonfarm"],
     ["labor cost per unit of output | unit labor costs | labor costs adjusted for productivity | what labor costs per unit produced | cost of labor per unit", "ulcnfb"],
-    ["the rate of open jobs | vacancy rate | job openings as a share of jobs | the share of positions unfilled | job openings rate", "jtsjor"],
+    ["the rate of open jobs | the rate of job openings | rate of job openings | vacancy rate | jolts vacancy rate | jolts job openings rate | job openings as a share of jobs | the share of positions unfilled | job openings rate | job opening rate", "jtsjor"],
     ["pay by education | how much degree holders earn | weekly earnings by schooling | the pay gap by education | weekly pay by highest degree", "Which education group?", ["leu0252916700q", "leu0252917300q", "leu0254929400q", "leu0252918500q"]],
     ["weekly pay for college women | what women with a college degree earn | college-educated women's weekly earnings | college graduate women's pay | women with degrees and their weekly wages", "leu0252926500q"],
     ["the energy part of inflation | consumer fuel and power prices | energy costs for households | energy cpi | energy inflation", "cpi_energy"],
@@ -247,7 +252,7 @@ const ChartTopicRequests=(()=>{
       subject=subject.replace(casualTail,"");
     const exact=subject.replace(/^the /,"");
     if (since && cumulative.test(subject)) return {ids:["cpi"],add,base:period.since};
-    const rule=subjects.get(exact) || subjects.get(exact.replace(/^us (?:the )?/,""));
+    const rule=subjects.get(exact) || subjects.get(exact.replace(/^(?:us|u s) (?:the )?/,""));
     if (!rule) return null;
     const [first,second]=rule;
     if (future && first!=="bls_projection_total" && !(Array.isArray(second) &&

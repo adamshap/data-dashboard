@@ -25,6 +25,10 @@ CENSUS_PAGE='https://www.census.gov/programs-surveys/qpc/data/tables.html'
 ADP_PAGE='https://payinsights.adp.com/'
 ADP_JSON=ADP_PAGE+'us_pay_insights_production.json'
 INDEED='https://raw.githubusercontent.com/hiring-lab/indeed-wage-tracker/main/'
+INDEED_POSTINGS_PAGE='https://github.com/hiring-lab/job_postings_tracker'
+INDEED_POSTINGS_URL='https://raw.githubusercontent.com/hiring-lab/job_postings_tracker/master/US/aggregate_job_postings_US.csv'
+BARNICHON_HWI_URL='https://www.frbsf.org/wp-content/uploads/sites/4/HWI_index.txt'
+BARNICHON_HWI_PAPER='https://doi.org/10.1016/j.econlet.2010.08.029'
 WEATHER_PAGE='https://www.frbsf.org/research-and-insights/data-and-indicators/weather-adjusted-employment-change/'
 WEATHER_XLSX='https://www.frbsf.org/wp-content/uploads/weather-adjustment-time-series.xlsx'
 WEATHER_SOURCE='SF Fed · Weather-adjusted payrolls'
@@ -407,6 +411,39 @@ def parse_caldara_labor(raw):
     return [measure(spec,original['_levels'],original['source'],reported=True,unit='index_level',definition=original['definition'])]
 
 
+def parse_barnichon_hwi(raw):
+    lines=raw.decode('utf-8-sig').splitlines()
+    header=next(i for i,line in enumerate(lines) if line.split()==['Date','composite','HWI'])
+    rows=[line.split() for line in lines[header+1:] if line.strip()]
+    dates=pd.to_datetime([date for date,_ in rows],format='%YM%m').to_period('M')
+    if not len(dates) or dates[0]!=pd.Period('1951-01') or not dates.equals(pd.period_range(dates[0],dates[-1],freq='M')):
+        raise ValueError('Unexpected coverage in the Barnichon HWI file')
+    values=pd.Series([float(value) for _,value in rows],index=dates)
+    spec=dict(id='barnichon_hwi',name='Barnichon Composite Help-Wanted Index',group='Vacancies · Help-wanted advertising',
+        level_unit='Index',seasonal_adjustment='As published')
+    item=measure(spec,values,'Barnichon (2010)',reported=True,unit='index_level',
+        definition='Historical U.S. index of print and online help-wanted advertising. Régis Barnichon (2010), “Building a composite Help-Wanted Index,” Economics Letters 109(3), 175–178.')
+    return {**item,'source_url':BARNICHON_HWI_PAPER,'historical_start':str(dates[0])}
+
+
+def parse_indeed_postings(raw):
+    data=pd.read_csv(BytesIO(raw))
+    total=data.loc[(data['jobcountry']=='US') & (data['variable']=='total postings')]
+    dates=pd.DatetimeIndex(pd.to_datetime(total['date'],format='%Y-%m-%d'))
+    if not len(dates) or not dates.equals(pd.date_range(dates[0],dates[-1],freq='D')):
+        raise ValueError('Missing, duplicate or unordered dates in Indeed total job postings')
+    daily=pd.Series(pd.to_numeric(total['indeed_job_postings_index_SA']).to_numpy(),index=dates)
+    if not np.isfinite(daily).all():
+        raise ValueError('Invalid values in Indeed total job postings')
+    values=daily.groupby(dates.to_period('M')).mean()
+    spec=dict(id='job_postings_indeed',name='Indeed U.S. Job Postings Index',group='Vacancies · Help-wanted advertising',
+        level_unit='Index (Feb. 1, 2020 = 100)',seasonal_adjustment='SA')
+    item=measure(spec,values,'Indeed Hiring Lab',reported=True,unit='index_level',
+        definition='Monthly average of the daily seasonally adjusted U.S. total job postings index on Indeed. The latest month can be partial. February 1, 2020 = 100.')
+    return {**item,'source_url':INDEED_POSTINGS_PAGE,'source_license':'https://creativecommons.org/licenses/by/4.0/',
+        'source_as_of':dates[-1].date().isoformat(),'partial_month':not dates[-1].is_month_end,'benchmark_unavailable':True}
+
+
 def run(cache=None):
     previous=json.loads((ROOT/'labor-data.json').read_text()) if (ROOT/'labor-data.json').exists() else {}
     catalog=json.loads((ROOT/'automation/labor-catalog.json').read_text());errors=[]
@@ -436,6 +473,8 @@ def run(cache=None):
     tasks.append(('Census labor shortages',lambda:qpc_updates(previous,get)))
     tasks.append(('Caldara labor shortages',lambda:parse_caldara_labor(get(SHORTAGE_URL))))
     tasks.append(('SF Fed weather-adjusted payrolls',lambda:[weather_adjusted_payrolls(get)]))
+    tasks.append(('Barnichon Help-Wanted Index',lambda:[parse_barnichon_hwi(get(BARNICHON_HWI_URL))]))
+    tasks.append(('Indeed job postings',lambda:[parse_indeed_postings(get(INDEED_POSTINGS_URL))]))
     def adp():
         metadata=json.loads(get(ADP_JSON));link=urljoin(ADP_PAGE,metadata['reportDownloadLink'])
         values=parse_adp(get(link));stamp=re.search(r'/us_wage/(\d{8})/',metadata['reportDownloadLink'])[1]

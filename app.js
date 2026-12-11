@@ -1983,8 +1983,9 @@ function renderSources() {
         members=members.filter(s=>selected.includes(s.id));
       }
       if (!members.length) continue;
-      if (source.genieOnly) {
-        for (const s of members) {
+      const detailed=source.genieOnly ? members : members.filter(s=>["barnichon_hwi","job_postings_indeed"].includes(s.id));
+      if (detailed.length) {
+        for (const s of detailed) {
           const p=document.createElement("p");
           p.append(legendSeriesName(s)+": "+s.definition+" ");
           const url=seriesSourceWebsite(s,data);
@@ -1997,7 +1998,8 @@ function renderSources() {
           }
           host.append(p);
         }
-        continue;
+        members=members.filter(s=>!detailed.includes(s));
+        if (!members.length) continue;
       }
       const p=document.createElement("p"),link=document.createElement("a");
       link.href=source.page;link.textContent=source.origin;
@@ -5075,6 +5077,11 @@ const preferredCommandSeries=new Map([
   ["number of unemployed people","unemploy"],["people looking for work","unemploy"],["job openings","jtsjol"],
   ["hiring rate","jtshir"],["hire rate","jtshir"],["hires rate","jtshir"],["quit rate","jtsqur"],["layoff rate","jtsldr"],
   ["vacancy unemployment ratio","vacancy_unemployment"],["vacancies","jtsjol"],["number of job openings","jtsjol"],["job openings rate","jtsjor"],["vacancy rate","jtsjor"],
+  ["total vacancies","jtsjol"],["job vacancies","jtsjol"],["open jobs","jtsjol"],["jolts openings","jtsjol"],
+  ["private sector job openings","jts1000jol"],["private sector job openings rate","jts1000jor"],
+  ["hwi","barnichon_hwi"],["barnichon hwi","barnichon_hwi"],["barnichons hwi","barnichon_hwi"],
+  ["help wanted index","barnichon_hwi"],["composite help wanted index","barnichon_hwi"],["barnichons help wanted index","barnichon_hwi"],
+  ["job posting","job_postings_indeed"],["job postings","job_postings_indeed"],["online job postings","job_postings_indeed"],["indeed job postings","job_postings_indeed"],
   ["cbo natural rate","nrou"],["natural rate of unemployment","nrou"],["cbo natural rate of unemployment","nrou"],
   ["cbo noncyclical unemployment rate","nrou"],
   ...["supercore","super core","supercore PCE","super core PCE","supercore inflation","super core inflation",
@@ -9329,6 +9336,7 @@ function catalogTopicCommand(input, parsed) {
       reason:question,addToChart:request.add};
   const item=picked || items[0];
   const window=item.projection_range ? {period:item.projection_range}
+    : item.historical_start && !request.period && !request.add ? {period:[item.historical_start,item.through]}
     : request.period?.month && ["Annual","Quarterly"].includes(item.frequency)
       ? {period:[(request.period.year || item.through.slice(0,4))+"-01",
                  (request.period.year || item.through.slice(0,4))+"-12"]}

@@ -381,5 +381,14 @@
   {"group": "Three-month inflation", "request": "Show core pce services series in 3m annualized", "result": {"rendered": ["core_services"], "analysis": {"kind": "periodGrowth", "window": 3, "frequency": "month", "annualize": true}}},
   {"group": "Three-month inflation", "request": "Show core services pce in 3m annualized", "result": {"rendered": ["core_services"], "analysis": {"kind": "periodGrowth", "window": 3, "frequency": "month", "annualize": true}}},
   {"group": "Three-month inflation", "request": "show core goods pce in 3m annualized", "result": {"rendered": ["core_goods"], "analysis": {"kind": "periodGrowth", "window": 3, "frequency": "month", "annualize": true}}},
-  {"group": "Three-month inflation", "request": "show core services cpi in 3m annualized", "result": {"rendered": ["cpi_services_ex_energy"], "analysis": {"kind": "periodGrowth", "window": 3, "frequency": "month", "annualize": true}}}
+  {"group": "Three-month inflation", "request": "show core services cpi in 3m annualized", "result": {"rendered": ["cpi_services_ex_energy"], "analysis": {"kind": "periodGrowth", "window": 3, "frequency": "month", "annualize": true}}},
+  {"group": "Job openings and postings", "request": "plot hwi series", "result": {"series": ["barnichon_hwi"], "start": "1951-01", "end": "2014-12"}},
+  {"group": "Job openings and postings", "request": "Barnichon’s Help-Wanted Index", "result": {"series": ["barnichon_hwi"]}},
+  {"group": "Job openings and postings", "request": "plot job posting series", "result": {"series": ["job_postings_indeed"]}},
+  {"group": "Job openings and postings", "request": "plot U.S. job openings", "result": {"series": ["jtsjol"]}},
+  {"group": "Job openings and postings", "request": "show job openings level", "result": {"series": ["jtsjol"]}},
+  {"group": "Job openings and postings", "request": "show the rate of job openings", "result": {"series": ["jtsjor"]}},
+  {"group": "Job openings and postings", "request": "show private sector job openings rate", "result": {"series": ["jts1000jor"]}},
+  {"group": "Job openings and postings", "request": "vacancies versus job seekers", "result": {"series": ["jtsjol", "unemploy"]}},
+  {"group": "Job openings and postings", "request": "compare job openings and job postings", "result": {"series": ["jtsjol", "job_postings_indeed"]}}
 ]
