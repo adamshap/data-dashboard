@@ -12,6 +12,10 @@ const ChartTopicRequests=(()=>{
     ["sales of existing homes | used house sales | resale housing sales | how many older homes sold | existing houses changing hands | how many existing homes sold | existing housing sales | secondhand home sales | home resales", "redfin_existing_home_sales"],
     ["consumer mood | how shoppers feel | michigan sentiment | consumer confidence | what households think of the economy", "consumer_sentiment"],
     ["where consumers think prices are headed | expected price growth | household inflation expectations | what shoppers think inflation will be | how much people expect prices to rise", "Which household inflation expectation?", ["exp_ny_1", "exp_mich_1", "exp_mich_5_10", "exp_ny_3", "exp_ny_5"]],
+    ["5 year inflation expectations | 5 year ahead inflation expectations | 5 year expected inflation | 5 year household inflation expectations | 5 year consumer inflation expectations | inflation expectations 5 year | inflation expectations in 5 years | inflation expectations over 5 years | NY Fed 5 year inflation expectations | NY Fed 5 year ahead inflation expectations | New York Fed 5 year inflation expectations | 5 year NY Fed inflation expectations", "exp_ny_5"],
+    ["Michigan 5 year inflation expectations | Michigan 5 year ahead inflation expectations | Michigan 5 to 10 year inflation expectations | 5 year Michigan inflation expectations", "exp_mich_5_10"],
+    ["Cleveland Fed 5 year inflation expectations | Cleveland Fed 5 year ahead inflation expectations | 5 year Cleveland Fed inflation expectations", "exp_cleveland_5"],
+    ["5 year market inflation expectations | 5 year Treasury inflation expectations | 5 year breakeven inflation expectations", "exp_market_5"],
     ["trade deficit | the us trade gap | our import-export gap | how out of balance trade is | exports minus imports", "bopgstb"],
     ["imports for ai buildouts | imports exposed to data centers | ai-sensitive imports | foreign gear for server farms | imports tied to ai infrastructure", "ai_sensitive_imports"],
     ["spending tied to data centers | data center construction spending | investment in data centers", "real_data_centers"],
@@ -201,7 +205,8 @@ const ChartTopicRequests=(()=>{
       payrols:"payrolls",consmer:"consumer",consmers:"consumers",wgaes:"wages",prcies:"prices",godos:"goods",
     })[word])
     .replace(/\brégis\b/g,"regis").replace(/\blabour\b/g,"labor").replace(/[^a-z0-9]+/g," ")
-    .replace(/\bhelp\s*(?:wanted|waned|wantd|wated|wnted|wantedd)\b/g,"help wanted").trim();
+    .replace(/\bhelp\s*(?:wanted|waned|wantd|wated|wnted|wantedd)\b/g,"help wanted")
+    .replace(/\bfive (years?)\b/g,"5 $1").replace(/\b5\s*(?:y|yr|yrs)\b/g,"5 year").trim();
   const subjects=new Map(rules.flatMap(([phrases,...target])=>phrases.split(" | ")
     .map(phrase=>[key(phrase).replace(/^the /,""),target])));
   const requestLead=/^(?:(?:please|pls|plz) )*(?:show|shwo|chart|plot|plt|graph|display|find|pull up|bring up|any data on|any numbers on|what(?:s| is) (?:up|happening) with|what happened to|do (?:we|you) (?:have (?:numbers|data) on|have|track)|(?:can|could|would) (?:i|we|you) (?:see|chart|plot|show me|show|get)|(?:got|have) anything on|got data for|(?:give|let) me(?: see)?|gimme|lemme see|what about|how bad is|(?:i )?want to see|i was wondering about|quick look at|which numbers (?:show|shwo)|where(?: is|s)|any way to see|trend (?:in|for)|look up|looking for|track|need|see|updated numbers on|recent readings on|latest on|how are we doing on|is there a chart of|got|get|history of) /;

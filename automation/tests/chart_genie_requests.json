@@ -404,5 +404,11 @@
   {"group": "WSJ December coverage", "request": "financial conditions vs 10-year breakeven", "result": {"series": ["nfci", "exp_market_10"]}},
   {"group": "WSJ December coverage", "request": "show gas prices", "result": {"series": ["cpi_detail_setb01"], "rates": {"cpi_detail_setb01": "level"}}},
   {"group": "WSJ December coverage", "request": "CPI gasoline prices", "result": {"series": ["cpi_detail_setb01"], "rates": {"cpi_detail_setb01": "level"}}},
-  {"group": "WSJ December coverage", "request": "share of PCE categories above 3%", "result": {"series": ["pce_breadth_raw_ge3"]}}
+  {"group": "WSJ December coverage", "request": "share of PCE categories above 3%", "result": {"series": ["pce_breadth_raw_ge3"]}},
+  {"group": "Five-year inflation expectations", "request": "5 year inflation expectations", "result": {"series": ["exp_ny_5"]}},
+  {"group": "Five-year inflation expectations", "request": "show 5y inflation expectations", "result": {"series": ["exp_ny_5"]}},
+  {"group": "Five-year inflation expectations", "request": "add five-year ahead inflation expectations", "setup": ["show core PCE"], "result": {"series": ["core","exp_ny_5"]}},
+  {"group": "Five-year inflation expectations", "request": "Michigan 5 year inflation expectations", "result": {"series": ["exp_mich_5_10"]}},
+  {"group": "Five-year inflation expectations", "request": "Cleveland Fed 5 year inflation expectations", "result": {"series": ["exp_cleveland_5"]}},
+  {"group": "Five-year inflation expectations", "request": "5 year market inflation expectations", "result": {"series": ["exp_market_5"]}}
 ]
