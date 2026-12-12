@@ -689,9 +689,9 @@ function briefSeriesDefinition(s) {
   if (s.measure_type==="breadth" && s.family==="CPI" && s.omitted_categories) {
     const partial=s.omitted_categories[s.through];
     return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+
-      " share of CPI categories meeting the 12-month inflation threshold. "+
-      (partial ? month(s.through)+" covers 63 of 64 categories"+(partial==="SETE" ? ", excluding motor vehicle insurance" : "")+
-        " because one year-earlier price is missing." : "Uses 64 categories, or 63 when one year-earlier price is missing.");
+      " share meeting the 12-month CPI threshold. "+
+      (partial ? "Latest: 63 of 64 categories"+(partial==="SETE" ? ", excluding motor vehicle insurance" : "")+
+        " (missing year-ago price)." : "Uses 64 categories, or 63 when one year-earlier price is missing.");
   }
   if (s.measure_type === "breadth") return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+" share of "+(s.family === "PCE" ? "128 PCE" : "64 CPI")+" categories with the stated 12-month inflation. Measured in percent.";
   if (s.measure_type === "expectation") return "Expected inflation: "+s.horizon+".";
