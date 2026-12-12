@@ -394,8 +394,9 @@ function seriesColor(s, index) {
   return colors[index];
 }
 const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
+let chartMouseSeen=false;
 function desktopChartStyling() {
-  return typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
+  return chartMouseSeen || typeof matchMedia === "function" && matchMedia(chartStylePointerQuery).matches;
 }
 function seriesChartType(id, defaultType = selectedChartType()) {
   const preferred=/^(?:pce|cpi)_contrib_/.test(id) ? "bar" : defaultType;
@@ -3098,7 +3099,12 @@ const directSeriesLabelsPlugin={
 function draw() {
   const labelToggle=$("series-label-toggle");
   if (chartGenie && (drawBriefing() || drawScatter())) {
-    if (labelToggle) labelToggle.hidden=true;
+    if (labelToggle) {
+      labelToggle.hidden=!desktopChartStyling();
+      labelToggle.disabled=true;
+      labelToggle.title="Series labels are available on time-series line and bar charts.";
+      labelToggle.setAttribute("aria-pressed","false");
+    }
     return;
   }
   rememberViewPreferences();
@@ -3119,6 +3125,7 @@ function draw() {
   if (labelToggle) {
     labelToggle.hidden=!desktopChartStyling();
     labelToggle.disabled=!hasDatasets;
+    labelToggle.removeAttribute("title");
     labelToggle.setAttribute("aria-pressed",String(directLabels));
   }
   syncDateSlider(hasDatasets);
@@ -4894,9 +4901,21 @@ function initChartStyleMenu() {
   hint.textContent="Click a series to change its style.";
   $("chart").parentElement.before(hint);
   const onStyleCapabilityChange=()=>{
+    if (chartMouseSeen) return;
     if (chartStyleMenu.open) chartStyleMenu.close();
     if (data && chart) draw();
   };
+  // Some hybrid devices report touch-only media capabilities even while a mouse is in use.
+  const detectMouse=event=>{
+    if (event.pointerType!=="mouse") return;
+    const wasEnabled=desktopChartStyling();
+    chartMouseSeen=true;
+    document.removeEventListener("pointermove",detectMouse,true);
+    document.removeEventListener("pointerdown",detectMouse,true);
+    if (!wasEnabled && data && chart) draw();
+  };
+  document.addEventListener("pointermove",detectMouse,true);
+  document.addEventListener("pointerdown",detectMouse,true);
   matchMedia(chartStylePointerQuery).addEventListener("change",onStyleCapabilityChange);
   chartStyleMenu=document.createElement("dialog");
   chartStyleMenu.className="chart-style-menu";

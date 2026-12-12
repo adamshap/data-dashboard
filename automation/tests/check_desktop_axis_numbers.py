@@ -103,6 +103,28 @@ def main():
             for case in (CASES[:1] if mobile else CASES):
                 check(page, case, url, mobile)
             context.close()
+        # A real mouse can be present even when the browser reports touch-only capabilities.
+        context = browser.new_context(viewport={"width": 1366, "height": 850})
+        context.add_init_script("""const media=window.matchMedia.bind(window);
+            window.matchMedia=q=>media(q.includes('any-pointer: fine')?'not all':q);
+            localStorage.setItem('skipgc','t');""")
+        if args.site:
+            route_site(context, args.site.resolve())
+        page = context.new_page()
+        page.goto(url, wait_until="domcontentloaded")
+        page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length>=6")
+        page.mouse.move(45, 80)
+        toggle = page.locator("#series-label-toggle")
+        for command, enabled in (("show CPI", True), ("PCE trend bar chart", False), ("show core PCE", True)):
+            submit(page, command)
+            expect(toggle).to_be_visible()
+            assert toggle.is_enabled() == enabled
+            canvas = page.locator("#chart")
+            tick = canvas.evaluate(TICK, "y")
+            canvas.click(position={key: tick[key] for key in ("x", "y")})
+            expect(page.get_by_role("dialog", name="Y-axis number font size")).to_be_visible()
+            page.keyboard.press("Escape")
+        context.close()
 
 
 if __name__ == "__main__":
