@@ -686,6 +686,13 @@ function briefSeriesDefinition(s) {
   if (s.group?.includes("Monthly job changes")) return "Monthly change in payroll jobs, in thousands.";
   if (s.group?.includes("Payroll levels")) return "Number of payroll jobs in the named industry, in thousands.";
   if (s.group?.includes("Household survey")) return id.endsWith("_change") ? "Monthly change in employed people, in thousands; household survey." : "Employed people in the named group, in thousands; household survey.";
+  if (s.measure_type==="breadth" && s.family==="CPI" && s.omitted_categories) {
+    const partial=s.omitted_categories[s.through];
+    return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+
+      " share of CPI categories meeting the 12-month inflation threshold. "+
+      (partial ? month(s.through)+" covers 63 of 64 categories"+(partial==="SETE" ? ", excluding motor vehicle insurance" : "")+
+        " because one year-earlier price is missing." : "Uses 64 categories, or 63 when one year-earlier price is missing.");
+  }
   if (s.measure_type === "breadth") return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+" share of "+(s.family === "PCE" ? "128 PCE" : "64 CPI")+" categories with the stated 12-month inflation. Measured in percent.";
   if (s.measure_type === "expectation") return "Expected inflation: "+s.horizon+".";
   if (s.price_basis) return s.price_basis === "Nominal" ? "Published manufacturers’ shipments or orders, in current dollars." : "Shipments or orders deflated using PPI; a volume estimate, not an official real series.";
@@ -3846,7 +3853,8 @@ function renderHeatmap() {
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
           rateLabel = seriesRateLabel(s,rate),
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
-            : `${displaySeriesName(s)}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`;
+            : `${displaySeriesName(s)}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`+
+              (s.omitted_categories?.[date] ? " Based on 63 of 64 categories." : "");
         button.type = "button";
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
