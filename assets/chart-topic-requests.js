@@ -3,53 +3,53 @@
 const ChartTopicRequests=(()=>{
   // Whole subjects only. A chart edit or comparison must keep its own grammar.
   const rules=[
-    ["cost of living | prices people pay | overall inflation | what things cost | consumer prices | headline consumer inflation | consumer price inflation | what everyday goods cost", "cpi"],
+    ["cost of living | prices people pay | overall inflation | what things cost | consumer prices | headline consumer inflation | consumer price inflation | what everyday goods cost | prices consumers face", "cpi"],
     ["gas at the pump | gas prices | gasoline prices | CPI gasoline prices | CPI gas prices | gas CPI | gasoline CPI | pump prices | what drivers pay for gas | cost of filling a tank | price at the pump | gas prices at the pump | motor gasoline prices | pump gas prices | what motorists pay for gas", "cpi_detail_setb01", "level"],
     ["CPI m/m | headline CPI m/m | month over month CPI | monthly headline CPI", "cpi", "monthly"],
     ["share of PCE categories above 3% | share of PCE categories at or above 3% | PCE categories with inflation over 3% | fraction of PCE categories above 3%", "pce_breadth_raw_ge3"],
-    ["mortgage rates | home loan rates | borrowing to buy a house | rates for homebuyers | home loan interest rates | house borrowing rates", "mortgage_rate_30y"],
+    ["mortgage rates | home loan rates | borrowing to buy a house | rates for homebuyers | home loan interest rates | house borrowing rates | rates on a 30 year home loan | the going rate on a fixed mortgage", "mortgage_rate_30y"],
     ["cost of a fixed mortgage", "mortgage_rate_30y"],
-    ["sales of existing homes | used house sales | resale housing sales | how many older homes sold | existing houses changing hands | how many existing homes sold | existing housing sales | secondhand home sales | home resales", "redfin_existing_home_sales"],
-    ["consumer mood | how shoppers feel | michigan sentiment | consumer confidence | what households think of the economy", "consumer_sentiment"],
+    ["sales of existing homes | used house sales | resale housing sales | how many older homes sold | existing houses changing hands | how many existing homes sold | existing housing sales | secondhand home sales | home resales | existing homes changing hands | how many previously owned homes sold", "redfin_existing_home_sales"],
+    ["consumer mood | how shoppers feel | michigan sentiment | consumer confidence | what households think of the economy | how households feel about the economy | the mood of consumers", "consumer_sentiment"],
     ["where consumers think prices are headed | expected price growth | household inflation expectations | what shoppers think inflation will be | how much people expect prices to rise", "Which household inflation expectation?", ["exp_ny_1", "exp_mich_1", "exp_mich_5_10", "exp_ny_3", "exp_ny_5"]],
     ["5 year inflation expectations | 5 year ahead inflation expectations | 5 year expected inflation | 5 year household inflation expectations | 5 year consumer inflation expectations | inflation expectations 5 year | inflation expectations in 5 years | inflation expectations over 5 years | NY Fed 5 year inflation expectations | NY Fed 5 year ahead inflation expectations | New York Fed 5 year inflation expectations | 5 year NY Fed inflation expectations", "exp_ny_5"],
     ["Michigan 5 year inflation expectations | Michigan 5 year ahead inflation expectations | Michigan 5 to 10 year inflation expectations | 5 year Michigan inflation expectations", "exp_mich_5_10"],
     ["Cleveland Fed 5 year inflation expectations | Cleveland Fed 5 year ahead inflation expectations | 5 year Cleveland Fed inflation expectations", "exp_cleveland_5"],
     ["5 year market inflation expectations | 5 year Treasury inflation expectations | 5 year breakeven inflation expectations", "exp_market_5"],
-    ["trade deficit | the us trade gap | our import-export gap | how out of balance trade is | exports minus imports", "bopgstb"],
+    ["trade deficit | the us trade gap | our import-export gap | how out of balance trade is | exports minus imports | the goods and services trade gap | our trade balance", "bopgstb"],
     ["imports for ai buildouts | imports exposed to data centers | ai-sensitive imports | foreign gear for server farms | imports tied to ai infrastructure", "ai_sensitive_imports"],
     ["spending tied to data centers | data center construction spending | investment in data centers", "real_data_centers"],
     ["the artificial intelligence buildout | the ai investment boom | equipment for server farms | ai infrastructure investment", "Would you like construction spending on data centers or imports of goods exposed to AI investment?", ["real_data_centers", "ai_sensitive_imports"]],
-    ["retail sales | store sales | how much people spend in stores | sales at stores and restaurants | retail turnover", "nominal_retail"],
-    ["consumer spending | household spending | how much families are spending | spending by shoppers | personal spending", "real_pce"],
-    ["how fast the economy grows | growth in the economy | the economy's growth rate | overall economic growth | how fast the us economy is growing", "real_gdp"],
+    ["retail sales | store sales | how much people spend in stores | sales at stores and restaurants | retail turnover | what stores ring up | dollars spent at retailers", "nominal_retail"],
+    ["consumer spending | household spending | how much families are spending | spending by shoppers | personal spending | inflation adjusted household spending | real spending by households", "real_pce"],
+    ["how fast the economy grows | growth in the economy | the economy's growth rate | overall economic growth | how fast the us economy is growing | how fast the economy is expanding | growth in real output", "real_gdp"],
     ["total economic output | size of the us economy | the economy's output | the country's total output", "real_gdp", "level"],
     ["business investment | business capital spending", "real_business"],
-    ["private investment", "Which type of private investment?", ["real_business", "real_residential"]],
+    ["private investment | investment by the private sector | the private investment picture | private sector investment | private investment trends", "Which type of private investment?", ["real_business", "real_residential"]],
     ["companies' spending on equipment | firms putting money into equipment", "real_equipment"],
-    ["crude prices | oil prices | how much crude costs | the price of a barrel | us crude", "commodity_wti"],
-    ["the budget shortfall | how far federal spending exceeds revenue | federal deficit | the government's red ink | washington's budget gap | monthly federal budget deficit | monthly budget deficit | federal budget deficit | us budget shortfall", "federal_deficit"],
+    ["crude prices | oil prices | how much crude costs | the price of a barrel | us crude | us crude oil prices | the price of american crude", "commodity_wti"],
+    ["the budget shortfall | how far federal spending exceeds revenue | federal deficit | the government's red ink | washington's budget gap | monthly federal budget deficit | monthly budget deficit | federal budget deficit | us budget shortfall | the federal budget hole | the shortfall in the federal budget", "federal_deficit"],
     ["interest on federal debt | what the government pays on its borrowing | the federal interest bill | washington's debt service costs | cost of servicing national debt", "federal_net_interest"],
     ["federal revenue | what washington takes in | government receipts | tax money coming in | us tax collections", "federal_receipts"],
-    ["what rate the fed sets | the fed's rate | central bank borrowing rate | fed policy rates | the rate banks lend at overnight | the federal reserve's rate | the fed interest rate | the federal reserve interest rate | where the fed has set rates | the fed's policy rate", "effective_fed_funds"],
+    ["what rate the fed sets | the fed's rate | central bank borrowing rate | fed policy rates | the rate banks lend at overnight | the federal reserve's rate | the fed interest rate | the federal reserve interest rate | where the fed has set rates | the fed's policy rate | the overnight fed funds rate | the effective policy rate", "effective_fed_funds"],
     ["treasury yields | what government bonds pay | us government bond rates | interest on treasury securities | rates on government bonds", "treasury_10y"],
     ["fed funds upper bound | fed funds target upper bound | upper bound of the fed funds target | upper end of fed funds range", "fed_funds_upper"],
     ["fed funds lower bound | fed funds target lower bound | lower bound of the fed funds target | lower end of fed funds range", "fed_funds_lower"],
     ["fed funds target range | federal funds target range | fed funds target bounds", "@compare", ["fed_funds_lower","fed_funds_upper"]],
     ["2-year vs 10-year yields | 2-year versus 10-year yields | 2y vs 10y yields | 2-year vs 10-year Treasury yields | 2s vs 10s", "@compare", ["treasury_2y","treasury_10y"]],
     ["financial conditions vs 10-year breakeven | financial conditions versus 10-year breakeven | NFCI vs 10-year breakeven | NFCI vs 10y breakeven", "@compare", ["nfci","exp_market_10"]],
-    ["prices without food and fuel | inflation without groceries and energy | underlying cpi | consumer inflation excluding food and gas | core consumer prices", "core_cpi"],
-    ["financial conditions | how tight money is in markets | market stress | how hard it is to borrow | pressure in financial markets", "Which financial conditions measure?", ["nfci", "excess_bond_premium", "ofr_financial_stress"]],
+    ["prices without food and fuel | inflation without groceries and energy | underlying cpi | consumer inflation excluding food and gas | core consumer prices | consumer prices excluding food and energy | cpi without food and energy", "core_cpi"],
+    ["financial conditions | how tight money is in markets | market stress | how hard it is to borrow | pressure in financial markets | how tight financial conditions are | the state of financial conditions", "Which financial conditions measure?", ["nfci", "excess_bond_premium", "ofr_financial_stress"]],
     ["the stock market | how stocks are doing | the big stock indexes | us share prices | the market for stocks", "@market"],
-    ["jobless claims | claims for unemployment checks", "icsa"],
+    ["jobless claims | claims for unemployment checks | initial claims for jobless benefits | new claims for unemployment insurance", "icsa"],
     ["continuing jobless claims | continuing unemployment claims | continued claims", "ccsa"],
     ["people filing for benefits | new unemployment filings | workers applying for benefits", "icsa"],
-    ["payrolls | payroll gains | jobs being added | job gains | job gains and losses | how many jobs employers added | us employee payrolls", "payems_change"],
+    ["payrolls | payroll gains | jobs being added | job gains | job gains and losses | how many jobs employers added | us employee payrolls | net jobs added | monthly payroll gains", "payems_change"],
     ["grocery prices | how expensive groceries are | what people pay for groceries", "cpi_detail_saf11"],
     ["the cost of food | food inflation", "cpi_food"],
     ["joblessness", "unrate"],
     ["workers out of a job | the number of people out of work", "unemploy"],
-    ["the jobless rate | unemployment | latest unemployment rate | current unemployment rate | latest jobless rate", "unrate"],
+    ["the jobless rate | unemployment | latest unemployment rate | current unemployment rate | latest jobless rate | headline jobless rate | share of the labor force out of work", "unrate"],
     ["how long people stay unemployed | time out of a job | length of unemployment | typical unemployment spell", "Average or median unemployment duration?", ["uempmean", "uempmed"]],
     ["the average workweek | hours people work per week | weekly hours on the job | whether people are working shorter weeks | hours workers put in", "awhaetp"],
     ["pay after inflation | what wages buy | inflation-adjusted pay | whether earnings keep up with prices", "Which inflation-adjusted earnings measure?", ["real_ces0500000003", "real_ces0500000011", "real_ahetpi"]],
@@ -181,15 +181,15 @@ const ChartTopicRequests=(()=>{
     ["unemployment among families | families affected by unemployment", "Number or share of families with an unemployed member?", ["families_with_unemployed_member","families_with_unemployed_share"]],
     ["home prices | house prices | housing prices | national home price index | house price index | prices for homes | home purchase prices", "fhfa_house_prices"],
     ["rent inflation | rent CPI | rental inflation | rent price growth | CPI rent | prices renters pay | rent costs | CPI for rent", "cpi_rent"],
-    ["layoffs | job layoffs | layoffs and discharges | workers laid off | JOLTS layoffs | people getting laid off | employer layoffs", "jtsldl"],
+    ["layoffs | job layoffs | layoffs and discharges | workers laid off | JOLTS layoffs | people getting laid off | employer layoffs | workers getting laid off", "jtsldl"],
     ["layoff rate | layoffs rate | layoffs and discharges rate | rate of layoffs", "jtsldr"],
     ["exports | exports of goods and services | American exports | exports data | export sales | how much America exports | exports abroad", "nominal_exports"],
     ["imports of goods and services | American purchases from overseas", "nominal_imports"],
     ["federal debt | national debt | government debt | government borrowing outstanding | national debt levels | federal debt outstanding | the government's debt", "federal_debt_gross"],
     ["tariff revenue | customs duties collected | tariff receipts | customs duties | revenue from tariffs | import duties collected | what tariffs bring in | money raised by tariffs", "federal_tariffs"],
-    ["dollar index | trade weighted dollar | broad dollar index | trade weighted exchange rate | broad US dollar | dollar strength | trade weighted US dollar | the dollar against trading partners", "dtwexbgs"],
+    ["dollar index | trade weighted dollar | broad dollar index | trade weighted exchange rate | broad US dollar | dollar strength | trade weighted US dollar | the dollar against trading partners | the dollar versus our trading partners | the broad value of the dollar", "dtwexbgs"],
     ["consumer credit | consumer debt | consumer borrowing | credit consumers owe | consumer credit outstanding | consumer credit balances | total consumer credit | outstanding consumer loans", "totalsl"],
-    ["credit card delinquencies | credit card delinquency rate | past due credit cards | late credit card payments | late payments on cards | credit cards past due | missed credit card payments | card loan delinquency", "credit_card_delinquency"],
+    ["credit card delinquencies | credit card delinquency rate | past due credit cards | late credit card payments | late payments on cards | credit cards past due | missed credit card payments | card loan delinquency | credit card balances falling behind | how often card borrowers fall behind", "credit_card_delinquency"],
     ["prices in the consumption deflator | inflation for personal spending | the Fed's preferred inflation measure", "headline"],
     ["grocery prices | the cost of food | food prices", "cpi_food"],
     ["plane ticket prices | airline tickets | airfare", "cpi_detail_setg01", "level"],
@@ -222,7 +222,8 @@ const ChartTopicRequests=(()=>{
   const cumulative=/^(?:how much (?:prices have risen|more things cost)|price buildup|cpi gains|the rise in consumer prices)$/;
 
   function match(input) {
-    let subject=key(input);
+    let subject=key(input).replace(/ for (?:my|the|a|our) (?:talk|slides?|keynote|macro briefing|audience|opening slide|q a|presentation|closing slide)$/, "");
+    subject=subject.replace(/^(?:any read on|what can we say about|give me a sense of) /, "");
     const add=/^(?:(?:please|pls|plz) )?(?:also (?:plot|show|chart)|add|include|overlay) /.test(subject);
     subject=subject.replace(/^(?:(?:please|pls|plz) )?(?:also (?:plot|show|chart)|add|include|overlay) /,"")
       .replace(requestLead,"").replace(/^me /,"").replace(/^(?:please|pls|plz) /,"");
@@ -246,7 +247,7 @@ const ChartTopicRequests=(()=>{
       const year=new Date().getFullYear();
       period=relative[1]==="over recent years" ? {months:36} :
         {since:String(relative[1]==="this decade" ? Math.floor(year/10)*10 : year-1)};
-    } else if (calendarYear) {
+    } else if (calendarYear && !/ (?:over|for) (?:the )?last year$/.test(subject)) {
       subject=subject.slice(0,calendarYear.index);
       period={calendarYear:calendarYear[1],previousYear:calendarYear[2]==="last"};
     } else if (recent) {
