@@ -898,7 +898,10 @@ function assignAnalysisUnits(series,overlays) {
     d.axisUnitLabel=label;
     let axis=d.yAxisID;
     if (!line.axis && line.kind==="reference" && axisUnits.get(axis)!==label) {
-      axis=[...axisUnits].find(([,unit])=>unit===label)?.[0] || axis;
+      // Prefer an axis the reader did not set aside for another series ("move unemployment to the right axis").
+      const matches=[...axisUnits].filter(([,unit])=>unit===label).map(([id])=>id);
+      const setAside=selected.some(id=>chartAxes[id]==="right") ? "right" : null;
+      axis=matches.find(id=>id!==setAside) || matches[0] || axis;
     }
     if (!line.axis && axisUnits.has(axis) && axisUnits.get(axis)!==label) {
       const match=[...axisUnits].find(([,unit])=>unit===label);

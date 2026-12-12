@@ -96,7 +96,22 @@
   }
   function combine(native,others) {
     if (!others.length) return native;
-    const dates=[...new Set([...native.dates,...others.flatMap(({snapshot})=>snapshot.dates)])].sort();
+    const observed=[...new Set([...native.dates,...others.flatMap(({snapshot})=>snapshot.dates)])].sort();
+    // Annual projections reach past the monthly data. Keep the months between them so a year is a year wide.
+    const tail=native.dates.at(-1),dates=[];
+    for (const date of observed) {
+      const previous=dates.at(-1);
+      if (previous>=tail && /^\d{4}-\d\d$/.test(previous) && /^\d{4}-\d\d$/.test(date)) {
+        let year=+previous.slice(0,4),month=+previous.slice(5);
+        for (;;) {
+          if (++month>12) {month=1;year++;}
+          const next=year+"-"+String(month).padStart(2,"0");
+          if (next>=date) break;
+          dates.push(next);
+        }
+      }
+      dates.push(date);
+    }
     const known=new Set();
     const series=[{snapshot:native},...others].flatMap(({snapshot,origin})=>{
       const positions=datePositions(snapshot.dates,dates);
