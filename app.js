@@ -9754,6 +9754,12 @@ function analystFullerReading(input,outcome) {
 }
 // Resolve catalog metadata before dates, units or frequency words become chart edits.
 let qualifiedNameSource, qualifiedNames;
+function catalogReadKey(value) {
+  value=ChartAnalystRequests.unqualified(value);
+  value=value.replace(/(?:,? (?:in|for) U.?S.? city average,? all urban consumers)(?:,? (?:SA|NSA))?$/i,"")
+    .replace(/,? +(?:SA|NSA)$/i,"").replace(/pecrentile/gi,"percentile");
+  return commandSeriesKey(value).replace(/for/g," ").replace(/s+/g," ").trim();
+}
 function qualifiedCatalogCommand(input) {
   if (!/\b(?:CBO|OMB)\b/i.test(input)) {
     const breadth=input.match(/\b(cpi|pce) categories\s*(≥\s*[34]%|<\s*0%) inflation/i);
@@ -9780,12 +9786,12 @@ function qualifiedCatalogCommand(input) {
         qualifiedNameSource=data.series; qualifiedNames=new Map();
         for(const {item,aliases} of commandCatalogEntries) for(const alias of [item.name,item.provider_name,...aliases,...[item.name,item.provider_name].filter(Boolean).map(name=>item.group+": "+name)]) {
           if(typeof alias!=="string") continue;
-          const key=commandSeriesKey(ChartAnalystRequests.unqualified(alias)).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim(),old=qualifiedNames.get(key);
+          const key=catalogReadKey(alias),old=qualifiedNames.get(key);
           if(!old) qualifiedNames.set(key,new Set([item.id]));
           else old.add(item.id);
         }
       }
-      const ids=qualifiedNames.get(commandSeriesKey(text).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim());
+      const ids=qualifiedNames.get(catalogReadKey(text));
       if(ids?.size===1) return "show ["+[...ids][0]+"]";
       if(ids?.size>1 && text.split(/\s+/).length>=4)
         return {action:"catalogSeriesChoice",candidates:[...ids],reason:"Which series did you mean?",addToChart:false};
