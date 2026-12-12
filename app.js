@@ -9780,6 +9780,7 @@ function qualifiedCatalogCommand(input) {
     text=text.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA|seasonally adjusted|not seasonally adjusted))?$/i,"")
       .replace(/ +without inflation adjustment$/i,"").replace(/,? +(?:SA|NSA)$/i,"").trim();
     text=text.replace(/ \(CPI Detail\)$/i,"");
+    text=text.replace(/^(?:household|consumer) spending: (.+) \((nominal|real)\)$/i,(_,name,basis)=>basis+" Personal Consumption Expenditures: "+name);
     const suffix=text.match(/ \(([^)]+)\)$/);
     if(suffix && data.series.some(item=>item.group?.toLowerCase()===suffix[1].toLowerCase() || item.dashboardOrigin?.toLowerCase()===suffix[1].toLowerCase()))
       text=text.slice(0,-suffix[0].length).trim();
@@ -9799,6 +9800,10 @@ function qualifiedCatalogCommand(input) {
       if(ids && origin) {
         const filtered=[...ids].filter(id=>data.series.some(s=>s.id===id && s.dashboardOrigin?.toLowerCase()===origin.toLowerCase()));
         if(filtered.length) ids=new Set(filtered);
+      }
+      if(ids?.size>1 && !origin) {
+        const native=[...ids].filter(id=>data.series.some(s=>s.id===id && !s.dashboardOrigin));
+        if(native.length===1) ids=new Set(native);
       }
       if(ids?.size===1) return "show ["+[...ids][0]+"]";
       if(ids?.size>1 && text.split(/\s+/).length>=4)
