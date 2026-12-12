@@ -9755,6 +9755,8 @@ function analystFullerReading(input,outcome) {
 // Resolve catalog metadata before dates, units or frequency words become chart edits.
 let qualifiedNameSource, qualifiedNames, qualifiedTypos;
 function catalogReadKey(value) {
+  value=value.replace(/\bmthly\b|\bby month\b/gi,"monthly")
+    .replace(/\bages? (\d+) to (\d+)\b/gi,"ages $1–$2");
   value=ChartAnalystRequests.unqualified(value)
     .replace(/\bnodnurable\b/gi,"nondurable").replace(/\bserivces\b/gi,"services")
     .replace(/(\d+)mo\b/gi,"$1-month");
@@ -9778,6 +9780,8 @@ function qualifiedCatalogCommand(input) {
       .replace(/^(?:visualize|display|track|draw|show|plot|chart|find|graph)(?: me)? /i,"")
       .replace(/^(?:the )?data catalog: */i,"")
       .replace(/ +(?:as reported in|as reported by|from|measured in) +.+$/i,"").trim();
+    text=text.replace(/^Indeed wages /i,"Indeed Wage Tracker: ")
+      .replace(/\bmthly\b|\bby month\b/gi,"monthly");
     if (typeof ChartAnalystRequests!=="undefined") {
       for(let n=0;n<3;n++) text=ChartAnalystRequests.unqualified(text);
     }
@@ -9790,7 +9794,7 @@ function qualifiedCatalogCommand(input) {
       text=text.slice(0,-suffix[0].length).trim();
     if (!/^(?:add|remove|drop|change|compare|overlay|include|replace|switch|make|take)\b/i.test(text)) {
       const curated=analystSeriesIndex()?.curated(text);
-      if(curated && !/(?:CPI Detail|PCE Detail|\((?:(?:real|nominal|price) )?(?:PCE|CPI)\))/i.test(input) && data.series.some(s=>s.id===curated)) return "show ["+curated+"]";
+      if(curated && !/(?:CPI Detail|PCE Detail|\b(?:NSA|SA)\b|seasonally adjusted|\((?:(?:real|nominal|price) )?(?:PCE|CPI)\))/i.test(input) && data.series.some(s=>s.id===curated)) return "show ["+curated+"]";
       commandCatalog();
       if (qualifiedNameSource!==data.series) {
         qualifiedNameSource=data.series; qualifiedNames=new Map();
@@ -9820,6 +9824,23 @@ function qualifiedCatalogCommand(input) {
         ids=qualifiedNames.get(corrected);
       }
       const origin=input.match(/\b(CPI Detail|PCE Detail|Labor demographics|Education)\b/i)?.[1];
+      if(ids?.size>1) {
+        // Source/frequency wording must not erase an explicit adjustment choice.
+        const wantsNSA=/\bNSA\b|not seasonally adjusted/i.test(input);
+        const wantsSA=!wantsNSA && /\bSA\b|seasonally adjusted/i.test(input);
+        const items=[...ids].map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+        if(/\b(?:monthly|mthly|by month)\b/i.test(input) && items.some(s=>/3.month average/i.test(s.name))) {
+          const monthly=items.filter(s=>/\(monthly\)/i.test(s.name));
+          if(monthly.length===1) ids=new Set([monthly[0].id]);
+        }
+        const isNSA=s=>/\bNSA\b|not seasonally adjusted/i.test(s.name);
+        const filtered=items.filter(s=>wantsNSA ? isNSA(s) : wantsSA ? !isNSA(s) : true);
+        if((wantsNSA || wantsSA) && filtered.length) ids=new Set(filtered.map(s=>s.id));
+        else if(!wantsNSA && !wantsSA && new Set(items.map(s=>commandSeriesKey(s.name.replace(/\s*\(NSA\)/gi,"")))).size===1) {
+          const adjusted=items.filter(s=>!isNSA(s));
+          if(adjusted.length===1) ids=new Set([adjusted[0].id]);
+        }
+      }
       if(ids && origin) {
         const filtered=[...ids].filter(id=>data.series.some(s=>s.id===id && s.dashboardOrigin?.toLowerCase()===origin.toLowerCase()));
         if(filtered.length) ids=new Set(filtered);

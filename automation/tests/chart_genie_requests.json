@@ -550,5 +550,11 @@
   {"group": "Analyst wording", "request": "plus core goods pce prices", "setup": ["show global supply chain pressure index"], "result": {"series": ["core_goods", "gscpi"]}},
   {"group": "Analyst wording", "request": "take sales of new homes off", "setup": ["show new home sales vs 30-year mortgage rate"], "result": {"series": ["mortgage_rate_30y"]}},
   {"group": "Analyst wording", "request": "take federal consumption and investment off", "setup": ["show real federal spending vs export prices"], "result": {"series": ["export_prices"]}},
-  {"group": "Analyst wording", "request": "actually, make it outlays to gdp", "setup": ["show Medicare outlays"], "result": {"series": ["federal_outlays_gdp"]}}
+  {"group": "Analyst wording", "request": "actually, make it outlays to gdp", "setup": ["show Medicare outlays"], "result": {"series": ["federal_outlays_gdp"]}},
+  {"group": "Catalog qualifiers", "request": "please chart Indeed wages Management (by month)", "result": {"series": ["indeed_management"]}},
+  {"group": "Catalog qualifiers", "request": "help me find Securities in bank credit · All commercial banks (NSA) as reported in St. Louis Fed", "result": {"series": ["investnsa"]}},
+  {"group": "Catalog qualifiers", "request": "would you track St. Louis Fed: M1 money stock (NSA)", "result": {"series": ["m1ns"]}},
+  {"group": "Catalog qualifiers", "request": "could you plot Expected by month payroll gains · next quarter from Labor market", "result": {"series": ["spf_payroll_next"]}},
+  {"group": "Catalog qualifiers", "request": "please chart Employment level · Enrolled in college (ages 16 to 24) from Employment level · College enrollment", "result": {"series": ["lnu02022996"]}},
+  {"group": "Catalog qualifiers", "request": "help me draw FRED: Bank credit · All commercial banks (NSA)", "result": {"series": ["loaninvnsa"]}}
 ]
