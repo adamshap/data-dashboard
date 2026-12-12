@@ -9766,6 +9766,8 @@ function catalogReadKey(value) {
   return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
 }
 function qualifiedCatalogCommand(input) {
+  if(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |quick chart of )*(?:(?:show|plot|chart|find|draw|graph|display|track) )?(?:the )?(?:u\.?s\.? )?trade (?:balance|deficit) (?:ex|excluding|less|without) (?:nonmonetary )?gold[.!?]*$/i.test(input.trim()))
+    return {action:"range",series:"[trade_balance_ex_gold]",catalogExact:true};
   if(typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)) return null;
   if(/\btrade balance\b/i.test(input) && !/\b(?:as reported|measured in)\b/i.test(input)) return null;
   if(/\b(?:since|between|from +(?:19|20)\d{2}|(?:last|past) +\d+ +(?:years?|months?))\b/i.test(input)) return null;
@@ -9794,7 +9796,7 @@ function qualifiedCatalogCommand(input) {
       text=text.slice(0,-suffix[0].length).trim();
     if (!/^(?:add|remove|drop|change|compare|overlay|include|replace|switch|make|take)\b/i.test(text)) {
       const curated=analystSeriesIndex()?.curated(text);
-      if(curated && !/(?:CPI Detail|PCE Detail|\b(?:NSA|SA)\b|seasonally adjusted|\((?:(?:real|nominal|price) )?(?:PCE|CPI)\))/i.test(input) && data.series.some(s=>s.id===curated)) return "show ["+curated+"]";
+      if(curated && !/(?:CPI Detail|PCE Detail|Chart Genie|data catalog|as reported|measured in|\b(?:NSA|SA)\b|seasonally adjusted|\((?:(?:real|nominal|price) )?(?:PCE|CPI)\))/i.test(input) && data.series.some(s=>s.id===curated)) return "show ["+curated+"]";
       commandCatalog();
       if (qualifiedNameSource!==data.series) {
         qualifiedNameSource=data.series; qualifiedNames=new Map();
@@ -10026,7 +10028,7 @@ async function runChartCommandOnce(input,prepared) {
     const notice=await requestedMonthlyFrequency(input,prepared);
     if (notice) return notice;
   }
-  if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel) {
+  if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && !prepared?.catalogExact) {
     const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
     const newChart=engine?.parse(input,briefingView?.command);
     const request=newChart || (engine && briefingView && engine.edit(input,briefingView.command));

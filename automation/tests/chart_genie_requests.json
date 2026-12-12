@@ -556,5 +556,7 @@
   {"group": "Catalog qualifiers", "request": "would you track St. Louis Fed: M1 money stock (NSA)", "result": {"series": ["m1ns"]}},
   {"group": "Catalog qualifiers", "request": "could you plot Expected by month payroll gains · next quarter from Labor market", "result": {"series": ["spf_payroll_next"]}},
   {"group": "Catalog qualifiers", "request": "please chart Employment level · Enrolled in college (ages 16 to 24) from Employment level · College enrollment", "result": {"series": ["lnu02022996"]}},
-  {"group": "Catalog qualifiers", "request": "help me draw FRED: Bank credit · All commercial banks (NSA)", "result": {"series": ["loaninvnsa"]}}
+  {"group": "Catalog qualifiers", "request": "help me draw FRED: Bank credit · All commercial banks (NSA)", "result": {"series": ["loaninvnsa"]}},
+  {"group": "Catalog qualifiers", "request": "could you find trade deficit ex gold", "result": {"series": ["trade_balance_ex_gold"]}},
+  {"group": "Catalog qualifiers", "request": "could u show Government consumption expenditures and gross investment (Chart Genie)", "result": {"series": ["gdp_contrib_government"]}}
 ]
