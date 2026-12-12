@@ -3,6 +3,7 @@
 const ChartTopicRequests=(()=>{
   // Whole subjects only. A chart edit or comparison must keep its own grammar.
   const rules=[
+    ["aver | avera | averag", "Which average did you mean? Choose an earnings series or enter the full measure.", ["ces0500000003","ces0500000011"]],
     ["cost of living | prices people pay | overall inflation | what things cost | consumer prices | headline consumer inflation | consumer price inflation | what everyday goods cost | prices consumers face | all items CPI | CPI-U all items | overall consumer price index", "cpi"],
     ["gas at the pump | gas prices | gasoline prices | CPI gasoline prices | CPI gas prices | gas CPI | gasoline CPI | pump prices | what drivers pay for gas | cost of filling a tank | price at the pump | gas prices at the pump | motor gasoline prices | pump gas prices | what motorists pay for gas", "cpi_detail_setb01", "level"],
     ["CPI m/m | headline CPI m/m | month over month CPI | monthly headline CPI", "cpi", "monthly"],
@@ -272,6 +273,9 @@ const ChartTopicRequests=(()=>{
     while (casualTail.test(subject) && !subjects.has(subject.replace(/^the /,"")))
       subject=subject.replace(casualTail,"");
     const exact=subject.replace(/^the /,"");
+    if (/^market based (?:core pce services|pce core services|core services pce) (?:less|without|excluding|ex) (?:airfares?|air fares?|airline fares?|air transportation)(?: (?:yoy|y y|year over year))?$/.test(exact))
+      return {ids:["pce_detail_price_384","pce_detail_price_376","pce_detail_price_207"],
+        question:"The catalog has no separate market-based airfare component to remove. Which related series would you like to chart?",rate:"year",add,period};
     if (since && cumulative.test(subject)) return {ids:["cpi"],add,base:period.since};
     const rule=subjects.get(exact) || subjects.get(exact.replace(/^(?:us|u s) (?:the )?/,""));
     if (!rule) return null;

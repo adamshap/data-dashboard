@@ -9408,6 +9408,9 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
   return {action:"compare",series:operands[0],other:operands[1],...period};
 }
 async function runChartCommand(input,prepared) {
+  if (chartGenie && /^(?:(?:show|plot|chart)(?: me)? )?ism (?:manufacturing |services )?prices? paid(?: index)?[.!?]*$/i.test(input.trim()))
+    return {message:"Chart Genie has no ISM Prices Paid series. The ISM PMI reports publish manufacturing and services readings.",
+      links:[["ISM manufacturing and services reports","https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/"]],keepChart:true};
   const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);
   if (gridlines) return setChartGridlines(gridlines.hidden);
   const axisFont=prepared?.action==="axisTitleFont" ? prepared : chartAxisFontRequest(input);
