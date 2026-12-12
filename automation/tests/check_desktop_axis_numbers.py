@@ -138,7 +138,7 @@ def main():
                 const {x,y}=points[Math.floor(points.length/2)]; return {x,y};
             }""")
             canvas.click(position=point)
-            expect(page.locator(".chart-style-menu")).to_be_visible()
+            expect(page.locator("dialog[aria-labelledby='chart-style-heading']")).to_be_visible()
             page.keyboard.press("Escape")
         context.close()
 
