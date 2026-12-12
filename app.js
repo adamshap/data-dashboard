@@ -2666,13 +2666,21 @@ async function showScatter(command) {
   const oldest=snapshot.dates[0],newest=snapshot.dates.at(-1);
   const months=command.months || (Number(command.years)>0 ? Number(command.years)*12 : 0);
   const explicit=command.period || command.fullHistory || months;
-  const period=command.period ? ChartCommands.bounds([command.period[0] || oldest,command.period[1] || newest])
+  const checkDates=chartGenie && (command.period || months);
+  const period=command.period ? (checkDates ? chartDisplayBounds(command.period) :
+    ChartCommands.bounds([command.period[0] || oldest,command.period[1] || newest]))
     : command.fullHistory ? [oldest,newest] : [$("start").value,$("end").value];
   if (!period) return {error:"Give a valid date range for the scatter plot.",keepChart:true};
-  let model=scatterModel(view,...(months ? [oldest,newest] : period));
-  if (months && model?.points.length) {
+  let model=scatterModel(view,...(months || checkDates ? [oldest,newest] : period));
+  let notice="";
+  if ((months || checkDates) && model?.points.length) {
     const last=model.points.at(-1).date.slice(0,7);
-    period.splice(0,2,snapshot.dates[Math.max(0,snapshot.dates.indexOf(last)-months+1)],last);
+    if (months) period.splice(0,2,snapshot.dates[Math.max(0,snapshot.dates.indexOf(last)-months+1)],last);
+    if (checkDates) {
+      const result=resolveChartWindow(period,scatterHistory(view,model),command.period?.map(value=>!value));
+      period.splice(0,2,...result.period);
+      notice=result.notice;
+    }
     model=scatterModel(view,...period);
   }
   let expanded=false;
@@ -2697,7 +2705,7 @@ async function showScatter(command) {
   setCommandDateRange(period);
   draw();renderSources();
   return {message:"Showing "+model.title+" as a scatter plot."+
-    (expanded ? " The date range moved to where the series overlap." : "")+
+    (notice ? " "+notice : expanded ? " The date range moved to where the series overlap." : "")+
     (view.regression && model.plots.some(plot=>!plot.regression) ? " A regression is unavailable for one or more series." : "")};
 }
 async function setScatterAxis(command) {
@@ -6637,6 +6645,84 @@ function commandRateChoice(series, rate, quarterly=quarterlyChart()) {
   if (desired==="level") return series.levels?.some(Number.isFinite)?desired:undefined;
   return series.rates[desired]?.some(Number.isFinite)?desired:undefined;
 }
+// Date limits depend on the displayed rate. An index can have observations
+// before the first year-over-year change, even within the same data series.
+function chartWindowLine(name,dates,quarterly,annual=false) {
+  if (!dates.length) return null;
+  const stamp=dates[0],m=Number(stamp.slice(5))-1;
+  // Quarterly and annual dates are stamped at the end of the period.
+  const offset=annual ? m : quarterly ? m%3 : 0;
+  const start=stamp.slice(0,5)+String(m+1-offset).padStart(2,"0");
+  return {name,start,end:dates.at(-1),dates,annual,quarterly:quarterly && !annual};
+}
+function scatterHistory(view,model) {
+  const quarterly=scatterQuarterly(scatterAxes(view));
+  return (model?.plots || []).map(({axis,points})=>chartWindowLine(axis.name+" vs. "+model.x.name,
+    points.map(p=>p.date.slice(0,7)),quarterly,axis.frequency==="Annual" || model.x.frequency==="Annual")).filter(Boolean);
+}
+function availableChartHistory(command) {
+  if (scatterView && command.action==="range" && !command.series)
+    return scatterHistory(scatterView,scatterModel(scatterView,data.dates[0],data.dates.at(-1)));
+  const quarterly=quarterlyChart(),rate=$("rate").value;
+  const lines=[];
+  function include(name,dates,values,annual) {
+    const observed=dates.filter((date,i)=>Number.isFinite(values?.[i]) && (!quarterly || +date.slice(5)%3===0));
+    const line=chartWindowLine(name,observed,quarterly,annual);
+    if (line) lines.push(line);
+  }
+  for (const item of chartSeries())
+    include(legendSeriesName(item),data.dates,chartValuesFor(item,rate),item.frequency==="Annual");
+  if (!lines.length && chartAnalysis.length) {
+    const items=chartSeries(chartInputIds());
+    for (const line of chartAnalysis) {
+      if (["reference","benchmark","trend"].includes(line.kind)) continue;
+      const result=deriveChartValues(line,items,rate);
+      if (result) include(line.label,result.input.dates,result.values);
+    }
+  }
+  return lines;
+}
+function chartWindowLabel(start,end,frequency) {
+  const label=date=>frequency.annual ? date.slice(0,4) :
+    frequency.quarterly ? "Q"+Math.ceil(+date.slice(5)/3)+" "+date.slice(0,4) : month(date);
+  const a=label(start),b=label(end);
+  return a===b ? a : a+" – "+b;
+}
+// Keep unspecified endpoints open until we know which observations can be shown.
+function chartDisplayBounds([from,to]) {
+  return ChartCommands.bounds([from || "0001-01",to || "9999-12"]);
+}
+function resolveChartWindow(period,lines,open=[]) {
+  if (!lines.length) return {period,notice:""};
+  const first=lines.map(line=>line.start).sort()[0],last=lines.map(line=>line.end).sort().at(-1);
+  const [from,to]=period;
+  const frequency={quarterly:lines.every(l=>l.quarterly),annual:lines.every(l=>l.annual)};
+  const available=chartWindowLabel(first,last,frequency);
+  const overlaps=line=>line.dates.some(date=>date>=from && date<=to);
+  const outside=line=>(!open[0] && from<line.start) || (!open[1] && to>line.end);
+  const clipped=[from<first ? first : from,to>last ? last : to];
+  const affected=lines.filter(line=>outside(line) || !overlaps(line));
+  if (!affected.length) return {period:clipped,notice:""};
+  if (!lines.some(overlaps))
+    return {period:[first,last],notice:"No data for the requested dates. Showing all available data ("+available+")."};
+  const shown=chartWindowLabel(...clipped,frequency);
+  if (lines.every(l=>l.start===first && l.end===last)) {
+    const notice=shown===available
+      ? "Only part of the requested period is available. Showing "+available+"."
+      : "Data are only available for "+available+". Showing "+shown+".";
+    return {period:clipped,notice};
+  }
+  // Keep the union for comparisons. A short series must not truncate a longer one.
+  const details=affected.map(l=>l.name+" has data only for "+chartWindowLabel(l.start,l.end,l)+".");
+  if (outside({start:first,end:last})) details.push("Showing "+shown+".");
+  return {period:clipped,notice:details.join(" ")};
+}
+function applyChartWindow(command) {
+  const requested=command.months ? recentCommandPeriod(command.months) : command.period;
+  const result=chartGenie ? resolveChartWindow(requested,availableChartHistory(command),command.openDates)
+    : {period:requested,notice:""};
+  return {displayed:setCommandDateRange(result.period),notice:result.notice};
+}
 function setCommandDateRange(period) {
   const start=period[0]<$("start").min?$("start").min:period[0];
   const end=period[1]>latest()?latest():period[1];
@@ -7097,8 +7183,9 @@ async function addChartSeries(command,input) {
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
   const period=command.period || (command.months && recentCommandPeriod(command.months));
-  const range=period ? ChartCommands.bounds(period.map((value,index)=>value ?? $(index ? "end" : "start").value)) : [$("start").value,$("end").value];
-  if (!range || range[1]<snapshot.dates[0] || range[0]>snapshot.dates.at(-1))
+  const range=period ? (chartGenie ? chartDisplayBounds(period) :
+    ChartCommands.bounds(period.map((value,index)=>value ?? $(index ? "end" : "start").value))) : [$("start").value,$("end").value];
+  if (!range || (!chartGenie && (range[1]<snapshot.dates[0] || range[0]>snapshot.dates.at(-1))))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(next)) return {error:"Could not add the requested series."};
   for (const [i,id] of ids.entries()) {
@@ -7121,12 +7208,13 @@ async function addChartSeries(command,input) {
       expanded=true;
     }
   }
-  if (period || $("start").value!==range[0] || $("end").value!==range[1]) setCommandDateRange(range);
+  const notice=period ? applyChartWindow({...command,period:range,openDates:period.map(d=>!d)}).notice : "";
+  if (!period && ($("start").value!==range[0] || $("end").value!==range[1])) setCommandDateRange(range);
   lastChartPlot={kind:"series",ids:[...new Set(ids)]};
   draw();renderSources();
   const names=requested.map(({series})=>legendSeriesName(series));
-  if (command.action==="select") return {message:"Added "+names.join(", ")+"."+(expanded ? " Expanded the date range to show its history." : "")};
-  return {message:"Overlaid "+names.join(", ")+(command.type==="line" ? names.length===1 ? " as a line." : " as lines." : " as bars.")};
+  if (command.action==="select") return {message:"Added "+names.join(", ")+"."+(expanded ? " Expanded the date range to show its history." : notice ? " "+notice : "")};
+  return {message:"Overlaid "+names.join(", ")+(command.type==="line" ? names.length===1 ? " as a line." : " as lines." : " as bars.")+(notice ? " "+notice : "")};
 }
 function recessionWindow(value,quarterly,fallback) {
   const step=quarterly ? 3 : 1;
@@ -7618,7 +7706,7 @@ async function showBriefingChart(command) {
   const percentIndex=requested.findIndex(({series})=>(series.unit || "percent")==="percent" && !isIndexMeasure(series));
   if (analysis?.kind==="reference" && percentIndex<0) return {error:"Choose a percentage series for a percent reference line."};
   const last=requested.map(({series})=>series.through).sort().at(-1);
-  if (command.period && (command.period[0]>last || command.period[1]<data.dates[0]))
+  if (!chartGenie && command.period && (command.period[0]>last || command.period[1]<data.dates[0]))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load those series."};
   chartAnalysis.length=0;
@@ -7641,14 +7729,13 @@ async function showBriefingChart(command) {
       ...(alternate ? {sourceRates:[alternate.resolved],style:alternateStyle} : {}),
       ...(analysis.kind==="reference" ? {style:{line:"dashed",color:"#687987"}} : {})});
   }
-  if (command.months) command.period=recentCommandPeriod(command.months);
-  if (command.period) setCommandDateRange(command.period);
+  const dateWindow=command.months || command.period ? applyChartWindow(command) : null;
   draw();renderSources();
   lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids,...(command.laborContext ? {laborContext:command.laborContext} : {})};
   const relationship=command.relationship && showPlottedStatistic({kind:command.kind});
   return {message:"Showing "+requested.map(({series})=>legendSeriesName(series)).join(", ")+
     (analysis ? " with "+chartAnalysis[0].label+"." : ".")+
-    (relationship ? " "+(relationship.message || relationship.error) : ""),
+    (dateWindow?.notice ? " "+dateWindow.notice : "")+(relationship ? " "+(relationship.message || relationship.error) : ""),
     ...(analysis?.kind==="reference" ? {referencePrompt:{line:chartAnalysis[0],label:String(analysis.level)+"%"}} : {})};
 }
 async function showContributions(command,intent) {
@@ -9215,8 +9302,10 @@ const earningsOptions={
   leu0252881600q:"Real median weekly earnings",
   real_ahetpi:"Real hourly earnings, production and nonsupervisory workers",
 };
+// A catalog shortcut can drop the date suffix while replacing a name with an ID.
+const explicitChartDates=/\b(?:(?:since|between|from|through|until) +(?:[a-z]+ +)?\d{4}|(?:last|past) +\d+ +(?:years?|yrs?|months?))\b/i;
 function contextualAddition(input) {
-  if (!chartGenie) return null;
+  if (!chartGenie || explicitChartDates.test(input)) return null;
   input=normalizeCatalogEdit(input);
   const label=followupLabel(input);
   const earnings=label?.match(/^(?:(?:another|different|more|one more|additional) )(?:(hourly|weekly) )?earnings(?: (?:series|measure|line|indicator))?$/);
@@ -9781,7 +9870,7 @@ function qualifiedCatalogCommand(input) {
     return {action:"range",series:"[trade_balance_ex_gold]",catalogExact:true};
   if(typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)) return null;
   if(/\btrade balance\b/i.test(input) && !/\b(?:as reported|measured in)\b/i.test(input)) return null;
-  if(/\b(?:since|between|from +(?:19|20)\d{2}|(?:last|past) +\d+ +(?:years?|months?))\b/i.test(input)) return null;
+  if(explicitChartDates.test(input) || /\b(?:since|between)\b/i.test(input)) return null;
   if (!/\b(?:CBO|OMB)\b/i.test(input)) {
     const breadth=input.match(/\b(cpi|pce) categories\s*(≥\s*[34]%|<\s*0%) inflation/i);
     if(breadth && /\b(?:equal|expenditure) weight/i.test(input) && !/\b(?:vs|versus|against|add|remove)\b/i.test(input)) {
@@ -9966,7 +10055,8 @@ async function runChartCommand(input,prepared) {
     const gap=analystGap(input);
     if (gap) return runChartCommandOnce(gap.make(chosen));
   }
-  const direct=analystDirectRequest(input);
+  const rewrite=analystDirectRequest(input);
+  const direct=rewrite && explicitChartDates.test(input) && !explicitChartDates.test(rewrite) ? null : rewrite;
   const outcome=direct ? await runChartCommandOnce(direct) : await runChartCommandOnce(input,prepared);
   if (outcome && !outcome.error && !direct) {
     const fuller=analystFullerReading(input,outcome);
@@ -10900,7 +10990,10 @@ async function executeChartCommand(input,prepared) {
     const [first,last]=command.period;
     const replacingDatedSeries=first && !command.keepEnd && ["compare","range"].includes(command.action) && command.series;
     const end=last || (command.keepEnd || command.datedTrend ? $("end").value : first && !replacingDatedSeries ? latest() : data.dates.at(-1));
-    command.period=ChartCommands.bounds([first || data.dates[0],end]);
+    const displayWindow=chartGenie && !command.keepEnd && !command.datedTrend &&
+      ["range","compare","briefingChart","catalogQuestion"].includes(command.action);
+    if (displayWindow) command.openDates=[!first,!last];
+    command.period=displayWindow ? chartDisplayBounds(command.period) : ChartCommands.bounds([first || data.dates[0],end]);
     if (!command.period) return {error:command.keepEnd || command.datedTrend ? "Choose a start date on or before the chart's current end date."
       : "Use a valid date range, such as 2016 to 2019 or 2016-01 to 2019-12."};
   }
@@ -11027,7 +11120,7 @@ async function executeChartCommand(input,prepared) {
       const match=findCommandSeries(command.series,data.series);
       if (match.error && !match.candidates?.length && /,| (?:and|plus) /i.test(command.series)) return showBriefingChart(command);
       if (match.error) return match;
-      if (command.period && (command.period[0]>match.series.through || command.period[1]<data.dates[0]))
+      if (!chartGenie && command.period && (command.period[0]>match.series.through || command.period[1]<data.dates[0]))
         return {error:"That range is outside the available chart dates."};
       const snapshot=data;
       const explicitRate=command.rate || match.rate;
@@ -11048,7 +11141,8 @@ async function executeChartCommand(input,prepared) {
         return {message:"Showing "+legendSeriesName(match.series)+"."};
       }
     }
-    if (command.years && command.years!=="all" && !["1","2","5","10","20"].includes(command.years)) {
+    if (chartGenie && Number(command.years)>0 && !command.period && !command.months) command.months=Number(command.years)*12;
+    if (!command.months && command.years && command.years!=="all" && !["1","2","5","10","20"].includes(command.years)) {
       const years=Number(command.years);
       if (!(years>0)) return {error:"Choose a positive number of years."};
       if (Number.isInteger(years) && years<=9999) {
@@ -11057,12 +11151,11 @@ async function executeChartCommand(input,prepared) {
         command.period=[String(year).padStart(4,"0")+end.slice(4),end];
       } else command.months=Math.max(1,Math.round(years*12));
     }
-    if (command.months!==undefined) command.period=recentCommandPeriod(command.months);
-    if (command.period) {
-      const displayed=setCommandDateRange(command.period);
+    if (command.period || command.months) {
+      const {displayed,notice}=applyChartWindow(command);
       if (!displayed) return {error:"That range is outside the available chart dates."};
       draw();renderSources();
-      return {message:"Showing "+analysisPeriod(...displayed)+"."};
+      return {message:notice || "Showing "+analysisPeriod(...displayed)+"."};
     }
     setRange(command.years);
     return {message:command.years==="all"?"Showing all available history.":"Updated the date range."};
@@ -11091,15 +11184,14 @@ async function executeChartCommand(input,prepared) {
       const type=command.types?.[i];
       if (type) chartStyles[item.id]={...chartStyles[item.id],type};
     }
-    if (command.months) command.period=recentCommandPeriod(command.months);
-    if (command.period) setCommandDateRange(command.period);
+    const dateWindow=command.months || command.period ? applyChartWindow(command) : null;
     draw();renderSources();
-    let note="";
+    let note=dateWindow?.notice ? " "+dateWindow.notice : "";
     const shortLines=()=>next.filter(id=>{
       const line=chart.data.datasets.find(dataset=>dataset.seriesId===id);
       return !line || line.data.filter(Number.isFinite).length<2;
     });
-    if (shortLines().length && !command.period && !command.years && !command.fullHistory) {
+    if (shortLines().length && !command.period && !command.months && !command.years && !command.fullHistory) {
       const values=items.map(item=>chartValuesFor(item,$("rate").value));
       const last=data.dates.findLastIndex((date,i)=>values.every(series=>Number.isFinite(series[i])));
       if (last>=0) {
@@ -11126,8 +11218,8 @@ async function executeChartCommand(input,prepared) {
         note=" The series have observations on different dates.";
       }
     }
-    const missing=shortLines();
-    if (missing.length) note=" Fewer than two observations in the displayed period for "+items.filter(item=>missing.includes(item.id)).map(legendSeriesName).join(" or ")+".";
+    const missing=dateWindow?.notice ? [] : shortLines();
+    if (missing.length) note+=" Fewer than two observations in the displayed period for "+items.filter(item=>missing.includes(item.id)).map(legendSeriesName).join(" or ")+".";
     return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."+note};
   }
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);

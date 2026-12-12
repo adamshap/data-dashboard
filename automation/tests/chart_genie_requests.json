@@ -577,5 +577,15 @@
   {"group": "supply conditions", "request": "chart supply chain pressures", "result": {"series": ["gscpi","bbscdi","shortage"]}},
   {"group": "Catalog qualifiers", "request": "corporate profits from current production versus business investment", "result": {"series": ["corporate_profits","real_business"]}},
   {"group": "Catalog qualifiers", "request": "coroprate profits from current production vs business fixed investment", "result": {"series": ["corporate_profits","real_business"]}},
-  {"group": "Series lookup", "request": "add Fed balance sheet as well", "setup": ["show reserve balances"], "result": {"series": ["wresbal","walcl"]}}
+  {"group": "Series lookup", "request": "add Fed balance sheet as well", "setup": ["show reserve balances"], "result": {"series": ["wresbal","walcl"]}},
+  {"group": "Date availability", "request": "show SOFR from 2010 to 2013", "result": {"series": ["sofr"], "start": "2018-04", "message": ["No data for the requested dates", "Apr 2018"]}},
+  {"group": "Date availability", "request": "show [zillow_zori] from 2010 to 2020", "result": {"series": ["zillow_zori"], "start": "2016-01", "end": "2020-12", "message": ["Jan 2016", "Showing Jan 2016", "Dec 2020"]}},
+  {"group": "Date availability", "request": "show CPI since 2050", "result": {"series": ["cpi"], "message": ["No data for the requested dates", "Showing all available data"]}},
+  {"group": "Date availability", "request": "last 20 years", "setup": ["show SOFR"], "result": {"series": ["sofr"], "start": "2018-04", "message": ["Only part", "Apr 2018"]}},
+  {"group": "Date availability", "request": "plot SOFR and unemployment rate since 2010", "result": {"series": ["sofr", "unrate"], "start": "2010-01", "message": ["(SOFR) has data only for Apr 2018"]}},
+  {"group": "Date availability", "request": "plot SOFR vs CPI from 2008 to 2012", "result": {"selected": ["sofr", "cpi"], "rendered": ["cpi"], "start": "2008-01", "end": "2012-12", "message": ["(SOFR) has data only for Apr 2018"]}},
+  {"group": "Date availability", "request": "show [real_gdp] from 1920 to 1940", "result": {"series": ["real_gdp"], "message": ["No data for the requested dates", "Q1 1959"]}},
+  {"group": "Date availability", "request": "scatter plot SOFR against CPI since 2002", "result": {"scatterX": "cpi", "start": "2018-04", "message": ["Only part", "Apr 2018"]}},
+  {"group": "Date availability", "request": "from 2020 to 2024", "setup": ["show SOFR"], "result": {"series": ["sofr"], "start": "2020-01", "end": "2024-12", "message": ["Showing 2020"]}},
+  {"group": "Date availability", "request": "add SOFR from 2000 to 2022", "setup": ["show CPI"], "result": {"series": ["cpi", "sofr"], "start": "2000-01", "end": "2022-12", "message": ["(SOFR) has data only for Apr 2018"]}}
 ]
