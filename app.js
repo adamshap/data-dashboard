@@ -9880,7 +9880,7 @@ function qualifiedCatalogCommand(input) {
 }
 async function runChartCommand(input,prepared) {
   if(/\bmonthly\b/i.test(input) && !/\(monthly\)/i.test(input)) {
-    const parsed=prepared || ChartCommands.parse(input);
+    const parsed=prepared || await interpretChartGenie(input);
     const notice=parsed && await requestedMonthlyFrequency(input,parsed);
     if(notice) return notice;
   }
