@@ -5793,7 +5793,8 @@ function plotRequestForTopic(text) {
   if (commandDefaults().has(topic) && !broad) return null;
   return {action:"range",series:text};
 }
-function findCommandSeries(text,items) {
+function findCommandSeries(text,items,unchecked) {
+  if (!unchecked && typeof sameConceptSeries==="function") return sameConceptSeries(text,items,findCommandSeries(text,items,true));
   const exactId=text.match(/^\[([\w-]+)\]$/)?.[1];
   if (exactId) {
     const series=items.find(s=>s.id===exactId);
@@ -5844,6 +5845,12 @@ function findCommandSeries(text,items) {
   const query=commandSeriesKey(name);
   const aggregate=items.find(item=>item.id===exactAggregate[query]);
   if (aggregate) return {series:aggregate,rate};
+  // A multiword name analysts use for one series wins over a near match on shared words.
+  const analystId=/\S \S/.test(name) && !commandChoiceOverrides?.has(query) &&
+    typeof analystSeriesIndex==="function" && analystSeriesIndex() &&
+    (analystIndex.curated(name) || analystIndex.curated(analystIndex.correct(name)));
+  const analystSeries=analystId && items.find(item=>item.id===analystId);
+  if (analystSeries) return {series:analystSeries,rate};
   const horizon=ChartCommands.treasuryBreakeven.test(name) && ChartCommands.treasuryBreakevenHorizon(name);
   const id=name.match(/\[([a-z0-9_]+)\]$/i)?.[1]?.toLowerCase() || commandChoiceOverrides?.get(query) ||
     (horizon ? "exp_market_"+horizon : undefined);
@@ -6129,7 +6136,10 @@ async function takePeriodGrowth(command) {
         await load();
       }
       const resolved=await interpretChartGenie("show "+series);
-      const operand=["range","select"].includes(resolved?.action) ? resolved.series || series : series;
+      // The name an analyst uses for one series means the same series with or without a growth rate.
+      const analystId=typeof analystSeriesIndex==="function" && analystSeriesIndex()?.curated(series);
+      const operand=analystId && data.series.some(item=>item.id===analystId) ? "["+analystId+"]" :
+        ["range","select"].includes(resolved?.action) ? resolved.series || series : series;
       const match=findCommandSeries(operand,data.series);
       if (!match.series) return {...match,keepChart:true};
       const snapshot=data, request=selectionRequest, id=match.series.id;
@@ -6921,7 +6931,7 @@ async function addChartSeries(command,input) {
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
   const period=command.period || (command.months && recentCommandPeriod(command.months));
-  const range=period ? ChartCommands.bounds(period) : [$("start").value,$("end").value];
+  const range=period ? ChartCommands.bounds(period.map((value,index)=>value ?? $(index ? "end" : "start").value)) : [$("start").value,$("end").value];
   if (!range || range[1]<$("start").min || range[0]>snapshot.dates.at(-1))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(next)) return {error:"Could not add the requested series."};
@@ -9333,7 +9343,7 @@ function contributionFollowup(input,parsed) {
 }
 function catalogTopicCommand(input, parsed) {
   if (typeof ChartTopicRequests==="undefined" || !data) return null;
-  const request=ChartTopicRequests.match(input);
+  const request=!/\[[\w-]+\]/.test(input) && ChartTopicRequests.match(input);
   if (!request) return null;
   if (parsed?.action==="demographics" && parsed.groups?.length) return parsed;
   if (request.ids[0]==="@market") {
@@ -9430,7 +9440,183 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
   const operands=pair.map((item,index)=>hits[index].rate ? sides[index] : "["+item.id+"]");
   return {action:"compare",series:operands[0],other:operands[1],...period};
 }
+// A request the grammar cannot place gets a second reading in analyst wording (assets/chart-analyst-requests.js).
+let analystIndex, analystIndexSource, analystNames=new Map();
+function analystSeriesIndex() {
+  if (typeof ChartAnalystRequests==="undefined" || typeof chartGenie==="undefined" || !chartGenie || !data) return null;
+  commandCatalog();
+  if (analystIndexSource!==data.series) {
+    analystIndexSource=data.series;
+    analystNames=new Map(commandCatalogEntries.map(({item,aliases})=>
+      [item.id,[item.name,item.provider_name,...aliases].filter(name=>typeof name==="string")]));
+    const rank=item=>item.measure_type==="pce_detail" ? 4 : item.measure_type==="cpi_detail" ? 3 :
+      ["Education","Labor demographics"].includes(item.dashboardOrigin) ? 2 : 1;
+    analystIndex=ChartAnalystRequests.createIndex(commandCatalogEntries
+      .filter(({item})=>!item.quantity_index && !item.projection_vintage)
+      .map(({item,aliases})=>({id:item.id,names:aliases.filter(name=>typeof name==="string"),rank:rank(item)})));
+  }
+  return analystIndex;
+}
+function analystRestatements(input,namedOnly) {
+  if (!input?.trim() || !analystSeriesIndex()) return [];
+  const lookup=(name,relax)=>{
+    const named=analystIndex.named(name);
+    if (named || namedOnly) return named;
+    const found=/\[|\b(?:vs\.?|versus|against)\b/i.test(name) ? {} : findCommandSeries(name,data.series);
+    return found.series && !found.rate ? found.series.id : analystIndex.find(name,relax);
+  };
+  return ChartAnalystRequests.restate(input,lookup,analystIndex.correct);
+}
+// Readings that must come first: a name that itself contains "and" or "to" is one series, not a comparison,
+// and "quick look at" a specific series asks for that series.
+function analystDirectRequest(input) {
+  if (!input?.trim() || !analystSeriesIndex()) return null;
+  // Two named series "on the same chart" ask for a chart of those two, not additions to what is plotted.
+  if (/^\s*(?:(?:please|pls|plz|can you|could you) )*put .+ on (?:the same|one|a single) (?:chart|plot|graph|axis)\b/i.test(input)) {
+    const [pair]=analystRestatements(input);
+    return /^show \[[\w-]+\] vs \[[\w-]+\]/.test(pair || "") ? pair : null;
+  }
+  // "Now add X" is still an addition to the chart.
+  const added=input.match(/^\s*(?:now|then|next|also|and|ok(?:ay)?|so),? +((?:add|overlay|include|throw in|toss in|tack on|layer (?:in|on)|superimpose|append|plus) .+)$/i);
+  if (added) return added[1].replace(/^(\S+(?: in| on)?) the /i,"$1 ");
+  // A misspelling that hides a whole-subject rule is read as the corrected request.
+  if (typeof ChartTopicRequests!=="undefined" && !ChartTopicRequests.match(input)) {
+    const spelled=analystIndex.correct(input);
+    if (spelled!==input && ChartTopicRequests.match(spelled)) return spelled;
+  }
+  // Taking a line off the chart: the name is matched against what is plotted, never the whole catalog.
+  if (/^\s*(?:(?:please|pls|now|then|ok(?:ay)?),? +)*(?:remove|drop|delete|hide|lose|take|get rid of|strip out|pull out|ditch|kill)\b/i.test(input) && selected.length>1) {
+    const plotted=data.series.filter(item=>selected.includes(item.id));
+    const [removal]=ChartAnalystRequests.restate(input,name=>{
+      const found=/\[/.test(name) ? {} : findCommandSeries(name,plotted);
+      const id=found.series?.id || analystIndex.find(name);
+      return selected.includes(id) ? id : undefined;
+    },analystIndex.correct);
+    if (/^remove \[/.test(removal || "")) return removal;
+  }
+  const quick=input.match(/^\s*(?:(?:please|pls|plz) )?(?:(?:take |have |give me )?a )?quick (?:look|peek) at (.+?)[?.!]*\s*$/i);
+  if (!quick && !/\S (?:and|to|with|&) \S/i.test(input)) return null;
+  const [request]=quick ? analystRestatements("show "+quick[1]).filter(text=>/^show \[[\w-]+\]$/.test(text)) :
+    ChartAnalystRequests.restate(input,name=>analystIndex.curated(name),null,true);
+  return request && !(quick && /^show \[(?:headline|core|cpi|core_cpi)\]/.test(request)) ? request : null;
+}
+// A near match that names a different concept (CPI for PPI, median for mean, imports for exports) is not an
+// answer: take the series analysts mean by that name, or ask, rather than show the wrong one.
+function sameConceptSeries(text,items,found) {
+  if (!found?.series || /\[[\w-]+\]/.test(text) || !analystSeriesIndex()) return found;
+  const names=item=>analystNames.get(item.id) || [item.name];
+  const asked=ChartAnalystRequests.conflict(text,names(found.series));
+  if (!asked) return found;
+  const fits=item=>item && ChartAnalystRequests.mentions(asked,names(item)) && !ChartAnalystRequests.conflict(text,names(item));
+  const key="same-concept:"+text.trim().toLowerCase();
+  const pick=id=>id && items.find(item=>item.id===id);
+  const meant=pick(commandChoiceOverrides?.get(key)) || [analystIndex.find(text)].map(pick).find(fits);
+  if (meant) return {...found,series:meant};
+  const candidates=analystIndex.closest(text).map(pick).filter(fits);
+  return candidates.length ? {error:"Which series?",candidates,choiceKey:key,choiceLabels:candidates.map(legendSeriesName)} :
+    {error:"Series not found here: "+text.trim()+"."};
+}
+// When nothing reads a request, offer the series whose names come closest instead of stopping at an error.
+const closestChoiceKey=input=>"closest-series:"+input.trim().toLowerCase();
+function analystGap(input) {
+  if (!input?.trim() || !analystSeriesIndex()) return null;
+  const lookup=(name,relax)=>{
+    const named=analystIndex.named(name);
+    if (named) return named;
+    const found=/\[|\b(?:vs\.?|versus|against)\b/i.test(name) ? {} : findCommandSeries(name,data.series);
+    return found.series && !found.rate ? found.series.id : analystIndex.find(name,relax);
+  };
+  return ChartAnalystRequests.gap(input,lookup);
+}
+function closestSeriesChoices(input,outcome) {
+  if (!/^(?:Series not found here: |I didn’t recognize that request\.|For “[^”]*”: Series not found here: )/.test(outcome.error || "")) return null;
+  const gap=analystGap(input);
+  if (!gap) return null;
+  const items=new Map(commandCatalogEntries.map(({item})=>[item.id,item]));
+  const candidates=analystIndex.closest(gap.name).map(id=>items.get(id)).filter(Boolean);
+  return candidates.length ? {error:"I couldn’t find “"+gap.name+"”. Did you mean one of these?",candidates,
+    choiceKey:closestChoiceKey(input),choiceLabels:candidates.map(legendSeriesName),keepChart:outcome.keepChart,
+    suggestions:outcome.suggestions} : null;
+}
+// Optional last resort, off while this address is empty: a language model restates a request the rules
+// cannot read. Turning it on sends that request's text to the model-fallback Worker in chart-genie-engine.
+const chartGenieRestateURL="";
+async function modelRestatement(input) {
+  if (!chartGenieRestateURL || navigator.globalPrivacyControl || navigator.doNotTrack==="1") return null;
+  try {if (localStorage.getItem("skipgc")==="t") return null;} catch {}
+  try {
+    const reply=await fetch(chartGenieRestateURL,{method:"POST",credentials:"omit",referrerPolicy:"no-referrer",
+      signal:AbortSignal.timeout(12000),headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({text:input.slice(0,600),plotted:selected.filter(id=>/^[a-z0-9_-]{1,90}$/i.test(id)).slice(0,8)})});
+    const command=reply.ok && (await reply.json()).command;
+    return typeof command==="string" && /^(?:show|add|remove) \[[\w-]+\][\w\[\] -]*$/.test(command) ? command : null;
+  } catch { return null; }
+}
+// A first reading can succeed while leaving part of the request out: one of two compared series dropped,
+// two series turned into their difference, or only the dates applied. The analyst reading names what was asked.
+function analystFullerReading(input,outcome) {
+  if (typeof selected==="undefined" || !chartGenie || !analystSeriesIndex()) return null;
+  const message=outcome.message || "";
+  // An edit of the current chart ("keep the last 4 years", "just 3 yrs") names no series.
+  const edit=/^\s*(?:keep|just|only|make|zoom|limit|narrow|restrict|change|set|extend|shorten|go|now|then|and|ok(?:ay)?|show (?:me )?(?:just |only )?(?:the )?(?:last|past|since|from))\b/i.test(input);
+  const datesOnly=!edit && /^Showing (?:\d{4}-\d\d to \d{4}-\d\d|\d{4}[–-]\d{4})\.$/.test(message);
+  const paired=/\S +(?:and|vs\.?|versus|against|with|to|alongside|&) +\S/i.test(input);
+  if (!datesOnly && !paired) return null;
+  const named=text=>[...(text || "").matchAll(/\[([\w-]+)\]/g)].map(match=>match[1]);
+  // Two names analysts use for exactly one series each, where the chart shows only one of them.
+  const [certain]=ChartAnalystRequests.restate(input,name=>analystIndex.curated(name),analystIndex.correct);
+  if (/^show \[[\w-]+\] vs \[[\w-]+\]/.test(certain || "") && selected.length===2 &&
+      named(certain).filter(id=>selected.includes(id)).length===1) return certain;
+  const [request]=analystRestatements(input);
+  const ids=named(request);
+  if (!/^show \[/.test(request || "")) return null;
+  if (ids.length===1) {
+    // Only a name that means exactly one series may replace a chart whose dates were just changed.
+    const [sure]=datesOnly ? analystRestatements(input,true) : [];
+    return sure===request && !selected.includes(ids[0]) ? request : null;
+  }
+  if (ids.length!==2) return null;
+  const difference=!selected.length && / − /.test(message) && !/\b(?:minus|less|spread|gap|differen\w*|subtract\w*|net of|over)\b|\S-\s|\s-\S/i.test(input);
+  const dropped=selected.length===1 && ids.includes(selected[0]);
+  return difference || dropped ? request : null;
+}
 async function runChartCommand(input,prepared) {
+  const chosen=typeof commandChoiceOverrides!=="undefined" && commandChoiceOverrides?.get(closestChoiceKey(input));
+  if (chosen) {
+    const gap=analystGap(input);
+    if (gap) return runChartCommandOnce(gap.make(chosen));
+  }
+  const direct=analystDirectRequest(input);
+  const outcome=direct ? await runChartCommandOnce(direct) : await runChartCommandOnce(input,prepared);
+  if (outcome && !outcome.error && !direct) {
+    const fuller=analystFullerReading(input,outcome);
+    const retry=fuller && await runChartCommandOnce(fuller);
+    if (retry && !retry.error) return retry;
+  }
+  if (!outcome?.error || outcome.stylePrompt || outcome.completion || outcome.referencePrompt ||
+      outcome.clarification || outcome.tradeGoldPrompt) return outcome;
+  // A question about which series is overridden only by a name analysts use for exactly one series.
+  const asksWhich=(outcome.candidates?.length || outcome.choiceKey || outcome.missingOperand) && !/^For “/.test(outcome.error);
+  for (const request of analystRestatements(input,asksWhich)) {
+    const retry=await runChartCommandOnce(request);
+    if (!retry.error || (!asksWhich && (retry.candidates?.length || retry.choiceKey))) return retry;
+  }
+  if (asksWhich) return outcome;
+  const restated=/^(?:Series not found here: |I didn’t recognize that request\.)/.test(outcome.error) && await modelRestatement(input);
+  if (restated) {
+    const retry=await runChartCommandOnce(restated);
+    if (!retry.error) return retry;
+  }
+  return closestSeriesChoices(input,outcome) || outcome;
+}
+async function runChartCommandOnce(input,prepared) {
+  // An explicit series id is that series, even when its id is also a topic word.
+  const exactSeries=chartGenie && prepared===undefined && input.match(/^show (\[[\w-]+\]) /);
+  if (exactSeries) {
+    const read=await interpretChartGenie(input);
+    if (read?.action==="catalogQuestion") prepared={action:"range",series:exactSeries[1],
+      ...(read.period ? {period:read.period} : {}),...(read.months ? {months:read.months} : {})};
+  }
   if (chartGenie && /^(?:(?:show|plot|chart)(?: me)? )?ism (?:manufacturing |services )?prices? paid(?: index)?[.!?]*$/i.test(input.trim()))
     return {message:"Chart Genie has no ISM Prices Paid series. The ISM PMI reports publish manufacturing and services readings.",
       links:[["ISM manufacturing and services reports","https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/"]],keepChart:true};
@@ -9731,12 +9917,19 @@ async function executeSubmittedChartCommand(input,prepared) {
     return {error:messages[parsedCommand.reason],keepChart:true};
   }
   if (parsedCommand?.action==="stockIndex") {
-    const requested=parsedCommand.macro || [];
-    const items=parsedCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+    // Keep a date window the grammar did not attach to the index request.
+    const dated=parsedCommand.period || parsedCommand.months || parsedCommand.years || parsedCommand.month ||
+      parsedCommand.fullHistory || typeof ChartAnalystRequests==="undefined";
+    const stockCommand=dated ? parsedCommand : {...parsedCommand,...ChartAnalystRequests.window(input)};
+    const requested=stockCommand.macro || [];
+    const items=stockCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
     const context=items.map(item=>({
       id:item.id, code:item.code, source:item.source, name:item.name, rate:selectedSeriesRate(item,$("rate").value)
     }));
-    return StockIndexes.show(parsedCommand,context);
+    const shown=await StockIndexes.show(stockCommand,context);
+    // Say so when a growth rate was asked for: stock indexes are drawn as index levels.
+    const growth=/\b(?:year[- ]over[- ]year|year[- ]on[- ]year|yoy|y\/y|12[- ]month|month[- ]over[- ]month|mom|m\/m|annuali[sz]ed|percent(?:age)? change|growth rate)\b/i.test(input);
+    return growth && shown?.message ? {...shown,message:shown.message+" Stock indexes are shown as index levels; growth rates are not available for them."} : shown;
   }
   let command=parsedCommand;
   if (command?.action==="comparePriceBasis") {

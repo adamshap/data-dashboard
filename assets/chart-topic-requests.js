@@ -196,6 +196,10 @@ const ChartTopicRequests=(()=>{
     ["plane ticket prices | airline tickets | airfare", "cpi_detail_setg01", "level"],
     ["energy costs for households | energy inflation | the energy part of inflation", "cpi_energy"],
     ["PCE prices ex food and energy | underlying PCE price index | PCE excluding food and energy", "core"],
+    // CPI terms of art: owners' equivalent rent and shelter are CPI components, not PCE housing categories.
+    ["owners equivalent rent inflation | owners' equivalent rent inflation | owner's equivalent rent inflation | OER inflation", "cpi_oer"],
+    ["shelter inflation | shelter cost inflation | shelter price inflation", "cpi_shelter"],
+    ["real income less transfers | real income ex transfers | real personal income less transfers | real personal income less transfer payments | real personal income ex transfers | real personal income excluding transfers", "real_income_ex_transfers"],
   ];
 
   const key=value=>value.toLowerCase().replace(/[’‘]/g,"'").replace(/'/g,"")
