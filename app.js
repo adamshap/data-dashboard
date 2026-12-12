@@ -9764,6 +9764,8 @@ function catalogReadKey(value) {
   return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
 }
 function qualifiedCatalogCommand(input) {
+  if(typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)) return null;
+  if(/\btrade balance\b/i.test(input) && !/\b(?:as reported|measured in)\b/i.test(input)) return null;
   if(/\b(?:since|between|from +(?:19|20)\d{2}|(?:last|past) +\d+ +(?:years?|months?))\b/i.test(input)) return null;
   if (!/\b(?:CBO|OMB)\b/i.test(input)) {
     const breadth=input.match(/\b(cpi|pce) categories\s*(≥\s*[34]%|<\s*0%) inflation/i);
@@ -9787,6 +9789,8 @@ function qualifiedCatalogCommand(input) {
     if(suffix && data.series.some(item=>item.group?.toLowerCase()===suffix[1].toLowerCase() || item.dashboardOrigin?.toLowerCase()===suffix[1].toLowerCase()))
       text=text.slice(0,-suffix[0].length).trim();
     if (!/^(?:add|remove|drop|change|compare|overlay|include|replace|switch|make|take)\b/i.test(text)) {
+      const curated=analystSeriesIndex()?.curated(text);
+      if(curated && !/(?:CPI Detail|PCE Detail|\((?:(?:real|nominal|price) )?(?:PCE|CPI)\))/i.test(input) && data.series.some(s=>s.id===curated)) return "show ["+curated+"]";
       commandCatalog();
       if (qualifiedNameSource!==data.series) {
         qualifiedNameSource=data.series; qualifiedNames=new Map();
@@ -9825,6 +9829,7 @@ function qualifiedCatalogCommand(input) {
         if(native.length===1) ids=new Set(native);
       }
       if(ids?.size===1) return "show ["+[...ids][0]+"]";
+      if(ids?.size>1 && !/[(:]|\b(?:from|as reported|measured in)\b/i.test(input)) return null;
       if(ids?.size>1 && text.split(/\s+/).length>=4)
         return {action:"catalogSeriesChoice",candidates:[...ids],reason:"Which series did you mean?",addToChart:false};
     }
@@ -9845,6 +9850,7 @@ function qualifiedCatalogCommand(input) {
     .replace(/\b(?:qtrly|by quarter)\b/ig,"quarterly").replace(/\bby month\b/ig,"monthly")
     .replace(/\bquatnity\b/ig,"quantity").replace(/\bvolume index\b/ig,"quantity index");
   const freq=normalized.match(/\b(monthly|annual|quarterly)\b/gi)?.at(-1)?.toLowerCase();
+  if(quantity && !freq && !/\b(?:from|reported|measured|bea:)\b/i.test(input)) return null;
   let name=normalized.replace(/^(?:BEA(?: quantity indexes)?|Bureau of Economic Analysis):\s*/i,"")
     .replace(/ +\((?:monthly|annual|quarterly)\)$/i,"")
     .replace(/ +(?:from |as reported in |\()BEA quantity indexes\)?$/i,"")
@@ -9881,7 +9887,7 @@ function qualifiedCatalogCommand(input) {
 async function runChartCommand(input,prepared) {
   if(/\bmonthly\b/i.test(input) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
     const parsed=prepared || await interpretChartGenie(input);
-    const notice=parsed && await requestedMonthlyFrequency(input,parsed);
+    const notice=await requestedMonthlyFrequency(input,parsed);
     if(notice) return notice;
   }
   if (chartGenie && input && prepared?.action!=="chartText" && typeof ChartTopicRequests!=="undefined") {
