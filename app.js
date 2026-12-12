@@ -9764,6 +9764,7 @@ function catalogReadKey(value) {
   return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
 }
 function qualifiedCatalogCommand(input) {
+  if(/\b(?:since|between|from +(?:19|20)\d{2}|(?:last|past) +\d+ +(?:years?|months?))\b/i.test(input)) return null;
   if (!/\b(?:CBO|OMB)\b/i.test(input)) {
     const breadth=input.match(/\b(cpi|pce) categories\s*(≥\s*[34]%|<\s*0%) inflation/i);
     if(breadth && /\b(?:equal|expenditure) weight/i.test(input) && !/\b(?:vs|versus|against|add|remove)\b/i.test(input)) {
