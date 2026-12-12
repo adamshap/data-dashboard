@@ -10076,6 +10076,10 @@ async function runChartCommand(input,prepared) {
   return outcome;
 }
 async function readChartCommand(input,prepared) {
+  // "End in 2019" is the same request as "through 2019".
+  const ending=chartGenie && typeof input==="string" && !prepared &&
+    input.match(/^\s*(?:end|ending|stop|stopping)(?: (?:it|this|the chart|the graph))? (?:in|at|on|with) (.+)$/i);
+  if (ending) input="through "+ending[1];
   if(chartGenie && (/\bmonthly\b/i.test(input) || /\b(?:by|each|every|per) month[.!?]*$/i.test(input.trim())) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
     const parsed=prepared || await interpretChartGenie(input);
     const notice=await requestedMonthlyFrequency(input,parsed);
@@ -11217,6 +11221,9 @@ async function executeChartCommand(input,prepared) {
       } else command.months=Math.max(1,Math.round(years*12));
     }
     if (command.period || command.months) {
+      // "Through 2019" names an end only; the chart keeps the start it has.
+      if (command.period && !command.months && !command.series && /^\s*(?:through|thru|until|till|up to)\b/i.test(input) && !/\b(?:from|since|start|begin)/i.test(input) &&
+          $("start").value<command.period[1]) command.period=[$("start").value,command.period[1]];
       const {displayed,notice}=applyChartWindow(command);
       if (!displayed) return {error:"That range is outside the available chart dates."};
       draw();renderSources();
