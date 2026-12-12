@@ -10072,7 +10072,13 @@ async function runChartCommand(input,prepared) {
   const before=chartGenie && data && typeof input==="string" ? {plotted:[...selected,...chartAnalysis.flatMap(entry=>entry.ids)],
     start:$("start").value,end:$("end").value,latest:latest(),automatic:automaticRange} : null;
   const outcome=await readChartCommand(input,prepared);
-  if (before) releaseInheritedDateRange(input,outcome,before);
+  if (before) {
+    releaseInheritedDateRange(input,outcome,before);
+    // A wholly new chart forgets the axis and style chosen for series that left with the old one.
+    const plotted=[...selected,...chartAnalysis.flatMap(entry=>entry.ids)];
+    if (outcome && !outcome.error && plotted.length && !plotted.some(id=>before.plotted.includes(id)))
+      for (const id of before.plotted) { delete chartAxes[id]; delete chartStyles[id]; }
+  }
   return outcome;
 }
 async function readChartCommand(input,prepared) {
