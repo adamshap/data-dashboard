@@ -9692,6 +9692,7 @@ function sameConceptSeries(text,items,found) {
 const closestChoiceKey=input=>"closest-series:"+input.trim().toLowerCase();
 function analystGap(input) {
   if (!input?.trim() || !analystSeriesIndex()) return null;
+  input=input.replace(/\s+\((?:monthly|quarterly|annual|annually|yearly|weekly|daily)\)/gi,"");
   const lookup=(name,relax)=>{
     const named=analystIndex.named(name);
     if (named) return named;
@@ -9706,8 +9707,11 @@ function closestSeriesChoices(input,outcome) {
   if (!gap) return null;
   const items=new Map(commandCatalogEntries.map(({item})=>[item.id,item]));
   const candidates=analystIndex.closest(gap.name).map(id=>items.get(id)).filter(Boolean);
+  const labels=candidates.map(legendSeriesName);
   return candidates.length ? {error:"I couldn’t find “"+gap.name+"”. Did you mean one of these?",candidates,
-    choiceKey:closestChoiceKey(input),choiceLabels:candidates.map(legendSeriesName),keepChart:outcome.keepChart,
+    choiceKey:closestChoiceKey(input),choiceLabels:candidates.map((item,index)=>
+      labels.filter(label=>label===labels[index]).length>1
+        ? labels[index]+" · "+(item.unit?.replaceAll("_"," ") || item.code || item.id) : labels[index]),keepChart:outcome.keepChart,
     suggestions:outcome.suggestions} : null;
 }
 // Optional last resort, off while this address is empty: a language model restates a request the rules
@@ -9908,12 +9912,14 @@ function qualifiedCatalogCommand(input) {
   return "show "+(freq==="monthly" ? "monthly " : "")+name;
 }
 async function runChartCommand(input,prepared) {
-  if(chartGenie && /\bmonthly\b/i.test(input) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
+  if(chartGenie && (/\bmonthly\b/i.test(input) || /\b(?:by|each|every|per) month[.!?]*$/i.test(input.trim())) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
     const parsed=prepared || await interpretChartGenie(input);
     const notice=await requestedMonthlyFrequency(input,parsed);
     if(notice) return notice;
   }
   if (chartGenie && input && prepared?.action!=="chartText" && typeof ChartTopicRequests!=="undefined") {
+    if(!scatterView && await plottedDemographicConversation(input))
+      return runChartCommandOnce(input,prepared);
     const measure=ChartTopicRequests.measureChoice?.(input);
     if (measure && !measure.selected) {
       const choiceKey="measure:"+measure.phrase.toLowerCase();
@@ -9930,6 +9936,9 @@ async function runChartCommand(input,prepared) {
     if (normalized && typeof normalized==="object") return runChartCommandOnce(input,normalized);
     if (normalized && normalized!==input) {
       const original=prepared || await interpretChartGenie(input);
+      if(original?.action==="range" && /^\[pce_detail_price_\d+\]$/.test(original.series) &&
+          !/[(:]|\b(?:from|as reported|measured in)\b/i.test(input))
+        return runChartCommandOnce(input,original);
       const reading=original?.action==="range" && original.series && findCommandSeries(original.series,data.series);
       prepared=reading?.rate && normalized==="show ["+reading.series?.id+"]"
         ? {...original,series:"["+reading.series.id+"]",rate:reading.rate} : undefined;

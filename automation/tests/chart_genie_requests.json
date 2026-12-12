@@ -558,5 +558,6 @@
   {"group": "Catalog qualifiers", "request": "please chart Employment level · Enrolled in college (ages 16 to 24) from Employment level · College enrollment", "result": {"series": ["lnu02022996"]}},
   {"group": "Catalog qualifiers", "request": "help me draw FRED: Bank credit · All commercial banks (NSA)", "result": {"series": ["loaninvnsa"]}},
   {"group": "Catalog qualifiers", "request": "could you find trade deficit ex gold", "result": {"series": ["trade_balance_ex_gold"]}},
-  {"group": "Catalog qualifiers", "request": "could u show Government consumption expenditures and gross investment (Chart Genie)", "result": {"series": ["gdp_contrib_government"]}}
+  {"group": "Catalog qualifiers", "request": "could u show Government consumption expenditures and gross investment (Chart Genie)", "result": {"series": ["gdp_contrib_government"]}},
+  {"group": "Catalog clarification choices", "request": "quick chart of job vacancies: Total Private as reported in Bureau of Labor Statistics (Monthly)", "clarification": {"question": "Did you mean one of these?", "choices": ["Job Openings: Private · percent", "Job Openings: Private · thousands"]}, "choose": {"label": "Job Openings: Private · percent", "series": ["jts1000jor"]}}
 ]
