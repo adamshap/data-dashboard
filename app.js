@@ -9794,7 +9794,12 @@ function qualifiedCatalogCommand(input) {
           else old.add(item.id);
         }
       }
-      const ids=qualifiedNames.get(catalogReadKey(text));
+      let ids=qualifiedNames.get(catalogReadKey(text));
+      const origin=input.match(/\b(CPI Detail|PCE Detail|Labor demographics|Education)\b/i)?.[1];
+      if(ids && origin) {
+        const filtered=[...ids].filter(id=>data.series.some(s=>s.id===id && s.dashboardOrigin?.toLowerCase()===origin.toLowerCase()));
+        if(filtered.length) ids=new Set(filtered);
+      }
       if(ids?.size===1) return "show ["+[...ids][0]+"]";
       if(ids?.size>1 && text.split(/\s+/).length>=4)
         return {action:"catalogSeriesChoice",candidates:[...ids],reason:"Which series did you mean?",addToChart:false};
