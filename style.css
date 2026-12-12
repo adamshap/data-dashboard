@@ -2125,3 +2125,99 @@ body[data-dashboard="genie"] main { padding-top: 12px; }
   }
   body[data-dashboard="genie"] .chart-actions span { margin-left: 2px; }
 }
+
+/* Forecasts, tables and chart controls share the navigation palette. */
+body { color: var(--dash-ink); }
+h1, h2, .inflation-barometer-header h2, .inflation-pressure .table-heading h3 {
+  letter-spacing: -.025em;
+  font-weight: 620;
+  line-height: 1.2;
+}
+body[data-overview] .inflation-pressure { border: 0; padding-top: 6px; }
+.inflation-pressure > h2, .inflation-barometer-header { margin: 0 0 12px; }
+.inflation-barometer-header, .heatmap-section .table-heading { justify-content: space-between; }
+.inflation-pressure > h2, .inflation-barometer-header h2 { font-size: clamp(19px, 2.1vw, 26px); }
+.barometer-grid {
+  max-width: none;
+  padding: 12px 0;
+  background: linear-gradient(115deg, #f1f6fb, #f7f9fc 60%, #f3f6fa);
+  border-radius: 20px;
+}
+.barometer-title h3 { font-weight: 610; letter-spacing: -.015em; }
+.barometer-period, .barometer-reference, .barometer-method, .note { color: var(--dash-muted); }
+.barometer-history summary, .barometer-method summary { color: var(--dash-accent); font-weight: 500; }
+.barometer-method { margin-top: 4px; }
+.barometer-method summary { font-size: 13px; }
+.barometer-needle { stroke-width: 4; }
+.barometer-reading { letter-spacing: -.025em; }
+.barometer-monthly { letter-spacing: 0; }
+@media (min-width: 641px) {
+  .barometer-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .barometer-grid:has(> :nth-child(2):last-child) {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    max-width: none;
+    padding-inline: 7%;
+  }
+  .barometer-copy { text-align: center; }
+  .barometer-title h3 { font-size: clamp(16px,1.6vw,19px); }
+  .barometer-reading { font-size: 26px; }
+  .barometer-reference { margin-bottom: 3px; }
+  .barometer-pair { margin-top: 12px; }
+}
+.inflation-pressure .table-heading h3 { font-size: 21px; }
+select.dashboard-select {
+  border-radius: 10px;
+  background-color: var(--dash-fill);
+  border-color: transparent;
+  font-weight: 550;
+}
+.heatmap-scroll { border-top: 1px solid var(--dash-line); }
+#heatmap-table thead th { font-weight: 550; color: var(--dash-muted); }
+#heatmap-table .heatmap-group th { font-weight: 650; font-size: 14px; }
+#heatmap-table .heatmap-row th:first-child { font-size: 13px; }
+.heatmap-cell { border-radius: 5px; font-size: 13px; }
+.heatmap-row td:nth-child(2) .heatmap-cell { font-weight: 610; }
+.heatmap-asof { font-size: 11px; font-weight: 450; }
+.heatmap-view-switch { padding: 3px; border-radius: 12px; background: var(--dash-fill); }
+.heatmap-view-switch button { flex: 1; border-radius: 9px; font-size: 14px; }
+.heatmap-view-switch button[aria-pressed="true"], .presets button[aria-pressed="true"] {
+  color: var(--dash-ink);
+  background: white;
+  text-decoration: none;
+  box-shadow: var(--dash-selection);
+}
+.command-field input, .chart-commands form button { border-radius: 12px; }
+.command-field input { border-color: var(--dash-line); background: #f6f8fb; }
+.command-field input:focus { background: white; outline: 2px solid var(--dash-accent); outline-offset: 1px; }
+.chart-commands form button { background: var(--dash-accent); border: none; font-weight: 600; }
+.range-options .presets { border-radius: 11px; padding: 3px; background: var(--dash-fill); }
+.range-options .presets button { border-radius: 8px; }
+.series-label-toggle { border-radius: 9px; }
+@media (max-width: 640px) {
+  body[data-overview] .inflation-pressure { padding-top: 0; }
+  .inflation-barometer-header { gap: 5px; }
+  .barometer-grid { border-radius: 16px; padding: 4px 0; }
+  .barometer-grid > .inflation-barometer { padding: 5px 12px; column-gap: 4px; }
+  .barometer-history summary { font-size: 13px; }
+  .inflation-pressure .table-heading h3 { font-size: 19px; }
+  .heatmap-toolbar { gap: 5px; }
+  .heatmap-toolbar label:not([hidden]) { justify-content: space-between; width: 100%; }
+  .heatmap-view-switch button { min-height: 34px; }
+}
+@media (min-width: 641px) {
+  .barometer-grid > .inflation-barometer {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+  .barometer-copy { align-self: end; }
+  .barometer-title h3 { text-wrap: balance; }
+}
+@media (max-width: 380px) {
+  body[data-dashboard="genie"] .range-options:has(.series-label-toggle:not([hidden])) {
+    flex-wrap: wrap;
+  }
+  body[data-dashboard="genie"] .range-options:has(.series-label-toggle:not([hidden])) .presets {
+    flex-basis: 100%;
+  }
+}
