@@ -9882,10 +9882,10 @@ function qualifiedCatalogCommand(input) {
   if (matches.length===1) return "show ["+matches[0].item.id+"]";
   if (matches.length>1) return "show "+matches[0].item.name;
   if (!quantity) return plain;
-  return "show "+name;
+  return "show "+(freq==="monthly" ? "monthly " : "")+name;
 }
 async function runChartCommand(input,prepared) {
-  if(/\bmonthly\b/i.test(input) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
+  if(chartGenie && /\bmonthly\b/i.test(input) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
     const parsed=prepared || await interpretChartGenie(input);
     const notice=await requestedMonthlyFrequency(input,parsed);
     if(notice) return notice;
