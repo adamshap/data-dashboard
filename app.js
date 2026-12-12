@@ -106,6 +106,7 @@ if(savedView) {
   for (const key of ["title","x","y","right","seriesLabels"]) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
+  if (savedView.chartText?.signColors===true) chartText.signColors=true;
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
@@ -147,7 +148,7 @@ function rememberViewPreferences() {
 function restoreViewRange(saved) {
   $("recessions").checked=Boolean(saved?.recessions) && !$("recessions").disabled;
   const range=saved?.range,quick=range?.years;
-  if(["1","2","5","10","20","all"].includes(quick)) return setRange(quick);
+  if(["1","2","3","5","10","15","20","all"].includes(quick)) return setRange(quick);
   const valid=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value || "");
   if(range && valid(range.start) && valid(range.end)) {
     const min=$("start").min || data.dates[12],max=latest(),end=range.followLatest ? max : range.end<min ? min : range.end>max ? max : range.end;
@@ -2271,7 +2272,8 @@ function showGenieTooltip({chart,tooltip}) {
     row.className="chart-tooltip-row";
     const swatch=document.createElement("span");
     swatch.className="chart-tooltip-swatch";
-    swatch.style.backgroundColor=point.dataset.borderColor || point.dataset.backgroundColor;
+    swatch.style.backgroundColor=Array.isArray(point.dataset.backgroundColor)
+      ? point.dataset.backgroundColor[point.dataIndex] : point.dataset.borderColor || point.dataset.backgroundColor;
     const label=document.createElement("span");
     label.textContent=name;
     const value=document.createElement("span");
@@ -3114,6 +3116,12 @@ function draw() {
     }
     return;
   }
+  if (data.nativeDates && chartGenie) {
+    const first=chartHistoryStart();
+    $("start").min=$("end").min=first;
+    if ($("start").value<first) $("start").value=first;
+    if ($("end").value<first) $("end").value=latest();
+  }
   rememberViewPreferences();
   updateDateRangeLabel();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
@@ -3127,6 +3135,12 @@ function draw() {
     if (series) dataset.directLabel=legendSeriesName(series);
   }
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
+  if (chartText.signColors) {
+    for (const d of [...datasets,...overlays]) {
+      if ((d.type || chartType)!=="bar") continue;
+      d.backgroundColor=d.data.map(v=>v>0 ? "#1974b8" : v<0 ? "#cb553b" : "#8595a0");
+    }
+  }
   if (typeof chartGenie!=="undefined" && chartGenie) assignAnalysisUnits(datasets,overlays);
   const hasDatasets=Boolean(datasets.length || overlays.length);
   if (labelToggle) {
@@ -3367,8 +3381,22 @@ function draw() {
 }
 function chartHistoryStart() {
   const ids=chartInputIds();
-  const calendar=data.nativeDates && !data.series.some(s=>s.dashboardOrigin && ids.includes(s.id)) ? data.nativeDates : data.dates;
-  return calendar[0];
+  // The merged calendar includes centuries of unrelated fiscal history.
+  // Keep the union of the plotted inputs, including zeroes and level-only history.
+  let first=data.dates.length;
+  for (const s of data.series) {
+    if (!ids.includes(s.id)) continue;
+    for (const values of [s.levels,...Object.values(s.rates || {})]) {
+      if (!Array.isArray(values)) continue;
+      const index=values.findIndex(Number.isFinite);
+      if (index<0) continue;
+      // Quarterly and annual observations are stamped at period end.
+      const month=Number(data.dates[index].slice(5))-1;
+      const offset=s.frequency==="Quarterly" ? month%3 : s.frequency==="Annual" ? month : 0;
+      first=Math.min(first,Math.max(0,index-offset));
+    }
+  }
+  return data.dates[first] || (data.nativeDates || data.dates)[0];
 }
 function chartHistoryEnd() {
   return data.nativeDates ? [data.latest_month || data.bea_through,latest()].sort().at(-1) : data.latest_month || data.bea_through;
@@ -6925,7 +6953,7 @@ async function addChartSeries(command,input) {
   if (unsupported) return unsupported;
   const period=command.period || (command.months && recentCommandPeriod(command.months));
   const range=period ? ChartCommands.bounds(period) : [$("start").value,$("end").value];
-  if (!range || range[1]<$("start").min || range[0]>snapshot.dates.at(-1))
+  if (!range || range[1]<snapshot.dates[0] || range[0]>snapshot.dates.at(-1))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(next)) return {error:"Could not add the requested series."};
   for (const [i,id] of ids.entries()) {
@@ -7445,7 +7473,7 @@ async function showBriefingChart(command) {
   const percentIndex=requested.findIndex(({series})=>(series.unit || "percent")==="percent" && !isIndexMeasure(series));
   if (analysis?.kind==="reference" && percentIndex<0) return {error:"Choose a percentage series for a percent reference line."};
   const last=requested.map(({series})=>series.through).sort().at(-1);
-  if (command.period && (command.period[0]>last || command.period[1]<$("start").min))
+  if (command.period && (command.period[0]>last || command.period[1]<data.dates[0]))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load those series."};
   chartAnalysis.length=0;
@@ -7551,7 +7579,7 @@ async function showContributions(command,intent) {
   const range=period && ChartCommands.bounds(period);
   if (period) {
     const last=snapshot.series.filter(s=>ids.includes(s.id)).map(s=>s.through).sort().at(-1);
-    if (!range || range[1]<$("start").min || range[0]>last) return {error:"That range is outside the available chart dates."};
+    if (!range || range[1]<snapshot.dates[0] || range[0]>last) return {error:"That range is outside the available chart dates."};
   }
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the requested contributions or lines."};}
@@ -9437,6 +9465,27 @@ async function runChartCommand(input,prepared) {
   if (chartGenie && /^(?:(?:show|plot|chart)(?: me)? )?ism (?:manufacturing |services )?prices? paid(?: index)?[.!?]*$/i.test(input.trim()))
     return {message:"Chart Genie has no ISM Prices Paid series. The ISM PMI reports publish manufacturing and services readings.",
       links:[["ISM manufacturing and services reports","https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/"]],keepChart:true};
+  const editText=input.trim().toLowerCase().replace(/\s+/g," ").replace(/[.!?]+$/,"").replace(/^(?:please|pls|can you|could you) /,"");
+  if (chartGenie && /^(?:make|change|turn|convert|set|show|plot) (?:the )?fci(?: series)? (?:in |as |to |into )?(?:a )?(?:bar|column)(?:s| chart| graph)?$/.test(editText)) {
+    const plotted=selected.filter(id=>["nfci","anfci","fci_growth"].includes(id));
+    if (plotted.length>1) return {error:"Which measure should use bars? Specify NFCI, ANFCI or FCI-G.",keepChart:true};
+    const id=plotted[0] || "nfci";
+    return runChartCommand((plotted.length ? "make " : "show ")+"["+id+"] as a bar chart");
+  }
+  const signPair=/\b(?:positive(?: bars?| values?)? (?:and|vs|versus|&) negative|negative(?: bars?| values?)? (?:and|vs|versus|&) positive)\b/;
+  const resetColors=/^(?:reset|restore|remove) (?:the )?(?:bar colors?|sign colors?|colors? by sign)$/.test(editText);
+  if (chartGenie && (resetColors || (signPair.test(editText) && /colou?r|different|distinguish/.test(editText)) ||
+      /^(?:colou?r|shade) (?:the )?bars by sign$/.test(editText))) {
+    if (scatterView || briefingView || treasuryCurveQuery || recessionQuery ||
+        !chart?.data.datasets.some((d,i)=>chart.getDatasetMeta(i).type==="bar"))
+      return {error:"Switch to a bar chart first.",keepChart:true};
+    const before=captureChartEdit();
+    if (resetColors) delete chartText.signColors;
+    else chartText.signColors=true;
+    draw();
+    rememberChartEdit(before);
+    return {message:resetColors ? "Restored bar colors." : "Positive bars are blue. Negative bars are orange.",keepChart:true};
+  }
   const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);
   if (gridlines) return setChartGridlines(gridlines.hidden);
   const axisFont=prepared?.action==="axisTitleFont" ? prepared : chartAxisFontRequest(input);
@@ -10443,7 +10492,7 @@ async function executeChartCommand(input,prepared) {
       const match=findCommandSeries(command.series,data.series);
       if (match.error && !match.candidates?.length && /,| (?:and|plus) /i.test(command.series)) return showBriefingChart(command);
       if (match.error) return match;
-      if (command.period && (command.period[0]>match.series.through || command.period[1]<$("start").min))
+      if (command.period && (command.period[0]>match.series.through || command.period[1]<data.dates[0]))
         return {error:"That range is outside the available chart dates."};
       const snapshot=data;
       const explicitRate=command.rate || match.rate;

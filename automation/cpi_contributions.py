@@ -27,21 +27,7 @@ INDEXES = {
     'cpiHeadline': ('CPIAUCSL', 'CPIAUCNS'),
     'cpiCore': ('CPILFESL', 'CPILFENS'),
 }
-GROUPS = {
-    'cpiHeadline': ('Headline CPI', ('housing', 'supercore', 'core_goods', 'food_energy', 'food', 'energy')),
-    'cpiCore': ('Core CPI', ('housing', 'supercore', 'core_goods', 'services')),
-}
-NAMES = {
-    'housing': 'Shelter', 'supercore': 'Core services ex. shelter', 'core_goods': 'Core goods',
-    'food_energy': 'Food & energy', 'food': 'Food', 'energy': 'Energy', 'services': 'Core services',
-}
-
-
-def series_id(scope, group):
-    return f'cpi_contrib_{scope[3:].lower()}_{group}'
-
-
-IDS = tuple(series_id(scope, group) for scope, (_, groups) in GROUPS.items() for group in groups)
+from contribution_ids import CPI_GROUPS as GROUPS, CPI_IDS as IDS, NAMES, series_id
 
 
 def parse_weights(raw):

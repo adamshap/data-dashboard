@@ -153,6 +153,24 @@ def main():
             canvas.click(position=point)
             expect(page.locator("dialog[aria-labelledby='chart-style-heading']")).to_be_visible()
             page.keyboard.press("Escape")
+        for query, ids in (
+            ("Productivity chart", ["productivity_nonfarm"]),
+            ("Output and labor chart", ["real_gdp", "hoanbs"]),
+            ("Us unemployment rate versus us cpi", ["unrate", "cpi"]),
+            ("Showing financial condition index", ["nfci"]),
+            ("Make FCI series to bar chart", ["nfci"]),
+        ):
+            submit(page, query)
+            assert page.evaluate("selected") == ids, query
+            assert page.evaluate('sliderMonths[0] > "1790-12"'), query
+        submit(page, "Make positive and negative bars different colors")
+        assert page.evaluate("""() => {
+            const d=chart.data.datasets[0], colors=d.backgroundColor;
+            return Array.isArray(colors) && d.data.every((v,i)=>!v ||
+                colors[i]===(v>0 ? "#1974b8" : "#cb553b"));
+        }""")
+        submit(page, "undo")
+        assert page.evaluate("!Array.isArray(chart.data.datasets[0].backgroundColor)")
         context.close()
 
 

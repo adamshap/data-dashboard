@@ -97,7 +97,11 @@ const ChartTopicRequests=(()=>{
     ["health care hiring | jobs added in health services | health sector payroll growth", "ces6562000001_change"],
     ["people stuck working part time | part time because they can't find full time | workers wanting more hours | involuntary part-time work | part time for economic reasons", "lns12032194"],
     ["broad unemployment | hidden joblessness | underemployment | unemployment including discouraged workers | the wider jobless rate", "u6rate"],
-    ["output per hour | how much workers produce per hour | labor productivity | how efficiently americans work | productivity growth", "productivity_nonfarm"],
+    ["wa", "Did you mean a wage measure?", ["wgt_data_overall_overall","ces0500000003","eciwag"]],
+    ["output and labor | output vs labor | output versus labor | output and labor hours | output and hours worked | output and labour", "@compare", ["real_gdp","hoanbs"]],
+    ["unemployment rate versus us cpi | unemployment rate vs us cpi | unemployment rate vs cpi | unemployment rate versus cpi | unemployment vs us cpi", "@compare", ["unrate","cpi"]],
+    ["financial condition index | financial conditions index | national financial conditions index", "nfci"],
+    ["productivity | output per hour | how much workers produce per hour | labor productivity | how efficiently americans work | productivity growth", "productivity_nonfarm"],
     ["labor cost per unit of output | unit labor costs | labor costs adjusted for productivity | what labor costs per unit produced | cost of labor per unit", "ulcnfb"],
     ["the rate of open jobs | the rate of job openings | rate of job openings | vacancy rate | jolts vacancy rate | jolts job openings rate | job openings as a share of jobs | the share of positions unfilled | job openings rate | job opening rate | openings as a share of jobs | percent of positions vacant", "jtsjor"],
     ["pay by education | how much degree holders earn | weekly earnings by schooling | the pay gap by education | weekly pay by highest degree", "Which education group?", ["leu0252916700q", "leu0252917300q", "leu0254929400q", "leu0252918500q"]],
@@ -224,7 +228,7 @@ const ChartTopicRequests=(()=>{
   const cumulative=/^(?:how much (?:prices have risen|more things cost)|price buildup|cpi gains|the rise in consumer prices)$/;
 
   function match(input) {
-    let subject=key(input).replace(/ for (?:my|the|a|our) (?:talk|slides?|keynote|macro briefing|audience|opening slide|q a|presentation|closing slide)$/, "");
+    let subject=key(input).replace(/^showing /,"show ").replace(/ (?:chart|graph|plot)$/,"").replace(/ for (?:my|the|a|our) (?:talk|slides?|keynote|macro briefing|audience|opening slide|q a|presentation|closing slide)$/, "");
     subject=subject.replace(/^(?:any read on|what can we say about|give me a sense of) /, "");
     const add=/^(?:(?:please|pls|plz) )?(?:also (?:plot|show|chart)|add|include|overlay) /.test(subject);
     subject=subject.replace(/^(?:(?:please|pls|plz) )?(?:also (?:plot|show|chart)|add|include|overlay) /,"")

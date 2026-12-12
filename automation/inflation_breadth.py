@@ -1,7 +1,7 @@
 """Inflation breadth from disjoint component indexes and spending weights.
 
-Thresholds apply to unrounded 12-month price changes. A missing component
-invalidates that month's share; it must never become a below-threshold vote.
+Thresholds apply to unrounded 12-month price changes. Missing components never count as below-threshold votes. CPI may use
+63 comparable categories when a single prior-year price was unpublished.
 PCE category definitions are the ISMI's versioned BEA mapping. CPI requires
 its own explicit, non-overlapping BLS component mapping.
 """
@@ -148,8 +148,35 @@ def pce_items(raw):
 def cpi_items(fetch, expected):
     prices = cpi_prices(fetch, expected)
     weights = cpi_weights(prices, fetch)
+    return cpi_breadth_items(prices, weights, expected)
+
+
+def cpi_breadth_items(prices, weights, expected):
     frame, _ = shares(prices, weights, negative_policy='exclude', weight_lag=0)
-    return items(frame, 'CPI', source_as_of=expected)
+    if len(prices.columns) != 64 or str(prices.index[-1]) != expected:
+        raise ValueError('CPI breadth panel does not match the current release')
+    # Never substitute a missing current release or impute a year-ago price.
+    # Only relax the comparison basket when exactly one base index is absent.
+    base = prices.shift(12)
+    partial = prices.notna().all(axis=1) & base.notna().sum(axis=1).eq(63)
+    omitted = {}
+    for month in prices.index[partial]:
+        missing = base.loc[month].index[base.loc[month].isna()][0]
+        comparable, _ = shares(prices.drop(columns=missing), weights.drop(columns=missing),
+                               negative_policy='exclude', weight_lag=0)
+        frame.loc[month] = comparable.loc[month]
+        omitted[str(month)] = missing
+    result = items(frame, 'CPI', source_as_of=expected, omitted_categories=omitted)
+    names = cpi_categories().set_index('item_code').item_name
+    for series in result:
+        note = 'With one missing year-ago index, shares use the other 63 categories and their weights. Larger gaps stay blank.'
+        if expected in omitted:
+            note += f' {expected} excludes {names[omitted[expected]].lower()}.'
+        series['definition'] = series['definition'].replace(
+            'Missing BLS months and their 12-month comparisons stay blank.', note)
+        if series['through'] != expected:
+            series['gap_month'] = expected
+    return result
 
 
 def categories():

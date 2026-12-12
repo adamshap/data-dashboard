@@ -13,6 +13,37 @@ from expectations import EXPECTATION_IDS
 from source_status import CPI_IDS,cpi_needs_refresh,cpi_contributions_needs_refresh,PPI_IDS,IMPORT_IDS,producer_import_needs_refresh
 
 class UpdateCoverageTests(unittest.TestCase):
+    def test_every_derived_measure_retries_independently(self):
+        from source_status import pce_derived_pending, PCE_CONTRIBUTIONS, PCE_BREADTH_IDS, PCE_EXCLUSION_IDS
+        pce = {k:dict(through='2026-10', source_release_date='2026-11-25')
+               for k in (*PCE_CONTRIBUTIONS,*PCE_BREADTH_IDS,*PCE_EXCLUSION_IDS)}
+        self.assertFalse(pce_derived_pending(pce,'2026-10','2026-11-25'))
+        for k in pce:
+            self.assertTrue(pce_derived_pending({**pce,k:dict(through='2026-10')},'2026-10','2026-11-25'))
+        cpi = {k:dict(through='2026-11') for k in CONTRIBUTION_IDS}
+        for k in cpi:
+            self.assertTrue(cpi_contributions_needs_refresh({**cpi,k:dict(through='2026-10')},'2026-11'))
+        prices = {k:dict(through='2026-11') for k in CPI_IDS}
+        prices['cpi_breadth_raw_ge3'].update(through='2026-09',source_as_of='2026-11')
+        self.assertTrue(cpi_needs_refresh(prices,'2026-11'))
+
+    def test_cpi_comparable_basket(self):
+        import pandas as pd
+        from inflation_breadth import cpi_categories, cpi_breadth_items
+        p=pd.DataFrame(100.,index=pd.period_range('2025-09','2026-11',freq='M'),
+                       columns=cpi_categories().item_code.tolist())
+        w=p.copy()
+        p.loc['2025-10']=float('nan')
+        p.loc['2025-11','SETE']=float('nan')
+        p.iloc[-1,0]=104
+        w.iloc[-1,0]=200
+        rows={s['id']:s for s in cpi_breadth_items(p,w,'2026-11')}
+        for item in rows.values():
+            self.assertEqual(item['through'],'2026-11')
+            self.assertTrue(pd.isna(item['_rates']['reported'].iloc[-2]))
+        self.assertAlmostEqual(rows['cpi_breadth_raw_ge3']['_rates']['reported'].iloc[-1],100/63)
+        self.assertAlmostEqual(rows['cpi_breadth_weighted_ge4']['_rates']['reported'].iloc[-1],200/64)
+
     def test_every_published_series_has_an_updater(self):
         data=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))
         self.assertEqual({s['id'] for s in data['series']},{s[0] for s in SERIES}|{'trimmed'}|EXTRA_IDS)

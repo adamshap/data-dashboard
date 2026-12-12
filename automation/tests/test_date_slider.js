@@ -41,3 +41,18 @@ for (const page of ["index.html","spending.html","labor.html"]) {
 const genie=fs.readFileSync(path.join(root,"chart-genie.html"),"utf8");
 assert.ok(genie.includes('href="chart-genie.html" aria-current="page">Chart Genie</a>'));
 assert.ok(genie.includes('id="series-picker"') && !genie.includes('id="heatmap-table"'));
+
+// Loading a fiscal catalog must not change a labor chart's selectable dates.
+ctx.data={dates:['1790-01','1948-01','1990-01'],nativeDates:['1990-01'],series:[
+  {id:'fiscal',rates:{reported:[1,null,null]}},
+  {id:'labor',rates:{reported:[null,0,1]}},
+  {id:'price',levels:[null,null,1]}]};
+ctx.chartInputIds=()=>['labor','price'];
+vm.runInContext(source.slice(source.indexOf('function chartHistoryStart('),source.indexOf('function chartHistoryEnd(')),ctx);
+assert.equal(ctx.chartHistoryStart(),'1948-01');
+ctx.chartInputIds=()=>['fiscal'];
+assert.equal(ctx.chartHistoryStart(),'1790-01');
+ctx.data={dates:['1947-01','1947-02','1947-03'],series:[
+  {id:'gdp',frequency:'Quarterly',levels:[null,null,123]}]};
+ctx.chartInputIds=()=>['gdp'];
+assert.equal(ctx.chartHistoryStart(),'1947-01');
