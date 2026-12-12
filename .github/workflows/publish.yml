@@ -56,6 +56,7 @@ jobs:
           node automation/tests/test_labor.js
           node automation/tests/test_series_rates.js
           node automation/tests/test_rate_exports.js
+          node automation/tests/test_analyst_requests.js
           python automation/package_site.py --output _site
           node automation/tests/test_data_loader.js _site
           node automation/tests/test_chart_renderer.js _site
