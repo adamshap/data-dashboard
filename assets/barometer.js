@@ -132,15 +132,16 @@
       if (available) {
         const monthly = document.createElement("span");
         monthly.className = "barometer-monthly";
-        monthly.textContent = "(" + displayValue(estimate.monthly) + " m/m)";
-        root.querySelector(".barometer-reading").replaceChildren(displayValue(estimate.value) + " ", monthly);
+        // The phone card is narrow, so the label is abbreviated there.
+        monthly.textContent = "(" + displayValue(estimate.value) + (window.matchMedia("(max-width: 640px)").matches ? " ann.)" : " annualized)");
+        root.querySelector(".barometer-reading").replaceChildren(displayValue(estimate.monthly) + " ", monthly);
         const needle = root.querySelector(".barometer-needle");
         const angle = Math.PI * (1 - estimate.position);
         needle.setAttribute("x2", (240 + 166 * Math.cos(angle)).toFixed(3));
         needle.setAttribute("y2", (207 - 166 * Math.sin(angle)).toFixed(3));
         root.querySelector(".barometer-dial").setAttribute("aria-label",
-          measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.value) +
-          " annualized, " + displayValue(estimate.monthly) + " month over month, relative to the " + reference + ".");
+          measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.monthly) +
+          " month over month, " + displayValue(estimate.value) + " annualized, relative to the " + reference + ".");
       }
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
         measureName() + " · monthly annualized";
