@@ -9758,6 +9758,7 @@ function catalogReadKey(value) {
   value=ChartAnalystRequests.unqualified(value)
     .replace(/\bnodnurable\b/gi,"nondurable").replace(/\bserivces\b/gi,"services")
     .replace(/(\d+)mo\b/gi,"$1-month");
+  value=value.replace(/\bage (\d+) and older\b/gi,"age $1+");
   value=value.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA|seasonally adjusted|not seasonally adjusted))?$/i,"")
     .replace(/,? +(?:SA|NSA)$/i,"").replace(/\bpecrentile\b/gi,"percentile");
   return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
