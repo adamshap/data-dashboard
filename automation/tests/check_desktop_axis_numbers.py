@@ -115,10 +115,23 @@ def main():
         page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length>=6")
         page.mouse.move(45, 80)
         toggle = page.locator("#series-label-toggle")
-        for command, enabled in (("show CPI", True), ("PCE trend bar chart", False), ("show core PCE", True)):
+        for command, enabled in (
+            ("show CPI", True), ("PCE trend bar chart", False),
+            ("scatter CPI vs unemployment", False), ("CPI trend bar chart", False),
+            ("show core PCE", True),
+        ):
             submit(page, command)
             expect(toggle).to_be_visible()
             assert toggle.is_enabled() == enabled
+            if not enabled:
+                expect(page.locator("#chart-style-hint")).to_be_hidden()
+            if "trend bar" in command:
+                expect(page.locator(".canvas-wrap.scatter-active")).to_have_count(0)
+            if enabled:
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "true")
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "false")
             canvas = page.locator("#chart")
             tick = canvas.evaluate(TICK, "y")
             canvas.click(position={key: tick[key] for key in ("x", "y")})
@@ -140,6 +153,24 @@ def main():
             canvas.click(position=point)
             expect(page.locator("dialog[aria-labelledby='chart-style-heading']")).to_be_visible()
             page.keyboard.press("Escape")
+        for query, ids in (
+            ("Productivity chart", ["productivity_nonfarm"]),
+            ("Output and labor chart", ["real_gdp", "hoanbs"]),
+            ("Us unemployment rate versus us cpi", ["unrate", "cpi"]),
+            ("Showing financial condition index", ["nfci"]),
+            ("Make FCI series to bar chart", ["nfci"]),
+        ):
+            submit(page, query)
+            assert page.evaluate("selected") == ids, query
+            assert page.evaluate('sliderMonths[0] > "1790-12"'), query
+        submit(page, "Make positive and negative bars different colors")
+        assert page.evaluate("""() => {
+            const d=chart.data.datasets[0], colors=d.backgroundColor;
+            return Array.isArray(colors) && d.data.every((v,i)=>!v ||
+                colors[i]===(v>0 ? "#1974b8" : "#cb553b"));
+        }""")
+        submit(page, "undo")
+        assert page.evaluate("!Array.isArray(chart.data.datasets[0].backgroundColor)")
         context.close()
 
 

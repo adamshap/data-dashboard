@@ -2,10 +2,13 @@
 from pathlib import Path
 import sys
 import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from io import BytesIO
 import numpy as np
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import inflation_breadth
 from inflation_breadth import categories, parse_pce, shares, cpi_categories, cpi_weights
 import json
 
@@ -94,7 +97,7 @@ class BreadthTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 parse_pce(self.workbook(**kwargs))
 
-    def test_cpi_weights_cover_the_basket_and_use_previous_month_prices(self):
+    def test_cpi_weights_cover_the_basket_and_do_not_require_previous_month_prices(self):
         mapping = cpi_categories()
         codes = mapping.item_code.tolist()
         cached = json.loads((Path(__file__).parents[1]/'cpi-breadth-weights.json').read_text(encoding='utf8'))
@@ -103,14 +106,38 @@ class BreadthTests(unittest.TestCase):
             self.assertAlmostEqual(sum(values.values()), 100, delta=.02)
         dates = pd.period_range('2024-12', periods=3, freq='M')
         prices = pd.DataFrame(100., index=dates, columns=codes)
-        prices.iloc[1, 0] = 110.
+        prices.iloc[1, 0] = np.nan
         prices.iloc[2, 0] = 900.
         weights = cpi_weights(prices, lambda _:self.fail('Cached weights should not need a request'))
         base = cached['years']['2024'][codes[0]]
         self.assertAlmostEqual(weights.iloc[1, 0], base)
-        self.assertAlmostEqual(weights.iloc[2, 0], base*1.1)
+        self.assertAlmostEqual(weights.iloc[2, 0], base)
         self.assertIn('SAH3', codes)
         self.assertNotIn('SEHP', codes)
+
+    def test_cpi_weights_retry_until_new_vintage_covers_the_basket(self):
+        mapping = cpi_categories()
+        codes = mapping.item_code.tolist()
+        dates = pd.period_range('2025-12', periods=2, freq='M')
+        prices = pd.DataFrame(100., index=dates, columns=codes)
+        old_weights = dict.fromkeys(codes, 100. / len(codes))
+        new_weights = old_weights.copy()
+        new_weights[codes[0]] += .5
+        new_weights[codes[1]] -= .5
+        rows = pd.DataFrame([(None, row.item_name, new_weights[row.item_code])
+                             for row in mapping.itertuples()])
+        with TemporaryDirectory() as temp:
+            cache_path = Path(temp) / 'cpi-breadth-weights.json'
+            cache_path.write_text(json.dumps({'years': {'2024': old_weights}}), encoding='utf8')
+            with (patch.object(inflation_breadth, '__file__', str(Path(temp) / 'inflation_breadth.py')),
+                  patch.object(inflation_breadth, 'cpi_categories', return_value=mapping),
+                  patch.object(pd, 'read_excel', side_effect=[rows.iloc[1:], rows])):
+                fallback = cpi_weights(prices, lambda _: b'workbook')
+                self.assertEqual(fallback.loc['2026-01', codes[0]], old_weights[codes[0]])
+                refreshed = cpi_weights(prices, lambda _: b'workbook')
+                self.assertEqual(refreshed.loc['2025-12', codes[0]], old_weights[codes[0]])
+                self.assertEqual(refreshed.loc['2026-01', codes[0]], new_weights[codes[0]])
+            self.assertEqual(json.loads(cache_path.read_text(encoding='utf8'))['years']['2025'], new_weights)
 
     def test_missing_year_ago_component_stays_blank(self):
         p, w = self.panels()

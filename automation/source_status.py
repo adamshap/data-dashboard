@@ -1,7 +1,18 @@
 """Source-specific freshness checks without data-processing dependencies."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-from inflation_breadth_ids import CPI_IDS as BREADTH_IDS
+from inflation_breadth_ids import CPI_IDS as BREADTH_IDS, PCE_IDS as PCE_BREADTH_IDS
+from contribution_ids import CPI_IDS as CPI_CONTRIBUTIONS, PCE_IDS as PCE_CONTRIBUTIONS
+PCE_EXCLUSION_IDS=('pce_ex_food_energy_housing','pce_ex_food_energy_housing_used_vehicles')
+
+def pce_derived_pending(series, through, released):
+    return any(series.get(key, {}).get('through') != through or
+               series.get(key, {}).get('source_release_date') != released
+               for key in (*PCE_CONTRIBUTIONS, *PCE_EXCLUSION_IDS, *PCE_BREADTH_IDS))
+
+def derived_pending(item, month):
+    return item.get('through','') < month and item.get('gap_month') != month
+
 SF_CONTRIBUTION_IDS=('pce_contrib_cyclical','pce_contrib_acyclical')
 SF_IDS=('cyclical_pce','acyclical_pce',*SF_CONTRIBUTION_IDS)
 SD_IDS=tuple(f'{kind}_{scope}_pce' for scope in ('headline','core') for kind in ('supply','demand','ambiguous'))
@@ -17,11 +28,11 @@ def producer_import_needs_refresh(series,expected_month):
     return any(key not in series or series[key]['through']<expected_month for key in PPI_IDS|IMPORT_IDS)
 
 def cpi_needs_refresh(series,expected_month):
-    return any(key not in series or series[key].get('source_as_of',series[key]['through'])<expected_month for key in CPI_IDS)
+    return any(derived_pending(series.get(key,{}),expected_month) for key in CPI_IDS)
 
 def cpi_contributions_needs_refresh(series, cpi_through):
     return any(series.get(key, {}).get('through', '') < cpi_through
-               for key in ('cpi_contrib_headline_housing', 'cpi_contrib_core_housing'))
+               for key in CPI_CONTRIBUTIONS)
 
 def sf_needs_refresh(series,expected_month):
     return any(key not in series or series[key]['through']<expected_month for key in SF_IDS)

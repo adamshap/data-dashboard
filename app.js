@@ -106,6 +106,7 @@ if(savedView) {
   for (const key of ["title","x","y","right","seriesLabels"]) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
+  if (savedView.chartText?.signColors===true) chartText.signColors=true;
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
@@ -147,7 +148,7 @@ function rememberViewPreferences() {
 function restoreViewRange(saved) {
   $("recessions").checked=Boolean(saved?.recessions) && !$("recessions").disabled;
   const range=saved?.range,quick=range?.years;
-  if(["1","2","5","10","20","all"].includes(quick)) return setRange(quick);
+  if(["1","2","3","5","10","15","20","all"].includes(quick)) return setRange(quick);
   const valid=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value || "");
   if(range && valid(range.start) && valid(range.end)) {
     const min=$("start").min || data.dates[12],max=latest(),end=range.followLatest ? max : range.end<min ? min : range.end>max ? max : range.end;
@@ -685,6 +686,13 @@ function briefSeriesDefinition(s) {
   if (s.group?.includes("Monthly job changes")) return "Monthly change in payroll jobs, in thousands.";
   if (s.group?.includes("Payroll levels")) return "Number of payroll jobs in the named industry, in thousands.";
   if (s.group?.includes("Household survey")) return id.endsWith("_change") ? "Monthly change in employed people, in thousands; household survey." : "Employed people in the named group, in thousands; household survey.";
+  if (s.measure_type==="breadth" && s.family==="CPI" && s.omitted_categories) {
+    const partial=s.omitted_categories[s.through];
+    return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+
+      " share meeting the 12-month CPI threshold. "+
+      (partial ? "Latest: 63 of 64 categories"+(partial==="SETE" ? ", excluding motor vehicle insurance" : "")+
+        " (missing year-ago price)." : "Uses 64 categories, or 63 when one year-earlier price is missing.");
+  }
   if (s.measure_type === "breadth") return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+" share of "+(s.family === "PCE" ? "128 PCE" : "64 CPI")+" categories with the stated 12-month inflation. Measured in percent.";
   if (s.measure_type === "expectation") return "Expected inflation: "+s.horizon+".";
   if (s.price_basis) return s.price_basis === "Nominal" ? "Published manufacturers’ shipments or orders, in current dollars." : "Shipments or orders deflated using PPI; a volume estimate, not an official real series.";
@@ -726,6 +734,12 @@ function definitionButton(s, text, row, columns, context) {
     const detail=document.createElement("tr"),cell=document.createElement("td");detail.className="definition-row";detail.id=detailId;
     cell.colSpan=columns();cell.className="brief-definition";
     const brief=document.createElement("p");brief.textContent=definition;cell.append(brief);
+    if (s.id.startsWith("cpi_breadth_")) {
+      const weighting=s.definition.match(/The weighted series uses [^.]+\. The dashboard carries [^.]+\./)?.[0];
+      if (weighting) {
+        const note=document.createElement("p");note.textContent=weighting;cell.append(note);
+      }
+    }
     const meta=document.createElement("div");meta.className="definition-meta";
     const full=document.createElement("details"),summary=document.createElement("summary"),name=document.createElement("p");
     full.className="definition-fullname";summary.textContent="Full name";name.textContent=s.provider_name || s.name;full.append(summary,name);meta.append(full);
@@ -2271,7 +2285,8 @@ function showGenieTooltip({chart,tooltip}) {
     row.className="chart-tooltip-row";
     const swatch=document.createElement("span");
     swatch.className="chart-tooltip-swatch";
-    swatch.style.backgroundColor=point.dataset.borderColor || point.dataset.backgroundColor;
+    swatch.style.backgroundColor=Array.isArray(point.dataset.backgroundColor)
+      ? point.dataset.backgroundColor[point.dataIndex] : point.dataset.borderColor || point.dataset.backgroundColor;
     const label=document.createElement("span");
     label.textContent=name;
     const value=document.createElement("span");
@@ -2895,6 +2910,9 @@ function drawBriefing() {
   $("briefing-subtitle").textContent=model.subtitle;
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
   $("scatter-heading").hidden=true;
+  $("chart").parentElement.classList.remove("scatter-active");
+  $("chart-style-hint").hidden=true;
+  $("recessions").closest("label").hidden=false;
   $("legend").hidden=true;
   $("date-slider").hidden=true;
   $("empty-chart").hidden=true;
@@ -3111,6 +3129,12 @@ function draw() {
     }
     return;
   }
+  if (data.nativeDates && chartGenie) {
+    const first=chartHistoryStart();
+    $("start").min=$("end").min=first;
+    if ($("start").value<first) $("start").value=first;
+    if ($("end").value<first) $("end").value=latest();
+  }
   rememberViewPreferences();
   updateDateRangeLabel();
   if (spendingView) $("status").textContent = (quarterlyChart() ? "Quarterly data through " : selected.some(id=>data.series.find(s=>s.id===id)?.observation_schedule === "beige_book") ? "Data through " : "Monthly data through ") + chartDateLabel(latest());
@@ -3124,6 +3148,12 @@ function draw() {
     if (series) dataset.directLabel=legendSeriesName(series);
   }
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
+  if (chartText.signColors) {
+    for (const d of [...datasets,...overlays]) {
+      if ((d.type || chartType)!=="bar") continue;
+      d.backgroundColor=d.data.map(v=>v>0 ? "#1974b8" : v<0 ? "#cb553b" : "#8595a0");
+    }
+  }
   if (typeof chartGenie!=="undefined" && chartGenie) assignAnalysisUnits(datasets,overlays);
   const hasDatasets=Boolean(datasets.length || overlays.length);
   if (labelToggle) {
@@ -3364,8 +3394,22 @@ function draw() {
 }
 function chartHistoryStart() {
   const ids=chartInputIds();
-  const calendar=data.nativeDates && !data.series.some(s=>s.dashboardOrigin && ids.includes(s.id)) ? data.nativeDates : data.dates;
-  return calendar[0];
+  // The merged calendar includes centuries of unrelated fiscal history.
+  // Keep the union of the plotted inputs, including zeroes and level-only history.
+  let first=data.dates.length;
+  for (const s of data.series) {
+    if (!ids.includes(s.id)) continue;
+    for (const values of [s.levels,...Object.values(s.rates || {})]) {
+      if (!Array.isArray(values)) continue;
+      const index=values.findIndex(Number.isFinite);
+      if (index<0) continue;
+      // Quarterly and annual observations are stamped at period end.
+      const month=Number(data.dates[index].slice(5))-1;
+      const offset=s.frequency==="Quarterly" ? month%3 : s.frequency==="Annual" ? month : 0;
+      first=Math.min(first,Math.max(0,index-offset));
+    }
+  }
+  return data.dates[first] || (data.nativeDates || data.dates)[0];
 }
 function chartHistoryEnd() {
   return data.nativeDates ? [data.latest_month || data.bea_through,latest()].sort().at(-1) : data.latest_month || data.bea_through;
@@ -3815,7 +3859,8 @@ function renderHeatmap() {
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
           rateLabel = seriesRateLabel(s,rate),
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
-            : `${displaySeriesName(s)}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`;
+            : `${displaySeriesName(s)}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`+
+              (s.omitted_categories?.[date] ? " Based on 63 of 64 categories." : "");
         button.type = "button";
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
@@ -7051,7 +7096,7 @@ async function addChartSeries(command,input) {
   if (unsupported) return unsupported;
   const period=command.period || (command.months && recentCommandPeriod(command.months));
   const range=period ? ChartCommands.bounds(period.map((value,index)=>value ?? $(index ? "end" : "start").value)) : [$("start").value,$("end").value];
-  if (!range || range[1]<$("start").min || range[0]>snapshot.dates.at(-1))
+  if (!range || range[1]<snapshot.dates[0] || range[0]>snapshot.dates.at(-1))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(next)) return {error:"Could not add the requested series."};
   for (const [i,id] of ids.entries()) {
@@ -7571,7 +7616,7 @@ async function showBriefingChart(command) {
   const percentIndex=requested.findIndex(({series})=>(series.unit || "percent")==="percent" && !isIndexMeasure(series));
   if (analysis?.kind==="reference" && percentIndex<0) return {error:"Choose a percentage series for a percent reference line."};
   const last=requested.map(({series})=>series.through).sort().at(-1);
-  if (command.period && (command.period[0]>last || command.period[1]<$("start").min))
+  if (command.period && (command.period[0]>last || command.period[1]<data.dates[0]))
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load those series."};
   chartAnalysis.length=0;
@@ -7677,7 +7722,7 @@ async function showContributions(command,intent) {
   const range=period && ChartCommands.bounds(period);
   if (period) {
     const last=snapshot.series.filter(s=>ids.includes(s.id)).map(s=>s.through).sort().at(-1);
-    if (!range || range[1]<$("start").min || range[0]>last) return {error:"That range is outside the available chart dates."};
+    if (!range || range[1]<snapshot.dates[0] || range[0]>last) return {error:"That range is outside the available chart dates."};
   }
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the requested contributions or lines."};}
@@ -9647,6 +9692,7 @@ function sameConceptSeries(text,items,found) {
 const closestChoiceKey=input=>"closest-series:"+input.trim().toLowerCase();
 function analystGap(input) {
   if (!input?.trim() || !analystSeriesIndex()) return null;
+  input=input.replace(/\s+\((?:monthly|quarterly|annual|annually|yearly|weekly|daily)\)/gi,"");
   const lookup=(name,relax)=>{
     const named=analystIndex.named(name);
     if (named) return named;
@@ -9661,8 +9707,11 @@ function closestSeriesChoices(input,outcome) {
   if (!gap) return null;
   const items=new Map(commandCatalogEntries.map(({item})=>[item.id,item]));
   const candidates=analystIndex.closest(gap.name).map(id=>items.get(id)).filter(Boolean);
+  const labels=candidates.map(legendSeriesName);
   return candidates.length ? {error:"I couldn’t find “"+gap.name+"”. Did you mean one of these?",candidates,
-    choiceKey:closestChoiceKey(input),choiceLabels:candidates.map(legendSeriesName),keepChart:outcome.keepChart,
+    choiceKey:closestChoiceKey(input),choiceLabels:candidates.map((item,index)=>
+      labels.filter(label=>label===labels[index]).length>1
+        ? labels[index]+" · "+(item.unit?.replaceAll("_"," ") || item.code || item.id) : labels[index]),keepChart:outcome.keepChart,
     suggestions:outcome.suggestions} : null;
 }
 // Optional last resort, off while this address is empty: a language model restates a request the rules
@@ -9708,7 +9757,111 @@ function analystFullerReading(input,outcome) {
   return difference || dropped ? request : null;
 }
 // Resolve catalog metadata before dates, units or frequency words become chart edits.
+let qualifiedNameSource, qualifiedNames, qualifiedTypos;
+function catalogReadKey(value) {
+  value=value.replace(/\bmthly\b|\bby month\b/gi,"monthly")
+    .replace(/\bages? (\d+) to (\d+)\b/gi,"ages $1–$2");
+  value=ChartAnalystRequests.unqualified(value)
+    .replace(/\bnodnurable\b/gi,"nondurable").replace(/\bserivces\b/gi,"services")
+    .replace(/(\d+)mo\b/gi,"$1-month");
+  value=value.replace(/\bage (\d+) and older\b/gi,"age $1+");
+  value=value.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA|seasonally adjusted|not seasonally adjusted))?$/i,"")
+    .replace(/,? +(?:SA|NSA)$/i,"").replace(/\bpecrentile\b/gi,"percentile");
+  return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
+}
 function qualifiedCatalogCommand(input) {
+  if(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |quick chart of )*(?:(?:show|plot|chart|find|draw|graph|display|track) )?(?:the )?(?:u\.?s\.? )?trade (?:balance|deficit) (?:ex|excluding|less|without) (?:nonmonetary )?gold[.!?]*$/i.test(input.trim()))
+    return {action:"range",series:"[trade_balance_ex_gold]",catalogExact:true};
+  if(typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)) return null;
+  if(/\btrade balance\b/i.test(input) && !/\b(?:as reported|measured in)\b/i.test(input)) return null;
+  if(/\b(?:since|between|from +(?:19|20)\d{2}|(?:last|past) +\d+ +(?:years?|months?))\b/i.test(input)) return null;
+  if (!/\b(?:CBO|OMB)\b/i.test(input)) {
+    const breadth=input.match(/\b(cpi|pce) categories\s*(≥\s*[34]%|<\s*0%) inflation/i);
+    if(breadth && /\b(?:equal|expenditure) weight/i.test(input) && !/\b(?:vs|versus|against|add|remove)\b/i.test(input)) {
+      const weight=/expenditure weight/i.test(input) ? "weighted" : "raw";
+      const tail= breadth[2].includes("<") ? "lt0" : breadth[2].includes("4") ? "ge4" : "ge3";
+      return "show ["+breadth[1].toLowerCase()+"_breadth_"+weight+"_"+tail+"]";
+    }
+    let text=input.replace(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |let me see |quick chart of |looking for |pull up )*/i,"")
+      .replace(/^(?:visualize|display|track|draw|show|plot|chart|find|graph)(?: me)? /i,"")
+      .replace(/^(?:the )?data catalog: */i,"")
+      .replace(/ +(?:as reported in|as reported by|from|measured in) +.+$/i,"").trim();
+    text=text.replace(/^Indeed wages /i,"Indeed Wage Tracker: ")
+      .replace(/\bmthly\b|\bby month\b/gi,"monthly");
+    if (typeof ChartAnalystRequests!=="undefined") {
+      for(let n=0;n<3;n++) text=ChartAnalystRequests.unqualified(text);
+    }
+    text=text.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA|seasonally adjusted|not seasonally adjusted))?$/i,"")
+      .replace(/ +without inflation adjustment$/i,"").replace(/,? +(?:SA|NSA)$/i,"").trim();
+    text=text.replace(/ \(CPI Detail\)$/i,"");
+    text=text.replace(/^(?:household|consumer) spending: (.+) \((nominal|real)\)$/i,(_,name,basis)=>basis+" Personal Consumption Expenditures: "+name);
+    const suffix=text.match(/ \(([^)]+)\)$/);
+    if(suffix && data.series.some(item=>item.group?.toLowerCase()===suffix[1].toLowerCase() || item.dashboardOrigin?.toLowerCase()===suffix[1].toLowerCase()))
+      text=text.slice(0,-suffix[0].length).trim();
+    if (!/^(?:add|remove|drop|change|compare|overlay|include|replace|switch|make|take)\b/i.test(text)) {
+      const curated=analystSeriesIndex()?.curated(text);
+      if(curated && !/(?:CPI Detail|PCE Detail|Chart Genie|data catalog|as reported|measured in|\b(?:NSA|SA)\b|seasonally adjusted|\((?:(?:real|nominal|price) )?(?:PCE|CPI)\))/i.test(input) && data.series.some(s=>s.id===curated)) return "show ["+curated+"]";
+      commandCatalog();
+      if (qualifiedNameSource!==data.series) {
+        qualifiedNameSource=data.series; qualifiedNames=new Map();
+        for(const {item,aliases} of commandCatalogEntries.filter(({item})=>!item.quantity_index && !item.projection_vintage)) for(const alias of [item.name,item.provider_name,item.code,...aliases,...[item.name,item.provider_name,item.code,...aliases].filter(Boolean).map(name=>item.group+": "+name)]) {
+          if(typeof alias!=="string") continue;
+          const key=catalogReadKey(alias),old=qualifiedNames.get(key);
+          if(!old) qualifiedNames.set(key,new Set([item.id]));
+          else old.add(item.id);
+        }
+      }
+      let ids=qualifiedNames.get(catalogReadKey(text));
+      if(!ids) {
+        if(!qualifiedTypos || qualifiedTypos.source!==data.series) {
+          const words=new Set([...qualifiedNames.keys()].flatMap(k=>k.split(" ")));
+          const variants=new Map();
+          for(const word of words) {
+            if(!/^[a-z]{4,}$/.test(word)) continue;
+            for(let i=0;i<word.length-1;i++) {
+              const typo=word.slice(0,i)+word[i+1]+word[i]+word.slice(i+2);
+              if(words.has(typo)) continue;
+              variants.set(typo,variants.has(typo) && variants.get(typo)!==word ? null : word);
+            }
+          }
+          qualifiedTypos={source:data.series,variants};
+        }
+        const corrected=catalogReadKey(text).split(" ").map(w=>qualifiedTypos.variants.get(w) || w).join(" ");
+        ids=qualifiedNames.get(corrected);
+      }
+      const origin=input.match(/\b(CPI Detail|PCE Detail|Labor demographics|Education)\b/i)?.[1];
+      if(ids?.size>1) {
+        // Source/frequency wording must not erase an explicit adjustment choice.
+        const wantsNSA=/\bNSA\b|not seasonally adjusted/i.test(input);
+        const wantsSA=!wantsNSA && /\bSA\b|seasonally adjusted/i.test(input);
+        const items=[...ids].map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+        if(/\b(?:monthly|mthly|by month)\b/i.test(input) && items.some(s=>/3.month average/i.test(s.name))) {
+          const monthly=items.filter(s=>/\(monthly\)/i.test(s.name));
+          if(monthly.length===1) ids=new Set([monthly[0].id]);
+        }
+        const isNSA=s=>/\bNSA\b|not seasonally adjusted/i.test(s.name);
+        const filtered=items.filter(s=>wantsNSA ? isNSA(s) : wantsSA ? !isNSA(s) : true);
+        if((wantsNSA || wantsSA) && filtered.length) ids=new Set(filtered.map(s=>s.id));
+        else if(!wantsNSA && !wantsSA && new Set(items.map(s=>commandSeriesKey(s.name.replace(/\s*\(NSA\)/gi,"")))).size===1) {
+          const adjusted=items.filter(s=>!isNSA(s));
+          if(adjusted.length===1) ids=new Set([adjusted[0].id]);
+        }
+      }
+      if(ids && origin) {
+        const filtered=[...ids].filter(id=>data.series.some(s=>s.id===id && s.dashboardOrigin?.toLowerCase()===origin.toLowerCase()));
+        if(filtered.length) ids=new Set(filtered);
+      }
+      if(ids?.size>1 && !origin) {
+        const native=[...ids].filter(id=>data.series.some(s=>s.id===id && !s.dashboardOrigin));
+        if(native.length===1) ids=new Set(native);
+      }
+      if(ids?.size===1) return "show ["+[...ids][0]+"]";
+      if(ids?.size>1 && !/[(:]|\b(?:from|as reported|measured in)\b/i.test(input)) return null;
+      if(ids?.size>1 && text.split(/\s+/).length>=4)
+        return {action:"catalogSeriesChoice",candidates:[...ids],reason:"Which series did you mean?",addToChart:false};
+    }
+  }
+
   if (/\b(?:CBO|OMB|congressional budget office|office of management and budget)\b/i.test(input)) return null;
   const quantity=/\b(?:quantity|quatnity|volume) index(?:es)?\b/i.test(input);
   const code=/\b(?=[a-z0-9]*\d)[a-z][a-z0-9]{4,}\b/i.test(input) && /\b(?:BEA|Bureau of Economic Analysis|Fixed assets|GDP by industry)\b/i.test(input);
@@ -9724,6 +9877,7 @@ function qualifiedCatalogCommand(input) {
     .replace(/\b(?:qtrly|by quarter)\b/ig,"quarterly").replace(/\bby month\b/ig,"monthly")
     .replace(/\bquatnity\b/ig,"quantity").replace(/\bvolume index\b/ig,"quantity index");
   const freq=normalized.match(/\b(monthly|annual|quarterly)\b/gi)?.at(-1)?.toLowerCase();
+  if(quantity && !freq && !/\b(?:from|reported|measured|bea:)\b/i.test(input)) return null;
   let name=normalized.replace(/^(?:BEA(?: quantity indexes)?|Bureau of Economic Analysis):\s*/i,"")
     .replace(/ +\((?:monthly|annual|quarterly)\)$/i,"")
     .replace(/ +(?:from |as reported in |\()BEA quantity indexes\)?$/i,"")
@@ -9758,10 +9912,17 @@ function qualifiedCatalogCommand(input) {
   if (matches.length>1 && matches.every(({item})=>item.name===matches[0].item.name))
     return "show "+matches[0].item.name;
   if (!quantity) return plain;
-  return "show "+name;
+  return "show "+(freq==="monthly" ? "monthly " : "")+name;
 }
 async function runChartCommand(input,prepared) {
+  if(chartGenie && (/\bmonthly\b/i.test(input) || /\b(?:by|each|every|per) month[.!?]*$/i.test(input.trim())) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
+    const parsed=prepared || await interpretChartGenie(input);
+    const notice=await requestedMonthlyFrequency(input,parsed);
+    if(notice) return notice;
+  }
   if (chartGenie && input && prepared?.action!=="chartText" && typeof ChartTopicRequests!=="undefined") {
+    if(!scatterView && await plottedDemographicConversation(input))
+      return runChartCommandOnce(input,prepared);
     const measure=ChartTopicRequests.measureChoice?.(input);
     if (measure && !measure.selected) {
       const choiceKey="measure:"+measure.phrase.toLowerCase();
@@ -9775,7 +9936,17 @@ async function runChartCommand(input,prepared) {
       return {error:"I didn’t recognize that request.",keepChart:true};
     if (measure?.selected) {input=measure.selected; prepared=undefined;}
     const normalized=qualifiedCatalogCommand(input);
-    if (normalized && normalized!==input) {input=normalized; prepared=undefined;}
+    if (normalized && typeof normalized==="object") return runChartCommandOnce(input,normalized);
+    if (normalized && normalized!==input) {
+      const original=prepared || await interpretChartGenie(input);
+      if(original?.action==="range" && /^\[pce_detail_price_\d+\]$/.test(original.series) &&
+          !/[(:]|\b(?:from|as reported|measured in)\b/i.test(input))
+        return runChartCommandOnce(input,original);
+      const reading=original?.action==="range" && original.series && findCommandSeries(original.series,data.series);
+      prepared=reading?.rate && normalized==="show ["+reading.series?.id+"]"
+        ? {...original,series:"["+reading.series.id+"]",rate:reading.rate} : undefined;
+      input=normalized;
+    }
   }
   const chosen=typeof commandChoiceOverrides!=="undefined" && commandChoiceOverrides?.get(closestChoiceKey(input));
   if (chosen) {
@@ -9809,6 +9980,27 @@ async function runChartCommandOnce(input,prepared) {
   if (chartGenie && /^(?:(?:show|plot|chart)(?: me)? )?ism (?:manufacturing |services )?prices? paid(?: index)?[.!?]*$/i.test(input.trim()))
     return {message:"Chart Genie has no ISM Prices Paid series. The ISM PMI reports publish manufacturing and services readings.",
       links:[["ISM manufacturing and services reports","https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/"]],keepChart:true};
+  const editText=input.trim().toLowerCase().replace(/\s+/g," ").replace(/[.!?]+$/,"").replace(/^(?:please|pls|can you|could you) /,"");
+  if (chartGenie && /^(?:make|change|turn|convert|set|show|plot) (?:the )?fci(?: series)? (?:in |as |to |into )?(?:a )?(?:bar|column)(?:s| chart| graph)?$/.test(editText)) {
+    const plotted=selected.filter(id=>["nfci","anfci","fci_growth"].includes(id));
+    if (plotted.length>1) return {error:"Which measure should use bars? Specify NFCI, ANFCI or FCI-G.",keepChart:true};
+    const id=plotted[0] || "nfci";
+    return runChartCommand((plotted.length ? "make " : "show ")+"["+id+"] as a bar chart");
+  }
+  const signPair=/\b(?:positive(?: bars?| values?)? (?:and|vs|versus|&) negative|negative(?: bars?| values?)? (?:and|vs|versus|&) positive)\b/;
+  const resetColors=/^(?:reset|restore|remove) (?:the )?(?:bar colors?|sign colors?|colors? by sign)$/.test(editText);
+  if (chartGenie && (resetColors || (signPair.test(editText) && /colou?r|different|distinguish/.test(editText)) ||
+      /^(?:colou?r|shade) (?:the )?bars by sign$/.test(editText))) {
+    if (scatterView || briefingView || treasuryCurveQuery || recessionQuery ||
+        !chart?.data.datasets.some((d,i)=>chart.getDatasetMeta(i).type==="bar"))
+      return {error:"Switch to a bar chart first.",keepChart:true};
+    const before=captureChartEdit();
+    if (resetColors) delete chartText.signColors;
+    else chartText.signColors=true;
+    draw();
+    rememberChartEdit(before);
+    return {message:resetColors ? "Restored bar colors." : "Positive bars are blue. Negative bars are orange.",keepChart:true};
+  }
   const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);
   if (gridlines) return setChartGridlines(gridlines.hidden);
   const axisFont=prepared?.action==="axisTitleFont" ? prepared : chartAxisFontRequest(input);
@@ -9848,7 +10040,7 @@ async function runChartCommandOnce(input,prepared) {
     const notice=await requestedMonthlyFrequency(input,prepared);
     if (notice) return notice;
   }
-  if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel) {
+  if (typeof chartGenie!=="undefined" && chartGenie && !chartLabel && !prepared?.catalogExact) {
     const engine=await briefingModule().catch(error=>{console.error("Briefing chart module unavailable",error);return null;});
     const newChart=engine?.parse(input,briefingView?.command);
     const request=newChart || (engine && briefingView && engine.edit(input,briefingView.command));
@@ -10822,7 +11014,7 @@ async function executeChartCommand(input,prepared) {
       const match=findCommandSeries(command.series,data.series);
       if (match.error && !match.candidates?.length && /,| (?:and|plus) /i.test(command.series)) return showBriefingChart(command);
       if (match.error) return match;
-      if (command.period && (command.period[0]>match.series.through || command.period[1]<$("start").min))
+      if (command.period && (command.period[0]>match.series.through || command.period[1]<data.dates[0]))
         return {error:"That range is outside the available chart dates."};
       const snapshot=data;
       const explicitRate=command.rate || match.rate;

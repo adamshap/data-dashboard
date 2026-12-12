@@ -8,7 +8,7 @@ from bls_price_calendar import expected_prices
 from source_status import sf_needs_refresh,sd_needs_refresh,expectations_due,cpi_needs_refresh,cpi_contributions_needs_refresh,ismi_needs_refresh,rents_need_refresh
 from source_releases import due as release_dates_due
 from source_status import IMPORT_IDS, PPI_IDS, ny_sce_needs_refresh, wti_refresh_due
-from inflation_breadth_ids import PCE_IDS as PCE_BREADTH_IDS
+from source_status import pce_derived_pending
 
 root=Path(__file__).resolve().parents[1]
 state=json.loads((root/'data.json').read_text(encoding='utf-8'))
@@ -27,7 +27,7 @@ except ValueError as exc:
     bls={'cpi':previous_month,'ppi':previous_month}
 detail=json.loads((root/'cpi-detail-manifest.json').read_bytes())
 archive=json.loads((root/'automation/pce-first-releases.json').read_bytes())
-cpi_pending=cpi_needs_refresh(extra,bls['cpi'])
+cpi_pending=cpi_needs_refresh(extra,max(bls['cpi'],state.get('cpi_through','')))
 ppi_pending=any(extra.get(key,{}).get('through','')<bls['ppi'] for key in PPI_IDS)
 vintages_pending=any(bls[release] and bls[release] not in archive[key]['observations']
                      for release, keys in (('cpi', ('cpi','core_cpi')), ('ppi', ('ppi','ppi_ex_food_energy')))
@@ -38,10 +38,7 @@ cpi_contributions_pending=cpi_contributions_needs_refresh(extra,extra.get('cpi',
 median_pending='median_pce' not in extra or extra['median_pce']['through']<gate.get('expected_month','')
 sf_expected=max(state['bea_through'],gate.get('expected_month',''))
 sf_pending=sf_needs_refresh(extra,sf_expected)
-breadth_pending=any(key not in extra or extra[key]['through']<sf_expected for key in PCE_BREADTH_IDS)
-contribution_series=extra.get('pce_contrib_headline_housing',{})
-contributions_pending=(contribution_series.get('through')!=state['bea_through'] or
-                       contribution_series.get('source_release_date')!=state.get('bea_release_date'))
+contributions_pending=pce_derived_pending(extra,state['bea_through'],state.get('bea_release_date'))
 sd_pending=sd_needs_refresh(extra,sf_expected)
 ismi_pending=ismi_needs_refresh(extra,sf_expected)
 nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousing_services']['through']<sf_expected
@@ -50,7 +47,7 @@ expectation_state=json.loads(expectation_path.read_text()) if expectation_path.e
 barometer_state=root/'automation/barometer-state.json'
 oil_due=wti_refresh_due(json.loads(barometer_state.read_bytes()) if barometer_state.exists() else {},now)
 expectation_pending=ny_sce_needs_refresh(extra,now) or expectations_due(expectation_state,now) or not state.get('recessions') or release_dates_due(expectation_state,now) or not state.get('source_releases')
-pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or ppi_pending or vintages_pending or cpi_contributions_pending or imports_pending or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or breadth_pending or contributions_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
+pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or ppi_pending or vintages_pending or cpi_contributions_pending or imports_pending or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or contributions_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'bls_expected':bls,'fetch_sources':pending,'check_wti':oil_due,'fetch_cpi_detail':detail_pending}))
 if os.environ.get('GITHUB_OUTPUT'):
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:

@@ -65,9 +65,9 @@ jobs:
       - name: Check desktop y-axis number controls
         run: python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
-        timeout-minutes: 20
+        timeout-minutes: 45
         run: |
-          python automation/tests/check_chart_genie_requests.py --channel chrome --site _site --output chart-genie-replay.json
+          python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --output chart-genie-replay.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -98,7 +98,7 @@ jobs:
       pages: write
       id-token: write
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
@@ -135,7 +135,7 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: [build, deploy]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -157,7 +157,7 @@ jobs:
           VIEWPORT: ${{ matrix.viewport }}
         run: |
           python automation/chart_genie_parser.py
-          python automation/tests/check_chart_genie_requests.py --channel chrome --release "$EXPECTED_RELEASE" \
+          python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport "$VIEWPORT" --output chart-genie-live.json
       - uses: actions/upload-artifact@v7
         if: always()

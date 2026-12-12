@@ -377,8 +377,13 @@ def main():
     parser.add_argument("--channel", help="Use a system browser channel such as chrome")
     parser.add_argument("--viewport", choices=("desktop", "mobile", "both"), default="desktop")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--shard", type=int, default=0)
     args = parser.parse_args()
     cases = json.loads(CASES.read_text(encoding="utf-8"))
+    if args.shards < 1 or not 0 <= args.shard < args.shards:
+        parser.error("Require --shards >= 1 and 0 <= --shard < --shards")
+    cases = cases[args.shard::args.shards]
     page_url = SITE + "chart-genie.html"
     if args.release:
         wait_for_release(args.release)
@@ -414,6 +419,10 @@ def main():
                 except Error as error:
                     outcome, problem, detail = "miss", "browser error", str(error).splitlines()[0]
                 counts[viewport][outcome] += 1
+                completed = sum(counts[viewport].values())
+                if completed % 25 == 0 or outcome == "miss":
+                    print(f"{viewport} shard {args.shard + 1}/{args.shards}: {completed}/{len(cases)} {dict(counts[viewport])}" +
+                          (f" — {case['request']}: {problem}" if outcome == "miss" else ""), flush=True)
                 if problem:
                     failures[(case["group"], problem)].append({
                         "viewport": viewport, "request": case["request"], "detail": detail,

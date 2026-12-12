@@ -49,7 +49,7 @@ BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_COD
 BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
-PCE_EXCLUSION_IDS=('pce_ex_food_energy_housing','pce_ex_food_energy_housing_used_vehicles')
+from source_status import PCE_EXCLUSION_IDS, derived_pending
 PCE_EXTRA_IDS=set(PCE_EXCLUSION_IDS)|set(PCE_BREADTH_IDS)|set(CONTRIBUTION_IDS)|set(SF_CONTRIBUTION_IDS)|{'median_pce','cyclical_pce','acyclical_pce','pce_nonhousing_services','mct','ismi','stl_price_pressures'}|set(SD_IDS)
 EXTRA_IDS=set(cpi_contributions.IDS)|set(CPI_BREADTH_IDS)|RENT_IDS|PCE_EXTRA_IDS|{s[0] for s in BLS_SPECS}|{'median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'}|set(EXPECTATION_IDS)|PPI_IDS|IMPORT_IDS|set(BROAD_IDS)
 
@@ -325,7 +325,7 @@ def run(force=False):
         tasks.append(('Supply/demand',lambda:parse_supply_demand(fetch(SD_DATA+'?refresh='+datetime.now(timezone.utc).strftime('%Y%m%d%H')))))
     if force or ismi_needs_refresh(gathered,current['bea_through']):
         tasks.append(('ISMI',lambda:parse_ismi(fetch(ISMI_URL+'?refresh='+datetime.now(timezone.utc).strftime('%Y%m%d%H')))))
-    if cpi_pending:
+    if cpi_pending or check_expectations:
         def bls():
             # FRED graph exports silently truncate large series requests.
             # Fetch bounded batches and validate the complete combined schema.
@@ -377,11 +377,13 @@ def run(force=False):
         ('PCE breadth', PCE_BREADTH_IDS, current['bea_through'], lambda:pce_items(detailed_workbook())),
         ('PCE contributions', CONTRIBUTION_IDS, current['bea_through'], lambda:pce_contributions(detailed_workbook(),current)),
         ('CPI breadth', CPI_BREADTH_IDS, gathered.get('cpi', {}).get('through'), lambda:cpi_items(fetch, gathered['cpi']['through']))]:
-        stale_contributions=label in ('PCE contributions','PCE exclusions') and any(
+        stale_contributions=label.startswith('PCE ') and any(
             gathered.get(key,{}).get('source_release_date')!=current['bea_release_date'] for key in ids)
-        if through and (force or check_expectations or stale_contributions or any(key not in gathered or gathered[key].get('source_as_of', gathered[key]['through']) < through for key in ids)):
+        if through and (force or check_expectations or stale_contributions or any(derived_pending(gathered.get(key,{}), through) for key in ids)):
             try:
                 new_items=task()
+                if {s['id'] for s in new_items} != set(ids):
+                    raise ValueError('Incomplete '+label+' update')
                 for series in new_items:
                     if label.startswith('PCE ') and (series['through'] != through or series['source_release_date'] != current['bea_release_date']):
                         raise ValueError('Detailed PCE and aggregate vintages differ')

@@ -1,13 +1,14 @@
 """Inflation breadth from disjoint component indexes and spending weights.
 
-Thresholds apply to unrounded 12-month price changes. A missing component
-invalidates that month's share; it must never become a below-threshold vote.
+Thresholds apply to unrounded 12-month price changes. Missing components never count as below-threshold votes. CPI may use
+63 comparable categories when a single prior-year price was unpublished.
 PCE category definitions are the ISMI's versioned BEA mapping. CPI requires
 its own explicit, non-overlapping BLS component mapping.
 """
 from datetime import datetime, timezone, timedelta
 from io import BytesIO
 from pathlib import Path
+from zipfile import BadZipFile
 import re
 import json
 import urllib.request
@@ -19,6 +20,7 @@ from inflation_breadth_ids import PCE_IDS, CPI_IDS
 CATEGORIES = Path(__file__).with_name('ismi-categories.csv')
 THRESHOLDS = {'ge3': (3., 'ge'), 'ge4': (4., 'ge'), 'lt0': (0., 'lt')}
 ROOT = Path(__file__).resolve().parents[1]
+CPI_WEIGHT_METHOD = 'The weighted series uses the latest complete set of BLS December expenditure weights available for each year. The dashboard carries those weights forward until a newer complete set is available.'
 CPI_PARTS = ['11.USFoodBeverage', '12.USHousing', '13.USApparel', '14.USTransportation', '15.USMedical', '16.USRecreation', '17.USEducationAndCommunication', '18.USOtherGoodsAndServices']
 
 
@@ -33,8 +35,32 @@ def cpi_prices(fetch, expected):
     """Official BLS history, supplemented by the newer API release if needed."""
     codes = ['CUUR0000' + code for code in cpi_categories().item_code]
     frames = []
+    cached = ROOT/'automation/cpi-breadth-prices.csv.gz'
     for part in CPI_PARTS:
-        raw = fetch('https://downloadt.bls.gov/pub/time.series/cu/cu.data.' + part)
+        try:
+            raw = fetch('https://downloadt.bls.gov/pub/time.series/cu/cu.data.' + part)
+        except OSError as error:
+            # One failed archive invalidates the bulk set. Reuse the verified
+            # history and obtain the same NSA series IDs from CPI detail.
+            if not cached.exists():
+                raise
+            saved = pd.read_csv(cached, index_col=0)
+            if list(saved.columns) != codes or saved.index.has_duplicates:
+                raise ValueError('Invalid CPI breadth cache') from error
+            saved.index = pd.PeriodIndex(saved.index, freq='M')
+            month = pd.Period(expected, freq='M')
+            if saved.index[-1] < month - 1 or saved.index[-1] > month:
+                raise ValueError('CPI breadth needs an uninterrupted source history') from error
+            if saved.index[-1] < month or saved.iloc[-1].isna().any():
+                from cpi_detail import latest_api_points
+                points = latest_api_points(set(codes), expected)
+                if set(points) != set(codes) or not all(np.isfinite(x) and x > 0 for x in points.values()):
+                    raise ValueError('BLS detail missing current breadth indexes for '+expected) from error
+                saved.loc[month] = [points[c] for c in codes]
+                saved.to_csv(cached, compression={'method':'gzip', 'mtime':0})
+            print(f'CPI breadth: bulk unavailable ({error}), using verified BLS indexes through {expected}')
+            saved.columns = cpi_categories().item_code.tolist()
+            return saved
         f = pd.read_csv(BytesIO(raw), sep='\t', dtype=str)
         f.columns = f.columns.str.strip()
         f['series_id'] = f.series_id.str.strip()
@@ -56,11 +82,10 @@ def cpi_prices(fetch, expected):
         now = datetime.now(timezone.utc)
         last = state.get('checked_at')
         if last and now - datetime.fromisoformat(last) < timedelta(hours=6) and state.get('expected') == expected:
-            cached = ROOT/'automation/cpi-breadth-prices.csv.gz'
             if cached.exists():
                 saved = pd.read_csv(cached, index_col=0)
                 saved.index = pd.PeriodIndex(saved.index, freq='M')
-                p.update(saved)
+                p = p.fillna(saved)
         else:
             state_path.write_text(json.dumps(dict(checked_at=now.isoformat(), expected=expected))+'\n', encoding='utf8')
             for start in range(0, len(codes), 25):
@@ -87,34 +112,53 @@ def cpi_prices(fetch, expected):
 
 
 def cpi_weights(prices, fetch):
-    """Price-update prior December weights to t-1, then normalize the basket."""
+    """Use the latest complete December weight set eligible for each year."""
     path = Path(__file__).with_name('cpi-breadth-weights.json')
     cache = json.loads(path.read_text(encoding='utf8'))
+    archived = cache['years']
     mapping = cpi_categories()
+
+    def complete(values):
+        return (set(values) == set(prices.columns)
+                and all(np.isfinite(weight) and weight >= 0 for weight in values.values())
+                and abs(sum(values.values()) - 100) <= .02)
+
     def normalized(value):
         return re.sub('[^a-z0-9]', '', str(value).lower())
-    for year in sorted({str(d.year-1) for d in prices.index if d.year >= 2010}):
-        if year in cache['years']:
+
+    available = {int(year): values for year, values in archived.items() if complete(values)}
+    changed = False
+    for year in sorted({d.year - 1 for d in prices.index if d.year >= 2010}):
+        if year in available:
             continue
-        raw = fetch(f'https://blsmon1.bls.gov/cpi/tables/relative-importance/{year}.xlsx')
-        rows = {}
-        for row in pd.read_excel(BytesIO(raw), header=None).itertuples(index=False, name=None):
-            try:
-                rows.setdefault(normalized(row[1]), float(row[2]))
-            except (ValueError, TypeError):
-                pass
-        cache['years'][year] = {r.item_code:rows[normalized(r.item_name)] for r in mapping.itertuples()}
+        try:
+            raw = fetch(f'https://blsmon1.bls.gov/cpi/tables/relative-importance/{year}.xlsx')
+            rows = {}
+            for row in pd.read_excel(BytesIO(raw), header=None).itertuples(index=False, name=None):
+                if len(row) < 3:
+                    continue
+                try:
+                    rows.setdefault(normalized(row[1]), float(row[2]))
+                except (ValueError, TypeError):
+                    pass
+            values = {r.item_code: rows[normalized(r.item_name)] for r in mapping.itertuples()
+                      if normalized(r.item_name) in rows}
+        except (OSError, ValueError, BadZipFile) as error:
+            print(f'CPI breadth: December {year} weights unavailable ({error})')
+            continue
+        if not complete(values):
+            print(f'CPI breadth: December {year} weights do not cover the basket')
+            continue
+        available[year] = archived[str(year)] = values
+        changed = True
+
     weights = pd.DataFrame(np.nan, index=prices.index, columns=prices.columns)
-    for year, values in cache['years'].items():
-        if set(values) != set(prices.columns) or abs(sum(values.values())-100) > .02 or min(values.values()) < 0:
-            raise ValueError('CPI breadth weights do not cover the basket: ' + year)
-        base = pd.Period(year+'-12', freq='M')
-        if base not in prices.index:
-            continue
-        ix = prices.index[(prices.index.year == int(year)+1)]
-        # Already lagged weights: caller must use weight_lag=0.
-        weights.loc[ix] = prices.shift(1).loc[ix].div(prices.loc[base]).mul(pd.Series(values))
-    path.write_text(json.dumps(cache, indent=2)+'\n', encoding='utf8')
+    for year in sorted(set(prices.index.year)):
+        vintage = max((v for v in available if v < year), default=None)
+        if vintage is not None:
+            weights.loc[prices.index.year == year] = [available[vintage][code] for code in prices.columns]
+    if changed:
+        path.write_text(json.dumps(cache, indent=2)+'\n', encoding='utf8')
     return weights
 
 
@@ -129,7 +173,8 @@ def items(frame, family, **metadata):
             kind = 'Category share' if weight == 'raw' else 'Expenditure share'
             definition = (f'{kind} with 12-month inflation {label}. ' +
                 ('128 ISMI PCE categories; excludes the two negative accounting adjustments. Prior-month spending weights.' if family == 'PCE' else
-                 '64 non-overlapping CPI-U categories; NSA indexes. Prior-December expenditure weights price-updated to the preceding month. Household furnishings and operations is one category to retain full coverage. Missing BLS months and their 12-month comparisons stay blank.'))
+                 '64 non-overlapping CPI-U categories; NSA indexes. ' + CPI_WEIGHT_METHOD +
+                 ' Household furnishings and operations is one category to retain full coverage. Missing BLS months and their 12-month comparisons stay blank.'))
             result.append(dict(id=family.lower()+'_breadth_'+weight+'_'+threshold, name=f'{family} {kind.lower()}: {label}',
                 source='BEA' if family == 'PCE' else 'BLS · CPI breadth', family=family, frequency='Monthly',
                 measure_type='breadth', unit='percent', horizon='Share (%) · 12-month inflation', definition=definition,
@@ -148,8 +193,35 @@ def pce_items(raw):
 def cpi_items(fetch, expected):
     prices = cpi_prices(fetch, expected)
     weights = cpi_weights(prices, fetch)
+    return cpi_breadth_items(prices, weights, expected)
+
+
+def cpi_breadth_items(prices, weights, expected):
     frame, _ = shares(prices, weights, negative_policy='exclude', weight_lag=0)
-    return items(frame, 'CPI', source_as_of=expected)
+    if len(prices.columns) != 64 or str(prices.index[-1]) != expected:
+        raise ValueError('CPI breadth panel does not match the current release')
+    # Never substitute a missing current release or impute a year-ago price.
+    # Only relax the comparison basket when exactly one base index is absent.
+    base = prices.shift(12)
+    partial = prices.notna().all(axis=1) & base.notna().sum(axis=1).eq(63)
+    omitted = {}
+    for month in prices.index[partial]:
+        missing = base.loc[month].index[base.loc[month].isna()][0]
+        comparable, _ = shares(prices.drop(columns=missing), weights.drop(columns=missing),
+                               negative_policy='exclude', weight_lag=0)
+        frame.loc[month] = comparable.loc[month]
+        omitted[str(month)] = missing
+    result = items(frame, 'CPI', source_as_of=expected, omitted_categories=omitted)
+    names = cpi_categories().set_index('item_code').item_name
+    for series in result:
+        note = 'With one missing year-ago index, shares use the other 63 categories and their weights. Larger gaps stay blank.'
+        if expected in omitted:
+            note += f' {expected} excludes {names[omitted[expected]].lower()}.'
+        series['definition'] = series['definition'].replace(
+            'Missing BLS months and their 12-month comparisons stay blank.', note)
+        if series['through'] != expected:
+            series['gap_month'] = expected
+    return result
 
 
 def categories():
