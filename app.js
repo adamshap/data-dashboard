@@ -6130,7 +6130,8 @@ function analysisInput(command, items, rate) {
   const inputSeries=command.gapInput || command.seriesInput;
   const derived=inputSeries && deriveChartValues(inputSeries,items,rate);
   if (inputSeries && !derived) return null;
-  const primary=derived ? null : chartValuesFor(series[0],command.sourceRates?.[0] || rate,command.projections?.[0]);
+  const primary=derived ? null : command.logLevel && series[0].levels?.some(value=>value>0) ? series[0].levels :
+    chartValuesFor(series[0],command.sourceRates?.[0] || rate,command.projections?.[0]);
   const secondary=!derived && series[1] && chartValuesFor(series[1],command.sourceRates?.[1] || rate,command.projections?.[1]);
   const inputValues=derived && new Map(derived.input.dates.map((date,i)=>[date,derived.values[i]]));
   const values=inputValues ? dates.map(date=>inputValues.get(date) ?? null) : points.map(point=>primary[point.i]);
@@ -8582,6 +8583,11 @@ function formatPlottedSeries(command,items) {
   const skipped=command.rate && total-rates.length;
   return {message:message+(skipped ? " "+skipped+" "+(skipped===1 ? "series does" : "series do")+" not offer that rate." : "")};
 }
+// A logarithm describes the series itself. When a growth rate is plotted, take the log of the underlying level.
+function logUsesLevel(item,rate) {
+  return hasSeriesRates(item) && !["level","reported","change"].includes(selectedSeriesRate(item,rate)) &&
+    Boolean(item.levels?.some(value=>value>0));
+}
 async function transformPlottedSeries(command) {
   const eligible=new Set(plottedAnalysisDatasets());
   const datasets=chart.data.datasets.filter((dataset,i)=>chart.isDatasetVisible(i) && (!dataset.isAnalysis || eligible.has(dataset)));
@@ -8607,6 +8613,7 @@ async function transformPlottedSeries(command) {
       ...(source ? {seriesInput:source} : {
         sourceRates:[selectedSeriesRate(item,rate)],projections:[chartValueProjection(item,rate)]
       })};
+    if (command.kind==="log" && !source && logUsesLevel(item,rate)) next.logLevel=true;
     const result=deriveChartValues(next,items,rate);
     if (!result?.values.some(Number.isFinite)) {missing.push(name);continue;}
     if (["relative","benchmark"].includes(next.kind)) next.period=result.input.period;
@@ -11313,6 +11320,8 @@ async function executeChartCommand(input,prepared) {
     if (command.years!==undefined && (!Number.isSafeInteger(command.years) || command.years<1)) {
       restoreRates();return {error:"Choose a positive number of trailing years."};
     }
+    if (command.kind==="log" && command.action==="overlay" && !other && !command.rate && !primary.rate &&
+        logUsesLevel(primary.series,rate)) command.logLevel=true;
     const inputs=analysisInput(command,items,rate);
     if (!inputs) {
       restoreRates();return {error:"This chart uses "+(quarterlyChart()?"quarters":"months")+". Choose a matching window or use periods."};
