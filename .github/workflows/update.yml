@@ -66,6 +66,7 @@ jobs:
         env:
           FORCE: ${{ inputs.force }}
           CPI_EXPECTED: ${{ steps.calendar.outputs.cpi_expected }}
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
           PPI_EXPECTED: ${{ steps.calendar.outputs.ppi_expected }}
         run: |
           if [ "$FORCE" = "true" ]; then

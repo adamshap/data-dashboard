@@ -27,6 +27,31 @@ class UpdateCoverageTests(unittest.TestCase):
         prices['cpi_breadth_raw_ge3'].update(through='2026-09',source_as_of='2026-11')
         self.assertTrue(cpi_needs_refresh(prices,'2026-11'))
 
+    def test_breadth_bulk_outage_uses_exact_month_and_ids(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import pandas as pd
+        import inflation_breadth as ib
+        import cpi_detail
+        def offline(url):
+            raise PermissionError('403')
+        with TemporaryDirectory() as tmp, patch.object(ib,'ROOT',Path(tmp)):
+            path=Path(tmp)/'automation/cpi-breadth-prices.csv.gz'
+            path.parent.mkdir()
+            codes=['CUUR0000'+c for c in ib.cpi_categories().item_code]
+            pd.DataFrame(100.,index=['2026-10'],columns=codes).to_csv(path)
+            with patch.object(cpi_detail,'latest_api_points',return_value={}) as api:
+                with self.assertRaises(ValueError):
+                    ib.cpi_prices(offline,'2026-11')
+                api.assert_called_once_with(set(codes),'2026-11')
+                api.return_value={key:101. for key in codes}
+                result=ib.cpi_prices(offline,'2026-11')
+                self.assertTrue((result.iloc[-1]==101).all())
+                self.assertEqual(str(result.index[-1]),'2026-11')
+                api.reset_mock()
+                ib.cpi_prices(offline,'2026-11')
+                api.assert_not_called()
+
     def test_cpi_comparable_basket(self):
         import pandas as pd
         from inflation_breadth import cpi_categories, cpi_breadth_items

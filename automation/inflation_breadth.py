@@ -33,8 +33,32 @@ def cpi_prices(fetch, expected):
     """Official BLS history, supplemented by the newer API release if needed."""
     codes = ['CUUR0000' + code for code in cpi_categories().item_code]
     frames = []
+    cached = ROOT/'automation/cpi-breadth-prices.csv.gz'
     for part in CPI_PARTS:
-        raw = fetch('https://downloadt.bls.gov/pub/time.series/cu/cu.data.' + part)
+        try:
+            raw = fetch('https://downloadt.bls.gov/pub/time.series/cu/cu.data.' + part)
+        except OSError as error:
+            # One failed archive invalidates the bulk set. Reuse the verified
+            # history and obtain the same NSA series IDs from CPI detail.
+            if not cached.exists():
+                raise
+            saved = pd.read_csv(cached, index_col=0)
+            if list(saved.columns) != codes or saved.index.has_duplicates:
+                raise ValueError('Invalid CPI breadth cache') from error
+            saved.index = pd.PeriodIndex(saved.index, freq='M')
+            month = pd.Period(expected, freq='M')
+            if saved.index[-1] < month - 1 or saved.index[-1] > month:
+                raise ValueError('CPI breadth needs an uninterrupted source history') from error
+            if saved.index[-1] < month or saved.iloc[-1].isna().any():
+                from cpi_detail import latest_api_points
+                points = latest_api_points(set(codes), expected)
+                if set(points) != set(codes) or not all(np.isfinite(x) and x > 0 for x in points.values()):
+                    raise ValueError('BLS detail missing current breadth indexes for '+expected) from error
+                saved.loc[month] = [points[c] for c in codes]
+                saved.to_csv(cached, compression={'method':'gzip', 'mtime':0})
+            print(f'CPI breadth: bulk unavailable ({error}), using verified BLS indexes through {expected}')
+            saved.columns = cpi_categories().item_code.tolist()
+            return saved
         f = pd.read_csv(BytesIO(raw), sep='\t', dtype=str)
         f.columns = f.columns.str.strip()
         f['series_id'] = f.series_id.str.strip()
@@ -56,11 +80,10 @@ def cpi_prices(fetch, expected):
         now = datetime.now(timezone.utc)
         last = state.get('checked_at')
         if last and now - datetime.fromisoformat(last) < timedelta(hours=6) and state.get('expected') == expected:
-            cached = ROOT/'automation/cpi-breadth-prices.csv.gz'
             if cached.exists():
                 saved = pd.read_csv(cached, index_col=0)
                 saved.index = pd.PeriodIndex(saved.index, freq='M')
-                p.update(saved)
+                p = p.fillna(saved)
         else:
             state_path.write_text(json.dumps(dict(checked_at=now.isoformat(), expected=expected))+'\n', encoding='utf8')
             for start in range(0, len(codes), 25):
