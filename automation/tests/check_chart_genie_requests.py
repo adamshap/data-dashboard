@@ -410,6 +410,10 @@ def main():
                 except Error as error:
                     outcome, problem, detail = "miss", "browser error", str(error).splitlines()[0]
                 counts[viewport][outcome] += 1
+                completed = sum(counts[viewport].values())
+                if completed % 25 == 0 or outcome == "miss":
+                    print(f"{viewport}: {completed}/{len(cases)} {dict(counts[viewport])}" +
+                          (f" — {case['request']}: {problem}" if outcome == "miss" else ""), flush=True)
                 if problem:
                     failures[(case["group"], problem)].append({
                         "viewport": viewport, "request": case["request"], "detail": detail,
