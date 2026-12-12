@@ -8,6 +8,7 @@ its own explicit, non-overlapping BLS component mapping.
 from datetime import datetime, timezone, timedelta
 from io import BytesIO
 from pathlib import Path
+from zipfile import BadZipFile
 import re
 import json
 import urllib.request
@@ -19,6 +20,7 @@ from inflation_breadth_ids import PCE_IDS, CPI_IDS
 CATEGORIES = Path(__file__).with_name('ismi-categories.csv')
 THRESHOLDS = {'ge3': (3., 'ge'), 'ge4': (4., 'ge'), 'lt0': (0., 'lt')}
 ROOT = Path(__file__).resolve().parents[1]
+CPI_WEIGHT_METHOD = 'The weighted series uses the latest complete set of BLS December expenditure weights available for each year. The dashboard carries those weights forward until a newer complete set is available.'
 CPI_PARTS = ['11.USFoodBeverage', '12.USHousing', '13.USApparel', '14.USTransportation', '15.USMedical', '16.USRecreation', '17.USEducationAndCommunication', '18.USOtherGoodsAndServices']
 
 
@@ -110,34 +112,53 @@ def cpi_prices(fetch, expected):
 
 
 def cpi_weights(prices, fetch):
-    """Price-update prior December weights to t-1, then normalize the basket."""
+    """Use the latest complete December weight set eligible for each year."""
     path = Path(__file__).with_name('cpi-breadth-weights.json')
     cache = json.loads(path.read_text(encoding='utf8'))
+    archived = cache['years']
     mapping = cpi_categories()
+
+    def complete(values):
+        return (set(values) == set(prices.columns)
+                and all(np.isfinite(weight) and weight >= 0 for weight in values.values())
+                and abs(sum(values.values()) - 100) <= .02)
+
     def normalized(value):
         return re.sub('[^a-z0-9]', '', str(value).lower())
-    for year in sorted({str(d.year-1) for d in prices.index if d.year >= 2010}):
-        if year in cache['years']:
+
+    available = {int(year): values for year, values in archived.items() if complete(values)}
+    changed = False
+    for year in sorted({d.year - 1 for d in prices.index if d.year >= 2010}):
+        if year in available:
             continue
-        raw = fetch(f'https://blsmon1.bls.gov/cpi/tables/relative-importance/{year}.xlsx')
-        rows = {}
-        for row in pd.read_excel(BytesIO(raw), header=None).itertuples(index=False, name=None):
-            try:
-                rows.setdefault(normalized(row[1]), float(row[2]))
-            except (ValueError, TypeError):
-                pass
-        cache['years'][year] = {r.item_code:rows[normalized(r.item_name)] for r in mapping.itertuples()}
+        try:
+            raw = fetch(f'https://blsmon1.bls.gov/cpi/tables/relative-importance/{year}.xlsx')
+            rows = {}
+            for row in pd.read_excel(BytesIO(raw), header=None).itertuples(index=False, name=None):
+                if len(row) < 3:
+                    continue
+                try:
+                    rows.setdefault(normalized(row[1]), float(row[2]))
+                except (ValueError, TypeError):
+                    pass
+            values = {r.item_code: rows[normalized(r.item_name)] for r in mapping.itertuples()
+                      if normalized(r.item_name) in rows}
+        except (OSError, ValueError, BadZipFile) as error:
+            print(f'CPI breadth: December {year} weights unavailable ({error})')
+            continue
+        if not complete(values):
+            print(f'CPI breadth: December {year} weights do not cover the basket')
+            continue
+        available[year] = archived[str(year)] = values
+        changed = True
+
     weights = pd.DataFrame(np.nan, index=prices.index, columns=prices.columns)
-    for year, values in cache['years'].items():
-        if set(values) != set(prices.columns) or abs(sum(values.values())-100) > .02 or min(values.values()) < 0:
-            raise ValueError('CPI breadth weights do not cover the basket: ' + year)
-        base = pd.Period(year+'-12', freq='M')
-        if base not in prices.index:
-            continue
-        ix = prices.index[(prices.index.year == int(year)+1)]
-        # Already lagged weights: caller must use weight_lag=0.
-        weights.loc[ix] = prices.shift(1).loc[ix].div(prices.loc[base]).mul(pd.Series(values))
-    path.write_text(json.dumps(cache, indent=2)+'\n', encoding='utf8')
+    for year in sorted(set(prices.index.year)):
+        vintage = max((v for v in available if v < year), default=None)
+        if vintage is not None:
+            weights.loc[prices.index.year == year] = [available[vintage][code] for code in prices.columns]
+    if changed:
+        path.write_text(json.dumps(cache, indent=2)+'\n', encoding='utf8')
     return weights
 
 
@@ -152,7 +173,8 @@ def items(frame, family, **metadata):
             kind = 'Category share' if weight == 'raw' else 'Expenditure share'
             definition = (f'{kind} with 12-month inflation {label}. ' +
                 ('128 ISMI PCE categories; excludes the two negative accounting adjustments. Prior-month spending weights.' if family == 'PCE' else
-                 '64 non-overlapping CPI-U categories; NSA indexes. Prior-December expenditure weights price-updated to the preceding month. Household furnishings and operations is one category to retain full coverage. Missing BLS months and their 12-month comparisons stay blank.'))
+                 '64 non-overlapping CPI-U categories; NSA indexes. ' + CPI_WEIGHT_METHOD +
+                 ' Household furnishings and operations is one category to retain full coverage. Missing BLS months and their 12-month comparisons stay blank.'))
             result.append(dict(id=family.lower()+'_breadth_'+weight+'_'+threshold, name=f'{family} {kind.lower()}: {label}',
                 source='BEA' if family == 'PCE' else 'BLS · CPI breadth', family=family, frequency='Monthly',
                 measure_type='breadth', unit='percent', horizon='Share (%) · 12-month inflation', definition=definition,

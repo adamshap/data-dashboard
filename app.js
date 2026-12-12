@@ -734,6 +734,12 @@ function definitionButton(s, text, row, columns, context) {
     const detail=document.createElement("tr"),cell=document.createElement("td");detail.className="definition-row";detail.id=detailId;
     cell.colSpan=columns();cell.className="brief-definition";
     const brief=document.createElement("p");brief.textContent=definition;cell.append(brief);
+    if (s.id.startsWith("cpi_breadth_")) {
+      const weighting=s.definition.match(/The weighted series uses [^.]+\. The dashboard carries [^.]+\./)?.[0];
+      if (weighting) {
+        const note=document.createElement("p");note.textContent=weighting;cell.append(note);
+      }
+    }
     const meta=document.createElement("div");meta.className="definition-meta";
     const full=document.createElement("details"),summary=document.createElement("summary"),name=document.createElement("p");
     full.className="definition-fullname";summary.textContent="Full name";name.textContent=s.provider_name || s.name;full.append(summary,name);meta.append(full);
