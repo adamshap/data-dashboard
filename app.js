@@ -5043,25 +5043,34 @@ const analysisObservationCount = count => count+(count===1?" observation":" obse
 const dallasCommandNames=["Trimmed mean","Trimmed mean inflation","Trimmed PCE inflation","PCE trimmed mean",
   "Dallas inflation","Dallas Fed inflation","Dallas Fed","Dallas trimmed mean","Dallas Fed trimmed mean inflation"];
 const categoryPriceTerms={
-  services:["service","services","PCE service","PCE services"],
-  core_services:["core service","core services","core PCE service","core PCE services","core services PCE"],
-  goods:["goods","PCE goods"],core_goods:["core goods","core PCE goods","core goods PCE"],
-  durables:["durable goods","PCE durable goods"],nondurables:["nondurable goods","PCE nondurable goods","non-durable goods"],
-  food:["food","PCE food"],energy:["energy","PCE energy"],health:["health care","healthcare","PCE health care"],
-  housing:["housing services","PCE housing services"],
-  pce_nonhousing_services:["nonhousing core services","core services excluding housing","supercore","super core","non-housing services","non-housing core services"],
-  cpi_services_ex_energy:["CPI services excluding energy","CPI services ex energy"],
-  cpi_core_goods:["CPI core goods","core goods CPI"],cpi_food:["CPI food"],cpi_energy:["CPI energy"],cpi_shelter:["CPI shelter"],
+  // BEGIN generated categoryPriceTerms
+  "cpi_shelter":["CPI shelter"],
+  "housing":["housing services","PCE housing services"],
+  "food":["food","PCE food"],
+  "services":["service","services","PCE service","PCE services"],
+  "goods":["goods","PCE goods"],
+  "core_goods":["core goods","core PCE goods","core goods PCE"],
+  "core_services":["core service","core services","core PCE service","core PCE services","core services PCE"],
+  "pce_nonhousing_services":["nonhousing core services","core services excluding housing","supercore","super core","non-housing services","non-housing core services"],
+  "durables":["durable goods","PCE durable goods"],
+  "nondurables":["nondurable goods","PCE nondurable goods","non-durable goods"],
+  "energy":["energy","PCE energy"],
+  "health":["health care","healthcare","PCE health care"],
+  "cpi_food":["CPI food"],
+  "cpi_energy":["CPI energy"],
+  "cpi_core_goods":["CPI core goods","core goods CPI"],
+  "cpi_services_ex_energy":["CPI services excluding energy","CPI services ex energy"],
+  // END generated categoryPriceTerms
 };
 const priceCommandAliases={
-  headline:["price","prices","price inflation","price growth","price changes","price change","price increases",
-    "price increases overall","inflation rate","consumer prices","consumer price inflation","growth in prices",
-    "headline prices","headline price growth","headline price inflation","pce prices","headline pce prices","pce price growth"],
-  core:["core prices","core price inflation","core price growth","core price changes","core consumer prices",
-    "core consumer price inflation","core pce prices","core pce price growth","core pce price inflation"],
-  cpi:["cpi prices","cpi price growth","headline cpi prices","headline cpi price growth","consumer price index"],
-  core_cpi:["core cpi prices","core cpi price growth","core cpi price inflation"],
-  sticky_cpi:["sticky prices","sticky price inflation"],flexible_cpi:["flexible prices","flexible price inflation"],
+  // BEGIN generated priceCommandAliases
+  "cpi":["cpi prices","cpi price growth","headline cpi prices","headline cpi price growth","consumer price index"],
+  "headline":["price","prices","price inflation","price growth","price changes","price change","price increases","price increases overall","inflation rate","consumer prices","consumer price inflation","growth in prices","headline prices","headline price growth","headline price inflation","pce prices","headline pce prices","pce price growth"],
+  "core":["core prices","core price inflation","core price growth","core price changes","core consumer prices","core consumer price inflation","core pce prices","core pce price growth","core pce price inflation"],
+  "core_cpi":["core cpi prices","core cpi price growth","core cpi price inflation"],
+  "sticky_cpi":["sticky prices","sticky price inflation"],
+  "flexible_cpi":["flexible prices","flexible price inflation"],
+  // END generated priceCommandAliases
   ...Object.fromEntries(Object.entries(categoryPriceTerms).map(([id,terms])=>[
     id,terms.flatMap(term=>[term+" price",term+" prices",term+" price inflation",term+" price growth",
       term+" price changes","prices for "+term,"prices of "+term].map(normalizeCommandName)),
@@ -5072,125 +5081,233 @@ const cyclicalRateAliases=new Map(["cyclical","acyclical"].flatMap(kind=>
     kind+" core inflation",kind+" core pce",kind+" core pce inflation",kind+" pce inflation",
     kind+" pce core","core pce "+kind,"core pce "+kind+" inflation"].map(alias=>[alias,kind+"_pce"])));
 const preferredCommandSeries=new Map([
+  ...cyclicalRateAliases,
+  ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
+  ...dallasCommandNames.map(name=>[normalizeCommandName(name),"trimmed"]),
+  // BEGIN generated defaults
+  ["job seekers","unemploy"],
+  ["number of job seekers","unemploy"],
+  ["unemployed workers","unemploy"],
+  ["number of unemployed people","unemploy"],
+  ["people looking for work","unemploy"],
+  ["unemployment rate","unrate"],
+  ["unemployment","unrate"],
+  ["employment","payems_change"],
+  ["nonfarm payrolls","payems_change"],
+  ["non farm payrolls","payems_change"],
+  ["payrolls","payems_change"],
+  ["payroll gains","payems_change"],
+  ["job gains","payems_change"],
+  ["job growth","payems_change"],
+  ["monthly job gains","payems_change"],
+  ["monthly payroll changes","payems_change"],
+  ["monthly payroll growth","payems_change"],
+  ["payroll change","payems_change"],
+  ["job openings","jtsjol"],
+  ["vacancies","jtsjol"],
+  ["number of job openings","jtsjol"],
+  ["total vacancies","jtsjol"],
+  ["job vacancies","jtsjol"],
+  ["open jobs","jtsjol"],
+  ["jolts openings","jtsjol"],
+  ["job openings rate","jtsjor"],
+  ["vacancy rate","jtsjor"],
+  ["hiring rate","jtshir"],
+  ["hire rate","jtshir"],
+  ["hires rate","jtshir"],
+  ["quit rate","jtsqur"],
+  ["mortgage rates","mortgage_rate_30y"],
+  ["cpi inflation","cpi"],
+  ["headline","headline"],
+  ["headline measure","headline"],
+  ["inflation","headline"],
+  ["pce inflation","headline"],
+  ["pce","headline"],
+  ["headline pce","headline"],
+  ["headline pce inflation","headline"],
+  ["core","core"],
+  ["core measure","core"],
+  ["core pce","core"],
+  ["core pce inflation","core"],
+  ["core inflation","core"],
+  ["core cpi","core_cpi"],
+  ["core cpi inflation","core_cpi"],
+  ["federal deficit to gdp","federal_deficit_gdp"],
+  ["housing services inflation","housing"],
+  ["housing services","housing"],
+  ["core goods inflation","core_goods"],
+  ["core goods","core_goods"],
+  ["core goods pce","core_goods"],
+  ["core pce goods","core_goods"],
+  ["pce core goods","core_goods"],
+  ["core services","core_services"],
+  ["core services pce","core_services"],
+  ["core pce services","core_services"],
+  ["pce core services","core_services"],
+  ["supercore","pce_nonhousing_services"],
+  ["super core","pce_nonhousing_services"],
+  ["supercore PCE","pce_nonhousing_services"],
+  ["super core PCE","pce_nonhousing_services"],
+  ["supercore inflation","pce_nonhousing_services"],
+  ["super core inflation","pce_nonhousing_services"],
+  ["nonhousing services","pce_nonhousing_services"],
+  ["non housing services","pce_nonhousing_services"],
+  ["nonhousing service","pce_nonhousing_services"],
+  ["non housing service","pce_nonhousing_services"],
+  ["nonhousing services inflation","pce_nonhousing_services"],
+  ["non housing services inflation","pce_nonhousing_services"],
+  ["non housing core services","pce_nonhousing_services"],
+  ["services excluding housing","pce_nonhousing_services"],
+  ["services ex housing","pce_nonhousing_services"],
+  ["core services excluding housing","pce_nonhousing_services"],
+  ["core goods cpi","cpi_core_goods"],
+  ["core cpi goods","cpi_core_goods"],
+  ["cpi core goods","cpi_core_goods"],
+  ["core services cpi","cpi_services_ex_energy"],
+  ["core cpi services","cpi_services_ex_energy"],
+  ["cpi core services","cpi_services_ex_energy"],
+  ["cpi services excluding energy","cpi_services_ex_energy"],
+  ["atlanta fed sticky measure","sticky_cpi"],
+  ["sticky measure","sticky_cpi"],
+  ["6-month treasury bill","treasury_6m"],
+  ["6 month t bill","treasury_6m"],
+  ["6 month treasury bill yield","treasury_6m"],
+  ["producer prices","ppi"],
+  ["layoff rate","jtsldr"],
+  ["vacancy unemployment ratio","vacancy_unemployment"],
+  ["real hourly earnings","real_ces0500000003"],
+  ["cbo natural rate","nrou"],
+  ["natural rate of unemployment","nrou"],
+  ["cbo natural rate of unemployment","nrou"],
+  ["cbo noncyclical unemployment rate","nrou"],
+  ["job posting","job_postings_indeed"],
+  ["job postings","job_postings_indeed"],
+  ["online job postings","job_postings_indeed"],
+  ["indeed job postings","job_postings_indeed"],
+  ["private domestic final sales","real_private_final"],
+  ["private domestic final purchases","real_private_final"],
+  ["final sales to private domestic purchasers","real_private_final"],
+  ["financial conditions","nfci"],
+  ["federal receipts","federal_receipts"],
+  ["federal outlays","federal_outlays"],
+  ["federal deficit","federal_deficit"],
+  ["federal debt","federal_debt_gross"],
+  ["public debt to gdp","federal_debt_public_gdp"],
+  ["federal debt to gdp","federal_debt_public_gdp"],
+  ["federal receipts to gdp","federal_receipts_gdp"],
+  ["federal outlays to gdp","federal_outlays_gdp"],
+  ["federal net interest to gdp","federal_net_interest_gdp"],
+  ["private sector job openings","jts1000jol"],
+  ["private sector job openings rate","jts1000jor"],
+  ["hwi","barnichon_hwi"],
+  ["barnichon hwi","barnichon_hwi"],
+  ["barnichons hwi","barnichon_hwi"],
+  ["help wanted index","barnichon_hwi"],
+  ["composite help wanted index","barnichon_hwi"],
+  ["barnichons help wanted index","barnichon_hwi"],
   ["residential investment quantity index","bea_qty_a011ra_q"],
   ["real residential investment quantity index","bea_qty_a011ra_q"],
   ["real residential fixed investment quantity index","bea_qty_a011ra_q"],
   ["housing investment quantity index","bea_qty_a011ra_q"],
   ["quantity index for residential investment","bea_qty_a011ra_q"],
   ["quantity index for real residential investment","bea_qty_a011ra_q"],
-  ...cyclicalRateAliases,
-  ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
-  ["headline","headline"],["headline measure","headline"],["core","core"],["core measure","core"],
-  ["federal debt","federal_debt_gross"],["budget balance","federal_budget_balance"],
-  ["federal receipts","federal_receipts"],["federal outlays","federal_outlays"],
-  ["federal deficit","federal_deficit"],["federal deficit to gdp","federal_deficit_gdp"],
-  ["public debt to gdp","federal_debt_public_gdp"],["federal debt to gdp","federal_debt_public_gdp"],
-  ["federal receipts to gdp","federal_receipts_gdp"],["federal outlays to gdp","federal_outlays_gdp"],
-  ["federal net interest to gdp","federal_net_interest_gdp"],
-  ["mortgage rates","mortgage_rate_30y"],["financial conditions","nfci"],
-  ["inflation","headline"],["pce inflation","headline"],["cpi inflation","cpi"],["unemployment rate","unrate"],["unemployment","unrate"],["producer prices","ppi"],
-  ["pce","headline"],["headline pce","headline"],["headline pce inflation","headline"],
-  ["core pce","core"],["core pce inflation","core"],["core inflation","core"],
-  ["core cpi","core_cpi"],["core cpi inflation","core_cpi"],
-  ["employment","payems_change"],["nonfarm payrolls","payems_change"],
-  ["non farm payrolls","payems_change"],["payrolls","payems_change"],["payroll gains","payems_change"],
-  ["job gains","payems_change"],["job growth","payems_change"],["monthly job gains","payems_change"],
-  ["monthly payroll changes","payems_change"],["monthly payroll growth","payems_change"],["payroll change","payems_change"],
-  ["job seekers","unemploy"],["number of job seekers","unemploy"],["unemployed workers","unemploy"],
-  ["number of unemployed people","unemploy"],["people looking for work","unemploy"],["job openings","jtsjol"],
-  ["hiring rate","jtshir"],["hire rate","jtshir"],["hires rate","jtshir"],["quit rate","jtsqur"],["layoff rate","jtsldr"],
-  ["vacancy unemployment ratio","vacancy_unemployment"],["vacancies","jtsjol"],["number of job openings","jtsjol"],["job openings rate","jtsjor"],["vacancy rate","jtsjor"],
-  ["total vacancies","jtsjol"],["job vacancies","jtsjol"],["open jobs","jtsjol"],["jolts openings","jtsjol"],
-  ["private sector job openings","jts1000jol"],["private sector job openings rate","jts1000jor"],
-  ["hwi","barnichon_hwi"],["barnichon hwi","barnichon_hwi"],["barnichons hwi","barnichon_hwi"],
-  ["help wanted index","barnichon_hwi"],["composite help wanted index","barnichon_hwi"],["barnichons help wanted index","barnichon_hwi"],
-  ["job posting","job_postings_indeed"],["job postings","job_postings_indeed"],["online job postings","job_postings_indeed"],["indeed job postings","job_postings_indeed"],
-  ["cbo natural rate","nrou"],["natural rate of unemployment","nrou"],["cbo natural rate of unemployment","nrou"],
-  ["cbo noncyclical unemployment rate","nrou"],
-  ...["supercore","super core","supercore PCE","super core PCE","supercore inflation","super core inflation",
-    "nonhousing services","non housing services","nonhousing service","non housing service","nonhousing services inflation",
-    "non housing services inflation","non housing core services","services excluding housing","services ex housing",
-    "core services excluding housing"].map(name=>[name,"pce_nonhousing_services"]),
-  ["housing services inflation","housing"],["housing services","housing"],
-  ["core goods inflation","core_goods"],["core goods","core_goods"],
-  ["core goods pce","core_goods"],["core pce goods","core_goods"],
-  ["core services","core_services"],["core services pce","core_services"],["core pce services","core_services"],
-  ["pce core services","core_services"],["pce core goods","core_goods"],
-  ["core services cpi","cpi_services_ex_energy"],["core cpi services","cpi_services_ex_energy"],
-  ["cpi core services","cpi_services_ex_energy"],["cpi services excluding energy","cpi_services_ex_energy"],
-  ["core goods cpi","cpi_core_goods"],["core cpi goods","cpi_core_goods"],["cpi core goods","cpi_core_goods"],
-
-  ["real hourly earnings","real_ces0500000003"],["private domestic final sales","real_private_final"],
-  ["private domestic final purchases","real_private_final"],["final sales to private domestic purchasers","real_private_final"],
-  ...dallasCommandNames.map(name=>[normalizeCommandName(name),"trimmed"]),["atlanta fed sticky measure","sticky_cpi"],["sticky measure","sticky_cpi"]]);
+  ["budget balance","federal_budget_balance"],
+  // END generated defaults
+]);
 const commonIndicatorNames={
-  headline:["PCE price index","PCE deflator","overall PCE"],
-  core:["PCE excluding food and energy","core PCE deflator"],
-  cpi:["CPI-U","all items CPI","headline consumer prices"],
-  core_cpi:["CPI excluding food and energy","core consumer price index"],
-  cpi_oer:["OER","owners equivalent rent","imputed homeowners rent"],
-  cpi_rent:["rent of primary residence","tenant rent inflation"],
-  cpi_shelter:["shelter inflation","CPI housing shelter"],
-  cpi_ex_shelter:["CPI without shelter","CPI excluding shelter"],
-  median_cpi:["Cleveland Fed median CPI"],trimmed_cpi:["Cleveland Fed trimmed CPI","trimmed mean CPI"],
-  median_pce:["Cleveland Fed median PCE"],market_core:["market based core PCE"],
-  ppi:["producer prices","final demand PPI","producer inflation"],
-  ppi_core:["core PPI","PPI ex food energy and trade"],
-  import_prices:["import price index","import inflation"],import_nonfuel:["nonfuel import prices","import prices without fuel"],
-  gdp_prices:["GDP deflator","GDP inflation"],domestic_purchases_prices:["domestic purchases deflator"],
-  ismi:["inflation shock momentum index","inflation momentum"],
-  stl_price_pressures:["STLPPM","St Louis Fed inflation pressure probability"],
-  zillow_zori:["ZORI","Zillow observed rents","Zillow market rent"],
-  exp_mich_1:["Michigan 1-year inflation expectations","Michigan one-year inflation expectations"],
-  exp_mich_5_10:["Michigan 5-to-10-year inflation expectations","Michigan long-term inflation expectations"],
-  exp_bie:["BIE","Atlanta Fed business inflation expectations"],
-  exp_market_5_5:["5y5y breakeven","five year five year forward inflation"],
-  real_gdi:["GDI","gross domestic income"],real_gdp_per_capita:["GDP per person","per capita GDP"],
-  real_gdp_gdi_average:["GDP GDI average"],output_gap:["GDP gap","CBO output gap"],
-  real_income:["inflation adjusted personal income"],real_disposable_income:["real DPI","real after tax income"],
-  real_income_ex_transfers:["real income excluding transfers","real personal income less transfers"],
-  personal_saving_rate:["savings rate","personal savings rate"],
-  housing_starts:["residential construction starts","new housing starts","housing units started"],housing_permits:["building permits","residential permits","housing units authorized"],
-  housing_completions:["housing units completed"],housing_under_construction:["housing units under construction"],
-  new_home_sales:["new house sales","new homes sold"],fhfa_house_prices:["FHFA HPI","FHFA home prices"],
-  mortgage_rate_30y:["30 year mortgage rate","30y mortgage rate"],
-  real_residential:["residential fixed investment","housing investment NIPA"],
-  real_business:["business fixed investment","nonresidential fixed investment","private nonresidential investment"],
-  real_intellectual:["IP investment","intellectual property investment"],real_data_centers:["data center investment","data centre investment","real data center investment",
-    "real data centers investment","investment in data centers","data centers","data center construction"],
-  real_inventory_investment:["inventory accumulation","change in private inventories","inventory investment"],
-  real_net_exports:["net exports","real net trade","NX"],real_exports:["exports","total real exports"],real_imports:["imports","total real imports"],
-  real_government:["government purchases","government spending"],real_state_local:["state and local spending"],
-  census_idea:["Census IDEA","Census activity index"],gdpnow_atlanta:["Atlanta Fed GDPNow"],gdpnow_ny:["NY Fed GDP nowcast"],
-  industrial_production:["IP index","industrial output"],vehicle_assemblies:["auto production","car production","motor vehicle output"],
-  tfp:["multifactor productivity","Solow residual"],tfp_util:["utilization adjusted TFP","adjusted TFP"],
-  gscpi:["NY Fed supply chain pressure index","global supply chain pressures"],
-  bbscdi:["Beige Book disruptions","Beige Book supply chains"],scb_sentiment:["supply bottlenecks","supply chain bottlenecks"],
-  epu:["EPU","economic policy uncertainty","policy uncertainty index"],
-  epu_monetary:["monetary policy uncertainty","monetary EPU"],epu_fiscal:["fiscal policy uncertainty","fiscal EPU"],
-  consumer_sentiment:["Michigan sentiment","UMich sentiment","Michigan consumer sentiment"],
-  consumer_conditions:["Michigan current conditions"],consumer_expectations:["Michigan consumer expectations"],
-  news_sentiment:["SF Fed news sentiment","news sentiment index"],
-  shortage:["Caldara shortage index","shortage index Caldara et al"],
-  shortage_labor:["Caldara labor shortages","Caldara labor shortage index"],
-  census_labor_shortage:["Census labor shortages","QPC labor shortage"],
-  census_materials:["QPC materials shortages","insufficient materials"],census_orders:["QPC insufficient orders","lack of orders"],
-  unrate:["U3","U-3","jobless rate","headline jobless rate"],
-  u6rate:["U6","U-6","underemployment rate","broad jobless rate","labor underutilization rate"],
-  unemployment_gap:["jobless gap","CBO unemployment gap"],nrou:["NAIRU","natural unemployment rate"],
-  emratio:["EPOP","employment to population","employment ratio"],civpart:["LFP","LFPR","LFP rate","participation rate"],
-  icsa:["initial jobless claims","weekly initial jobless claims","weekly initial unemployment claims","new unemployment claims"],
-  ccsa:["continuing jobless claims","continued unemployment claims"],
-  longterm_share:["long term unemployment share","long term unemployed share"],
-  sahmrealtime:["Sahm rule","Sahm recession indicator"],
-  ce16ov_change:["household survey employment change","CPS employment change","household jobs change"],
-  sf_fed_weather_payrolls:["weather adjusted payrolls","weather adjusted jobs","SF Fed weather adjusted employment"],
-  eciwag:["private ECI wages","ECI private wages and salaries"],
-  ecicom:["private ECI compensation","ECI private compensation"],
-  wgt_data_overall_overall:["Atlanta Fed overall wage growth tracker","overall wage tracker"],
-  indeed_overall:["Indeed posted wage growth","Indeed overall wage growth"],
-  jtsqur:["quit rate","resignation rate","worker quits rate"],
-  jtsldr:["layoff rate","layoffs and discharges rate"],jtstsr:["separation rate","total separation rate"],
+  // BEGIN generated commonIndicatorNames
+  "consumer_sentiment":["Michigan sentiment","UMich sentiment","Michigan consumer sentiment"],
+  "consumer_conditions":["Michigan current conditions"],
+  "consumer_expectations":["Michigan consumer expectations"],
+  "exp_mich_1":["Michigan 1-year inflation expectations","Michigan one-year inflation expectations"],
+  "exp_mich_5_10":["Michigan 5-to-10-year inflation expectations","Michigan long-term inflation expectations"],
+  "unrate":["U3","U-3","jobless rate","headline jobless rate"],
+  "civpart":["LFP","LFPR","LFP rate","participation rate"],
+  "emratio":["EPOP","employment to population","employment ratio"],
+  "icsa":["initial jobless claims","weekly initial jobless claims","weekly initial unemployment claims","new unemployment claims"],
+  "ccsa":["continuing jobless claims","continued unemployment claims"],
+  "jtsqur":["quit rate","resignation rate","worker quits rate"],
+  "housing_starts":["residential construction starts","new housing starts","housing units started"],
+  "new_home_sales":["new house sales","new homes sold"],
+  "housing_permits":["building permits","residential permits","housing units authorized"],
+  "industrial_production":["IP index","industrial output"],
+  "real_disposable_income":["real DPI","real after tax income"],
+  "cpi_shelter":["CPI shelter inflation","CPI housing shelter"],
+  "cpi_rent":["rent of primary residence","tenant rent inflation"],
+  "cpi_oer":["OER","owners equivalent rent","imputed homeowners rent"],
+  "mortgage_rate_30y":["30 year mortgage rate","30y mortgage rate"],
+  "cpi":["CPI-U","all items CPI","headline consumer prices"],
+  "headline":["PCE price index","PCE deflator","overall PCE"],
+  "median_cpi":["Cleveland Fed median CPI"],
+  "core":["PCE excluding food and energy","core PCE deflator"],
+  "core_cpi":["CPI excluding food and energy","core consumer price index"],
+  "u6rate":["U6","U-6","underemployment rate","broad jobless rate","labor underutilization rate"],
+  "median_pce":["Cleveland Fed median PCE"],
+  "market_core":["market based core PCE"],
+  "cpi_ex_shelter":["CPI without shelter","CPI excluding shelter"],
+  "trimmed_cpi":["Cleveland Fed trimmed CPI","trimmed mean CPI"],
+  "ppi":["producer prices","final demand PPI","producer inflation"],
+  "ppi_core":["core PPI","PPI ex food energy and trade"],
+  "import_prices":["import price index","import inflation"],
+  "import_nonfuel":["nonfuel import prices","import prices without fuel"],
+  "gdp_prices":["GDP deflator","GDP inflation"],
+  "zillow_zori":["ZORI","Zillow observed rents","Zillow market rent"],
+  "exp_market_5_5":["5y5y breakeven","five year five year forward inflation"],
+  "exp_bie":["BIE","Atlanta Fed business inflation expectations"],
+  "ce16ov_change":["household survey employment change","CPS employment change","household jobs change"],
+  "jtsldr":["layoff rate","layoffs and discharges rate"],
+  "eciwag":["private ECI wages","ECI private wages and salaries"],
+  "ecicom":["private ECI compensation","ECI private compensation"],
+  "sahmrealtime":["Sahm rule","Sahm recession indicator"],
+  "nrou":["NAIRU","natural unemployment rate"],
+  "unemployment_gap":["jobless gap","CBO unemployment gap"],
+  "real_gdi":["GDI","gross domestic income"],
+  "output_gap":["GDP gap","CBO output gap"],
+  "gdpnow_atlanta":["Atlanta Fed GDPNow"],
+  "gdpnow_ny":["NY Fed GDP nowcast"],
+  "real_income":["inflation adjusted personal income"],
+  "real_income_ex_transfers":["real income excluding transfers","real personal income less transfers"],
+  "personal_saving_rate":["savings rate","personal savings rate"],
+  "real_residential":["residential fixed investment","housing investment NIPA"],
+  "housing_completions":["housing units completed"],
+  "fhfa_house_prices":["FHFA HPI","FHFA home prices"],
+  "real_business":["business fixed investment","nonresidential fixed investment","private nonresidential investment"],
+  "real_intellectual":["IP investment","intellectual property investment"],
+  "real_inventory_investment":["inventory accumulation","change in private inventories","inventory investment"],
+  "tfp":["multifactor productivity","Solow residual"],
+  "real_government":["government purchases","government spending"],
+  "real_state_local":["state and local spending"],
+  "real_exports":["exports","total real exports"],
+  "real_imports":["imports","total real imports"],
+  "real_net_exports":["net exports","real net trade","NX"],
+  "gscpi":["NY Fed supply chain pressure index","global supply chain pressures"],
+  "epu":["EPU","economic policy uncertainty","policy uncertainty index"],
+  "news_sentiment":["SF Fed news sentiment","news sentiment index"],
+  "domestic_purchases_prices":["domestic purchases deflator"],
+  "ismi":["inflation shock momentum index","inflation momentum"],
+  "stl_price_pressures":["STLPPM","St Louis Fed inflation pressure probability"],
+  "real_gdp_per_capita":["GDP per person","per capita GDP"],
+  "real_gdp_gdi_average":["GDP GDI average"],
+  "housing_under_construction":["housing units under construction"],
+  "real_data_centers":["data center investment","data centre investment","real data center investment","real data centers investment","investment in data centers","data centers","data center construction"],
+  "census_idea":["Census IDEA","Census activity index"],
+  "vehicle_assemblies":["auto production","car production","motor vehicle output"],
+  "tfp_util":["utilization adjusted TFP","adjusted TFP"],
+  "bbscdi":["Beige Book disruptions","Beige Book supply chains"],
+  "scb_sentiment":["supply bottlenecks","supply chain bottlenecks"],
+  "epu_monetary":["monetary policy uncertainty","monetary EPU"],
+  "epu_fiscal":["fiscal policy uncertainty","fiscal EPU"],
+  "shortage":["Caldara shortage index","shortage index Caldara et al"],
+  "shortage_labor":["Caldara labor shortages","Caldara labor shortage index"],
+  "census_labor_shortage":["Census labor shortages","QPC labor shortage"],
+  "census_materials":["QPC materials shortages","insufficient materials"],
+  "census_orders":["QPC insufficient orders","lack of orders"],
+  "longterm_share":["long term unemployment share","long term unemployed share"],
+  "sf_fed_weather_payrolls":["weather adjusted payrolls","weather adjusted jobs","SF Fed weather adjusted employment"],
+  "wgt_data_overall_overall":["Atlanta Fed overall wage growth tracker","overall wage tracker"],
+  "indeed_overall":["Indeed posted wage growth","Indeed overall wage growth"],
+  "jtstsr":["separation rate","total separation rate"],
+  // END generated commonIndicatorNames
 };
 function detailedIndicatorNames(series) {
   const aliases=commonIndicatorNames[series.id] || [];
@@ -5231,46 +5348,48 @@ function detailedIndicatorNames(series) {
   return [...aliases,...variants];
 }
 const sourceAwareAliases={
-  wgt_data_overall_job_switcher:["Atlanta Fed pay for job changers","Atlanta Fed wage growth for people who change jobs","Atlanta pay switchers","wage tracker switchers","worker pay after switching jobs"],
-  wgt_data_overall_job_stayer:["Atlanta Fed pay for job stayers","Atlanta wage growth for people who keep their jobs","Atlanta pay stayers","wage tracker stayers","workers who stayed in jobs"],
-  wgt_data_overall_overall:["Atlanta wage tracker overall","Atlanta Fed median wage growth","Atlanta Fed pay tracker overall"],
-  sf_fed_weather_payrolls:["SF Fed jobs adjusted for weather","SF Fed payrolls excluding weather","weather controlled job growth","weather adjusted job gains"],
-  vacancy_unemployment:["vacancies per job seeker","job openings for every person unemployed","vacancies per unemployed worker","openings per jobless person","jobs per unemployed person"],
-  eciwag:["BLS private sector wage cost index","private wage ECI","wages in the private ECI","private sector wage costs from BLS","employment cost wages private"],
-  jtshir:["BLS hiring rate","share of jobs hired","JOLTS hiring share","employer hiring share"],
-  jtsqur:["JOLTS quit share","share of jobs quitting","BLS quits share","share of workers quitting"],
-  jtsldr:["JOLTS layoff share","firms laying people off rate","BLS share laid off"],
-  icsa:["first time claims","first time jobless claims","new unemployment filings","DOL new jobless claims"],
-  ccsa:["still on unemployment insurance","DOL ongoing claims","ongoing unemployment claims"],
-  lns12300060:["prime age share with a job","prime age employed share","employment share age 25 to 54"],
-  lns11300060:["prime age share in labor force","prime age participation","prime age working or looking"],
-  lns17100000:["jobless to employed","unemployment to employment flow","unemployed finding jobs"],
-  lns17400000:["employed to jobless","employment to unemployment flow","workers going from jobs to unemployment"],
-  longterm_share:["long term unemployment share","long term share of unemployment","six months unemployed share","share unemployed 27 weeks or longer"],
-  nrou:["CBO full employment unemployment rate","CBO equilibrium unemployment","CBO structural jobless rate"],
-  mct:["New York Fed underlying price trend","NY Fed core inflation trend","underlying trend NY Fed","New York Fed trend estimate"],
-  trimmed:["Dallas Fed inflation without the extremes","Dallas Fed prices excluding extremes","Dallas trimmed PCE prices"],
-  median_cpi:["Cleveland middle CPI reading","Cleveland Fed median consumer price growth","Cleveland center of CPI basket"],
-  median_pce:["Cleveland median PCE prices","Cleveland Fed middle PCE reading"],
-  sticky_cpi:["sticky prices Atlanta Fed","Atlanta Fed slow moving prices","sticky inflation Atlanta","slow changing CPI"],
-  flexible_cpi:["Atlanta Fed fast moving prices","flexible prices Atlanta Fed","Atlanta flexible inflation"],
-  pce_nonhousing_services:["core services prices outside housing","PCE services without housing or energy","underlying nonhousing services prices"],
-  exp_ny_1:["NY Fed consumer inflation expectations next year","NY Fed households expected inflation next year"],
-  exp_mich_1:["Michigan expected inflation next year","Michigan households inflation next year"],
-  exp_bie:["Atlanta Fed business cost expectations","Atlanta firms unit cost expectations"],
-  gdpnow_atlanta:["Atlanta Fed tracking estimate for GDP","Atlanta GDP model","Atlanta Fed GDP nowcast"],
-  output_gap:["CBO potential gap","distance from CBO potential","output relative to CBO potential"],
-  gscpi:["New York Fed measure of global shipping pressure","NY Fed supply bottleneck measure","NY Fed global supply chain gauge"],
-  real_private_final:["private domestic final demand","domestic private sales excluding inventory"],
-  real_pce:["households spending real","inflation adjusted household spending","consumer spending adjusted for prices"],
-  personal_saving_rate:["savings share of after tax income","share of income saved","saving out of income"],
-  stl_price_pressures:["St Louis Fed chance inflation above 2.5","St Louis chance PCE exceeds 2.5","St Louis Fed inflation probability"],
-  nfci:["Chicago Fed credit conditions","Chicago Fed financial conditions gauge"],
-  cpi:["overall cost of living","consumer costs","prices people pay"],
-  cpi_food:["food prices at the store","CPI food prices","food price inflation"],
-  cpi_rent:["rent people pay","apartment rent inflation","rental price inflation"],
-  unemploy:["people who are out of work","number of people with no job","number of people unemployed"],
-  housing_starts:["new homes being built","new houses getting built","new houses started"],
+  // BEGIN generated sourceAwareAliases
+  "exp_mich_1":["Michigan expected inflation next year","Michigan households inflation next year"],
+  "unemploy":["people who are out of work","number of people with no job","number of people unemployed"],
+  "icsa":["first time claims","first time jobless claims","new unemployment filings","DOL new jobless claims"],
+  "ccsa":["still on unemployment insurance","DOL ongoing claims","ongoing unemployment claims"],
+  "jtshir":["BLS hiring rate","share of jobs hired","JOLTS hiring share","employer hiring share"],
+  "jtsqur":["JOLTS quit share","share of jobs quitting","BLS quits share","share of workers quitting"],
+  "housing_starts":["new homes being built","new houses getting built","new houses started"],
+  "real_pce":["households spending real","inflation adjusted household spending","consumer spending adjusted for prices"],
+  "cpi_rent":["rent people pay","apartment rent inflation","rental price inflation"],
+  "cpi":["overall cost of living","consumer costs","prices people pay"],
+  "median_cpi":["Cleveland middle CPI reading","Cleveland Fed median consumer price growth","Cleveland center of CPI basket"],
+  "trimmed":["Dallas Fed inflation without the extremes","Dallas Fed prices excluding extremes","Dallas trimmed PCE prices"],
+  "median_pce":["Cleveland median PCE prices","Cleveland Fed middle PCE reading"],
+  "pce_nonhousing_services":["core services prices outside housing","PCE services without housing or energy","underlying nonhousing services prices"],
+  "mct":["New York Fed underlying price trend","NY Fed core inflation trend","underlying trend NY Fed","New York Fed trend estimate"],
+  "cpi_food":["food prices at the store","CPI food prices","food price inflation"],
+  "sticky_cpi":["sticky prices Atlanta Fed","Atlanta Fed slow moving prices","sticky inflation Atlanta","slow changing CPI"],
+  "flexible_cpi":["Atlanta Fed fast moving prices","flexible prices Atlanta Fed","Atlanta flexible inflation"],
+  "exp_ny_1":["NY Fed consumer inflation expectations next year","NY Fed households expected inflation next year"],
+  "exp_bie":["Atlanta Fed business cost expectations","Atlanta firms unit cost expectations"],
+  "lns11300060":["prime age share in labor force","prime age participation","prime age working or looking"],
+  "lns12300060":["prime age share with a job","prime age employed share","employment share age 25 to 54"],
+  "jtsldr":["JOLTS layoff share","firms laying people off rate","BLS share laid off"],
+  "vacancy_unemployment":["vacancies per job seeker","job openings for every person unemployed","vacancies per unemployed worker","openings per jobless person","jobs per unemployed person"],
+  "eciwag":["BLS private sector wage cost index","private wage ECI","wages in the private ECI","private sector wage costs from BLS","employment cost wages private"],
+  "nrou":["CBO full employment unemployment rate","CBO equilibrium unemployment","CBO structural jobless rate"],
+  "real_private_final":["private domestic final demand","domestic private sales excluding inventory"],
+  "output_gap":["CBO potential gap","distance from CBO potential","output relative to CBO potential"],
+  "gdpnow_atlanta":["Atlanta Fed tracking estimate for GDP","Atlanta GDP model","Atlanta Fed GDP nowcast"],
+  "personal_saving_rate":["savings share of after tax income","share of income saved","saving out of income"],
+  "gscpi":["New York Fed measure of global shipping pressure","NY Fed supply bottleneck measure","NY Fed global supply chain gauge"],
+  "nfci":["Chicago Fed credit conditions","Chicago Fed financial conditions gauge"],
+  "stl_price_pressures":["St Louis Fed chance inflation above 2.5","St Louis chance PCE exceeds 2.5","St Louis Fed inflation probability"],
+  "longterm_share":["long term unemployment share","long term share of unemployment","six months unemployed share","share unemployed 27 weeks or longer"],
+  "sf_fed_weather_payrolls":["SF Fed jobs adjusted for weather","SF Fed payrolls excluding weather","weather controlled job growth","weather adjusted job gains"],
+  "wgt_data_overall_overall":["Atlanta wage tracker overall","Atlanta Fed median wage growth","Atlanta Fed pay tracker overall"],
+  "wgt_data_overall_job_switcher":["Atlanta Fed pay for job changers","Atlanta Fed wage growth for people who change jobs","Atlanta pay switchers","wage tracker switchers","worker pay after switching jobs"],
+  "wgt_data_overall_job_stayer":["Atlanta Fed pay for job stayers","Atlanta wage growth for people who keep their jobs","Atlanta pay stayers","wage tracker stayers","workers who stayed in jobs"],
+  "lns17100000":["jobless to employed","unemployment to employment flow","unemployed finding jobs"],
+  "lns17400000":["employed to jobless","employment to unemployment flow","workers going from jobs to unemployment"],
+  // END generated sourceAwareAliases
 };
 function commandAliases(series) {
   if (series.quantity_index) return [series.name,series.code,series.id,...series.aliases];
@@ -9471,6 +9590,14 @@ function analystRestatements(input,namedOnly) {
 // and "quick look at" a specific series asks for that series.
 function analystDirectRequest(input) {
   if (!input?.trim() || !analystSeriesIndex()) return null;
+  const addition=input.match(/^\s*(?:(?:please|now|then|also) +)*(?:add|throw in|include|overlay) (GDP|real goods spending)[.!?]*$/i);
+  if (addition) return /^gdp$/i.test(addition[1]) ? "add [real_gdp]" : "add [real_goods]";
+  // A known name can itself contain "versus", as in the published unemployment gap.
+  if (/\b(?:versus|vs\.?)\s/i.test(input)) {
+    const [single]=ChartAnalystRequests.restate(input,name=>analystIndex.curated(name),analystIndex.correct,true);
+    if (single) return single;
+  }
+  if (/^(?:(?:plot|show|chart) )?6[ -]month treasury bill(?: yield)?[.!?]*$/i.test(input.trim())) return "show [treasury_6m]";
   // Two named series "on the same chart" ask for a chart of those two, not additions to what is plotted.
   if (/^\s*(?:(?:please|pls|plz|can you|could you) )*put .+ on (?:the same|one|a single) (?:chart|plot|graph|axis)\b/i.test(input)) {
     const [pair]=analystRestatements(input);
@@ -9580,7 +9707,76 @@ function analystFullerReading(input,outcome) {
   const dropped=selected.length===1 && ids.includes(selected[0]);
   return difference || dropped ? request : null;
 }
+// Resolve catalog metadata before dates, units or frequency words become chart edits.
+function qualifiedCatalogCommand(input) {
+  if (/\b(?:CBO|OMB|congressional budget office|office of management and budget)\b/i.test(input)) return null;
+  const quantity=/\b(?:quantity|quatnity|volume) index(?:es)?\b/i.test(input);
+  const code=/\b(?=[a-z0-9]*\d)[a-z][a-z0-9]{4,}\b/i.test(input) && /\b(?:BEA|Bureau of Economic Analysis|Fixed assets|GDP by industry)\b/i.test(input);
+  const units=/\s+(?:measured in (?:percent(?:age points)?|(?:usd )?(?:millions|billions|trillions)(?: of (?:current |chained )?(?:\(?\d{4}\)? )?dollars)?(?:,? saar)?|index(?: \([^)]*\))?)|in usd (?:millions|billions|trillions)(?: saar)?|(?:in )?index \([^()]*=\s*100\))\s*$/i;
+  if (!quantity && !code && !units.test(input)) return null;
+  const plain=input.replace(units,"").trim();
+  const request=plain.replace(/^(?:quick chart of|give me|let me see|looking for|pull up|i want to see) /i,"")
+    .replace(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need )?(?:(?:visualize|display|track|draw|show|plot|chart|find|graph)(?: me)? )?/i,"");
+  if (/^(?:add|remove|drop|change|compare|overlay|include|replace|switch)\b/i.test(request)) return plain;
+  if (!quantity && !code) return "show "+request;
+  if (/\b(?:since|between|past|last|vs|versus|against)\b/i.test(request)) return plain;
+  const normalized=request.replace(/\b(?:yearly|by year)\b/ig,"annual")
+    .replace(/\b(?:qtrly|by quarter)\b/ig,"quarterly").replace(/\bby month\b/ig,"monthly")
+    .replace(/\bquatnity\b/ig,"quantity").replace(/\bvolume index\b/ig,"quantity index");
+  const freq=normalized.match(/\b(monthly|annual|quarterly)\b/gi)?.at(-1)?.toLowerCase();
+  let name=normalized.replace(/^(?:BEA(?: quantity indexes)?|Bureau of Economic Analysis):\s*/i,"")
+    .replace(/ +\((?:monthly|annual|quarterly)\)$/i,"")
+    .replace(/ +(?:from |as reported in |\()BEA quantity indexes\)?$/i,"")
+    .replace(/ +at (?:annual|quarterly|monthly) frequency$/i,"");
+  if (typeof ChartAnalystRequests!=="undefined") name=ChartAnalystRequests.unqualified(name);
+  commandCatalog();
+  const key=commandSeriesKey(name);
+  const candidates=quantityCommandEntries.filter(({item})=>!freq || item.frequency.toLowerCase()===freq);
+  const exact=candidates.filter(({item,keys})=>item.code.toLowerCase()===key || keys.includes(key));
+  if (exact.length===1) return "show ["+exact[0].item.id+"]";
+  // Match a reordered category and description only after accounting for the source group and frequency.
+  // Require every substantive word and disallow any automatic choice between duplicate names.
+  const signature=s=>commandSeriesKey(s).replace(/\b(?:bea|quantity index|for|monthly|quarterly|annual)\b/g," ")
+    .trim().split(/\s+/).sort().join(" ");
+  const clean=new Map();
+  const matches=candidates.filter(({item})=>{
+    const group=item.group || "";
+    if (!clean.has(group)) {
+      let subject=name.toLowerCase();
+      const label=group.toLowerCase();
+      if (label && subject.startsWith(label+": ")) subject=subject.slice(label.length+2);
+      if (label) for (const suffix of [" from "+label," as reported in "+label," ("+label+")"])
+        if (subject.endsWith(suffix)) subject=subject.slice(0,-suffix.length);
+      clean.set(group,signature(subject));
+    }
+    const wanted=clean.get(group);
+    return wanted && (wanted===item.code.toLowerCase() || wanted===signature(item.name));
+  });
+  if (matches.length===1) return "show ["+matches[0].item.id+"]";
+  // If frequencies differ, keep the original subject so the industry lookup can
+  // apply its quarterly default. Never select a frequency by catalog order.
+  if (matches.length>1 && matches.every(({item})=>item.name===matches[0].item.name))
+    return "show "+matches[0].item.name;
+  if (!quantity) return plain;
+  return "show "+name;
+}
 async function runChartCommand(input,prepared) {
+  if (chartGenie && input && prepared?.action!=="chartText" && typeof ChartTopicRequests!=="undefined") {
+    const measure=ChartTopicRequests.measureChoice?.(input);
+    if (measure && !measure.selected) {
+      const choiceKey="measure:"+measure.phrase.toLowerCase();
+      const id=commandChoiceOverrides?.get(choiceKey);
+      if (measure.candidates.includes(id)) return runChartCommand(input.replace(measure.phrase,"["+id+"]"));
+      const candidates=measure.candidates.map(id=>data.series.find(item=>item.id===id)).filter(Boolean);
+      return {error:measure.question,choiceKey,candidates,choiceLabels:candidates.map(item=>item.name),keepChart:true};
+    }
+    if (/^\s*(?:what(?: is|['’]s)|how(?: is|['’]s)) (?:the )?weather\b/i.test(input) &&
+        !/\b(?:payrolls?|employment|jobs?|adjusted)\b/i.test(input))
+      return {error:"I didn’t recognize that request.",keepChart:true};
+    if (measure?.selected) {input=measure.selected; prepared=undefined;}
+    const normalized=qualifiedCatalogCommand(input);
+    if (normalized && normalized!==input) {input=normalized; prepared=undefined;}
+  }
   const chosen=typeof commandChoiceOverrides!=="undefined" && commandChoiceOverrides?.get(closestChoiceKey(input));
   if (chosen) {
     const gap=analystGap(input);
@@ -9610,13 +9806,6 @@ async function runChartCommand(input,prepared) {
   return closestSeriesChoices(input,outcome) || outcome;
 }
 async function runChartCommandOnce(input,prepared) {
-  // An explicit series id is that series, even when its id is also a topic word.
-  const exactSeries=chartGenie && prepared===undefined && input.match(/^show (\[[\w-]+\]) /);
-  if (exactSeries) {
-    const read=await interpretChartGenie(input);
-    if (read?.action==="catalogQuestion") prepared={action:"range",series:exactSeries[1],
-      ...(read.period ? {period:read.period} : {}),...(read.months ? {months:read.months} : {})};
-  }
   if (chartGenie && /^(?:(?:show|plot|chart)(?: me)? )?ism (?:manufacturing |services )?prices? paid(?: index)?[.!?]*$/i.test(input.trim()))
     return {message:"Chart Genie has no ISM Prices Paid series. The ISM PMI reports publish manufacturing and services readings.",
       links:[["ISM manufacturing and services reports","https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/"]],keepChart:true};

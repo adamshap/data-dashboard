@@ -1881,6 +1881,8 @@ var require_chart_commands = __commonJS({
         return chartRequestIntent(command) === "transform" ? { ...command, addToChart: true } : null;
       }
       function overlayRequest(text, period) {
+        const pair = text.match(/^put (.+?) and (.+?) on (?:the same|one|a single) (?:chart|graph|plot|axis)$/i);
+        if (pair) return { action: "compare", series: pair[1], other: pair[2], period };
         const lead = text.match(overlayAction);
         if (!lead) return null;
         let operand = text.slice(lead[0].length);
@@ -2979,6 +2981,7 @@ var require_chart_commands = __commonJS({
         return { action: "catalogQuestion", ...question, activityQuestion: true, period: limits, months };
       }
       function catalogQuestion(text, period, months) {
+        if (/\[[\w-]+\]/.test(text)) return null;
         const clean = text.replace(/[.!?]+$/, "").replace(/[’‘]/g, "'").replace(new RegExp("^" + politeLead, "i"), "").replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i, "");
         if (/\b(?:housing|real estate|property market|homebuild(?:ers|ing)|home building|house building|residential construction|home sales market|market for homes|builders|developers|contractors|wages?|earnings?|pay|salar(?:y|ies))\b/i.test(text)) {
           const topic = indicatorTopicKey(topicQuestionText(text));
@@ -5957,6 +5960,577 @@ var require_keyboard_neighbors = __commonJS({
   }
 });
 
+// engine-names.cjs
+var require_engine_names = __commonJS({
+  "engine-names.cjs"(exports, module) {
+    module.exports = {
+      "ordinaryNames": {
+        "unrate": [
+          "what fraction of the labor force is out of work",
+          "share of the labor force unemployed",
+          "national jobless rate",
+          "U.S. unemployment rate",
+          "U3 unemployment",
+          "U-3 joblessness rate"
+        ],
+        "civpart": [
+          "labor force participation",
+          "aggregate LFPR",
+          "civilian LFPR",
+          "US LFPR",
+          "total LFPR",
+          "overall LFPR",
+          "share of adults in the labor force",
+          "workforce participation rate",
+          "share of adults working or looking for work"
+        ],
+        "emratio": [
+          "what share of adults have a job",
+          "share of the population that has a job"
+        ],
+        "payems_change": [
+          "how many jobs did we add last month",
+          "jobs added last month",
+          "monthly nonfarm payroll gains"
+        ],
+        "icsa": [
+          "what are first time filings for unemployment benefits doing",
+          "new filings for unemployment benefits",
+          "first-time unemployment claims"
+        ],
+        "ccsa": [
+          "people still claiming unemployment benefits"
+        ],
+        "jtsjol": [
+          "job openings"
+        ],
+        "jtsjor": [
+          "job openings rate"
+        ],
+        "real_gdp": [
+          "economic growth",
+          "inflation-adjusted GDP",
+          "real domestic output",
+          "inflation-adjusted economic output"
+        ],
+        "cpi_shelter": [
+          "what are people paying for shelter according to CPI"
+        ],
+        "cpi_oer": [
+          "owners equivalent rent CPI",
+          "owner equivalent rent CPI"
+        ],
+        "cpi": [
+          "overall consumer price index inflation"
+        ],
+        "iorb": [
+          "what does the Fed pay banks on their reserves"
+        ],
+        "pce_detail_real_1": [
+          "how much are people spending after inflation"
+        ],
+        "headline": [
+          "overall PCE inflation"
+        ],
+        "u5rate": [
+          "U-5 unemployment rate"
+        ],
+        "SP500": [
+          "Standard and Poors 500"
+        ],
+        "supply_headline_pce": [
+          "supply side contribution to PCE inflation"
+        ],
+        "median_cpi": [
+          "middle CPI",
+          "midle CPI"
+        ],
+        "core": [
+          "PCE inflation excluding food and energy",
+          "core personal consumption expenditures inflation"
+        ],
+        "core_cpi": [
+          "CPI excluding food and energy",
+          "core consumer price inflation",
+          "consumer price index excluding food and energy"
+        ],
+        "treasury_6m": [
+          "6-month treasury bill",
+          "6 month t bill",
+          "6 month treasury bill yield"
+        ],
+        "cpi_detail_sam": [
+          "CPI health care",
+          "CPI healthcare",
+          "health care CPI"
+        ]
+      },
+      "plainDescriptions": {
+        "consumer_sentiment": [
+          "how consumers feel according to Michigan",
+          "Michigan consumer mood",
+          "consumer confidence in the Michigan survey"
+        ],
+        "unemploy": [
+          "headcount of unemployed workers",
+          "number of people without a job and looking",
+          "number unemployed nationwide"
+        ],
+        "unrate": [
+          "percent of the labor force out of work",
+          "unemployment as a percentage",
+          "unemployment share of the labor force"
+        ],
+        "civpart": [
+          "adults working or looking as a share of adults"
+        ],
+        "emratio": [
+          "share of adults with jobs",
+          "employed share of the adult population",
+          "percentage of adults employed"
+        ],
+        "payems_change": [
+          "monthly payroll gains"
+        ],
+        "icsa": [
+          "new applications for jobless benefits",
+          "new claims for jobless benefits"
+        ],
+        "ccsa": [
+          "people still on unemployment insurance",
+          "continuing claims for jobless benefits",
+          "repeat claims for unemployment insurance"
+        ],
+        "jtsjol": [
+          "open jobs",
+          "number of open positions",
+          "vacancies in headcount terms",
+          "number of open jobs",
+          "count of open jobs",
+          "open jobs count",
+          "how many open jobs",
+          "number of job openings",
+          "job openings count",
+          "number of job vacancies",
+          "number of unfilled jobs"
+        ],
+        "jtsjor": [
+          "vacancy rate for jobs",
+          "open jobs as a percentage",
+          "rate of job vacancies",
+          "open jobs rate",
+          "rate of open jobs",
+          "open positions rate",
+          "job vacancy rate",
+          "unfilled jobs rate"
+        ],
+        "jtshil": [
+          "number of workers hired",
+          "hires in headcount terms",
+          "new hires headcount"
+        ],
+        "jtshir": [
+          "hiring as a rate",
+          "hires as a share of employment"
+        ],
+        "jtsqur": [
+          "job quits rate",
+          "quits as a percent of employment",
+          "rate of voluntary quits"
+        ],
+        "housing_starts": [
+          "new homes breaking ground",
+          "home construction starts",
+          "new residential units started",
+          "new housing starts"
+        ],
+        "new_home_sales": [
+          "new home sales",
+          "new house sales",
+          "new housing sales",
+          "new homes sold",
+          "new houses sold"
+        ],
+        "housing_permits": [
+          "permits for new homes",
+          "homes cleared for construction",
+          "new residential building permits",
+          "building permits"
+        ],
+        "manufacturing_production": [
+          "factories making things",
+          "output from factories",
+          "factory production",
+          "manufacturing output",
+          "factory output index"
+        ],
+        "industrial_production": [
+          "output of US industry",
+          "total industrial output",
+          "industrial output index",
+          "production across US industry"
+        ],
+        "real_gdp": [
+          "size of the economy after inflation"
+        ],
+        "real_pce": [
+          "consumer outlays after inflation",
+          "household purchases in inflation-adjusted dollars"
+        ],
+        "real_disposable_income": [
+          "after-tax personal income after inflation",
+          "inflation-adjusted take-home income across households",
+          "personal income after taxes in real dollars"
+        ],
+        "cpi_shelter": [
+          "shelter costs in CPI",
+          "shelter inflation in the consumer price index"
+        ],
+        "cpi_rent": [
+          "consumer price index for tenant rent",
+          "tenant rent inflation in CPI",
+          "rent paid by tenants in CPI"
+        ],
+        "cpi_oer": [
+          "imputed rental cost of owner occupied housing in CPI"
+        ],
+        "mortgage_rate_30y": [
+          "average 30 year fixed mortgage rate",
+          "cost of borrowing on a 30 year fixed mortgage"
+        ],
+        "cpi": [
+          "prices paid by consumers in the CPI"
+        ]
+      },
+      "michiganSurveyNames": {
+        "consumer_sentiment": [
+          "how do consumers feel according to Michigan",
+          "Michigan consumer sentiment",
+          "Michigan survey",
+          "Michigan",
+          "University of Michigan",
+          "University of Michigan survey",
+          "Michigan consumer survey",
+          "Michigan Surveys of Consumers",
+          "UMich",
+          "U Michigan",
+          "U of M",
+          "UMich survey",
+          "Michigan sentiment",
+          "UMich sentiment",
+          "Michigan consumer confidence",
+          "University of Michigan consumer sentiment"
+        ],
+        "consumer_conditions": [
+          "Michigan current conditions",
+          "Michigan current economic conditions",
+          "UMich current conditions"
+        ],
+        "consumer_expectations": [
+          "Michigan consumer expectations",
+          "Michigan economic expectations",
+          "UMich consumer expectations"
+        ],
+        "exp_mich_1": [
+          "Michigan 1-year inflation expectations",
+          "Michigan one-year inflation expectations",
+          "Michigan short-term inflation expectations",
+          "UMich 1-year inflation expectations",
+          "Michigan inflation expectations one year ahead"
+        ],
+        "exp_mich_5_10": [
+          "Michigan 5-to-10-year inflation expectations",
+          "Michigan long-term inflation expectations",
+          "Michigan 5-10 year inflation expectations",
+          "UMich long-term inflation expectations",
+          "Michigan inflation expectations 5-10 years ahead"
+        ]
+      },
+      "clearNames": {
+        "unrate": [
+          "fraction of the labor force without work"
+        ],
+        "civpart": [
+          "labor market participation",
+          "fraction of adults in the labor force"
+        ],
+        "payems_change": [
+          "change in US payroll jobs",
+          "net change in payroll employment"
+        ],
+        "icsa": [
+          "first claims for unemployment insurance"
+        ],
+        "jtshil": [
+          "number of nonfarm hires"
+        ],
+        "jtshir": [
+          "rate at which firms hire workers"
+        ],
+        "real_pce": [
+          "household spending net of inflation",
+          "real consumer outlays"
+        ],
+        "core": [
+          "PCE inflation net of food and energy",
+          "PCE without food and energy"
+        ],
+        "core_cpi": [
+          "consumer price inflation excluding food and energy"
+        ],
+        "NASDAQCOM": [
+          "Nasdaq composite close",
+          "Nasdaq composite index"
+        ],
+        "RUT": [
+          "Russell two thousand",
+          "Russell 2000 closing level"
+        ]
+      },
+      "extraNames": {
+        "unrate": [
+          "U-3",
+          "U3"
+        ],
+        "civpart": [
+          "people in the labor force as a share of the population",
+          "workforce participation"
+        ],
+        "emratio": [
+          "employment to population",
+          "employment to population ratio"
+        ],
+        "payems_change": [
+          "monthly change in nonfarm jobs",
+          "payroll gains",
+          "net jobs added"
+        ],
+        "icsa": [
+          "first time jobless claims",
+          "new unemployment claims"
+        ],
+        "jtsjol": [
+          "number of unfilled positions"
+        ],
+        "jtsqur": [
+          "quit rate",
+          "share of workers quitting"
+        ],
+        "real_gdp": [
+          "economic output after inflation"
+        ],
+        "cpi_shelter": [
+          "consumer price index for shelter"
+        ],
+        "cpi": [
+          "all items consumer inflation",
+          "overall CPI inflation"
+        ],
+        "u5rate": [
+          "U5 labor underutilization rate"
+        ],
+        "u6rate": [
+          "U-6",
+          "U6"
+        ],
+        "demand_headline_pce": [
+          "demand side contribution to PCE inflation"
+        ],
+        "lns14000089": [
+          "share of the labor force unemployed ages 25 to 34"
+        ],
+        "lns13000089": [
+          "how many people aged 25 to 34 are out of work"
+        ]
+      },
+      "broadNames": {
+        "people looking for work": [
+          "unemploy",
+          "unrate"
+        ],
+        "people out of work": [
+          "unemploy",
+          "unrate"
+        ],
+        "joblessness": [
+          "unrate",
+          "lns13000000"
+        ],
+        "percent of the workforce out of a job": [
+          "unrate"
+        ],
+        "share of the labor force looking for work": [
+          "unrate"
+        ],
+        "lpfr": [
+          "civpart"
+        ],
+        "lfrp": [
+          "civpart"
+        ],
+        "people filing new jobless claims": [
+          "icsa"
+        ],
+        "people on unemployment": [
+          "ccsa",
+          "unemploy",
+          "unrate"
+        ],
+        "unfilled jobs": [
+          "jtsjol",
+          "jtsjor"
+        ],
+        "job vacancies": [
+          "jtsjol",
+          "jtsjor"
+        ],
+        "pace of hiring": [
+          "jtshir",
+          "jtshil"
+        ],
+        "share of jobs filled by new hires": [
+          "jtshir",
+          "jtshil"
+        ],
+        "rent paid by tenants": [
+          "cpi_rent",
+          "pce_detail_price_154",
+          "pce_detail_nominal_154"
+        ],
+        "imputed rent for homeowners": [
+          "cpi_oer",
+          "pce_detail_price_160"
+        ],
+        "what homeowners would pay to rent their house": [
+          "cpi_oer",
+          "pce_detail_price_160"
+        ],
+        "30 year fixed home loan rate": [
+          "mortgage_rate_30y"
+        ],
+        "interest on a thirty year mortgage": [
+          "mortgage_rate_30y"
+        ],
+        "cost of living inflation": [
+          "cpi",
+          "headline"
+        ],
+        "what consumers pay": [
+          "cpi",
+          "headline"
+        ],
+        "the feds preferred inflation gauge": [
+          "headline",
+          "core"
+        ],
+        "feds preferred inflation gauge": [
+          "headline",
+          "core"
+        ],
+        "unemployment including marginally attached workers": [
+          "u5rate",
+          "u6rate"
+        ],
+        "large cap US stocks": [
+          "SP500"
+        ],
+        "inflation from supply shocks": [
+          "supply_headline_pce",
+          "supply_core_pce"
+        ],
+        "underlying PCE inflation": [
+          "core",
+          "trimmed"
+        ],
+        "consumer inflation without food or energy": [
+          "core",
+          "core_cpi"
+        ],
+        "pce without groceries and energy": [
+          "core"
+        ],
+        "inflation without the volatile stuff": [
+          "core_cpi",
+          "core",
+          "median_cpi",
+          "trimmed"
+        ],
+        "CPI less groceries and energy": [
+          "core_cpi"
+        ],
+        "core cost-of-living index": [
+          "core_cpi",
+          "core"
+        ],
+        "consumer inflation without groceries or energy": [
+          "core_cpi",
+          "core"
+        ],
+        "nasdaq stock market index": [
+          "NASDAQCOM"
+        ],
+        "small cap US stock index": [
+          "RUT"
+        ],
+        "inflation from demand shocks": [
+          "demand_headline_pce",
+          "demand_core_pce"
+        ],
+        "number unemployed in their late twenties and early thirties": [
+          "lns13000089"
+        ],
+        "number of unemployed job losers (U-2)": [
+          "lns13023621",
+          "u2rate"
+        ],
+        "cost of borrowing": [
+          "dprime",
+          "mortgage_rate_30y",
+          "treasury_10y",
+          "effective_fed_funds"
+        ],
+        "pay per hour": [
+          "ces0500000003",
+          "real_ces0500000003",
+          "ahetpi"
+        ],
+        "workers quitting": [
+          "jtsqul",
+          "jtsqur"
+        ],
+        "price of gas at the pump": [
+          "cpi_detail_setb01",
+          "pce_detail_price_115"
+        ],
+        "typical length of unemployment": [
+          "uempmed",
+          "uempmean"
+        ],
+        "deficit as a share of gdp": [
+          "federal_deficit_gdp"
+        ],
+        "housing costs": [
+          "housing",
+          "cpi_detail_sah",
+          "cpi_shelter",
+          "cpi_rent",
+          "cpi_oer"
+        ],
+        "groceries": [
+          "food",
+          "cpi_food",
+          "cpi_detail_saf11"
+        ],
+        "service sector": [
+          "services",
+          "real_services",
+          "nominal_services"
+        ]
+      }
+    };
+  }
+});
+
 // wealth-names.cjs
 var require_wealth_names = __commonJS({
   "wealth-names.cjs"(exports, module) {
@@ -6009,115 +6583,8 @@ var require_series_names = __commonJS({
     var ageBands = [];
     var codeRepairs = /* @__PURE__ */ new Map();
     var stockIds = new Set(catalog2.filter((row) => row.stock).map((row) => row.id));
-    var michiganSurveyNames = {
-      consumer_sentiment: [
-        "how do consumers feel according to Michigan",
-        "Michigan consumer sentiment",
-        "Michigan survey",
-        "Michigan",
-        "University of Michigan",
-        "University of Michigan survey",
-        "Michigan consumer survey",
-        "Michigan Surveys of Consumers",
-        "UMich",
-        "U Michigan",
-        "U of M",
-        "UMich survey",
-        "Michigan sentiment",
-        "UMich sentiment",
-        "Michigan consumer confidence",
-        "University of Michigan consumer sentiment"
-      ],
-      consumer_conditions: ["Michigan current conditions", "Michigan current economic conditions", "UMich current conditions"],
-      consumer_expectations: ["Michigan consumer expectations", "Michigan economic expectations", "UMich consumer expectations"],
-      exp_mich_1: [
-        "Michigan 1-year inflation expectations",
-        "Michigan one-year inflation expectations",
-        "Michigan short-term inflation expectations",
-        "UMich 1-year inflation expectations",
-        "Michigan inflation expectations one year ahead"
-      ],
-      exp_mich_5_10: [
-        "Michigan 5-to-10-year inflation expectations",
-        "Michigan long-term inflation expectations",
-        "Michigan 5-10 year inflation expectations",
-        "UMich long-term inflation expectations",
-        "Michigan inflation expectations 5-10 years ahead"
-      ]
-    };
-    var plainDescriptions = {
-      unemploy: ["headcount of unemployed workers", "number of people without a job and looking", "number unemployed nationwide"],
-      unrate: ["percent of the labor force out of work", "unemployment as a percentage", "unemployment share of the labor force"],
-      civpart: ["adults working or looking as a share of adults"],
-      emratio: ["share of adults with jobs", "employed share of the adult population", "percentage of adults employed"],
-      payems_change: ["monthly payroll gains"],
-      icsa: ["new applications for jobless benefits", "new claims for jobless benefits"],
-      ccsa: ["people still on unemployment insurance", "continuing claims for jobless benefits", "repeat claims for unemployment insurance"],
-      jtsjol: [
-        "open jobs",
-        "number of open positions",
-        "vacancies in headcount terms",
-        "number of open jobs",
-        "count of open jobs",
-        "open jobs count",
-        "how many open jobs",
-        "number of job openings",
-        "job openings count",
-        "number of job vacancies",
-        "number of unfilled jobs"
-      ],
-      jtsjor: [
-        "vacancy rate for jobs",
-        "open jobs as a percentage",
-        "rate of job vacancies",
-        "open jobs rate",
-        "rate of open jobs",
-        "open positions rate",
-        "job vacancy rate",
-        "unfilled jobs rate"
-      ],
-      jtshil: ["number of workers hired", "hires in headcount terms", "new hires headcount"],
-      jtshir: ["hiring as a rate", "hires as a share of employment"],
-      jtsqur: ["job quits rate", "quits as a percent of employment", "rate of voluntary quits"],
-      housing_starts: ["new homes breaking ground", "home construction starts", "new residential units started", "new housing starts"],
-      new_home_sales: ["new home sales", "new house sales", "new housing sales", "new homes sold", "new houses sold"],
-      housing_permits: ["permits for new homes", "homes cleared for construction", "new residential building permits", "building permits"],
-      manufacturing_production: ["factories making things", "output from factories", "factory production", "manufacturing output", "factory output index"],
-      industrial_production: ["output of US industry", "total industrial output", "industrial output index", "production across US industry"],
-      real_gdp: ["size of the economy after inflation"],
-      real_pce: ["consumer outlays after inflation", "household purchases in inflation-adjusted dollars"],
-      real_disposable_income: ["after-tax personal income after inflation", "inflation-adjusted take-home income across households", "personal income after taxes in real dollars"],
-      cpi_shelter: ["shelter costs in CPI", "shelter inflation in the consumer price index"],
-      cpi_rent: ["consumer price index for tenant rent", "tenant rent inflation in CPI", "rent paid by tenants in CPI"],
-      cpi_oer: ["imputed rental cost of owner occupied housing in CPI"],
-      mortgage_rate_30y: ["average 30 year fixed mortgage rate", "cost of borrowing on a 30 year fixed mortgage"],
-      consumer_sentiment: ["how consumers feel according to Michigan", "Michigan consumer mood", "consumer confidence in the Michigan survey"],
-      cpi: ["prices paid by consumers in the CPI"]
-    };
-    var ordinaryNames = {
-      ...michiganSurveyNames,
-      jtsjol: ["job openings"],
-      jtsjor: ["job openings rate"],
-      iorb: ["what does the Fed pay banks on their reserves"],
-      cpi_shelter: ["what are people paying for shelter according to CPI"],
-      pce_detail_real_1: ["how much are people spending after inflation"],
-      headline: ["overall PCE inflation"],
-      cpi: ["overall consumer price index inflation"],
-      real_gdp: ["economic growth", "inflation-adjusted GDP", "real domestic output", "inflation-adjusted economic output"],
-      emratio: ["what share of adults have a job", "share of the population that has a job"],
-      ccsa: ["people still claiming unemployment benefits"],
-      u5rate: ["U-5 unemployment rate"],
-      SP500: ["Standard and Poors 500"],
-      supply_headline_pce: ["supply side contribution to PCE inflation"],
-      median_cpi: ["middle CPI", "midle CPI"],
-      icsa: ["what are first time filings for unemployment benefits doing", "new filings for unemployment benefits", "first-time unemployment claims"],
-      payems_change: ["how many jobs did we add last month", "jobs added last month", "monthly nonfarm payroll gains"],
-      unrate: ["what fraction of the labor force is out of work", "share of the labor force unemployed", "national jobless rate", "U.S. unemployment rate", "U3 unemployment", "U-3 joblessness rate"],
-      civpart: ["labor force participation", "aggregate LFPR", "civilian LFPR", "US LFPR", "total LFPR", "overall LFPR", "share of adults in the labor force", "workforce participation rate", "share of adults working or looking for work"],
-      core: ["PCE inflation excluding food and energy", "core personal consumption expenditures inflation"],
-      core_cpi: ["CPI excluding food and energy", "core consumer price inflation", "consumer price index excluding food and energy"],
-      cpi_oer: ["owners equivalent rent CPI", "owner equivalent rent CPI"]
-    };
+    var { michiganSurveyNames, plainDescriptions, ordinaryNames: ordinary, clearNames, extraNames, broadNames } = require_engine_names();
+    var ordinaryNames = { ...michiganSurveyNames, ...ordinary };
     function normalized(text) {
       return text.toLowerCase().normalize("NFKC").replace(/[–—‑]/g, "-").replace(/[’']/g, "").replace(/\bages? (\d{1,2})(?: (?:to|through) |-)(\d{1,2})\b/g, "ages $1-$2").replace(/\bleaving out\b/g, "excluding").replace(/\b(?:constant[- ]dollar|inflation[- ]adjusted)\b/g, "real").replace(/\bcurrent[- ]dollar\b/g, "nominal").replace(/\bpersonal consumption spending\b/g, "pce").replace(/\b(\d+) to (\d+)\b/g, "$1-$2").replace(/\bnon-farm\b/g, "nonfarm").replace(/\baverage (hourly|weekly) pay\b/g, "average $1 earnings").replace(/\bweekly (real |nominal )?pay\b/g, "weekly $1earnings").replace(/\b(?:as a share|as a percent) of\b/g, "as a percent of").replace(/\bnumber out of work\b/g, "unemployment level").replace(/\bnumber employed\b/g, "employment level").replace(/\bjob vacancies\b/g, "job openings").replace(/\bpersonal consumption expenditures?\b/g, "pce").replace(/\bconsumer price (?:index|indices)\b/g, "cpi").replace(/\bgross domestic product\b/g, "gdp").replace(/\bproducer price index\b/g, "ppi").replace(/\blabor force participation rate\b|\blfpr?\b(?: rates?)?/g, "labor force participation rate").replace(/\bunemployment rate\b|\bjobless rate\b/g, "unemployment rate").replace(/\bowners[ -]equivalent rent\b|\boer\b/g, "owners equivalent rent").replace(/\bnonfarm payrolls?\b|\bnon-farm payrolls?\b/g, "nonfarm payrolls").replace(/\b(?:unemployement|unemploymet)\b/g, "unemployment").replace(/\binfaltion\b/g, "inflation").replace(/\bparticpation\b/g, "participation").replace(/\byear[- ]over[- ]year\b|\byoy\b/g, "year over year").replace(/&/g, " and ").replace(/[(),:·]/g, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
     }
@@ -6227,87 +6694,9 @@ var require_series_names = __commonJS({
       if (!tentative.has(key)) tentative.set(key, []);
       for (const id of ids) if (!tentative.get(key).includes(id)) tentative.get(key).push(id);
     }
-    var clearNames = {
-      unrate: ["fraction of the labor force without work"],
-      civpart: ["labor market participation", "fraction of adults in the labor force"],
-      payems_change: ["change in US payroll jobs", "net change in payroll employment"],
-      icsa: ["first claims for unemployment insurance"],
-      core_cpi: ["consumer price inflation excluding food and energy"],
-      core: ["PCE inflation net of food and energy", "PCE without food and energy"],
-      jtshir: ["rate at which firms hire workers"],
-      jtshil: ["number of nonfarm hires"],
-      NASDAQCOM: ["Nasdaq composite close", "Nasdaq composite index"],
-      RUT: ["Russell two thousand", "Russell 2000 closing level"],
-      real_pce: ["household spending net of inflation", "real consumer outlays"]
-    };
     for (const [id, names] of Object.entries(clearNames)) for (const name of names) register(name, id);
-    var extraNames = {
-      unrate: ["U-3", "U3"],
-      u6rate: ["U-6", "U6"],
-      demand_headline_pce: ["demand side contribution to PCE inflation"],
-      jtsjol: ["number of unfilled positions"],
-      payems_change: ["monthly change in nonfarm jobs", "payroll gains", "net jobs added"],
-      emratio: ["employment to population", "employment to population ratio"],
-      icsa: ["first time jobless claims", "new unemployment claims"],
-      cpi: ["all items consumer inflation", "overall CPI inflation"],
-      jtsqur: ["quit rate", "share of workers quitting"],
-      civpart: ["people in the labor force as a share of the population", "workforce participation"],
-      u5rate: ["U5 labor underutilization rate"],
-      real_gdp: ["economic output after inflation"],
-      lns14000089: ["share of the labor force unemployed ages 25 to 34"],
-      lns13000089: ["how many people aged 25 to 34 are out of work"],
-      cpi_shelter: ["consumer price index for shelter"]
-    };
     for (const [id, names] of Object.entries(extraNames)) for (const name of names) register(name, id);
     for (const id of ["cpi_detail_saf11", "pce_detail_price_73"]) register("grocery prices", id);
-    var broadNames = {
-      "number of unemployed job losers (U-2)": ["lns13023621", "u2rate"],
-      "people looking for work": ["unemploy", "unrate"],
-      "people on unemployment": ["ccsa", "unemploy", "unrate"],
-      "cost of borrowing": ["dprime", "mortgage_rate_30y", "treasury_10y", "effective_fed_funds"],
-      "inflation without the volatile stuff": ["core_cpi", "core", "median_cpi", "trimmed"],
-      "pay per hour": ["ces0500000003", "real_ces0500000003", "ahetpi"],
-      "workers quitting": ["jtsqul", "jtsqur"],
-      "price of gas at the pump": ["cpi_detail_setb01", "pce_detail_price_115"],
-      "typical length of unemployment": ["uempmed", "uempmean"],
-      "rent paid by tenants": ["cpi_rent", "pce_detail_price_154", "pce_detail_nominal_154"],
-      "people out of work": ["unemploy", "unrate"],
-      "unfilled jobs": ["jtsjol", "jtsjor"],
-      "lpfr": ["civpart"],
-      "lfrp": ["civpart"],
-      "inflation from demand shocks": ["demand_headline_pce", "demand_core_pce"],
-      "inflation from supply shocks": ["supply_headline_pce", "supply_core_pce"],
-      "underlying PCE inflation": ["core", "trimmed"],
-      "30 year fixed home loan rate": ["mortgage_rate_30y"],
-      "small cap US stock index": ["RUT"],
-      "large cap US stocks": ["SP500"],
-      "number unemployed in their late twenties and early thirties": ["lns13000089"],
-      "job vacancies": ["jtsjol", "jtsjor"],
-      "imputed rent for homeowners": ["cpi_oer", "pce_detail_price_160"],
-      "joblessness": ["unrate", "lns13000000"],
-      "percent of the workforce out of a job": ["unrate"],
-      "share of the labor force looking for work": ["unrate"],
-      "cost of living inflation": ["cpi", "headline"],
-      "what consumers pay": ["cpi", "headline"],
-      "consumer inflation without food or energy": ["core", "core_cpi"],
-      "CPI less groceries and energy": ["core_cpi"],
-      "unemployment including marginally attached workers": ["u5rate", "u6rate"],
-      "the feds preferred inflation gauge": ["headline", "core"],
-      "feds preferred inflation gauge": ["headline", "core"],
-      "core cost-of-living index": ["core_cpi", "core"],
-      "nasdaq stock market index": ["NASDAQCOM"],
-      "people filing new jobless claims": ["icsa"],
-      "pace of hiring": ["jtshir", "jtshil"],
-      "pce without groceries and energy": ["core"],
-      "consumer inflation without groceries or energy": ["core_cpi", "core"],
-      "what homeowners would pay to rent their house": ["cpi_oer", "pce_detail_price_160"],
-      "interest on a thirty year mortgage": ["mortgage_rate_30y"],
-      "share of jobs filled by new hires": ["jtshir", "jtshil"],
-      "deficit as a share of gdp": ["federal_deficit_gdp"],
-      "housing costs": ["housing", "cpi_detail_sah", "cpi_shelter", "cpi_rent", "cpi_oer"],
-      "groceries": ["food", "cpi_food", ...catalog2.filter((r) => /^food at home \(cpi\)$/i.test(r.labels[0])).map((r) => r.id)],
-      "service sector": ["services", "real_services", "nominal_services"]
-    };
     for (const [name, ids] of Object.entries(broadNames)) for (const id of ids)
       if (catalog2.some((r) => r.id === id)) register(name, id, tentative);
     var descriptors = "(?:data points|observations|data series|time series data|time series|historical data|historical series|history|indicator series|indicator|series history|series|data|figures|statistics|numbers|readings|values|measure|dataset|trend line)";
@@ -8456,6 +8845,32 @@ var require_financial_interpret = __commonJS({
   }
 });
 
+// measure-choice.cjs
+var require_measure_choice = __commonJS({
+  "measure-choice.cjs"(exports, module) {
+    function measureChoice2(text) {
+      const phrases = /\b(shelter(?: cost| price)?|oer|owners?['’]? (?:equivalent|eqiuvalent) rent) (?:inflation|infaltion|inflaton|inflaiton)\b/ig;
+      const boundary = /\b(?:and|versus|vs|against|alongside|with|to)\b/i;
+      let resolved = text;
+      for (const match of text.matchAll(phrases)) {
+        const before = text.slice(0, match.index).split(boundary).pop();
+        const after = text.slice(match.index + match[0].length).split(boundary)[0];
+        if (/\b(?:ex|less|excluding|minus|without) +$/i.test(before)) continue;
+        const [question, candidates] = measures[/^shelter/i.test(match[1]) ? "shelter" : "oer"];
+        const prefix = before.match(/\b(cpi|pce|consumer price index|personal consumption expenditures)\s+$/i);
+        const suffix = after.match(/^\s+(?:(?:in|from|using) (?:the )?)?(cpi|pce|consumer price index|personal consumption expenditures)\b/i);
+        const index2 = (prefix || suffix)?.[1];
+        if (!index2) return { phrase: match[0], question, candidates };
+        const id = candidates[/^(cpi|consumer)/i.test(index2) ? 0 : 1];
+        resolved = resolved.replace((prefix?.[0] || "") + match[0] + (suffix?.[0] || ""), "[" + id + "]");
+      }
+      return resolved === text ? null : { selected: resolved };
+    }
+    var measures = { "oer": ["Which owners\u2019 rent measure?", ["cpi_oer", "pce_detail_price_160"]], "shelter": ["Which shelter measure?", ["cpi_shelter", "pce_detail_price_153"]] };
+    module.exports = measureChoice2;
+  }
+});
+
 // browser-parser.mjs
 var import_chart_commands2 = __toESM(require_chart_commands(), 1);
 var import_financial_interpret2 = __toESM(require_financial_interpret(), 1);
@@ -8599,6 +9014,7 @@ function complete(text, context = {}) {
 }
 
 // browser-parser.mjs
+var import_measure_choice = __toESM(require_measure_choice(), 1);
 var { nearbyKeys } = import_keyboard_neighbors.default;
 function relationMisspellings(word, common) {
   const variants = new Set(common);
@@ -8775,7 +9191,19 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
-      const phrased = normalizeRequestPhrasing(text);
+      let phrased = normalizeRequestPhrasing(text);
+      const choice = (0, import_measure_choice.default)(phrased);
+      if (choice && !choice.selected) return {
+        action: "catalogSeriesChoice",
+        candidates: choice.candidates,
+        reason: choice.question,
+        addToChart: /^(add|include|overlay)\b/i.test(phrased)
+      };
+      if (choice?.selected) phrased = choice.selected;
+      const pair = phrased.match(/^put (.+?) and (.+?) on (?:the same|one|a single) (?:chart|graph|plot|axis)\b(.*)$/i);
+      if (pair) return import_financial_interpret2.default.interpret("show " + pair[1] + " vs " + pair[2] + pair[3]);
+      if (/^(?:show |plot |chart )?6[ -]month treasury bill(?: yield)?$/i.test(phrased))
+        return { action: "range", series: "[treasury_6m]" };
       const shortEdit = shortChartEdit(phrased);
       if (shortEdit) return shortEdit;
       const growth = customGrowthRequest(phrased);

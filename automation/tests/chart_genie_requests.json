@@ -550,5 +550,19 @@
   {"group": "Analyst wording", "request": "plus core goods pce prices", "setup": ["show global supply chain pressure index"], "result": {"series": ["core_goods", "gscpi"]}},
   {"group": "Analyst wording", "request": "take sales of new homes off", "setup": ["show new home sales vs 30-year mortgage rate"], "result": {"series": ["mortgage_rate_30y"]}},
   {"group": "Analyst wording", "request": "take federal consumption and investment off", "setup": ["show real federal spending vs export prices"], "result": {"series": ["export_prices"]}},
-  {"group": "Analyst wording", "request": "actually, make it outlays to gdp", "setup": ["show Medicare outlays"], "result": {"series": ["federal_outlays_gdp"]}}
+  {"group": "Analyst wording", "request": "actually, make it outlays to gdp", "setup": ["show Medicare outlays"], "result": {"series": ["federal_outlays_gdp"]}},
+  {"group": "Series lookup", "request": "show [housing] since 2015", "result": {"series": ["housing"], "start": "2015-01"}},
+  {"group": "Series lookup", "request": "shelter inflation", "clarification": {"question": "Which shelter measure?", "choices": ["Shelter CPI", "Housing prices (PCE)"]}, "checkInput": true},
+  {"group": "Series lookup", "request": "shelter inflation 6-month annualized", "clarification": {"question": "Which shelter measure?", "choices": ["Shelter CPI", "Housing prices (PCE)"]}, "checkInput": true},
+  {"group": "Series lookup", "request": "OER inflation", "clarification": {"question": "Which owners’ rent measure?", "choices": ["Owners’ equivalent rent CPI", "Imputed rental"]}, "checkInput": true},
+  {"group": "Series lookup", "request": "OER inflation 6-month annualized", "clarification": {"question": "Which owners’ rent measure?", "choices": ["Owners’ equivalent rent CPI", "Imputed rental"]}, "checkInput": true},
+  {"group": "Series lookup", "request": "put GDP and CPI on the same chart since 2017", "result": {"series": ["real_gdp", "cpi"], "start": "2017-01"}},
+  {"group": "Series lookup", "request": "throw in GDP", "setup": ["show real GDI"], "result": {"series": ["real_gdi", "real_gdp"]}},
+  {"group": "Series lookup", "request": "add GDP", "setup": ["show real GDI"], "result": {"series": ["real_gdi", "real_gdp"]}},
+  {"group": "Series lookup", "request": "unepmloyment gap versus CBO natural rate over the last 3 years", "result": {"series": ["unemployment_gap"], "months": 36}},
+  {"group": "Series lookup", "request": "6-month treasury bill", "result": {"series": ["treasury_6m"]}},
+  {"group": "Series lookup", "request": "what is the weather", "decline": "I didn’t recognize that request."},
+  {"group": "Series lookup", "request": "trucking", "clarification": {"question": "I couldn’t find “trucking”", "choices": ["Truck leasing"]}},
+  {"group": "Series lookup", "request": "CPI health care", "result": {"series": ["cpi_detail_sam"]}},
+  {"group": "Series lookup", "request": "plot CPI shelter inflation 6-month annualized", "result": {"rendered": ["cpi_shelter"], "analysis": {"kind": "periodGrowth", "window": 6, "annualize": true}}}
 ]

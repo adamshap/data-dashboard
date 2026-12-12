@@ -68,6 +68,9 @@ assert.deepEqual(read("show lunar mining output"), []);
 assert.deepEqual(read("[unrate]"), []);
 // Ordinary words are not respelled into catalog words.
 assert.equal(index.correct("bring up the latest"), "bring up the latest");
+assert.equal(index.correct("trucking"), "trucking");
+assert.equal(index.find("shelter inflation"), undefined);
+assert.equal(index.find("OER inflation"), undefined);
 
 assert.deepEqual(Analyst.window("the S&P 2012-2014"), { period: ["2012", "2014"] });
 assert.deepEqual(Analyst.window("show Nasdaq since Sep 2015"), { period: ["Sep 2015", null] });

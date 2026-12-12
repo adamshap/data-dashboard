@@ -135,6 +135,10 @@ def run_case(page, case, url):
                 )
             return "clarification", None, None
         return "miss", "unexpected clarification", result["error"]
+    if "decline" in case:
+        if result["error"] == case["decline"] and result["selected"] == before:
+            return "declined", None, None
+        return "miss", "expected a decline without changing the chart", result
     if result["error"]:
         return "miss", "request error", result["error"]
     if correct is None:
@@ -416,10 +420,10 @@ def main():
                     })
             context.close()
     lines = ["### Chart Genie request replay", "",
-             "| Viewport | Correct | Appropriate clarifications | Misses |",
-             "| --- | ---: | ---: | ---: |"]
+             "| Viewport | Correct | Appropriate clarifications | Declined as expected | Misses |",
+             "| --- | ---: | ---: | ---: | ---: |"]
     for viewport, values in counts.items():
-        lines.append(f"| {viewport} | {values['correct']} | {values['clarification']} | {values['miss']} |")
+        lines.append(f"| {viewport} | {values['correct']} | {values['clarification']} | {values['declined']} | {values['miss']} |")
     for (group, problem), rows in sorted(failures.items(), key=lambda item: -len(item[1])):
         lines.append(f"- {group} / {problem} ({len(rows)}) — {rows[0]['request']}")
     summary = "\n".join(lines)

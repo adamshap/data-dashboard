@@ -37,7 +37,7 @@ function vintageRequests(text, agency) {
   const pattern = new RegExp("\\b(?:" + months.join("|") + ")\\s+(?:19|20)\\d{2}\\b|\\b(?:fy\\s*)?(?:19|20)\\d{2}(?:-(?:0[1-9]|1[0-2]))?\\b","gi");
   return [...text.matchAll(pattern)].filter(match=>{
     const before=text.slice(0,match.index);
-    return !/\b(?:through|until|to) $/i.test(before) &&
+    return !/\b(?:through|until|to|ch|chained|base) $/i.test(before) && !/\([^)]*$/.test(before) &&
       (!/\bin $/i.test(before) || /\breleased in $/i.test(before) || /^fy/i.test(match[0]));
   })
     .map(match=>{
@@ -49,8 +49,57 @@ function vintageRequests(text, agency) {
     });
 }
 
+// A release name, basis and frequency describe the archive entry. Keep them out of the subject.
+function archiveQuery(text) {
+  const descriptor=text.match(/\((?:annual|quarterly|monthly), (?:calendar|fiscal) year, .+?, ([^()]+)\)/i);
+  const frequency=text.match(/\b(annual|quarterly|monthly)(?=,| frequency\b|\s)/i)?.[1];
+  const basis=text.match(/\b(fiscal year|calendar year)\b/i)?.[1];
+  const subject=normalize(text.replace(/^(?:looking for|give me|quick chart of|pull up|i want to see|let me see) /i,"")
+    .replace(/^(?:(?:could|can|would) (?:u|you) |please |help me |i need )?(?:(?:find|show|draw|track|graph|chart|plot|display|visualize)(?: me)? )?/i,"")
+    .replace(/\((?:annual|quarterly|monthly), [^)]+\)/ig," ")
+    .replace(/\b(?:as projected by |from |in the )?(?:CBO|OMB|Congressional Budget Office|Office of Management and Budget),?\s+(?:FY\s*)?(?:19|20)\d{2}(?:-\d{2})?(?: (?:budget(?! authority)|projections?|release|vintage|forecast for))?/gi," ")
+    .replace(/\b(?:(?:from|as reported in) )?(?:calendar|fiscal) year\b:?|\bat (?:annual|quarterly|monthly) frequency\b|^\s*(?:annual|quarterly|monthly)\s+/gi," "));
+  return {frequency,basis,subject:subject.replace(/\blabour\b/g,"labor"),code:descriptor?.[1]};
+}
+
+// Allow one misspelling in a full title. Account codes, ages and years must match exactly.
+function titleSlip(left,right) {
+  if (Math.abs(left.length-right.length)>1) return false;
+  let i=0;
+  while (i<left.length && left[i]===right[i]) i++;
+  if (i===left.length && i===right.length) return false;
+  const tail=(a,b)=>left.slice(i+a)===right.slice(i+b);
+  const letter=(s,j)=>/[a-z]/.test(s[j] || "");
+  if (left.length>right.length) return letter(left,i) && tail(1,0);
+  if (right.length>left.length) return letter(right,i) && tail(0,1);
+  return letter(left,i) && letter(right,i) && (tail(1,1) ||
+    left[i]===right[i+1] && right[i]===left[i+1] && tail(2,2));
+}
+function archiveMatches(items,query,vintage) {
+  if (!query.subject) return [];
+  const words=s=>s.split(" ").filter(w=>w!=="for").sort().join(" ");
+  const key=words(query.subject);
+  let best=0, hits=[];
+  for (const item of items) {
+    if (query.frequency && normalize(item.frequency)!==normalize(query.frequency) ||
+        query.basis && normalize(item.basis || "")!==normalize(query.basis)) continue;
+    const name=normalize(item.name);
+    const rank=query.code && item.code===query.code ? 4 : name===query.subject ? 3 : item.aliases.some(a=>normalize(a)===query.subject) ||
+      normalize(item.code || "")===query.subject ? 2 : words(name)===key ? 1 :
+      query.subject.length>=12 && titleSlip(query.subject,name) ? .5 : 0;
+    if (rank && rank>=best) {
+      if (rank>best) hits=[];
+      best=rank;
+      hits.push({...item,vintage});
+    }
+  }
+  // Exact account numbers are not globally unique. Never discard a matching agency.
+  return hits;
+}
 function projectionSubject(text) {
-  return normalize(text.replace(agencyPattern," ")
+  return normalize(text.replace(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need )?(?:find|display|track|visualize|draw|plot|chart|show|graph) /i,"")
+    .replace(agencyPattern," ")
+    .replace(/\b(?:as projected by|release|calendar year|at (?:annual|quarterly|monthly) frequency)\b/ig," ")
     .replace(/^(?:what(?:['’]s| is| are| does| did)|how much (?:is|does)|where (?:is|does))\s+/i,"")
     .replace(/\b(?:from|as of|released in|vintage|fiscal year|say about|expect(?:s)?|predict(?:s)?|project(?:s)?)\b/gi," ")
     .replace(/\b(?:through|until|to|in)\s+(?:19|20)\d{2}\b/gi," ")
@@ -130,26 +179,31 @@ export function isProjectionRequest(text) {
 export async function resolve(text, choices) {
   const agencies = [...new Set([...text.matchAll(agencyPattern)].map(match=>agencyCode(match[0])))];
   const subject = projectionSubject(text);
+  const query=archiveQuery(text);
   const index = await readFile("index.json");
   const requested = agencies.flatMap(agency=>{
     const available=Object.keys(index).filter(key=>key.startsWith(agency+"-")).sort().reverse();
-    const vintages=vintageRequests(text,agency);
+    // A four-digit account number can also look like a year.
+    const vintages=vintageRequests(/^\d+$/.test(query.subject) ?
+      text.replace(new RegExp("\\b"+query.subject+"\\b"),"") : text,agency);
     return (vintages.length ? [...new Set(vintages)] : [""]).map(vintage=>({
       label:(agency+" "+vintage).trim(), releases:vintage ? available.filter(key=>key.startsWith(agency+"-"+vintage)) : available
     }));
   });
-  if (!subject) return {error:"Name a measure to chart, such as CBO debt held by the public or OMB GDP growth from FY2025.",keepChart:true};
+  if (!subject && !/^\d+$/.test(query.subject)) return {error:"Name a measure to chart, such as CBO debt held by the public or OMB GDP growth from FY2025.",keepChart:true};
   const selected = [];
   for (const request of requested) {
     if (!request.releases.length) return {error:"No archived release matches "+request.label.toUpperCase()+".",keepChart:true};
     let found = [];
     for (const vintage of request.releases.slice(0, request.label.includes(" ") ? 12 : 6)) {
-      found = candidates(await archive(index,vintage),vintage,subject);
+      const items=await archive(index,vintage);
+      if (request.label.includes(" ")) found=archiveMatches(items,query,vintage);
+      if (!found.length) found=candidates(items,vintage,subject);
       if (found.length) break;
     }
     if (!found.length) return {error:"I couldn’t find “"+subject+"” in "+request.label.toUpperCase()+" projections.",keepChart:true};
     if (found.length>1) {
-      const choiceKey="projection:"+request.label+":"+subject;
+      const choiceKey="projection:"+request.label+":"+(query.subject || subject);
       const options=found.map(seriesMetadata);
       const chosen=choices?.get(choiceKey);
       if (!options.some(item=>item.id===chosen)) return {error:"Which projection should I use?",choiceKey,candidates:options,
