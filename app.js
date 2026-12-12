@@ -3464,7 +3464,12 @@ function syncDateSlider(hasDatasets) {
 function applyDateSlider(side) {
   if(!sliderMonths.length) return;
   let first=+$("slider-start").value,last=+$("slider-end").value;
-  if(first>last) {if(side==="start")first=last;else last=first;}
+  // Keep at least two observations in view.
+  if(first>=last && sliderMonths.length>1) {
+    if(side==="start") first=last-1; else last=first+1;
+    if(first<0) {first=0;last=1;}
+    if(last>sliderMonths.length-1) {last=sliderMonths.length-1;first=last-1;}
+  }
   $("start").value=sliderMonths[first];$("end").value=sliderMonths[last];
   document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
   syncDateSlider(true);updateDateRangeLabel();
@@ -3618,6 +3623,10 @@ function initDateRangeControls() {
   function dismissDateRange(event) {
     if (event.key==="Escape" && rangeDraft) {event.preventDefault();closeDateRange(true);}
   }
+  // A year arrow that disables itself drops focus to the page; Escape must still close the panel.
+  document.addEventListener("keydown",event=>{
+    if (rangeDraft && !dateRangeContains(document.activeElement)) dismissDateRange(event);
+  });
   for (const control of [rangePanel,...Object.values(rangeButtons)]) {
     control.addEventListener("keydown",dismissDateRange);
     control.addEventListener("focusout",event=>{
@@ -9115,6 +9124,12 @@ function rememberChartEdit(before,command,chosen) {
   chartUndoHistory.push(before);
   if (chartUndoHistory.length>30) chartUndoHistory.shift();
 }
+async function resetChartView() {
+  const outcome=await restoreChartEdit({selected:[...defaultSeries],rates:{},axes:{},styles:{},yBounds:{},chartText:{},
+    analysis:[],events:[],eventLineIndex:-1,chartType:"line",manufacturingBasis:"real",recessions:false,
+    range:{years:"10",start:"",end:""}});
+  return outcome.error ? outcome : {message:"Reset the chart."};
+}
 async function undoChartEdit() {
   const previous=chartUndoHistory.at(-1);
   if (!previous) return {error:"There is no chart change to undo."};
@@ -10118,6 +10133,8 @@ async function runChartCommandOnce(input,prepared) {
   const chartLabel=ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
+  if (chartGenie && /^(?:reset|clear|start over|start again)(?: (?:the |this |my )?(?:chart|graph|view))?[.!?]*$/i.test(input.trim()))
+    return resetChartView();
   const residual=chartGenie && (prepared?.action==="residualize" ? prepared : residualizationRequest(input));
   if (residual) {
     const before=captureChartEdit();
@@ -11954,7 +11971,10 @@ function initChartCommands() {
           pendingDetrend=undefined;
         }
         const outcome=await runChartCommand(full,parsed);
-        if (outcome.keepChart || parsed?.action==="scatterPlot") markUnanswered(false);
+        // A failed edit of the chart on screen ("undo", "make …", "remove …") leaves that chart in view.
+        const failedEdit=outcome.error && chart?.data.datasets.length &&
+          /^\s*(?:please\s+)?(?:undo|redo|make|change|set|remove|delete|drop|move|put|colou?r|label|rename|shade|mark|zoom|keep|hide|switch|turn)\b/i.test(full);
+        if (outcome.keepChart || parsed?.action==="scatterPlot" || failedEdit) markUnanswered(false);
         else if (outcome.error) markUnanswered(true);
         showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;

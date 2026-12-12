@@ -78,7 +78,8 @@
       const exponent=index ? String(index+1).replace(/\d/g,digit=>superscript[digit]) : "";
       return (coef<0 ? "−" : "+")+" "+format(Math.abs(coef))+" × t"+exponent;
     });
-    const coordinate="t = (x "+(center<0 ? "+" : "−")+" "+Math.abs(center)+") / "+scale;
+    const rounded=value=>Number(value.toPrecision(6));
+    const coordinate="t = (x "+(center<0 ? "+" : "−")+" "+rounded(Math.abs(center))+") / "+rounded(scale);
     return {degree,curve,r2,equation:"ŷ = "+format(coefficients[0])+" "+terms.join(" ")+" · "+coordinate,
       statistic:r2===null ? "" : "R² = "+r2.toFixed(3)};
   }
