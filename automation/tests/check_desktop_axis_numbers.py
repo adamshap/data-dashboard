@@ -124,6 +124,22 @@ def main():
             canvas.click(position={key: tick[key] for key in ("x", "y")})
             expect(page.get_by_role("dialog", name="Y-axis number font size")).to_be_visible()
             page.keyboard.press("Escape")
+        for special in ("scatter CPI vs unemployment", "PCE trend bar chart"):
+            submit(page, special)
+            page.locator("#series-picker > summary").click()
+            checkbox = page.locator('#series-menu input[value="commodity_wti"]').first
+            checkbox.wait_for(state="attached")
+            checkbox.evaluate("el=>el.click()")
+            page.wait_for_function("!scatterView && !briefingView && chart.data.datasets.some(d=>d.seriesId)")
+            page.locator("#series-picker > summary").click()
+            expect(toggle).to_be_enabled()
+            point = canvas.evaluate("""el=>{
+                const c=Chart.getChart(el), points=c.getDatasetMeta(0).data.filter(p=>!p.skip);
+                const {x,y}=points[Math.floor(points.length/2)]; return {x,y};
+            }""")
+            canvas.click(position=point)
+            expect(page.locator(".chart-style-menu")).to_be_visible()
+            page.keyboard.press("Escape")
         context.close()
 
 

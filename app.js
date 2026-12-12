@@ -1852,10 +1852,14 @@ function renderPicker() {
           input.checked = false;
           return;
         }
-        const before=(treasuryCurveQuery || recessionQuery) ? captureChartEdit() : null;
+        const before=(scatterView || briefingView || treasuryCurveQuery || recessionQuery) ? captureChartEdit() : null;
         const changed=await changeSelection(input.checked ? [...choice,id] : choice.filter(item=>item!==id));
         if (changed && before) {
+          scatterView=undefined;
+          briefingView=undefined;
           showPrimaryChart();
+          draw();
+          renderSources();
           rememberChartEdit(before);
         }
       });
