@@ -9756,9 +9756,9 @@ function analystFullerReading(input,outcome) {
 let qualifiedNameSource, qualifiedNames;
 function catalogReadKey(value) {
   value=ChartAnalystRequests.unqualified(value);
-  value=value.replace(/(?:,? (?:in|for) U.?S.? city average,? all urban consumers)(?:,? (?:SA|NSA))?$/i,"")
-    .replace(/,? +(?:SA|NSA)$/i,"").replace(/pecrentile/gi,"percentile");
-  return commandSeriesKey(value).replace(/for/g," ").replace(/s+/g," ").trim();
+  value=value.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA))?$/i,"")
+    .replace(/,? +(?:SA|NSA)$/i,"").replace(/\bpecrentile\b/gi,"percentile");
+  return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
 }
 function qualifiedCatalogCommand(input) {
   if (!/\b(?:CBO|OMB)\b/i.test(input)) {
@@ -9777,7 +9777,7 @@ function qualifiedCatalogCommand(input) {
     }
     text=text.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA))?$/i,"")
       .replace(/ +without inflation adjustment$/i,"").replace(/,? +(?:SA|NSA)$/i,"").trim();
-    const suffix=text.match(/ (([^)]+))$/);
+    const suffix=text.match(/ \(([^)]+)\)$/);
     if(suffix && data.series.some(item=>item.group?.toLowerCase()===suffix[1].toLowerCase() || item.dashboardOrigin?.toLowerCase()===suffix[1].toLowerCase()))
       text=text.slice(0,-suffix[0].length).trim();
     if (!/^(?:add|remove|drop|change|compare|overlay|include|replace|switch|make|take)\b/i.test(text)) {
