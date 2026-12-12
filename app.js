@@ -9899,7 +9899,13 @@ async function runChartCommand(input,prepared) {
     if (measure?.selected) {input=measure.selected; prepared=undefined;}
     const normalized=qualifiedCatalogCommand(input);
     if (normalized && typeof normalized==="object") return runChartCommandOnce(input,normalized);
-    if (normalized && normalized!==input) {input=normalized; prepared=undefined;}
+    if (normalized && normalized!==input) {
+      const original=prepared || await interpretChartGenie(input);
+      const reading=original?.action==="range" && original.series && findCommandSeries(original.series,data.series);
+      prepared=reading?.rate && normalized==="show ["+reading.series?.id+"]"
+        ? {...original,series:"["+reading.series.id+"]",rate:reading.rate} : undefined;
+      input=normalized;
+    }
   }
   const chosen=typeof commandChoiceOverrides!=="undefined" && commandChoiceOverrides?.get(closestChoiceKey(input));
   if (chosen) {
