@@ -10034,7 +10034,45 @@ function qualifiedCatalogCommand(input) {
   if (!quantity) return plain;
   return "show "+(freq==="monthly" ? "monthly " : "")+name;
 }
+// A range the chart chose by itself (projection horizons, the overlap of two short series) belongs to that chart.
+let automaticRange=null;
+function setAutomaticDateRange(period) {
+  const held=automaticRange && $("start").value===automaticRange.start && $("end").value===automaticRange.end;
+  const previous=held ? automaticRange.previous : {start:$("start").value,end:$("end").value,followLatest:$("end").value===latest(),
+    years:document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null};
+  const range=setCommandDateRange(period);
+  if (range) automaticRange={start:range[0],end:range[1],previous};
+  return range;
+}
+// A new chart requested without dates does not inherit an end date or an automatic range left by the previous chart.
+function releaseInheritedDateRange(input,outcome,before) {
+  if (!outcome || outcome.error || scatterView || !chart?.data.datasets.length) return;
+  if (/\b(?:19|20)\d{2}\b|\b(?:last|past|since|from|through|thru|until|till|during|before|after|ytd|to date|recent|history|years?|months?|quarters?|weeks?|decades?|recessions?|covid|pandemic|crisis|range|period|dates?)\b/i.test(input)) return;
+  const plotted=[...selected,...chartAnalysis.flatMap(entry=>entry.ids)];
+  if (!plotted.length || !before.plotted.length || plotted.some(id=>before.plotted.includes(id))) return;
+  const start=$("start").value,end=$("end").value;
+  const automatic=before.automatic && automaticRange===before.automatic &&
+    before.start===before.automatic.start && before.end===before.automatic.end;
+  if (automatic && start===before.start) {
+    const {previous}=automaticRange;
+    automaticRange=null;
+    if (previous.years) return setRange(previous.years);
+    if (setCommandDateRange([previous.start,previous.followLatest ? latest() : previous.end])) draw();
+    return;
+  }
+  if (start===before.start && end===before.end && before.end!==before.latest && end<latest()) {
+    $("end").value=latest();
+    draw();
+  }
+}
 async function runChartCommand(input,prepared) {
+  const before=chartGenie && data && typeof input==="string" ? {plotted:[...selected,...chartAnalysis.flatMap(entry=>entry.ids)],
+    start:$("start").value,end:$("end").value,latest:latest(),automatic:automaticRange} : null;
+  const outcome=await readChartCommand(input,prepared);
+  if (before) releaseInheritedDateRange(input,outcome,before);
+  return outcome;
+}
+async function readChartCommand(input,prepared) {
   if(chartGenie && (/\bmonthly\b/i.test(input) || /\b(?:by|each|every|per) month[.!?]*$/i.test(input.trim())) && !/\(monthly\)/i.test(input) && !/\b(?:quantity|quatnity|volume) index/i.test(input)) {
     const parsed=prepared || await interpretChartGenie(input);
     const notice=await requestedMonthlyFrequency(input,parsed);
@@ -10047,7 +10085,7 @@ async function runChartCommand(input,prepared) {
     if (measure && !measure.selected) {
       const choiceKey="measure:"+measure.phrase.toLowerCase();
       const id=commandChoiceOverrides?.get(choiceKey);
-      if (measure.candidates.includes(id)) return runChartCommand(input.replace(measure.phrase,"["+id+"]"));
+      if (measure.candidates.includes(id)) return readChartCommand(input.replace(measure.phrase,"["+id+"]"));
       const candidates=measure.candidates.map(id=>data.series.find(item=>item.id===id)).filter(Boolean);
       return {error:measure.question,choiceKey,candidates,choiceLabels:candidates.map(item=>item.name),keepChart:true};
     }
@@ -10360,7 +10398,7 @@ async function plotBudgetProjection(input) {
     const first=result.items.map(item=>item.dates[0][0]).sort()[0];
     const last=incoming.map(item=>item.through).sort().at(-1);
     if (result.add) setCommandDateRange([[$("start").value,first].sort()[0],[$("end").value,last].sort().at(-1)]);
-    else {chartAnalysis.length=0;setCommandDateRange([first,last]);}
+    else {chartAnalysis.length=0;setAutomaticDateRange([first,last]);}
     draw();renderSources();
     return {message:"Showing "+incoming.map(item=>item.name).join(" and ")+"."};
   } catch (error) {
@@ -11229,7 +11267,7 @@ async function executeChartCommand(input,prepared) {
             if (following>=0) end=Math.max(end,following);
           }
         }
-        const range=setCommandDateRange([data.dates[start],data.dates[end]]);
+        const range=setAutomaticDateRange([data.dates[start],data.dates[end]]);
         if (range) {
           draw();
           note=" Showing the available comparison through "+chartDateLabel(range[1])+".";
