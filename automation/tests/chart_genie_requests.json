@@ -421,5 +421,14 @@
   {"group": "Catalog comparison recovery", "request": "show number of people with no job verssu federal spending since 2015.", "result": {"series": ["unemploy", "federal_outlays"]}},
   {"group": "Catalog comparison recovery", "request": "display nonmarketable debt held by the public against real 30-year Treasury since 2020", "result": {"series": ["treasury_debt_total_nonmarketable_public", "treasury_real_30y"]}},
   {"group": "Catalog comparison recovery", "request": "plot Russell 2000 versus Real Personal Consumption Expenditures?", "result": {"series": ["RUT", "real_pce"]}},
-  {"group": "Catalog comparison recovery", "request": "corporation income taxes vs import prices without fuel last 5 years", "result": {"series": ["federal_corporate_tax", "import_nonfuel"], "months": 60}}
+  {"group": "Catalog comparison recovery", "request": "corporation income taxes vs import prices without fuel last 5 years", "result": {"series": ["federal_corporate_tax", "import_nonfuel"], "months": 60}},
+  {"group":"Analyst series names","request":"vacancies","result":{"series":["jtsjol"]}},
+  {"group":"Analyst series names","request":"unfilled positions","result":{"series":["jtsjol"]}},
+  {"group":"Analyst series names","request":"percent of positions vacant","result":{"series":["jtsjor"]}},
+  {"group":"Analyst series names","request":"Indeed job ads","result":{"series":["job_postings_indeed"]}},
+  {"group":"Analyst series names","request":"monthly NFP change","result":{"series":["payems_change"]}},
+  {"group":"Analyst series names","request":"initial UI filings","result":{"series":["icsa"]}},
+  {"group":"Analyst series names","request":"continuing claims","result":{"series":["ccsa"]}},
+  {"group":"Analyst series names","request":"30-year FRM","result":{"series":["mortgage_rate_30y"]}},
+  {"group":"Analyst series names","request":"UST 10yr","result":{"series":["treasury_10y"]}}
 ]
