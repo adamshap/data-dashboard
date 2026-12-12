@@ -5030,8 +5030,15 @@ function initChartStyleMenu() {
     const box=chartStyleMenu.getBoundingClientRect();
     if (event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) chartStyleMenu.close();
   });
+  // A style change redraws the legend, so the button that opened the menu is gone; return focus to its replacement.
+  chartStyleMenu.addEventListener("close",()=>setTimeout(()=>{
+    const focused=document.activeElement;
+    if (!styleTriggerLabel || chartStyleMenu.open || (focused && focused!==document.body && !chartStyleMenu.contains(focused))) return;
+    [...document.querySelectorAll(".series-style-trigger")].find(button=>button.getAttribute("aria-label")===styleTriggerLabel)?.focus();
+  }));
   document.body.append(chartStyleMenu);
 }
+let styleTriggerLabel=null;
 function configureStyleTrigger(button,dataset,target,label) {
   button.classList.add("series-style-trigger");
   button.type="button";
@@ -5067,6 +5074,7 @@ function openChartStyle(target,box) {
   if (!desktopChartStyling()) return;
   styledSeries=target;
   if (!refreshChartStyleMenu()) return;
+  styleTriggerLabel=document.activeElement?.classList.contains("series-style-trigger") ? document.activeElement.getAttribute("aria-label") : null;
   chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
   chartStyleMenu.showModal();
   chartStyleMenu.style.top=Math.max(12,Math.min(box.bottom+8,innerHeight-chartStyleMenu.offsetHeight-12))+"px";
