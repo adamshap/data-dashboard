@@ -9790,7 +9790,7 @@ function qualifiedCatalogCommand(input) {
       commandCatalog();
       if (qualifiedNameSource!==data.series) {
         qualifiedNameSource=data.series; qualifiedNames=new Map();
-        for(const {item,aliases} of commandCatalogEntries) for(const alias of [item.name,item.provider_name,item.code,...aliases,...[item.name,item.provider_name,item.code,...aliases].filter(Boolean).map(name=>item.group+": "+name)]) {
+        for(const {item,aliases} of commandCatalogEntries.filter(({item})=>!item.quantity_index && !item.projection_vintage)) for(const alias of [item.name,item.provider_name,item.code,...aliases,...[item.name,item.provider_name,item.code,...aliases].filter(Boolean).map(name=>item.group+": "+name)]) {
           if(typeof alias!=="string") continue;
           const key=catalogReadKey(alias),old=qualifiedNames.get(key);
           if(!old) qualifiedNames.set(key,new Set([item.id]));
