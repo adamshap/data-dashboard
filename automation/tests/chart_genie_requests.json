@@ -573,5 +573,9 @@
   {"group": "Series lookup", "request": "what is the weather", "decline": "I didn’t recognize that request."},
   {"group": "Series lookup", "request": "trucking", "clarification": {"question": "I couldn’t find “trucking”", "choices": ["Truck leasing"]}},
   {"group": "Series lookup", "request": "CPI health care", "result": {"series": ["cpi_detail_sam"]}},
-  {"group": "Series lookup", "request": "plot CPI shelter inflation 6-month annualized", "result": {"rendered": ["cpi_shelter"], "analysis": {"kind": "periodGrowth", "window": 6, "annualize": true}}}
+  {"group": "Series lookup", "request": "plot CPI shelter inflation 6-month annualized", "result": {"rendered": ["cpi_shelter"], "analysis": {"kind": "periodGrowth", "window": 6, "annualize": true}}},
+  {"group": "supply conditions", "request": "chart supply chain pressures", "result": {"series": ["gscpi","bbscdi","shortage"]}},
+  {"group": "Catalog qualifiers", "request": "corporate profits from current production versus business investment", "result": {"series": ["corporate_profits","real_business"]}},
+  {"group": "Catalog qualifiers", "request": "coroprate profits from current production vs business fixed investment", "result": {"series": ["corporate_profits","real_business"]}},
+  {"group": "Series lookup", "request": "add Fed balance sheet as well", "setup": ["show reserve balances"], "result": {"series": ["wresbal","walcl"]}}
 ]

@@ -5233,6 +5233,8 @@ const preferredCommandSeries=new Map([
   ["private domestic final purchases","real_private_final"],
   ["final sales to private domestic purchasers","real_private_final"],
   ["financial conditions","nfci"],
+  ["fed balance sheet","walcl"],
+  ["federal reserve balance sheet","walcl"],
   ["federal receipts","federal_receipts"],
   ["federal outlays","federal_outlays"],
   ["federal deficit","federal_deficit"],
@@ -9238,6 +9240,11 @@ function contextualAddition(input) {
     const catalog=chartFollowupCatalog();
     const groups=[...new Set(selected.map(id=>catalog.byGroup.get(id)).filter(Boolean))];
     ids=catalogEditMatches(label,groups,catalog);
+    // A specific default such as the Fed balance sheet takes precedence over
+    // a partial match on a group label attached to a different series.
+    const preferred=ids.length===1 && commandDefaults().get(commandSeriesKey(label));
+    if (preferred && !catalog.names.has(catalogFollowupKey(label)) &&
+        data.series.some(item=>item.id===preferred)) ids=[preferred];
   }
   if (!ids?.length) return null;
   return ids.length===1 ? {action:"select",series:"["+ids[0]+"]",addToChart:true} :
@@ -9785,7 +9792,9 @@ function qualifiedCatalogCommand(input) {
     let text=input.replace(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |let me see |quick chart of |looking for |pull up )*/i,"")
       .replace(/^(?:visualize|display|track|draw|show|plot|chart|find|graph)(?: me)? /i,"")
       .replace(/^(?:the )?data catalog: */i,"")
-      .replace(/ +(?:as reported in|as reported by|from|measured in) +.+$/i,"").trim();
+      // "From" can be part of an economic series name. Keep the rest of the
+      // request, including a comparison or growth rate, in those cases.
+      .replace(/ +(?:as reported in|as reported by|from(?! +(?:current production|home)\b)|measured in) +.+$/i,"").trim();
     text=text.replace(/^Indeed wages /i,"Indeed Wage Tracker: ")
       .replace(/\bmthly\b|\bby month\b/gi,"monthly");
     if (typeof ChartAnalystRequests!=="undefined") {
@@ -9939,6 +9948,10 @@ async function runChartCommand(input,prepared) {
     if (normalized && typeof normalized==="object") return runChartCommandOnce(input,normalized);
     if (normalized && normalized!==input) {
       const original=prepared || await interpretChartGenie(input);
+      // A catalog alias for one member must not collapse a requested group.
+      if (original?.action==="briefingChart" && original.broadTopics?.length>1 &&
+          original.broadTopics.some(id=>normalized==="show ["+id+"]"))
+        return runChartCommandOnce(input,original);
       if(original?.action==="range" && /^\[pce_detail_price_\d+\]$/.test(original.series) &&
           !/[(:]|\b(?:from|as reported|measured in)\b/i.test(input))
         return runChartCommandOnce(input,original);
