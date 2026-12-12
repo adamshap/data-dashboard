@@ -115,10 +115,23 @@ def main():
         page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length>=6")
         page.mouse.move(45, 80)
         toggle = page.locator("#series-label-toggle")
-        for command, enabled in (("show CPI", True), ("PCE trend bar chart", False), ("show core PCE", True)):
+        for command, enabled in (
+            ("show CPI", True), ("PCE trend bar chart", False),
+            ("scatter CPI vs unemployment", False), ("CPI trend bar chart", False),
+            ("show core PCE", True),
+        ):
             submit(page, command)
             expect(toggle).to_be_visible()
             assert toggle.is_enabled() == enabled
+            if not enabled:
+                expect(page.locator("#chart-style-hint")).to_be_hidden()
+            if "trend bar" in command:
+                expect(page.locator(".canvas-wrap.scatter-active")).to_have_count(0)
+            if enabled:
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "true")
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "false")
             canvas = page.locator("#chart")
             tick = canvas.evaluate(TICK, "y")
             canvas.click(position={key: tick[key] for key in ("x", "y")})

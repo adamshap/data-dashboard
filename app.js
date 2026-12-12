@@ -2895,6 +2895,9 @@ function drawBriefing() {
   $("briefing-subtitle").textContent=model.subtitle;
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
   $("scatter-heading").hidden=true;
+  $("chart").parentElement.classList.remove("scatter-active");
+  $("chart-style-hint").hidden=true;
+  $("recessions").closest("label").hidden=false;
   $("legend").hidden=true;
   $("date-slider").hidden=true;
   $("empty-chart").hidden=true;
