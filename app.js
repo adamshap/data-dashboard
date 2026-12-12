@@ -9878,6 +9878,11 @@ function qualifiedCatalogCommand(input) {
   return "show "+name;
 }
 async function runChartCommand(input,prepared) {
+  if(/\bmonthly\b/i.test(input) && !/\(monthly\)/i.test(input)) {
+    const parsed=prepared || ChartCommands.parse(input);
+    const notice=parsed && await requestedMonthlyFrequency(input,parsed);
+    if(notice) return notice;
+  }
   if (chartGenie && input && prepared?.action!=="chartText" && typeof ChartTopicRequests!=="undefined") {
     const measure=ChartTopicRequests.measureChoice?.(input);
     if (measure && !measure.selected) {
