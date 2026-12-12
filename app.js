@@ -9755,8 +9755,10 @@ function analystFullerReading(input,outcome) {
 // Resolve catalog metadata before dates, units or frequency words become chart edits.
 let qualifiedNameSource, qualifiedNames;
 function catalogReadKey(value) {
-  value=ChartAnalystRequests.unqualified(value);
-  value=value.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA))?$/i,"")
+  value=ChartAnalystRequests.unqualified(value)
+    .replace(/\bnodnurable\b/gi,"nondurable").replace(/\bserivces\b/gi,"services")
+    .replace(/(\d+)mo\b/gi,"$1-month");
+  value=value.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA|seasonally adjusted|not seasonally adjusted))?$/i,"")
     .replace(/,? +(?:SA|NSA)$/i,"").replace(/\bpecrentile\b/gi,"percentile");
   return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
 }
@@ -9768,15 +9770,16 @@ function qualifiedCatalogCommand(input) {
       const tail= breadth[2].includes("<") ? "lt0" : breadth[2].includes("4") ? "ge4" : "ge3";
       return "show ["+breadth[1].toLowerCase()+"_breadth_"+weight+"_"+tail+"]";
     }
-    let text=input.replace(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |let me see |quick chart of |pull up )*/i,"")
+    let text=input.replace(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |let me see |quick chart of |looking for |pull up )*/i,"")
       .replace(/^(?:visualize|display|track|draw|show|plot|chart|find|graph)(?: me)? /i,"")
       .replace(/^(?:the )?data catalog: */i,"")
       .replace(/ +(?:as reported in|as reported by|from|measured in) +.+$/i,"").trim();
     if (typeof ChartAnalystRequests!=="undefined") {
       for(let n=0;n<3;n++) text=ChartAnalystRequests.unqualified(text);
     }
-    text=text.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA))?$/i,"")
+    text=text.replace(/(?:,? (?:in|for) U\.?S\.? city average,? all urban consumers)(?:,? (?:SA|NSA|seasonally adjusted|not seasonally adjusted))?$/i,"")
       .replace(/ +without inflation adjustment$/i,"").replace(/,? +(?:SA|NSA)$/i,"").trim();
+    text=text.replace(/ \(CPI Detail\)$/i,"");
     const suffix=text.match(/ \(([^)]+)\)$/);
     if(suffix && data.series.some(item=>item.group?.toLowerCase()===suffix[1].toLowerCase() || item.dashboardOrigin?.toLowerCase()===suffix[1].toLowerCase()))
       text=text.slice(0,-suffix[0].length).trim();
@@ -9784,7 +9787,7 @@ function qualifiedCatalogCommand(input) {
       commandCatalog();
       if (qualifiedNameSource!==data.series) {
         qualifiedNameSource=data.series; qualifiedNames=new Map();
-        for(const {item,aliases} of commandCatalogEntries) for(const alias of [item.name,item.provider_name,...aliases,...[item.name,item.provider_name].filter(Boolean).map(name=>item.group+": "+name)]) {
+        for(const {item,aliases} of commandCatalogEntries) for(const alias of [item.name,item.provider_name,item.code,...aliases,...[item.name,item.provider_name,item.code,...aliases].filter(Boolean).map(name=>item.group+": "+name)]) {
           if(typeof alias!=="string") continue;
           const key=catalogReadKey(alias),old=qualifiedNames.get(key);
           if(!old) qualifiedNames.set(key,new Set([item.id]));
