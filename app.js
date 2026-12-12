@@ -9753,7 +9753,7 @@ function analystFullerReading(input,outcome) {
   return difference || dropped ? request : null;
 }
 // Resolve catalog metadata before dates, units or frequency words become chart edits.
-let qualifiedNameSource, qualifiedNames;
+let qualifiedNameSource, qualifiedNames, qualifiedTypos;
 function catalogReadKey(value) {
   value=ChartAnalystRequests.unqualified(value)
     .replace(/\bnodnurable\b/gi,"nondurable").replace(/\bserivces\b/gi,"services")
@@ -9797,6 +9797,23 @@ function qualifiedCatalogCommand(input) {
         }
       }
       let ids=qualifiedNames.get(catalogReadKey(text));
+      if(!ids) {
+        if(!qualifiedTypos || qualifiedTypos.source!==data.series) {
+          const words=new Set([...qualifiedNames.keys()].flatMap(k=>k.split(" ")));
+          const variants=new Map();
+          for(const word of words) {
+            if(!/^[a-z]{4,}$/.test(word)) continue;
+            for(let i=0;i<word.length-1;i++) {
+              const typo=word.slice(0,i)+word[i+1]+word[i]+word.slice(i+2);
+              if(words.has(typo)) continue;
+              variants.set(typo,variants.has(typo) && variants.get(typo)!==word ? null : word);
+            }
+          }
+          qualifiedTypos={source:data.series,variants};
+        }
+        const corrected=catalogReadKey(text).split(" ").map(w=>qualifiedTypos.variants.get(w) || w).join(" ");
+        ids=qualifiedNames.get(corrected);
+      }
       const origin=input.match(/\b(CPI Detail|PCE Detail|Labor demographics|Education)\b/i)?.[1];
       if(ids && origin) {
         const filtered=[...ids].filter(id=>data.series.some(s=>s.id===id && s.dashboardOrigin?.toLowerCase()===origin.toLowerCase()));
