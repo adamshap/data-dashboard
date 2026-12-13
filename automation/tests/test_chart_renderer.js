@@ -11,6 +11,9 @@ const contents = name => fs.readFileSync(path.join(input, name), "utf8");
 const helper = vm.runInNewContext(contents("assets/chart-commands.js") + "\nChartCommands;");
 assert.equal(typeof helper.bounds, "function");
 assert.equal(typeof helper.transform, "function");
+for (const text of ["plot as scatter", "chart as bars", "plot as lines"]) {
+  assert.equal(helper.chartLabelRequest(text), null, text + " must change chart type, not its title");
+}
 assert.deepEqual(Array.from(helper.anchoredPath([-2,0,4],null,0,false)),[100,0,-200]);
 assert.equal(helper.anchoredPath([-2,0,4],null,0,true).length,0);
 assert.equal(helper.anchoredPath([-2,0,4],null,1,false).length,0);

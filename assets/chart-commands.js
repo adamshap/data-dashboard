@@ -80,6 +80,8 @@ var ChartCommands = (() => {
   function chartLabelRequest(input) {
     const text = input.trim().replace(/^(?:(?:please|pls|plz|kindly|also|now|(?:can|could|would|will) (?:you|u)) +)+/i, "")
       .replace(/,? +please[.!?]*$/i, "").replace(/\s+/g, " ");
+    // "Plot as scatter" changes chart type; an explicit or quoted title remains a title.
+    if (/^(?:plot|chart) as (?:a |an )?(?:scatter(?: plot)?|bars?|columns?|lines?)(?: chart| plot)?(?: (?:please|pls|plz))?[.!?]*$/i.test(text)) return null;
     const clear = clearLabel.exec(text);
     const reversed = reverseLabel.exec(text);
     const match = clear || changeLabel.exec(text) || nameLabel.exec(text) || shortLabel.exec(text) ||

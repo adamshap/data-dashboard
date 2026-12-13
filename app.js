@@ -2764,6 +2764,33 @@ async function showScatter(command) {
     (notice ? " "+notice : expanded ? " The date range moved to where the series overlap." : "")+
     (view.regression && model.plots.some(plot=>!plot.regression) ? " A regression is unavailable for one or more series." : "")};
 }
+async function addScatterSeries(command) {
+  const snapshot=data,previous=scatterView;
+  const match=findCommandSeries(command.series,snapshot.series);
+  if(match.error)return {...match,keepChart:true};
+  const id=match.series.id;
+  if(scatterAxes(previous).some(axis=>axis.id===id))return {message:"That series is already on the scatter plot.",keepChart:true,keepScatter:true};
+  if(previous.secondY)return {error:"This scatter already has two Y variables. Which one should the new series replace?",clarification:true,keepChart:true,
+    suggestions:["Put "+match.series.name+" on the Y axis","Put "+match.series.name+" on the second Y axis"]};
+  try {await DashboardData.ensure(snapshot,[id]);}
+  catch {return {error:"Could not load that series.",keepChart:true};}
+  if(data!==snapshot || scatterView!==previous)return {error:"The scatter changed. Try the addition again.",keepChart:true};
+  const view={...previous,secondY:{id}};
+  const quarterly=scatterQuarterly(scatterAxes(view));
+  const item=quarterly ? asQuarterlySeries(match.series,snapshot.dates) : match.series;
+  const requested=command.rate || match.rate;
+  if(requested) {
+    const rate=commandRateChoice(item,requested,quarterly);
+    if(!rate)return {error:"That series does not publish the requested rate.",keepChart:true};
+    view.secondY={id,rate,requested};
+  }
+  const model=scatterModel(view,$("start").value,$("end").value);
+  if(!model?.plots.every(plot=>plot.points.length))return {error:"The added series has no matching observations in this range.",keepChart:true};
+  scatterView=view;
+  applySelection([...new Set([...selected,id])],{preserveDateRange:true});
+  draw();renderSources();
+  return {message:"Added "+legendSeriesName(match.series)+" as a second Y variable.",keepChart:true,keepScatter:true};
+}
 async function setScatterAxis(command) {
   if (!scatterView) return {error:"Open a scatter plot before changing its X axis.",keepChart:true};
   const snapshot=data, previous=scatterView;
@@ -3012,7 +3039,9 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
     scatterView=undefined;displayedScatter=undefined;
     if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
-    if (newChart) clearCustomChartText();
+    if (newChart && command.kind==="headline") {
+      if (!await changeSelection(engine.seriesIds(command),{newChart:true})) throw Error("Could not load those series.");
+    } else if (newChart) clearCustomChartText();
     briefingView={model,engine,command};
     draw();
     return {message:model.title+" · "+model.date+".",keepChart:true};
@@ -6199,7 +6228,7 @@ function analysisLabel(command, names, period) {
   }
 }
 function analysisInput(command, items, rate) {
-  const series=command.ids.map(id=>items.find(item=>item.id===id));
+  const series=command.ids.map(id=>command.quarterly===false ? data.series.find(item=>item.id===id) || items.find(item=>item.id===id) : items.find(item=>item.id===id));
   if (series.some(item=>!item)) return null;
   const quarter=command.quarterly ?? quarterlyChart();
   if ((command.frequency==="month" && quarter) || (command.frequency==="quarter" && !quarter))
@@ -6434,6 +6463,7 @@ async function takePeriodGrowth(command) {
   return {message:["Showing "+description+".",...unavailable].join(" ")};
 }
 function deriveChartValues(command, items, rate) {
+  if(command.quarterly===false) items=items.map(item=>data.series.find(s=>s.id===item.id) || item);
   if (command.cumulativeTrend) {
     const item=items.find(s=>s.id===command.ids[0]);
     return item ? cumulativeTrendValues(command,item) : null;
@@ -6498,7 +6528,7 @@ function deriveChartValues(command, items, rate) {
     return {input:{dates:points.map(({day})=>day)},values};
   }
   if (["cumulativeGrowth","normalizedIndex"].includes(command.kind)) {
-    const series=items.find(s=>s.id===command.ids[0]);
+    const series=data.series.find(s=>s.id===command.ids[0]) || items.find(s=>s.id===command.ids[0]);
     if (!series) return null;
     const values=levelPathFor(series,data.dates.indexOf(command.base),command.kind,command.sourceRates?.[0]);
     return values.length ? {input:{dates:data.dates},values} : null;
@@ -6824,9 +6854,6 @@ function recentCommandPeriod(months) {
 }
 function levelPathFor(series,base,kind,rate) {
   const growth=kind==="cumulativeGrowth";
-  if (growth && series.rates.reported &&
-      !["index","index_level","sentiment","activity_level","usd_share"].includes(series.unit) &&
-      !["index","sentiment","activity_level"].includes(series.measure_type)) return [];
   const levels=series.levels?.some(Number.isFinite) ? series.levels : series.rates.reported;
   if (levels) return ChartCommands.anchoredPath(levels,null,base,growth);
   // A contribution is a published observation at the chosen horizon, not a growth factor.
@@ -6875,6 +6902,9 @@ function cumulativeBaseRequest(input, hasCumulativeGrowth) {
   const base=fullDate ? date : named?.[2];
   if (!base || !commandBaseBounds(base,false)) return null;
   const lead=text.slice(0,text.length-(fullDate ? rawDate.length : base.length)).trim().replace(/[,:]+$/,"");
+  const shortBase=hasCumulativeGrowth && (/^(?:use|try)$/.test(lead) ||
+    /^(?:(?:change|set|move|use) )?(?:the )?(?:cum|cumulative) (?:start|base|baseline)(?: (?:date|year))? (?:to|at|in)$/.test(lead));
+  if(shortBase)return {action:"editCumulativeBase",base};
   const growth="(?:cumulative|cumm?ulative|cum\\.?|compounded|running total|total) (?:growth|change|increase|return|chg)";
   const startAt="since|from|starting(?: in| from| at)?|start(?: in| from| at)?|as of|back to|beginning in|sicne|sinc|form|frm";
   const connector="(?:"+startAt+"|to|at|in)";
@@ -6895,12 +6925,11 @@ function cumulativeBaseRequest(input, hasCumulativeGrowth) {
   return !lead || implicit.test(lead) || baseline.test(lead) || restart.test(lead) ? {action:"editCumulativeBase",base} : null;
 }
 function editCumulativeBase(base) {
-  const quarterly=quarterlyChart();
-  const bounds=commandBaseBounds(base,quarterly);
   const indices=chartAnalysis.flatMap((entry,index)=>entry.kind==="cumulativeGrowth" ? [index] : []);
   const lines=indices.map(index=>chartAnalysis[index]);
-  const items=chartSeries(chartInputIds());
-  const sources=lines.map(line=>items.find(item=>item.id===line.ids[0]));
+  const quarterly=lines.some(line=>line.quarterly ?? line.ids.some(id=>data.series.find(s=>s.id===id)?.frequency==="Quarterly"));
+  const bounds=commandBaseBounds(base,quarterly);
+  const sources=lines.map(line=>data.series.find(item=>item.id===line.ids[0]));
   const chosen=firstCommonGrowthBase(data.dates,sources,lines,bounds,quarterly,$("end").value);
   if (!chosen) return {error:"Choose a base date on or before the chart’s end with a positive observation for every cumulative series.",keepChart:true};
   const label=quarterly ? `Q${+chosen.slice(5)/3} ${chosen.slice(0,4)}` : month(chosen);
@@ -7018,7 +7047,7 @@ async function showAnchoredPath(command) {
     start=visibleStart<baseMonth && visibleStart>historyStart ? visibleStart : historyStart;
   }
   const label=quarterly ? `Q${+baseMonth.slice(5)/3} ${baseMonth.slice(0,4)}` : month(baseMonth);
-  const entries=series.map((s,colorIndex)=>({kind:command.kind,base:baseMonth,ids:[s.id],colorIndex,sourceRates:[rates[colorIndex]],
+  const entries=series.map((s,colorIndex)=>({kind:command.kind,base:baseMonth,ids:[s.id],quarterly,colorIndex,sourceRates:[rates[colorIndex]],
     sourceUnit:growth ? "cumulative_percent" : "normalized_index",
     label:legendSeriesName(s)+(growth ? " · Cumulative growth since " : " · 100 in ")+label}));
   const trend=command.preTrendFit && (growth ? cumulativePreTrend(command.preTrendFit,entries[0],inputs[0])
@@ -8711,6 +8740,7 @@ function plottedFormatContext() {
   return {total:items.length+analysis.length,rates};
 }
 function formatPlottedSeries(command,items) {
+  if (scatterView && command.type) exitScatter();
   const analysis=plottedAnalysisDatasets();
   const total=items.length+analysis.length;
   if (!total) return {error:"Plot at least one series first."};
@@ -10275,7 +10305,9 @@ function preTrendRequest(input) {
   if (!/\b(?:pre[- ]?(?:tr|pan|cov)|trend|pace)/i.test(input)) return null;
   let text=input.toLowerCase().replace(/[–—−]/g,"-").replace(/["“”]/g,"").replace(/[’'](?=\d{2}\b)/g,"")
     .replace(/\s+/g," ").trim().replace(/[.!?]+$/,"")
-    .replace(/^(?:(?:can|could|would) you |please |pls |now )+/,"")
+    .replace(/(?:,? (?:please|pls|plz))$/,"")
+    .replace(/\bgoing forwards?\b/g,"forward")
+    .replace(/^(?:(?:can|could|would) (?:you|u) |please |pls |now |but[,]? )+/,"")
     .replace(/\bplto\b/g,"plot").replace(/\bshwo\b/g,"show").replace(/\bproejct\b/g,"project")
     .replace(/\bpre[ -]?(?:trnd|tredn|tre nd|treand|trned|trent|tred|trand|trend)(?=line\b|\b)/g,"pre-trend");
   const pandemic=/\bpre[ -]?(?:pandemic|covid(?:-19)?)[ -]trend/.test(text);
@@ -10372,12 +10404,31 @@ async function showPreTrend(request,input) {
   const choice=commandChoiceOverrides?.get(key);
   let target,rate;
   if (request.series) {
+    const plotted=plottedStyleTargets().filter(t=>t.analysis && !["reference","benchmark","trend"].includes(t.analysis.kind));
+    const derived=request.series.match(/^(?:the )?(?:detrended|detrend of) (.+)$/i);
+    let matches=matchPlottedStyleTarget(request.series,plotted);
+    if (derived) {
+      const curated=analystSeriesIndex() && analystIndex.curated(derived[1]);
+      const source=findCommandSeries(typeof curated==="string" && snapshot.series.some(s=>s.id===curated) ? "["+curated+"]" : derived[1],snapshot.series);
+      if (source.error) return {...source,choiceKey:key};
+      const equivalent={pce_detail_price_1:"headline",pce_detail_price_374:"core",cpi_detail_sa0:"cpi",cpi_detail_sa0l1e:"core_cpi"};
+      const logical=id=>equivalent[id] || id;
+      const specific=/\b(?:sa|nsa|seasonally|unadjusted|adjusted)\b/i.test(derived[1]);
+      matches=plotted.filter(t=>t.analysis.kind==="detrend" && t.analysis.ids.some(id=>specific ? id===source.series.id : logical(id)===logical(source.series.id)));
+    }
+    if(matches.length) {
+      const candidates=matches.map((t,i)=>({id:"derived-"+i,name:t.label}));
+      target=matches.length===1 ? matches[0] : matches[candidates.findIndex(c=>c.id===choice)];
+      if(!target)return {error:"Which plotted series should get the pre-trend?",choiceKey:key,candidates};
+    }
+    if(!target) {
     const payrolls=/^(?:(?:total |nonfarm |non-farm |us )*(?:payrolls?|payroll employment|employment|jobs))$/.test(request.series);
     const id=choice || (payrolls ? "payems" : outputPerHourId(request.series));
     const match=findCommandSeries(id ? "["+id+"]" : request.series,snapshot.series);
     if (match.error) return {...match,choiceKey:key};
     target={id:match.series.id,item:match.series};
     rate=payrolls ? "level" : match.rate;
+    }
   } else {
     const targets=plottedStyleTargets().filter(t=>!["reference","benchmark","trend"].includes(t.analysis?.kind));
     if (!targets.length) return {error:"Plot a series before adding a pre-trend."};
@@ -10408,11 +10459,11 @@ async function showPreTrend(request,input) {
   const name=analysis ? analysis.label : legendSeriesName(item);
   // Output per hour is an index. Use its level for the productivity comparison.
   if (!rate && request.series && (id?.startsWith("productivity_") ||
-      (supportsActivityLevels(item) && !/growth|change|rate|inflation|yoy|y\/y/i.test(request.series)))) rate="level";
+      (item && supportsActivityLevels(item) && !/growth|change|rate|inflation|yoy|y\/y/i.test(request.series)))) rate="level";
   if (rate && !commandRateChoice(item,rate,quarterly)) return {error:name+" does not offer that rate."};
   const displayRate=rate || (fresh ? (hasSeriesRates(item) ? "year" : "reported") : $("rate").value);
   const period=request.period || ["2012-01","2019-12"];
-  const line={kind:"trend",preTrend:true,ids,period,style:{line:"dashed",color:"#c5422d"},
+  const line={kind:"trend",preTrend:true,ids,period,quarterly,style:{line:"dashed",color:"#c5422d"},
     ...(analysis ? {seriesInput:structuredClone(analysis),sourceUnit:target.dataset.unit} : {})};
   const source=analysisInput({...line,quarterly},items,displayRate);
   const observed=source?.dates.filter((_,i)=>Number.isFinite(source.values[i])) || [];
@@ -10421,7 +10472,8 @@ async function showPreTrend(request,input) {
   const fitWindow=resolveChartWindow(period,[history]);
   const sample=source.sample.filter(Number.isFinite);
   if (sample.length<2) return {error:"A pre-trend needs at least two observations in the fit period. "+name+
-    " is available for "+chartWindowLabel(history.start,history.end,history)+"."};
+    " is available for "+chartWindowLabel(history.start,history.end,history)+".",keepChart:true,
+    ...(analysis ? {clarification:true,suggestions:["Choose a pre-trend window within "+chartWindowLabel(history.start,history.end,history)]} : {})};
   line.period=fitWindow.period;
   const level=item && selectedSeriesRate(item,displayRate)==="level";
   line.trend=request.method || (level && sample.every(v=>v>0) ? "exponential" : "linear");
@@ -10461,7 +10513,11 @@ async function runChartCommand(input,prepared) {
       return result;
     }
     const output=/output per hour/i.test(input) && outputPerHourId(input);
-    if (output) return runChartCommandOnce("show ["+output+"]",{action:"range",series:"["+output+"]",rate:"level"});
+    if (output) {
+      const add=["select","addChartSeries"].includes(prepared?.action) ||
+        /^(?:(?:please|pls|now|but) )*(?:add|include|overlay|and|also|plus)\b/i.test(input.trim());
+      return runChartCommandOnce((add?"add [":"show [")+output+"]",{action:add?"select":"range",series:"["+output+"]",rate:"level"});
+    }
   }
   const before=chartGenie && data && typeof input==="string" ? {plotted:[...selected,...chartAnalysis.flatMap(entry=>entry.ids)],
     start:$("start").value,end:$("end").value,latest:latest(),automatic:automaticRange} : null;
@@ -10545,7 +10601,10 @@ async function readChartCommand(input,prepared) {
       return {error:"I didn’t recognize that request.",keepChart:true};
     if (measure?.selected) {input=measure.selected; prepared=undefined;}
     const normalized=qualifiedCatalogCommand(input);
-    if (normalized && typeof normalized==="object") return runChartCommandOnce(input,normalized);
+    if (normalized && typeof normalized==="object") {
+      const adding=prepared && ChartCommands.chartRequestIntent(prepared,input)==="add";
+      return runChartCommandOnce(input,adding && normalized.action==="range" && normalized.series ? {...normalized,action:"select"} : normalized);
+    }
     if (normalized && normalized!==input) {
       const original=prepared || await interpretChartGenie(input);
       // A catalog alias for one member must not collapse a requested group.
@@ -10555,6 +10614,10 @@ async function readChartCommand(input,prepared) {
       if(original?.action==="range" && /^\[pce_detail_price_\d+\]$/.test(original.series) &&
           !/[(:]|\b(?:from|as reported|measured in)\b/i.test(input))
         return runChartCommandOnce(input,original);
+      if (["select","addChartSeries"].includes(original?.action) && /^show \[[\w-]+\]$/.test(normalized)) {
+        const series=normalized.slice(5);
+        return runChartCommandOnce("add "+series,{...original,series});
+      }
       const reading=original?.action==="range" && original.series && findCommandSeries(original.series,data.series);
       prepared=reading?.rate && normalized==="show ["+reading.series?.id+"]"
         ? {...original,series:"["+reading.series.id+"]",rate:reading.rate} : undefined;
@@ -10567,7 +10630,9 @@ async function readChartCommand(input,prepared) {
     if (gap) return runChartCommandOnce(gap.make(chosen));
   }
   const rewrite=analystDirectRequest(input);
-  const direct=rewrite && explicitChartDates.test(input) && !explicitChartDates.test(rewrite) ? null : rewrite;
+  const rewritten=rewrite && explicitChartDates.test(input) && !explicitChartDates.test(rewrite) ? null : rewrite;
+  const adding=prepared && ChartCommands.chartRequestIntent(prepared,input)==="add";
+  const direct=adding && /^show \[/.test(rewritten || "") ? rewritten.replace(/^show /,"add ") : rewritten;
   const outcome=direct ? await runChartCommandOnce(direct) : await runChartCommandOnce(input,prepared);
   if (outcome && !outcome.error && !direct) {
     const fuller=analystFullerReading(input,outcome);
@@ -10692,7 +10757,7 @@ async function runChartCommandOnce(input,prepared) {
   let outcome;
   try {
     outcome=await executeSubmittedChartCommand(input,command);
-    if (!outcome.error && scatterView && command && command.action!=="scatterPlot" &&
+    if (!outcome.error && !outcome.keepScatter && scatterView && command && command.action!=="scatterPlot" &&
         primaryPlotCommands.has(command.action) && (command.action!=="range" || command.series)) {
       scatterView=undefined;
       draw();
@@ -10887,8 +10952,13 @@ async function executeSubmittedChartCommand(input,prepared) {
       clarification:true,keepChart:true,suggestions:["Show unemployment count for "+cohort,"Show the unemployment rate for "+cohort,
         "Show employment rate for "+cohort]};
   }
+  if (["clarifyChartType","clarifyChartSeries"].includes(parsedCommand?.action))
+    return {error:parsedCommand.action==="clarifyChartType" ? "Which chart type would you like?" : "Which series would you like to add?",
+      clarification:true,keepChart:true,suggestions:parsedCommand.action==="clarifyChartType" ?
+        ["Show as lines","Show as bars","Make this a scatter"] : ["Add CPI","Add unemployment","Add oil"]};
   if (parsedCommand?.action==="clarifyChartEdit") return {error:"What would you like to change in the chart?",
     clarification:true,keepChart:true,suggestions:["Show the last 5 years","Make it bars","Remove gridlines"]};
+  if (scatterView && ["select","addChartSeries"].includes(parsedCommand?.action)) return addScatterSeries(parsedCommand);
   if (scatterView && parsedCommand?.action==="scatterAxisEdit") return setScatterAxis(parsedCommand);
   if (scatterView && parsedCommand?.action==="scatterAxisInfo") {
     const axis=parsedCommand.axis;
@@ -11750,6 +11820,9 @@ async function executeChartCommand(input,prepared) {
     if (missing.length) note+=" Fewer than two observations in the displayed period for "+items.filter(item=>missing.includes(item.id)).map(legendSeriesName).join(" or ")+".";
     return {message:"Showing "+items.map(legendSeriesName).join(" and ")+"."+note};
   }
+  if (command.action==="removeTrend" && !command.series &&
+      !chartAnalysis.some(line=>line.kind==="trend" && (!command.trend || line.trend===command.trend)))
+    return transformPlottedSeries({action:"overlay",kind:"detrend",trend:command.trend || "linear"});
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
   if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
   const namedPlotOnEmptyChart=!chart?.data.datasets.length && command.series &&

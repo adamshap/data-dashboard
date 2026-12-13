@@ -43,6 +43,7 @@ jobs:
           node automation/tests/test_centered_moving_average.mjs
           node automation/tests/test_chart_axes.js
           node automation/tests/check_axis_requests.mjs
+          node automation/tests/check_interactions.mjs 5000
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js
@@ -65,6 +66,11 @@ jobs:
         run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Check dashboard navigation stability
         run: python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json
+      - name: Check contextual Chart Genie edits
+        run: |
+          node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
+          python automation/tests/check_interactions_browser.py --channel chrome --site _site \
+            --cases "${RUNNER_TEMP}/interaction-cases/regression-cases.json" --output chart-genie-interactions.jsonl
       - name: Check desktop y-axis number controls
         run: python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
@@ -78,6 +84,7 @@ jobs:
           path: |
             chart-genie-replay.json
             dashboard-navigation.json
+            chart-genie-interactions.jsonl
           if-no-files-found: ignore
       - name: Identify the Pages release
         if: github.event_name != 'pull_request'
@@ -162,6 +169,9 @@ jobs:
           VIEWPORT: ${{ matrix.viewport }}
         run: |
           python automation/chart_genie_parser.py
+          node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
+          python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
+            --cases "${RUNNER_TEMP}/interaction-cases/regression-cases.json" --output chart-genie-interactions-live.jsonl
           python automation/tests/check_dashboard_navigation.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" --output dashboard-navigation-live.json
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport "$VIEWPORT" --output chart-genie-live.json
@@ -172,4 +182,5 @@ jobs:
           path: |
             chart-genie-live.json
             dashboard-navigation-live.json
+            chart-genie-interactions-live.jsonl
           if-no-files-found: ignore
