@@ -2149,6 +2149,9 @@ const contributionLabel=s=>({supply:"Supply-driven",demand:"Demand-driven",ambig
 function contributionStackKey(parts) {
   return parts.map(s=>s.id).sort().join(",");
 }
+function inflationCategoryStack(parts) {
+  return parts.length>=2 && parts.every(s=>s.measure_type==="pce_contribution" || s.measure_type==="cpi_contribution");
+}
 function matchingContributionBars(parts) {
   if (parts.length<2) return false;
   const [first]=parts;
@@ -2258,7 +2261,19 @@ function chartDataset(s,dates,rate,chartType,j) {
   };
 }
 function chartDatasets(items,dates,rate,chartType) {
-  return items.map((series,index)=>chartDataset(series,dates,rate,chartType,index));
+  const datasets=items.map((series,index)=>chartDataset(series,dates,rate,chartType,index));
+  // Rank the visible PCE/CPI bars once per view. Keep colors tied to the original
+  // series and leave totals, overlays and explicit stack orders in their slots.
+  const parts=items.filter((_,i)=>datasets[i].stack==="contributions");
+  if (!inflationCategoryStack(parts) || (contributionStack?.manualOrder && contributionStack.key===contributionStackKey(parts)))
+    return datasets;
+  const ranked=datasets.filter(d=>d.stack==="contributions").map(dataset=>{
+    const values=dataset.data.filter(Number.isFinite);
+    const mean=values.length ? values.reduce((sum,v)=>sum+v,0)/values.length : -Infinity;
+    return {dataset,mean};
+  }).sort((a,b)=>b.mean-a.mean);
+  let position=0;
+  return datasets.map(d=>d.stack==="contributions" ? ranked[position++].dataset : d);
 }
 function tooltipSeriesName(s) {
   const names={stl_price_pressures:"Price pressures · St. Louis Fed",cyclical_pce:"Cyclical core PCE · SF Fed",acyclical_pce:"Acyclical core PCE · SF Fed",sticky_cpi:"Sticky CPI · Atlanta Fed",flexible_cpi:"Flexible CPI · Atlanta Fed",core_sticky_cpi:"Core sticky CPI · Atlanta Fed",core_flexible_cpi:"Core flexible CPI · Atlanta Fed",vacancy_unemployment:"V/U",unrate:"Unemployment",real_pce:"Real PCE",real_retail:"Real retail sales",real_business:"Real nonresidential fixed investment",real_intellectual:"Real IP investment",pce_nonhousing_services:"PCE services ex housing/energy",cpi_oer:"CPI owners’ rent",gscpi:"GSCPI",shortage:"Caldara et al. shortages",shortage_labor:"Caldara et al. labor shortages",bbscdi:"Beige Book disruptions",scb_sentiment:"Beige Book bottlenecks",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",ces0500000003:"Hourly pay · Private",wgt_data_overall_overall:"Atlanta wage tracker"};
@@ -7952,6 +7967,8 @@ async function showContributions(command,intent) {
     chartStyles[id]={...chartStyles[id],type:partIds.includes(id) && command.type!=="line"?"bar":"line"};
   }
   for (const [i,{series}] of requested.entries()) applyChartOverlay(series.id,"line",rates[i].resolved,total);
+  if (intent==="replace" && inflationCategoryStack(parts) && contributionStack?.key===contributionStackKey(parts))
+    contributionStack=undefined;
   if (command.component && command.barsOnly && parts.length>1)
     contributionStack={key:contributionStackKey(parts),enabled:true};
   if (range) setCommandDateRange(range);
@@ -8089,13 +8106,18 @@ function reorderStack(command) {
     if (index<0 || index>next.length) return {error:"That stack has "+current.length+" components. Choose a position within the stack."};
     next.splice(index,0,id);
   }
-  if (next.every((id,index)=>id===current[index])) return {message:"The stack already uses that order."};
+  const same=next.every((id,index)=>id===current[index]);
+  const parts=current.map(id=>data.series.find(s=>s.id===id));
+  const key=contributionStackKey(parts);
+  if (same && (!inflationCategoryStack(parts) || (contributionStack?.key===key && contributionStack.manualOrder)))
+    return {message:"The stack already uses that order."};
+  if (inflationCategoryStack(parts)) contributionStack={key,enabled:true,manualOrder:true};
   for (const dataset of datasets)
     if (!chartStyles[dataset.seriesId]?.color)
       chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
   const stacked=new Set(current);
   let cursor=0;
-  applySelection(selected.map(id=>stacked.has(id) ? next[cursor++] : id));
+  applySelection(selected.map(id=>stacked.has(id) ? next[cursor++] : id),{preserveDateRange:true});
   const names=next.map(id=>labels[current.indexOf(id)]);
   return {message:"Stack order from the base: "+names.join(", ")+
     (["ascending","descending","magnitude","magnitudeAscending"].includes(command.by) ? " (latest visible values)." : ".")};
@@ -10425,7 +10447,47 @@ async function runChartCommand(input,prepared) {
   }
   return outcome;
 }
+function conversationalChartText(input) {
+  // Treat "Clear. Chart ..." as a replacement, keeping the old chart if lookup fails.
+  let text=input.replace(/^\s*(?:clear|reset)(?: the chart)?\s*[.;,]\s*(?=(?:chart|show|plot|graph|display)\s)/i,"")
+    .replace(/\blabou?r[\s-]*market[\s-]*(?=participation\b)/gi,"labor force ");
+  // An unqualified numeric axis on a time series means the value axis.
+  if (!scatterView && /\baxis\b.*\b(?:from|between|at|to)\b/i.test(text)) {
+    text=text.replace(/\bhave ((?:the )?(?:(?:left|right) )?(?:y[- ]?)?axis) (?:go|run|span) /i,"set $1 ")
+      .replace(/^((?:please )?(?:(?:set|make|let|change|adjust|start|begin|end) )?(?:the )?)axis\b/i,"$1y-axis")
+      .replace(/^(?:set|change|adjust) (?:the )?((?:(?:left|right) )?y[- ]?axis) from (zero|[+-]?\d+(?:\.\d+)?%?)[.!?]?$/i,"start the $1 at $2");
+  }
+  return text;
+}
+function participationBreakdown(input) {
+  const text=input.toLowerCase().replace(/[’']s\b/g,"").replace(/[.!?]+$/,"").trim();
+  const match=text.match(/^(?:(?:please )?(add|include|show|plot|graph|chart|display|compare) )?(?:(all (?:types|groups|categories|measures) of) )?(women|men|female|male) (?:labou?r(?: force)? participation(?: rates?)?|lfpr)( by education(?: level)?)?$/);
+  if (!match || !(match[2] || match[4])) return null;
+  const sex=["women","female"].includes(match[3]) ? "women" : "men";
+  // These four groups partition ages 25+. The other education series are subsets.
+  const groups=["less than high school","high school no college","some college or associate degree","bachelor's degree or higher"];
+  return {action:"demographics",measure:"participation",sex,groups:groups.map(group=>sex+" with "+group),
+    addToChart:match[1]==="add" || match[1]==="include"};
+}
 async function readChartCommand(input,prepared) {
+  if (chartGenie && input && prepared?.action!=="chartText") {
+    const text=conversationalChartText(input);
+    if (text!==input) {input=text;prepared=undefined;}
+    const breakdown=participationBreakdown(input);
+    if (breakdown) {
+      const result=await runChartCommandOnce(input,breakdown);
+      if (!result.error) result.message="Showing labor force participation by education for "+breakdown.sex+" age 25 and older.";
+      return result;
+    }
+    const labor=input.match(/^(?:please )?(?:(?:show|plot|chart|graph|display|add) )?(women|men)(?:[’']s)? labou?r(?: market)?[.!?]*$/i);
+    if (labor) {
+      const group=labor[1].toLowerCase(), suffix=group==="women" ? "00002" : "00001";
+      const choiceLabels={["lns113"+suffix]:"Labor force participation rate",
+        ["lns123"+suffix]:"Employment-population ratio",["lns140"+suffix]:"Unemployment rate"};
+      return runChartCommandOnce(input,{action:"catalogSeriesChoice",reason:"Which labor market measure for "+group+"?",
+        candidates:Object.keys(choiceLabels),choiceLabels,addToChart:/\badd\b/i.test(input)});
+    }
+  }
   // "End in 2019" is the same request as "through 2019".
   const ending=chartGenie && typeof input==="string" && !prepared &&
     input.match(/^\s*(?:end|ending|stop|stopping)(?: (?:it|this|the chart|the graph))? (?:in|at|on|with) (.+)$/i);
@@ -11263,9 +11325,10 @@ async function executeChartCommand(input,prepared) {
     return {message:"Moved the start date to "+first+", the first plotted observation."};
   }
   if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
-  const gdpContributions=parsed?.action==="contributions" && parsed.target==="gdp";
+  // A breakdown can also match the catalog names of several individual contributions.
+  const breakdownRequest=parsed?.action==="contributions";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    explicitSeries || gdpContributions || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || parsed?.allPlotted ||
+    explicitSeries || breakdownRequest || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || parsed?.allPlotted ||
       ["industry","demographics","spendingRanking","followUpPeriod","editTrendStart","chooseTrendStart","scatterPlot","scatterRegression","scatterExit"].includes(parsed?.action) || parsed?.datedTrend ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {

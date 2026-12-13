@@ -27,6 +27,11 @@ SNAPSHOT = """async text => {
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
         selected, rendered: rendered.map(line => line.seriesId),
         axes: rendered.map(line => line.yAxisID),
+        stackMeans: rendered.filter(line => line.stack === "contributions").map(line => {
+            const observed = line.data.filter(Number.isFinite);
+            return observed.reduce((total, value) => total + value, 0) / observed.length;
+        }),
+        yRange: [chart.scales.y?.min, chart.scales.y?.max],
         analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize, base}) =>
             ({kind, ids, level, growth, window, frequency, annualize, base})),
         rates: chartRates, scatterX: scatterView?.x?.id,
@@ -82,6 +87,11 @@ def check_result(result, expected):
                                and len(result["rendered"]) == len(result["projectionVintages"])),
         "histogram": result["histogram"] == expected.get("histogram"),
     }
+    if "stackByAverage" in expected:
+        means = result["stackMeans"]
+        statements["stackByAverage"] = len(means) == expected["stackByAverage"] and means == sorted(means, reverse=True)
+    if "yRange" in expected:
+        statements["yRange"] = result["yRange"] == expected["yRange"]
     if "months" in expected:
         start, end = (item.split("-")[:2] for item in (result["start"], result["end"]))
         duration = 12 * (int(end[0]) - int(start[0])) + int(end[1]) - int(start[1])
