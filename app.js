@@ -128,6 +128,12 @@ if(savedView) {
   const labelText=Object.entries(savedView.chartText?.seriesLabelText || {}).filter(([key,text])=>
     /^(?:series|analysis):.{1,320}$/.test(key) && typeof text==="string" && text.trim() && text.length<=120);
   if (labelText.length) chartText.seriesLabelText=Object.fromEntries(labelText);
+  const hiddenLabels=Object.entries(savedView.chartText?.hiddenSeriesLabels || {}).filter(([key,value])=>
+    /^(?:series|analysis):.{1,320}$/.test(key) && value===true);
+  if(hiddenLabels.length)chartText.hiddenSeriesLabels=Object.fromEntries(hiddenLabels);
+  const hiddenTitles=Object.entries(savedView.chartText?.hiddenAxisTitles || {}).filter(([key,value])=>
+    /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|(?:treasury|recession):y)$/.test(key) && value===true);
+  if(hiddenTitles.length)chartText.hiddenAxisTitles=Object.fromEntries(hiddenTitles);
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
@@ -962,10 +968,12 @@ function labeledAxes(scales,size) {
       axis.title={...axis.title,display:true,text:chartText[key],font:{...axis.title?.font,family:"Source Sans",size}};
     if (customSize && axis.title?.display)
       axis.title={...axis.title,font:{...axis.title.font,size:Math.round(customSize*size/12)}};
+    if(chartText.hiddenAxisTitles?.[key])axis.title={...axis.title,display:false};
   }
   for (const [id,axis] of vertical) {
     const title=chartText.extraAxisTitles?.[id];
     if (title) axis.title={...axis.title,display:true,text:title,font:{family:"Source Sans",size}};
+    if(chartText.hiddenAxisTitles?.[id])axis.title={...axis.title,display:false};
   }
   return scales;
 }
@@ -2459,6 +2467,7 @@ function applyAuxiliaryAxisStyles(scales,view,defaultSize) {
   axis.editableTitle ||= {...axis.title};
   const title=chartText.extraAxisTitles?.[view+":y"];
   axis.title=title ? {...axis.editableTitle,display:true,text:title} : {...axis.editableTitle};
+  if(chartText.hiddenAxisTitles?.[view+":y"])axis.title={...axis.title,display:false};
   return applyAxisTickSizes(scales,view,1,defaultSize);
 }
 function chartAxisEditTarget(instance,{x,y},view) {
@@ -3155,6 +3164,7 @@ const directSeriesLabelsPlugin={
       if (i<0) return [];
       const key=dataset.isAnalysis ? "analysis:"+(chartAnalysis[dataset.analysisIndex]?.label || dataset.label) :
         "series:"+dataset.seriesId;
+      if(chartText.hiddenSeriesLabels?.[key])return [];
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
       return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
@@ -4935,20 +4945,23 @@ function openChartEditMenu(target,anchor,instance) {
     const seriesLabel=target.kind==="seriesLabel";
     const label=seriesLabel ? "Series label" : target.key==="x" ? "X-axis label" : "Y-axis label";
     axisEditMenu.setAttribute("aria-label","Edit "+label.toLowerCase());
-    axisEditMenu.innerHTML='<form><label>'+label+'<input type="text" maxlength="120" autofocus></label><button type="submit">Apply</button></form>';
+    axisEditMenu.innerHTML='<form><label>'+label+'<input type="text" maxlength="120" autofocus></label><button type="submit">Apply</button><button type="button" class="style-remove">Delete label</button></form>';
     const form=axisEditMenu.querySelector("form"), input=form.querySelector("input");
     input.value=target.text;
     form.onsubmit=event=>{
       event.preventDefault();
       const before=captureChartEdit(), text=input.value.trim();
       if (seriesLabel) {
+        delete chartText.hiddenSeriesLabels?.[target.key];
         const labels=chartText.seriesLabelText ||= {};
         if (text) labels[target.key]=text;
         else delete labels[target.key];
       } else if (target.key) {
+        delete chartText.hiddenAxisTitles?.[target.key];
         if (text) chartText[target.key]=text;
         else delete chartText[target.key];
       } else {
+        delete chartText.hiddenAxisTitles?.[target.id];
         const titles=chartText.extraAxisTitles ||= {};
         if (text) titles[target.id]=text;
         else delete titles[target.id];
@@ -4959,6 +4972,17 @@ function openChartEditMenu(target,anchor,instance) {
         instance.update("none");
         rememberViewPreferences();
       } else draw();
+      rememberChartEdit(before);
+    };
+    form.querySelector('button[type="button"]').onclick=()=>{
+      const before=captureChartEdit();
+      if(seriesLabel)(chartText.hiddenSeriesLabels ||= {})[target.key]=true;
+      else (chartText.hiddenAxisTitles ||= {})[target.key || target.id]=true;
+      axisEditMenu.close();
+      if(target.auxiliaryView && instance.canvas){
+        applyAuxiliaryAxisStyles(instance.config.options.scales,target.auxiliaryView);
+        instance.update("none");rememberViewPreferences();
+      }else draw();
       rememberChartEdit(before);
     };
   }
@@ -11721,6 +11745,7 @@ async function executeChartCommand(input,prepared) {
     if (command.text.length>120) return {error:"Use 120 characters or fewer for the "+name+".",keepChart:true};
     if (command.clear) delete chartText[command.key];
     else chartText[command.key]=command.text;
+    delete chartText.hiddenAxisTitles?.[command.key];
     draw();rememberViewPreferences();
     return {message:command.clear ? "Reset the "+name+"." : "Updated the "+name+".",keepChart:true};
   }

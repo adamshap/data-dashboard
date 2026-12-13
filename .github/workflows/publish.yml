@@ -76,7 +76,9 @@ jobs:
           python automation/tests/check_interactions_browser.py --channel chrome --site _site \
             --cases "${RUNNER_TEMP}/interaction-round2/regression-cases.json" --output chart-genie-round2.jsonl
       - name: Check desktop y-axis number controls
-        run: python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
+        run: |
+          python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
+          python automation/tests/check_label_deletion.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
         timeout-minutes: 45
         run: |
@@ -174,6 +176,9 @@ jobs:
           VIEWPORT: ${{ matrix.viewport }}
         run: |
           python automation/chart_genie_parser.py
+          if [ "$VIEWPORT" = desktop ]; then
+            python automation/tests/check_label_deletion.py --channel chrome --release "$EXPECTED_RELEASE"
+          fi
           node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
           python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
             --cases "${RUNNER_TEMP}/interaction-cases/regression-cases.json" --output chart-genie-interactions-live.jsonl
