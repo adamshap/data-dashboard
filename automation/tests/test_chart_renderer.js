@@ -66,6 +66,32 @@ for (const request of ["put GDP on the X axis", "change the right axis minimum t
 console.log(seen.size + " chart-title and axis-label phrasings passed.");
 
 const app = contents("app.js");
+{
+  const {parse,extend}=vm.runInNewContext(app.slice(app.indexOf("function preTrendRequest("),
+    app.indexOf("async function showPreTrend("))+"\n({parse:preTrendRequest,extend:extendPreTrend})",{ChartCommands:helper});
+  for (const text of ["show the 2005-2010 pre trend","plot a pretrend between 2005 and 2010",
+      "add 2005–10 pre-trend","pre trend 2005 through 2010","extend the 2005-2010 trend forward"]) {
+    const request=parse(text);
+    assert.deepEqual(Array.from(request.period),["2005-01","2010-12"]);
+    assert.equal(request.series,"",text);
+  }
+  assert.ok(parse("show the 2010-2005 pretrend").error);
+  assert.equal(parse("add a linear trend from 2005 to 2010"),null);
+  assert.equal(parse("show CPI trend bar chart"),null);
+  // An extreme post-period observation cannot affect the fit, and the line
+  // should neither run backward nor continue past the last actual observation.
+  for (const log of [false,true]) {
+    const sample=[null,2,4,log ? 8 : 6,null,null,null];
+    const values=[1,...sample.slice(1,4),null,1e6,null];
+    const fit=helper.transform({kind:"trend",trend:log ? "exponential" : "linear"},values,sample);
+    assert.equal(fit[5],null);
+    const slope=extend(fit,values,log);
+    assert.equal(fit[0],null);
+    assert.equal(fit[6],null);
+    assert.ok(Math.abs(slope-(log ? Math.log(2) : 2))<1e-10);
+    assert.ok(Math.abs(fit[5]-(log ? 32 : 10))<1e-10);
+  }
+}
 assert.doesNotMatch(app, /https:\/\/chart-genie-(?:engine|standby)\.chart-genie-engine\.workers\.dev/);
 assert.match(app, /import\("\.\/assets\/chart-command-parser\.mjs\?v="\+/);
 assert.match(contents("chart-genie.html"), /assets\/chart-commands\.js/);

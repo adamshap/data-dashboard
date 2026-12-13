@@ -188,7 +188,7 @@ function spendingPricePairs() {
   return pairs;
 }
 function supportsActivityLevels(s) {
-  return s.quantity_index || housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
+  return s.quantity_index || (typeof chartGenie!=="undefined" && chartGenie && s.id.startsWith("productivity_")) || housingLevelSeries.has(s.id) || (s.chart_only && ["nominal_activity","pce_detail"].includes(s.measure_type)) ||
     (s.measure_type==="real_activity" && ["Households","Businesses"].includes(s.family) && /dollars/.test(s.level_unit || "")) ||
     (typeof chartGenie!=="undefined" && chartGenie && s.id.startsWith("real_") && spendingPricePairs().has(s.id));
 }
@@ -6120,7 +6120,8 @@ function analysisLabel(command, names, period) {
     case "reference": return formatAnalysisValue(command.level)+"% "+(command.target ? "target" : "reference");
     case "alternateRate": return name+" · "+command.rateLabel;
     case "relative": return name+" minus its "+analysisPeriod(...period)+" average";
-    case "trend": return name+" · "+command.trend+" trend"+suffix;
+    case "trend": return command.preTrend ? "Pre-trend"+suffix+(selected.length>1 ? " · "+name : "") :
+      name+" · "+command.trend+" trend"+suffix;
     case "hpTrend": case "hpCycle": return name+" · HP "+(command.kind==="hpTrend"?"trend":"cycle")+
       (command.lambda===undefined?"":" (λ = "+formatAnalysisValue(command.lambda)+")")+suffix;
     case "relativeTrailing": case "trailingCycle": return name+" minus "+command.years+"-year trailing average"+suffix;
@@ -6445,10 +6446,11 @@ function deriveChartValues(command, items, rate) {
   const quarterly=command.quarterly ?? quarterlyChart();
   const fitted=ChartCommands.transform({...command,quarterly,
     window:command.frequency==="year" ? command.window*(quarterly?4:12) : command.window},input.values,input.sample,input.other,input.dates);
+  const slope=command.preTrend ? extendPreTrend(fitted,input.values,command.trend==="exponential") : undefined;
   const values=fitted.map((value,i)=>Number.isFinite(value) &&
     (!command.displayStart || input.dates[i]>=command.displayStart) &&
     (!command.displayEnd || input.dates[i]<=command.displayEnd) ? value : null);
-  return {input,values};
+  return {input,values,slope};
 }
 const removedComponentKinds={
   relative:"benchmark",relativeTrailing:"trailingTrend",trailingCycle:"trailingTrend",
@@ -10076,7 +10078,149 @@ function releaseInheritedDateRange(input,outcome,before) {
     draw();
   }
 }
+// A pre-trend has a fixed estimation window and a longer display window.
+function preTrendRequest(input) {
+  if (!/\bpre[ -]?(?:(?:covid(?:-19)?|pandemic)[ -])?trend(?:line)?\b/i.test(input) &&
+      !(/\btrend(?:line)?\b/i.test(input) && /\b(?:extend|project|extrapolate)\b/i.test(input))) return null;
+  let text=input.toLowerCase().replace(/[–—−]/g,"-").replace(/["“”]/g,"").replace(/\s+/g," ").trim()
+    .replace(/[.!?]+$/,"").replace(/^(?:(?:can|could|would) you |please |now )+/,"");
+  if (/^(?:remove|delete|drop|hide|clear|take off) (?:the |that |my )?pre[ -]?(?:(?:covid|pandemic)[ -])?trend(?: ?lines?)?$/.test(text))
+    return {remove:true};
+  if (/^(?:remove|delete|hide|style|rename|color|label|detrend)\b/.test(text)) return null;
+  const pandemic=/\bpre[ -]?(?:pandemic|covid)/.test(text);
+  const method=/\b(?:log[ -]?linear|exponential|compound growth)\b/.test(text) ? "exponential" :
+    /\b(?:linear|straight[ -]line)\b/.test(text) ? "linear" : null;
+  const date=String.raw`(?:\d{4}(?:-\d{2}|[ -]?q[1-4])?|q[1-4] \d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{4})`;
+  const range=new RegExp(String.raw`\b(?:(?:from|between|over|using|during|for|based on|fitted to) )?(${date})\s*(?:-|to|through|thru|and|until)\s*(${date}|\d{2})\b`);
+  const match=text.match(range);
+  const period=match && ChartCommands.bounds(match.slice(1,3));
+  if (!period && (match || !pandemic || /\b\d{4}\b/.test(text)))
+    return {error:"Give the start and end of the fit, for example “add the 2005–2010 pre-trend”."};
+  text=text.replace(range," ").replace(/\b(?:log[ -]?linear|exponential|compound growth|linear|straight[ -]line)\b/," ")
+    .replace(/\b(?:pre[ -]?(?:(?:covid(?:-19)?|pandemic)[ -])?)?trend(?: ?line)?\b/," ")
+    .replace(/\b(?:and )?(?:extend|project|extrapolate|carry) (?:it |the trend )?(?:forward|through today|to today|out)\b/," ")
+    .replace(/\s+/g," ").trim()
+    .replace(/^(?:(?:show(?: me)?|plot|draw|chart|add|overlay|fit|include|give me|display|put|project|extend|extrapolate|the|a|an|for|on|of|to)(?: |$))+/,"")
+    .replace(/(?:^| )(?:with|including|plus|and|add|show|a|an|the|its|for|from|using|over|on|to|,)(?: (?:a|an|the|its|add|show|with|from|for|over|using))*$/,"")
+    .replace(/(?:^| )(?:forward|through today|to today)$/,"").replace(/[, ]+$/,"");
+  return {period,method,series:/^(?:this(?: series| line)?|it|that|current series)$/.test(text) ? "" : text};
+}
+function outputPerHourId(input) {
+  const name=input.toLowerCase().replace(/^(?:show(?: me)?|plot|graph|chart|display) (?:the )?/,"")
+    .replace(/[.:,?!]/g,"").replace(/\b(?:real|sector|of all persons|for all workers|in the|in levels?|index|worked)\b/g," ")
+    .replace(/\s+/g," ").trim();
+  if (!/\boutput per hour\b/.test(name)) return null;
+  const sector=name.replace("output per hour","").trim().replace(/non[- ]farm/,"nonfarm");
+  return ({"":"productivity_nonfarm","business":"productivity_business","nonfarm business":"productivity_nonfarm",
+    "nonfarm":"productivity_nonfarm","manufacturing":"productivity_manufacturing"})[sector];
+}
+// Reuse the ordinary least-squares fit. Extend its slope in levels or log levels.
+// Later observations determine the endpoint only, never the fitted slope.
+function extendPreTrend(fitted,values,log) {
+  const first=fitted.findIndex(Number.isFinite),last=fitted.findLastIndex(Number.isFinite);
+  if (first<0 || first===last) return;
+  const slope=(log ? Math.log(fitted[last]/fitted[first]) : fitted[last]-fitted[first])/(last-first);
+  const end=values.findLastIndex(Number.isFinite);
+  for (let i=last+1;i<=end;i++) {
+    const value=log ? fitted[last]*Math.exp(slope*(i-last)) : fitted[last]+slope*(i-last);
+    if (Number.isFinite(value)) fitted[i]=value;
+  }
+  return slope;
+}
+async function showPreTrend(request,input) {
+  if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
+  if (request.error) return request;
+  if (request.remove) {
+    const count=chartAnalysis.length;
+    for (let i=count-1;i>=0;i--) if (chartAnalysis[i].preTrend) chartAnalysis.splice(i,1);
+    if (count===chartAnalysis.length) return {error:"There is no pre-trend on this chart."};
+    draw();renderSources();
+    return {message:"Removed the pre-trend."};
+  }
+  if (scatterView || briefingView || treasuryCurveQuery || recessionQuery)
+    return {error:"Open a time-series chart first."};
+  const snapshot=data;
+  const key="pretrend:"+input.toLowerCase();
+  const choice=commandChoiceOverrides?.get(key);
+  let target,rate;
+  if (request.series) {
+    const id=choice || outputPerHourId(request.series);
+    const match=findCommandSeries(id ? "["+id+"]" : request.series,snapshot.series);
+    if (match.error) return {...match,choiceKey:key};
+    target={id:match.series.id,item:match.series};
+    rate=match.rate;
+  } else {
+    const targets=plottedStyleTargets().filter(t=>!["reference","benchmark","trend"].includes(t.analysis?.kind));
+    if (!targets.length) return {error:"Plot a series before adding a pre-trend."};
+    const candidates=targets.map((t,i)=>({id:t.id || "derived-"+i,name:t.label}));
+    target=targets.length===1 ? targets[0] : targets[candidates.findIndex(c=>c.id===choice)];
+    if (!target) return {error:"Which series should get the pre-trend?",choiceKey:key,candidates};
+  }
+  const {id,item,analysis}=target;
+  const fresh=id && !selected.includes(id);
+  const ids=analysis ? analysis.ids : [id];
+  try {await DashboardData.ensure(snapshot,ids);}
+  catch {return {error:"Could not load the series for the pre-trend."};}
+  if (data!==snapshot) return {error:"The data just updated. Run the command again."};
+  const quarterly=fresh ? item.frequency==="Quarterly" : quarterlyChart();
+  const items=fresh ? [item] : chartSeries(chartInputIds());
+  const name=analysis ? analysis.label : legendSeriesName(item);
+  // Output per hour is an index. Use its level for the productivity comparison.
+  if (!rate && id?.startsWith("productivity_") && request.series) rate="level";
+  if (rate && !commandRateChoice(item,rate,quarterly)) return {error:name+" does not offer that rate."};
+  const displayRate=rate || (fresh ? (hasSeriesRates(item) ? "year" : "reported") : $("rate").value);
+  const period=request.period || [$("start").value,"2019-12"];
+  if (period[0]>period[1]) return {error:"Choose a pre-pandemic fit period ending in 2019, such as 2012–2019."};
+  const line={kind:"trend",preTrend:true,ids,period,style:{line:"dashed",color:"#c5422d"},
+    ...(analysis ? {seriesInput:structuredClone(analysis),sourceUnit:target.dataset.unit} : {})};
+  const source=analysisInput({...line,quarterly},items,displayRate);
+  const observed=source?.dates.filter((_,i)=>Number.isFinite(source.values[i])) || [];
+  if (!observed.length) return {error:"No observations are available for this series."};
+  const history=chartWindowLine(name,observed,quarterly,item?.frequency==="Annual");
+  const fitWindow=resolveChartWindow(period,[history]);
+  const sample=source.sample.filter(Number.isFinite);
+  if (sample.length<2) return {error:"A pre-trend needs at least two observations in the fit period. "+name+
+    " is available for "+chartWindowLabel(history.start,history.end,history)+"."};
+  line.period=fitWindow.period;
+  const level=item && selectedSeriesRate(item,displayRate)==="level";
+  line.trend=request.method || (level && sample.every(v=>v>0) ? "exponential" : "linear");
+  if (line.trend==="exponential" && sample.some(v=>v<=0))
+    return {error:"A log-linear pre-trend needs positive values. Try a linear pre-trend."};
+  const existing=chartAnalysis.findIndex(x=>x.preTrend && x.ids[0]===ids[0] && x.seriesInput?.label===analysis?.label);
+  if (!fresh && existing<0 && chartAnalysis.length>=5) return {error:"Remove an analysis line before adding another."};
+  if (fresh) {
+    const result=await showBriefingChart({broadTopics:[id],rate});
+    if (result.error) return result;
+  } else if (rate) chartRates[id]=rate;
+  line.label=analysisLabel(line,[name],line.period);
+  if (!fresh && existing>=0) chartAnalysis[existing]=line;
+  else chartAnalysis.push(line);
+  const end=history.end;
+  const start=!fresh && $("start").value<line.period[0] ? $("start").value : line.period[0];
+  setCommandDateRange([start,!fresh && $("end").value>end ? $("end").value : end]);
+  lastChartPlot={kind:"analysis",label:line.label};
+  draw();renderSources();
+  const log=line.trend==="exponential";
+  const fit=deriveChartValues(line,chartSeries(chartInputIds()),$("rate").value);
+  const growth=log && Number.isFinite(fit?.slope) ? " ("+(100*Math.expm1(fit.slope*(quarterly?4:12))).toFixed(1)+"% per year)" : "";
+  const extended=end>line.period[1] ? " and extended through "+chartDateLabel(end) : "";
+  const notice=fitWindow.notice ? "Available dates are "+chartWindowLabel(history.start,history.end,history)+". " : "";
+  return {message:notice+(log ? "Log-linear" : "Linear")+" pre-trend fitted over "+
+    analysisPeriod(...line.period)+growth+extended+"."};
+}
 async function runChartCommand(input,prepared) {
+  if (chartGenie && input && prepared?.action!=="chartText") {
+    const request=preTrendRequest(input);
+    if (request) {
+      const before=captureChartEdit();
+      const result=await showPreTrend(request,input);
+      if (result.error) return {...result,keepChart:true};
+      rememberChartEdit(before);
+      return result;
+    }
+    const output=/output per hour/i.test(input) && outputPerHourId(input);
+    if (output) return runChartCommandOnce("show ["+output+"]",{action:"range",series:"["+output+"]",rate:"level"});
+  }
   const before=chartGenie && data && typeof input==="string" ? {plotted:[...selected,...chartAnalysis.flatMap(entry=>entry.ids)],
     start:$("start").value,end:$("end").value,latest:latest(),automatic:automaticRange} : null;
   const outcome=await readChartCommand(input,prepared);
@@ -11754,6 +11898,7 @@ function initChartCommands() {
       buttonFor("Add a 4-period moving average of this series","","Moving average"),
       ...(chartGenie ? [buttonFor("36m ar","","36-month annualized change")] : []),
       buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
+      ...(chartGenie ? [buttonFor("Add the 2005–2010 pre-trend","","Pre-trend")] : []),
       buttonFor("Detrend this series using a linear trend","","Detrend"),
       buttonFor("Add the HP trend of this series","","HP Filter"),
       ...(chartGenie ? [buttonFor("Residualize CPI inflation on unemployment and the federal funds rate","","Residualize")] : []),
