@@ -42,6 +42,7 @@ jobs:
           node automation/tests/test_residualization_requests.js
           node automation/tests/test_centered_moving_average.mjs
           node automation/tests/test_chart_axes.js
+          node automation/tests/check_axis_requests.mjs
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js

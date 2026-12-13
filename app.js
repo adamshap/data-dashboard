@@ -1693,7 +1693,11 @@ function clearCustomChartText() {
   for (const key of Object.keys(chartText)) delete chartText[key];
 }
 function applySelection(next,{preserveDateRange=false,newChart=false}={}) {
-  if (newChart) clearCustomChartText();
+  if (newChart) {
+    clearCustomChartText();
+    for(const id of Object.keys(chartAxes)) delete chartAxes[id];
+    for(const id of Object.keys(chartYBounds)) delete chartYBounds[id];
+  }
   pendingSelection=null;
   $("chart-feedback").textContent="";
   const followLatest = !preserveDateRange && $("end").value === latest();
@@ -2441,6 +2445,8 @@ function setValueTickSize(scale,size) {
 }
 function applyAxisTickSizes(scales,view,factor=1,defaultSize) {
   for (const [id,scale] of Object.entries(scales)) {
+    const limits=chartYBounds[view+":"+id];
+    if(limits) Object.assign(scale,limits);
     const size=chartText.valueLabelSizes?.[view+":"+id] ?? defaultSize;
     if (size!==undefined) setValueTickSize(scale,Math.round(size*factor));
   }
@@ -9571,6 +9577,26 @@ function setAxisTitleFont(command) {
   rememberChartEdit(before);
   return {message:reset ? label+" returned to its default size." : label+" font size is "+next+" px."};
 }
+function setAxisTickFont(command) {
+  const view=scatterView ? "scatter" : briefingView ? "briefing" : null;
+  const axis=command.key==="x" ? chart?.scales.x : Object.values(chart?.scales || {}).find(scale=>
+    scale.axis==="y" && scale.options.display!==false && scale.position===(command.key==="right"?"right":"left"));
+  if(!axis)return {error:"Plot a series on that axis first.",keepChart:true};
+  if(!Number.isFinite(command.size))return {error:"Give a font size, such as 16 px.",keepChart:true};
+  const before=captureChartEdit(),size=Math.max(10,Math.min(28,command.size));
+  if(!view && command.key==="x")chartText.dateLabelSize=size;
+  else (chartText.valueLabelSizes ||= {})[view ? view+":"+axis.id : axis.id]=size;
+  draw();rememberViewPreferences();rememberChartEdit(before);
+  return {message:"Set the axis numbers to "+size+" px.",keepChart:true};
+}
+function scaleAxisRange(command) {
+  const side=command.axis==="right"?"right":"left";
+  const axes=Object.values(chart?.scales || {}).filter(s=>s.axis==="y" && s.options.display!==false && s.position===side);
+  if(axes.length!==1)return {error:"Choose the left or right axis with one visible scale.",clarification:true,keepChart:true};
+  if(!Number.isFinite(command.factor) || command.factor<=0)return {error:"Choose a range change that leaves a positive width.",keepChart:true};
+  const axis=axes[0],center=(axis.min+axis.max)/2,half=(axis.max-axis.min)*command.factor/2;
+  return setChartYAxisBounds({action:"yAxisBounds",axis:command.axis,min:center-half,max:center+half});
+}
 
 const gridlineObject="(?:(?:all (?:of )?)?(?:the )?(?:(?:both )?horizontal and vertical |background |plot |chart )?grid(?:s|[- ]?l(?:ines?|iens?))?)";
 const hideGridlineRequest=new RegExp("^(?:"+
@@ -10470,6 +10496,10 @@ function participationBreakdown(input) {
     addToChart:match[1]==="add" || match[1]==="include"};
 }
 async function readChartCommand(input,prepared) {
+  if(chartGenie && /\b(?:axis|scale|xaxis|yaxis|y1|y2|axix|aixs|axsi)\b/i.test(input)) {
+    const axis=(await chartCommandParser()).axisRequest?.(input,{scatter:Boolean(scatterView)});
+    if(axis)return runChartCommandOnce(input,axis);
+  }
   if (chartGenie && input && prepared?.action!=="chartText") {
     const text=conversationalChartText(input);
     if (text!==input) {input=text;prepared=undefined;}
@@ -10585,9 +10615,12 @@ async function runChartCommandOnce(input,prepared) {
   }
   const gridlines=prepared?.action==="chartGridlines" ? prepared : chartGridlineRequest(input);
   if (gridlines) return setChartGridlines(gridlines.hidden);
+  if(prepared?.action==="axisTickFont")return setAxisTickFont(prepared);
   const axisFont=prepared?.action==="axisTitleFont" ? prepared : chartAxisFontRequest(input);
   if (axisFont) return setAxisTitleFont(axisFont);
-  const chartLabel=ChartCommands.chartLabelRequest(input);
+  const chartLabel=prepared?.action==="chartText" ? prepared :
+    ["yAxisBounds","axisRangeScale","axisClarification","axis","scatterAxisEdit"].includes(prepared?.action)
+      ? null : ChartCommands.chartLabelRequest(input);
   const undo = prepared?.action==="undoChart" || /^undo(?: (?:that|the last)(?: change|switch|removal)?)?[.!?]*$/i.test(input.trim());
   if (undo) return undoChartEdit();
   if (chartGenie && /^(?:reset|clear|start over|start again)(?: (?:the |this |my )?(?:chart|graph|view))?[.!?]*$/i.test(input.trim()))
@@ -10646,7 +10679,8 @@ async function runChartCommandOnce(input,prepared) {
   const tradeAddition=prepared?.action==="select" &&
     /^\[(?:bopgstb|trade_balance_ex_gold(?:_oil)?|ai_sensitive_imports)\]$/.test(prepared.series) ? prepared : null;
   const cumulative=!scatterView && cumulativeBaseRequest(input,chartAnalysis.some(line=>line.kind==="cumulativeGrowth"));
-  const command=chartLabel || (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) ||
+  const command=chartLabel || (prepared?.action==="scatterAxisEdit" && prepared) ||
+    (scatterView && (ScatterLabels.parse(input) || ScatterEdits.parse(input))) ||
     cumulative || (chartGenie && !scatterView && (educationEarningsFollowup(input) || await plottedDemographicConversation(input))) ||
     participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
     (prepared!==undefined ? prepared : await interpretChartGenie(input));
@@ -11196,7 +11230,9 @@ function requestPlotAppearance(command,target) {
 }
 function setChartYAxisBounds(command) {
   if (!chart?.data?.datasets.length) return {error:"Plot a series before setting axis limits."};
-  const datasets=chart.data.datasets.filter(dataset=>dataset.data.some(Number.isFinite));
+  const datasets=chart.data.datasets.map(dataset=>({...dataset,yAxisID:dataset.yAxisID || "y",
+    data:dataset.data.map(point=>point!==null && typeof point==="object" ? point.y : point)}))
+    .filter(dataset=>dataset.data.some(Number.isFinite));
   const axes=[...new Set(datasets.map(dataset=>dataset.yAxisID))].filter(id=>chart.scales[id]?.options.display);
   const side=command.axis==="right" ? "right" : "left";
   const matching=axes.filter(id=>chart.scales[id].position===side);
@@ -11206,18 +11242,20 @@ function setChartYAxisBounds(command) {
   if (!id) return {error:matching.length ? "More than one scale is on that side. Move a series to the other side first."
     : "Plot a series on the "+side+" axis first."};
   const label=command.axis==="default" ? "y-axis" : side+" y-axis";
+  const view=scatterView ? "scatter" : briefingView ? "briefing" : null;
+  const boundsKey=axis=>view ? view+":"+axis : axis;
   if (command.reset) {
-    delete chartYBounds[id];
+    delete chartYBounds[boundsKey(id)];
     draw();
     return {message:"Reset the "+label+" to automatic scaling."};
   }
-  const {min,max}={...chartYBounds[id],...(command.min===undefined ? {} : {min:command.min}),
+  const {min,max}={...chartYBounds[boundsKey(id)],...(command.min===undefined ? {} : {min:command.min}),
     ...(command.max===undefined ? {} : {max:command.max})};
   if (min!==undefined && !Number.isFinite(min) || max!==undefined && !Number.isFinite(max))
     return {error:"Enter a finite number for each limit."};
   if (min!==undefined && max!==undefined && min>=max)
     return {error:"The minimum must be smaller than the maximum."};
-  const settings={...chartYBounds,[id]:{min,max}};
+  const settings={...Object.fromEntries(axes.map(axis=>[axis,chartYBounds[boundsKey(axis)]])),[id]:{min,max}};
   // Start from automatic extents when testing a replacement, so an earlier
   // manually aligned range does not dictate how the new range is aligned.
   const bars=new Set(datasets.filter(dataset=>(dataset.type || selectedChartType())==="bar").map(dataset=>dataset.yAxisID));
@@ -11225,7 +11263,7 @@ function setChartYAxisBounds(command) {
   const automatic=Object.fromEntries(axes.map(axis=>[axis,{display:true,...automaticBounds[axis]}]));
   const validation=chartManualYScales(automatic,datasets,bars,settings);
   if (validation.error) return validation;
-  chartYBounds[id]={min,max};
+  chartYBounds[boundsKey(id)]={min,max};
   draw();
   const format=value=>new Intl.NumberFormat("en-US",{maximumSignificantDigits:15}).format(value);
   return {message:min!==undefined && max!==undefined ? "Set the "+label+" from "+format(min)+" to "+format(max)+"."
@@ -11325,6 +11363,9 @@ async function executeChartCommand(input,prepared) {
     return {message:"Moved the start date to "+first+", the first plotted observation."};
   }
   if (parsed?.action==="yAxisBounds") return setChartYAxisBounds(parsed);
+  if (parsed?.action==="axisRangeScale") return scaleAxisRange(parsed);
+  if (parsed?.action==="axisClarification") return {error:"Do you want to change the axis limits or the text size? For limits, give the start and end values.",
+    clarification:true,keepChart:true,suggestions:["Set the y-axis from 0 to 10","Set the y-axis numbers to 16 px"]};
   // A breakdown can also match the catalog names of several individual contributions.
   const breakdownRequest=parsed?.action==="contributions";
   let command=breakdown ? {action:"range",series:breakdown.series} :

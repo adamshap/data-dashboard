@@ -617,5 +617,18 @@
   {"group": "Relative to trend", "request": "show unemployment relative to its pre-pandemic trend", "result": {"analysis": {"kind": "trend", "ids": ["unrate"]}, "start": "2012-01", "axisCount": 1, "styles": ["line", "line"], "message": ["2012–2019"]}},
   {"group": "Relative to trend", "request": "show business sector output per hour relative to its pre-pandemic trend", "result": {"analysis": {"kind": "trend", "ids": ["productivity_business"]}, "start": "2012-01", "axisCount": 1, "styles": ["line", "line"], "message": ["2012–2019"]}},
   {"group": "Relative to trend", "request": "show payrolls relative to its pre-pandemic trend", "result": {"analysis": {"kind": "trend", "ids": ["payems"]}, "start": "2012-01", "axisCount": 1, "styles": ["line", "line"], "message": ["2012–2019"]}},
-  {"group": "Relative to trend", "request": "compare real GDP to its pre-pandemic trend", "result": {"analysis": {"kind": "trend", "ids": ["real_gdp"]}, "start": "2012-01", "axisCount": 1, "styles": ["line", "line"], "message": ["2012–2019"]}}
+  {"group": "Relative to trend", "request": "compare real GDP to its pre-pandemic trend", "result": {"analysis": {"kind": "trend", "ids": ["real_gdp"]}, "start": "2012-01", "axisCount": 1, "styles": ["line", "line"], "message": ["2012–2019"]}},
+  {"request": "show unemployment rate", "setup": ["show core PCE", "put core PCE on the right axis", "set the right axis from 0 to 20"], "result": {"series": ["unrate"], "seriesAxes": {"unrate": "y"}}, "group": "Conversational axis edits"},
+  {"request": "show unemployment rate", "setup": ["show core PCE", "add unemployment rate", "put unemployment rate on the right axis"], "result": {"series": ["unrate"], "seriesAxes": {"unrate": "y"}}, "group": "Conversational axis edits"},
+  {"request": "add unemployment rate", "setup": ["show core PCE", "put core PCE on the right axis"], "result": {"series": ["core", "unrate"], "seriesAxes": {"core": "right", "unrate": "y"}}, "group": "Conversational axis edits"},
+  {"request": "show [ismi]", "setup": ["show core PCE", "put core PCE on the right axis"], "result": {"series": ["ismi"], "seriesAxes": {"ismi": "ismi"}}, "group": "Conversational axis edits"},
+  {"request": "have the axis go from 0 to 10", "setup": ["show core PCE"], "result": {"series": ["core"], "yRange": [0, 10]}, "group": "Conversational axis edits"},
+  {"request": "could u left axis: -2.5 to 7.5 please", "setup": ["show core PCE"], "result": {"series": ["core"], "yRange": [-2.5, 7.5]}, "group": "Conversational axis edits"},
+  {"request": "make the y-axis range 20% shorter", "setup": ["show core PCE", "set the y-axis from 0 to 10"], "result": {"series": ["core"], "yRange": [1, 9]}, "group": "Conversational axis edits"},
+  {"request": "make the axis shorter", "setup": ["show core PCE"], "clarification": {"question": "Do you want to change the axis limits or the text size?", "choices": []}, "group": "Conversational axis edits"},
+  {"request": "increase the axis", "setup": ["show core PCE"], "clarification": {"question": "Do you want to change the axis limits or the text size?", "choices": []}, "group": "Conversational axis edits"},
+  {"request": "set the y-axis numbers to 18 px", "setup": ["show core PCE"], "result": {"series": ["core"], "leftTickSize": 18}, "group": "Conversational axis edits"},
+  {"request": "have the y-axis go from 0 to 6", "setup": ["scatter core PCE against unemployment rate"], "result": {"selected": ["core", "unrate"], "scatterX": "unrate", "yRange": [0, 6]}, "group": "Conversational axis edits"},
+  {"request": "set the y-axis numbers to 18 px", "setup": ["scatter core PCE against unemployment rate"], "result": {"selected": ["core", "unrate"], "scatterX": "unrate", "leftTickSize": 18}, "group": "Conversational axis edits"},
+  {"request": "have the y-axis go from 0 to 10", "setup": ["show core PCE frequency bar chart"], "result": {"yRange": [0, 10]}, "group": "Conversational axis edits"}
 ]
