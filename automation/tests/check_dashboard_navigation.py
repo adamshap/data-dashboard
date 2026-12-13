@@ -50,7 +50,8 @@ def main():
             static_page=static_context.new_page()
             static_readings={}
             for label,file in [('Inflation','index.html'),('Real activity','spending.html'),('Labor market','labor.html')]:
-                static_page.goto(SITE+file,wait_until='domcontentloaded')
+                static_page.goto(SITE+file,wait_until='load')
+                static_page.evaluate('document.fonts.ready')
                 static_readings[label]=static_page.locator('.barometer-reading').all_inner_texts()
                 assert static_page.locator('.barometer-instrument:visible').count()==3, label+' must show all dials without JavaScript'
             static_context.close()
@@ -67,7 +68,7 @@ def main():
                 final=page.evaluate(SNAPSHOT)
                 good=final['readings']==[s.strip() for s in static_readings[label]] and all(initial['dials']) and initial['readings']==final['readings'] and initial['period']==final['period'] and final['cls']<.01
                 good=good and all(abs(a['top']-b['top'])<1 for a,b in zip(initial['bounds'],final['bounds']))
-                row={'viewport':view,'dashboard':label,'pass':good,'initial':initial,'final':final}
+                row={'viewport':view,'dashboard':label,'pass':good,'staticReadings':static_readings[label],'initial':initial,'final':final}
                 results.append(row)
                 print(view,label,'passed' if good else 'FAILED','CLS',round(final['cls'],5),flush=True)
             context.close()
