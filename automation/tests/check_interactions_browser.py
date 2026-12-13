@@ -27,6 +27,7 @@ def normalize_id(value):return EQUIVALENT.get(value,value)
 
 def check(expected,state,before):
     kind=expected['kind'];clarification=kind in ['clarification','scatterClarification']
+    if kind=='unavailable':return state['result']['status']=='worked' and 'privately owned, licensed data' in state['result']['reason'] and all(state[k]==before[k] for k in ['selected','analyses','mode'])
     if clarification:
         return state['result']['status']=='clarification' and all(state[k]==before[k] for k in ['selected','analyses','mode'])
     if state['result']['status']!='worked' or not state['datasets']:return False

@@ -75,6 +75,8 @@ jobs:
           node automation/tests/emit_interaction_round2.cjs "${RUNNER_TEMP}/interaction-round2"
           python automation/tests/check_interactions_browser.py --channel chrome --site _site \
             --cases "${RUNNER_TEMP}/interaction-round2/regression-cases.json" --output chart-genie-round2.jsonl
+          python automation/tests/check_interactions_browser.py --channel chrome --site _site \
+            --cases automation/tests/ism_unavailable_cases.json --output chart-genie-ism.jsonl
       - name: Check desktop y-axis number controls
         run: |
           python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
@@ -92,6 +94,7 @@ jobs:
             dashboard-navigation.json
             chart-genie-interactions.jsonl
             chart-genie-round2.jsonl
+            chart-genie-ism.jsonl
           if-no-files-found: ignore
       - name: Identify the Pages release
         if: github.event_name != 'pull_request'
@@ -185,6 +188,8 @@ jobs:
           node automation/tests/emit_interaction_round2.cjs "${RUNNER_TEMP}/interaction-round2"
           python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
             --cases "${RUNNER_TEMP}/interaction-round2/regression-cases.json" --output chart-genie-round2-live.jsonl
+          python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
+            --cases automation/tests/ism_unavailable_cases.json --output chart-genie-ism-live.jsonl
           python automation/tests/check_dashboard_navigation.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" --output dashboard-navigation-live.json
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport "$VIEWPORT" --output chart-genie-live.json
@@ -197,4 +202,5 @@ jobs:
             dashboard-navigation-live.json
             chart-genie-interactions-live.jsonl
             chart-genie-round2-live.jsonl
+            chart-genie-ism-live.jsonl
           if-no-files-found: ignore

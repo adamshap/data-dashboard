@@ -128,7 +128,11 @@ class LaborTests(unittest.TestCase):
         self.assertIn('payems_change_reported',columns)
         self.assertNotIn('payems_reported',columns)
         public={s['id']:s for s in labor.public_labor_snapshot(d)['series']}
-        self.assertFalse({'payems','ce16ov','uspriv'} & public.keys())
+        self.assertFalse({'ce16ov','uspriv'} & public.keys())
+        self.assertIn('payems',public)
+        self.assertEqual(public['payems']['measure_type'],'labor_level')
+        self.assertEqual(public['payems']['unit'],'thousands')
+        self.assertEqual(public['payems']['levels'],series['payems']['levels'])
         self.assertTrue({'payems_change','ce16ov_change','uspriv_change','sf_fed_weather_payrolls'} <= public.keys())
 
     def test_weather_adjustment_uses_regional_model_and_published_values(self):

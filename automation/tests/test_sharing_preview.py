@@ -56,7 +56,7 @@ class SharingPreviewTests(unittest.TestCase):
                         pattern=r'<section id="pce-nowcast-barometer"[^>]*>.*?</section>'
                         rendered=re.search(pattern,html,flags=re.S)[0]
                         self.assertNotIn('NOWCAST_READING',rendered)
-                        self.assertIn('<h3 id="pce-nowcast-heading">Monthly PCE nowcast</h3>',rendered)
+                        self.assertIn('<h3 id="pce-nowcast-heading">Monthly nowcast</h3>',rendered)
                         payload=json.loads(re.search(r'id="inflation-nowcast-measures">(.*?)</script>',rendered)[1])
                         self.assertEqual(set(payload),{'headline','core','cpi','core_cpi'})
                         for record in payload.values():
@@ -64,6 +64,19 @@ class SharingPreviewTests(unittest.TestCase):
                             self.assertTrue(all(0 <= row['position'] <= 1 for row in record['history']))
                         html=re.sub(pattern,'',html,flags=re.S)
                         original=re.sub(pattern,'',original,flags=re.S)
+                        # Forecasts and the heat-map period are intentionally rendered
+                        # before JavaScript loads; sharing metadata must preserve the
+                        # rest of the body outside those dynamic first-paint slots.
+                        for horizon in (3,12):
+                            forecast=rf'<section id="inflation-{horizon}-barometer"[^>]*>.*?</section>'
+                            section=re.search(forecast,html,flags=re.S)[0]
+                            self.assertRegex(section,r'class="barometer-reading">-?\d+(?:\.\d+)?%')
+                            self.assertNotIn('class="barometer-instrument" hidden',section)
+                            html=re.sub(forecast,'',html,flags=re.S)
+                            original=re.sub(forecast,'',original,flags=re.S)
+                        period=r'<span id="heatmap-period">(.*?)</span>'
+                        self.assertTrue(re.search(period,html)[1].strip())
+                        html=re.sub(period,'<span id="heatmap-period"></span>',html)
                     self.assertEqual(html.split('<body',1)[1],original.split('<body',1)[1])
                     self.assertIn(report['image'],html)
             self.assertEqual((out/report['image']).read_bytes(),(out/'preview.png').read_bytes())

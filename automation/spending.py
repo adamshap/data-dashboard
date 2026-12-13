@@ -22,7 +22,7 @@ from source_releases import day, text, match, record, collect
 from michigan_release import MICHIGAN_HOME, with_latest_release
 from beige_book import BEIGE_URL,BEIGE_PAGE,BEIGE_SOURCE,parse_beige
 from census_constraints import SOURCE as CENSUS_CONSTRAINTS, SPECS as CENSUS_CONSTRAINT_SPECS, updates as census_constraint_updates
-from fred_download import read as read_source
+from fred_download import read as read_source,DownloadBudget
 
 ROOT=Path(__file__).resolve().parents[1]
 BEA_PCE='https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx'
@@ -763,13 +763,14 @@ def assemble_spending(gathered,previous):
 
 
 def run(cache=None):
+    download=DownloadBudget(fetch)
     previous=json.loads((ROOT/'spending-data.json').read_text()) if (ROOT/'spending-data.json').exists() else {}
     gathered={s['id']:s for s in previous.get('series',[]) if s['id'] in ALL_IDS|NOMINAL_IDS};errors=[];nominal_errors=[]
     cache_names={BEIGE_URL:'beige.csv',INCOME_URL:'income.csv',BEA_PCE:'underlying2.xlsx',BEA_GDP:'bea.xlsx',BEA_INVESTMENT:'investment.xlsx',NOMINAL_RETAIL_URL:'retail.csv',M3_URL:'manufacturing.csv',FRED:'production.csv',MICH:'mich.csv',MICH_COMPONENTS:'mich_components.csv',PHILLY:'philly.csv',NEWS:'news.csv',PRODUCTIVITY_URL:'productivity.csv',GAP_URL:'gap.csv',TFP_URL:'tfp.xlsx',GSCPI_URL:'gscpi.xlsx',SHORTAGE_URL:'shortages.csv',EPU_URL:'epu.xlsx',CATEGORIES_URL:'categories.xlsx'}
     cache_names.update({url:'production-'+str(i)+'.csv' for i,url in enumerate(PRODUCTION_URLS)})
     def get_source(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
-        return path.read_bytes() if path and path.exists() else fetch(url)
+        return path.read_bytes() if path and path.exists() else download(url)
     cached_workbook=lru_cache(maxsize=3)(get_source)
     def get(url):
         return cached_workbook(url) if url in (BEA_PCE,BEA_GDP,BEA_INVESTMENT) else get_source(url)
@@ -793,7 +794,7 @@ def run(cache=None):
     if not ALL_IDS.issubset(gathered):raise RuntimeError('Incomplete spending dashboard: '+'; '.join(errors))
     inflation=json.loads((ROOT/'data.json').read_text())
     dates,items,groups,deflators=assemble_spending(gathered,previous)
-    releases,release_errors=release_dates(items,previous.get('source_releases',{}))
+    releases,release_errors=release_dates(items,previous.get('source_releases',{}),downloader=download)
     recession_release=inflation.get('source_releases',{}).get('NBER recession dates / FRED')
     if recession_release and recession_release['period']==inflation.get('recessions',{}).get('through'):releases['NBER recession dates / FRED']=recession_release
     content=dict(dates=dates.astype(str).tolist(),series=items,groups=groups,latest_month=str(dates[-1]),

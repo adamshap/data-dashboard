@@ -9689,6 +9689,8 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
+      if (/\bism\b/i.test(text) && !/^(?:(?:please|pls|now) )*(?:label|lable|title|rename|name|call|set .*?(?:label|title)|change .*?(?:label|title))\b/i.test(text.trim()))
+        return { action: "licensedSeriesUnavailable", provider: "ISM" };
       const axis = import_axis_requests.default.request(text);
       if (axis) {
         if (["axis", "scatterAxisEdit"].includes(axis.action)) {

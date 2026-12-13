@@ -10545,7 +10545,13 @@ async function showPreTrend(request,input) {
   return {message:notice+(log ? "Log-linear" : "Linear")+" pre-trend fitted over "+
     analysisPeriod(...line.period)+growth+extended+"."};
 }
+function ismDataUnavailable() {
+  return {message:"ISM is privately owned, licensed data from the Institute for Supply Management. It is not available in Chart Genie without permission or a suitable licence.",
+    links:[["ISM data terms","https://www.ismworld.org/footer/terms-of-use/"]],keepChart:true};
+}
 async function runChartCommand(input,prepared) {
+  const restricted=prepared || (/\bism\b/i.test(input) && await interpretChartGenie(input));
+  if(restricted?.action==="licensedSeriesUnavailable")return ismDataUnavailable();
   if (chartGenie && input && prepared?.action!=="chartText") {
     const request=preTrendRequest(input);
     if (request) {
@@ -10699,9 +10705,6 @@ async function readChartCommand(input,prepared) {
   return closestSeriesChoices(input,outcome) || outcome;
 }
 async function runChartCommandOnce(input,prepared) {
-  if (chartGenie && /^(?:(?:show|plot|chart)(?: me)? )?ism (?:manufacturing |services )?prices? paid(?: index)?[.!?]*$/i.test(input.trim()))
-    return {message:"Chart Genie has no ISM Prices Paid series. The ISM PMI reports publish manufacturing and services readings.",
-      links:[["ISM manufacturing and services reports","https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/"]],keepChart:true};
   const editText=input.trim().toLowerCase().replace(/\s+/g," ").replace(/[.!?]+$/,"").replace(/^(?:please|pls|can you|could you) /,"");
   if (chartGenie && /^(?:make|change|turn|convert|set|show|plot) (?:the )?fci(?: series)? (?:in |as |to |into )?(?:a )?(?:bar|column)(?:s| chart| graph)?$/.test(editText)) {
     const plotted=selected.filter(id=>["nfci","anfci","fci_growth"].includes(id));
@@ -10970,6 +10973,7 @@ async function plotBudgetProjection(input) {
   }
 }
 async function executeSubmittedChartCommand(input,prepared) {
+  if(prepared?.action==="licensedSeriesUnavailable")return ismDataUnavailable();
   if(prepared?.action==="annualizeChartGrowth")return setGrowthAnnualization(prepared.annualize);
   if (chartGenie && prepared?.action!=="chartText" &&
       !(/\boutput gap\b/i.test(input) && !/\b(?:forecast|projections?|vintage)\b/i.test(input)) &&
