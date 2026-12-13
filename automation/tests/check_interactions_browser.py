@@ -11,7 +11,9 @@ ROOT=Path(__file__).resolve().parents[2]
 SNAPSHOT=r"""() => ({
  result:window.__uiSubmission,selected:[...selected],mode:scatterView?'scatter':briefingView?'preset':'series',
  inputIds:chartInputIds(),start:document.getElementById('start').value,end:document.getElementById('end').value,
- analyses:chartAnalysis.map(a=>({kind:a.kind,ids:a.ids,period:a.period,base:a.base,preTrend:!!a.preTrend,trend:a.trend,inputKind:a.seriesInput?.kind,style:a.style})),
+ text:structuredClone(chartText),bounds:structuredClone(chartYBounds),scatter:scatterView?structuredClone(scatterView):null,
+ scales:Object.fromEntries(Object.entries(chart.scales).map(([k,s])=>[k,{min:s.options.min,max:s.options.max,font:s.options.ticks?.font?.size,title:s.options.title?.text}])),
+ analyses:chartAnalysis.map(a=>({kind:a.kind,ids:a.ids,period:a.period,base:a.base,window:a.window,frequency:a.frequency,annualize:a.annualize,level:a.level,target:a.target,preTrend:!!a.preTrend,trend:a.trend,inputKind:a.seriesInput?.kind,style:a.style})),
  datasets:chart.data.datasets.filter(d=>d.data.some(v=>Number.isFinite(v)||Number.isFinite(v?.y))).map(d=>({
   id:d.seriesId,analysis:d.isAnalysis?chartAnalysis[d.analysisIndex]?.kind:null,
   ids:d.isAnalysis?chartAnalysis[d.analysisIndex]?.ids:null,type:d.type||chart.config.type,
@@ -29,7 +31,22 @@ def check(expected,state,before):
         return state['result']['status']=='clarification' and all(state[k]==before[k] for k in ['selected','analyses','mode'])
     if state['result']['status']!='worked' or not state['datasets']:return False
     drawn={normalize_id(d.get('id')) for d in state['datasets'] if d.get('id')}
-    if kind=='plot':return drawn==set(expected['ids']) and state['mode']=='series'
+    if kind=='plot':return drawn==set(expected['ids']) and state['mode']=='series' and (not expected.get('clearTitle') or not state['text'].get('title'))
+    if kind in ['growth','annualize']:return any(a['kind']=='periodGrowth' and a['window']==expected['window'] and a['annualize']==expected['annualize'] and a['ids']==[expected['id']] for a in state['analyses'])
+    if kind=='overlay':return any(a['kind']==expected['analysis'] and a['window']==expected['window'] and a['ids']==[expected['id']] for a in state['analyses']) and any(d['analysis']==expected['analysis'] for d in state['datasets'])
+    if kind=='residualize':return any(a['kind']=='residualized' and a['ids'][0]==expected['id'] and set(expected['controls'])<=set(a['ids'][1:]) for a in state['analyses']) and any(d['analysis']=='residualized' for d in state['datasets'])
+    if kind=='relative':return any(a['kind']=='relative' and a['period']==expected['period'] and a['ids']==[expected['id']] for a in state['analyses'])
+    if kind=='text':return state['text'].get(expected['key'])==expected['text']
+    if kind=='grid':return bool(state['text'].get('hideGridlines'))==expected['hidden']
+    if kind=='bounds':return state['scales']['y'].get('min')==expected['min'] and state['scales']['y'].get('max')==expected['max']
+    if kind=='boundsReset':return not state['bounds'] and state['scales']['y'].get('min') is None and state['scales']['y'].get('max') is None
+    if kind=='font':return state['scales'][expected['key']]['font']==expected['size']
+    if kind=='scatterX':return state['mode']=='scatter' and state['scatter']['x']['id']==expected['id']
+    if kind=='regression':return state['mode']=='scatter' and state['scatter'].get('regression') and state['scatter'].get('regressionDegree',1)==expected['degree'] and any(d['type']=='line' for d in state['datasets'])
+    if kind=='dotTone':return state['mode']=='scatter' and state['scatter']!=before['scatter']
+    if kind=='target':return sum(a['kind']=='reference' and a['target'] for a in state['analyses'])==1 and any(a['kind']=='reference' and a['level']==expected['level'] and a['target'] for a in state['analyses'])
+    if kind=='remove':return expected['id'] not in state['inputIds'] and drawn==set(expected['remaining'])
+    if kind=='undo':return drawn==set(expected['ids'])
     if kind=='preset':return state['mode']=='preset'
     if kind=='detrend':return any(a['kind']=='detrend' and [normalize_id(x) for x in a['ids']]==[expected['id']] for a in state['analyses']) and any(d['analysis']=='detrend' for d in state['datasets'])
     if kind=='pretrend':

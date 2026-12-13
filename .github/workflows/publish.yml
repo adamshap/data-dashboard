@@ -44,6 +44,7 @@ jobs:
           node automation/tests/test_chart_axes.js
           node automation/tests/check_axis_requests.mjs
           node automation/tests/check_interactions.mjs 5000
+          node automation/tests/check_interactions_round2.mjs 5000
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js
@@ -71,6 +72,9 @@ jobs:
           node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
           python automation/tests/check_interactions_browser.py --channel chrome --site _site \
             --cases "${RUNNER_TEMP}/interaction-cases/regression-cases.json" --output chart-genie-interactions.jsonl
+          node automation/tests/emit_interaction_round2.cjs "${RUNNER_TEMP}/interaction-round2"
+          python automation/tests/check_interactions_browser.py --channel chrome --site _site \
+            --cases "${RUNNER_TEMP}/interaction-round2/regression-cases.json" --output chart-genie-round2.jsonl
       - name: Check desktop y-axis number controls
         run: python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
@@ -85,6 +89,7 @@ jobs:
             chart-genie-replay.json
             dashboard-navigation.json
             chart-genie-interactions.jsonl
+            chart-genie-round2.jsonl
           if-no-files-found: ignore
       - name: Identify the Pages release
         if: github.event_name != 'pull_request'
@@ -172,6 +177,9 @@ jobs:
           node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
           python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
             --cases "${RUNNER_TEMP}/interaction-cases/regression-cases.json" --output chart-genie-interactions-live.jsonl
+          node automation/tests/emit_interaction_round2.cjs "${RUNNER_TEMP}/interaction-round2"
+          python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
+            --cases "${RUNNER_TEMP}/interaction-round2/regression-cases.json" --output chart-genie-round2-live.jsonl
           python automation/tests/check_dashboard_navigation.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" --output dashboard-navigation-live.json
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport "$VIEWPORT" --output chart-genie-live.json
@@ -183,4 +191,5 @@ jobs:
             chart-genie-live.json
             dashboard-navigation-live.json
             chart-genie-interactions-live.jsonl
+            chart-genie-round2-live.jsonl
           if-no-files-found: ignore

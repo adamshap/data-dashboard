@@ -11,6 +11,8 @@ const contents = name => fs.readFileSync(path.join(input, name), "utf8");
 const helper = vm.runInNewContext(contents("assets/chart-commands.js") + "\nChartCommands;");
 assert.equal(typeof helper.bounds, "function");
 assert.equal(typeof helper.transform, "function");
+assert.equal(helper.chartLabelRequest('left axis: -2 to 8'),null);
+assert.equal(helper.chartLabelRequest('label the y axis "-2 to 8"').text,'-2 to 8');
 for (const text of ["plot as scatter", "chart as bars", "plot as lines"]) {
   assert.equal(helper.chartLabelRequest(text), null, text + " must change chart type, not its title");
 }

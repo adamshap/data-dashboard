@@ -9,6 +9,11 @@ const app = fs.readFileSync(path.resolve(__dirname, "../../app.js"), "utf8");
 const residualizationRequest = vm.runInNewContext(app.slice(
   app.indexOf("function residualizationRequest("), app.indexOf("function deriveResidualizedValues(")
 ) + "\nresidualizationRequest;");
+for(const name of ["interest on reserve balances","interest rate on reserve balances"]){
+  const result=residualizationRequest("rez "+name+" on unemployment and fed funds");
+  assert.equal(result.series,name);
+  assert.equal(result.controls,"unemployment and fed funds");
+}
 
 const outcomes = ["CPI", "core PCE", "real GDP", "payroll employment", "consumer credit",
   "industrial production", "WTI", "nominal GDP", "retail sales", "wage growth", "CPI y/y", "housing starts"];

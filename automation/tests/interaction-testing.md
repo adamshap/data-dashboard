@@ -37,3 +37,27 @@ conversations before deploy and on live desktop and mobile afterward.
 
 The model runner does not render ten million charts. Browser replay is a separate,
 smaller integration test and must be reported separately. Both use rules only.
+
+## Separate second cohort
+
+`interaction_round2_cases.cjs` uses a different set of ten conversation families:
+growth annualization toggles, smoothing, residualization, axis limits/fonts/reset,
+scatter-axis changes and regression, targets/gridlines, title resets on new charts,
+polynomial fits/dot colors, relative means and smoothing, and removal/undo. It
+includes 24 additional indicators and 128 reviewed names. Quarterly indicators
+are tested as comparisons and added variables; arbitrary monthly windows use
+monthly source data.
+
+```sh
+node --max-old-space-size=8192 automation/tests/check_interactions_round2.mjs 2500000 round2.json
+node automation/tests/check_interaction_cohort_overlap.cjs 2500000 overlap.json
+node automation/tests/emit_interaction_round2.cjs round2-cases
+python automation/tests/check_interactions_browser.py --channel chrome --cases round2-cases/browser-cases.json --output round2-browser.jsonl
+```
+
+The overlap check compares complete four-turn request texts against the original
+2.5-million-conversation cohort. The second corpus has its own hash and outcome
+report. The browser checks also verify regression lines actually render, numerical
+samples survive additions, targets change rather than multiply, and undo restores
+the removed series. Publication runs 30 of these conversations before deployment
+and on live desktop/mobile; the background stress job runs both complete corpora.

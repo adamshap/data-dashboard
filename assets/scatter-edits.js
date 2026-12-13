@@ -26,8 +26,10 @@
     return {action:"scatterDotColor",direction,shade:[strength?.toLowerCase(),direction].filter(Boolean).join(" ")};
   }
   function parse(input){
-    const text=input.trim().replace(/[’]/g,"'").replace(/^(?:(?:could|can|would) you (?:please )?|please |pls )/i,"")
+    const text=input.trim().replace(/[’]/g,"'").replace(/^(?:(?:could|can|would) (?:you|u) (?:please )?|please |pls |now |then )+/i,"")
       .replace(/[?!.]+$/,"").replace(/\s+(?:(?:on|to) (?:this|the|my) (?:scatter(?: ?plot)?|chart|plot)|please|pls)$/i,"").trim();
+    if(/^(?:add a linear fit|show a linear regression|add the regression line|show regression line)$/i.test(text))return {action:"scatterRegression",regression:true,regressionDegree:1};
+    if(/^(?:make|set|change|move) (?:the )?target\b/i.test(text))return null;
     const dots=parseDotColor(text);
     if(dots)return dots;
     const line=/^(?:(add|show|draw|overlay|plot|include|insert|put in|put|give me|display|turn on|hide|remove|drop|delete|turn off|take out) )?(?:(?:a|an|the) )?(?:45[ -]?(?:degree|deg|°)s?(?:[ -](?:reference|equality))?(?: line)?|(?:y\s*=\s*x|1\s*:\s*1|one.to.one|identity|equality|parity|line of equality|slope.one)(?: (?:reference )?line)?)(?: (on|off))?$/i.exec(text);
