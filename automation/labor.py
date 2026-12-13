@@ -16,7 +16,7 @@ from update import rates, clean
 from source_releases import text, day
 from pressure_indicators import SHORTAGE_URL,SHORTAGE_PAGE,LABOR_SHORTAGE,parse_shortages
 from browser_data import public_labor_snapshot
-from fred_download import read as read_source
+from fred_download import read as read_source,DownloadBudget
 
 ROOT=Path(__file__).resolve().parents[1]
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/wage-growth-tracker/wage-growth-data.xlsx'
@@ -445,12 +445,13 @@ def parse_indeed_postings(raw):
 
 
 def run(cache=None):
+    download=DownloadBudget(fetch)
     previous=json.loads((ROOT/'labor-data.json').read_text()) if (ROOT/'labor-data.json').exists() else {}
     catalog=json.loads((ROOT/'automation/labor-catalog.json').read_text());errors=[]
     def get(url):
         path=Path(cache)/(hashlib.sha256(url.encode()).hexdigest()+'.bin') if cache else None
         if path and path.exists():return path.read_bytes()
-        result=fetch(url)
+        result=download(url)
         if path:path.parent.mkdir(exist_ok=True,parents=True);path.write_bytes(result)
         return result
     gathered={s['id']:{**s,'_levels':pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float),'_rates':{k:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float) for k,v in s['rates'].items()}} for s in previous.get('series',[]) if '(DISCONTINUED)' not in s['name'] and s['id'] not in EXCLUDED_ATLANTA}
