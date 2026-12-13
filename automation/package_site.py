@@ -100,7 +100,7 @@ def package(output):
                 # The dial spans +/- 6 annualized percentage points around 2%.
                 angle = math.pi * (1-nowcast_position(value))
                 html = (html.replace('NOWCAST_PERIOD',date.fromisoformat(inflation_dates[i]+'-01').strftime('%B %Y'))
-                        .replace('NOWCAST_READING',f'{value:.2f}% <span class="barometer-monthly">({monthly:.2f}% m/m)</span>')
+                        .replace('NOWCAST_READING',f'{monthly:.2f}% <span class="barometer-monthly">({value:.2f}% annualized)</span>')
                         .replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
             else:
