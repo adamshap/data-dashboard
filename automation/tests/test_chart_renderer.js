@@ -67,14 +67,26 @@ console.log(seen.size + " chart-title and axis-label phrasings passed.");
 
 const app = contents("app.js");
 {
-  const {parse,extend}=vm.runInNewContext(app.slice(app.indexOf("function preTrendRequest("),
-    app.indexOf("async function showPreTrend("))+"\n({parse:preTrendRequest,extend:extendPreTrend})",{ChartCommands:helper});
+  const {parse,extend,output}=vm.runInNewContext(app.slice(app.indexOf("function preTrendRequest("),
+    app.indexOf("async function showPreTrend("))+"\n({parse:preTrendRequest,extend:extendPreTrend,output:outputPerHourId})",{ChartCommands:helper});
   for (const text of ["show the 2005-2010 pre trend","plot a pretrend between 2005 and 2010",
       "add 2005–10 pre-trend","pre trend 2005 through 2010","extend the 2005-2010 trend forward"]) {
     const request=parse(text);
     assert.deepEqual(Array.from(request.period),["2005-01","2010-12"]);
     assert.equal(request.series,"",text);
   }
+  const cases=require("./pretrend_cases.js")();
+  const catalog={"unemployment rate":"unrate","real gdp":"real_gdp","cpi":"cpi","core cpi":"core_cpi"};
+  assert.equal(cases.length,10000);
+  for (const {text,id,period,method} of cases) {
+    const request=parse(text);
+    assert.ok(request && !request.error,text);
+    const target=request.series ? output(request.series) || catalog[request.series] : null;
+    assert.equal(target,id,text);
+    assert.deepEqual(Array.from(request.period),period,text);
+    assert.equal(request.method,method,text);
+  }
+  console.log("10,000 pre-trend phrasings passed.");
   assert.ok(parse("show the 2010-2005 pretrend").error);
   assert.equal(parse("add a linear trend from 2005 to 2010"),null);
   assert.equal(parse("show CPI trend bar chart"),null);

@@ -10080,39 +10080,61 @@ function releaseInheritedDateRange(input,outcome,before) {
 }
 // A pre-trend has a fixed estimation window and a longer display window.
 function preTrendRequest(input) {
-  if (!/\bpre[ -]?(?:(?:covid(?:-19)?|pandemic)[ -])?trend(?:line)?\b/i.test(input) &&
-      !(/\btrend(?:line)?\b/i.test(input) && /\b(?:extend|project|extrapolate)\b/i.test(input))) return null;
-  let text=input.toLowerCase().replace(/[–—−]/g,"-").replace(/["“”]/g,"").replace(/\s+/g," ").trim()
-    .replace(/[.!?]+$/,"").replace(/^(?:(?:can|could|would) you |please |now )+/,"");
+  // Keep ordinary trends, detrending, forecasts and trend bar charts separate.
+  if (!/\b(?:pre[- ]?(?:tr|pan|cov)|trend|pace)/i.test(input)) return null;
+  let text=input.toLowerCase().replace(/[–—−]/g,"-").replace(/["“”]/g,"").replace(/[’'](?=\d{2}\b)/g,"")
+    .replace(/\s+/g," ").trim().replace(/[.!?]+$/,"")
+    .replace(/^(?:(?:can|could|would) you |please |pls |now )+/,"")
+    .replace(/\bplto\b/g,"plot").replace(/\bshwo\b/g,"show").replace(/\bproejct\b/g,"project")
+    .replace(/\bpre[ -]?(?:trnd|tredn|tre nd|treand|trned|trent|tred|trand|trend)(?=line\b|\b)/g,"pre-trend");
+  const pandemic=/\bpre[ -]?(?:pandemic|covid(?:-19)?)[ -]trend/.test(text);
+  const explicit=pandemic || /\bpre-trend(?:line)?\b/.test(text);
+  const pace=/\bkept growing at (?:the |its )?.+ pace\b/.test(text);
+  const projected=/\b(?:extend(?:ed)?|project(?:ed)?|extrapolate[ds]?|carried|continue[ds]?)\b/.test(text) ||
+    (/\b(?:carry|roll|run|push)\b/.test(text) && /\b(?:forward|through|to|out)\b/.test(text)) ||
+    /\bstayed on (?:the |its )?/.test(text);
+  if (!explicit && !pace && !(projected && /\btrend(?:line)?\b/.test(text) && /\d{2}/.test(text))) return null;
+  if (/\b(?:detrend|trend bar|time trend controls?)\b/.test(text)) return null;
   if (/^(?:remove|delete|drop|hide|clear|take off) (?:the |that |my )?pre[ -]?(?:(?:covid|pandemic)[ -])?trend(?: ?lines?)?$/.test(text))
     return {remove:true};
-  if (/^(?:remove|delete|hide|style|rename|color|label|detrend)\b/.test(text)) return null;
-  const pandemic=/\bpre[ -]?(?:pandemic|covid)/.test(text);
-  const method=/\b(?:log[ -]?linear|exponential|compound growth)\b/.test(text) ? "exponential" :
+  if (/^(?:remove|delete|hide|style|rename|color|label)\b/.test(text)) return null;
+  const method=pace || /\b(?:log[ -]?linear|exponential|compound growth)\b/.test(text) ? "exponential" :
     /\b(?:linear|straight[ -]line)\b/.test(text) ? "linear" : null;
-  const date=String.raw`(?:\d{4}(?:-\d{2}|[ -]?q[1-4])?|q[1-4] \d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{4})`;
-  const range=new RegExp(String.raw`\b(?:(?:from|between|over|using|during|for|based on|fitted to) )?(${date})\s*(?:-|to|through|thru|and|until)\s*(${date}|\d{2})\b`);
+  const date=String.raw`(?:\d{4}(?:-\d{2}|[ -]?q[1-4])?|q[1-4] \d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{4}|\d{2})`;
+  const range=new RegExp(String.raw`\b(${date})\s*(?:-|:|to|through|thru|and|until)\s*(${date})\b`);
   const match=text.match(range);
   const period=match && ChartCommands.bounds(match.slice(1,3));
   if (!period && (match || !pandemic || /\b\d{4}\b/.test(text)))
     return {error:"Give the start and end of the fit, for example “add the 2005–2010 pre-trend”."};
-  text=text.replace(range," ").replace(/\b(?:log[ -]?linear|exponential|compound growth|linear|straight[ -]line)\b/," ")
+
+  // Strip the operation on either side of the subject. Preserve words inside
+  // series names, such as "in" in "output per hour in the business sector".
+  text=text.replace(range," ")
+    .replace(/\b(?:log[ -]?linear|exponential|compound growth|linear|straight[ -]line)\b/," ")
     .replace(/\b(?:pre[ -]?(?:(?:covid(?:-19)?|pandemic)[ -])?)?trend(?: ?line)?\b/," ")
-    .replace(/\b(?:and )?(?:extend|project|extrapolate|carry) (?:it |the trend )?(?:forward|through today|to today|out)\b/," ")
-    .replace(/\s+/g," ").trim()
-    .replace(/^(?:(?:show(?: me)?|plot|draw|chart|add|overlay|fit|include|give me|display|put|project|extend|extrapolate|the|a|an|for|on|of|to)(?: |$))+/,"")
-    .replace(/(?:^| )(?:with|including|plus|and|add|show|a|an|the|its|for|from|using|over|on|to|,)(?: (?:a|an|the|its|add|show|with|from|for|over|using))*$/,"")
-    .replace(/(?:^| )(?:forward|through today|to today)$/,"").replace(/[, ]+$/,"");
-  return {period,method,series:/^(?:this(?: series| line)?|it|that|current series)$/.test(text) ? "" : text};
+    .replace(/\b(?:where would|what if|kept growing at|stayed on|based on|fitted to|this (?:series|line|chart)|current series)\b/g," ")
+    .replace(/\b(?:out )?(?:to|through) (?:the )?(?:present|today|now|end of (?:the )?chart|latest(?: data| observation)?)\b/g," ")
+    .replace(/\b(?:show me|plot me|give me|let me see|stick in|throw in|lay in|put (?:in|on)|add in)\b/g," ");
+  const words=text.replace(/[,+:]/g," ").trim().split(/\s+/);
+  const wrapper=/^(?:show|plot|draw|chart|add|overlay|fit|include|display|graph|trace|gimme|superimpose|put|projected|project|extend|extended|extrapolate[ds]?|carry|carried|continue[ds]?|run|roll|push|out|forward|be|if|pace|the|a|an|it|its|that|this|for|on|of|to|with|including|plus|and|from|using|between|during|over|alongside|vs\.?|versus|against)$/;
+  while (words.length && wrapper.test(words[0])) words.shift();
+  while (words.length && wrapper.test(words.at(-1))) words.pop();
+  return {period,method,series:words.join(" ")};
 }
 function outputPerHourId(input) {
   const name=input.toLowerCase().replace(/^(?:show(?: me)?|plot|graph|chart|display) (?:the )?/,"")
-    .replace(/[.:,?!]/g,"").replace(/\b(?:real|sector|of all persons|for all workers|in the|in levels?|index|worked)\b/g," ")
+    .replace(/[.:,?!]/g,"").replace(/\bbuisness\b/,"business")
+    .replace(/\boutput(?:\s*\/\s*| per )(?:hr|hour)\b/,"output per hour")
+    .replace(/\b(?:real|sector|of all persons|for all workers|in the|in levels?|index|worked)\b/g," ")
     .replace(/\s+/g," ").trim();
-  if (!/\boutput per hour\b/.test(name)) return null;
-  const sector=name.replace("output per hour","").trim().replace(/non[- ]farm/,"nonfarm");
-  return ({"":"productivity_nonfarm","business":"productivity_business","nonfarm business":"productivity_nonfarm",
-    "nonfarm":"productivity_nonfarm","manufacturing":"productivity_manufacturing"})[sector];
+  const code={ophpbs:"productivity_business",ophnfb:"productivity_nonfarm",ophmfg:"productivity_manufacturing"};
+  if (Object.hasOwn(code,name)) return code[name];
+  if (!/\b(?:output per hour|productivity)\b/.test(name)) return null;
+  const sector=name.replace(/output per hour|productivity/,"").trim().replace(/non[- ]farm/,"nonfarm");
+  if (!sector && name==="productivity") return null;
+  const map={"":"productivity_nonfarm","business":"productivity_business","nonfarm business":"productivity_nonfarm",
+    "nonfarm":"productivity_nonfarm","manufacturing":"productivity_manufacturing"};
+  return Object.hasOwn(map,sector) ? map[sector] : null;
 }
 // Reuse the ordinary least-squares fit. Extend its slope in levels or log levels.
 // Later observations determine the endpoint only, never the fitted slope.
@@ -10166,7 +10188,8 @@ async function showPreTrend(request,input) {
   const items=fresh ? [item] : chartSeries(chartInputIds());
   const name=analysis ? analysis.label : legendSeriesName(item);
   // Output per hour is an index. Use its level for the productivity comparison.
-  if (!rate && id?.startsWith("productivity_") && request.series) rate="level";
+  if (!rate && request.series && (id?.startsWith("productivity_") ||
+      (fresh && id==="real_gdp" && !/growth|change|rate/i.test(request.series)))) rate="level";
   if (rate && !commandRateChoice(item,rate,quarterly)) return {error:name+" does not offer that rate."};
   const displayRate=rate || (fresh ? (hasSeriesRates(item) ? "year" : "reported") : $("rate").value);
   const period=request.period || [$("start").value,"2019-12"];
