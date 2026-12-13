@@ -153,14 +153,27 @@
     updateNowcast();
     continue;
   }
+  // The dial first loads without a version, then the page's data arrives and
+  // names one. When the dial already shows that version, it is not fetched again.
+  let shown = null, inflight = null;
   async function load(expectedVersion) {
     if (expectedVersion) sourceVersion=expectedVersion;
     expectedVersion=expectedVersion || sourceVersion;
+    if (expectedVersion) {
+      if (inflight) await inflight;
+      if (shown && shown.version === expectedVersion && shown.measure === selectedMeasure()) return;
+    }
+    const work = fetchReading(expectedVersion);
+    inflight = work;
+    try { await work; } finally { if (inflight === work) inflight = null; }
+  }
+  async function fetchReading(expectedVersion) {
     const current = ++request;
+    let measure;
     try {
       const file = forecast ? (yearForecast ? "gdp-year-forecast.json" : "gdp-forecast.json") : labor ? (employment ? "employment-barometer.json" : wage ? "wage-barometer.json" : "tightness-barometer.json") : activity ? "activity-barometer.json" : horizon === 12 ? "barometer-year.json" : "barometer-quarter.json";
       let result;
-      const measure = selectedMeasure();
+      measure = selectedMeasure();
       if (inflation && measure !== "headline") {
         const bundle = await loadBundle(expectedVersion);
         result = bundle.measures?.[measure]?.[horizon];
@@ -229,8 +242,10 @@
       root.querySelector(".barometer-history").hidden = false;
       historyData = result.history;
       renderHistory(historyData);
+      shown = result.version ? {version:result.version, measure} : null;
     } catch (error) {
       if (current !== request) return;
+      shown = null;
       root.querySelector(".barometer-instrument").setAttribute("hidden", "");
       root.querySelector(".barometer-history").hidden = true;
       root.querySelector(".barometer-status").textContent = "Barometer updating. Please check again shortly.";
@@ -245,6 +260,8 @@
     status.textContent = "Loading barometer…";
     status.hidden = false;
     historyData = [];
+    shown = null;
+    inflight = null;
     load(sourceVersion);
   });
   if (gdp || labor) {
