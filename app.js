@@ -1675,6 +1675,8 @@ function changeSelection(next,{newChart=false}={}) {
             const applied=selected.join()===next.join();
             if (applied && newChart && request===selectionRequest) {
               clearCustomChartText();
+              for(const id of Object.keys(chartAxes)) delete chartAxes[id];
+              for(const id of Object.keys(chartYBounds)) delete chartYBounds[id];
               draw();
             }
             return applied;
