@@ -17,6 +17,7 @@ from stock_indexes import stage_stocks
 from dashboard_data_revision import REVISION_FILE, data_revision
 from chart_genie_parser import verify_parser
 from bea_quantity import materialize as materialize_bea_quantity
+from dashboard_first_paint import render as render_first_paint
 
 ROOT=Path(__file__).resolve().parents[1]
 def nowcast_position(value):
@@ -100,7 +101,7 @@ def package(output):
                 # The dial spans +/- 6 annualized percentage points around 2%.
                 angle = math.pi * (1-nowcast_position(value))
                 html = (html.replace('NOWCAST_PERIOD',date.fromisoformat(inflation_dates[i]+'-01').strftime('%B %Y'))
-                        .replace('NOWCAST_READING',f'{monthly:.2f}% <span class="barometer-monthly">({value:.2f}% annualized)</span>')
+                        .replace('NOWCAST_READING',f'{monthly:.2f}% <span class="barometer-monthly">({value:.2f}% <span class="barometer-annualized-full">annualized</span><span class="barometer-annualized-short">ann.</span>)</span>')
                         .replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
             else:
@@ -122,6 +123,7 @@ def package(output):
                 nowcasts[measure] = record
             html = html.replace('id="inflation-nowcast-measures">{}',
                                 'id="inflation-nowcast-measures">'+json.dumps(nowcasts,separators=(',',':'),allow_nan=False))
+        html = render_first_paint(html, output)
         for name in ('style.css','assets/dashboard-shell.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/chart-topic-requests.js','assets/chart-analyst-requests.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
             digest=hashlib.sha256((ROOT/name).read_bytes())
             if name == 'app.js':

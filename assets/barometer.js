@@ -132,8 +132,8 @@
       if (available) {
         const monthly = document.createElement("span");
         monthly.className = "barometer-monthly";
-        // The phone card is narrow, so the label is abbreviated there.
-        monthly.textContent = "(" + displayValue(estimate.value) + (window.matchMedia("(max-width: 640px)").matches ? " ann.)" : " annualized)");
+        // CSS keeps the abbreviation consistent before first paint and after resizing.
+        monthly.innerHTML = "(" + displayValue(estimate.value) + ' <span class="barometer-annualized-full">annualized</span><span class="barometer-annualized-short">ann.</span>)';
         root.querySelector(".barometer-reading").replaceChildren(displayValue(estimate.monthly) + " ", monthly);
         const needle = root.querySelector(".barometer-needle");
         const angle = Math.PI * (1 - estimate.position);

@@ -94,3 +94,9 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   color: var(--dash-ink);
   box-shadow: var(--dash-selection);
 }
+
+/* Keep the outgoing page on screen through same-origin document navigation. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 100ms; }
+}

@@ -63,6 +63,8 @@ jobs:
           node automation/tests/test_chart_renderer.js _site
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Check dashboard navigation stability
+        run: python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json
       - name: Check desktop y-axis number controls
         run: python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
@@ -73,7 +75,9 @@ jobs:
         if: always()
         with:
           name: chart-genie-candidate-request-replay
-          path: chart-genie-replay.json
+          path: |
+            chart-genie-replay.json
+            dashboard-navigation.json
           if-no-files-found: ignore
       - name: Identify the Pages release
         if: github.event_name != 'pull_request'
@@ -158,11 +162,14 @@ jobs:
           VIEWPORT: ${{ matrix.viewport }}
         run: |
           python automation/chart_genie_parser.py
+          python automation/tests/check_dashboard_navigation.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" --output dashboard-navigation-live.json
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport "$VIEWPORT" --output chart-genie-live.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: chart-genie-live-request-replay-${{ matrix.viewport }}
-          path: chart-genie-live.json
+          path: |
+            chart-genie-live.json
+            dashboard-navigation-live.json
           if-no-files-found: ignore

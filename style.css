@@ -2226,3 +2226,10 @@ select.dashboard-select {
     flex-basis: 100%;
   }
 }
+
+/* Match the compact copy before and after the data finishes loading. */
+.barometer-annualized-short, .heatmap-hint-mobile { display: none; }
+@media (max-width: 640px) {
+  .barometer-annualized-full, .heatmap-hint-wide { display: none; }
+  .barometer-annualized-short, .heatmap-hint-mobile { display: inline; }
+}
