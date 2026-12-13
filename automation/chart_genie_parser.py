@@ -2,7 +2,9 @@
 from hashlib import sha256
 import json
 from pathlib import Path
-from urllib.request import urlopen
+from time import sleep
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 
 ASSET = "assets/chart-command-parser.mjs"
@@ -24,8 +26,21 @@ def verify_parser(root, bundle=None):
 def verify_live_parser(root):
     digest = verify_parser(root)
     site = "https://adamshap.github.io/data-dashboard/"
-    with urlopen(f"{site}{ASSET}?sha256={digest}", timeout=30) as response:
-        verify_parser(root, response.read())
+    # Pages can report deployment complete before every edge serves the bundle.
+    # Retry only the remote check; a broken local build must fail immediately.
+    for attempt, delay in enumerate((0, 5, 15, 30)):
+        if delay:
+            sleep(delay)
+        request = Request(f"{site}{ASSET}?sha256={digest}&attempt={attempt}",
+                          headers={"Cache-Control": "no-cache"})
+        try:
+            with urlopen(request, timeout=30) as response:
+                verify_parser(root, response.read())
+            break
+        except (URLError, TimeoutError, ConnectionError, ValueError):
+            if attempt == 3:
+                raise
+            print("Live parser is not ready; retrying deployment propagation.", flush=True)
     print("Live Chart Genie parser matches the checked-in build:", digest)
 
 
