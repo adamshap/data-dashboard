@@ -2172,6 +2172,11 @@ select.dashboard-select {
   font-weight: 550;
 }
 .heatmap-scroll { border-top: 1px solid var(--dash-line); }
+/* Hold the table's place while its rows load, so the page below does not jump. */
+.heatmap-scroll:has(#heatmap-body:empty) { min-height: 560px; }
+@media (max-width: 640px) {
+  .heatmap-scroll:has(#heatmap-body:empty) { min-height: 480px; }
+}
 #heatmap-table thead th { font-weight: 550; color: var(--dash-muted); }
 #heatmap-table .heatmap-group th { font-weight: 650; font-size: 14px; }
 #heatmap-table .heatmap-row th:first-child { font-size: 13px; }

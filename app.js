@@ -431,12 +431,30 @@ function quarterlyChart(ids=chartInputIds()) {
       typeof chartAnalysis!=="undefined" && chartAnalysis.some(item=>item.quickQuarterly)) return true;
   // Preserve native observations that cannot be represented by a quarterly
   // growth rate, including short CPI histories published only as index levels.
-  if (typeof chartGenie!=="undefined" && chartGenie && data.series.some(s=>
-      ids.includes(s.id) && (s.frequency==="Annual" || s.measure_type==="forecast" ||
-        s.measure_type==="cpi_detail" && s.rates.reported && !s.rates.year?.some(Number.isFinite)))) return false;
-  const crossDashboard=data.series.some(s=>s.dashboardOrigin && ids.includes(s.id));
+  // This runs for every date and axis label of every redraw, so the plotted
+  // series are read from an index instead of a scan of the whole catalog.
+  const plotted=seriesWithIds(ids);
+  if (typeof chartGenie!=="undefined" && chartGenie && plotted.some(s=>
+      s.frequency==="Annual" || s.measure_type==="forecast" ||
+        s.measure_type==="cpi_detail" && s.rates.reported && !s.rates.year?.some(Number.isFinite))) return false;
+  const crossDashboard=plotted.some(s=>s.dashboardOrigin);
   return (crossDashboard || (typeof chartGenie!=="undefined" && chartGenie) || (typeof spendingView!=="undefined" && spendingView) || isLaborView()) &&
-    data.series.some(s=>ids.includes(s.id) && s.frequency==="Quarterly" && s.measure_type!=="expectation");
+    plotted.some(s=>s.frequency==="Quarterly" && s.measure_type!=="expectation");
+}
+// Every series carrying one of the ids. The index belongs to one catalog
+// array, which is replaced rather than edited when data reloads.
+function seriesWithIds(ids) {
+  const list=data.series,indexes=seriesWithIds.indexes ||= new WeakMap();
+  let entry=indexes.get(list);
+  if (!entry || entry.size!==list.length) {
+    const byId=new Map();
+    for (const item of list) {
+      const matches=byId.get(item.id);
+      if (matches) matches.push(item); else byId.set(item.id,[item]);
+    }
+    indexes.set(list,entry={size:list.length,byId});
+  }
+  return ids.flatMap(id=>entry.byId.get(id) || []);
 }
 function asQuarterlySeries(s, dates) {
   // An annual close can be paired with an observed quarter-end on the same date.
@@ -1475,12 +1493,17 @@ let seriesGroups = [
     ["exp_market_1", "exp_market_5", "exp_market_10", "exp_market_5_5"],
   ],
 ];
-const month = (s) =>
-  new Date(s + "-15T12:00:00Z").toLocaleDateString("en-US", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+const monthFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const monthLabels = new Map();
+const month = (s) => {
+  let label = monthLabels.get(s);
+  if (label === undefined) monthLabels.set(s, label = monthFormat.format(new Date(s + "-15T12:00:00Z")));
+  return label;
+};
 function axisLabel(axis = "y") {
   const ids=chartInputIds();
   if (isLaborView()) {
@@ -1539,9 +1562,10 @@ function visibleDates() {
     }
     return [...days.values()].sort((a,b)=>a.d.localeCompare(b.d));
   }
+  const start=$("start").value,end=$("end").value,quarterly=quarterlyChart();
   return data.dates
     .map((d, i) => ({ d, i }))
-    .filter((x) => x.d >= $("start").value && x.d <= $("end").value && (!quarterlyChart() || +x.d.slice(5) % 3 === 0));
+    .filter((x) => x.d >= start && x.d <= end && (!quarterly || +x.d.slice(5) % 3 === 0));
 }
 function syncPicker() {
   const allChoices=pendingSelection || selected;
@@ -4771,11 +4795,14 @@ function showExportTitleDialog(mode) {
 }
 if (!overviewPage) $("png").onclick = () => showExportTitleDialog("download");
 if (!overviewPage) $("share").onclick = () => showExportTitleDialog("share");
-async function loadOverview() {
+async function loadOverview(initial) {
   const request=++loadRequest;
-  const manifest=await readDashboardManifest(dataPrefix);
-  if (version===manifest.version) return;
-  const snapshot=await DashboardData.load(manifest,dataPrefix,[]);
+  // The first load reads the data named in the page itself, without waiting
+  // for a manifest request; the published manifest is checked right after.
+  initial=initial===true;
+  const listed=await readDashboardManifest(dataPrefix,initial);
+  if (version===listed.version) return;
+  const {manifest,snapshot}=await loadDashboardSnapshot(listed,dataPrefix,[],initial);
   const next={...snapshot,series:snapshot.series.filter(series=>!series.chart_only)};
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through!==manifest.bea_through) throw Error("Incomplete data snapshot");
@@ -4797,6 +4824,8 @@ const startup=refreshDashboard(true).catch((error) => {
   if ($("chart-feedback")) $("chart-feedback").textContent="Unable to load the data. Please refresh to try again.";
   $("status").textContent="Data unavailable";
 });
+if (overviewPage) startup.then(()=>refreshDashboard().catch(()=>{}));
+else startup.then(warmChartRequests);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshDashboard().catch(() => {});
 });
@@ -9888,7 +9917,55 @@ function analystFullerReading(input,outcome) {
   return difference || dropped ? request : null;
 }
 // Resolve catalog metadata before dates, units or frequency words become chart edits.
-let qualifiedNameSource, qualifiedNames, qualifiedTypos;
+let qualifiedNameSource, qualifiedNames, qualifiedTypos, qualifiedBuild;
+// Index every catalog name by its reading key. The first request needs the
+// whole index; before that it is built in idle moments, a batch at a time.
+// Expects commandCatalog() to have run for the current data.
+function buildQualifiedNames(keepGoing) {
+  if (qualifiedNameSource===data.series) return true;
+  if (qualifiedBuild?.source!==data.series)
+    qualifiedBuild={source:data.series,names:new Map(),aliasKeys:new Map(),at:0,
+      entries:commandCatalogEntries.filter(({item})=>!item.quantity_index && !item.projection_vintage)};
+  const build=qualifiedBuild;
+  for(;build.at<build.entries.length;build.at++) {
+    if (keepGoing && !keepGoing()) return false;
+    const {item,aliases}=build.entries[build.at];
+    for(const alias of [item.name,item.provider_name,item.code,...aliases,...[item.name,item.provider_name,item.code,...aliases].filter(Boolean).map(name=>item.group+": "+name)]) {
+      if(typeof alias!=="string") continue;
+      // Many series share a name, so each distinct name is keyed once.
+      let key=build.aliasKeys.get(alias);
+      if(key===undefined) build.aliasKeys.set(alias,key=catalogReadKey(alias));
+      const old=build.names.get(key);
+      if(!old) build.names.set(key,new Set([item.id]));
+      else old.add(item.id);
+    }
+  }
+  qualifiedNameSource=build.source; qualifiedNames=build.names; qualifiedBuild=undefined;
+  return true;
+}
+// After the first chart is up, use idle time to load the request parser and
+// build the name index, so the first request does not wait for them.
+function warmChartRequests() {
+  if (!chartGenie || typeof requestIdleCallback!=="function") return;
+  // The indexes take a moment each, so they wait while someone is typing.
+  let stage=0,lastKey=-Infinity;
+  document.addEventListener("keydown",()=>{lastKey=performance.now();},true);
+  const step=deadline=>{
+    if (!data) return;
+    try {
+      if (performance.now()-lastKey<1500) {}
+      else if (stage===0) { chartCommandParser().catch(()=>{}); stage=1; }
+      else if (stage===1) { commandCatalog(); stage=2; }
+      else if (stage===2) { analystSeriesIndex(); stage=3; }
+      else {
+        let batch=0;
+        if (buildQualifiedNames(()=>batch++<100 || deadline.timeRemaining()>2)) return;
+      }
+    } catch { return; }
+    requestIdleCallback(step,{timeout:3000});
+  };
+  requestIdleCallback(step,{timeout:3000});
+}
 function catalogReadKey(value) {
   value=value.replace(/\bmthly\b|\bby month\b/gi,"monthly")
     .replace(/\bages? (\d+) to (\d+)\b/gi,"ages $1–$2");
@@ -9935,15 +10012,7 @@ function qualifiedCatalogCommand(input) {
       const curated=analystSeriesIndex()?.curated(text);
       if(curated && !/(?:CPI Detail|PCE Detail|Chart Genie|data catalog|as reported|measured in|\b(?:NSA|SA)\b|seasonally adjusted|\((?:(?:real|nominal|price) )?(?:PCE|CPI)\))/i.test(input) && data.series.some(s=>s.id===curated)) return "show ["+curated+"]";
       commandCatalog();
-      if (qualifiedNameSource!==data.series) {
-        qualifiedNameSource=data.series; qualifiedNames=new Map();
-        for(const {item,aliases} of commandCatalogEntries.filter(({item})=>!item.quantity_index && !item.projection_vintage)) for(const alias of [item.name,item.provider_name,item.code,...aliases,...[item.name,item.provider_name,item.code,...aliases].filter(Boolean).map(name=>item.group+": "+name)]) {
-          if(typeof alias!=="string") continue;
-          const key=catalogReadKey(alias),old=qualifiedNames.get(key);
-          if(!old) qualifiedNames.set(key,new Set([item.id]));
-          else old.add(item.id);
-        }
-      }
+      buildQualifiedNames();
       let ids=qualifiedNames.get(catalogReadKey(text));
       if(!ids) {
         if(!qualifiedTypos || qualifiedTypos.source!==data.series) {
