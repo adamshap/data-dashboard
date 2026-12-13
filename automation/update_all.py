@@ -26,6 +26,8 @@ from source_releases import collect as collect_releases,due as release_dates_due
 from michigan_release import MICHIGAN_HOME
 from broad_indicators import BEA_BROAD_URL,SPF_NEAR_URL,SPF_CORE_NEAR_URL,CLEVELAND_EXPECTATIONS_URL,BROAD_IDS,parse_broad_prices,parse_spf_near,parse_cleveland_expectations
 from producer_import_prices import PPI_URL,IMPORT_URL,parse_ppi,parse_imports
+from bls_price_fallback import refresh as direct_bls_prices
+from urllib.error import URLError
 from fred_download import read as read_source
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -307,8 +309,12 @@ def run(force=False):
     for label,ids,url,parser,sheet in [('PPI',PPI_IDS,PPI_URL,parse_ppi,'PPI price indexes'),('Import prices',IMPORT_IDS,IMPORT_URL,parse_imports,'Import price indexes')]:
         expected=ppi_expected if label=='PPI' else str(period)
         if force or check_expectations or any(key not in gathered or gathered[key]['through']<expected for key in ids):
-            def price_task(url=url,parser=parser,sheet=sheet):
-                values,frame=parser(fetch(url))
+            def price_task(url=url,parser=parser,sheet=sheet,label=label,expected=expected):
+                try:raw=fetch(url)
+                except (URLError,TimeoutError,ConnectionError):
+                    mapping={'PPIFIS':'WPSFD4','PPIFID':'WPUFD4','WPSFD49116':'WPSFD49116','WPUFD49116':'WPUFD49116'} if label=='PPI' else {'IR':'EIUIR','IREXFUELS':'EIUIREXFUELS'}
+                    raw=direct_bls_prices(saved_indexes.get(sheet),mapping,expected if label=='PPI' else None)
+                values,frame=parser(raw)
                 saved_indexes[sheet]=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str))
                 return values
             tasks.append((label,price_task))
@@ -329,7 +335,10 @@ def run(force=False):
         def bls():
             # FRED graph exports silently truncate large series requests.
             # Fetch bounded batches and validate the complete combined schema.
-            joined=pd.concat([csv(fetch(url)) for url in BLS_URLS],axis=1).sort_index()
+            try:joined=pd.concat([csv(fetch(url)) for url in BLS_URLS],axis=1).sort_index()
+            except (URLError,TimeoutError,ConnectionError):
+                mapping={fred:bls.strip() for spec in BLS_SPECS for fred,bls in zip(spec[2:4],spec[4].split('/'))}
+                joined=csv(direct_bls_prices(saved_indexes.get('BLS price indexes'),mapping,cpi_expected))
             values,frame=parse_bls(joined.rename_axis('date').to_csv().encode())
             saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
         tasks.extend([('BLS',bls),('Median CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/mcpi_revised.csv'))]),('Trimmed CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/trim_revised.csv'),True)]),('Atlanta Fed',lambda:parse_atlanta(fetch(ATLANTA)))])
