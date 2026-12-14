@@ -107,6 +107,11 @@ def check_first_chart(browser, root, width):
     page.wait_for_function("chart?.data.datasets.length === 2")
     assert page.evaluate("selected.join() === 'headline,core' && !appliedCatalogs.length")
     assert page.evaluate("chart.data.datasets.every(d => d.data.some(Number.isFinite))")
+    # Reopening the default view should also draw without the labor catalog.
+    release()
+    page.reload(wait_until='domcontentloaded')
+    page.wait_for_function("chart?.data?.datasets.length === 2")
+    assert page.evaluate("savedView && selected.join() === 'headline,core' && !appliedCatalogs.length")
     command = page.locator('#chart-command')
     command.fill('show the unemployment rate')
     command.press('Enter')
@@ -115,11 +120,19 @@ def check_first_chart(browser, root, width):
     page.wait_for_function("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
     page.wait_for_function("!document.querySelector('#chart-command').readOnly")
 
+    assert page.evaluate("!parserUnavailable && !!parserWorker")
     # A saved chart must never be replaced by the default while its catalog loads.
     page.reload(wait_until='domcontentloaded')
     assert page.evaluate("selected.join() === 'unrate' && !chart")
     release()
     assert page.evaluate("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
+    page.route('**/parser-worker.mjs*',lambda route:route.abort())
+    page.unroute(SITE+labor)
+    page.reload(wait_until='domcontentloaded')
+    page.evaluate('() => startup')
+    command.fill('show core PCE')
+    command.press('Enter')
+    page.wait_for_function("parserUnavailable && selected.join()==='core' && chart.data.datasets[0].seriesId==='core'")
     context.close()
     print('Chart Genie passed at', width, 'px for first chart, early request and saved view.', flush=True)
 

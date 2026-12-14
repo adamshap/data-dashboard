@@ -128,12 +128,16 @@ def package(output):
         for name in ('style.css','assets/dashboard-shell.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/chart-topic-requests.js','assets/chart-analyst-requests.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
             digest=hashlib.sha256((ROOT/name).read_bytes())
             if name == 'app.js':
+                digest.update((ROOT/'assets/parser-worker.mjs').read_bytes())
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
                 digest.update((ROOT/'assets/briefing-charts.mjs').read_bytes())
                 digest.update((ROOT/'assets/series-search.mjs').read_bytes())
                 digest.update((ROOT/'assets/budget-projections.mjs').read_bytes())
             version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
+        if page == 'chart-genie.html':
+            primary = json.loads(packaged_manifests)['']['browser_data']
+            html = html.replace('<link rel="stylesheet"', f'<link rel="preload" as="fetch" crossorigin href="{primary}" fetchpriority="high" />\n    <link rel="stylesheet"', 1)
         manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'
         (output/page).write_text(html.replace('</head>',manifest_tag+'\n</head>'),encoding='utf-8')
 
