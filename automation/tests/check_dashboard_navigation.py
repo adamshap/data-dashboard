@@ -82,6 +82,47 @@ def check_needle_motion(browser, root):
     print('Dial switch: starting angles, immediate values, final positions and reduced motion passed.')
 
 
+def check_first_chart(browser, root, width):
+    """Delay one catalog and exercise the chart before and after it arrives."""
+    context = browser.new_context(viewport={'width': width, 'height': 850})
+    context.add_init_script("localStorage.setItem('skipgc','t')")
+    route_site(context, root)
+    context.route('https://*.workers.dev/**', lambda route: route.abort())
+    page = context.new_page()
+    page.set_default_timeout(20_000)
+    page.goto(SITE+'index.html', wait_until='domcontentloaded')
+    labor = page.evaluate("""() => JSON.parse(document.querySelector(
+        '#packaged-dashboard-manifests').textContent)['labor-'].browser_data""")
+    pending = []
+    page.route(SITE+labor, lambda route: pending.append(route))
+
+    def release():
+        assert len(pending) == 1
+        pending.pop().fulfill(path=root/labor, content_type='application/json')
+        page.evaluate('() => startup')
+
+    with page.expect_navigation(wait_until='domcontentloaded'):
+        page.locator('a[href="chart-genie.html"]').click()
+    page.wait_for_function("chart?.data.datasets.length === 2")
+    assert page.evaluate("selected.join() === 'headline,core' && !appliedCatalogs.length")
+    assert page.evaluate("chart.data.datasets.every(d => d.data.some(Number.isFinite))")
+    command = page.locator('#chart-command')
+    command.fill('show the unemployment rate')
+    command.press('Enter')
+    page.wait_for_function("document.querySelector('#chart-command').readOnly")
+    release()
+    page.wait_for_function("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
+    page.wait_for_function("!document.querySelector('#chart-command').readOnly")
+
+    # A saved chart must never be replaced by the default while its catalog loads.
+    page.reload(wait_until='domcontentloaded')
+    assert page.evaluate("selected.join() === 'unrate' && !chart")
+    release()
+    assert page.evaluate("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
+    context.close()
+    print('Chart Genie passed at', width, 'px for first chart, early request and saved view.', flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site',type=Path)
@@ -137,6 +178,8 @@ def main():
             context.close()
         if args.site:
             check_needle_motion(browser, args.site.resolve())
+            for width in (1280, 390):
+                check_first_chart(browser, args.site.resolve(), width)
         browser.close()
     if args.output:args.output.write_text(json.dumps(results,indent=2),encoding='utf-8')
     return any(not row['pass'] for row in results)

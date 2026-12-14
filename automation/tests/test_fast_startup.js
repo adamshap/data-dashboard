@@ -10,7 +10,7 @@ const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPrefer
  syncRateMode(){},syncPicker:()=>trace.push('picker'),renderSources:()=>trace.push('table'),renderPicker:()=>trace.push('menu'),renderSourceDates:()=>trace.push('dates'),renderHeatmap:()=>trace.push('heatmap'),
  setRange:()=>{trace.push('chart');nodes.end.value=ctx.data.latest_month;},draw:()=>trace.push('chart'),
  requestAnimationFrame:fn=>frames.push(fn),setTimeout:fn=>fn(),CustomEvent:function(name,options){this.type=name;this.detail=options.detail;},window:{dispatchEvent:event=>events.push(event)}});
-vm.runInContext("let includeCommandCatalogs=false, appliedCatalogs=[];"+source.slice(source.indexOf("function chartHistoryStart("),source.indexOf("function setRange(")),ctx);
+vm.runInContext("const chartGenie=false;let includeCommandCatalogs=chartGenie, appliedCatalogs=[];"+source.slice(source.indexOf("function chartHistoryStart("),source.indexOf("function setRange(")),ctx);
   vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
 ctx.chartAnalysis=[];
 vm.runInContext(source.slice(source.indexOf("function chartInputIds("),source.indexOf("function quarterlyChart(")),ctx);

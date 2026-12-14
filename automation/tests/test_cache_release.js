@@ -21,7 +21,7 @@ const body=app.slice(app.indexOf('function readDashboardManifest('),app.indexOf(
    if(!cache.has(url)){network.push(url);cache.set(url,url.includes('history-')?pack('extra'):snapshot());}
    return {ok:true,json:async()=>structuredClone(cache.get(url))};
   }});
-  vm.runInContext("let includeCommandCatalogs=false, appliedCatalogs=[];"+app.slice(app.indexOf("function chartHistoryStart("),app.indexOf("function setRange(")),ctx);
+  vm.runInContext("const chartGenie=false;let includeCommandCatalogs=chartGenie, appliedCatalogs=[];"+app.slice(app.indexOf("function chartHistoryStart("),app.indexOf("function setRange(")),ctx);
   vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
   ctx.chartAnalysis=[{ids:["extra"]}];
   vm.runInContext(app.slice(app.indexOf("function chartInputIds("),app.indexOf("function quarterlyChart(")),ctx);

@@ -4150,10 +4150,12 @@ function refreshCommandCatalogs(initial=false) {
 }
 async function load(initial = false) {
   const request=++loadRequest;
-  let [m,refreshed]=await Promise.all([
-    readDashboardManifest(dataPrefix,initial),
-    includeCommandCatalogs ? refreshCommandCatalogs(initial) : []
-  ]);
+  // Only the default chart is guaranteed to use just the Inflation snapshot.
+  // A saved chart can reference any catalog, so restore it in one pass.
+  const defaultChart=initial && chartGenie && !savedView;
+  const manifest=readDashboardManifest(dataPrefix,initial);
+  const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial) : [];
+  let [m,refreshed]=await Promise.all([manifest,defaultChart ? [] : catalogsReady]);
   if (initial && typeof chartGenie!=="undefined" && chartGenie && selected.some(id=>id.startsWith("projection_"))) {
     try {
       const engine=await budgetProjections();
@@ -4168,8 +4170,19 @@ async function load(initial = false) {
   const loaded=await loadDashboardSnapshot(m,dataPrefix,needed,initial);
   m=loaded.manifest;
   const native=loaded.snapshot;
+  if (defaultChart) {
+    if (request!==loadRequest) return;
+    await displayChartSnapshot(request,m,native,[],true);
+    const extra=await catalogsReady;
+    if (request!==loadRequest || !extra.length) return;
+    // Apply the rest as a refresh. Keep any range or series changes made meanwhile.
+    return displayChartSnapshot(request,m,native,extra,false);
+  }
   if (initial && savedView && needed.some(id=>!native.series.some(series=>series.id===id))) includeCommandCatalogs=true;
   const catalogs=includeCommandCatalogs && initial && !refreshed.length ? await refreshCommandCatalogs(initial) : refreshed;
+  return displayChartSnapshot(request,m,native,catalogs,initial);
+}
+async function displayChartSnapshot(request,m,native,catalogs,initial) {
   // Prefer the direct Freddie Mac series when the Financial catalog is available.
   const financial=catalogs.find(catalog=>catalog.origin==="Financial");
   const joined=financial ? [financial,...catalogs.filter(catalog=>catalog!==financial)] : catalogs;
