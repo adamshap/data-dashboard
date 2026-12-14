@@ -585,9 +585,15 @@ def run(cache=None):
     # Verify source posting dates against the exact reference month downloaded.
     def metadata(s):
         if not s.get('code') or s['code'] not in {v['code'] for v in catalog}:return None
-        url='https://fred.stlouisfed.org/series/'+s['code'];raw=get(url).decode(errors='replace')
-        at=day(text(re.search(r'class="series-meta-updated-date">([^<]+)',raw)[1]))
-        end=re.search(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)[1]
+        url='https://fred.stlouisfed.org/series/'+s['code']
+        if os.environ.get('FRED_API_KEY'):
+            from fred_download import series_metadata
+            record=series_metadata(s['code'])
+            at=record['last_updated'][:10];end=record['observation_end'][:7]
+        else:
+            raw=get(url).decode(errors='replace')
+            at=day(text(re.search(r'class="series-meta-updated-date">([^<]+)',raw)[1]))
+            end=re.search(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)[1]
         if s['frequency']=='Quarterly':end=str(pd.Period(end,freq='M').asfreq('Q').asfreq('M'))
         if end!=s['through'] and not(s['code']=='NROU' and end>=s['through']):return None
         return dict(date=at,period=s.get('source_period',s['through']),kind='FRED updated',url=url)

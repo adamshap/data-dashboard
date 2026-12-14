@@ -58,6 +58,15 @@ class DirectSourceTests(unittest.TestCase):
                 with self.assertRaises(URLError) as error:api_csv(Request('https://fred.stlouisfed.org/graph/fredgraph.csv?id=TEST'),5)
                 self.assertNotIn('private-fixture-key',str(error.exception))
 
+    @patch('fred_download.api_wait',lambda:None)
+    def test_fred_metadata_verifies_the_requested_series(self):
+        from fred_download import series_metadata
+        payload=dict(seriess=[dict(id='UNRATE',last_updated='2026-12-04 07:45:01-06',observation_end='2026-11-01')])
+        with patch.dict('os.environ',{'FRED_API_KEY':'fixture-key'}),patch('fred_download.request.urlopen',return_value=BytesIO(json.dumps(payload).encode())):
+            self.assertEqual(series_metadata('UNRATE')['observation_end'],'2026-11-01')
+        with patch.dict('os.environ',{'FRED_API_KEY':'fixture-key'}),patch('fred_download.request.urlopen',return_value=BytesIO(json.dumps(payload).encode())):
+            with self.assertRaisesRegex(ValueError,'metadata'):series_metadata('PAYEMS')
+
     def test_g17_rebases_index_and_keeps_utilization_as_percent(self):
         raw=b'"B50001: Total index"\n"B50001" 2022 '+b' '.join([b'80']*12)+b'\n"B50001" 2023 88\n'
         with patch.object(direct_activity,'fetch',return_value=raw):

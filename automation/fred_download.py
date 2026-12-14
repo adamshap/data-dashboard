@@ -21,6 +21,32 @@ def api_wait():
         _api_next=monotonic()+.65
 
 
+def api_result(endpoint,code,timeout,**args):
+    args.update(api_key=os.environ['FRED_API_KEY'],file_type='json',series_id=code)
+    url='https://api.stlouisfed.org/fred/'+endpoint+'?'+urlencode(args)
+    for delay in (5, 15, None):
+        try:
+            api_wait()
+            with request.urlopen(request.Request(url,headers={'User-Agent':'Economic-data-dashboard/1.0'}),timeout=timeout) as response:
+                result=json.load(response)
+            break
+        except HTTPError as error:
+            code_status=error.code;error.close()
+            if delay is None or code_status not in (429,500,502,503,504):
+                raise URLError(f'FRED API returned HTTP {code_status} for {code}') from None
+        except (URLError,TimeoutError,ConnectionError):
+            if delay is None:raise URLError(f'FRED API temporarily unavailable for {code}') from None
+        print(f'FRED API request for {code} failed; retrying in {delay} seconds.',flush=True)
+        sleep(delay)
+    return result
+
+
+def series_metadata(code,timeout=25):
+    result=api_result('series',code,timeout).get('seriess',[])
+    if len(result)!=1 or result[0].get('id')!=code:raise ValueError('Invalid FRED series metadata: '+code)
+    return result[0]
+
+
 def api_csv(source, timeout):
     """Official keyed API alternative; never print a URL containing the key."""
     key=os.environ.get('FRED_API_KEY')
@@ -33,21 +59,7 @@ def api_csv(source, timeout):
         args=dict(api_key=key,file_type='json',series_id=code,sort_order='asc',limit=100000)
         for original,target in [('cosd','observation_start'),('coed','observation_end')]:
             if original in query:args[target]=query[original][0]
-        url='https://api.stlouisfed.org/fred/series/observations?'+urlencode(args)
-        for delay in (5, 15, None):
-            try:
-                api_wait()
-                with request.urlopen(request.Request(url,headers={'User-Agent':'Economic-data-dashboard/1.0'}),timeout=timeout) as response:
-                    result=json.load(response)
-                break
-            except HTTPError as error:
-                code_status=error.code;error.close()
-                if delay is None or code_status not in (429,500,502,503,504):
-                    raise URLError(f'FRED API returned HTTP {code_status} for {code}') from None
-            except (URLError,TimeoutError,ConnectionError):
-                if delay is None:raise URLError(f'FRED API temporarily unavailable for {code}') from None
-            print(f'FRED API request for {code} failed; retrying in {delay} seconds.',flush=True)
-            sleep(delay)
+        result=api_result('series/observations',code,timeout,**args)
         points=result.get('observations')
         if not points or result.get('count',len(points))!=len(points):raise ValueError('Incomplete FRED API observations: '+code)
         values={}
