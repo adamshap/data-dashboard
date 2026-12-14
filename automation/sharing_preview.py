@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 BASE_URL = 'https://econheatmap.org/'
-TITLE = 'Data Dashboard'
+TITLE = 'Econ Heatmap'
 DESCRIPTION = 'Explore inflation, real activity, labor markets, and expectations.'
 
 
