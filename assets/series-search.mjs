@@ -1,0 +1,269 @@
+// Short, single-measure requests. Keep edits, comparisons and transformations
+// in the command parser. A missing clue must not silently become a different series.
+const catalogs = new WeakMap();
+const articles = new Set("the an a and of on for by to from in at with series".split(" "));
+const words = new Map();
+for (const group of [
+  "annual yearly", "monthly mthly", "quarterly qtrly qtr",
+  "volume qty quantity quantities", "authority authorization authorized",
+  "spending expenditures outlays payouts", "male men mens", "female women womens",
+  "employment jobs employees workers", "unemployment jobless", "labor labour",
+  "wage wages earnings pay", "prices costs price cost", "vehicle vehicles auto autos",
+  "portion share", "percent pct percentage", "government govt", "federal fed",
+  "national natl", "insurance ins", "medical healthcare", "construction building",
+  "international intl", "investment investing", "education schooling", "depreciation wear", "equipment gear", "production output",
+  "housing homes", "administration admin", "department dept", "business biz",
+  "information info", "purchases buying", "transportation transport", "services svcs",
+  "gasoline gas", "electricity power", "excluding ex", "industry sector",
+  "development dev", "manufacturing mfg", "nonresidential nonres",
+  "financial finance", "corporate corp", "contribution impact"
+]) {
+  const variants=group.split(" ");
+  for (const term of variants) words.set(term,variants[0]);
+}
+function normalize(text) {
+  return text.toLowerCase().replace(/['’]/g,"").replace(/≥/g," at least ").replace(/≤/g," at most ")
+    .replace(/>/g," above ").replace(/</g," below ").replace(/%/g," percent ")
+    .replace(/\bgross domestic product\b/g,"gdp").replace(/\bpersonal consumption expenditures\b/g,"pce")
+    .replace(/[^a-z0-9]+/g," ").trim();
+}
+const canonical = word => words.get(word) || word;
+// Only use patterns with enough information to distinguish levels from
+// rates. In particular, do not turn a question about counts into a percent.
+export function everyday(text) {
+  const s=text.replace(/^the /,"").replace(/\b30yr\b/g,"30 year").replace(/\b10yr\b|\bten year\b/g,"10 year");
+  const openings=/^(?:how many )?(?:unfilled|open|vacant) (?:positions|jobs|vacancies)(?: are there)?$/;
+  if (openings.test(s)) return "jtsjol";
+  if (/^(?:how many (?:people |workers )?(?:were |got )?hired|number (?:of )?(?:new )?hires)$/.test(s)) return "jtshil";
+  if (/^(?:how many (?:people |workers )?(?:were |got )?laid off|number (?:of )?layoffs)$/.test(s)) return "jtsldl";
+  if (/^(?:part timers|part time workers) (?:wanting|seeking|looking for) full time(?: jobs?| work)?$/.test(s)) return "lns12032194";
+  const group=s.match(/^(?:unemployment rate|jobless(?:ness| rate)?) (?:among |for )?(women|men|youth 16 to 24|ages 16 to 24)$/)?.[1] ||
+    s.match(/^(women|men|youth 16 to 24|ages 16 to 24) (?:out of work (?:percentage|share)|jobless rate|unemployment rate)$/)?.[1];
+  if (group) return group==="women" ? "lns14000002" : group==="men" ? "lns14000001" : "lns14024887";
+  if (/^(?:unemployed|out of work) (?:for )?(?:at least )?27 weeks(?: or more)?$/.test(s)) return "uemp27ov";
+  if (/^(?:average|avg) (?:hourly (?:wage|pay|earnings)|(?:pay|wages) per hour)$/.test(s)) return "ces0500000003";
+  if (/^(?:real hourly (?:pay|earnings|wages)|hourly (?:pay|earnings|wages) (?:after|adjusted for) inflation)$/.test(s)) return "real_ces0500000003";
+  if (/^(?:how much|what (?:share|portion|percent)) of (?:income|pay) (?:gets|is) saved$/.test(s)) return "personal_saving_rate";
+  if (/^(?:what|which) (?:share|percent) (?:of adults )?is in the (?:workforce|labor force)$/.test(s)) return "civpart";
+  if (/^what (?:the )?10 year treasur(?:ies|y) (?:pay|yield)s?$/.test(s)) return "treasury_10y";
+  if (/^(?:how many (?:people|workers) are unemployed|(?:number|count) (?:of (?:people )?(?:out of work|unemployed(?: people)?)|out of work)|jobless headcount)$/.test(s)) return "unemploy";
+  if (/^(?:(?:share|percent|percentage) (?:of (?:people|workers) )?(?:out of work|looking for work|unemployed)|(?:jobless|unemployment) (?:pct|percentage|rate)|what (?:share|percent) (?:are|is) unemployed|how bad is unemployment|how many are out of work in percent)$/.test(s)) return "unrate";
+  if (/^(?:broader (?:jobless|unemployment) rate|unemployment (?:including|counting) (?:underemployment|part timers))$/.test(s)) return "u6rate";
+  if (/^(?:workforce participation|(?:working or looking for work share|share working or looking(?: for work)?)|(?:percent|share) in the workforce|how many are in the workforce in percent)$/.test(s)) return "civpart";
+  if (/^(?:share of (?:adults|people) with (?:jobs|a job)|working share of the population|employment as (?:a )?percent of (?:the )?population)$/.test(s)) return "emratio";
+  if (/^(?:cost of living index|consumer prices overall|inflation at the store|overall consumer inflation|consumer price gauge)$/.test(s)) return "cpi";
+  if (/^(?:fed|feds) (?:preferred|favorite) (?:inflation|price) (?:gauge|measure|index)$|^(?:inflation from consumer spending|overall pce inflation)$/.test(s)) return "headline";
+  if (s==="core consumer prices") return "core_cpi";
+  if (s==="underlying pce inflation") return "core";
+  const core=s.match(/^(consumer inflation|cpi|pce) (?:without|excluding|minus|stripping out|net of) (?:(?:groceries|food) (?:or|and) (?:energy|fuel|gas)|(?:energy|fuel|gas) (?:or|and) (?:food|groceries))$/);
+  if (core) return core[1]==="pce" ? "core" : "core_cpi";
+  if (/^(?:new payroll jobs|monthly jobs added|net jobs (?:added|gained)|payroll gains each month|how many jobs (?:got|were) added)$/.test(s)) return "payems_change";
+  if (/^(?:total payroll jobs|how many jobs on payrolls|nonfarm jobs total)$/.test(s)) return "payems";
+  if (/^(?:(?:weekly )?(?:new|first time|initial) (?:unemployment |jobless )?(?:filings|claims|applications)|people filing for unemployment)$/.test(s)) return "icsa";
+  if (/^(?:still on unemployment benefits|people still claiming unemployment|(?:ongoing|repeat|continuing) (?:jobless|unemployment) claims)$/.test(s)) return "ccsa";
+  if (/^(?:how many (?:jobs are open|openings)|unfilled (?:jobs|positions)|jobs (?:still open|available)|open positions)$/.test(s)) return "jtsjol";
+  if (/^(?:share (?:of workers )?quitting jobs|how often people quit|voluntary quit rate|percent leaving jobs voluntarily)$/.test(s)) return "jtsqur";
+  if (/^(?:how many (?:people|workers) quit|(?:number|people) quitting jobs)$/.test(s)) return "jtsqul";
+  if (/^(?:openings|open jobs|vacancies) per (?:job seeker|(?:unemployed|jobless) (?:person|worker))$/.test(s)) return "vacancy_unemployment";
+  if (/^(?:size of the economy adjusted for inflation|inflation adjusted output|output adjusted for inflation|real economic output|real size of (?:the )?economy)$/.test(s)) return "real_gdp";
+  if (/^(?:(?:household|consumer) spending (?:after inflation|adjusted for (?:prices|inflation))|how much consumers buy in real terms|(?:household|consumer) purchases in real terms)$/.test(s)) return "real_pce";
+  if (/^(?:permits for new (?:homes|houses)|housing approvals|new home permits)$/.test(s)) return "housing_permits";
+  if (/^(?:new (?:homes|houses) breaking ground|houses started|new home starts|housing construction starts)$/.test(s)) return "housing_starts";
+  if (/^(?:(?:how many )?new (?:homes|houses) sold|sales of (?:brand )?new (?:homes|houses))$/.test(s)) return "new_home_sales";
+  if (/^(?:(?:consumer|michigan|household) (?:confidence|mood|sentiment)|how (?:are (?:consumers|households) feeling|(?:consumers|households) feel))$/.test(s)) return "consumer_sentiment";
+  if (/^(?:30 year (?:fixed )?(?:home loan (?:costs|rates?)|mortgage(?: rates?)?)|fixed mortgage rates 30 years)$/.test(s)) return "mortgage_rate_30y";
+  if (/^10 year (?:govt yield|treasury(?: yield)?|bond yield)$/.test(s)) return "treasury_10y";
+  if (/^(?:overnight fed funds|effective overnight fed rate)$/.test(s)) return "effective_fed_funds";
+  if (/^(?:michigan|household) (?:inflation|price expectations) (?:next|one) year$/.test(s)) return "exp_mich_1";
+  if (/^(?:what (?:tenants|renters) pay|cost to rent a home|renters actual rent|cpi rent paid by tenants)$/.test(s)) return "cpi_detail_seha";
+  if (s==="egg inflation cpi") return "cpi_detail_sefh";
+  if (/^(?:what (?:auto|car) insurance costs|car insurance premiums cpi|price of auto insurance)$/.test(s)) return "cpi_detail_sete";
+  if (/^(?:(?:gas|price|prices) at the pump|cost to fill up|cpi gas prices|pump prices)$/.test(s)) return "cpi_detail_setb01";
+  if (/^(?:us crude oil benchmark|west texas (?:crude|oil)|wti oil price)$/.test(s)) return "commodity_wti";
+  if (/^(?:banana prices cpi|how much are bananas)$/.test(s)) return "cpi_detail_sefk02";
+}
+
+// Parse the release separately. Numbers in a measure (age, maturity, account
+// or base year) must never be corrected as spelling mistakes.
+const months="jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const releaseName=/\b(cbo|omb)\s+(?:(?:fy\s*)?(\d{4})(?:-(0[1-9]|1[0-2]))?|([a-z]{3})[a-z]*\s+(\d{4}))\b/i;
+export function release(text) {
+  const m=text.match(releaseName);
+  if (!m) return;
+  const agency=m[1].toLowerCase(), year=m[2] || m[5];
+  const month=m[3] || (m[4] && months.indexOf(m[4].toLowerCase())+1);
+  if (agency==="cbo" && !month) return;
+  return agency+"-"+year+(agency==="cbo" ? "-"+String(month).padStart(2,"0") : "");
+}
+
+export function subject(text) {
+  const clean=normalize(text);
+  return clean.replace(/^(?:(?:can|could|would) (?:u|you) |please )?(?:show(?: trend for| me)?|plot|chart|graph|draw|display|track|find|pull up|get|give me|let me see|see|quick chart of|looking for|what about|how about|can i see|i need|need|any data on|do (?:you|we) have|where is|history of|trend in|data for) /,"")
+    .replace(/ (?:chart|graph|please|trend|history|over time|numbers|data)$/,"").trim();
+}
+
+function indexCatalog(items) {
+  const postings=new Map(), byId=new Map();
+  function add(word,i) {
+    const key=canonical(word);
+    if (!postings.has(key)) postings.set(key,new Set());
+    postings.get(key).add(i);
+  }
+  for (let i=0;i<items.length;i++) {
+    const item=items[i];
+    if (item.unavailable || item.projection_vintage) continue;
+    if (item.id) byId.set(item.id,item);
+    let title=item.name+" "+(item.frequency || "");
+    if (item.dashboardOrigin==="CPI Detail") title+=" prices inflation index";
+    if (item.dashboardOrigin==="PCE Detail") {
+      if (/prices \(PCE\)/i.test(item.name)) title+=" inflation index";
+      if (/nominal PCE/i.test(item.name)) title+=" current dollar";
+      if (/\(real PCE\)/i.test(item.name)) title+=" purchases";
+    }
+    if (item.quantity_index) {
+      if (/^net stock/i.test(item.name)) title+=" capital assets";
+      if (/^investment/i.test(item.name)) title+=" fixed";
+      if (/^depreciation/i.test(item.name)) title+=" asset";
+    }
+    if (!item.dashboardOrigin && (item.family==="CPI" || item.family==="PCE"))
+      title+=" "+item.family+" inflation prices";
+    if (item.family==="Expectations" && /\b(cpi|pce)\b/i.test(item.name)) title+=" inflation prices";
+    if (item.id==="unemploy") title+=" number unemployed";
+    if (/^receipts\b/i.test(item.name)) title+=" money collected";
+    // Retain the expanded words for fragments as well as the abbreviation.
+    const terms=normalize(title).split(" ");
+    if (terms.includes("gdp")) terms.push("gross","domestic","product");
+    if (terms.includes("pce") && /personal consumption expenditures/i.test(title)) terms.push("personal","consumption","expenditures");
+    for (const w of terms) if (w && !articles.has(w)) add(w,i);
+  }
+  return {postings,byId};
+}
+
+function posting(catalog, word, retry) {
+  const exact=catalog.postings.get(canonical(word));
+  if ((exact && !retry) || word.length<5 || !/^[a-z]+$/.test(word)) return exact;
+  // Recover adjacent key transpositions. Only search the current release.
+  let hits=exact;
+  for (let i=0;i<word.length-1;i++) {
+    const changed=word.slice(0,i)+word[i+1]+word[i]+word.slice(i+2);
+    const found=catalog.postings.get(canonical(changed));
+    if (found) hits=hits ? new Set([...hits,...found]) : found;
+  }
+  return hits;
+}
+
+function search(phrase,items,archive,retry=false) {
+  let catalog=catalogs.get(items);
+  if (!catalog) {
+    catalog=indexCatalog(items);
+    catalogs.set(items,catalog);
+  }
+  // Rank a common interpretation first. If the same description also
+  // fits narrower series, keep them available in the clarification.
+  const preferred=!archive && catalog.byId.get(everyday(phrase));
+  const matches=preferred ? [preferred] : [];
+  const lists=[];
+  for (const word of phrase.split(" ")) {
+    if (!word || articles.has(word)) continue;
+    const list=posting(catalog,word,retry);
+    if (!list) return preferred ? matches : undefined;
+    if (!lists.includes(list)) lists.push(list);
+  }
+  if (!lists.length) return preferred ? matches : undefined;
+  lists.sort((a,b)=>a.size-b.size);
+  outer: for (const i of lists[0]) {
+    for (let j=1;j<lists.length;j++) if (!lists[j].has(i)) continue outer;
+    if (items[i]!==preferred) matches.push(items[i]);
+  }
+  if (matches.length) return matches;
+  if (!retry && archive) return search(phrase,items,archive,true);
+}
+
+export function lookup(text,items,vintage) {
+  if (!text || text.length>156 || /[\[\];]|\b(?:vs|versus|compare|scatter|overlay|detrend|axis|instead|undo)\b/i.test(text)) return;
+  if (vintage && release(text)!==vintage) return;
+  if (!vintage && /\b(?:against|since|through)\b/i.test(text)) return;
+  const phrase=subject(vintage ? text.replace(releaseName," ") : text);
+  if (!phrase) return;
+  if (!vintage) {
+    const prices=householdPrices(phrase,items);
+    if (prices) return prices;
+  }
+  return search(phrase,items,vintage);
+}
+
+export function choiceLabels(items) {
+  const labels=items.map(item=>{
+    const name=item.name;
+    const frequency=item.frequency && !name.toLowerCase().includes(item.frequency.toLowerCase()) ? item.frequency : "";
+    return [name,frequency,item.horizon || item.level_unit || item.unit?.replaceAll("_"," ")].filter(Boolean).join(" · ");
+  });
+  const counts=new Map();
+  for (const label of labels) counts.set(label,(counts.get(label)||0)+1);
+  return labels.map((label,i)=>{
+    const item=items[i];
+    if (counts.get(label)===1) return label;
+    return [label,item.group,item.code || item.id].filter(Boolean).join(" · ");
+  });
+}
+
+// Large matches stay searchable. Only render the current page of buttons.
+export function matchingIndexes(labels,filter) {
+  const terms=normalize(filter).split(" ").filter(Boolean);
+  const indexes=[];
+  for (let i=0;i<labels.length;i++) {
+    if (terms.length) {
+      const text=normalize(labels[i]);
+      if (!terms.every(term=>text.includes(term))) continue;
+    }
+    indexes.push(i);
+  }
+  return indexes;
+}
+
+// Everyday price questions can refer to different baskets. Don't silently
+// substitute the PCE category for CPI (or vice versa).
+const households=[
+  [/^(?:groceries|grocery|supermarkets?|food at home)$/, "saf11",73],
+  [/^(?:eating out|dining out|restaurant(?: meals?)?|food away from home)$/, "sefv",235],
+  [/^(?:electricity|electric|power|electric bills?)$/, "sehf01",170],
+  [/^milk$/, "sefj01",86],
+  [/^(?:hospitals?|hospital care|hospital services)$/, "semd01",183],
+  [/^(?:prescription (?:meds|medications?|drugs?)|prescriptions)$/, "semf01",123],
+  [/^(?:airfares?|airline fares?|flights?|plane tickets?|airline tickets?)$/, "setg01",207],
+  [/^(?:auto|car|vehicle) (?:repairs?|maintenance)$/, "setd",192],
+  [/^(?:used|secondhand|second hand) (?:cars?|autos?|vehicles?)$/, "seta02",13],
+  [/^new (?:cars?|autos?|vehicles?)$/, "seta01",6],
+  [/^(?:college|university)(?: tuition| fees)?$/, "seeb01",291],
+  [/^(?:day ?care|preschool)$/, "seeb03",296],
+  [/^child ?care$/, "seeb03",316],
+  [/^eggs?$/, "sefh",88],
+  [/^(?:apartments? rents?|rent|residential rent)$/, "seha",154],
+  [/^(?:auto|car|vehicle) insurance$/, "sete",279]
+];
+
+export function priceChoices(text,items) {
+  if (text.length>110 || /\b(?:cpi|pce)\b/i.test(text)) return;
+  return householdPrices(subject(text),items);
+}
+
+function householdPrices(phrase,items) {
+  const q=phrase.replace(/ at the store$/,"");
+  const product=(/^insuring (?:a |an )?(?:car|auto|vehicle)$/.test(q) && "car insurance") ||
+    q.match(/^(?:the )?(?:prices?|costs?) (?:of|for|to) (.+)$/)?.[1] ||
+    q.match(/^what (.+) (?:costs?|charge|charges)$/)?.[1] ||
+    q.match(/^(.+) (?:prices?|costs?|fees)$/)?.[1] ||
+    q.match(/^how much (?:is|are) (.+)$/)?.[1] ||
+    (/^(?:airfares?|electric bills?|apartment rents?)$/.test(q) && q);
+  if (!product) return;
+  const name=product.replace(/^(?:the |a |household )/,"");
+  const pair=households.find(([pattern])=>pattern.test(name));
+  if (!pair) return;
+  const cpi=items.find(s=>s.id==="cpi_detail_"+pair[1]);
+  const pce=items.find(s=>s.id==="pce_detail_price_"+pair[2]);
+  if (!cpi || !pce) return;
+  // Broader categories can share the same words ("milk" and "milk,
+  // dairy products, and eggs"). Put the closest price indexes first.
+  const other=search(phrase,items,false) || [];
+  return [cpi,pce,...other.filter(item=>item!==cpi && item!==pce)];
+}

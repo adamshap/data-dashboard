@@ -181,16 +181,18 @@ export async function resolve(text, choices) {
   const subject = projectionSubject(text);
   const query=archiveQuery(text);
   const index = await readFile("index.json");
+  const search=await import("./series-search.mjs"+new URL(import.meta.url).search);
+  const explicit=agencies.length===1 && [...text.matchAll(agencyPattern)].length===1 && search.release(text);
   const requested = agencies.flatMap(agency=>{
     const available=Object.keys(index).filter(key=>key.startsWith(agency+"-")).sort().reverse();
     // A four-digit account number can also look like a year.
-    const vintages=vintageRequests(/^\d+$/.test(query.subject) ?
+    const vintages=explicit ? [explicit.slice(4)] : vintageRequests(/^\d+$/.test(query.subject) ?
       text.replace(new RegExp("\\b"+query.subject+"\\b"),"") : text,agency);
     return (vintages.length ? [...new Set(vintages)] : [""]).map(vintage=>({
       label:(agency+" "+vintage).trim(), releases:vintage ? available.filter(key=>key.startsWith(agency+"-"+vintage)) : available
     }));
   });
-  if (!subject && !/^\d+$/.test(query.subject)) return {error:"Name a measure to chart, such as CBO debt held by the public or OMB GDP growth from FY2025.",keepChart:true};
+  if (!explicit && !subject && !/^\d+$/.test(query.subject)) return {error:"Name a measure to chart, such as CBO debt held by the public or OMB GDP growth from FY2025.",keepChart:true};
   const selected = [];
   for (const request of requested) {
     if (!request.releases.length) return {error:"No archived release matches "+request.label.toUpperCase()+".",keepChart:true};
@@ -198,7 +200,11 @@ export async function resolve(text, choices) {
     for (const vintage of request.releases.slice(0, request.label.includes(" ") ? 12 : 6)) {
       const items=await archive(index,vintage);
       if (request.label.includes(" ")) found=archiveMatches(items,query,vintage);
-      if (!found.length) found=candidates(items,vintage,subject);
+      if (!found.length && explicit) {
+        const matches=search.lookup(text,items,vintage);
+        if (matches?.length) found=matches.map(item=>({...item,vintage}));
+      }
+      if (!found.length && subject) found=candidates(items,vintage,subject);
       if (found.length) break;
     }
     if (!found.length) return {error:"I couldn’t find “"+subject+"” in "+request.label.toUpperCase()+" projections.",keepChart:true};
@@ -207,7 +213,7 @@ export async function resolve(text, choices) {
       const options=found.map(seriesMetadata);
       const chosen=choices?.get(choiceKey);
       if (!options.some(item=>item.id===chosen)) return {error:"Which projection should I use?",choiceKey,candidates:options,
-        choiceLabels:options.map(item=>item.name+" · "+item.horizon+" · "+item.frequency),keepChart:true};
+        choiceLabels:search.choiceLabels(options),filterChoices:search.matchingIndexes,keepChart:true};
       found=found.filter(item=>seriesMetadata(item).id===chosen);
     }
     selected.push(...found);
@@ -221,7 +227,7 @@ function seriesMetadata(item) {
     .replace(/Billions of \$/gi,"Billions of dollars");
   return {
     id:"projection_"+item.vintage.replaceAll("-","_")+"_"+item.key,
-    name:item.name+" · "+vintage,provider_name:item.name,group:origin,family:origin,
+    name:item.name+" · "+vintage,provider_name:item.name,code:item.code,group:origin,family:origin,
     source:item.source,source_url:item.url,definition:item.basis+" projection from "+vintage+".",
     frequency:item.frequency,unit:/^percent$/i.test(unit) ? "percent" : /^Billions of dollars$/i.test(unit) ? "usd_billions" : unit,
     horizon:unit,through:item.dates.at(-1)[0],measure_type:"published_finance",

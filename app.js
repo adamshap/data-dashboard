@@ -10634,6 +10634,59 @@ function ismDataUnavailable() {
   return {message:"ISM is privately owned, licensed data from the Institute for Supply Management. It is not available in Chart Genie without permission or a suitable licence.",
     links:[["ISM data terms","https://www.ismworld.org/footer/terms-of-use/"]],keepChart:true};
 }
+// Specific everyday descriptions (e.g. a price with more than one basket)
+// can be more informative than a partial alias match. Use the broader keyword
+// search only after the command interpreter could not identify a series.
+async function shortSeriesRequest(input, outcome) {
+  if (!input || input.length>156 || !data?.series ||
+      /\b(?:omb|cbo|ism|add|remove|swap|change to|set|rename|compare|versus|vs|scatter|correlation|detrend|average of)\b/i.test(input)) return;
+  const search=await import("./assets/series-search.mjs?v="+chartCommandParserVersion);
+  const key="description:"+input.toLowerCase();
+  const selectedId=commandChoiceOverrides?.get(key);
+
+  const prices=outcome ? null : search.priceChoices(input,data.series);
+  let matches=prices;
+  if (outcome) {
+    if (outcome.clarification || outcome.stylePrompt || outcome.completion || outcome.tradeGoldPrompt ||
+        (outcome.choiceKey && !/couldn.t find|not found|did you mean/i.test(outcome.error))) return;
+    matches=search.lookup(input,data.series);
+  } else if (!matches) {
+    const phrase=search.subject(input);
+    const id=search.everyday(phrase);
+    if (id) matches=data.series.filter(item=>item.id===id && !item.unavailable);
+    // "Groceries and gas" is narrower than the official core exclusion.
+    // Keep the basket command available for a literal interpretation.
+    if (matches?.length && (id==="core" || id==="core_cpi") && /\b(?:groceries|gas|fuel)\b/.test(phrase)) {
+      const basket=id==="core" ? "PCE" : "CPI";
+      if (selectedId==="custom-exclusions") {
+        const food=phrase.match(/\b(groceries|food)\b/)[1];
+        const energy=phrase.match(/\b(gas|fuel|energy)\b/)[1];
+        const groups=basket==="CPI" ? {
+          groceries:["saf11"],food:["saf1"],energy:["sa0e"],
+          gas:["setb01","sehf02"],fuel:["setb01","sehe","sehf02"]
+        } : {
+          groceries:[73,74,75],food:[73],energy:[371],gas:[115,171],fuel:[115,117,171]
+        };
+        const categoryGroups=[food,energy].map(text=>({text,ids:basket==="CPI" ?
+          groups[text].map(code=>"cpi_detail_"+code) : groups[text]}));
+        return runChartCommandOnce("",{action:basket==="CPI" ? "cpiBasket" : "pceBasket",
+          basis:"headline",exclude:food+" and "+energy,categoryGroups});
+      }
+      if (!selectedId) return {error:"Which categories should I exclude?",choiceKey:key,keepChart:true,
+        candidates:[matches[0],{id:"custom-exclusions",name:"Custom exclusions"}],
+        choiceLabels:["All food and energy (core "+basket+")","Choose individual "+basket+" categories"]};
+    }
+    if (id==="headline" && /\b(?:preferred|favorite)\b/.test(phrase)) {
+      matches=data.series.filter(item=>item.id==="headline" || item.id==="core");
+    }
+  }
+  if (!matches?.length) return;
+  const match=matches.length===1 ? matches[0] : matches.find(item=>item.id===selectedId);
+  if (match) return runChartCommandOnce("",{action:"range",series:"["+match.id+"]",...(prices ? {rate:"level"} : {})});
+  return {error:prices ? "Which price index?" : "Which series did you mean?",choiceKey:key,candidates:matches,
+    choiceLabels:search.choiceLabels(matches),filterChoices:search.matchingIndexes,keepChart:true};
+}
+
 async function runChartCommand(input,prepared) {
   const restricted=prepared || (/\bism\b/i.test(input) && await interpretChartGenie(input));
   if(restricted?.action==="licensedSeriesUnavailable")return ismDataUnavailable();
@@ -10655,7 +10708,19 @@ async function runChartCommand(input,prepared) {
   }
   const before=chartGenie && data && typeof input==="string" ? {plotted:[...selected,...chartAnalysis.flatMap(entry=>entry.ids)],
     start:$("start").value,end:$("end").value,latest:latest(),automatic:automaticRange} : null;
-  const outcome=await readChartCommand(input,prepared);
+  let outcome;
+  if (chartGenie && prepared?.action!=="chartText" &&
+      /\b(?:prices?|costs?|charges?|bills?|rents?|fees|insuring|airfares?|vacant|unfilled|open positions|how much|nonfarm|payrolls?|preferred|favorite|food|groceries|fuel|gas)\b/i.test(input)) {
+    try { outcome=await shortSeriesRequest(input); }
+    catch (error) { console.warn("Short description lookup unavailable",error); }
+  }
+  if (!outcome) {
+    outcome=await readChartCommand(input,prepared);
+    if (chartGenie && outcome?.error) {
+      try { outcome=await shortSeriesRequest(input,outcome) || outcome; }
+      catch (error) { console.warn("Series lookup unavailable",error); }
+    }
+  }
   if (before) {
     releaseInheritedDateRange(input,outcome,before);
     // A wholly new chart forgets the axis and style chosen for series that left with the old one.
@@ -12231,6 +12296,45 @@ function initChartCommands() {
     list.setAttribute("role","group");
     list.setAttribute("aria-label",outcome.error);
     const labels=prompt.labels || prompt.items.map(legendSeriesName);
+    if (outcome.filterChoices && labels.length>12) {
+      const filter=document.createElement("input"), status=document.createElement("span");
+      filter.type="search";
+      filter.placeholder="Filter series";
+      filter.setAttribute("aria-label",filter.placeholder);
+      status.setAttribute("role","status");
+      const matches=document.createElement("div");
+      matches.className="command-series-choice-group";
+      let page=0;
+      function renderMatches() {
+        const indices=outcome.filterChoices(labels,filter.value);
+        const first=page*12, last=Math.min(indices.length,first+12);
+        status.textContent=indices.length ? (first+1)+"–"+last+" of "+indices.length : "No matches";
+        matches.replaceChildren();
+        function addButton(label,action,id) {
+          const button=document.createElement("button");
+          button.type="button";
+          button.textContent=label;
+          button.className="command-choice";
+          if (id) button.dataset.seriesId=id;
+          button.onclick=action;
+          matches.append(button);
+        }
+        const move=step=>{page+=step;renderMatches();filter.focus();};
+        if (first) addButton("Previous",()=>move(-1));
+        for (const i of indices.slice(first,last)) {
+          const item=prompt.items[i];
+          addButton(labels[i],()=>resumeSeries(prompt,item.id),item.id);
+        }
+        if (last<indices.length) addButton("Next",()=>move(1));
+        list.scrollTop=0;
+      }
+      filter.oninput=()=>{page=0;renderMatches();};
+      list.append(filter,status,matches);
+      suggestions.replaceChildren(list);
+      renderMatches();
+      filter.focus();
+      return;
+    }
     const groups=new Map();
     for (const [index,item] of prompt.items.entries()) {
       const button=document.createElement("button");

@@ -129,6 +129,8 @@ def package(output):
             if name == 'app.js':
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
                 digest.update((ROOT/'assets/briefing-charts.mjs').read_bytes())
+                digest.update((ROOT/'assets/series-search.mjs').read_bytes())
+                digest.update((ROOT/'assets/budget-projections.mjs').read_bytes())
             version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
         manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'
