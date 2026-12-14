@@ -8,6 +8,10 @@ function run(host,excluded){
 }
 assert.equal(run("localhost",false).scripts.length,0);
 assert.equal(run("adamshap.github.io",true).scripts.length,0);
+for (const host of ["econheatmap.org","www.econheatmap.org"]) {
+ assert.equal(run(host,false).scripts.length,1);
+ assert.equal(run(host,true).scripts.length,0);
+}
 const regular=run("adamshap.github.io",false);
 assert.equal(regular.scripts.length,1);
 assert.equal(regular.scripts[0].dataset.goatcounter,"https://inflation-dashboard.goatcounter.com/count");

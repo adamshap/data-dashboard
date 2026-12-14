@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE_URL = 'https://adamshap.github.io/data-dashboard/'
+BASE_URL = 'https://econheatmap.org/'
 TITLE = 'Data Dashboard'
 DESCRIPTION = 'Explore inflation, real activity, labor markets, and expectations.'
 

@@ -1,7 +1,7 @@
 /* Same browser exclusion as the ISMI and supply/demand dashboards. */
 (function () {
   "use strict";
-  if (location.hostname !== "adamshap.github.io") return;
+  if (!["adamshap.github.io", "econheatmap.org", "www.econheatmap.org"].includes(location.hostname)) return;
   try {
     if (localStorage.getItem("skipgc") === "t") return;
   } catch (_) {
