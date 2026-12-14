@@ -6245,6 +6245,8 @@ function analysisLabel(command, names, period) {
     case "gaussian": return name+" · Gaussian filter (σ = "+window+")";
     case "bandpass": return name+" · Baxter–King band-pass";
     case "rebase": return name+" · 100 at "+command.base;
+    case "normalizedIndex": return name+" · 100 in "+month(command.base);
+    case "cumulativeGrowth": return name+" · Cumulative growth since "+month(command.base);
     case "log": return "ln("+name+")";
     case "standardize": return name+" · z-score"+suffix;
     case "difference": return name+" · first difference";
@@ -6552,6 +6554,13 @@ function deriveChartValues(command, items, rate) {
     return {input:{dates:points.map(({day})=>day)},values};
   }
   if (["cumulativeGrowth","normalizedIndex"].includes(command.kind)) {
+    if (command.seriesInput) {
+      const source=deriveChartValues(command.seriesInput,items,rate);
+      const base=source?.values[source.input.dates.indexOf(command.base)];
+      if (!Number.isFinite(base) || base===0) return null;
+      return {input:source.input,values:source.values.map(value=>Number.isFinite(value)
+        ? 100*(value/base-(command.kind==="cumulativeGrowth" ? 1 : 0)) : null)};
+    }
     const series=data.series.find(s=>s.id===command.ids[0]) || items.find(s=>s.id===command.ids[0]);
     if (!series) return null;
     const values=levelPathFor(series,data.dates.indexOf(command.base),command.kind,command.sourceRates?.[0]);
@@ -7295,11 +7304,15 @@ async function addResidualizedSeries(command) {
     return {error:"Which series should I residualize?",choiceKey:targetKey,candidates:plotted,keepChart:true};
   const parser=await chartCommandParser().catch(()=>null);
   const lookup=text=>findResidualSeries(text,catalog,plotted,parser);
-  const analysisLine=implicit ? (!plotted.length && chartAnalysis.length===1 ? chartAnalysis[0] : undefined) :
-    chartAnalysis.find(line=>line.label.toLowerCase()===command.series.toLowerCase());
+  const scoped=!implicit && await plottedTransformTarget(command);
+  if (scoped?.error) return {...scoped,keepChart:true};
+  const analysisLine=scoped?.target?.analysis || (implicit ? (!plotted.length && chartAnalysis.length===1 ? chartAnalysis[0] : undefined) :
+    chartAnalysis.find(line=>line.label.toLowerCase()===command.series.toLowerCase()));
   const primary=analysisLine ? {series:catalog.find(item=>item.id===analysisLine.ids[0])} :
     implicit ? {series:plotted.find(series=>series.id===chosen) || plotted[0]} :
-    lookup(command.series);
+    lookup(scoped?.target ? "["+scoped.target.id+"]" : command.series);
+  if (primary.series && !analysisLine && ChartCommands.seriesQuery(command.series).rate)
+    primary.rate=ChartCommands.seriesQuery(command.series).rate;
   if (primary.error) return {...primary,keepChart:true};
   if (!primary.series) return error("Plot or name the series you want to residualize.");
   const controls=chartOverlayList(command.controls.replace(/\s+\+\s+/g,", "),catalog,null,plotted,lookup);
@@ -8805,9 +8818,9 @@ function logUsesLevel(item,rate) {
   return hasSeriesRates(item) && !["level","reported","change"].includes(selectedSeriesRate(item,rate)) &&
     Boolean(item.levels?.some(value=>value>0));
 }
-async function plottedTransformTarget(command,input) {
+async function plottedTransformTarget(command,input="") {
   const parser=await chartCommandParser();
-  const query=parser.sourceOperand?.(input) || command.series;
+  const query=(input && parser.sourceOperand?.(input)) || command.series;
   if (!query || isContextualSeries(query)) return null;
   const profiles=plottedStyleTargets().filter(target=>!["reference","benchmark","trend","hpTrend","trailingTrend"].includes(target.analysis?.kind))
     .map(target=>{
@@ -8827,6 +8840,30 @@ async function plottedTransformTarget(command,input) {
   return target ? {target,query} : {error:"Which plotted series should I change?",choiceKey,
     candidates:matches.map(item=>({id:identifier(item),name:item.label}))};
 }
+function preservePlottedAppearance() {
+  for (const dataset of chart.data.datasets) {
+    const axis=dataset.yAxisID==="right" ? "right" : "left";
+    if (dataset.isAnalysis) {
+      const source=chartAnalysis[dataset.analysisIndex];
+      if (source) {source.style={...source.style,color:dataset.borderColor};source.axis=axis;}
+    } else if (dataset.seriesId) {
+      chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
+      chartAxes[dataset.seriesId]=axis;
+    }
+  }
+}
+async function normalizePlottedSeries(command,target) {
+  const source=target.analysis;
+  const ids=source?.ids || [target.id];
+  const items=chartSeries(ids),rate=$("rate").value;
+  const bounds=command.base ? commandBaseBounds(command.base,quarterlyChart()) : [$("start").value,$("end").value];
+  if (!bounds) return {error:"Use a valid date such as January 2015.",keepChart:true};
+  const base=data.dates.find(date=>date>=bounds[0] && date<=bounds[1] &&
+    deriveChartValues({...command,ids,base:date,sourceRates:[selectedSeriesRate(items[0],rate)],
+      ...(source ? {seriesInput:source} : {})},items,rate)?.values.some(Number.isFinite));
+  if (!base) return {error:"Choose a base date with a nonzero observation for that series.",keepChart:true};
+  return transformPlottedSeries({...command,base},[target.dataset]);
+}
 async function transformPlottedSeries(command,targets) {
   const eligible=new Set(plottedAnalysisDatasets());
   const datasets=chart.data.datasets.filter((dataset,i)=>chart.isDatasetVisible(i) && (!dataset.isAnalysis || eligible.has(dataset)) && (!targets || targets.includes(dataset)));
@@ -8837,15 +8874,16 @@ async function transformPlottedSeries(command,targets) {
   const items=chartSeries(chartInputIds());
   const rate=$("rate").value;
   const adjusted=[],replacedIds=new Set(),replacedAnalysis=new Set(),missing=[];
-  const benchmark=command.kind==="benchmark";
+  const benchmark=command.kind==="benchmark",keepSource=benchmark || command.addToChart;
+  const anchored=["normalizedIndex","cumulativeGrowth"].includes(command.kind);
   for (const dataset of datasets) {
     const source=dataset.isAnalysis ? chartAnalysis[dataset.analysisIndex] : null;
     const item=items.find(series=>series.id===dataset.seriesId);
     if (!source && !item) continue;
     const name=source?.label || legendSeriesName(item);
     const next={...command,kind:command.kind,trend:command.trend,period:command.period,years:command.years,ids:source?.ids || [item.id],
-      quarterly:quarterlyChart(),sourceUnit:command.kind==="log" ? "log units" : dataset.unit,
-      style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:benchmark ? "dashed" : datasetLinePattern(dataset),
+      quarterly:quarterlyChart(),sourceUnit:anchored ? (command.kind==="normalizedIndex" ? "normalized_index" : "cumulative_percent") : command.kind==="log" ? "log units" : dataset.unit,
+      style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:keepSource ? "dashed" : datasetLinePattern(dataset),
         width:dataset.type==="line" ? dataset.borderWidth : undefined},
       chartLabel:benchmark ? undefined : dataset.chartLabel,
       axis:dataset.yAxisID==="right" ? "right" : dataset.yAxisID==="y" ? "left" : undefined,
@@ -8859,14 +8897,15 @@ async function transformPlottedSeries(command,targets) {
     preserveAdjustmentFit(next,result.input,items,rate);
     next.label=analysisLabel(next,[name],next.period);
     adjusted.push(next);
-    if (!benchmark) {
+    if (!keepSource) {
       if (source) replacedAnalysis.add(source); else replacedIds.add(item.id);
     }
   }
   if (!adjusted.length) return {error:"No plotted series has usable observations for that calculation.",keepChart:true};
   const retained=chartAnalysis.filter(entry=>!replacedAnalysis.has(entry));
-  if (benchmark && retained.length+adjusted.length>5)
+  if (retained.length+adjusted.length>5)
     return {error:"Remove an analysis line to make room for the averages.",keepChart:true};
+  preservePlottedAppearance();
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...adjusted);
   if (replacedIds.size) {
     for (const dataset of chart.data.datasets) {
@@ -8880,7 +8919,9 @@ async function transformPlottedSeries(command,targets) {
   const basis=command.period ? "the "+analysisPeriod(...command.period)+" average" :
     command.years ? "the "+command.years+"-year trailing average" : "its own average";
   const count=adjusted.length+" plotted series";
-  const message=benchmark ? "Added "+basis+" for "+count+"." :
+  const message=anchored ? (command.kind==="normalizedIndex" ? "Normalized to 100 in " : "Showing cumulative growth since ")+month(command.base)+"." :
+    ["rolling","rollingMedian","ema","centered"].includes(command.kind) ? "Showing "+adjusted.map(entry=>entry.label).join(" and ")+"." :
+    benchmark ? "Added "+basis+" for "+count+"." :
     command.kind==="log" ? "Took the natural log of "+count+"." :
     command.kind==="difference" ? "Took the first difference of "+count+"." :
     command.kind==="detrend" || command.kind==="hpCycle" || command.kind==="trailingCycle" ? "Detrended "+count+"." :
@@ -11699,6 +11740,9 @@ async function executeChartCommand(input,prepared) {
       const series=collectivePlotScope.test(scope) ? scope : "series";
       return applyToPlottedSeries({...command,series,filter:false,addToChart:true});
     }
+    const scoped=await plottedTransformTarget(command,input);
+    if (scoped?.error) return scoped;
+    if (scoped?.target) return transformPlottedSeries({...command,addToChart:intent!=="transform"},[scoped.target.dataset]);
   }
   if (command.action==="axis") return assignChartAxis(command);
   if (command.months!==undefined && (!Number.isSafeInteger(command.months) || command.months<1))
@@ -11802,7 +11846,14 @@ async function executeChartCommand(input,prepared) {
   if (command.action==="industry") return showIndustryChart(command);
   if (command.action==="demographics") return showDemographicChart(command,intent,input);
   if (command.action==="catalogQuestion") return showCatalogQuestion(command);
-  if (command.action==="anchoredPath") return showAnchoredPath(command);
+  if (command.action==="anchoredPath") {
+    if (command.kind==="normalizedIndex" && command.series && !command.names && !isContextualSeries(command.series) && !command.preTrendFit) {
+      const scoped=await plottedTransformTarget(command,input);
+      if (scoped?.error) return scoped;
+      if (scoped?.target) return normalizePlottedSeries(command,scoped.target);
+    }
+    return showAnchoredPath(command);
+  }
   if (command.action==="selectedAverages") return showSelectedAverages(command);
   if (command.action==="range") {
     if (command.series) {
