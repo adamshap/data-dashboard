@@ -30,6 +30,9 @@ def main():
             page.on('pageerror', lambda error: errors.append(str(error)))
             for slug, canvas in (('ismi', 'timeSeriesChart'), ('supply-demand', 'mainChart')):
                 page.goto('https://econheatmap.org/' + slug + '/', wait_until='domcontentloaded')
+                brand = page.get_by_role('link', name='EconHeatmap home', exact=True)
+                assert brand.get_attribute('href') == 'https://econheatmap.org/'
+                assert brand.is_visible()
                 ready = """id => {const c=Chart.getChart(document.getElementById(id));
                     return c?.data.datasets.some(d=>d.data.some(p=>typeof p==='number'?Number.isFinite(p):Number.isFinite(p?.y)));} """
                 page.wait_for_function(ready, arg=canvas, timeout=60000)
