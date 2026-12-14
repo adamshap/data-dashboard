@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from datetime import datetime, timezone
 from io import BytesIO
+import os
 from pathlib import Path
 import argparse
 import hashlib
@@ -775,7 +776,11 @@ def run(cache=None):
         if urlsplit(url).path=='/graph/fredgraph.csv':
             from direct_activity import SUPPORTED,csv_for_url
             codes=parse_qs(urlsplit(url).query).get('id',[''])[0].split(',')
-            if set(codes)<=SUPPORTED:return csv_for_url(url)
+            if set(codes)<=SUPPORTED:
+                try:return csv_for_url(url)
+                except (OSError,ValueError,KeyError):
+                    if not os.environ.get('FRED_API_KEY'):raise
+                    print('Direct agency feed unavailable; using the official FRED API for '+','.join(codes),flush=True)
         return download(url)
     cached_workbook=lru_cache(maxsize=3)(get_source)
     def get(url):
