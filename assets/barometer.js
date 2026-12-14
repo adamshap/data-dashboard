@@ -21,12 +21,23 @@
     return pendingBundles.get(version);
   }
 
-  // Keep the data and labels current while the needles settle. Only an explicit
-  // switch between overview pages carries the previous positions into this tab.
+  // Keep data and labels current while needles settle after a dashboard or measure switch.
   function drawNeedle(needle, position) {
     const angle = Math.PI * (1 - position);
     needle.setAttribute("x2", (240 + 166 * Math.cos(angle)).toFixed(3));
     needle.setAttribute("y2", (207 - 166 * Math.sin(angle)).toFixed(3));
+  }
+
+  // Shared motion for dashboard tabs and the inflation-measure selector.
+  function settledPosition(from, to, t) {
+    const step = to - from;
+    const sweep = Math.exp(-6.02*t) * (Math.cos(7.95*t) + 6.02/7.95 * Math.sin(7.95*t));
+    const u = Math.max(0, t - .515);
+    const flutter = Math.sign(step) * Math.min(3.65/180, Math.abs(step)*.092) *
+      (1 - Math.exp(-34*u))**2 * Math.exp(-4.1*u) * Math.sin(2*Math.PI*4.35*u);
+    const release = Math.min(1, Math.max(0, (t - 1.03)/.31));
+    const fade = 1 - release*release*(3 - 2*release);
+    return Math.max(0, Math.min(1, to - fade*(step*sweep + flutter)));
   }
 
   function setupDashboardSwitch() {
@@ -87,15 +98,7 @@
       if (seconds >= 1.4) return finish();
       for (const [needle, {i, from, to}] of moving) {
         const t = Math.max(0, (seconds - lags[i]) * speeds[i]);
-        const step = to - from;
-        // Damped sweep, then a smaller, faster vibration after the first peak.
-        const sweep = Math.exp(-6.02*t) * (Math.cos(7.95*t) + 6.02/7.95 * Math.sin(7.95*t));
-        const u = Math.max(0, t - .515);
-        const flutter = Math.sign(step) * Math.min(3.65/180, Math.abs(step)*.092) *
-          (1 - Math.exp(-34*u))**2 * Math.exp(-4.1*u) * Math.sin(2*Math.PI*4.35*u);
-        const release = Math.min(1, Math.max(0, (t - 1.03)/.31));
-        const fade = 1 - release*release*(3 - 2*release);
-        drawNeedle(needle, Math.max(0, Math.min(1, to - fade*(step*sweep + flutter))));
+        drawNeedle(needle, settledPosition(from, to, t));
       }
       frame = requestAnimationFrame(tick);
     }
@@ -131,9 +134,64 @@
     return schedule;
   }
   const sweepNeedle = setupDashboardSwitch();
+  function setupMeasureSwitch() {
+    if (!selector) return;
+    const needles = Array.from(document.querySelectorAll(".barometer-grid .barometer-needle"));
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const starts = new Map(), moving = new Map();
+    let frame;
+    function finish() {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+      for (const [needle, motion] of moving) drawNeedle(needle, motion.to);
+      moving.clear();
+      starts.clear();
+    }
+    function tick(now) {
+      for (const [needle, motion] of moving) {
+        const t = (now - motion.start) / 1000;
+        if (t >= 1.4) {
+          drawNeedle(needle, motion.to);
+          moving.delete(needle);
+          continue;
+        }
+        drawNeedle(needle, settledPosition(motion.from, motion.to, t));
+      }
+      frame = moving.size ? requestAnimationFrame(tick) : undefined;
+    }
+    // Capture the visible angles before the reading handlers replace the measure.
+    // Repeated switches start from the current frame rather than the old target.
+    selector.addEventListener("change", () => {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+      moving.clear();
+      starts.clear();
+      if (reduced.matches || document.hidden) return;
+      for (const needle of needles) {
+        if (needle.closest(".barometer-instrument").hidden) continue;
+        starts.set(needle, .5 + Math.atan2(needle.x2.baseVal.value - 240, 207 - needle.y2.baseVal.value) / Math.PI);
+      }
+    });
+    reduced.addEventListener("change", finish);
+    document.addEventListener("visibilitychange", finish);
+    window.addEventListener("pagehide", finish);
+    return (needle, to) => {
+      if (reduced.matches || document.hidden) return;
+      const current = moving.get(needle);
+      if (current) { current.to = to; return true; }
+      const from = starts.get(needle);
+      starts.delete(needle);
+      if (!Number.isFinite(from)) return;
+      moving.set(needle, {from, to, start:performance.now()});
+      drawNeedle(needle, from);
+      if (frame === undefined) frame = requestAnimationFrame(tick);
+      return true;
+    };
+  }
+  const sweepMeasure = setupMeasureSwitch();
   function setNeedle(root, position) {
     const needle = root.querySelector(".barometer-needle");
-    if (!sweepNeedle?.(needle, position)) drawNeedle(needle, position);
+    if (!sweepMeasure?.(needle, position) && !sweepNeedle?.(needle, position)) drawNeedle(needle, position);
   }
 
   for (const root of document.querySelectorAll("#pce-nowcast-barometer, #inflation-3-barometer, #inflation-12-barometer, #activity-barometer, #gdp-forecast-barometer, #gdp-year-forecast-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {

@@ -123,6 +123,59 @@ def check_first_chart(browser, root, width):
     print('Chart Genie passed at', width, 'px for first chart, early request and saved view.', flush=True)
 
 
+def check_measure_motion(browser, root):
+    """Measure changes reuse the dashboard sweep, including interrupted motion."""
+    for width in (1280, 390):
+        context = browser.new_context(viewport={'width': width, 'height': 850}, reduced_motion='no-preference')
+        context.add_init_script("localStorage.setItem('skipgc','t')")
+        route_site(context, root)
+        page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.clock.install(time='2026-12-13T12:00:00Z')
+        page.clock.pause_at('2026-12-13T12:01:00Z')
+        page.goto(SITE + 'index.html', wait_until='domcontentloaded')
+
+        def snapshot():
+            expect(page.locator('.barometer-dial:visible')).to_have_count(3)
+            return page.locator('.barometer-grid .barometer-needle').evaluate_all(
+                'lines => lines.map(n => [n.x2.baseVal.value, n.y2.baseVal.value])')
+
+        def switch(measure):
+            page.locator('#inflation-measure').select_option(measure)
+            return snapshot()
+
+        def close(actual, expected):
+            return all(abs(a-b) < .005 for row, target in zip(actual, expected, strict=True)
+                       for a, b in zip(row, target, strict=True))
+
+        previous = snapshot()
+        targets = {}
+        for measure in ('core', 'cpi', 'core_cpi', 'headline'):
+            first = switch(measure)
+            assert close(first, previous), (width, measure, 'jumped before animation')
+            page.clock.run_for(320)
+            halfway = snapshot()
+            page.clock.run_for(1500)
+            final = snapshot()
+            assert not close(first, final), (width, measure, 'identical fixtures')
+            assert not close(halfway, first) and not close(halfway, final), (width, measure, 'no intermediate motion')
+            targets[measure] = previous = final
+        switch('core')
+        page.clock.run_for(220)
+        interrupted = snapshot()
+        assert close(switch('cpi'), interrupted), (width, 'interrupted sweep jumped')
+        page.clock.run_for(1800)
+        assert close(snapshot(), targets['cpi']), (width, 'wrong final measure')
+        page.emulate_media(reduced_motion='reduce')
+        assert close(switch('core_cpi'), targets['core_cpi']), (width, 'reduced motion animated')
+        page.clock.run_for(1800)
+        assert close(snapshot(), targets['core_cpi'])
+        assert not errors, errors
+        context.close()
+        print(width, 'inflation measure sweep, rapid switching and reduced motion passed.', flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site',type=Path)
@@ -180,6 +233,7 @@ def main():
             check_needle_motion(browser, args.site.resolve())
             for width in (1280, 390):
                 check_first_chart(browser, args.site.resolve(), width)
+            check_measure_motion(browser, args.site.resolve())
         browser.close()
     if args.output:args.output.write_text(json.dumps(results,indent=2),encoding='utf-8')
     return any(not row['pass'] for row in results)
