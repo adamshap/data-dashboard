@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {parse,edit,makeModel,csvRows} from "../../assets/briefing-charts.mjs";
+import {parse,edit,makeModel,csvRows,configuration,horizonPanel} from "../../assets/briefing-charts.mjs";
 
 const before=["","plot ","show ","graph ","chart ","could you show ","for the briefing show "];
 const dates=[" for September 2026"," as of 2026-09"," in Sep 2026"," September 2026"];
@@ -110,6 +110,22 @@ for (const [i,id] of ["headline","core"].entries()) {
   assert.deepEqual(pceSnapshot.groups[i].values.slice(0,4),["year","six","three","annualized"].map(rate=>rates[rate][month]));
 }
 assert.equal(snapshot.groups[0].values[3],inflation.series.find(s=>s.id==="cpi").rates.annualized[inflation.dates.indexOf("2026-09")]);
+const pceHistory=makeModel(parse("PCE frequency chart April 2020 vs 2017-19 average"),inflation,weights);
+const panels=pceHistory.groups.map((group,i)=>horizonPanel(pceHistory,i));
+const download=configuration(pceHistory,true);
+assert.equal(download.data.datasets.length,5);
+for (const [i,panel] of panels.entries()) {
+  assert.deepEqual(panel.data.labels,["12m","6m","3m","1m",["2017–19","avg"]]);
+  const [dataset]=panel.data.datasets;
+  assert.equal(dataset.label,pceHistory.groups[i].label);
+  assert.deepEqual(dataset.data,csvRows(pceHistory)[i+1].slice(1));
+  assert.deepEqual(dataset.backgroundColor,download.data.datasets.map(d=>d.backgroundColor[i]));
+  assert.equal(panel.options.plugins.tooltip.callbacks.title([{dataIndex:4}]),"2017–2019 avg");
+  const {suggestedMin,suggestedMax}=panel.options.scales.y;
+  for (const {values} of pceHistory.groups) {
+    assert.ok(suggestedMin<Math.min(...values) && suggestedMax>Math.max(...values));
+  }
+}
 const categories=makeModel(parse("CPI components September 2026"),inflation,weights);
 assert.equal(categories.groups.length,3);
 assert.ok(categories.groups[2].values.every(Number.isFinite));

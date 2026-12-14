@@ -2071,6 +2071,8 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   font-size:.93rem;
 }
 .canvas-wrap.scatter-active { height:clamp(390px,48vw,545px); margin-top:.45rem; }
+.canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
+.chart-section > .briefing-panel ~ .range-group { display: none; }
 #scatter-equation.scatter-series-key { background:#f1f6f7; border-color:#b9ced3; color:#203942; }
 body[data-dashboard="genie"] .chart-legend-row:has(#legend[hidden]) { display:none; }
 body[data-dashboard="genie"] .recession-option[hidden] { display:none; }

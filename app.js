@@ -3022,12 +3022,13 @@ function drawBriefing() {
   const canvas=$("chart");
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+". Values are available in the CSV download.");
   chart?.destroy();
-  const config=engine.configuration(model);
-  labeledAxes(config.options.scales,12);
-  applyAxisTickSizes(config.options.scales,"briefing");
-  config.plugins=[chartAxisEditPlugin,...(config.plugins || [])];
-  config.options.plugins.chartAxisEdit={view:"briefing"};
-  chart=new Chart(canvas,config);
+  chart=engine.mount(canvas,model,drawBriefing,(target,config)=>{
+    labeledAxes(config.options.scales,12);
+    applyAxisTickSizes(config.options.scales,"briefing");
+    config.plugins.unshift(chartAxisEditPlugin);
+    config.options.plugins.chartAxisEdit={view:"briefing"};
+    return new Chart(target,config);
+  });
   return true;
 }
 async function executeBriefing(command,engine,{newChart=false}={}) {

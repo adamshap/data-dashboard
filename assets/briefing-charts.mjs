@@ -181,17 +181,25 @@ export function csvRows(model) {
     ...model.dates.map((date,i)=>[date,...model.lines.map(line=>line.values[i]??""),...(number(model.baseline)?[model.baseline]:[])])];
 }
 
+const groupedBarWidth=580;
 const briefingLabels={
   id:"briefingLabels",
   afterDatasetsDraw(chart,_,opts) {
-    if(!opts.enabled||chart.width<580)return;
+    if(!opts.enabled || (!opts.panel && chart.width<groupedBarWidth))return;
     const ctx=chart.ctx, size=opts.exporting?25:11;
-    ctx.save();ctx.font=size+"px Source Sans, sans-serif";ctx.textAlign="center";
+    ctx.save();
+    ctx.font=opts.panel ? "600 13px Source Sans, sans-serif" : size+"px Source Sans, sans-serif";
+    ctx.textAlign="center";
+    ctx.fillStyle="#263b4a";
+    if (opts.panel) ctx.textBaseline="middle";
     chart.data.datasets.forEach((dataset,i)=>chart.getDatasetMeta(i).data.forEach((bar,j)=>{
       const value=dataset.data[j];
       if(!number(value))return;
       const sign=value<0?1:-1;
-      ctx.fillStyle="#263b4a";
+      if (opts.panel) {
+        ctx.fillText(value.toFixed(1)+"%",bar.x,bar.y+sign*10,bar.width+6);
+        return;
+      }
       ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),bar.width+8);
       ctx.fillText(value.toFixed(1)+"%",bar.x,bar.y+sign*5+(value<0?size*2:0));
     }));
@@ -213,6 +221,86 @@ const briefingRecessions={
     ctx.restore();
   }
 };
+
+// Keep the primary canvas as the owner so changing charts also removes sibling plots.
+export function mount(canvas,model,redraw,plot) {
+  if (model.kind!=="bars") return plot(canvas,configuration(model));
+  const wrap=canvas.parentElement;
+  const narrow=()=>wrap.clientWidth<groupedBarWidth;
+  const split=narrow();
+  const siblings=[];
+  function panel(target,i) {
+    const config=horizonPanel(model,i);
+    const values=model.groups[i].values;
+    const readings=model.labels.map((label,j)=>label+" "+values[j].toFixed(2)+"%");
+    target.setAttribute("aria-label",config.data.datasets[0].label+". "+model.subtitle+". "+readings.join(", "));
+    return config;
+  }
+  const config=split ? panel(canvas,0) : configuration(model);
+  // Reuse Chart.js's resize listener. Replacing canvases mid-resize can loop in WebKit.
+  let pending;
+  config.options.onResize=()=>{
+    cancelAnimationFrame(pending);
+    if (wrap.clientWidth && narrow()!==split) pending=requestAnimationFrame(redraw);
+  };
+  config.plugins.push({id:"briefingPanels",afterDestroy(){
+    cancelAnimationFrame(pending);
+    for (const {instance,container} of siblings) {
+      instance.destroy();
+      container.remove();
+    }
+    wrap.classList.remove("briefing-panel");
+  }});
+  wrap.classList.toggle("briefing-panel",split);
+  const main=plot(canvas,config);
+  if (split) {
+    let previous=wrap;
+    for (let i=1;i<model.groups.length;i++) {
+      const container=document.createElement("div"), target=document.createElement("canvas");
+      container.className="canvas-wrap briefing-panel";
+      target.setAttribute("role","img");
+      container.append(target);
+      previous.after(container);
+      siblings.push({container,instance:plot(target,panel(target,i))});
+      previous=container;
+    }
+  }
+  return main;
+}
+
+// Each narrow-screen plot gets all five periods and the same scale as its siblings.
+export function horizonPanel(model,index) {
+  const group=model.groups[index], values=model.groups.flatMap(g=>g.values);
+  const title=[group.label].flat().join(" ");
+  const labels=model.labels.map(label=>label.endsWith(" avg")
+    ? [label.slice(0,-4).replace(/^(\d\d)(\d\d)–\1(\d\d)$/, "$1$2–$3"),"avg"]
+    : label.replace("-month","m"));
+  const low=Math.min(0,...values), high=Math.max(0,...values);
+  const gap=(high-low)*.15;
+  return {type:"bar",plugins:[briefingLabels],data:{labels,datasets:[{
+    label:title,data:group.values.slice(),
+    backgroundColor:labels.map((_,i)=>i===labels.length-1 ? benchmark : palette[index]),
+    categoryPercentage:.84,barPercentage:.96
+  }]},options:{
+    responsive:true,maintainAspectRatio:false,animation:false,
+    layout:{padding:{left:4,right:4}},
+    interaction:{mode:"nearest",intersect:false},
+    plugins:{
+      title:{display:true,text:title,align:"start",color:"#203942",
+        font:{family:"Source Sans, sans-serif",weight:600,size:16},padding:{top:6,bottom:14}},
+      legend:{display:false},briefingLabels:{enabled:true,panel:true},
+      tooltip:{callbacks:{title:([point])=>model.labels[point.dataIndex],
+        label:({parsed})=>parsed.y.toFixed(2)+"%"}}
+    },
+    scales:{
+      x:{grid:{display:false},ticks:{autoSkip:false,maxRotation:0,padding:3,color:"#49636d",
+        font:{family:"Source Sans, sans-serif",size:12}}},
+      y:{beginAtZero:true,suggestedMin:low<0 ? low-gap : 0,suggestedMax:high>0 ? high+gap : 0,
+        ticks:{maxTicksLimit:5,callback:v=>v+"%",font:{size:11}},
+        grid:{color:tick=>tick.tick.value===0?"#8698a2":"#e4eaef"}}
+    }
+  }};
+}
 
 export function configuration(model,exporting=false) {
   if(model.kind==="unemploymentHistogram") {

@@ -81,6 +81,42 @@ def check(page, case, url, mobile=False):
     print(f"Desktop {name}: y-axis numbers resize and undo.")
 
 
+def check_mobile_horizons(page):
+    submit(page, "PCE frequency chart April 2020")
+    panels = page.locator(".briefing-panel canvas")
+    # Negative and positive readings must stay labeled, even after rotating twice.
+    for width in (390, 844, 320):
+        page.set_viewport_size({"width": width, "height": 844 if width < 844 else 390})
+        if width == 844:
+            expect(panels).to_have_count(0)
+            assert page.evaluate("chart.data.datasets.length") == 5
+            continue
+        expect(panels).to_have_count(2)
+        scales = panels.evaluate_all("""canvases => canvases.map((canvas,i)=>{
+            const c=Chart.getChart(canvas), group=briefingView.model.groups[i];
+            const drawn=[], original=c.ctx.fillText;
+            c.ctx.fillText=function(text,...args) {
+                drawn.push(text);
+                original.call(this,text,...args);
+            };
+            try { c.draw(); } finally { c.ctx.fillText=original; }
+            const labels=[group.label,"12m","6m","3m","1m","2016–19","avg",
+                ...group.values.map(v=>v.toFixed(1)+"%")];
+            for (const text of labels) {
+                const index=drawn.indexOf(text);
+                if (index<0) throw Error("Missing label: "+text);
+                drawn.splice(index,1);
+            }
+            return [c.scales.y.min,c.scales.y.max];
+        })""")
+        assert scales[0] == scales[1] and scales[0][0] < 0 < scales[0][1], scales
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#briefing-exit").tap()
+    expect(panels).to_have_count(0)
+    expect(page.locator("#chart")).to_be_visible()
+    print("Touch PCE: all ten readings, shared scale, rotation and exit passed.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path)
@@ -102,6 +138,8 @@ def main():
             page = context.new_page()
             for case in (CASES[:1] if mobile else CASES):
                 check(page, case, url, mobile)
+            if mobile:
+                check_mobile_horizons(page)
             context.close()
         # A real mouse can be present even when the browser reports touch-only capabilities.
         context = browser.new_context(viewport={"width": 1366, "height": 850})
