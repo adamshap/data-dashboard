@@ -32,6 +32,11 @@ def identity(manifest, html):
 
 def public_html(raw):
     html = raw.decode("utf-8")
+    if 'class="dashboard-brand"' not in html:
+        html = html.replace('<div class="dashboard-navigation">',
+                            '<div class="dashboard-navigation">\n'
+                            '            <a class="dashboard-brand" href="https://econheatmap.org/" '
+                            'aria-label="EconHeatmap home">EconHeatmap</a>', 1)
     for slug, (source, page) in APPS.items():
         html = html.replace(source + page, BASE + slug + "/")
         html = html.replace(source, BASE + slug + "/")

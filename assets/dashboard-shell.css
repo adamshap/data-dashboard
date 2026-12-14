@@ -119,3 +119,7 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   .dashboard-related { grid-column: 2; grid-row: 1; margin-top: 0; }
   .dashboard-tabs { grid-column: 1 / -1; grid-row: 2; width: 100%; margin-right: 0; }
 }
+
+@media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
+  .dashboard-shell .dashboard-navigation > .dashboard-brand { font-size: 15px; }
+}

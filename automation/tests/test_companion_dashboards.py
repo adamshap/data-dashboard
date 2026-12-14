@@ -10,6 +10,13 @@ import companion_dashboards as companions
 
 
 class CompanionReleases(unittest.TestCase):
+    def test_companion_brand_is_a_single_home_link(self):
+        raw = b'<div class="dashboard-navigation"><nav class="dashboard-tabs"></nav></div>'
+        html = companions.public_html(raw)
+        self.assertIn('class="dashboard-brand" href="https://econheatmap.org/"', html)
+        self.assertLess(html.index('dashboard-brand'), html.index('dashboard-tabs'))
+        self.assertEqual(companions.public_html(html.encode()).count('class="dashboard-brand"'), 1)
+
     def test_routes_and_release_files_stay_together(self):
         sources = {}
         for slug, (base, page) in companions.APPS.items():
