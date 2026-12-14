@@ -42,9 +42,10 @@ def package(output):
     first_releases = load_first_releases()
     weights = {key: {} for key in MEASURES}
     input_dates = {key: {} for key in MEASURES}
+    methods = {key: {} for key in MEASURES}
     historical_inputs = BridgePanel(snapshot, first_releases)
-    estimates = {measure: forecast(snapshot, measure=measure, weights=weights[measure], input_dates=input_dates[measure]) for measure in MEASURES if measure != "headline"}
-    estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"], input_dates=input_dates["headline"])
+    estimates = {measure: forecast(snapshot, measure=measure, weights=weights[measure], input_dates=input_dates[measure], method=methods[measure]) for measure in MEASURES if measure != "headline"}
+    estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"], input_dates=input_dates["headline"], method=methods["headline"])
     inflation_dates = snapshot["dates"]
     inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     manifest_path = output/'manifest.json'
@@ -134,7 +135,7 @@ def package(output):
                         row = key.removesuffix("_monthly") if "_breadth_" in key else key.removesuffix("_target")
                         row = INDUSTRY_ROWS.get(row, row)
                         importance[row] = importance.get(row,0.) + weight
-                    record.update(importance=importance, input_importance=weights[measure], input_dates=input_dates[measure],
+                    record.update(method=methods[measure], importance=importance, input_importance=weights[measure], input_dates=input_dates[measure],
                                   period=inflation_dates[i], value=value, position=nowcast_position(value),
                                   monthly=100*math.expm1(math.log1p(value/100)/12))
                 record['forecast_importance'] = {

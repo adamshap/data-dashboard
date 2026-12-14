@@ -8,6 +8,7 @@ import numpy as np
 
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS, OUTPUT as COMPONENT_ARCHIVE
 from inflation_bridge_inputs import BridgePanel
+from core_pce_bridge import reconstruct
 from industry_ppi import INDUSTRIES, CODES
 
 
@@ -55,7 +56,7 @@ def both_released(measure, signals):
     return measure in ("headline", "core") and any(k in signals for k in CPI) and any(k in signals for k in PPI)
 
 
-def fit_prediction(history, period, gap, signals, origin, now, predictors=None, *, measure="headline", weights=None):
+def fit_prediction(history, period, gap, signals, origin, now, predictors=None, *, measure="headline", weights=None, early=False):
     x, y = [], []
     # The detailed producer indexes are published without seasonal adjustment.
     has_nsa_components = any(code in PPI_COMPONENTS for code in signals)
@@ -101,7 +102,7 @@ def fit_prediction(history, period, gap, signals, origin, now, predictors=None, 
     for i, name in enumerate(name for name, keep in zip(names, active) if keep):
         if name in INDUSTRIES:
             penalty[i] = 120
-    if both_released(measure, signals):
+    if not early and both_released(measure, signals):
         # After both same-month reports, shrink lagged inflation, oil and
         # breadth much harder than published prices. Keep calendar controls.
         penalty[:2] = 1200
@@ -117,19 +118,52 @@ def fit_prediction(history, period, gap, signals, origin, now, predictors=None, 
 
 
 def bridge_prediction(history, period, gap, signals, origin, now, predictors=None,
-                      details=(), detail_values=(), *, measure="headline", weights=None):
+                      details=(), detail_values=(), *, measure="headline", weights=None, method=None):
     if weights is not None:
         weights.clear()
-    baseline = fit_prediction(history, period, gap, signals, origin, now, predictors, measure=measure, weights=weights)
+    released = history.get(measure, {}).get(period)
+    if released and released[0] <= origin:
+        return None, 0
+    late = both_released(measure, signals)
+    if method is not None:
+        method.update(model="combined" if late and measure=="headline" else "bridge")
+    if measure == "core" and late:
+        parts = reconstruct(history, period, gap, origin, details)
+        if parts is not None:
+            residual, lags, contributions, component_weights = parts
+            rest, count = ridge_bridge({**history, "core":residual}, period, gap, signals, origin,
+                                       [*lags,*now[2:]], predictors, details, detail_values,
+                                       measure=measure, weights=weights)
+            if rest is not None:
+                if weights is not None:
+                    for code, weight in component_weights.items():
+                        weights[code] = weights.get(code,0.) + weight
+                if method is not None:
+                    method.update(model="bottom_up", components=contributions,
+                                  remainder_monthly=rest)
+                return sum(contributions.values()) + rest, count
+        # If the entire detail panel is delayed, preserve the early bridge
+        # until the refresh supplies enough data to reconstruct core.
+        if method is not None:
+            method.update(model="bridge_pending_detail")
+        return ridge_bridge(history, period, gap, signals, origin, now, predictors, details,
+                            detail_values, measure=measure, weights=weights, early=True)
+    return ridge_bridge(history, period, gap, signals, origin, now, predictors, details,
+                        detail_values, measure=measure, weights=weights)
+
+
+def ridge_bridge(history, period, gap, signals, origin, now, predictors, details, detail_values,
+                 *, measure, weights, early=False):
+    baseline = fit_prediction(history, period, gap, signals, origin, now, predictors, measure=measure, weights=weights, early=early)
     if baseline is None or not details:
         return baseline, 0
     # Prefer the detailed bridge once both price releases are available.
-    share = 0.8 if both_released(measure, signals) else 0.25
+    share = 0.8 if not early and both_released(measure, signals) else 0.25
     split = 2 + len(signals)
     detailed_now = [*now[:split], *detail_values, *now[split:]]
     extra = {}
     detailed = fit_prediction(history, period, gap, (*signals, *details), origin, detailed_now,
-                              predictors, measure=measure, weights=extra)
+                              predictors, measure=measure, weights=extra, early=early)
     if detailed is None:
         return baseline, 0
     if weights is not None:
@@ -142,7 +176,7 @@ def annualize(monthly):
     return 100*math.expm1(12*math.log1p(monthly/100))
 
 
-def forecast(snapshot, today=None, *, measure="headline", weights=None, input_dates=None):
+def forecast(snapshot, today=None, *, measure="headline", weights=None, input_dates=None, method=None):
     dates = snapshot["dates"]
     month = (today or date.today()).strftime("%Y-%m")
     monthly = {s["id"]: s["rates"]["monthly"] for s in snapshot["series"]
@@ -188,7 +222,7 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None, input_da
             value, detail_count = bridge_prediction(
                 history, dates[i], i-latest, signals, as_of, now, predictors,
                 details, [available(key,i) for key in details], measure=measure,
-                weights=weights if not estimates else None)
+                weights=weights if not estimates else None, method=method if not estimates else None)
             if value is not None:
                 break
         if value is not None:
@@ -206,9 +240,9 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None, input_da
     return estimates
 
 
-def add_nowcast(snapshot, *, weights=None, input_dates=None):
+def add_nowcast(snapshot, *, weights=None, input_dates=None, method=None):
     dates = snapshot["dates"]
-    estimates = forecast(snapshot, weights=weights, input_dates=input_dates)
+    estimates = forecast(snapshot, weights=weights, input_dates=input_dates, method=method)
     if not estimates:
         return []
     values = [None]*len(dates)

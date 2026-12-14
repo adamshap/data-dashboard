@@ -32,6 +32,32 @@ class IndustryTests(unittest.TestCase):
                 self.assertGreater(f["importance"][key],0)
                 self.assertEqual(f["bls_input_months"][key],items[key]["through"])
 
+    def test_pce_release_window_in_both_orders(self):
+        from datetime import date, timedelta
+        from pce_nowcast import forecast
+        h = load_first_releases()
+        snapshot = json.loads((ROOT / "data.json").read_bytes())
+        # Replay dated observations only. Never substitute a later live snapshot.
+        snapshot["updated_at"] = "2099-01-01"
+        for month, first in (("2026-08","ppi"), ("2026-10","cpi")):
+            first_day = h[first][month][0]
+            second_day = max(h[k][month][0] for k in CPI+PPI)
+            self.assertLess(first_day,second_day)
+            for target, late in (("core","bottom_up"),("headline","combined")):
+                release = date.fromisoformat(h[target][month][0])
+                for day,expected in [(date.fromisoformat(first_day),"bridge"),
+                                     (date.fromisoformat(second_day),late),
+                                     (release-timedelta(days=1),late), (release,"bridge")]:
+                    info = {}
+                    rows = forecast(snapshot, day, measure=target, method=info)
+                    periods = [snapshot["dates"][i] for i,_,_ in rows]
+                    self.assertEqual(month in periods, day < release)
+                    self.assertEqual(info["model"],expected,(month,day,target))
+                    if expected == "bottom_up":
+                        self.assertEqual(set(info["components"]),{5,12,154,160,172,207})
+                        combined = sum(info["components"].values()) + info["remainder_monthly"]
+                        self.assertAlmostEqual(rows[0][1],100*((1+combined/100)**12-1))
+
     def test_release_stages(self):
         import datetime
         history = load_first_releases()
