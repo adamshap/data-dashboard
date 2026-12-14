@@ -91,7 +91,9 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
  }
 }
 for (const file of ["index.html","spending.html","labor.html"]) {
- const html=fs.readFileSync(path.join(root,file),"utf8");assert.ok(!html.includes('id="heatmap-rate"'),"No heat-map rate dropdown in "+file);
+ const html=fs.readFileSync(path.join(root,file),"utf8");
+ assert.match(html,/id="heatmap-rate"><option value="year">Year over year<\/option><option value="monthly">Month over month/);
+ assert.match(html,/id="heatmap-sort"[^<]*>.*<option value="release">Latest release/);
 }
 assert.ok(!source.includes('seriesRateControl(s,"heatmap")'));
-console.log("All dashboards: per-series plot rates/axes, fixed annual heat maps, preserved units, full definitions and quarterly comparisons passed.");
+console.log("All dashboards: per-series plot rates/axes, yearly and monthly heat maps, preserved units, full definitions and quarterly comparisons passed.");

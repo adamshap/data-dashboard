@@ -3738,6 +3738,7 @@ if (!overviewPage) initDateRangeControls();
 document.addEventListener("click",dismissDefinitions);
 document.addEventListener("keydown",dismissDefinitions);
 function heatmapEligible(s) {
+  if (s.unit==="commodity_price") return true;
   if (!s.rates.reported) return Boolean(s.rates[selectedSeriesRate(s, "heatmap")]);
   return ["percent","pp","ratio","share","per_1000"].includes(s.unit)
     || ["expectation","trend"].includes(s.measure_type)
@@ -3745,8 +3746,8 @@ function heatmapEligible(s) {
     || s.id.endsWith("_change") || s.id === "sf_fed_weather_payrolls";
 }
 function heatmapSeries(s, dates, rate = "year") {
-  if (rate === "heatmap" && s.heatmap_preview) {
-    const preview=s.heatmap_preview;
+  const preview=rate==="monthly" ? s.heatmap_monthly : rate==="heatmap" ? s.heatmap_preview : null;
+  if (preview) {
     const values=Array(dates.length);
     for (const [index,value] of preview.points) values[index]=value;
     return {...preview,values};
@@ -3879,6 +3880,47 @@ function heatmapGroupLabels(group, grouped = false) {
   const family=parts.shift();
   return {family:family === "Flows" ? "Job flows" : family,title:parts.join(" · ")};
 }
+function heatmapUnits(s,monthly) {
+  if (s.unit==="commodity_price") return " ($/bbl)";
+  if (monthly && !s.rates.reported && s.frequency==="Quarterly") return " (% y/y)";
+  if (isLaborView()) {
+    if (["longterm_share","initial_claims_per_1000"].includes(s.id)) return "";
+    return " (" + (s.measure_type==="labor_level" ? s.level_unit : "% change") + ")";
+  }
+  if (s.measure_type==="activity_level") return s.unit==="thousands" ? " (thous., SAAR)" : " (mn, SAAR)";
+  if (s.unit==="billions") return " (2017 $bn)";
+  if (s.unit==="share") return " (share)";
+  if (s.unit==="pp") return " (pp)";
+  if (["index","index_level"].includes(s.unit))
+    return s.id==="gscpi" || /standard deviations/i.test(s.horizon) ? " (std. dev.)" : " (index)";
+  return " (%)";
+}
+function heatmapRowRate(s,monthly) {
+  if (!monthly) return "heatmap";
+  if (s.heatmap_monthly) return "monthly";
+  return !s.rates.reported && s.frequency!=="Quarterly" && s.rates.monthly?.some(Number.isFinite) ? "monthly" : "heatmap";
+}
+function heatmapReleaseDate(s,snapshot) {
+  const period=s.source_period || s.source_as_of || s.through;
+  // CPS transition shares are computed from the corresponding published flow counts.
+  const flow=/^lns17\d+_rate$/.test(s.id) ? s.id.slice(0,-5) : null;
+  const release=snapshot.series_releases?.[s.id] || (flow && snapshot.series_releases?.[flow]) ||
+    matchingRelease(sourceReleaseKey(s),[s],snapshot);
+  const date=s.source_release_date || (release?.period===period && release?.date);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+}
+function heatmapByRelease(rows,snapshot) {
+  const groups=new Map();
+  for (const row of rows) {
+    const date=heatmapReleaseDate(row.series,snapshot);
+    if (!groups.has(date)) groups.set(date,[]);
+    groups.get(date).push({...row,depth:0,parent:null});
+  }
+  return [...groups.keys()].sort().reverse().map(date=>({
+    group:date ? observationLabel({source_as_of:date}) : "Release date unavailable",
+    rows:groups.get(date)
+  }));
+}
 function rankHeatmapRows(rows) {
   return rows.map(row => {
     const {values, latestIndex, mean, sd} = row.stats;
@@ -3895,11 +3937,13 @@ function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
-  const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr"), rate = "heatmap";
-  const ranked = $("heatmap-sort")?.value === "distance";
+  const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr");
+  const sort=$("heatmap-sort")?.value || "category", ranked=sort!=="category";
+  const monthly=$("heatmap-rate")?.value==="monthly";
   $("heatmap-rate-note").textContent =
-    "Year-over-year growth where applicable. Rates, shares and ratios keep their published units." +
-    (ranked ? " Sorted in standard deviations from the 2016–2019 average, from most above to most below." : "");
+    (monthly ? "Monthly changes are not annualized. Quarterly growth stays y/y." : "Year-over-year growth where applicable.") +
+    (sort==="release" ? " Newest releases first. Cell dates show observation periods." :
+      sort==="distance" ? " Sorted by standard deviations from the 2016–2019 average." : " Rates, shares and ratios keep their published units.");
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -3914,10 +3958,16 @@ function renderHeatmap() {
   let rowIndex = 0, previousFamily = "";
   const grouped = spendingView || isLaborView();
   $("heatmap-table").classList.toggle("heatmap-grouped",!ranked && grouped);
-  const groups = heatmapGroups(visibleSeriesGroups()).flatMap(([group, ids, , manufacturing]) => {
+  const sections=heatmapGroups(visibleSeriesGroups());
+  if (data.heatmap_oil?.length)
+    sections.splice(sections.findIndex(([name])=>name==="Import prices")+1,0,["Crude oil",data.heatmap_oil.map(s=>s.id)]);
+  const groups = sections.flatMap(([group, ids, , manufacturing]) => {
     const items = ids.map(id => data.series.find(s => s.id === id)).filter(s=>s && !s.picker_only && heatmapEligible(s) && laborHeatmapVisible(s));
     if (!items.length) return [];
-    const rows = heatmapHierarchy(items).map(row=>({...row,stats:heatmapSeries(row.series,data.dates,rate)}));
+    const rows = heatmapHierarchy(items).map(row=>{
+      const rate=heatmapRowRate(row.series,monthly);
+      return {...row,rate,stats:heatmapSeries(row.series,data.dates,rate)};
+    });
     return [{group,manufacturing,rows}];
   });
   const rankedManufacturing = $("ranked-manufacturing-basis");
@@ -3927,7 +3977,8 @@ function renderHeatmap() {
     if (!rankedManufacturing.hidden)
       rankedManufacturing.append(manufacturingBasisSelect("Heat map manufacturing values"));
   }
-  const displayed = ranked ? [{rows:rankHeatmapRows(groups.flatMap(group=>group.rows))}] : groups;
+  const displayed = sort==="release" ? heatmapByRelease(groups.flatMap(group=>group.rows),data) :
+    ranked ? [{rows:rankHeatmapRows(groups.flatMap(group=>group.rows))}] : groups;
   for (const {group, manufacturing, rows} of displayed) {
     if (group) {
       const headings=heatmapGroupLabels(group,grouped);
@@ -3953,14 +4004,15 @@ function renderHeatmap() {
       groupRow.append(groupLabel);
       $("heatmap-body").append(groupRow);
     }
-    for (const {series:s,depth,parent,stats} of rows) {
+    for (const {series,depth,parent,stats,rate} of rows) {
+      const s=series.unit==="commodity_price" && rate==="monthly" ? {...series,unit:"percent"} : series;
       const row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
-      label.textContent = (ranked ? displaySeriesName(s) : heatmapSeriesName(s,parent)) + (isLaborView() ? ["longterm_share","initial_claims_per_1000"].includes(s.id) ? "" : " (" + (s.measure_type === "labor_level" ? s.level_unit : "% change") + ")" : s.measure_type === "activity_level" ? (s.unit === "thousands" ? " (thous., SAAR)" : " (mn, SAAR)") : s.unit === "billions" ? " (2017 $bn)" : s.unit === "share" ? " (share)" : s.unit === "pp" ? " (pp)" : ["index","index_level"].includes(s.unit) ? s.id === "gscpi" || /standard deviations/i.test(s.horizon) ? " (std. dev.)" : " (index)" : " (%)");
-      const nameText=label.textContent;label.replaceChildren(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
+      const nameText=(ranked ? displaySeriesName(s) : heatmapSeriesName(s,parent))+heatmapUnits(s,monthly);
+      label.append(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
       indices.forEach((index, column) => {
@@ -3970,7 +4022,7 @@ function renderHeatmap() {
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${isLaborView() ? laborDisplay(s,stats.mean,rate) : displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
-          rateLabel = seriesRateLabel(s,rate),
+          rateLabel = rate==="monthly" ? "Month-over-month change" : seriesRateLabel(s,rate),
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
             : `${displaySeriesName(s)}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`+
               (s.omitted_categories?.[date] ? " Based on 63 of 64 categories." : "");
@@ -4002,6 +4054,7 @@ function renderHeatmap() {
   syncHeatmapView();
 }
 $("heatmap-sort")?.addEventListener("change",renderHeatmap);
+$("heatmap-rate")?.addEventListener("change",renderHeatmap);
 let heatmapMobileView = "current";
 function syncHeatmapView() {
   if (!$("heatmap-table")) return;
@@ -4014,9 +4067,12 @@ function syncHeatmapView() {
     ? "Current values and 2016–2019 pre-pandemic averages; scroll vertically for all measures"
     : fullDesktop ? "All measures heat map, full desktop view"
     : "All measures heat map; scroll horizontally for monthly values");
+  const growth=$("heatmap-rate")?.value==="monthly" ? "month-over-month" : "year-over-year";
   $("heatmap-table").caption.textContent = currentOnly
     ? "Current values and 2016–2019 pre-pandemic averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
-    : "Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using year-over-year growth where applicable. Use arrow keys to move between value cells.";
+    : "Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using "+growth+" growth where applicable. Use arrow keys to move between value cells.";
+  if ($("heatmap-sort")?.value === "release")
+    $("heatmap-table").caption.textContent += " Newest releases first, with unknown dates last.";
   if ($("heatmap-sort")?.value === "distance")
     $("heatmap-table").caption.textContent += " Sorted from most above to most below the pre-pandemic average, in standard deviations.";
   document.querySelectorAll("[data-heatmap-view]").forEach(button => {
@@ -4877,18 +4933,27 @@ function showExportTitleDialog(mode) {
 }
 if (!overviewPage) $("png").onclick = () => showExportTitleDialog("download");
 if (!overviewPage) $("share").onclick = () => showExportTitleDialog("share");
+let overviewAsset;
 async function loadOverview(initial) {
   const request=++loadRequest;
   // The first load reads the data named in the page itself, without waiting
   // for a manifest request; the published manifest is checked right after.
   initial=initial===true;
   const listed=await readDashboardManifest(dataPrefix,initial);
-  if (version===listed.version) return;
+  if (version===listed.version && overviewAsset===listed.browser_data) return;
   const {manifest,snapshot}=await loadDashboardSnapshot(listed,dataPrefix,[],initial);
-  const next={...snapshot,series:snapshot.series.filter(series=>!series.chart_only)};
+  const oil=snapshot.heatmap_oil || [];
+  const next={...snapshot,series:[...snapshot.series.filter(series=>!series.chart_only),...oil]};
+  if (oil.length) {
+    next.series_releases={...snapshot.series_releases};
+    for (const item of oil) if (item.source_release_date) {
+      next.series_releases[item.id]={period:item.through,date:item.source_release_date,kind:"Released",url:item.source_url};
+    }
+  }
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through!==manifest.bea_through) throw Error("Incomplete data snapshot");
   data=next;
+  overviewAsset=manifest.browser_data;
   if (spendingView || laborView) seriesGroups=data.groups;
   version=manifest.version;
   const period=month(data.bea_through);

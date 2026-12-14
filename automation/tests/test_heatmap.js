@@ -48,6 +48,26 @@ assert.equal(r.latestIndex,6);
 assert.equal(ctx.heatmapScore(1,1,0),0);
 assert.equal(ctx.heatmapScore(2,1,0),Infinity);
 assert.equal(ctx.heatmapScore(0,1,0),-Infinity);
+assert.equal(ctx.heatmapRowRate(multi,true),"monthly");
+assert.equal(ctx.heatmapRowRate({...multi,frequency:"Quarterly"},true),"heatmap");
+assert.equal(ctx.heatmapRowRate({rates:{reported:[4],monthly:[3]}},true),"heatmap");
+assert.equal(ctx.heatmapRowRate(multi,false),"heatmap");
+const compact={rates:{year:[],monthly:[]},heatmap_monthly:{mean:.25,sd:.3,latestIndex:5,points:[[5,.1]]}};
+assert.equal(ctx.heatmapRowRate(compact,true),"monthly");
+assert.equal(ctx.heatmapSeries(compact,dates,"monthly").values[5],.1);
+ctx.sourceReleaseKey=s=>s.source;
+ctx.matchingRelease=(key,items,data)=>data.source_releases[key];
+ctx.observationLabel=s=>s.source_as_of;
+const releases=ctx.heatmapByRelease([
+  {series:{id:"unknown",through:"2026-12"}},
+  {series:{id:"later_period",through:"2026-11",source_release_date:"2026-12-04"}},
+  {series:{id:"earlier_period",source:"provider",through:"2026-10"}},
+  {series:{id:"same_day",through:"2026-11"}},
+  {series:{id:"mismatch",through:"2026-11",source:"other"}}
+],{series_releases:{same_day:{period:"2026-11",date:"2026-12-04"}},
+   source_releases:{provider:{period:"2026-10",date:"2026-12-09"},other:{period:"2026-09",date:"2026-12-15"}}});
+assert.deepEqual(Array.from(releases,g=>g.group),["2026-12-09","2026-12-04","Release date unavailable"]);
+assert.deepEqual(Array.from(releases.flatMap(g=>g.rows),r=>r.series.id),["earlier_period","later_period","same_day","unknown","mismatch"]);
 const rank = (id, value, sd) => ({id, stats:{values:[value], latestIndex:0, mean:0, sd}});
 const ranked = ctx.rankHeatmapRows([rank("missing",10,null),rank("above",6,2),rank("below",-8,2),rank("constant above",1,0),rank("constant below",-1,0),rank("equal",0,1)]);
 assert.deepEqual(Array.from(ranked,row=>row.id),["constant above","above","equal","below","constant below","missing"]);

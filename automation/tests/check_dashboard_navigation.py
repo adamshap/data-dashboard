@@ -2,6 +2,7 @@
 import argparse
 import json
 import mimetypes
+import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from playwright.sync_api import expect, sync_playwright
@@ -190,6 +191,30 @@ def check_measure_motion(browser, root):
         print(width, 'inflation measure sweep, rapid switching and reduced motion passed.', flush=True)
 
 
+def check_heatmap_options(page, label):
+    rows = page.locator('.heatmap-row')
+    original = rows.count()
+    def current(series):
+        return page.locator(f'tr:has([aria-controls="definition-heatmap-{series}"]) .heatmap-cell').first
+
+    if label == 'Inflation':
+        for key in ('commodity_wti', 'commodity_brent'):
+            expect(current(key)).to_have_attribute('title', re.compile('USD per barrel'))
+    page.select_option('#heatmap-sort', 'release')
+    dates = page.locator('.heatmap-group span').evaluate_all(
+        'headings => headings.map(n=>Date.parse(n.textContent) || 0)')
+    assert dates and dates[0] and dates == sorted(dates, reverse=True), (label, dates)
+    page.select_option('#heatmap-rate', 'monthly')
+    example = {'Inflation':'headline', 'Real activity':'real_pce', 'Labor market':'ces0500000003'}[label]
+    expect(current(example)).to_have_attribute('title', re.compile('Month-over-month change'))
+    if label == 'Inflation':
+        for key in ('commodity_wti', 'commodity_brent'):
+            expect(current(key)).to_have_attribute('title', re.compile(r'%.*Month-over-month change'))
+    expect(rows).to_have_count(original)
+    page.select_option('#heatmap-sort', 'category')
+    page.select_option('#heatmap-rate', 'year')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site',type=Path)
@@ -249,6 +274,8 @@ def main():
                 good=final['readings']==[s.strip() for s in static_readings[label]] and all(initial['dials']) and initial['readings']==final['readings'] and initial['period']==final['period'] and final['cls']<.01
                 good=good and final['datesFit'] and all(abs(a['top']-b['top'])<1 for a,b in zip(initial['bounds'],final['bounds']))
                 row={'viewport':view,'dashboard':label,'pass':good,'staticReadings':static_readings[label],'initial':initial,'final':final}
+                if args.site and not any(r['viewport']==view and r['dashboard']==label for r in results):
+                    check_heatmap_options(page,label)
                 results.append(row)
                 print(view,label,'passed' if good else 'FAILED','CLS',round(final['cls'],5),flush=True)
             context.close()
