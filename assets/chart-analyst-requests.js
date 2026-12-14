@@ -291,6 +291,7 @@ const ChartAnalystRequests=(()=>{
     "nonrevsl":"nonrevolving consumer credit | non revolving credit outstanding | nonrevolving household credit | total nonrevolving consumer credit",
     "realln":"real estate loans at commercial banks | bank real estate loans | commercial bank real estate lending | real estate bank loans",
     "rrptmtsyd":"term reverse repo | term reverse repurchase agreement",
+    "federal_debt_historical":"historical national debt | historical federal debt",
   };
   // END generated analyst
   const numberWords={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,twelve:12,fifteen:15,twenty:20,thirty:30};

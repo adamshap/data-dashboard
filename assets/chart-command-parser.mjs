@@ -6075,7 +6075,12 @@ var require_engine_names = __commonJS({
           "health care CPI"
         ],
         "nrou": [
-          "CBO full employment jobless rate"
+          "CBO full employment jobless rate",
+          "CBO noncyclical jobless rate"
+        ],
+        "federal_debt_historical": [
+          "historical national debt",
+          "historical federal debt"
         ],
         "mortgage_rate_30y": [
           "30-year mortgage rate",

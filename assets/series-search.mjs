@@ -104,7 +104,9 @@ export function release(text) {
 }
 
 export function subject(text) {
-  let clean=normalize(text);
+  // Strip the conversational pronoun before case folding, preserving U.S./US
+  // when it is part of a geographic series name.
+  let clean=normalize(text.replace(/\bshow us /g,"show "));
   for (let i=0;i<10;i++) {
     const previous=clean;
     clean=clean.replace(/^(?:please |(?:can|could|would) (?:u|you) )/,"")
@@ -212,7 +214,7 @@ export function lookup(text,items,vintage) {
     const prices=householdPrices(phrase,items);
     if (prices) return prices;
   }
-  return search(phrase,items,vintage) || (/^us /.test(phrase) ? search(phrase.slice(3),items,vintage) : undefined);
+  return search(phrase,items,vintage);
 }
 
 export function choiceLabels(items) {

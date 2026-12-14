@@ -55,6 +55,7 @@ const noteAlias=[{id:'notes',name:'Floating Rate Notes',aliases:['Treasury FRNs'
 assert.deepEqual(lookup('UST FRNs',noteAlias),noteAlias);
 const travel=[{id:'travel',name:'U.S. travel outside the United States prices (PCE)',dashboardOrigin:'PCE Detail'}];
 assert.deepEqual(lookup('show U.S. travel outside the United States inflation',travel),travel);
+assert.deepEqual(lookup('show us U.S. travel outside the United States inflation',travel),travel);
 assert.deepEqual(lookup('show personal consumption expenditures goods in current dollars',shorthandNames),[shorthandNames[2]]);
 assert.deepEqual(lookup('Indeed posted wage growth Community and Social Service monthly',shorthandNames),[shorthandNames[3]]);
 assert.deepEqual(lookup('please could you please display Treasury floating rate notes held by the public please thanks',shorthandNames),[shorthandNames[1]]);

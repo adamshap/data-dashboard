@@ -1,4 +1,5 @@
 [
+  {"group":"Alternative series names","request":"show historical national debt","result":{"series":["federal_debt_historical"]}},
   {"group":"Alternative series names","request":"show UST FRNs","result":{"series":["treasury_debt_floating_rate_notes_total"]}},
   {"group":"Alternative series names","request":"plot marketable UST debt public holdings","result":{"series":["treasury_debt_total_marketable_public"]}},
   {"group":"Alternative series names","request":"show 1-year UST rate","result":{"series":["treasury_1y"]}},
