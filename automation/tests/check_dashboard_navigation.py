@@ -4,8 +4,8 @@ import json
 import mimetypes
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from playwright.sync_api import sync_playwright
-from check_chart_genie_requests import SITE, wait_for_release
+from playwright.sync_api import expect, sync_playwright
+from check_chart_genie_requests import SITE, route_site, wait_for_release
 
 TRACE = """localStorage.setItem('skipgc','t');window.layoutShifts=[];
 new PerformanceObserver(list=>{for(const entry of list.getEntries())
@@ -18,6 +18,69 @@ SNAPSHOT = """() => ({
   dials:[...document.querySelectorAll('.barometer-instrument')].map(n=>!n.hidden),
   cls:window.layoutShifts.reduce((a,b)=>a+b,0)
 })"""
+
+
+def check_needle_motion(browser, root):
+    """Use a paused browser clock to check real navigation without timing races."""
+    context = browser.new_context(viewport={'width': 1080, 'height': 820}, reduced_motion='no-preference')
+    context.add_init_script("localStorage.setItem('skipgc','t')")
+    route_site(context, root)
+    page = context.new_page()
+    errors = []
+    def check_error(error):
+        # Chromium can cancel the native cross-document fade during a routed
+        # navigation, even on the static dashboard. Keep script errors fatal.
+        if (error.name == 'InvalidStateError' and not error.stack and
+                error.message == 'Transition was aborted because of invalid state. ViewTransition opt-in disabled'):
+            return
+        errors.append(str(error))
+
+    page.on('pageerror', check_error)
+    page.clock.install(time='2026-12-13T12:00:00Z')
+    page.clock.pause_at('2026-12-13T12:01:00Z')
+
+    def snapshot():
+        expect(page.locator('.barometer-dial:visible')).to_have_count(3, timeout=20_000)
+        return page.locator('.inflation-barometer').evaluate_all("""roots => roots.map(root => {
+            const line = root.querySelector('.barometer-needle');
+            return [line.x2.baseVal.value, line.y2.baseVal.value, root.querySelector('.barometer-reading').textContent];
+        })""")
+
+    def switch(name):
+        with page.expect_navigation(wait_until='domcontentloaded'):
+            page.locator(f'.dashboard-tabs a[href="{name}"]').click()
+        return snapshot()
+
+    def at_rest(actual, expected):
+        # The packaged markup rounds SVG endpoints before the full data loads.
+        for reading, target in zip(actual, expected, strict=True):
+            assert all(abs(reading[i] - target[i]) < .005 for i in (0, 1)), (reading, target)
+            assert reading[2] == target[2]
+
+    page.goto(SITE + 'spending.html', wait_until='domcontentloaded')
+    activity = snapshot()
+    page.goto(SITE + 'labor.html', wait_until='domcontentloaded')
+    labor = snapshot()
+    page.goto(SITE + 'index.html', wait_until='domcontentloaded')
+    inflation = snapshot()
+    first = switch('labor.html')
+    for old, initial, target in zip(inflation, first, labor, strict=True):
+        assert all(abs(old[i] - initial[i]) < .005 for i in (0, 1)), (old, initial)
+        assert initial[2] == target[2]
+    page.clock.run_for(360)
+    halfway = snapshot()
+    assert halfway != first and halfway != labor
+    page.clock.run_for(1500)
+    at_rest(snapshot(), labor)
+    page.emulate_media(reduced_motion='reduce')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    at_rest(switch('spending.html'), activity)
+    page.clock.run_for(1900)
+    at_rest(snapshot(), activity)
+    assert not errors, errors
+    context.close()
+    print('Dial switch: starting angles, immediate values, final positions and reduced motion passed.')
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -72,6 +135,8 @@ def main():
                 results.append(row)
                 print(view,label,'passed' if good else 'FAILED','CLS',round(final['cls'],5),flush=True)
             context.close()
+        if args.site:
+            check_needle_motion(browser, args.site.resolve())
         browser.close()
     if args.output:args.output.write_text(json.dumps(results,indent=2),encoding='utf-8')
     return any(not row['pass'] for row in results)

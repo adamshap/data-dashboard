@@ -20,6 +20,122 @@
     }
     return pendingBundles.get(version);
   }
+
+  // Keep the data and labels current while the needles settle. Only an explicit
+  // switch between overview pages carries the previous positions into this tab.
+  function drawNeedle(needle, position) {
+    const angle = Math.PI * (1 - position);
+    needle.setAttribute("x2", (240 + 166 * Math.cos(angle)).toFixed(3));
+    needle.setAttribute("y2", (207 - 166 * Math.sin(angle)).toFixed(3));
+  }
+
+  function setupDashboardSwitch() {
+    const needles = Array.from(document.querySelectorAll(".barometer-grid .barometer-needle"));
+    if (needles.length !== 3) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const key = "dashboard:needle-switch";
+    let entry;
+    try {
+      const stored = sessionStorage.getItem(key);
+      if (stored) {
+        sessionStorage.removeItem(key);
+        entry = JSON.parse(stored);
+      }
+    } catch { return; }
+
+    function displayedPosition(needle) {
+      if (needle.closest(".barometer-instrument").hidden || needle.getAttribute("visibility") === "hidden") return null;
+      return .5 + Math.atan2(needle.x2.baseVal.value - 240, 207 - needle.y2.baseVal.value) / Math.PI;
+    }
+    document.querySelector(".dashboard-tabs")?.addEventListener("click", event => {
+      const link = event.target.closest('a[href="./"], a[href="spending.html"], a[href="labor.html"]');
+      if (!link || link.hasAttribute("aria-current") || reduced.matches || event.defaultPrevented ||
+          event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      // Read the displayed angles, including a possible mid-sweep interruption.
+      const from = needles.map(displayedPosition);
+      try {
+        sessionStorage.setItem(key, JSON.stringify({path:link.pathname, time:Date.now(), from}));
+      } catch { /* Navigation also works without tab storage. */ }
+    });
+
+    if (entry?.path !== location.pathname || !Number.isFinite(entry.time) || Date.now() - entry.time > 10000 ||
+        !Array.isArray(entry.from) || entry.from.length !== needles.length ||
+        reduced.matches || document.hidden) return;
+
+    const moving = new Map();
+    const lags = [0, .023, .011], speeds = [1, 1.035, .982];
+    const controller = new AbortController();
+    const {signal} = controller;
+    let frame, deadline, start;
+    function finish() {
+      controller.abort();
+      cancelAnimationFrame(frame);
+      for (const [needle, {to}] of moving) drawNeedle(needle, to);
+      moving.clear();
+    }
+    function tick(now) {
+      // Avoid competing with the first heat map paint. A slow or offscreen
+      // table must never hold the dials at their previous readings.
+      if (start === undefined) {
+        if (now < deadline && (moving.size < needles.length || !document.getElementById("heatmap-body")?.firstElementChild)) {
+          frame = requestAnimationFrame(tick);
+          return;
+        }
+        start = now;
+      }
+      const seconds = (now - start) / 1000;
+      if (seconds >= 1.4) return finish();
+      for (const [needle, {i, from, to}] of moving) {
+        const t = Math.max(0, (seconds - lags[i]) * speeds[i]);
+        const step = to - from;
+        // Damped sweep, then a smaller, faster vibration after the first peak.
+        const sweep = Math.exp(-6.02*t) * (Math.cos(7.95*t) + 6.02/7.95 * Math.sin(7.95*t));
+        const u = Math.max(0, t - .515);
+        const flutter = Math.sign(step) * Math.min(3.65/180, Math.abs(step)*.092) *
+          (1 - Math.exp(-34*u))**2 * Math.exp(-4.1*u) * Math.sin(2*Math.PI*4.35*u);
+        const release = Math.min(1, Math.max(0, (t - 1.03)/.31));
+        const fade = 1 - release*release*(3 - 2*release);
+        drawNeedle(needle, Math.max(0, Math.min(1, to - fade*(step*sweep + flutter))));
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    reduced.addEventListener("change", finish, {signal});
+    document.addEventListener("visibilitychange", finish, {signal});
+    window.addEventListener("pagehide", finish, {signal});
+    selector?.addEventListener("change", finish, {signal});
+    function schedule(needle, to) {
+      if (signal.aborted) return;
+      // The first paint already has all three readings. When the network
+      // confirms them, refine the rounded coordinates without restarting.
+      const current = moving.get(needle);
+      if (current) {
+        if (Math.abs(current.to - to) > .00002) return finish();
+        current.to = to;
+        return true;
+      }
+      if (start !== undefined) return;
+      const i = needles.indexOf(needle), from = entry.from[i];
+      if (!Number.isFinite(from) || from < 0 || from > 1) return;
+      moving.set(needle, {i, from, to});
+      drawNeedle(needle, from);
+      if (frame === undefined) {
+        deadline = performance.now() + 250;
+        frame = requestAnimationFrame(tick);
+      }
+      return true;
+    }
+    for (const needle of needles) {
+      const to = displayedPosition(needle);
+      if (to !== null) schedule(needle, to);
+    }
+    return schedule;
+  }
+  const sweepNeedle = setupDashboardSwitch();
+  function setNeedle(root, position) {
+    const needle = root.querySelector(".barometer-needle");
+    if (!sweepNeedle?.(needle, position)) drawNeedle(needle, position);
+  }
+
   for (const root of document.querySelectorAll("#pce-nowcast-barometer, #inflation-3-barometer, #inflation-12-barometer, #activity-barometer, #gdp-forecast-barometer, #gdp-year-forecast-barometer, #wage-barometer, #tightness-barometer, #employment-barometer")) {
   const nowcast = root.id === "pce-nowcast-barometer";
   const horizon = root.id === "inflation-12-barometer" ? 12 : 3;
@@ -135,10 +251,7 @@
         // CSS keeps the abbreviation consistent before first paint and after resizing.
         monthly.innerHTML = "(" + displayValue(estimate.value) + ' <span class="barometer-annualized-full">annualized</span><span class="barometer-annualized-short">ann.</span>)';
         root.querySelector(".barometer-reading").replaceChildren(displayValue(estimate.monthly) + " ", monthly);
-        const needle = root.querySelector(".barometer-needle");
-        const angle = Math.PI * (1 - estimate.position);
-        needle.setAttribute("x2", (240 + 166 * Math.cos(angle)).toFixed(3));
-        needle.setAttribute("y2", (207 - 166 * Math.sin(angle)).toFixed(3));
+        setNeedle(root, estimate.position);
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.monthly) +
           " month over month, " + displayValue(estimate.value) + " annualized, relative to the " + reference + ".");
@@ -203,9 +316,7 @@
         throw Error(forecastName + " unavailable");
       const latestValue = result.history.at(-1).value;
       root.querySelector(".barometer-reading").textContent = displayValue(latestValue);
-      const angle = Math.PI * (1 - result.position), needle = root.querySelector(".barometer-needle");
-      needle.setAttribute("x2",(240 + 166 * Math.cos(angle)).toFixed(3));
-      needle.setAttribute("y2",(207 - 166 * Math.sin(angle)).toFixed(3));
+      setNeedle(root, result.position);
       if (gdp || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
         root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(wage ? "% nominal wage target" : "% potential growth");
