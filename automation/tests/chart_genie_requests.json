@@ -1,4 +1,6 @@
 [
+  {"group":"Avoid unnecessary clarifications","request":"show annual DDURRA","checkInput":true,"result":{"series":["bea_qty_ddurra_a"]}},
+
   {"group":"Avoid unnecessary clarifications","request":"show DDURRA","checkInput":true,"result":{"series":["bea_qty_ddurra_m"]}},
   {"group":"Avoid unnecessary clarifications","request":"add DDURRA","setup":["show unemployment rate"],"checkInput":true,"result":{"series":["unrate","bea_qty_ddurra_m"]}},
 

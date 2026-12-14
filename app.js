@@ -10333,14 +10333,26 @@ function qualifiedCatalogCommand(input) {
   // can mistake an RA quantity index for the similarly named RX dollar series.
   if (!/\b(?:label|title|rename|name|call)\b/i.test(input)) {
     commandCatalog();
-    const codes=new Map();
+    const edits=[];
+    const frequencies={monthly:"monthly",mthly:"monthly",quarterly:"quarterly",qtrly:"quarterly",annual:"annual",yearly:"annual"};
     for(const match of input.matchAll(/\b[a-z][a-z0-9]{3,}\b/gi)) {
       if(!quantityCommandCodes.has(match[0].toLowerCase()))continue;
-      const found=findCommandSeries(match[0],data.series);
-      if(found.series)codes.set(match[0].toLowerCase(),found.series.id);
+      const before=input.slice(0,match.index).match(/\b(monthly|mthly|quarterly|qtrly|annual|yearly)\s+$/i);
+      const after=input.slice(match.index+match[0].length).match(/^\s+(monthly|mthly|quarterly|qtrly|annual|yearly)\b(?=\s*(?:$|[.!?,;]|\b(?:since|from|through|between|vs|versus|against)\b))/i);
+      const frequency=frequencies[(before?.[1] || after?.[1] || "").toLowerCase()];
+      let candidates=quantityCommandEntries.map(entry=>entry.item).filter(item=>item.code.toLowerCase()===match[0].toLowerCase() &&
+        (!frequency || item.frequency.toLowerCase()===frequency));
+      const picked=candidates.find(item=>item.id===commandChoiceOverrides?.get(match[0].toLowerCase()));
+      if(typeof commandChoiceReducer==="function")candidates=commandChoiceReducer(candidates,frequency || match[0]);
+      const item=picked || (candidates.length===1 && candidates[0]);
+      if(item)edits.push({start:before ? match.index-before[0].length : match.index,
+        end:match.index+match[0].length+(after?.[0].length || 0),id:item.id});
     }
-    if(codes.size) return input.replace(/\b[a-z][a-z0-9]{3,}\b/gi,code=>
-      codes.has(code.toLowerCase()) ? "["+codes.get(code.toLowerCase())+"]" : code);
+    if(edits.length) {
+      let rewritten=input;
+      for(const edit of edits.reverse())rewritten=rewritten.slice(0,edit.start)+"["+edit.id+"]"+rewritten.slice(edit.end);
+      return rewritten;
+    }
   }
   if(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |quick chart of )*(?:(?:show|plot|chart|find|draw|graph|display|track) )?(?:the )?(?:u\.?s\.? )?trade (?:balance|deficit) (?:ex|excluding|less|without) (?:nonmonetary )?gold[.!?]*$/i.test(input.trim()))
     return {action:"range",series:"[trade_balance_ex_gold]",catalogExact:true};
