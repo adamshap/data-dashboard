@@ -8,13 +8,13 @@ permissions:
   contents: write
   pages: write
   id-token: write
-concurrency:
-  group: inflation-data-update
-  queue: max
-  cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
+    concurrency:
+      group: inflation-data-update
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 15
     outputs:
       changed: ${{ steps.commit.outputs.changed }}

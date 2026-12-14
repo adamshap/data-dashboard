@@ -5,7 +5,7 @@ const {series}=JSON.parse(fs.readFileSync(new URL('../../financial-data.json',im
 let correct=0,clarifications=0;
 for(const row of series){
   const result=parser.parse('show '+row.name);
-  if(result?.series==='['+row.id+']')correct++;
+  if(result?.series==='['+row.id+']'||(row.id.startsWith('trade_balance_ex_gold')&&result?.action==='compare'&&result.series==='[bopgstb]'&&result.other==='['+row.id+']'))correct++;
   else if(result?.candidates?.includes(row.id))clarifications++;
   else assert.fail('Published finance series missing from canonical parser: '+row.id+' '+JSON.stringify(result));
 }

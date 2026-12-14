@@ -19,13 +19,13 @@ permissions:
   contents: write
   pages: write
   id-token: write
-concurrency:
-  group: inflation-data-update
-  queue: max
-  cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
+    concurrency:
+      group: inflation-data-update
+      queue: max
+      cancel-in-progress: false
     env:
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
     timeout-minutes: 45

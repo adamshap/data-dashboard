@@ -9627,6 +9627,10 @@ var require_financial_interpret = __commonJS({
       if (command?.action === "catalogSeriesChoice" && command.candidates.some((id2) => financialIds.has(id2)))
         return { ...command, .../\b(?:add|include|overlay)\b/i.test(prefix) ? { addToChart: true } : {} };
       const id = command?.action === "range" && command.series?.match(/^\[([^\]]+)\]$/)?.[1];
+      if (/\btrade (?:balance|deficit)\b/i.test(text)) {
+        if (typeof id === "string" && id.startsWith("trade_balance_ex_gold")) return /\b(?:add|include|overlay)\b/i.test(prefix) ? { ...command, action: "select" } : { ...command, action: "compare", series: "[bopgstb]", other: "[" + id + "]" };
+        return null;
+      }
       if (!financialIds.has(id)) return null;
       return { ...command, action: /\b(?:add|include|overlay)\b/i.test(prefix) ? "select" : "range" };
     }
