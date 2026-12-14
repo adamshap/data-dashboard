@@ -72,7 +72,7 @@ def check_companion_transforms(page,submit):
             const source=entry.seriesInput && deriveChartValues(entry.seriesInput,items,rate);
             const values=source ? result.input.dates.map(date=>source.values[source.input.dates.indexOf(date)] ?? null)
                 : result.input.dates.map(date=>chartValuesFor(items[0],entry.sourceRates[0])[data.dates.indexOf(date)]);
-            return {window:entry.window,ids:entry.ids,inputKind:entry.seriesInput?.kind,base:entry.base,dates:result.input.dates,values:result.values,
+            return {normalizationLevels:!entry.seriesInput && items[0].normalizationLevels,through:items[0].through,window:entry.window,ids:entry.ids,inputKind:entry.seriesInput?.kind,base:entry.base,dates:result.input.dates,values:result.values,
                 input:values,controls:entry.ids.slice(1,1+(entry.residualControlCount ?? entry.ids.length-1)).map((id,i)=>{
                     const item=items.find(item=>item.id===id),all=chartValuesFor(item,entry.sourceRates[i+1]);
                     return result.input.dates.map(date=>all[data.dates.indexOf(date)]);
@@ -87,7 +87,14 @@ def check_companion_transforms(page,submit):
         if expected_input:assert output.get('inputKind')==expected_input,(request,'ignored existing calculation',output.get('inputKind'))
         values=output['values'];assert any(value is not None for value in values)
         if kind=='normalizedIndex':
-            assert math.isclose(values[output['dates'].index(output['base'])],100,abs_tol=1e-8)
+            base_index=output['dates'].index(output['base'])
+            assert math.isclose(values[base_index],100,abs_tol=1e-8)
+            levels=output.get('normalizationLevels') or (output['input'] if output.get('inputKind') else None)
+            if levels:
+                for value,level in zip(values,levels):
+                    assert (value is None if level is None else value is not None and math.isclose(value,100*level/levels[base_index],rel_tol=1e-10,abs_tol=1e-8)),(request,'incorrect normalized level')
+            if output.get('normalizationLevels'):
+                assert values[output['dates'].index(output['through'])] is not None,(request,'missing latest published level')
         elif kind in ('rolling','centered'):
             compared=0;window=output['window']
             for i,value in enumerate(values):

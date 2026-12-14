@@ -54,7 +54,11 @@
     series.levels=levels;
   }
   async function ensure(snapshot,ids) {
-    const members=snapshot.series.filter(s=>ids.includes(s.id) && s.history_url && !s.historyLoaded);
+    const indexes=new Map(snapshot.series.filter(s=>s.measure_type==="cpi_detail" && s.seasonal_adjustment==="SA").map(s=>[s.code,s]));
+    const priceLinks=snapshot.series.filter(s=>ids.includes(s.id) && s.measure_type!=="cpi_detail" && !s.levels?.some(Number.isFinite))
+      .flatMap(series=>{const index=indexes.get(series.code?.match(/^CUSR\w+/)?.[0]);return index ? [{series,index}] : [];});
+    const wanted=new Set([...ids,...priceLinks.map(({index})=>index.id)]);
+    const members=snapshot.series.filter(s=>wanted.has(s.id) && s.history_url && !s.historyLoaded);
     const histories=await Promise.all(members.map(s=>read(s.history_url)));
     members.forEach((s,i)=>{
       if (s.historyLoaded) return;
@@ -62,7 +66,8 @@
       hydrate(s,histories[i],dates.length);
       alignHistory(s,datePositions(dates,snapshot.dates),snapshot.dates.length);
     });
-    snapshot.series.forEach(series=>{if (ids.includes(series.id)) addCpiDetailRates(series,snapshot.dates);});
+    snapshot.series.forEach(series=>{if (wanted.has(series.id)) addCpiDetailRates(series,snapshot.dates);});
+    for (const {series,index} of priceLinks) series.normalizationLevels=index.levels;
   }
   async function load(manifest,prefix,ids) {
     if (manifest.browser_schema!==1) return read(prefix+"data.json?v="+manifest.version);
@@ -90,6 +95,7 @@
     }
     series.rates=alignRates(series.rates);
     if (series.levels) series.levels=align(series.levels);
+    if (series.normalizationLevels) series.normalizationLevels=align(series.normalizationLevels);
     if (series.quarterly) series.quarterly={
       ...series.quarterly,levels:align(series.quarterly.levels),rates:alignRates(series.quarterly.rates)
     };

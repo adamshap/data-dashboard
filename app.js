@@ -6889,7 +6889,7 @@ function recentCommandPeriod(months) {
 }
 function levelPathFor(series,base,kind,rate) {
   const growth=kind==="cumulativeGrowth";
-  const levels=series.levels?.some(Number.isFinite) ? series.levels : series.rates.reported;
+  const levels=series.normalizationLevels?.some(Number.isFinite) ? series.normalizationLevels : series.levels?.some(Number.isFinite) ? series.levels : series.rates.reported;
   if (levels) return ChartCommands.anchoredPath(levels,null,base,growth);
   // A contribution is a published observation at the chosen horizon, not a growth factor.
   if (!growth && ["pce_contribution","cpi_contribution"].includes(series.measure_type))

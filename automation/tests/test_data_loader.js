@@ -99,5 +99,14 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
    console.log(prefix+' browser snapshot: published values match the direct-source histories.');
   }
  }
+ {const cpi={id:'cpi',code:'CUSR0000SA0 / CUUR0000SA0',rates:{monthly:[1,null,null,1],year:[2,null,2,2]}};
+ const price={id:'cpi_detail_sa0',code:'CUSR0000SA0',measure_type:'cpi_detail',seasonal_adjustment:'SA',rates:{reported:[100,null,102,103]}};
+ const prices={dates:['2025-09','2025-10','2025-11','2025-12'],series:[cpi,price]};
+ await loader.ensure(prices,['cpi']);
+ assert.deepEqual(structuredClone(cpi.normalizationLevels),[100,null,102,103],'Normalization retains published index levels after a missing month');
+ assert.deepEqual(cpi.rates.year,[2,null,2,2],'Published inflation rates are unchanged');
+ assert.equal(cpi.levels,undefined,'Normalization history does not change the available chart rates');
+ const combined=loader.combine({dates:['2025-08'],series:[]},[{snapshot:prices}]);
+ assert.deepEqual(structuredClone(combined.series.find(s=>s.id==='cpi').normalizationLevels),[null,100,null,102,103],'Normalization levels align when catalogs extend the dates');}
  console.log('Lazy histories, lossless decoding, cache reuse, release changes and retry behavior passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
