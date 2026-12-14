@@ -2233,3 +2233,49 @@ select.dashboard-select {
   .barometer-annualized-full, .heatmap-hint-wide { display: none; }
   .barometer-annualized-short, .heatmap-hint-mobile { display: inline; }
 }
+
+/* Compact laptop presentation: native dimensions keep canvas interaction coordinates intact. */
+@media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
+  body { font-size: 13px; }
+  main { max-width: 960px; padding: 22px 22px 0; }
+  body[data-dashboard="genie"] main { padding-top: 10px; }
+  .dashboard-navigation { gap: 10px; margin-bottom: 16px; }
+  .dashboard-tabs { padding: 3px; border-radius: 11px; }
+  .dashboard-tabs a { min-height: 31px; padding: 5px 19px; font-size: 13.6px; }
+  .dashboard-related a { min-height: 29px; padding: 3px 10px; font-size: 12px; }
+  h1 { font-size: 26px; }
+  .heading { gap: 16px; margin-bottom: 18px; }
+  .inflation-pressure > h2, .inflation-barometer-header h2 { font-size: 21px; }
+  .inflation-pressure .table-heading h3 { font-size: 17px; }
+  .inflation-pressure > h2, .inflation-barometer-header { margin-bottom: 10px; }
+  .barometer-grid { padding: 10px 0; border-radius: 16px; }
+  .barometer-grid > .inflation-barometer { padding: 6px 10px; }
+  .barometer-title h3 { font-size: 15px; }
+  .barometer-period, .barometer-reference, .barometer-method, .barometer-history { font-size: 11px; }
+  .barometer-method summary { font-size: 11px; }
+  .barometer-history summary { min-height: 23px; padding: 3px 6px; }
+  .barometer-pair { margin-top: 10px; max-width: 264px; }
+  .barometer-dial { width: min(100%, 192px); }
+  .barometer-reading { font-size: 21px; }
+  select.dashboard-select { height: 28px; padding-inline: 7px; font-size: 12px; }
+  .heatmap-section { margin-top: 21px; }
+  .heatmap-toolbar { gap: 6px 14px; margin: 6px 0; }
+  .note, .heatmap-method { font-size: 11px; }
+  #heatmap-table thead th { padding: 6px 2px; font-size: 10px; }
+  #heatmap-table th:first-child { width: 176px; }
+  #heatmap-table .heatmap-group th { font-size: 12px; }
+  #heatmap-table .heatmap-row th:first-child { font-size: 11px; }
+  .heatmap-cell { height: 27px; min-height: 27px; font-size: 11px; }
+  .heatmap-asof { font-size: 9px; }
+  .chart-commands { max-width: 608px; margin-bottom: 11px; font-size: 12px; }
+  .command-label { font-size: 12px; }
+  .command-guide summary { font-size: 11px; }
+  .command-field input { height: 36px; padding-inline: 10px; font-size: 13px; }
+  .command-field input[data-followup]:placeholder-shown { min-height: 36px; }
+  .command-followup-hint { font-size: 12px; padding: 6px 10px; }
+  .chart-commands form button { min-height: 36px; padding: 6px 16px; font-size: 12px; }
+  .presets button { height: 28px; min-width: 28px; padding: 2px 6px; font-size: 11px; }
+  .canvas-wrap { height: 276px; }
+  .canvas-wrap.scatter-active { height: clamp(312px,38.4vw,436px); }
+  footer { max-width: 916px; width: calc(100% - 44px); margin-top: 38px; padding: 11px 0 16px; font-size: 11px; }
+}
