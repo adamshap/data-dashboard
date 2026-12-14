@@ -2240,7 +2240,7 @@ select.dashboard-select {
   main { max-width: 960px; padding: 22px 22px 0; }
   body[data-dashboard="genie"] main { padding-top: 10px; }
   .dashboard-navigation { gap: 10px; margin-bottom: 16px; }
-  .dashboard-navigation > .dashboard-brand { min-height: 31px; font-size: 17px; }
+  .dashboard-navigation > .dashboard-brand { min-height: 31px; font-size: 15px; }
   .dashboard-tabs { padding: 3px; border-radius: 11px; }
   .dashboard-tabs a { min-height: 31px; padding: 5px 19px; font-size: 13.6px; }
   .dashboard-related a { min-height: 29px; padding: 3px 10px; font-size: 12px; }
