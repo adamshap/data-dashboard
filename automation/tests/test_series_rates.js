@@ -90,6 +90,24 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
   assert.deepEqual(ctx.valuesFor(gdp,"series"),gdp.rates.year);
  }
 }
+// Direct monthly-window commands must agree with the plotted dashboard rates,
+// even when compounding monthly observations would omit the latest CPI month.
+{
+ const data=JSON.parse(fs.readFileSync(path.join(root,"data.json"),"utf8"));
+ const ctx=vm.createContext({data,growthMonths:{month:1,year:12}});
+ vm.runInContext(source.slice(source.indexOf("function standardInflationRate("),source.indexOf("function quarterlyFrequencyNotice(")),ctx);
+ for (const id of ["headline","core","cpi","core_cpi"]) {
+  const item=data.series.find(s=>s.id===id);
+  for (const [window,annualize,rate] of [[1,false,"monthly"],[1,true,"annualized"],[3,true,"three"],
+          [6,true,"six"],[12,false,"year"],[12,true,"year"]]) {
+   const line=ctx.periodGrowthValues({ids:[id],frequency:"month",window,annualize});
+   assert.deepEqual(line.values,item.rates[rate],id+" "+rate);
+  }
+  assert.equal(ctx.standardInflationRate(id,3,false),undefined);
+  assert.equal(ctx.standardInflationRate(id,16,true),undefined);
+ }
+ assert.equal(ctx.standardInflationRate("real_gdp",12,false),undefined);
+}
 for (const file of ["index.html","spending.html","labor.html"]) {
  const html=fs.readFileSync(path.join(root,file),"utf8");
  assert.match(html,/id="heatmap-rate"><option value="year">Year over year<\/option><option value="monthly">Month over month/);

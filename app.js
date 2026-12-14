@@ -6532,6 +6532,15 @@ function compoundPublishedGrowth(rates,lag,annualize,quarterly) {
   }
   return values;
 }
+// A 12-month CPI change is the published y/y series. Compounding monthly
+// rates instead would mix adjustment conventions and turn one gap into twelve.
+function standardInflationRate(id,lag,annualize) {
+  if (!["headline","core","cpi","core_cpi"].includes(id)) return;
+  if (lag===12) return "year";
+  if (lag===1) return annualize ? "annualized" : "monthly";
+  if (annualize && lag===3) return "three";
+  if (annualize && lag===6) return "six";
+}
 function periodGrowthValues(command) {
   const dates=data.dates, source=data.series.find(item=>item.id===command.ids[0]);
   if (!source) return null;
@@ -6542,6 +6551,8 @@ function periodGrowthValues(command) {
   if ((quarterly && lag%3) || (custom && source.frequency==="Annual" && lag%12)) return null;
   const input={dates};
   const item=quarterly ? asQuarterlySeries(source,dates) : source;
+  const published=custom && !quarterly && !command.seriesInput && standardInflationRate(source.id,lag,command.annualize);
+  if (published && item.rates[published]?.some(Number.isFinite)) return {input,values:item.rates[published]};
   if (!quarterly && command.frequency==="month" && lag===3 && command.annualize &&
       !command.seriesInput && item.unit!=="pp" && item.rates.three?.some(Number.isFinite))
     return {input,values:item.rates.three};
@@ -6682,6 +6693,8 @@ async function takePeriodGrowth(command) {
       try {await DashboardData.ensure(snapshot,[id]);}
       catch {return {error:"Could not load the history for "+legendSeriesName(match.series)+"."};}
       if (data!==snapshot || selectionRequest!==request) return {error:"The chart changed while loading the series. Try again."};
+      const rate=newChart && standardInflationRate(id,lag,annualize);
+      if (rate) return executeChartCommand("",{action:"range",series:"["+id+"]",rate});
       sources=[{item:data.series.find(item=>item.id===id)}];
     }
   }
@@ -9711,6 +9724,11 @@ function primaryChartView({treasuryCurveQuery,recessionQuery,lastChartPlot,event
 function breadthFollowup(label, plotted) {
   const bases=plotted.map(id=>/^(pce|cpi)_breadth_(weighted|raw)_(ge3|ge4|lt0)$/.exec(id)).filter(Boolean);
   if (!bases.length) return null;
+  const options=breadthOptions(label);
+  if (!options) return null;
+  return [...new Set(bases.map(([,f,w,c])=>[options.family||f,"breadth",options.weight||w,options.cut||c].join("_")))];
+}
+function breadthOptions(label) {
   const options={};
   let conflict=false;
   function take(key,value) {
@@ -9725,9 +9743,78 @@ function breadthFollowup(label, plotted) {
     .replace(/<\s*(?:0|zero)\b|\b(?:(?:below|under|less than) (?:0|zero)|negative(?: inflation)?|deflation)\b/g,()=>take("cut","lt0"))
     .replace(/(?:>=\s*|\b(?:at least|greater than or equal to) )(3|4|three|four)\b|\b(3|4|three|four)\s*(?:\+|or (?:more|higher|above)|and (?:up|above))/g,(_,a,b)=>take("cut",["3","three"].includes(a||b)?"ge3":"ge4"))
     .replace(/\b(?:the|a|an|with|for|where|and|of|using|at|threshold|cutoff|categories|inflation|price|changes|breadth|measure|version|series|one|line|share|weighting)\b/g," ").trim();
-  if (!Object.keys(options).length) return null;
-  if (conflict || remainder) return null;
-  return [...new Set(bases.map(([,f,w,c])=>[options.family||f,"breadth",options.weight||w,options.cut||c].join("_")))];
+  return conflict || remainder || !Object.keys(options).length ? null : options;
+}
+
+// Only carry context across an explicit follow-up on a single, identifiable line.
+// "Core PCE 3m ar" can be a calculated growth line, not a series with a rate menu.
+function inflationFollowup(text) {
+  if (scatterView || briefingView) return null;
+  const match=text.match(/^(?:what about|how about|now (?:use|show)|switch to|same (?:thing )?(?:for|with)) (?:the )?(?:(core|headline)(?: (pce|cpi))?|(pce|cpi))(?: instead)?$/);
+  if (!match) return null;
+  const growth=chartAnalysis.length===1 && !selected.length && chartAnalysis[0];
+  let id, rate;
+  if (growth && growth.kind==="periodGrowth" && growth.frequency==="month" && growth.ids.length===1) {
+    id=growth.ids[0];
+    if (!growth.seriesInput) rate=standardInflationRate(id,growth.window,growth.annualize);
+  } else if (!chartAnalysis.length && selected.length===1) {
+    id=selected[0];
+    rate=selectedSeriesRate(chartSeries()[0],"series");
+  }
+  if (!rate || !["core","headline","cpi","core_cpi"].includes(id)) return null;
+  const core=match[1] ? match[1]==="core" : id.startsWith("core");
+  const basket=match[2] || match[3];
+  const cpi=basket ? basket==="cpi" : id.endsWith("cpi");
+  const target=cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
+  return {action:"range",series:"["+target+"]",rate};
+}
+
+function inflationMeasureRequest(input) {
+  const text=input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/\s+/g," ")
+    .replace(/^(?:(?:please|can you|could you|show(?: me)?|plot|chart|graph|give me) )+/,"");
+  const followup=inflationFollowup(text);
+  if (followup) return followup;
+  const pace=text.match(/^(?:is|has) (?:(core|headline) )?(?:(cpi|pce) )?inflation (?:picking up|picked up|accelerating|accelerated|slowing(?: down)?|slowed(?: down)?|cooling|heating up)$/);
+  if (pace) {
+    const ids=["headline","core","cpi","core_cpi"].filter(id=>
+      (!pace[1] || id.startsWith("core")===(pace[1]==="core")) &&
+      (!pace[2] || id.endsWith("cpi")===(pace[2]==="cpi")));
+    return {action:"catalogSeriesChoice",candidates:ids,reason:"Which three-month annualized inflation rate?",
+      choiceLabels:Object.fromEntries(ids.map(id=>[id,data.series.find(s=>s.id===id).name])),rate:"three"};
+  }
+  if (!/\b(?:breadth|categories|widespread|broad)\b/.test(text)) return null;
+  const broad=text.match(/^how (?:broad(?:[ -]based)?|widespread) (?:is|are) (?:(cpi|pce) )?(?:inflation|price increases)$/);
+  const {family,weight,cut,rate}=broad ? {family:broad[1]} : parseBreadthRequest(text) || {};
+  if (!broad && !family && !cut) return null;
+  const candidates=[], choiceLabels={};
+  for (const series of data.series) {
+    if (series.measure_type!=="breadth") continue;
+    const [index,,basis,threshold]=series.id.split("_");
+    if (family && family!==index || weight && weight!==basis || cut && cut!==threshold) continue;
+    const label={ge3:"≥3%",ge4:"≥4%",lt0:"<0%"}[threshold];
+    candidates.push(series.id);
+    choiceLabels[series.id]=[index.toUpperCase(),label,basis==="raw"?"Equal weight":"Spending weight"].join(" · ");
+  }
+  if (!candidates.length) return null;
+  return {action:"catalogSeriesChoice",candidates,choiceLabels,
+    reason:"Which inflation breadth measure?",rate:rate || "year"};
+}
+
+function parseBreadthRequest(text) {
+  // Reject leftover terms so an edit, comparison, date or unsupported cutoff
+  // cannot be silently discarded by a partial match.
+  const monthly=/\b(?:m\s*\/\s*m|mom|month[ -](?:over|on)[ -]month|monthly)\b/;
+  const yearly=/\b(?:y\s*\/\s*y|yoy|year[ -](?:over|on)[ -]year|annual|12[ -]month)\b/;
+  const rate=monthly.test(text)?"monthly":yearly.test(text)?"year":null;
+  const subject=text.replace(rate==="monthly"?monthly:yearly," ")
+    .replace(/\b(?:annualized|annualised)\b/g," ")
+    .replace(/\b(?:at or above|above|over) (?=(?:3|4|three|four)\b)/g,"at least ")
+    .replace(/\b(?:fraction|proportion|percent) of\b/,"share of")
+    .replace(/\s+/g," ").trim();
+  const options=breadthOptions(subject);
+  if (!options) return null;
+  if (!options.weight && options.cut && /\bcategories\b/.test(subject)) options.weight="raw";
+  return {...options,rate};
 }
 
 function followupLabel(input) {
@@ -10901,6 +10988,11 @@ async function shortSeriesRequest(input, outcome) {
     if (outcome.clarification || outcome.stylePrompt || outcome.completion || outcome.tradeGoldPrompt ||
         (outcome.choiceKey && !/couldn.t find|not found|did you mean/i.test(outcome.error))) return;
     matches=search.lookup(input,data.series);
+  } else if (!matches && /\bbea\b/i.test(input) && /\b(?:qty|volume)\b/i.test(input)) {
+    // An explicit BEA quantity search must not be reinterpreted as a
+    // similarly spelled financial series.
+    const results=search.lookup(input,data.series);
+    if (results?.length && results.every(item=>item.quantity_index)) matches=results;
   } else if (!matches) {
     const phrase=search.subject(input);
     const id=search.everyday(phrase);
@@ -10934,6 +11026,9 @@ async function shortSeriesRequest(input, outcome) {
   if (!matches?.length) return;
   const match=matches.length===1 ? matches[0] : matches.find(item=>item.id===selectedId);
   if (match) return runChartCommandOnce("",{action:"range",series:"["+match.id+"]",...(prices ? {rate:"level"} : {})});
+  const frequency=matches[0].code && matches.every(item=>item.quantity_index && item.code===matches[0].code) &&
+    new Set(matches.map(item=>item.frequency)).size===matches.length;
+  if (frequency) return {error:"Which frequency?",choiceKey:key,candidates:matches,choiceLabels:matches.map(s=>s.name),keepChart:true};
   return {error:prices ? "Which price index?" : "Which series did you mean?",choiceKey:key,candidates:matches,
     choiceLabels:search.choiceLabels(matches),filterChoices:search.matchingIndexes,keepChart:true};
 }
@@ -10966,7 +11061,7 @@ async function runChartCommand(input,prepared) {
     start:$("start").value,end:$("end").value,latest:latest(),automatic:automaticRange} : null;
   let outcome;
   if (chartGenie && prepared?.action!=="chartText" &&
-      /\b(?:prices?|costs?|charges?|bills?|rents?|fees|insuring|airfares?|vacant|unfilled|open positions|how much|nonfarm|payrolls?|preferred|favorite|food|groceries|fuel|gas)\b/i.test(input)) {
+      /\b(?:prices?|costs?|charges?|bills?|rents?|fees|insuring|airfares?|vacant|unfilled|open positions|how much|nonfarm|payrolls?|unemployed|unemployment|jobless|jobs|adults|spending|hourly|income|permits|bea|preferred|favorite|food|groceries|fuel|gas)\b/i.test(input)) {
     try { outcome=await shortSeriesRequest(input); }
     catch (error) { console.warn("Short description lookup unavailable",error); }
   }
@@ -11014,6 +11109,10 @@ async function readChartCommand(input,prepared) {
     if(axis)return runChartCommandOnce(input,axis);
   }
   if (chartGenie && input && prepared?.action!=="chartText") {
+    if (/\b(?:pce|cpi|core|headline|inflation|breadth|categories|widespread|broad)\b/i.test(input)) {
+      const measure=inflationMeasureRequest(input);
+      if (measure) return runChartCommandOnce("",measure);
+    }
     const text=conversationalChartText(input);
     if (text!==input) {input=text;prepared=undefined;}
     const breakdown=participationBreakdown(input);

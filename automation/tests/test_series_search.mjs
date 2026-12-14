@@ -142,6 +142,8 @@ const sameNames=[
 assert.deepEqual(lookup('agricultural equipment quantity index annual',sameNames),sameNames);
 const quantityFrequencies=['Annual','Quarterly','Monthly'].map(frequency=>({id:frequency,name:'Consumption quantity index '+frequency,quantity_index:true,code:'PCEQTY',frequency,source:'BEA'}));
 assert.deepEqual(lookup('PCEQTY',quantityFrequencies),[quantityFrequencies[2]]);
+assert.deepEqual(lookup('consumption qty',quantityFrequencies),quantityFrequencies);
+assert.deepEqual(lookup('consumption qty quarterly',quantityFrequencies),[quantityFrequencies[1]]);
 assert.deepEqual(lookup('annual Consumption quantity index',quantityFrequencies),[quantityFrequencies[0]]);
 const jolts=[{id:'jtsjol',name:'Job Openings: Total Nonfarm',unit:'thousands'},{id:'jtsjor',name:'Job Openings: Total Nonfarm',unit:'percent'}];
 assert.deepEqual(collapseSeriesChoices(jolts,'Job Openings: Total Nonfarm'),[jolts[0]]);

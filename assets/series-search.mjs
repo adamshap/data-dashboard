@@ -114,6 +114,11 @@ export function collapseSeriesChoices(items,phrase="") {
   let result=[...groups.values()].map(group=>group.reduce((best,s)=>score(s)<score(best) ? s : best));
   if(result.length>1 && result[0].code && result.every(s=>s.quantity_index && s.code===result[0].code) &&
       !/\b(?:monthly|mthly|quarterly|qtrly|annual|yearly|by month|by quarter|by year)\b/i.test(phrase)) {
+    // Keep the usual default for a code or full index name. A fragment found
+    // by keyword search may identify the subject but not the desired frequency.
+    const code=normalize(result[0].code);
+    if (!phrase.split(" ").includes(code) && !/\bindex\b/i.test(phrase) &&
+        /\b(?:volume|qty|quantity)\b/i.test(phrase)) return result;
     const wantsNSA=/\bnsa\b|not seasonally adjusted/i.test(phrase);
     const adjusted=result.filter(s=>nsa(s)===wantsNSA);
     for(const freq of ["monthly","quarterly","annual"]) {
@@ -129,41 +134,42 @@ export function collapseSeriesChoices(items,phrase="") {
 export function everyday(text) {
   const s=text.replace(/^the /,"").replace(/\b30yr\b/g,"30 year").replace(/\b10yr\b|\bten year\b/g,"10 year");
   const openings=/^(?:how many )?(?:unfilled|open|vacant) (?:positions|jobs|vacancies)(?: are there)?$/;
-  if (openings.test(s)) return "jtsjol";
+  if (openings.test(s) || /^how many (?:jobs|positions) (?:are|remain) (?:vacant|open|unfilled)$/.test(s)) return "jtsjol";
   if (/^(?:how many (?:people |workers )?(?:were |got )?hired|number (?:of )?(?:new )?hires)$/.test(s)) return "jtshil";
-  if (/^(?:how many (?:people |workers )?(?:were |got )?laid off|number (?:of )?layoffs)$/.test(s)) return "jtsldl";
+  if (/^(?:how many (?:people |workers )?(?:were |got )?laid off|how many (?:people|workers) lost (?:their )?jobs to layoffs|number (?:of )?layoffs)$/.test(s)) return "jtsldl";
   if (/^(?:part timers|part time workers) (?:wanting|seeking|looking for) full time(?: jobs?| work)?$/.test(s)) return "lns12032194";
   const group=s.match(/^(?:unemployment rate|jobless(?:ness| rate)?) (?:among |for )?(women|men|youth 16 to 24|ages 16 to 24)$/)?.[1] ||
     s.match(/^(women|men|youth 16 to 24|ages 16 to 24) (?:out of work (?:percentage|share)|jobless rate|unemployment rate)$/)?.[1];
   if (group) return group==="women" ? "lns14000002" : group==="men" ? "lns14000001" : "lns14024887";
   if (/^(?:unemployed|out of work) (?:for )?(?:at least )?27 weeks(?: or more)?$/.test(s)) return "uemp27ov";
   if (/^(?:average|avg) (?:hourly (?:wage|pay|earnings)|(?:pay|wages) per hour)$/.test(s)) return "ces0500000003";
-  if (/^(?:real hourly (?:pay|earnings|wages)|hourly (?:pay|earnings|wages) (?:after|adjusted for) inflation)$/.test(s)) return "real_ces0500000003";
-  if (/^(?:how much|what (?:share|portion|percent)) of (?:income|pay) (?:gets|is) saved$/.test(s)) return "personal_saving_rate";
+  if (/^(?:real hourly (?:pay|earnings|wages)|inflation adjusted hourly (?:pay|earnings|wages)|hourly (?:pay|earnings|wages) (?:after|adjusted for) inflation)$/.test(s)) return "real_ces0500000003";
+  if (/^(?:how much|what (?:share|portion|percent)) of (?:income|pay) (?:(?:gets|is) saved|do (?:people|households|consumers) save)$/.test(s)) return "personal_saving_rate";
   if (/^(?:what|which) (?:share|percent) (?:of adults )?is in the (?:workforce|labor force)$/.test(s)) return "civpart";
   if (/^what (?:the )?10 year treasur(?:ies|y) (?:pay|yield)s?$/.test(s)) return "treasury_10y";
-  if (/^(?:how many (?:people|workers) are unemployed|(?:number|count) (?:of (?:people )?(?:out of work|unemployed(?: people)?)|out of work)|jobless headcount)$/.test(s)) return "unemploy";
-  if (/^(?:(?:share|percent|percentage) (?:of (?:people|workers) )?(?:out of work|looking for work|unemployed)|(?:jobless|unemployment) (?:pct|percentage|rate)|what (?:share|percent) (?:are|is) unemployed|how bad is unemployment|how many are out of work in percent)$/.test(s)) return "unrate";
+  if (/^(?:how many (?:people|workers) are unemployed|(?:number|count) (?:of (?:people )?(?:out of work|unemployed(?: people)?)|out of work)|(?:jobless|unemployment) (?:headcount|count))$/.test(s)) return "unemploy";
+  if (/^(?:(?:share|percent|percentage) (?:of (?:people|workers) )?(?:out of work|looking for work|unemployed)|(?:jobless|unemployment) (?:pct|percentage|rate)|what (?:share|percent|fraction|percentage) (?:of (?:people|workers|the labor force) )?(?:are|is) (?:unemployed|jobless)|how bad is unemployment|how many are (?:out of work|jobless|unemployed) in percent)$/.test(s)) return "unrate";
   if (/^(?:broader (?:jobless|unemployment) rate|unemployment (?:including|counting) (?:underemployment|part timers))$/.test(s)) return "u6rate";
   if (/^(?:workforce participation|(?:working or looking for work share|share working or looking(?: for work)?)|(?:percent|share) in the workforce|how many are in the workforce in percent)$/.test(s)) return "civpart";
-  if (/^(?:share of (?:adults|people) with (?:jobs|a job)|working share of the population|employment as (?:a )?percent of (?:the )?population)$/.test(s)) return "emratio";
+  if (/^(?:(?:what )?(?:share|fraction|percentage|percent) of (?:adults|people) (?:with|have) (?:jobs|a job)|adults with jobs as a share of the population|working share of the population|employment as (?:a )?percent of (?:the )?population)$/.test(s)) return "emratio";
   if (/^(?:cost of living index|consumer prices overall|inflation at the store|overall consumer inflation|consumer price gauge)$/.test(s)) return "cpi";
   if (/^(?:fed|feds) (?:preferred|favorite) (?:inflation|price) (?:gauge|measure|index)$|^(?:inflation from consumer spending|overall pce inflation)$/.test(s)) return "headline";
   if (s==="core consumer prices") return "core_cpi";
   if (s==="underlying pce inflation") return "core";
   const core=s.match(/^(consumer inflation|cpi|pce) (?:without|excluding|minus|stripping out|net of) (?:(?:groceries|food) (?:or|and) (?:energy|fuel|gas)|(?:energy|fuel|gas) (?:or|and) (?:food|groceries))$/);
   if (core) return core[1]==="pce" ? "core" : "core_cpi";
-  if (/^(?:new payroll jobs|monthly jobs added|net jobs (?:added|gained)|payroll gains each month|how many jobs (?:got|were) added)$/.test(s)) return "payems_change";
-  if (/^(?:total payroll jobs|how many jobs on payrolls|nonfarm jobs total)$/.test(s)) return "payems";
-  if (/^(?:(?:weekly )?(?:new|first time|initial) (?:unemployment |jobless )?(?:filings|claims|applications)|people filing for unemployment)$/.test(s)) return "icsa";
-  if (/^(?:still on unemployment benefits|people still claiming unemployment|(?:ongoing|repeat|continuing) (?:jobless|unemployment) claims)$/.test(s)) return "ccsa";
+  if (/^(?:new payroll jobs|monthly jobs added|net new (?:payroll )?jobs|net jobs (?:added|gained)|payroll gains each month|how many jobs (?:got|were) added)$/.test(s)) return "payems_change";
+  if (/^(?:total (?:nonfarm )?payroll jobs|how many jobs (?:are )?on (?:nonfarm )?payrolls|nonfarm jobs total)$/.test(s)) return "payems";
+  if (/^(?:(?:weekly )?(?:new|first time|initial) (?:unemployment |jobless )?(?:filings|claims|applications)|(?:new|initial|first time) claims for unemployment (?:benefits|insurance)|people filing for unemployment)$/.test(s)) return "icsa";
+  if (/^(?:still on unemployment benefits|(?:people )?still (?:collecting|claiming) unemployment(?: benefits)?|(?:ongoing|repeat|continuing) (?:jobless|unemployment) claims)$/.test(s)) return "ccsa";
   if (/^(?:how many (?:jobs are open|openings)|unfilled (?:jobs|positions)|jobs (?:still open|available)|open positions)$/.test(s)) return "jtsjol";
   if (/^(?:share (?:of workers )?quitting jobs|how often people quit|voluntary quit rate|percent leaving jobs voluntarily)$/.test(s)) return "jtsqur";
   if (/^(?:how many (?:people|workers) quit|(?:number|people) quitting jobs)$/.test(s)) return "jtsqul";
-  if (/^(?:openings|open jobs|vacancies) per (?:job seeker|(?:unemployed|jobless) (?:person|worker))$/.test(s)) return "vacancy_unemployment";
+  if (/^(?:openings|open jobs|vacancies) (?:per|for each) (?:job seeker|(?:unemployed|jobless) (?:person|worker))$/.test(s)) return "vacancy_unemployment";
   if (/^(?:size of the economy adjusted for inflation|inflation adjusted output|output adjusted for inflation|real economic output|real size of (?:the )?economy)$/.test(s)) return "real_gdp";
-  if (/^(?:(?:household|consumer) spending (?:after inflation|adjusted for (?:prices|inflation))|how much consumers buy in real terms|(?:household|consumer) purchases in real terms)$/.test(s)) return "real_pce";
-  if (/^(?:permits for new (?:homes|houses)|housing approvals|new home permits)$/.test(s)) return "housing_permits";
+  if (/^(?:(?:household|consumer) spending (?:after inflation|adjusted for (?:prices|inflation))|how much consumers buy in real terms|(?:household|consumer) (?:purchases|spending) in real terms)$/.test(s)) return "real_pce";
+  if (/^(?:disposable (?:personal )?income (?:after|adjusted for) inflation|inflation adjusted disposable (?:personal )?income)$/.test(s)) return "real_disposable_income";
+  if (/^(?:(?:building )?permits for new (?:homes|houses)|housing approvals|new home permits)$/.test(s)) return "housing_permits";
   if (/^(?:new (?:homes|houses) breaking ground|houses started|new home starts|housing construction starts)$/.test(s)) return "housing_starts";
   if (/^(?:(?:how many )?new (?:homes|houses) sold|sales of (?:brand )?new (?:homes|houses))$/.test(s)) return "new_home_sales";
   if (/^(?:(?:consumer|michigan|household) (?:confidence|mood|sentiment)|how (?:are (?:consumers|households) feeling|(?:consumers|households) feel))$/.test(s)) return "consumer_sentiment";
@@ -240,6 +246,9 @@ function indexCatalog(items) {
       if (/\(real PCE\)/i.test(item.name)) title+=" purchases";
     }
     if (item.quantity_index) {
+      // Normalization contracts "United States" to "us". Index the original
+      // word as well, so partial descriptions can still find this title.
+      if (/\bUnited States\b/i.test(item.name)) add("united",i);
       if (/^net stock/i.test(item.name)) title+=" capital assets";
       if (/^investment/i.test(item.name)) title+=" fixed";
       if (/^depreciation/i.test(item.name)) title+=" asset";

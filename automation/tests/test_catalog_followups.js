@@ -16,6 +16,8 @@ assert.deepEqual(breadth("<0",["pce_breadth_weighted_ge3"]),["pce_breadth_weight
 assert.deepEqual(breadth("equal-weighted, at least 4%",["pce_breadth_weighted_lt0"]),["pce_breadth_raw_ge4"]);
 assert.deepEqual(breadth("below zero",["pce_breadth_raw_ge3","cpi_breadth_weighted_ge4"]),["pce_breadth_raw_lt0","cpi_breadth_weighted_lt0"]);
 for(const q of ["above 3%","equal and expenditure weighted","<2%"]) assert.deepEqual(breadth(q,["cpi_breadth_raw_ge4"]),[]);
+for (const request of ["CPI breadth above 5%", "CPI breadth 3% or more vs PCE", "unweighted and weighted CPI categories", "CPI breadth m/m y/y"])
+  assert.equal(context.parseBreadthRequest(request),null,request);
 assert.equal(context.followupLabel("plot core CPI please"),null);
 assert.equal(context.followupLabel("could you also add the private sector one to my chart?"),"private sector one");
 const group=[
