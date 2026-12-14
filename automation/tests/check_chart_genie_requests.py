@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
 from playwright.sync_api import Error, sync_playwright
+from chart_genie_test_plan import load_cases
 
 
 SITE = "https://adamshap.github.io/data-dashboard/"
@@ -388,10 +389,17 @@ def main():
     parser.add_argument("--channel", help="Use a system browser channel such as chrome")
     parser.add_argument("--viewport", choices=("desktop", "mobile", "both"), default="desktop")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--cases", type=Path, default=CASES)
+    parser.add_argument("--quick", action="store_true", help="Safety cases plus every new/edited regression")
+    parser.add_argument("--base", default="HEAD^", help="Git baseline for changed request cases; use HEAD locally")
+    parser.add_argument("--group", action="append", default=[], help="Replay a complete named group; repeatable")
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--shard", type=int, default=0)
     args = parser.parse_args()
-    cases = json.loads(CASES.read_text(encoding="utf-8"))
+    try:
+        cases, selection = load_cases(args.cases, quick=args.quick, base=args.base, groups=args.group)
+    except ValueError as error:
+        parser.error(str(error))
     if args.shards < 1 or not 0 <= args.shard < args.shards:
         parser.error("Require --shards >= 1 and 0 <= --shard < --shards")
     cases = cases[args.shard::args.shards]
@@ -452,7 +460,10 @@ def main():
         with open(destination, "a", encoding="utf-8") as handle:
             handle.write(summary + "\n")
     if args.output:
-        args.output.write_text(json.dumps({"counts": counts, "groups": [
+        args.output.write_text(json.dumps({"selection": selection, "counts": counts, "failures": [
+            {"category": group, "problem": problem, **row}
+            for (group, problem), rows in failures.items() for row in rows
+        ], "groups": [
             {"category": group, "problem": problem, "count": len(rows), "examples": rows[:3]}
             for (group, problem), rows in failures.items()
         ]}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

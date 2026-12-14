@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -46,7 +47,8 @@ jobs:
           node automation/tests/check_interactions.mjs 5000
           node automation/tests/check_interactions_round2.mjs 5000
           node automation/tests/check_financial_catalog.mjs
-            node automation/tests/test_series_search.mjs
+          node automation/tests/test_series_search.mjs
+          python -m unittest discover -s automation/tests -p test_chart_genie_test_plan.py
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js
@@ -91,10 +93,10 @@ jobs:
           python automation/tests/check_label_deletion.py --channel chrome --site _site
           python automation/tests/check_command_suggestions.py --channel chrome --site _site
           python automation/tests/check_targeted_transforms.py --channel chrome --site _site
-      - name: Replay reviewed Chart Genie requests before publishing
+      - name: Replay fast safety cases and changed Chart Genie regressions
         timeout-minutes: 45
         run: |
-          python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --output chart-genie-replay.json
+          python automation/tests/check_chart_genie_requests_parallel.py --quick --base HEAD^ --channel chrome --site _site --output chart-genie-replay.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -178,12 +180,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.build.outputs.source_sha }}
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
-      - name: Replay reviewed requests on the deployed site
+      - name: Verify safety cases and changed regressions on the live site
         env:
           EXPECTED_RELEASE: ${{ needs.build.outputs.release }}
           VIEWPORT: ${{ matrix.viewport }}
@@ -203,7 +206,7 @@ jobs:
           python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
             --cases automation/tests/ism_unavailable_cases.json --output chart-genie-ism-live.jsonl
           python automation/tests/check_dashboard_navigation.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" --output dashboard-navigation-live.json
-          python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$EXPECTED_RELEASE" \
+          python automation/tests/check_chart_genie_requests_parallel.py --quick --base HEAD^ --channel chrome --release "$EXPECTED_RELEASE" \
             --viewport "$VIEWPORT" --output chart-genie-live.json
       - uses: actions/upload-artifact@v7
         if: always()

@@ -18,7 +18,7 @@ def main():
         parser.error("--workers must be between 1 and 4")
     env = dict(os.environ)
     env.pop("GITHUB_STEP_SUMMARY", None)
-    counts, groups, failed = {}, [], False
+    counts, groups, failures, failed, selection = {}, [], [], False, None
     with TemporaryDirectory(prefix="chart-genie-replay-") as scratch:
         jobs = []
         for index in range(args.workers):
@@ -35,12 +35,16 @@ def main():
                                "count": 1, "examples": [{"detail": output.name}]})
                 continue
             report = json.loads(output.read_text(encoding="utf-8"))
+            selection = report.get("selection", selection)
+            failures.extend(report.get("failures", []))
             for viewport, values in report["counts"].items():
                 counts.setdefault(viewport, Counter()).update(values)
             groups.extend(report["groups"])
-    args.output.write_text(json.dumps({"counts": counts, "groups": groups}, indent=2) + "\n",
+    args.output.write_text(json.dumps({"selection": selection, "counts": counts, "groups": groups,
+                                      "failures": failures}, indent=2) + "\n",
                            encoding="utf-8")
-    lines = ["### Complete Chart Genie request replay", "",
+    lines = ["### Chart Genie request replay", "",
+             f"Selection: {selection['suite']} ({selection['selected']}/{selection['available']} cases)." if selection else "Selection unavailable.", "",
              "| Viewport | Correct | Appropriate clarifications | Declined as expected | Misses |",
              "| --- | ---: | ---: | ---: | ---: |"]
     for viewport, values in counts.items():

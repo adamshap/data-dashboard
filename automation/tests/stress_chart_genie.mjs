@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { runInNewContext } from "node:vm";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
@@ -162,12 +162,12 @@ function run(start,end) {
       const key=template+" → "+(out?.action || "no match");
       const group=row.groups[key]??={count:0,examples:[]};
       group.count++;
-      if (group.examples.length<3) group.examples.push({query,out});
+      if (group.examples.length<3) group.examples.push({index:i,query,out});
     } catch (error) {
       row.wrong++;
       const group=row.groups.exception??={count:0,examples:[]};
       group.count++;
-      if (group.examples.length<3) group.examples.push({query,error:String(error)});
+      if (group.examples.length<3) group.examples.push({index:i,query,error:String(error)});
     }
   }
   return stats;
@@ -194,10 +194,23 @@ if (isMainThread) {
         if (combined.examples.length<3 && !combined.examples.some(old=>old.query===ex.query)) combined.examples.push(ex);
     }
   }
+  // These generated families expect a chart/edit, not a choice. An unexpected
+  // clarification stays a wrong result, rather than being credited as correct.
+  report.kind="generated_parser_checks";
+  report.correct=Object.values(report.families).reduce((sum,row)=>sum+row.passed,0);
+  report.clarifications=0;
+  report.misses=Object.values(report.families).reduce((sum,row)=>sum+row.wrong+row.unrecognized,0);
+  if (report.correct+report.clarifications+report.misses!==count) throw Error("Request accounting mismatch");
   if (output) writeFileSync(output,JSON.stringify(report,null,2)+"\n");
   console.table(Object.fromEntries(Object.entries(report.families).map(([name,{passed,wrong,unrecognized}])=>
     [name,{passed,wrong,unrecognized}])));
   console.log(count.toLocaleString("en-US")+" requests in "+report.seconds.toFixed(1)+" seconds");
+  const summary=["### Generated Chart Genie parser checks", "",
+    `Correct **${report.correct}** · Appropriate clarifications **${report.clarifications}** · Misses **${report.misses}**`,
+    "", "These generated cases expect a chart/edit; unexpected clarifications count as misses.",
+    ...Object.entries(report.families).flatMap(([family,row])=>Object.entries(row.groups)
+      .map(([reason,group])=>`- ${family} / ${reason}: ${group.count} — ${group.examples[0]?.query || "exception"}`))].join("\n")+"\n";
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary);
   if (Object.values(report.families).some(row=>row.wrong || row.unrecognized)) process.exitCode=1;
 } else {
   parentPort.postMessage(run(...workerData));

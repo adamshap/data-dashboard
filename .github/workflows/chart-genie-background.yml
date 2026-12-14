@@ -1,0 +1,85 @@
+name: Chart Genie background regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - app.js
+      - assets/**
+      - automation/tests/**
+      - .github/workflows/chart-genie-background.yml
+      - .github/workflows/publish.yml
+  schedule:
+    - cron: '43 10 * * *'
+  workflow_dispatch:
+    inputs:
+      requests:
+        description: Generated parser requests (separate from browser cases)
+        default: '5000000'
+        type: string
+  workflow_run:
+    workflows: [Publish dashboard]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  full-candidate:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -r automation/preview-requirements.txt -r automation/chart-genie-test-requirements.txt
+      - run: python automation/package_site.py --output _site
+      - name: Full reviewed browser suite (no sampling)
+        run: python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --output chart-genie-full.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: chart-genie-full-candidate
+          path: chart-genie-full.json
+  generated:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Large deterministic parser suite with grouped failures
+        env:
+          REQUESTS: ${{ inputs.requests || '5000000' }}
+        run: node automation/tests/stress_chart_genie.mjs "$REQUESTS" chart-genie-generated.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: chart-genie-generated
+          path: chart-genie-generated.json
+  full-live:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [desktop, mobile]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Full reviewed suite on the deployed release
+        env:
+          RELEASE: ${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          VIEWPORT: ${{ matrix.viewport }}
+        run: |
+          python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$RELEASE" \
+            --viewport "$VIEWPORT" --output chart-genie-full-live.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: chart-genie-full-live-${{ matrix.viewport }}
+          path: chart-genie-full-live.json

@@ -1,0 +1,56 @@
+# Fast Chart Genie testing
+
+## During a fix
+
+1. Reproduce the failed request. Add its correct expectation to
+   `chart_genie_requests.json`, including setup and follow-ups. A changed
+   expectation is a changed regression, even if the request text is unchanged.
+2. Run the relevant unit checks and the complete affected request group:
+
+   ```powershell
+   python automation/tests/check_chart_genie_requests_parallel.py --site PATH_TO_PACKAGED_SITE --group "scatter" --output targeted.json
+   ```
+
+   Repeat `--group` to include neighboring features. Group spelling is checked;
+   an unknown group or empty selection fails rather than silently running zero cases.
+3. Run the quick safety suite once before publishing:
+
+   ```powershell
+   python automation/tests/check_chart_genie_requests_parallel.py --quick --base HEAD --site PATH_TO_PACKAGED_SITE --output quick.json
+   ```
+
+   Use `HEAD` for local uncommitted changes, or an earlier commit for committed
+   changes. CI uses `HEAD^` with two commits checked out. Every feature group
+   contributes a safety case. All new/edited regression cases are included,
+   without a size cap, plus neighboring cases and clarification/refusal controls.
+   Changed lookup modules and chart-edit code also add the complete related
+   feature groups. Selection metadata records these affected groups. This is a
+   useful heuristic, not a substitute for adding the exact failed regression.
+   Existing renderer, interaction and direct-edit checks remain deployment gates.
+
+## Deployment and background checks
+
+`Publish dashboard` gates publishing on unit/interaction checks and the quick
+browser suite. After deployment it repeats that same selection on desktop and
+mobile against the exact release marker. This verifies the actual rendered
+series, not merely parser output. Each report records its selected requests.
+
+`Chart Genie background regression` independently runs the full reviewed browser
+suite and five million generated parser cases on code pushes, nightly, or manual
+dispatch. After a successful publish it runs the full reviewed suite on the live
+release on desktop and mobile. These large runs do not delay publishing another
+fix. The engine repository also runs its broader deterministic suites separately.
+
+## Failure handling
+
+Expected clarifications, refusals, correct charts and misses have separate counts.
+An unexpected clarification is a miss. Every miss fails its job. Browser reports
+retain all failed request records and group summaries; generated reports retain
+deterministic failure groups and examples. Download the JSON artifacts to diagnose
+one cause at a time. Add representative failed cases to the reviewed fixture,
+repair the cause, rerun affected groups, then verify the repair live. Review any
+remaining groups; do not relabel an actionable failure as a valid clarification.
+
+GitHub runs and diagnoses tests mechanically. Code repairs are done by the agent
+working on Chart Genie. A pending background run is not a passing result, and
+generated parser checks are not millions of live browser renders.

@@ -1,0 +1,48 @@
+import unittest
+from chart_genie_test_plan import select_cases
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        self.cases = [{"group": group, "request": f"{group}-{index}", "result": {}}
+                      for group in ("labor", "prices", "scatter") for index in range(5)]
+
+    def test_quick_covers_every_group(self):
+        selected = select_cases(self.cases, self.cases, quick=True)
+        self.assertEqual([row["request"] for row in selected], ["labor-0", "prices-0", "scatter-0"])
+
+    def test_changed_expectation_and_setup_are_not_skipped(self):
+        current = [dict(row) for row in self.cases]
+        current[9] = {**current[9], "result": {"series": ["core"]}, "setup": ["show CPI"]}
+        current.append({"group": "new", "request": "new regression", "result": {}})
+        selected = select_cases(current, self.cases, quick=True)
+        self.assertIn(current[9], selected)
+        self.assertIn(current[-1], selected)
+        self.assertTrue(all(current[i] in selected for i in (5, 6, 7)))
+
+    def test_all_changed_cases_remain_even_when_large(self):
+        self.assertEqual(select_cases(self.cases, [], quick=True), self.cases)
+
+    def test_clarifications_and_refusals_are_kept(self):
+        current = self.cases + [{"group": "prices", "request": "which price?", "clarification": {}},
+                                {"group": "prices", "request": "private source", "decline": "unavailable"}]
+        selected = select_cases(current, current, quick=True)
+        self.assertIn(current[-1], selected)
+        self.assertIn(current[-2], selected)
+
+    def test_explicit_group_is_complete_and_validated(self):
+        self.assertEqual(len(select_cases(self.cases, groups=["prices"])), 5)
+        with self.assertRaises(ValueError):
+            select_cases(self.cases, groups=["typo"])
+
+    def test_full_never_samples(self):
+        self.assertEqual(select_cases(self.cases), self.cases)
+
+    def test_changed_source_area_adds_complete_group(self):
+        selected = select_cases(self.cases, self.cases, quick=True, affected=["scatter"])
+        self.assertEqual(len(selected), 7)
+        self.assertTrue(all(row in selected for row in self.cases if row["group"] == "scatter"))
+
+
+if __name__ == "__main__":
+    unittest.main()
