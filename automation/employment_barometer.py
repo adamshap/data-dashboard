@@ -348,7 +348,11 @@ def run(destination=None):
             model_mae=float(np.abs(model_errors).mean()),consensus_mae=float(np.abs(survey_errors).mean()),
             model_rmse=float(np.sqrt(np.mean(model_errors**2))),consensus_rmse=float(np.sqrt(np.mean(survey_errors**2))))
     fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+json.dumps(published,sort_keys=True).encode()+cbo_raw+targets.to_json().encode()+pd.Series(survey,index=dates).to_json().encode()+Path(__file__).read_bytes()).hexdigest()
-    public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,objective='reg:pseudohubererror',huber_scale_thousands=HUBER_SCALE,
+    importance = {}
+    for name, gain in zip(np.array(features)[active], model.feature_importances_, strict=True):
+        key = name.split(':')[0]
+        importance[key] = importance.get(key, 0.) + float(gain)
+    public=dict(importance=importance,schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,objective='reg:pseudohubererror',huber_scale_thousands=HUBER_SCALE,
         kind='employment',units='thousands',target_rate='monthly_change',as_of=as_of,as_of_month=str(dates[-1]),
         target_period=str(periods[-1]),target_source=dict(url=FIRST_URL,through=str(targets.index[-1])),benchmark=rows[-1]['benchmark'],benchmark_source=source,value=rows[-1]['value'],
         position=rows[-1]['position'],scale=scale,history=rows,
