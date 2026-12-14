@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS, OUTPUT as COMPONENT_ARCHIVE
-from inflation_bridge_inputs import BridgePanel
+from inflation_bridge_inputs import BridgePanel, offset
 from core_pce_bridge import reconstruct
 from industry_ppi import INDUSTRIES, CODES
 
@@ -174,6 +174,20 @@ def ridge_bridge(history, period, gap, signals, origin, now, predictors, details
 
 def annualize(monthly):
     return 100*math.expm1(12*math.log1p(monthly/100))
+
+
+def ensure_pce_month(snapshot, today=None):
+    """Reserve the first unpublished month even when other feeds end at PCE."""
+    target = offset(snapshot["bea_through"], 1)
+    if target <= snapshot["dates"][-1] or target > (today or date.today()).strftime("%Y-%m"):
+        return
+    snapshot["dates"].append(target)
+    snapshot["latest_month"] = target
+    for row in snapshot["series"]:
+        for values in row["rates"].values():
+            values.append(None)
+        if "levels" in row:
+            row["levels"].append(None)
 
 
 def forecast(snapshot, today=None, *, measure="headline", weights=None, input_dates=None, method=None):

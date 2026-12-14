@@ -308,7 +308,7 @@
     host.ontoggle = () => { if (!host.open) hide(); };
   }
   if (nowcast) {
-    const nowcasts = JSON.parse(document.getElementById("inflation-nowcast-measures").textContent);
+    let nowcasts = JSON.parse(document.getElementById("inflation-nowcast-measures").textContent);
     function updateNowcast() {
       const estimate = nowcasts[selectedMeasure()];
       publishImportance(root, estimate?.importance);
@@ -340,6 +340,12 @@
       root.querySelector(".barometer-history").hidden = !historyData.length;
       if (historyData.length) renderHistory(historyData);
     }
+    window.addEventListener("inflation-data-updated", event => {
+      if (event.detail?.nowcasts) {
+        nowcasts = event.detail.nowcasts;
+        updateNowcast();
+      }
+    });
     measureChanges.push(() => updateNowcast);
     updateNowcast();
     continue;

@@ -5069,14 +5069,14 @@ function showExportTitleDialog(mode) {
 }
 if (!overviewPage) $("png").onclick = () => showExportTitleDialog("download");
 if (!overviewPage) $("share").onclick = () => showExportTitleDialog("share");
-let overviewAsset;
+let overviewAsset, nowcastAsset;
 async function loadOverview(initial) {
   const request=++loadRequest;
   // The first load reads the data named in the page itself, without waiting
   // for a manifest request; the published manifest is checked right after.
   initial=initial===true;
   const listed=await readDashboardManifest(dataPrefix,initial);
-  if (version===listed.version && overviewAsset===listed.browser_data) return;
+  if (version===listed.version && overviewAsset===listed.browser_data && nowcastAsset===listed.nowcasts) return;
   const {manifest,snapshot}=await loadDashboardSnapshot(listed,dataPrefix,[],initial);
   const oil=snapshot.heatmap_oil || [];
   const next={...snapshot,series:[...snapshot.series.filter(series=>!series.chart_only),...oil]};
@@ -5088,6 +5088,18 @@ async function loadOverview(initial) {
   }
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through!==manifest.bea_through) throw Error("Incomplete data snapshot");
+  const embedded=$("inflation-nowcast-measures");
+  let nowcasts;
+  if (embedded && manifest.nowcasts && manifest.nowcasts!==nowcastAsset &&
+      !(initial && manifest.nowcasts===listed.nowcasts)) {
+    const response=await fetch(manifest.nowcasts);
+    if (!response.ok) throw Error("Monthly nowcasts updating");
+    nowcasts=await response.json();
+    if (request!==loadRequest) return;
+    if (!nowcasts.headline || !nowcasts.core) throw Error("Incomplete monthly nowcasts");
+    embedded.textContent=JSON.stringify(nowcasts);
+  }
+  nowcastAsset=manifest.nowcasts;
   data=next;
   overviewAsset=manifest.browser_data;
   if (spendingView || laborView) seriesGroups=data.groups;
@@ -5097,7 +5109,7 @@ async function loadOverview(initial) {
     : spendingView ? "Data through "+month(data.latest_month || data.bea_through)
       : "PCE through "+period+(data.cpi_through ? " · CPI through "+month(data.cpi_through) : "");
   const topic=laborView ? "labor" : spendingView ? "activity" : "inflation";
-  window.dispatchEvent(new CustomEvent(topic+"-data-updated",{detail:{version,barometerVersion:manifest.barometer_version || version}}));
+  window.dispatchEvent(new CustomEvent(topic+"-data-updated",{detail:{version,barometerVersion:manifest.barometer_version || version,nowcasts}}));
   if ($("source-dates").open) renderSourceDates();
   renderHeatmap();
 }

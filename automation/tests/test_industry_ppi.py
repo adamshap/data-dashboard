@@ -32,6 +32,17 @@ class IndustryTests(unittest.TestCase):
                 self.assertGreater(f["importance"][key],0)
                 self.assertEqual(f["bls_input_months"][key],items[key]["through"])
 
+    def test_calendar_extends_across_year_end(self):
+        from datetime import date
+        from pce_nowcast import ensure_pce_month
+        panel = dict(dates=["2025-12"],bea_through="2025-12",
+                     series=[dict(levels=[100],rates={"monthly":[0.3]})])
+        for _ in range(2):
+            ensure_pce_month(panel, date(2026,1,30))
+        self.assertEqual(panel["dates"],["2025-12","2026-01"])
+        self.assertEqual(panel["series"][0]["levels"],[100,None])
+        self.assertEqual(panel["series"][0]["rates"]["monthly"],[0.3,None])
+
     def test_pce_release_window_in_both_orders(self):
         from datetime import date, timedelta
         from pce_nowcast import forecast
@@ -51,6 +62,8 @@ class IndustryTests(unittest.TestCase):
                     info = {}
                     rows = forecast(snapshot, day, measure=target, method=info)
                     periods = [snapshot["dates"][i] for i,_,_ in rows]
+                    from inflation_bridge_inputs import offset
+                    self.assertEqual(periods[0], month if day < release else offset(month,1))
                     self.assertEqual(month in periods, day < release)
                     self.assertEqual(info["model"],expected,(month,day,target))
                     if expected == "bottom_up":

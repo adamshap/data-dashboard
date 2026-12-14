@@ -8,12 +8,12 @@ import gzip
 import json
 import shutil
 from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
-from browser_data import public_labor_snapshot, stage
+from browser_data import public_labor_snapshot, stage, write_content
 from validate_barometers import validate
 from pce_detail import add_rates
 from inflation_bridge_inputs import BridgePanel
 from industry_ppi import ROWS as INDUSTRY_ROWS
-from pce_nowcast import MEASURES, add_nowcast, annualize, forecast, load_first_releases
+from pce_nowcast import MEASURES, add_nowcast, annualize, ensure_pce_month, forecast, load_first_releases
 from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast, evaluate_measure
 from stock_indexes import stage_stocks
 from dashboard_data_revision import REVISION_FILE, data_revision
@@ -39,6 +39,7 @@ def package(output):
     shutil.copy2(ROOT/'automation/cpi-contribution-weights.json',output/'assets/briefing-cpi-weights.json')
     inflation = output/'data.json'
     snapshot = json.loads(inflation.read_bytes())
+    ensure_pce_month(snapshot)
     first_releases = load_first_releases()
     weights = {key: {} for key in MEASURES}
     input_dates = {key: {} for key in MEASURES}
@@ -50,6 +51,7 @@ def package(output):
     inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     manifest_path = output/'manifest.json'
     manifest = json.loads(manifest_path.read_bytes())
+    manifest['latest_month'] = snapshot['latest_month']
     manifest['barometer_version'] = manifest['version']
     manifest['version'] = hashlib.sha256(inflation.read_bytes()).hexdigest()[:16]
     manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
@@ -142,6 +144,11 @@ def package(output):
                     h: model.get('importance', {}) for h, model in forecasts_by_measure[measure].items()
                 }
                 nowcasts[measure] = record
+            # Give open tabs a versioned copy of the same payload as first paint.
+            manifests = json.loads(packaged_manifests)
+            manifests['']['nowcasts'] = write_content(output, nowcasts)
+            manifest_path.write_text(json.dumps(manifests['']), encoding='utf-8')
+            packaged_manifests = json.dumps(manifests, separators=(',',':')).replace('<',r'\u003c')
             html = html.replace('id="inflation-nowcast-measures">{}',
                                 'id="inflation-nowcast-measures">'+json.dumps(nowcasts,separators=(',',':'),allow_nan=False))
         html = render_first_paint(html, output)
