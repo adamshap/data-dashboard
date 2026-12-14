@@ -28,6 +28,7 @@ function normalize(text) {
     .replace(/\bfrns?\b/g,"floating rate notes")
     .replace(/\bin current dollars\b/g,"nominal")
     .replace(/\bposted wage growth\b/g,"wage tracker")
+    .replace(/\bjob vacancies\b/g,"job openings")
     .replace(/>/g," above ").replace(/</g," below ").replace(/%/g," percent ")
     .replace(/\bgross domestic product\b/g,"gdp").replace(/\bpersonal consumption expenditures\b/g,"pce")
     .replace(/\bconsumer price index\b/g,"cpi")
@@ -35,6 +36,94 @@ function normalize(text) {
 }
 const canonical = word => words.get(word) || word;
 const aliasKey = phrase => phrase.split(" ").map(canonical).join(" ");
+function descriptionKey(phrase) {
+  const contribution=/\b(?:contribution|effect|impact)\b/.test(phrase);
+  return phrase.split(" ").filter(w=>w && (!articles.has(w) ||
+    !contribution && (w==="from" || w==="to"))).map(canonical).sort().join(" ");
+}
+const literalCache=new WeakMap();
+function literalDescriptions(item) {
+  if(literalCache.has(item))return literalCache.get(item);
+  const names=[item.name,item.provider_name];
+  if(!/contribution/i.test(item.measure_type || item.name) &&
+      (item.family==="CPI" || item.family==="PCE" || item.measure_type==="cpi_detail"))
+    names.push(item.name+" prices",item.name+" inflation");
+  if(item.detail_kind==="price") names.push(item.detail_label+" inflation",item.detail_label+" PCE inflation");
+  if(item.detail_kind==="real" || item.detail_kind==="nominal") names.push(item.detail_kind+" "+item.detail_label);
+  const keys=new Set();
+  for(const name of names) {
+    if(typeof name!=="string")continue;
+    for(const form of [name,name.replace(/\s*\((?:CPI|PCE)\)$/i,"").replace(/\((real|nominal) PCE\)$/i,"$1")])
+      keys.add(descriptionKey(normalize(form)));
+  }
+  literalCache.set(item,keys);return keys;
+}
+
+// A repeated BEA code is one published measure, even when it appears in
+// several table branches. Keep different baskets, adjustments and codes apart.
+export function collapseSeriesChoices(items,phrase="") {
+  if (items.length<2) return items;
+  const wanted=descriptionKey(subject(phrase));
+  const literal=items.filter(item=>literalDescriptions(item).has(wanted));
+  if(literal.length)items=literal;
+  const one=predicate=>{const matches=items.filter(predicate);return matches.length===1 ? matches : null;};
+  if(items.every(s=>/^indeed_/.test(s.id)) && /\bmonthly\b/i.test(phrase) && !/3.month|three.month/i.test(phrase)) {
+    const monthly=one(s=>!/_3ma$/.test(s.id));if(monthly)return monthly;
+  }
+  if(items.every(s=>/^jts/i.test(s.id) && s.name===items[0].name)) {
+    const rate=/\b(?:rate|percent|share)\b/i.test(phrase);
+    const measure=one(s=>(s.unit==="percent")===rate);if(measure)return measure;
+  }
+  if(items.every(s=>/^cps_unemployment_/.test(s.id) && s.id.replace('_count_','_')===items[0].id.replace('_count_','_'))) {
+    const count=/\b(?:count|number|level|how many|thousands)\b/i.test(phrase);
+    const measure=one(s=>(s.unit==="thousands")===count);if(measure)return measure;
+  }
+  const wageName=s=>s.name.replace(/ \((?:3|12)-month moving average\)/i,"");
+  if(items.every(s=>/^wgt_/.test(s.id) && wageName(s)===wageName(items[0]))) {
+    const months=/(?:12|twelve)[ -]?(?:m|month)s? (?:moving )?(?:average|ma)\b/i.test(phrase) ? "12-month moving average" : "3-month moving average";
+    const measure=one(s=>s.horizon?.startsWith(months));if(measure)return measure;
+  }
+  if(items.every(s=>/^(?:real|nominal)_/.test(s.id) && /Census/.test(s.source || "") &&
+      s.provider_name===items[0].provider_name) &&
+      !/\breal\b|inflation.adjusted|ppi.adjusted|after inflation|constant dollars/i.test(phrase)) {
+    const published=one(s=>s.measure_type==="nominal_activity");if(published)return published;
+  }
+  if(items.every(s=>s.measure_type==="published_finance" && s.code && s.code===items[0].code)) {
+    const yoy=/\byoy\b|year.over.year|12.month|twelve.month/i.test(phrase);
+    const measure=one(s=>/_yoy$/.test(s.id)===yoy);if(measure)return measure;
+  }
+  const primary=one(s=>s.family==="CPI" && s.code && !/contribution/i.test(s.measure_type || s.name));
+  if(primary && items.every(s=>s.code && primary[0].code.split(/\s*\/\s*/).includes(s.code) || s===primary[0]) &&
+      !/\bnsa\b|not seasonally adjusted/i.test(phrase)) {
+    if(/\b(?:detail|price index|level)\b/i.test(phrase)) {
+      const detail=one(s=>s.measure_type==="cpi_detail");if(detail)return detail;
+    } else return primary;
+  }
+  const frequency=s=>(s.frequency || (s.family==="PCE" || s.family==="CPI" ? "Monthly" : "")).toLowerCase();
+  const nsa=s=>s.seasonal_adjustment==="NSA" || /\bNSA\b|not seasonally adjusted/i.test(s.name);
+  const key=s=>s.code && /^bea\b/i.test(s.source || "") ?
+    [s.code.toUpperCase(),frequency(s),nsa(s)].join("|") : s.id || s;
+  const groups=new Map();
+  for(const item of items) {
+    const id=key(item);
+    if(!groups.has(id)) groups.set(id,[]);
+    groups.get(id).push(item);
+  }
+  const score=s=>(/\b(?:price index|level)\b/i.test(phrase) && s.detail_kind==="price" ? -4 : 0)+
+    (s.detail_kind ? 2 : 0)+(s.dashboardOrigin ? 1 : 0);
+  let result=[...groups.values()].map(group=>group.reduce((best,s)=>score(s)<score(best) ? s : best));
+  if(result.length>1 && result[0].code && result.every(s=>s.quantity_index && s.code===result[0].code) &&
+      !/\b(?:monthly|mthly|quarterly|qtrly|annual|yearly|by month|by quarter|by year)\b/i.test(phrase)) {
+    const wantsNSA=/\bnsa\b|not seasonally adjusted/i.test(phrase);
+    const adjusted=result.filter(s=>nsa(s)===wantsNSA);
+    for(const freq of ["monthly","quarterly","annual"]) {
+      const native=adjusted.filter(s=>frequency(s)===freq);
+      if(native.length===1) return native;
+      if(native.length>1) break;
+    }
+  }
+  return result;
+}
 // Only use patterns with enough information to distinguish levels from
 // rates. In particular, do not turn a question about counts into a percent.
 export function everyday(text) {
@@ -120,7 +209,7 @@ export function subject(text) {
 }
 
 function indexCatalog(items) {
-  const postings=new Map(), byId=new Map(), exact=new Map();
+  const postings=new Map(), byId=new Map(), exact=new Map(), descriptions=new Map(), named=new Map();
   function add(word,i) {
     const key=canonical(word);
     if (!postings.has(key)) postings.set(key,new Set());
@@ -130,11 +219,18 @@ function indexCatalog(items) {
     const item=items[i];
     if (item.unavailable || item.projection_vintage) continue;
     if (item.id) byId.set(item.id,item);
+    for(const key of literalDescriptions(item)) {
+      if(!named.has(key))named.set(key,[]);
+      if(!named.get(key).includes(item))named.get(key).push(item);
+    }
     for (const name of [item.name,item.provider_name,item.code,item.id,...item.aliases||[]]) {
       if (typeof name!=="string" || !name.trim()) continue;
       const key=aliasKey(normalize(name));
       if (!exact.has(key)) exact.set(key,[]);
       if (!exact.get(key).includes(item)) exact.get(key).push(item);
+      const description=descriptionKey(normalize(name));
+      if (!descriptions.has(description)) descriptions.set(description,[]);
+      if (!descriptions.get(description).includes(item)) descriptions.get(description).push(item);
     }
     let title=item.name+" "+(item.frequency || "");
     if (item.dashboardOrigin==="CPI Detail") title+=" prices inflation index";
@@ -159,7 +255,7 @@ function indexCatalog(items) {
     if (terms.includes("pce") && /personal consumption expenditures/i.test(title)) terms.push("personal","consumption","expenditures");
     for (const w of terms) if (w && !articles.has(w)) add(w,i);
   }
-  return {postings,byId,exact};
+  return {postings,byId,exact,descriptions,named};
 }
 
 function posting(catalog, word, retry) {
@@ -181,8 +277,12 @@ function search(phrase,items,archive,retry=false) {
     catalog=indexCatalog(items);
     catalogs.set(items,catalog);
   }
+  const named=catalog.named.get(descriptionKey(phrase));
+  if (named?.length) return named;
   const exact=catalog.exact.get(aliasKey(phrase));
   if (exact?.length) return exact;
+  const description=catalog.descriptions.get(descriptionKey(phrase));
+  if (description?.length) return description;
   // Rank a common interpretation first. If the same description also
   // fits narrower series, keep them available in the clarification.
   const preferred=!archive && catalog.byId.get(everyday(phrase));
@@ -214,7 +314,8 @@ export function lookup(text,items,vintage) {
     const prices=householdPrices(phrase,items);
     if (prices) return prices;
   }
-  return search(phrase,items,vintage);
+  const matches=search(phrase,items,vintage);
+  return matches && !vintage ? collapseSeriesChoices(matches,phrase) : matches;
 }
 
 export function choiceLabels(items) {

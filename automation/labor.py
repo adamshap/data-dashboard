@@ -178,6 +178,13 @@ def fred_item(spec,values):
     if spec['code'] in ('ICSA','CCSA'):item['partial_month']=True;item['frequency']='Monthly'
     return item
 
+def atlanta_metadata(sheet,label,notes):
+    match=re.search(r'\b(3|12)[ -]month moving averages?',notes,re.I)
+    smooth='unsmoothed' if 'Non-smoothed' in label else ((match[1] if match else '12' if sheet=='Overall 12ma' else '3')+'-month moving average')
+    name='Wage Growth Tracker: '+label+(' (12-month moving average)' if smooth.startswith('12-') else ' (alternative)' if sheet=='Alternative WGT' else '')
+    definition='Atlanta Fed Wage Growth Tracker. '+smooth+' of individual 12-month nominal wage changes; median unless explicitly labeled mean, trimmed mean, percentile, or zero-change share. This is already a growth rate and is never compounded again. Source: '+ATLANTA_PAGE
+    return dict(name=name,provider_name=name,horizon=smooth+' \u00b7 '+('zero-change share' if 'zero wage' in label else '12-month wage change'),definition=definition)
+
 def parse_atlanta(raw):
     workbook=pd.ExcelFile(BytesIO(raw));items=[]
     header=pd.read_excel(workbook,sheet_name='data_overall',header=None,nrows=1)
@@ -197,12 +204,10 @@ def parse_atlanta(raw):
             numeric=body.iloc[:,col].map(lambda v: np.nan if str(v)=='.' else to_excel(v) if isinstance(v,(datetime,pd.Timestamp)) and v.year==1900 else v)
             values=pd.Series(pd.to_numeric(numeric,errors='raise').to_numpy(),index=dates)
             if values.dropna().empty:continue
-            smooth='12-month moving average' if sheet=='Overall 12ma' else 'unsmoothed' if 'Non-smoothed' in label else '3-month moving average'
-            name='Wage Growth Tracker: '+label+(' (12-month moving average)' if sheet=='Overall 12ma' else ' (alternative)' if sheet=='Alternative WGT' else '')
-            spec=dict(id='wgt_'+slug,name=name,group=group,frequency='Monthly',level_unit='Percent',seasonal_adjustment='NSA',code=sheet+': '+label)
-            definition='Atlanta Fed Wage Growth Tracker. '+smooth+' of individual 12-month nominal wage changes; median unless explicitly labeled mean, trimmed mean, percentile, or zero-change share. This is already a growth rate and is never compounded again. Source: '+ATLANTA_PAGE
-            item=measure(spec,values,'Atlanta Fed · Wage Growth Tracker',reported=True,definition=definition)
-            item['horizon']=smooth+' · '+('zero-change share' if 'zero wage' in label else '12-month wage change')
+            metadata=atlanta_metadata(sheet,label,' '.join(str(v) for v in f.iloc[:start-1].to_numpy().flat))
+            spec=dict(id='wgt_'+slug,name=metadata['name'],group=group,frequency='Monthly',level_unit='Percent',seasonal_adjustment='NSA',code=sheet+': '+label)
+            item=measure(spec,values,'Atlanta Fed · Wage Growth Tracker',reported=True,definition=metadata['definition'])
+            item.update({key:value for key,value in metadata.items() if key!='definition'})
             if len(stamps)==1:item['_release']=dict(date=stamps[0],period=item['through'],kind='Workbook updated',url=ATLANTA_PAGE)
             items.append(item)
     if len({s['id'] for s in items})!=len(items):raise ValueError('Duplicate Atlanta series')

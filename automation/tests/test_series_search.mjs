@@ -1,6 +1,6 @@
 // Run directly with node automation/tests/test_series_search.mjs
 import assert from "node:assert/strict";
-import {lookup, everyday, subject, choiceLabels, matchingIndexes, priceChoices, release}
+import {lookup, everyday, subject, choiceLabels, matchingIndexes, priceChoices, release, collapseSeriesChoices}
   from "../../assets/series-search.mjs";
 
 const rows=[
@@ -100,7 +100,8 @@ const eggs=[
 for(const query of ["egg prices at the store","how much are eggs","cost of eggs"])
   assert.deepEqual(lookup(query,eggs).slice(0,2),[eggs[2],eggs[1]]);
 assert.deepEqual(lookup("eggs CPI",eggs),[eggs[2]]);
-assert.deepEqual(lookup("eggs prices",eggs),[eggs[2],eggs[1],eggs[0]]);
+// A literal eggs request does not need the broader milk/dairy/eggs basket.
+assert.deepEqual(lookup("eggs prices",eggs),[eggs[2],eggs[1]]);
 const archive=[
   {name:"Mortality rates · age 78, sex female"},
   {name:"Mortality rates · age 87, sex female"},
@@ -115,3 +116,37 @@ assert.deepEqual(matchingIndexes(labels,"investment bbb"),[1]);
 assert.deepEqual(matchingIndexes(labels,""),[0,1]);
 assert.deepEqual(matchingIndexes(labels,"unrelated"),[]);
 console.log("Short series lookup, units, price baskets, archive dates and choice filters passed.");
+
+const apparel=[
+  {id:'apparel',name:'Apparel (CPI)',measure_type:'cpi_detail'},
+  {id:'women_apparel',name:'Women\u2019s apparel (CPI)',measure_type:'cpi_detail'},
+  {id:'apparel_services',name:'Apparel services (CPI)',measure_type:'cpi_detail'}
+];
+assert.deepEqual(lookup('show consumer price index Apparel',apparel),[apparel[0]]);
+const contributionScopes=[
+  {id:'core',name:'Core services ex. housing contribution to Core PCE'},
+  {id:'services',name:'Core services ex. housing contribution to PCE services'}
+];
+assert.deepEqual(lookup('Core services ex housing effect on Core personal consumption expenditures',contributionScopes),[contributionScopes[0]]);
+assert.deepEqual(lookup('Core services ex housing effect on personal consumption expenditures services',contributionScopes),[contributionScopes[1]]);
+const copies=[
+  {id:'goods',name:'Goods',family:'PCE',code:'DGDSRG',source:'BEA'},
+  {id:'detail',name:'Goods prices (PCE)',detail_kind:'price',frequency:'Monthly',code:'DGDSRG',source:'BEA \u00b7 Detailed PCE'}
+];
+assert.deepEqual(lookup('DGDSRG',copies),[copies[0]]);
+assert.deepEqual(collapseSeriesChoices(copies,'PCE goods price index'),[copies[1]]);
+const sameNames=[
+  {id:'exports',name:'Agricultural equipment quantity index annual',quantity_index:true,code:'EXP',frequency:'Annual',source:'BEA'},
+  {id:'imports',name:'Agricultural equipment quantity index annual',quantity_index:true,code:'IMP',frequency:'Annual',source:'BEA'}
+];
+assert.deepEqual(lookup('agricultural equipment quantity index annual',sameNames),sameNames);
+const quantityFrequencies=['Annual','Quarterly','Monthly'].map(frequency=>({id:frequency,name:'Consumption quantity index '+frequency,quantity_index:true,code:'PCEQTY',frequency,source:'BEA'}));
+assert.deepEqual(lookup('PCEQTY',quantityFrequencies),[quantityFrequencies[2]]);
+assert.deepEqual(lookup('annual Consumption quantity index',quantityFrequencies),[quantityFrequencies[0]]);
+const jolts=[{id:'jtsjol',name:'Job Openings: Total Nonfarm',unit:'thousands'},{id:'jtsjor',name:'Job Openings: Total Nonfarm',unit:'percent'}];
+assert.deepEqual(collapseSeriesChoices(jolts,'Job Openings: Total Nonfarm'),[jolts[0]]);
+assert.deepEqual(collapseSeriesChoices(jolts,'job openings rate'),[jolts[1]]);
+const wageAverages=[{id:'wgt_3',name:'Wage Growth Tracker: Female',horizon:'3-month moving average'},{id:'wgt_12',name:'Wage Growth Tracker: Female (12-month moving average)',horizon:'12-month moving average'}];
+assert.deepEqual(collapseSeriesChoices(wageAverages,'wage growth tracker Female'),[wageAverages[0]]);
+assert.deepEqual(collapseSeriesChoices(wageAverages,'female wage growth 12-month moving average'),[wageAverages[1]]);
+assert.deepEqual(collapseSeriesChoices(wageAverages,'female 12-month wage growth'),[wageAverages[0]]);

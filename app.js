@@ -6201,8 +6201,10 @@ function findCommandSeries(text,items,unchecked) {
     const key=commandSeriesKey(name).replace(/\bvolume index\b/,"quantity index").replace(/\bquantity index of\b/,"quantity index for");
     const {ids=[]}=quantityCommandLookup.candidates(key);
     const allowed=new Set(ids);
-    const candidates=items.filter(item=>allowed.has(item.id) && (!frequency || item.frequency.toLowerCase()===frequency));
+    let candidates=items.filter(item=>allowed.has(item.id) && (!frequency || item.frequency.toLowerCase()===frequency));
     const picked=candidates.find(item=>item.id===commandChoiceOverrides?.get(rawKey));
+    if (picked) return {series:picked,rate};
+    if (typeof commandChoiceReducer==="function") candidates=commandChoiceReducer(candidates,operand);
     const industryConcept=item=>item.source_workbook?.includes("/industry/Release/XLS/") &&
       item.name.split(" · BEA quantity index",1)[0];
     const concept=candidates.length && industryConcept(candidates[0]);
@@ -6212,10 +6214,12 @@ function findCommandSeries(text,items,unchecked) {
     if (picked || standard || candidates.length===1) return {series:picked || standard || candidates[0],rate};
     if (candidates.length>1) return {error:"Which BEA quantity index?",candidates,choiceKey:rawKey};
   }
-  const sameName=items.filter(item=>item.name?.toLowerCase()===operand.trim().toLowerCase());
+  let sameName=items.filter(item=>item.name?.toLowerCase()===operand.trim().toLowerCase());
   if (sameName.length>1) {
     const chosen=sameName.find(item=>item.id===commandChoiceOverrides?.get(rawKey));
     if (chosen) return {series:chosen};
+    if (typeof commandChoiceReducer==="function") sameName=commandChoiceReducer(sameName,operand);
+    if (sameName.length===1) return {series:sameName[0]};
     return {error:"Which series?",choiceKey:rawKey,candidates:sameName,
       choiceLabels:sameName.map(item=>[item.group,item.level_unit,item.code].filter(Boolean).join(" · "))};
   }
@@ -6275,6 +6279,7 @@ function findCommandSeries(text,items,unchecked) {
   }
   if (candidates.length>1 && candidates.every(item=>item.detail_kind && item.detail_kind===candidates[0].detail_kind &&
       item.detail_label===candidates[0].detail_label)) candidates.sort((a,b)=>a.detail_line-b.detail_line).splice(1);
+  if (typeof commandChoiceReducer==="function") candidates=commandChoiceReducer(candidates,name);
   if (candidates.length===1) return {series:candidates[0],rate:detailRate(candidates[0])};
   if (candidates.length>1) {
     const dimension=group?.match(/ by (.+)$/)?.[1];
@@ -10342,7 +10347,7 @@ function qualifiedCatalogCommand(input) {
       // "From" can be part of an economic series name. Keep the rest of the
       // request, including a comparison or growth rate, in those cases.
       .replace(/ +(?:as reported in|as reported by|from(?! +(?:current production|home)\b)|measured in) +.+$/i,"").trim();
-    text=text.replace(/^Indeed wages /i,"Indeed Wage Tracker: ")
+    text=text.replace(/\bjob vacancies\b/gi,"Job Openings").replace(/^Indeed wages /i,"Indeed Wage Tracker: ")
       .replace(/\bmthly\b|\bby month\b/gi,"monthly");
     if (typeof ChartAnalystRequests!=="undefined") {
       for(let n=0;n<3;n++) text=ChartAnalystRequests.unqualified(text);
@@ -10403,6 +10408,8 @@ function qualifiedCatalogCommand(input) {
         const native=[...ids].filter(id=>data.series.some(s=>s.id===id && !s.dashboardOrigin));
         if(native.length===1) ids=new Set(native);
       }
+      if(ids?.size>1 && typeof commandChoiceReducer==="function")
+        ids=new Set(commandChoiceReducer([...ids].map(id=>data.series.find(s=>s.id===id)).filter(Boolean),input).map(s=>s.id));
       if(ids?.size===1) return "show ["+[...ids][0]+"]";
       if(ids?.size>1 && !/[(:]|\b(?:from|as reported|measured in)\b/i.test(input)) return null;
       if(ids?.size>1 && text.split(/\s+/).length>=4)
@@ -10753,7 +10760,12 @@ async function shortSeriesRequest(input, outcome) {
     choiceLabels:search.choiceLabels(matches),filterChoices:search.matchingIndexes,keepChart:true};
 }
 
+let commandChoiceReducer;
 async function runChartCommand(input,prepared) {
+  if (chartGenie && !commandChoiceReducer) {
+    const search=await import("./assets/series-search.mjs?v="+chartCommandParserVersion);
+    commandChoiceReducer=search.collapseSeriesChoices;
+  }
   const restricted=prepared || (/\bism\b/i.test(input) && await interpretChartGenie(input));
   if(restricted?.action==="licensedSeriesUnavailable")return ismDataUnavailable();
   if (chartGenie && input && prepared?.action!=="chartText") {
@@ -11335,9 +11347,11 @@ async function executeSubmittedChartCommand(input,prepared) {
   }
   if (command?.action==="catalogSeriesChoice") {
     const key="catalog:"+input.toLowerCase();
-    const id=commandChoiceOverrides?.get(key);
+    let id=commandChoiceOverrides?.get(key);
+    const all=command.candidates.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+    const candidates=typeof commandChoiceReducer==="function" ? commandChoiceReducer(all,input) : all;
+    if (!id && candidates.length===1) id=candidates[0].id;
     if (!id || !command.candidates.includes(id)) {
-      const candidates=command.candidates.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
       return {error:command.reason,candidates,choiceKey:key,
         choiceLabels:candidates.map(s=>command.choiceLabels?.[s.id] ||
           s.name+" · "+[s.unit,s.code || s.id].filter(Boolean).join(" · "))};

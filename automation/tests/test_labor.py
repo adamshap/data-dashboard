@@ -9,6 +9,17 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import labor
 
 class LaborTests(unittest.TestCase):
+    def test_atlanta_metadata_uses_the_sheet_smoothing_description(self):
+        three=labor.atlanta_metadata('data_overall','Female','Reported as 3-month moving averages of monthly series')
+        twelve=labor.atlanta_metadata('Sex','Female','The data are 12 month moving averages of monthly median wage growth')
+        self.assertTrue(three['horizon'].startswith('3-month'))
+        self.assertNotIn('12-month moving average',three['name'])
+        self.assertTrue(twelve['horizon'].startswith('12-month'))
+        self.assertIn('(12-month moving average)',twelve['name'])
+        self.assertIn('12-month moving average',twelve['definition'])
+        raw=labor.atlanta_metadata('data_chart2','Overall: Non-smoothed','')
+        self.assertTrue(raw['horizon'].startswith('unsmoothed'))
+
     def test_fred_download_retries_timeouts_and_temporary_http_errors(self):
         url = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE'
         timeout = TimeoutError('Read timed out')
