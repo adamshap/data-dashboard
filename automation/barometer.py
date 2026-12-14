@@ -2,7 +2,6 @@
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 import argparse,hashlib,json
 import numpy as np
@@ -13,7 +12,8 @@ from xgboost import XGBRegressor
 from sklearn.model_selection import TimeSeriesSplit
 from threadpoolctl import threadpool_limits
 from pce_nowcast import CPI, MEASURES
-from pce_wti import fetch_prices, oil_signal, save_prices
+from pce_wti import oil_signal
+from inflation_breadth_ids import CPI_IDS as CPI_BREADTH, PCE_IDS as PCE_BREADTH
 from source_status import CPI_IDS, PPI_IDS, wti_refresh_due
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -22,7 +22,8 @@ GRID=[dict(max_depth=depth,min_samples_leaf=leaf,max_features=.5)
 XGB_GRID=[dict(max_depth=depth,reg_lambda=penalty) for depth in (2,3) for penalty in (1,10)]
 MODEL='xgboost'
 WTI_SERIES='MCOILWTICO'
-WTI_URL=f'https://fred.stlouisfed.org/graph/fredgraph.csv?id={WTI_SERIES}'
+OIL_IDS={WTI_SERIES:'commodity_wti', 'MCOILBRENTEU':'commodity_brent'}
+BREADTH_IDS=set(CPI_BREADTH + PCE_BREADTH)
 
 def forecast_horizon(config):
     months=config.get('forecast_horizon_months',12)
@@ -143,19 +144,19 @@ def live_bls_features(data, config, dates, *, measure="headline"):
     origin = pd.Period(data['bea_through'] if measure=='headline' else series[measure]['through'], freq='M')
     features, months = {}, {}
     for spec in config['predictors']:
-        key = spec['id']
-        if key not in CPI_IDS | PPI_IDS:
+        key = spec.get('source_id', spec['id'])
+        if key not in CPI_IDS | PPI_IDS | BREADTH_IDS:
             continue
         values = pd.Series(series[key]['rates'][spec['rate']], index=dates, dtype=float)
         last = values.last_valid_index()
-        if last is not None and (last > origin or (measure in CPI and key in PPI_IDS and last == origin)):
-            features[key] = ridge_features(values.to_frame(key)).loc[last].to_numpy()
-            months[key] = str(last)
+        if last is not None and (key in BREADTH_IDS or last > origin or (measure in CPI and key in PPI_IDS and last == origin)):
+            features[spec['id']] = ridge_features(values.to_frame(key)).loc[last].to_numpy()
+            months[spec['id']] = str(last)
     return features, months
 
 
 def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None, live_wti_change=None,
-                  live_prices=None, measure="headline", weights=None):
+                  live_prices=None, measure="headline", weights=None, oil_changes=None):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -163,12 +164,14 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
     origin=data["bea_through"] if measure=="headline" else series[measure]["through"]
     inputs={}
     for spec in config['predictors']:
-        if spec['id']==WTI_SERIES:
-            if wti_change is None or not wti_change.loc[:origin].notna().any():
-                raise ValueError("Monthly WTI history is unavailable")
-            inputs[WTI_SERIES]=wti_change.reindex(dates).shift(spec['assumed_publication_lag_months']-1)
+        key=spec['id']
+        if key in OIL_IDS:
+            change=(oil_changes or {WTI_SERIES:wti_change}).get(key)
+            if change is None or not change.loc[:origin].notna().any():
+                raise ValueError("Monthly oil history is unavailable: "+key)
+            inputs[key]=change.reindex(dates).shift(spec['assumed_publication_lag_months']-1)
             continue
-        row=series[spec['id']]
+        row=series[spec.get('source_id',key)]
         values=pd.Series(row['rates'][spec['rate']],index=dates,dtype=float)
         if spec['frequency']=='Quarterly':
             values=values.ffill(limit=2)
@@ -176,8 +179,8 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
         if measure in CPI:
             # CPI publishes earlier than PCE. Apply more conservative lags to
             # predictors released separately from the BLS CPI report.
-            lag=max(lag, 0 if row['family']=='CPI' and row['source']=='BLS via FRED' else 1)
-        inputs[row['id']]=values.shift(lag)
+            lag=max(lag, 0 if row['family']=='CPI' and (row['source']=='BLS via FRED' or row['id'] in CPI_BREADTH) else 1)
+        inputs[key]=values.shift(lag)
     base=pd.DataFrame(inputs,index=dates)
     features=ridge_features(base)
     monthly=pd.Series(series[measure]['rates']['monthly'],index=dates,dtype=float)
@@ -217,7 +220,6 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
             model.fit(transform(sample).to_numpy(),training)
             if i==last and weights is not None:
                 for key, effect in zip(sample.columns,model.coef_,strict=True):
-                    key = 'commodity_wti' if key == WTI_SERIES else key
                     weights[key] = weights.get(key,0.) + abs(float(effect))
             current=live_features if i==last else features.iloc[i:i+1]
             adjustment=model.predict(transform(current.loc[:,active]).to_numpy())[0]
@@ -228,46 +230,72 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
     return forecasts
 
 
+def oil_predictors(as_of):
+    """Use the same unrounded month-to-date averages as the heat map."""
+    from heatmap_oil import PATH
+    # FRED monthly observations precede the EIA panel, which starts Dec 2015.
+    legacy = Path(__file__).with_name('oil-monthly-history.csv').read_bytes()
+    current = PATH.read_bytes()
+    prior = pd.read_csv(BytesIO(legacy), index_col=0)
+    snapshot = json.loads(current)
+    features, changes, metadata = {}, {}, {}
+    for key, row_id in OIL_IDS.items():
+        row = snapshot[row_id]
+        if row['released'] > as_of or row['as_of'] > as_of:
+            raise ValueError('Oil observation is not yet available: '+row_id)
+        levels = pd.concat([prior[key].dropna(), pd.Series(row['monthly'])])
+        levels.index = pd.PeriodIndex(levels.index, freq='M')
+        if (not levels.index.equals(pd.period_range(levels.index[0], row['as_of'][:7], freq='M'))
+                or not np.isfinite(levels).all() or (levels<=0).any()):
+            raise ValueError('Invalid monthly oil series: '+key)
+        change = 100*(levels/levels.shift()-1)
+        changes[key] = change
+        features[key] = ridge_features(change.to_frame(key)).iloc[-1].to_numpy()
+        prefix = row_id.removeprefix('commodity_')
+        metadata.update({prefix+'_through':str(change.index[-1]), prefix+'_monthly_change':float(change.iloc[-1]),
+                         prefix+'_basis':'daily_average', prefix+'_price_through':row['as_of']})
+    return changes, features, metadata, hashlib.sha256(legacy+current).hexdigest()
+
+
 def run(rebuild=False):
     raw=(ROOT/'data.json').read_bytes()
     source_sha=hashlib.sha256(raw).hexdigest()
     version=json.loads((ROOT/'manifest.json').read_text())['version']
     config=json.loads((ROOT/'automation/barometer-config.json').read_text())
-    if config['model']!='ridge' or len(config['predictors'])!=81:
+    ids={p['id'] for p in config['predictors']}
+    expected={*OIL_IDS,*BREADTH_IDS,*(k+'_monthly' for k in BREADTH_IDS)}
+    if config['model']!='ridge' or len(ids)!=94 or not expected<=ids:
         raise ValueError('Unexpected inflation barometer specification')
     data=json.loads(raw)
     checked_at=datetime.now(ZoneInfo('America/Los_Angeles'))
     state_path=ROOT/'automation/barometer-state.json'
     previous_state=json.loads(state_path.read_bytes()) if state_path.exists() else {}
     oil_check=checked_at.isoformat() if wti_refresh_due(previous_state,checked_at) else previous_state.get('wti_checked_at')
-    with urlopen(WTI_URL,timeout=30) as response:
-        wti_raw=response.read()
-    wti_change=wti_monthly_change(wti_raw)
-    daily_prices=fetch_prices()
-    as_of=checked_at.date()
-    live_oil=live_oil_input(wti_change,daily_prices,as_of)
-    wti_digest=hashlib.sha256(wti_raw).hexdigest()
+    changes, oil_features, live_oil, oil_digest = oil_predictors(checked_at.date().isoformat())
     measures={}
     for measure in MEASURES:
         forecasts={}
         for horizon,artifact in [(3,config['public_artifact']),(12,'barometer-year.json')]:
             output=ROOT/artifact if measure=='headline' else None
-            forecasts[str(horizon)]=publish_horizon(data,config,horizon,output,version,source_sha,wti_change,
-                                                     wti_digest,live_oil,oil_check,measure=measure)
+            forecasts[str(horizon)]=publish_horizon(data,config,horizon,output,version,source_sha,changes,
+                                                     oil_features,oil_digest,live_oil,oil_check,measure=measure)
         if measure!='headline':
             measures[measure]=forecasts
     atomic_json(ROOT/'barometer-measures.json',dict(version=version,measures=measures))
-    save_prices(daily_prices)
 
 
-def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,live_oil,oil_check,
+def publish_horizon(data,config,horizon,output,version,source_sha,changes,oil_features,oil_digest,live_oil,oil_check,
                     *, measure="headline"):
     live_prices,price_months=live_bls_features(data,config,pd.PeriodIndex(data['dates'],freq='M'),measure=measure)
     weights={}
-    history=ridge_history(data,config,horizon,weights=weights,wti_change=wti_change,
-                          live_wti_month=pd.Period(live_oil['wti_through'],'M'),
-                          live_wti_change=live_oil['wti_monthly_change'] if live_oil['wti_basis']=='daily_average' else None,
-                          live_prices=live_prices,measure=measure)
+    history=ridge_history(data,config,horizon,weights=weights, oil_changes=changes,
+                          live_prices={**live_prices,**oil_features},measure=measure)
+    importance={}
+    for spec in config['predictors']:
+        key = spec['id']
+        if key in weights:
+            row = OIL_IDS.get(key, spec.get('source_id',key))
+            importance[row] = importance.get(row,0.) + weights[key]
     latest=max(history)
     low=min(history,key=history.get)
     high=max(history,key=history.get)
@@ -275,16 +303,18 @@ def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti
                prediction_sd=float(np.std(list(history.values()),ddof=1)))
     rows=[dict(date=k,target_end=str(pd.Period(k,'M')+horizon),value=v,position=position(v,scale),
                sd=standardized_reading(v,scale)) for k,v in history.items()]
-    public=dict(importance=weights,schema_version=6,version=version,source_sha256=source_sha,model='ridge',
+    public=dict(importance=importance,input_importance=weights,schema_version=7,version=version,source_sha256=source_sha,model='ridge',
         forecast_horizon_months=horizon,target_rate='forward_three_month_annualized' if horizon==3 else 'forward_twelve_month',units='percent',
         as_of=latest,target_end=rows[-1]['target_end'],value=history[latest],position=rows[-1]['position'],
-        scale=scale,history=rows,wti_source_sha256=wti_digest,bls_input_months=price_months,**live_oil,
+        scale=scale,history=rows,oil_source_sha256=oil_digest,
+        bls_input_months={k:v for k,v in price_months.items() if k in CPI_IDS|PPI_IDS},
+        breadth_input_months={k:v for k,v in price_months.items() if '_breadth_' in k},**live_oil,
         methodology=f'Trailing 12-month {"core CPI" if measure in CPI else "core PCE"} plus a ridge correction from {len(config["predictors"])} indicators. '
-        'The current forecast compares the latest available monthly WTI average with the prior month, using daily prices for a partial month. '
+        'Inputs include the latest WTI and Brent monthly average changes and both 12-month and annualized one-month PCE and CPI breadth. '
         f'Target is the annualized {MEASURES[measure]} price change over the following {horizon} months. '
         'Historical estimates use revised indicators and approximate publication lags.')
     if horizon==3 and measure=="headline":
-        atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,wti_source_sha256=wti_digest,
+        atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,oil_source_sha256=oil_digest,
         wti_checked_at=oil_check,
         history=[dict(origin=k,forecast=v) for k,v in history.items()]))
     if output is not None:

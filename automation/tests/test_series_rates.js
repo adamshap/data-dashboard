@@ -16,7 +16,7 @@ for (const [file,spendingView,laborView] of [["data.json",false,false],["spendin
    if (!s.rates[h]?.some(Number.isFinite)) continue;
    ctx.chartRates[s.id]=h;ctx.heatmapRates[s.id]=h;
    assert.deepEqual(ctx.valuesFor(s,"series"),s.rates[h],s.id+" chart "+h);
-   assert.deepEqual(ctx.heatmapSeries(s,data.dates,"heatmap").values,s.rates.year,s.id+" heat map stays year-over-year when chart rate is "+h);
+   assert.deepEqual(ctx.heatmapSeries(s,data.dates,"heatmap").values,s.measure_type==="breadth" ? s.rates.reported : s.rates.year,s.id+" heat map stays year-over-year when chart rate is "+h);
   }
  }
  if (!laborView) {

@@ -45,7 +45,8 @@ const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
     const legendRate=ctx.legendRateLabel(item,"series");
     assert.ok(plotted[0].label.includes(legendRate),raw.id+" "+rate+" PNG legend unit/horizon");
     if(item.measure_type === 'breadth'){
-     assert.ok(plotted[0].label.includes('12-month'));
+     assert.ok(plotted[0].label.includes(rate==='monthly' ? '1-month annualized' : '12-month'));
+     assert.ok(rows[0][1].includes(rate==='monthly' ? '1-month' : '12-month'),raw.id+" CSV breadth horizon");
      assert.ok(plotted[0].label.includes(item.id.includes('_weighted_') ? 'expenditure weighted' : 'equal weight'));
      assert.ok(plotted[0].label.includes(({ge3:'≥3%',ge4:'≥4%',lt0:'<0%'})[item.id.split('_').at(-1)]));
     }

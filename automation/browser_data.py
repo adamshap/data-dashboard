@@ -100,7 +100,8 @@ def stage(output,prefix):
             metadata['heatmap_preview']=heatmap(series,data['dates'])
             rates=series['rates']
             if (not series.get('chart_only') and not series.get('picker_only') and
-                    series.get('frequency','Monthly')=='Monthly' and 'reported' not in rates and
+                    series.get('frequency','Monthly')=='Monthly' and
+                    ('reported' not in rates or series.get('measure_type')=='breadth') and
                     any(v is not None for v in rates.get('monthly',[]))):
                 metadata['heatmap_monthly']=heatmap_stats(rates['monthly'],data['dates'],series.get('benchmark_unavailable'))
         metadata['available_rates']=[rate for rate,values in series['rates'].items() if any(value is not None for value in values)]

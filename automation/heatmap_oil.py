@@ -133,7 +133,7 @@ def refresh():
     saved = json.loads(PATH.read_bytes()) if PATH.exists() else {}
     today = datetime.now(ZoneInfo("America/New_York")).date()
     daily = parse_daily(download(DAILY_URL), today)
-    updated = {}
+    updated, archives = {}, {}
     for key, (name, url) in SOURCES.items():
         old = saved.get(key, {})
         try:
@@ -145,9 +145,14 @@ def refresh():
                 raise
             print(f"::warning::Using saved {name} history until the archive recovers: {error}")
             archive = (old["released"], {})
+        if archive[1]:
+            archives[key] = archive[1]
         record = combine(old, archive, daily, key)
         updated[key] = record
         print(name, "through", record["as_of"], "released", record["released"])
+    from pce_wti import backfill_prices
+    for key, prices in archives.items():
+        backfill_prices(key, prices)
     if saved != updated:
         temp = PATH.with_suffix(".tmp")
         temp.write_bytes((json.dumps(updated, indent=2) + "\n").encode("utf-8"))

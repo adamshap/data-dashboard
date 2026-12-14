@@ -11,6 +11,7 @@ from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
 from pce_detail import add_rates
+from inflation_bridge_inputs import BridgePanel
 from pce_nowcast import MEASURES, add_nowcast, annualize, forecast, load_first_releases
 from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast, evaluate_measure
 from stock_indexes import stage_stocks
@@ -39,8 +40,10 @@ def package(output):
     snapshot = json.loads(inflation.read_bytes())
     first_releases = load_first_releases()
     weights = {key: {} for key in MEASURES}
-    estimates = {measure: forecast(snapshot, measure=measure, weights=weights[measure]) for measure in MEASURES if measure != "headline"}
-    estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"])
+    input_dates = {key: {} for key in MEASURES}
+    historical_inputs = BridgePanel(snapshot, first_releases)
+    estimates = {measure: forecast(snapshot, measure=measure, weights=weights[measure], input_dates=input_dates[measure]) for measure in MEASURES if measure != "headline"}
+    estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"], input_dates=input_dates["headline"])
     inflation_dates = snapshot["dates"]
     inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     manifest_path = output/'manifest.json'
@@ -108,18 +111,23 @@ def package(output):
             else:
                 html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('role="status" hidden></p>','role="status">No current estimate available.</p>',1)
                 html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')
-            scores, _ = evaluate_pce_nowcast()
+            scores, _ = evaluate_pce_nowcast(panel=historical_inputs)
             complete = scores["CPI and PPI"]
             targets = first_releases["headline"]
             history = [(month, annualize(targets[month][1]+error)) for month, error, _ in complete]
             nowcasts = {}
             for measure, rows in estimates.items():
-                historical = history if measure == "headline" else evaluate_measure(measure, first_releases)
+                historical = history if measure == "headline" else evaluate_measure(measure, first_releases, panel=historical_inputs)
                 record = {"history": [dict(date=day, value=round(value,4), position=nowcast_position(value))
                                       for day, value in historical]}
                 if rows:
                     i, value, _ = rows[0]
-                    record.update(importance=weights[measure], period=inflation_dates[i], value=value, position=nowcast_position(value),
+                    importance = {}
+                    for key, weight in weights[measure].items():
+                        row = key.removesuffix("_monthly") if "_breadth_" in key else key.removesuffix("_target")
+                        importance[row] = importance.get(row,0.) + weight
+                    record.update(importance=importance, input_importance=weights[measure], input_dates=input_dates[measure],
+                                  period=inflation_dates[i], value=value, position=nowcast_position(value),
                                   monthly=100*math.expm1(math.log1p(value/100)/12))
                 nowcasts[measure] = record
             html = html.replace('id="inflation-nowcast-measures">{}',

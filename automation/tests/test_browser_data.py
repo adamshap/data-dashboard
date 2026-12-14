@@ -153,7 +153,8 @@ class BrowserDataTests(unittest.TestCase):
                         else:self.assertIsNone(heat['mean'])
                         for i,v in heat['points']:self.assertEqual(v,values[i])
                         eligible=(not before.get('chart_only') and not before.get('picker_only') and
-                                  before.get('frequency','Monthly')=='Monthly' and 'reported' not in rates and
+                                  before.get('frequency','Monthly')=='Monthly' and
+                                  ('reported' not in rates or before.get('measure_type')=='breadth') and
                                   'monthly' in small['available_rates'])
                         self.assertEqual('heatmap_monthly' in small,eligible)
                         if eligible:

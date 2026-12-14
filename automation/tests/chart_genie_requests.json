@@ -172,6 +172,8 @@
   {"group": "price series", "request": "show used vs new car inflation", "result": {"series": ["pce_detail_price_12", "pce_detail_price_5"]}},
   {"group": "market", "request": "plot wti versus corn (maize)", "result": {"series": ["commodity_wti", "commodity_corn"], "axisCount": 2}},
   {"group": "chart transforms", "request": "take y/y", "setup": ["show core PCE", "take m/m"], "result": {"series": ["core"], "rates": {"core": "year"}}},
+  {"group":"Quick chart rates","setup":["share of PCE categories above 3%"],"request":"put it in m/m","result":{"series":["pce_breadth_raw_ge3"],"rates":{"pce_breadth_raw_ge3":"monthly"}}},
+  {"group":"Quick chart rates","setup":["show [cpi_breadth_weighted_ge4]"],"request":"use m/m","result":{"series":["cpi_breadth_weighted_ge4"],"rates":{"cpi_breadth_weighted_ge4":"monthly"}}},
   {"group": "chart transforms", "request": "take m/m", "setup": ["show core PCE"], "result": {"series": ["core"], "rates": {"core": "monthly"}}},
   {"group":"Custom growth windows","setup":["show CPI"],"request":"36m ar","result":{"analysis":{"kind":"periodGrowth","ids":["cpi"],"window":36,"frequency":"month","annualize":true}}},
   {"group":"Custom growth windows","setup":["show Core PCE","36m ar"],"request":"48 month percent change","result":{"analysis":{"kind":"periodGrowth","ids":["core"],"window":48,"frequency":"month","annualize":false}}},

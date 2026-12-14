@@ -1,5 +1,5 @@
 """Monthly inflation bridge regressions conditional on available releases."""
-from datetime import date, timedelta
+from datetime import date
 import json
 from pathlib import Path
 import math
@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS, OUTPUT as COMPONENT_ARCHIVE
-from pce_wti import load_prices, oil_signal
+from inflation_bridge_inputs import BridgePanel
 
 
 CPI = ("cpi", "core_cpi")
@@ -50,7 +50,7 @@ def load_first_releases():
     return {key: series["observations"] for key, series in raw.items()}
 
 
-def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None, *, measure="headline", weights=None):
+def fit_prediction(history, period, gap, signals, origin, now, predictors=None, *, measure="headline", weights=None):
     x, y = [], []
     # The detailed producer indexes are published without seasonal adjustment.
     has_nsa_components = any(code in PPI_COMPONENTS for code in signals)
@@ -62,14 +62,8 @@ def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, 
         example = historical_example(history, past, gap, signals, measure=measure)
         if example and example[2] <= origin:
             features = example[0]
-            if oil_prices is not None:
-                # Historical daily prices have trade dates, so allow a week for
-                # publication and cap partial-month fits at the observed day count.
-                cutoff = (date.fromisoformat(example[2])-timedelta(days=8)).isoformat()
-                oil = oil_signal(oil_prices, past, cutoff, oil_days)
-                if oil is None:
-                    continue
-                features = [*features, oil[0]]
+            if predictors is not None:
+                features = [*features, *predictors.training_row(past, example[2])]
             if has_nsa_components:
                 features = [*features, *season(past)]
             x.append(features)
@@ -77,10 +71,21 @@ def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, 
     if len(x) < 48:
         return None
     x, y = x[-180:], y[-180:]
+    names = [measure, measure, *signals]
+    if predictors is not None:
+        now = [*now, *predictors.values.values()]
+        names.extend(predictors.values)
     if has_nsa_components:
         now = [*now, *season(period)]
     x, y = np.array(x), np.array(y)
-    mean, scale = x.mean(axis=0), x.std(axis=0)
+    # Center missing predictor histories at the training mean, using no future data.
+    # Screen short histories before fitting either bridge.
+    active = np.isfinite(x).sum(axis=0) >= 36
+    x = x[:, active]
+    now = np.asarray(now)[active]
+    mean = np.nanmean(x, axis=0)
+    x = np.where(np.isfinite(x), x, mean)
+    scale = x.std(axis=0)
     scale[scale < 1e-10] = 1
     z = (x-mean)/scale
     penalty = np.ones(z.shape[1])
@@ -91,19 +96,17 @@ def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, 
         penalty[-12:] = 24
     beta = np.linalg.solve(z.T @ z + np.diag(penalty), z.T @ (y-y.mean()))
     if weights is not None:
-        names = [measure, measure, *signals]
-        if oil_prices is not None:
-            names.append("commodity_wti")
-        for name, coefficient in zip(names, beta):
+        fitted = (name for name, keep in zip(names, active) if keep)
+        for name, coefficient in zip(fitted, beta):
             weights[name] = weights.get(name, 0.) + abs(float(coefficient))
     return float(y.mean() + ((now-mean)/scale) @ beta)
 
 
-def bridge_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None,
+def bridge_prediction(history, period, gap, signals, origin, now, predictors=None,
                       details=(), detail_values=(), *, measure="headline", weights=None):
     if weights is not None:
         weights.clear()
-    baseline = fit_prediction(history, period, gap, signals, origin, now, oil_prices, oil_days, measure=measure, weights=weights)
+    baseline = fit_prediction(history, period, gap, signals, origin, now, predictors, measure=measure, weights=weights)
     if baseline is None or not details:
         return baseline, 0
     # Keep the headline bridge as the anchor while letting the detailed inputs
@@ -112,7 +115,7 @@ def bridge_prediction(history, period, gap, signals, origin, now, oil_prices=Non
     detailed_now = [*now[:split], *detail_values, *now[split:]]
     extra = {}
     detailed = fit_prediction(history, period, gap, (*signals, *details), origin, detailed_now,
-                              oil_prices, oil_days, measure=measure, weights=extra)
+                              predictors, measure=measure, weights=extra)
     if detailed is None:
         return baseline, 0
     if weights is not None:
@@ -125,14 +128,14 @@ def annualize(monthly):
     return 100*math.expm1(12*math.log1p(monthly/100))
 
 
-def forecast(snapshot, today=None, *, measure="headline", weights=None):
+def forecast(snapshot, today=None, *, measure="headline", weights=None, input_dates=None):
     dates = snapshot["dates"]
     month = (today or date.today()).strftime("%Y-%m")
     monthly = {s["id"]: s["rates"]["monthly"] for s in snapshot["series"]
                if s["id"] in (measure, *CPI, *PPI)}
     history = load_first_releases()
-    oil_prices = load_prices()
     as_of = (today or date.today()).isoformat()
+    panel = BridgePanel(snapshot, history, live_as_of=as_of)
     def available(key, pos):
         archived = history.get(key, {}).get(dates[pos])
         if archived and archived[0] <= as_of:
@@ -152,16 +155,13 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None):
         lags = [available(measure, pos) for pos in range(latest-2,latest+1)]
         if any(v is None for v in lags):
             continue
-        oil = oil_signal(oil_prices, dates[i], as_of)
-        oil_days = oil[1] if oil and dates[i] == month else None
         signal_sets = [signals, []] if measure in CPI and signals else [signals]
         for signals in signal_sets:
             details = component_signals(history, dates[i], signals, as_of)
             now = [lags[-1], sum(lags)/3, *[available(key,i) for key in signals]]
-            if oil:
-                now.append(oil[0])
+            predictors = panel.inputs(dates[i], as_of, signals, live=True)
             value, detail_count = bridge_prediction(
-                history, dates[i], i-latest, signals, as_of, now, oil_prices if oil else None, oil_days,
+                history, dates[i], i-latest, signals, as_of, now, predictors,
                 details, [available(key,i) for key in details], measure=measure,
                 weights=weights if not estimates else None)
             if value is not None:
@@ -170,16 +170,19 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None):
             inputs = [title for keys, title in ((CPI,"CPI"), (PPI,"PPI")) if any(k in signals for k in keys)]
             if detail_count:
                 inputs.append(f"{detail_count} BEA-linked price components")
-            if oil:
-                inputs.append("daily WTI through " + oil[2])
+            if input_dates is not None and not estimates:
+                input_dates.update(predictors.dates)
+            for key, title in (("commodity_wti","WTI"), ("commodity_brent","Brent")):
+                if key in predictors.dates:
+                    inputs.append(title + " through " + predictors.dates[key])
             status = "Includes " + " and ".join(inputs) if inputs else ""
             estimates.append((i, annualize(value), status))
     return estimates
 
 
-def add_nowcast(snapshot, *, weights=None):
+def add_nowcast(snapshot, *, weights=None, input_dates=None):
     dates = snapshot["dates"]
-    estimates = forecast(snapshot, weights=weights)
+    estimates = forecast(snapshot, weights=weights, input_dates=input_dates)
     if not estimates:
         return []
     values = [None]*len(dates)
@@ -191,7 +194,7 @@ def add_nowcast(snapshot, *, weights=None):
         horizon="Month-over-month annualized", measure_type="forecast", chart_only=True,
         aliases=["PCE nowcast","current month PCE nowcast","headline PCE nowcast","PCE inflation nowcast"],
         definition="Model estimate of headline PCE inflation, month-over-month compounded at an annual rate. "
-                   "The model trains on dated first-release observations and uses available same-month CPI and PPI changes, including detailed BEA-linked prices, and daily WTI spot prices. "
+                   "The model uses first-release inflation, available CPI and PPI components, daily WTI and Brent averages, and 12-month and annualized one-month inflation breadth. Historical breadth uses revised indexes with release-date restrictions. "
                    + " ".join(f"{dates[i]}: {status}." for i, _, status in estimates if status),
         rates={"reported":values}))
     return estimates

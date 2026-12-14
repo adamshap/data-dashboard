@@ -1,14 +1,21 @@
 """Walk forward through release dates and score against first-published headline PCE."""
 from datetime import date, timedelta
-from pce_wti import load_prices, oil_signal
+import json
+from pathlib import Path
+from inflation_bridge_inputs import BridgePanel
 import statistics
 
 from pce_nowcast import CPI, PPI, annualize, bridge_prediction, component_signals, historical_example, load_first_releases, release_signals
 
 
-def evaluate(start="2020-01", include_wti=True, include_components=True):
+def historical_panel(history, include_oil=True):
+    snapshot = json.loads((Path(__file__).resolve().parents[1]/"data.json").read_bytes())
+    return BridgePanel(snapshot, history, include_oil=include_oil)
+
+
+def evaluate(start="2020-01", include_wti=True, include_components=True, *, panel=None):
     history = load_first_releases()
-    oil_prices = load_prices() if include_wti else None
+    panel = panel or historical_panel(history, include_wti)
     stages = {"Prior PCE": (), "CPI": CPI, "PPI": PPI, "CPI and PPI": CPI+PPI}
     errors = {stage: [] for stage in stages}
     misses = []
@@ -36,14 +43,8 @@ def evaluate(start="2020-01", include_wti=True, include_components=True):
             example = historical_example(history,period,gap,signals)
             if example is None or example[3]>origin:
                 break
-            features = example[0]
-            if include_wti:
-                cutoff = (date.fromisoformat(origin)-timedelta(days=7)).isoformat()
-                oil = oil_signal(oil_prices, period, cutoff)
-                if oil is None:
-                    break
-                features = [*features, oil[0]]
-            prediction, _ = bridge_prediction(history,period,gap,signals,origin,features,oil_prices,
+            predictors = panel.inputs(period, origin, signals)
+            prediction, _ = bridge_prediction(history, period, gap, signals, origin, example[0], predictors,
                                               details=details, detail_values=[history[k][period][1] for k in details])
             if prediction is None:
                 break
@@ -56,10 +57,10 @@ def evaluate(start="2020-01", include_wti=True, include_components=True):
     return errors, misses
 
 
-def evaluate_measure(measure, history, start="2020-01"):
+def evaluate_measure(measure, history, start="2020-01", *, panel=None):
     """Recreate each monthly estimate as of the day before its first release."""
     targets = history[measure]
-    oil_prices = load_prices()
+    panel = panel or historical_panel(history)
     rows = []
     for period, (release, _) in sorted(targets.items()):
         if period < start:
@@ -74,16 +75,15 @@ def evaluate_measure(measure, history, start="2020-01"):
         gap = (a.year-b.year)*12+a.month-b.month
         signals = tuple(key for key in release_signals(measure)
                         if (row := history[key].get(period)) and row[0] <= origin)
-        oil = oil_signal(oil_prices, period, (before_release-timedelta(days=7)).isoformat())
         signal_sets = (signals, ()) if measure in CPI and signals else (signals,)
         for inputs in signal_sets:
             example = historical_example(history, period, gap, inputs, measure=measure)
             if example is None or example[3] > origin:
                 continue
             details = component_signals(history, period, inputs, origin)
-            features = example[0] + ([oil[0]] if oil else [])
-            value, _ = bridge_prediction(history, period, gap, inputs, origin, features,
-                                         oil_prices if oil else None, details=details,
+            predictors = panel.inputs(period, origin, inputs)
+            value, _ = bridge_prediction(history, period, gap, inputs, origin, example[0], predictors,
+                                         details=details,
                                          detail_values=[history[k][period][1] for k in details], measure=measure)
             if value is not None:
                 rows.append((period, annualize(value)))

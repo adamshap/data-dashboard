@@ -1,7 +1,7 @@
 """Inflation breadth from disjoint component indexes and spending weights.
 
-Thresholds apply to unrounded 12-month price changes. Missing components never count as below-threshold votes. CPI may use
-63 comparable categories when a single prior-year price was unpublished.
+Thresholds apply to unrounded 12-month or annualized one-month price changes.
+CPI can use 63 categories if a single comparison price was unpublished.
 PCE category definitions are the ISMI's versioned BEA mapping. CPI requires
 its own explicit, non-overlapping BLS component mapping.
 """
@@ -162,7 +162,7 @@ def cpi_weights(prices, fetch):
     return weights
 
 
-def items(frame, family, **metadata):
+def items(frame, monthly, family, **metadata):
     result = []
     for weight in ('raw', 'weighted'):
         for threshold, label in [('ge3','≥3%'), ('ge4','≥4%'), ('lt0','<0%')]:
@@ -171,14 +171,15 @@ def items(frame, family, **metadata):
             if valid.empty:
                 raise ValueError('No complete inflation breadth history')
             kind = 'Category share' if weight == 'raw' else 'Expenditure share'
-            definition = (f'{kind} with 12-month inflation {label}. ' +
+            definition = (f'{kind} with inflation {label}. The reported share uses 12-month changes. '
+                'The m/m share applies the same cutoff to each one-month change compounded for 12 months. ' +
                 ('128 ISMI PCE categories; excludes the two negative accounting adjustments. Prior-month spending weights.' if family == 'PCE' else
                  '64 non-overlapping CPI-U categories; NSA indexes. ' + CPI_WEIGHT_METHOD +
-                 ' Household furnishings and operations is one category to retain full coverage. Missing BLS months and their 12-month comparisons stay blank.'))
+                 ' Household furnishings and operations is one category to retain full coverage. A single missing comparison price reduces the basket to 63 categories. Larger gaps stay blank.'))
             result.append(dict(id=family.lower()+'_breadth_'+weight+'_'+threshold, name=f'{family} {kind.lower()}: {label}',
                 source='BEA' if family == 'PCE' else 'BLS · CPI breadth', family=family, frequency='Monthly',
-                measure_type='breadth', unit='percent', horizon='Share (%) · 12-month inflation', definition=definition,
-                through=str(valid.index[-1]), _rates={'reported':values}, **metadata))
+                measure_type='breadth', unit='percent', horizon='Share (%) · 12-month or annualized 1-month inflation', definition=definition,
+                through=str(valid.index[-1]), _rates={'reported':values, 'monthly':monthly[weight+'_'+threshold]}, **metadata))
     return result
 
 
@@ -187,7 +188,8 @@ def pce_items(raw):
     frame, meta = shares(prices, weights, negative_policy='exclude')
     if meta['category_count'] != 128:
         raise ValueError('PCE breadth accounting adjustments changed')
-    return items(frame, 'PCE', source_release_date=released)
+    monthly, _ = shares(prices, weights, negative_policy='exclude', months=1)
+    return items(frame, monthly, 'PCE', source_release_date=released)
 
 
 def cpi_items(fetch, expected):
@@ -197,28 +199,33 @@ def cpi_items(fetch, expected):
 
 
 def cpi_breadth_items(prices, weights, expected):
-    frame, _ = shares(prices, weights, negative_policy='exclude', weight_lag=0)
     if len(prices.columns) != 64 or str(prices.index[-1]) != expected:
         raise ValueError('CPI breadth panel does not match the current release')
-    # Never substitute a missing current release or impute a year-ago price.
-    # Only relax the comparison basket when exactly one base index is absent.
-    base = prices.shift(12)
-    partial = prices.notna().all(axis=1) & base.notna().sum(axis=1).eq(63)
-    omitted = {}
-    for month in prices.index[partial]:
-        missing = base.loc[month].index[base.loc[month].isna()][0]
-        comparable, _ = shares(prices.drop(columns=missing), weights.drop(columns=missing),
-                               negative_policy='exclude', weight_lag=0)
-        frame.loc[month] = comparable.loc[month]
-        omitted[str(month)] = missing
-    result = items(frame, 'CPI', source_as_of=expected, omitted_categories=omitted)
+
+    def comparable_shares(months):
+        frame, _ = shares(prices, weights, negative_policy='exclude', weight_lag=0, months=months)
+        # Only relax the comparison basket if one base index is unavailable.
+        # The current observation must cover all 64 categories.
+        base = prices.shift(months)
+        partial = prices.notna().all(axis=1) & base.notna().sum(axis=1).eq(63)
+        omitted = {}
+        for month in prices.index[partial]:
+            missing = base.loc[month].index[base.loc[month].isna()][0]
+            comparable, _ = shares(prices.drop(columns=missing), weights.drop(columns=missing),
+                                   negative_policy='exclude', weight_lag=0, months=months)
+            frame.loc[month] = comparable.loc[month]
+            omitted[str(month)] = missing
+        return frame, omitted
+
+    frame, omitted = comparable_shares(12)
+    monthly, monthly_omitted = comparable_shares(1)
+    result = items(frame, monthly, 'CPI', source_as_of=expected, omitted_categories=omitted,
+                   monthly_omitted_categories=monthly_omitted)
     names = cpi_categories().set_index('item_code').item_name
     for series in result:
-        note = 'With one missing year-ago index, shares use the other 63 categories and their weights. Larger gaps stay blank.'
-        if expected in omitted:
-            note += f' {expected} excludes {names[omitted[expected]].lower()}.'
-        series['definition'] = series['definition'].replace(
-            'Missing BLS months and their 12-month comparisons stay blank.', note)
+        for rate, omissions in [('y/y', omitted), ('m/m', monthly_omitted)]:
+            if expected in omissions:
+                series['definition'] += f' {expected} {rate} excludes {names[omissions[expected]].lower()}.'
         if series['through'] != expected:
             series['gap_month'] = expected
     return result
@@ -280,7 +287,7 @@ def parse_pce(raw, *, include_lines=False):
     return (*panels,price_lines) if include_lines else tuple(panels)
 
 
-def shares(prices, weights, *, negative_policy, weight_lag=1):
+def shares(prices, weights, *, negative_policy, weight_lag=1, months=12):
     """Return raw and expenditure shares in percent (not fractions).
 
     Caller must explicitly choose exclusion or signed treatment of accounting
@@ -310,7 +317,10 @@ def shares(prices, weights, *, negative_policy, weight_lag=1):
         weights = weights.loc[:, ~negative]
     if prices.shape[1] == 0:
         raise ValueError('No eligible components')
-    inflation = (prices / prices.shift(12) - 1) * 100
+    if months not in (1, 12):
+        raise ValueError('Breadth requires a one-month or twelve-month comparison')
+    ratio = prices / prices.shift(months)
+    inflation = (ratio ** 12 - 1) * 100 if months == 1 else (ratio - 1) * 100
     w = weights.shift(weight_lag)
     total = w.sum(axis=1, min_count=len(w.columns))
     complete = inflation.notna().all(axis=1)
@@ -322,4 +332,4 @@ def shares(prices, weights, *, negative_policy, weight_lag=1):
         selected = ((inflation >= threshold) | equal) if comparison == 'ge' else ((inflation < threshold) & ~equal)
         result['raw_' + key] = (selected.mean(axis=1) * 100).where(complete)
         result['weighted_' + key] = (w.where(selected, 0).sum(axis=1) / total * 100).where(weighted_complete)
-    return pd.DataFrame(result), dict(category_count=len(prices.columns), negative_policy=negative_policy, weight_lag_months=weight_lag, inflation_horizon_months=12)
+    return pd.DataFrame(result), dict(category_count=len(prices.columns), negative_policy=negative_policy, weight_lag_months=weight_lag, inflation_horizon_months=months)

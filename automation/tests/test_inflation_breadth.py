@@ -31,6 +31,42 @@ class BreadthTests(unittest.TestCase):
         self.assertTrue(out.iloc[:12].isna().all().all())
         self.assertEqual(meta['category_count'], 4)
 
+    def test_monthly_compounds_the_component_change_before_applying_cutoffs(self):
+        p, w = self.panels()
+        p.iloc[-2] = 100
+        p.iloc[-1] = 100 * np.array([1.03, 1.04, .999, 1.]) ** (1/12)
+        w.iloc[-1] = [100, 1, 1, 1]
+        monthly, meta = shares(p, w, negative_policy='exclude', months=1)
+        np.testing.assert_allclose(monthly.iloc[-1], [50, 30, 25, 20, 25, 30])
+        self.assertTrue(monthly.iloc[0].isna().all())
+        self.assertEqual(meta['inflation_horizon_months'], 1)
+        p.iloc[-1,0] -= .00001
+        revised, _ = shares(p, w, negative_policy='exclude', months=1)
+        self.assertEqual(revised.iloc[-1]['raw_ge3'], 25)
+        with self.assertRaises(ValueError):
+            shares(p, w, negative_policy='exclude', months=3)
+
+    def test_cpi_breadth_comparison_dates_are_specific_to_each_rate(self):
+        codes = cpi_categories().item_code.tolist()
+        prices = pd.DataFrame(100., index=pd.period_range('2025-10','2026-12',freq='M'), columns=codes)
+        weights = prices.copy()
+        prices.iloc[-13,1] = np.nan
+        prices.iloc[-2,2] = np.nan
+        prices.iloc[-1,0] = 101
+        weights.iloc[-1,0] = 200
+        result = inflation_breadth.cpi_breadth_items(prices, weights, '2026-12')
+        for item in result:
+            self.assertEqual(item['monthly_omitted_categories']['2026-12'], codes[2])
+            self.assertEqual(item['omitted_categories']['2026-12'], codes[1])
+            self.assertTrue(pd.isna(item['_rates']['monthly'].iloc[-2]))
+        self.assertAlmostEqual(result[0]['_rates']['monthly'].iloc[-1], 100/63)
+        self.assertAlmostEqual(result[3]['_rates']['monthly'].iloc[-1], 200/64)
+        self.assertEqual(result[0]['_rates']['reported'].iloc[-1], 0)
+        prices.iloc[-2,3] = np.nan
+        result = inflation_breadth.cpi_breadth_items(prices, weights, '2026-12')
+        self.assertTrue(pd.isna(result[0]['_rates']['monthly'].iloc[-1]))
+        self.assertEqual(result[0]['_rates']['reported'].iloc[-1], 0)
+
     def test_missing_component_is_not_a_zero_vote(self):
         p, w = self.panels()
         p.iloc[-1, 0] = np.nan
