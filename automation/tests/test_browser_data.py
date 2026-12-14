@@ -2,30 +2,62 @@ import json,math,statistics,sys,tempfile,unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from browser_data import stage,DEFAULTS,oil_heatmap
+from heatmap_oil import PATH,SOURCES,parse_table,summarize
 
 ROOT=Path(__file__).resolve().parents[2]
 def expand(packed,n):
     return [None]*packed['start']+packed['values']+[None]*(n-packed['start']-len(packed['values']))
 
 class BrowserDataTests(unittest.TestCase):
-    def test_oil_heatmap_matches_finance_and_respects_gaps(self):
-        finance=json.loads((ROOT/'financial-data.json').read_text(encoding='utf-8'))
-        dates=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))['dates']
-        oil=oil_heatmap(finance,dates)
+    def test_eia_table_keeps_holidays_and_publication_dates_separate(self):
+        html="""<title>Europe Brent Spot Price FOB (Dollars per Barrel)</title>
+        <tr><td class='B6'>&nbsp;&nbsp;2025 Dec-29 to Jan- 2</td>
+        <td class='B3'>80.00</td><td class='B3'>82.00</td><td class='B3'>78.00</td>
+        <td class='B3'></td><td class='B3'>81.00</td></tr>
+        <tr><td class='B6'>&nbsp;&nbsp;2026 Jan- 5 to Jan- 9</td>
+        <td class='B3'>84.00</td><td class='B3'>87.00</td>
+        <td class='B3'></td><td class='B3'></td><td class='B3'></td></tr>
+        <td class='F2'>Release Date: 1/7/2026</td><td class='F2'>Next Release Date: 1/14/2026</td>"""
+        released,prices=parse_table(html,'Brent')
+        self.assertEqual(released,'2026-01-07')
+        self.assertNotIn('2026-01-01',prices)
+        self.assertEqual(prices['2026-01-02'],81)
+        record=summarize(released,prices)
+        for invalid in (html.replace('Release Date: 1/7','Release Date: 1/5'),
+                        html.replace('81.00','nan'),html.replace("<td class='B3'></td>","",1)):
+            with self.assertRaises(ValueError):
+                parse_table(invalid,'Brent')
+        with self.assertRaises(ValueError):
+            parse_table(html,'WTI')
+        records={key:record for key in SOURCES}
+        for row in oil_heatmap(records,['2025-12','2026-01']):
+            self.assertEqual(row['source_release_date'],'2026-01-07')
+            self.assertEqual(row['source_as_of'],'2026-01-06')
+            self.assertEqual(row['heatmap_preview']['currentValue'],87)
+            self.assertEqual(row['heatmap_preview']['points'],[[0,80],[1,84]])
+            self.assertAlmostEqual(row['heatmap_monthly']['currentValue'],5)
+            self.assertAlmostEqual(row['heatmap_monthly']['points'][-1][1],5)
+        del record['monthly']['2025-12']
+        for row in oil_heatmap(records,['2025-12','2026-01']):
+            self.assertIsNone(row['heatmap_monthly']['currentValue'])
+            self.assertEqual(row['heatmap_monthly']['points'],[])
+
+    def test_oil_snapshot_current_price_and_monthly_history(self):
+        records=json.loads(PATH.read_bytes())
+        dates=json.loads((ROOT/'data.json').read_bytes())['dates']
+        oil=oil_heatmap(records,dates)
         self.assertEqual([s['id'] for s in oil],['commodity_wti','commodity_brent'])
         for row in oil:
-            source=next(s for s in finance['series'] if s['id']==row['id'])
-            self.assertEqual(row['source_release_date'],source['source_release_date'])
-            prices=source['rates']['reported']
-            for key in ('heatmap_preview','heatmap_monthly'):
-                for i,value in row[key]['points']:
-                    j=finance['dates'].index(dates[i])
-                    expected=prices[j] if key=='heatmap_preview' else 100*(prices[j]-prices[j-1])/prices[j-1]
-                    self.assertAlmostEqual(value,expected)
-            j=finance['dates'].index(dates[row['heatmap_monthly']['latestIndex']])
-            prices[j-1]=None
-            changed=next(s for s in oil_heatmap(finance,dates) if s['id']==row['id'])
-            self.assertLess(changed['heatmap_monthly']['latestIndex'],row['heatmap_monthly']['latestIndex'])
+            source=records[row['id']]
+            self.assertLessEqual(row['source_as_of'],row['source_release_date'])
+            self.assertEqual(row['heatmap_preview']['currentValue'],source['price'])
+            self.assertEqual(row['heatmap_preview']['n'],48)
+            self.assertEqual(row['heatmap_monthly']['n'],48)
+            for i,value in row['heatmap_preview']['points']:
+                self.assertEqual(value,source['monthly'][dates[i]])
+            for i,value in row['heatmap_monthly']['points']:
+                current,previous=(source['monthly'][d] for d in (dates[i],dates[i-1]))
+                self.assertAlmostEqual(value,100*(current-previous)/previous)
 
     def test_every_series_history_is_lossless_and_heatmap_matches(self):
         with tempfile.TemporaryDirectory() as directory:

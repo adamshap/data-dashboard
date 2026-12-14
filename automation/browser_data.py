@@ -8,6 +8,8 @@ import json
 import math
 from pathlib import Path
 
+from heatmap_oil import PATH as OIL_PATH, SOURCES as OIL_SOURCES
+
 DEFAULTS={'':{'headline','core'},'spending-':{'real_pce'},'labor-':{'unrate','vacancy_unemployment'}}
 
 def public_labor_snapshot(data):
@@ -50,24 +52,29 @@ def heatmap_stats(values,dates,unavailable=False):
     indices=sorted(set(range(max(0,len(dates)-12),len(dates)))|({latest} if latest>=0 else set()))
     return dict(mean=mean,sd=sd,n=len(reference),latestIndex=latest,points=[[i,values[i]] for i in indices if i<len(values) and values[i] is not None])
 
-def oil_heatmap(financial, dates):
-    """Align the monthly World Bank prices to the inflation calendar only."""
-    series={s['id']:s for s in financial['series']}
+def oil_heatmap(records, dates):
+    """Separate the latest EIA quote from the last monthly average, even in a new month."""
     rows=[]
-    for key in ('commodity_wti','commodity_brent'):
-        source=series[key]
-        prices=dict(zip(financial['dates'],source['rates']['reported']))
-        levels=[prices.get(date) for date in dates]
-        changes=[]
-        for date,value in zip(dates,levels):
-            year,month=map(int,date.split('-'))
+    for key,(name,url) in OIL_SOURCES.items():
+        record=records[key]
+        prices=record['monthly']
+        as_of=record['as_of']
+        through=as_of[:7]
+        def change(period):
+            year,month=map(int,period.split('-'))
             previous=prices.get(f'{year-1}-12' if month==1 else f'{year}-{month-1:02d}')
-            changes.append(100*(value/previous-1) if value is not None and previous and previous>0 else None)
-        row={field:source[field] for field in ('id','name','source','source_url','definition','frequency','unit','horizon','through')}
-        row.update(rates={'reported':[]},heatmap_preview=heatmap_stats(levels,dates),
-                   heatmap_monthly=heatmap_stats(changes,dates),
-                   source_release_date=source.get('source_release_date'))
-        rows.append(row)
+            return 100*(prices[period]/previous-1) if period in prices and previous is not None and previous>0 else None
+        levels=heatmap_stats([prices.get(period) for period in dates],dates)
+        growth=heatmap_stats([change(period) for period in dates],dates)
+        levels['currentValue']=record['price']
+        growth['currentValue']=change(through)
+        rows.append(dict(id=key,name=name+" crude oil",unit="commodity_price",horizon="USD per barrel",
+                         frequency="Daily",source="U.S. Energy Information Administration · "+name,
+                         source_url=url,source_release_date=record['released'],source_as_of=as_of,through=through,
+                         definition=("The default view shows the latest daily spot price in dollars per barrel. "
+                                     "History shows monthly averages. The latest m/m change compares the average "
+                                     "through the displayed date with the previous month's average."),
+                         rates={'reported':[]},heatmap_preview=levels,heatmap_monthly=growth))
     return rows
 
 def write_content(output,value):
@@ -83,9 +90,8 @@ def stage(output,prefix):
     manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
     preview={k:v for k,v in data.items() if k not in ('series','deflators','census_observations','input_releases')}
     preview.update(browser_schema=1,version=manifest['version'],series=[])
-    if not prefix and (output/'financial-data.json').is_file():
-        financial=json.loads((output/'financial-data.json').read_bytes())
-        preview['heatmap_oil']=oil_heatmap(financial,data['dates'])
+    if not prefix:
+        preview['heatmap_oil']=oil_heatmap(json.loads(OIL_PATH.read_bytes()),data['dates'])
     for series in data['series']:
         packed=history(series)
         metadata={k:v for k,v in series.items() if k not in ('rates','levels','quarterly','stock_closes')}

@@ -199,17 +199,33 @@ def check_heatmap_options(page, label):
 
     if label == 'Inflation':
         for key in ('commodity_wti', 'commodity_brent'):
-            expect(current(key)).to_have_attribute('title', re.compile('USD per barrel'))
+            expect(current(key)).to_have_attribute('title', re.compile('Daily spot price .*USD per barrel'))
+            expect(current(key).locator('.heatmap-asof')).to_have_text(re.compile(r'[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}'))
+            history=current(key).locator('xpath=ancestor::tr').locator('.heatmap-history-column button')
+            expect(history.last).to_have_attribute('title', re.compile('Monthly average .*USD per barrel'))
     page.select_option('#heatmap-sort', 'release')
     dates = page.locator('.heatmap-group span').evaluate_all(
         'headings => headings.map(n=>Date.parse(n.textContent) || 0)')
     assert dates and dates[0] and dates == sorted(dates, reverse=True), (label, dates)
+    if label == 'Inflation':
+        for key in ('commodity_wti', 'commodity_brent'):
+            assert current(key).evaluate("""(cell,id) => {
+                const s=data.series.find(row=>row.id===id);
+                let row=cell.closest('tr');
+                while (row && !row.classList.contains('heatmap-group')) row=row.previousElementSibling;
+                return row?.textContent===observationLabel({source_as_of:s.source_release_date}) &&
+                    cell.firstChild.nodeValue===s.heatmap_preview.currentValue.toFixed(2);
+            }""",key)
     page.select_option('#heatmap-rate', 'monthly')
     example = {'Inflation':'headline', 'Real activity':'real_pce', 'Labor market':'ces0500000003'}[label]
     expect(current(example)).to_have_attribute('title', re.compile('Month-over-month change'))
     if label == 'Inflation':
         for key in ('commodity_wti', 'commodity_brent'):
-            expect(current(key)).to_have_attribute('title', re.compile(r'%.*Month-over-month change'))
+            expect(current(key)).to_have_attribute('title', re.compile(r'Month-over-month change in average price through'))
+            assert current(key).evaluate("""(cell,id) => {
+                const value=data.series.find(row=>row.id===id).heatmap_monthly.currentValue;
+                return cell.firstChild.nodeValue===(Number.isFinite(value) ? value.toFixed(2) : '—');
+            }""",key)
     expect(rows).to_have_count(original)
     page.select_option('#heatmap-sort', 'category')
     page.select_option('#heatmap-rate', 'year')

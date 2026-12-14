@@ -626,6 +626,7 @@ function displaySeriesName(s, grouped = false) {
   return name;
 }
 function briefSeriesDefinition(s) {
+  if (s.unit==="commodity_price" && s.frequency==="Daily") return s.definition;
   if(s.id === 'census_idea') return 'Census composite of 15 seasonally adjusted economic indicators. Published index, not GDP growth.';
   if (housingLevelSeries.has(s.id)) return `Level: ${s.level_unit}. Heat map: year-over-year growth.`;
   if(s.id === 'vehicle_assemblies') return 'U.S. car and truck assemblies, in millions; seasonally adjusted annual rate. Does not cover all of North America.';
@@ -3880,6 +3881,13 @@ function heatmapGroupLabels(group, grouped = false) {
   const family=parts.shift();
   return {family:family === "Flows" ? "Job flows" : family,title:parts.join(" · ")};
 }
+function oilRateLabel(s,rate,current,average,date) {
+  const latest=current || (!average && date===s.through);
+  const cutoff=latest ? " through "+observationLabel(s) : "";
+  if (rate==="monthly") return "Month-over-month change in average price"+cutoff;
+  if (current) return "Daily spot price (USD per barrel)";
+  return "Monthly average (USD per barrel)"+cutoff;
+}
 function heatmapUnits(s,monthly) {
   if (s.unit==="commodity_price") return " ($/bbl)";
   if (monthly && !s.rates.reported && s.frequency==="Quarterly") return " (% y/y)";
@@ -3921,10 +3929,14 @@ function heatmapByRelease(rows,snapshot) {
     rows:groups.get(date)
   }));
 }
+function heatmapCurrent(stats) {
+  // For daily oil, the current quote differs from the monthly history column.
+  return "currentValue" in stats ? stats.currentValue : stats.values[stats.latestIndex];
+}
 function rankHeatmapRows(rows) {
   return rows.map(row => {
-    const {values, latestIndex, mean, sd} = row.stats;
-    const score = heatmapScore(values[latestIndex], mean, sd);
+    const {mean, sd} = row.stats;
+    const score = heatmapScore(heatmapCurrent(row.stats), mean, sd);
     return {...row, depth:0, parent:null, score};
   }).sort((a,b) => {
     if (a.score === b.score) return 0;
@@ -4005,26 +4017,30 @@ function renderHeatmap() {
       $("heatmap-body").append(groupRow);
     }
     for (const {series,depth,parent,stats,rate} of rows) {
-      const s=series.unit==="commodity_price" && rate==="monthly" ? {...series,unit:"percent"} : series;
+      const oil=series.unit==="commodity_price" && series.frequency==="Daily";
+      const s=oil && rate==="monthly" ? {...series,unit:"percent"} : series;
       const row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
       const nameText=(ranked ? displaySeriesName(s) : heatmapSeriesName(s,parent))+heatmapUnits(s,monthly);
-      label.append(definitionButton(s,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
+      label.append(definitionButton(series,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap"));
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
       indices.forEach((index, column) => {
         const average = column === 1, current = column === 0,
-          value = average ? stats.mean : stats.values[index], date = data.dates[index], cell = document.createElement("td"), button = document.createElement("button"),
+          value = average ? stats.mean : current ? heatmapCurrent(stats) : stats.values[index],
+          date = data.dates[index], period = current && oil ? observationLabel(s) : date ? month(date) : "no observation",
+          cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = isLaborView() ? laborDisplay(s,value,rate) : displayValue(s, value),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${isLaborView() ? laborDisplay(s,stats.mean,rate) : displayValue(s, stats.mean)} (${stats.n} observations)`,
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(2)} standard deviations` : "",
-          rateLabel = rate==="monthly" ? "Month-over-month change" : seriesRateLabel(s,rate),
+          rateLabel = oil ? oilRateLabel(s,rate,current,average,date) :
+            rate==="monthly" ? "Month-over-month change" : seriesRateLabel(s,rate),
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
-            : `${displaySeriesName(s)}, ${date ? month(date) : "no observation"}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`+
+            : `${displaySeriesName(s)}, ${period}: ${shown}; ${rateLabel}; ${reference}${direction}${deviation}.`+
               (s.omitted_categories?.[date] ? " Based on 63 of 64 categories." : "");
         button.type = "button";
         button.className = "heatmap-cell";
@@ -4037,10 +4053,10 @@ function renderHeatmap() {
         button.tabIndex = rowIndex === 0 && column === 0 ? 0 : -1;
         button.title = description;
         button.setAttribute("aria-label", description);
-        if (current && date) {
+        if (current && (date || oil)) {
           const asOf = document.createElement("span");
           asOf.className = "heatmap-asof";
-          asOf.textContent = s.source_period || month(date);
+          asOf.textContent = s.source_period || period;
           button.append(asOf);
         }
         cell.append(button);
@@ -4947,7 +4963,7 @@ async function loadOverview(initial) {
   if (oil.length) {
     next.series_releases={...snapshot.series_releases};
     for (const item of oil) if (item.source_release_date) {
-      next.series_releases[item.id]={period:item.through,date:item.source_release_date,kind:"Released",url:item.source_url};
+      next.series_releases[item.id]={period:item.source_as_of,date:item.source_release_date,kind:"Released",url:item.source_url};
     }
   }
   if (request!==loadRequest) return;

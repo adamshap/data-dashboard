@@ -69,6 +69,11 @@ const releases=ctx.heatmapByRelease([
 assert.deepEqual(Array.from(releases,g=>g.group),["2026-12-09","2026-12-04","Release date unavailable"]);
 assert.deepEqual(Array.from(releases.flatMap(g=>g.rows),r=>r.series.id),["earlier_period","later_period","same_day","unknown","mismatch"]);
 const rank = (id, value, sd) => ({id, stats:{values:[value], latestIndex:0, mean:0, sd}});
+const spot=rank("spot",70,1);
+spot.stats.currentValue=85;
+assert.equal(ctx.rankHeatmapRows([rank("other",80,1),spot])[0].id,"spot");
+spot.stats.currentValue=null;
+assert.equal(ctx.heatmapCurrent(spot.stats),null,"A missing monthly comparison must stay blank");
 const ranked = ctx.rankHeatmapRows([rank("missing",10,null),rank("above",6,2),rank("below",-8,2),rank("constant above",1,0),rank("constant below",-1,0),rank("equal",0,1)]);
 assert.deepEqual(Array.from(ranked,row=>row.id),["constant above","above","equal","below","constant below","missing"]);
 assert.ok(ranked.every(row=>row.depth===0 && row.parent===null));
