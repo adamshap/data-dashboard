@@ -1,0 +1,113 @@
+import json
+from io import BytesIO
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+import pandas as pd
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import bls_labor
+import direct_activity
+from dol_claims import parse_text
+from expectations import treasury_market
+from fred_download import api_csv
+from cbo_economic import parse as parse_cbo
+from recessions import from_nber
+from datetime import datetime,timezone
+from urllib.request import Request
+
+
+class DirectSourceTests(unittest.TestCase):
+    def test_bls_retains_history_and_replaces_explicit_missing_month(self):
+        spec=dict(id='unrate',code='UNRATE',frequency='Monthly')
+        old=dict(dates=['2023-12','2024-01','2024-02'],series=[dict(id='unrate',levels=[3.6,3.7,3.8])])
+        rows=[dict(year='2024',period='M01',value='3.7'),dict(year='2024',period='M02',value='-'),dict(year='2024',period='M03',value='3.9')]
+        values=bls_labor.refresh([spec],old,lambda _:dict(LNS14000000=rows))['unrate']
+        self.assertEqual(values.loc['2023-12'],3.6)
+        self.assertTrue(pd.isna(values.loc['2024-02']))
+        self.assertEqual(values.loc['2024-03'],3.9)
+        with self.assertRaisesRegex(ValueError,'units'):
+            bls_labor.refresh([spec],old,lambda _:dict(LNS14000000=[dict(year='2024',period='M01',value='3700')]))
+
+    def test_bls_quarterly_dates_and_identifiers_are_native(self):
+        values=bls_labor.observations([dict(year='2026',period='Q03',value='100')],True)
+        self.assertEqual(list(values.index.astype(str)),['2026-09'])
+        self.assertEqual(bls_labor.bls_id('LEU0252881500Q'),'LEU0252881500')
+        self.assertEqual(bls_labor.bls_id('JTSJOL'),'JTS000000000000000JOL')
+        self.assertEqual(bls_labor.bls_id('JTS1000JOR'),'JTS100000000000000JOR')
+        self.assertIsNone(bls_labor.bls_id('SAHMREALTIME'))
+
+    def test_fred_api_preserves_native_dates_and_missing_values(self):
+        payload=dict(count=2,observations=[dict(date='2026-07-01',value='100'),dict(date='2026-10-01',value='.')])
+        with patch.dict('os.environ',{'FRED_API_KEY':'fixture-key'}),patch('fred_download.request.urlopen',return_value=BytesIO(json.dumps(payload).encode())):
+            result=api_csv(Request('https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPPOT'),5)
+        self.assertEqual(result,b'observation_date,GDPPOT\n2026-07-01,100\n2026-10-01,.\n')
+
+    def test_fred_api_retries_and_never_exposes_key_in_errors(self):
+        from urllib.error import HTTPError,URLError
+        payload=json.dumps(dict(count=1,observations=[dict(date='2026-01-01',value='1')])).encode()
+        with patch.dict('os.environ',{'FRED_API_KEY':'private-fixture-key'}),patch('fred_download.sleep') as pause:
+            with patch('fred_download.request.urlopen',side_effect=[HTTPError('https://api.example/?api_key=private-fixture-key',503,'busy',{},None),BytesIO(payload)]):
+                self.assertIn(b'2026-01-01,1',api_csv(Request('https://fred.stlouisfed.org/graph/fredgraph.csv?id=TEST'),5))
+                pause.assert_called_once_with(5)
+            with patch('fred_download.request.urlopen',side_effect=HTTPError('https://api.example/?api_key=private-fixture-key',400,'bad',{},None)):
+                with self.assertRaises(URLError) as error:api_csv(Request('https://fred.stlouisfed.org/graph/fredgraph.csv?id=TEST'),5)
+                self.assertNotIn('private-fixture-key',str(error.exception))
+
+    def test_g17_rebases_index_and_keeps_utilization_as_percent(self):
+        raw=b'"B50001: Total index"\n"B50001" 2022 '+b' '.join([b'80']*12)+b'\n"B50001" 2023 88\n'
+        with patch.object(direct_activity,'fetch',return_value=raw):
+            self.assertAlmostEqual(direct_activity.agency_series('INDPRO').iloc[-1],110)
+            self.assertEqual(direct_activity.agency_series('TCU').iloc[-1],88)
+
+    def test_dol_keeps_current_and_continued_claims_reference_weeks_distinct(self):
+        pages=['8:30 A.M. (Eastern) Thursday, December 10, 2026',
+            'UNEMPLOYMENT INSURANCE DATA FOR REGULAR STATE PROGRAMS\n'
+            'WEEK ENDING December 5 November 28 Change November 21 Prior Year\n'
+            'Initial Claims (SA) 193,000 181,000 +12,000 191,000 235,000\n'
+            'WEEK ENDING November 28 November 21 Change November 14 Prior Year\n'
+            'Insured Unemployment (SA) 1,661,000 1,712,000 -51,000 1,686,000 1,894,000\n']
+        published,result=parse_text(pages)
+        self.assertEqual(str(published),'2026-12-10')
+        self.assertEqual(max(result['ICSA']),'2026-12-05')
+        self.assertEqual(max(result['CCSA']),'2026-11-28')
+        self.assertEqual(result['ICSA']['2026-11-21'],191000)
+        self.assertNotIn(12000,result['ICSA'].values())
+        with self.assertRaises(ValueError):parse_text([pages[0],pages[1].replace('Initial Claims (SA)','Initial Claims (NSA)')])
+
+    def test_treasury_spreads_align_trading_days_and_retain_older_history(self):
+        previous=dict(dates=['2024-01','2025-01'],series=[
+            dict(id=key,through='2025-01',rates={'reported':[1.9,2.]}) for key in ['exp_market_5','exp_market_10','exp_market_5_5']])
+        def get(kind,year):
+            return {f'{year}-01-02':{'5 yr':4. if kind=='daily_treasury_yield_curve' else 2.,
+                                   '10 yr':4. if kind=='daily_treasury_yield_curve' else 2.}}
+        result=treasury_market(previous,year=2026,get=get)
+        for item in result:
+            values=item['_rates']['reported']
+            self.assertEqual(values.loc['2024-01'],1.9)
+            self.assertEqual(values.loc['2026-01'],2.)
+            self.assertEqual(item['source_as_of'],'2026-01-02')
+
+    def test_cbo_uses_real_potential_and_joins_history_to_projections(self):
+        catalog=dict(generated='2026-02-11T00:00:00Z',datasets=[dict(identifier=family,distribution=[dict(vintage='2026-02',file_type='quarterly',downloadURL=family)]) for family in ['historical_economic','economic_projections']])
+        def rows(quarter,gdp):
+            return f'{quarter},real_potential_gdp,{gdp}\n{quarter},noncyclical_rate_of_unemployment,4.5\n{quarter},potential_gdp,999999\n'
+        files={'historical_economic':('date,variable,value\n'+rows('2025q4',100)).encode(),
+               'economic_projections':('date,variable,value\n'+rows('2026q1',101)).encode()}
+        frame,meta=parse_cbo(catalog,files)
+        self.assertEqual(frame.real_potential_gdp.tolist(),[100,101])
+        self.assertEqual(meta['updated'],'2026-02-11')
+        with self.assertRaisesRegex(ValueError,'Incomplete'):
+            parse_cbo(catalog,{**files,'economic_projections':files['economic_projections'].replace(b'2026q1',b'2026q2')})
+
+    def test_direct_nber_uses_peak_following_month_and_exclusive_end(self):
+        rows=''.join(f'<tr><td>January {1900+3*i} ({1900+3*i}Q1)</td><td>June {1900+3*i} ({1900+3*i}Q2)</td></tr>' for i in range(30))
+        raw=('<table>'+rows+'<tr><td>February 2020 (2020Q1)</td><td>April 2020 (2020Q2)</td></tr></table>').encode()
+        result=from_nber(raw,datetime(2026,12,13,tzinfo=timezone.utc))
+        self.assertEqual(result['periods'][-1],dict(start='2020-03',end='2020-05'))
+        self.assertEqual(result['through'],'2026-11')
+        ongoing=raw.replace(b'</table>',b'<tr><td>January 2026 (2026Q1)</td><td></td></tr></table>')
+        self.assertEqual(from_nber(ongoing,datetime(2026,12,13,tzinfo=timezone.utc))['periods'][-1],dict(start='2026-02',end='2026-12'))
+        with self.assertRaises(ValueError):from_nber(b'<table><tr><td>Not a cycle table</td></tr></table>')

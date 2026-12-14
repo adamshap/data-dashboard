@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 from release_calendar import Release
 
 EASTERN = ZoneInfo("America/New_York")
-SOURCES = {"Consumer Price Index": "cpi", "Producer Price Index": "ppi"}
+SOURCES = {"Consumer Price Index": "cpi", "Producer Price Index": "ppi",
+           "U.S. Import and Export Price Indexes":"imports"}
 HOSTS = ("https://blsmon1.bls.gov", "https://www.bls.gov")
 
 
@@ -42,13 +43,13 @@ def fetch_month(month):
     raise ValueError(f"BLS price schedule unavailable for {month:%Y-%m}")
 
 
-def expected_prices(now, fetch=fetch_month):
+def expected_prices(now, fetch=fetch_month, include_imports=False):
     this_month = now.astimezone(EASTERN).date().replace(day=1)
     previous_month = (this_month - timedelta(days=1)).replace(day=1)
     with ThreadPoolExecutor(max_workers=2) as pool:
         older, current = pool.map(fetch, (previous_month, this_month))
     result = {}
-    for code in SOURCES.values():
+    for code in ('cpi','ppi','imports') if include_imports else ('cpi','ppi'):
         scheduled = older.get(code, []) + current.get(code, [])
         if not scheduled:
             raise ValueError(f"BLS schedule has no {code.upper()} release")

@@ -18,10 +18,10 @@ import cpi_contributions
 from market_rents import IDS as RENT_IDS,ZILLOW_URL,parse_zillow
 from source_status import sf_needs_refresh,sd_needs_refresh,SD_IDS,SF_CONTRIBUTION_IDS,expectations_due,cpi_needs_refresh,cpi_contributions_needs_refresh,ismi_needs_refresh,PPI_IDS,IMPORT_IDS
 from source_status import ny_sce_needs_refresh
-from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,TREASURY_PAGE,TREASURY_SOURCE,parse_ny,parse_michigan,parse_market,fetch_treasury_breakeven
+from expectations import EXPECTATION_IDS,NY_URL,MICH_URL,MARKET_URL,TREASURY_PAGE,TREASURY_SOURCE,parse_ny,parse_michigan,parse_market,fetch_treasury_breakeven,treasury_market
 from price_pressures import URL as PPM_URL,parse as parse_ppm
 from additional_indicators import SPF_URL,SPF_PCE_URL,BIE_URL,MCT_URL,ISMI_URL,parse_spf,parse_bie,parse_mct,parse_ismi
-from recessions import URL as RECESSION_URL,parse_recessions
+from recessions import URL as RECESSION_URL,parse_recessions,NBER,from_nber
 from source_releases import collect as collect_releases,due as release_dates_due
 from michigan_release import MICHIGAN_HOME
 from broad_indicators import BEA_BROAD_URL,SPF_NEAR_URL,SPF_CORE_NEAR_URL,CLEVELAND_EXPECTATIONS_URL,BROAD_IDS,parse_broad_prices,parse_spf_near,parse_cleveland_expectations
@@ -284,7 +284,7 @@ def run(force=False):
     recession_data=previous.get('recessions')
     if force or check_expectations or recession_data is None:
         try:
-            candidate=parse_recessions(fetch(RECESSION_URL))
+            candidate=from_nber(fetch(NBER))
             if recession_data and candidate['through']<recession_data['through']:raise ValueError('Recession source regressed')
             recession_data=candidate
         except Exception as exc:
@@ -307,14 +307,16 @@ def run(force=False):
     # Independent release families: do not wait for CPI or the later BEA release.
     # Six-hour refreshes also pick up revisions within the current reference month.
     for label,ids,url,parser,sheet in [('PPI',PPI_IDS,PPI_URL,parse_ppi,'PPI price indexes'),('Import prices',IMPORT_IDS,IMPORT_URL,parse_imports,'Import price indexes')]:
-        expected=ppi_expected if label=='PPI' else str(period)
+        expected=ppi_expected if label=='PPI' else os.environ.get('IMPORT_EXPECTED','')
         if force or check_expectations or any(key not in gathered or gathered[key]['through']<expected for key in ids):
             def price_task(url=url,parser=parser,sheet=sheet,label=label,expected=expected):
-                try:raw=fetch(url)
-                except (URLError,TimeoutError,ConnectionError):
-                    mapping={'PPIFIS':'WPSFD4','PPIFID':'WPUFD4','WPSFD49116':'WPSFD49116','WPUFD49116':'WPUFD49116'} if label=='PPI' else {'IR':'EIUIR','IREXFUELS':'EIUIREXFUELS'}
-                    raw=direct_bls_prices(saved_indexes.get(sheet),mapping,expected if label=='PPI' else None)
+                mapping={'PPIFIS':'WPSFD4','PPIFID':'WPUFD4','WPSFD49116':'WPSFD49116','WPUFD49116':'WPUFD49116'} if label=='PPI' else {'IR':'EIUIR','IREXFUELS':'EIUIREXFUELS'}
+                try:raw=direct_bls_prices(saved_indexes.get(sheet),mapping,expected or None)
+                except (OSError,ValueError) as error:
+                    print('Direct BLS price refresh unavailable; trying the validated FRED source: '+str(error),flush=True)
+                    raw=fetch(url)
                 values,frame=parser(raw)
+                if expected and any(s['through']<expected for s in values):raise ValueError('Price source has not published required reference month '+expected)
                 saved_indexes[sheet]=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str))
                 return values
             tasks.append((label,price_task))
@@ -335,17 +337,19 @@ def run(force=False):
         def bls():
             # FRED graph exports silently truncate large series requests.
             # Fetch bounded batches and validate the complete combined schema.
-            try:joined=pd.concat([csv(fetch(url)) for url in BLS_URLS],axis=1).sort_index()
-            except (URLError,TimeoutError,ConnectionError):
-                mapping={fred:bls.strip() for spec in BLS_SPECS for fred,bls in zip(spec[2:4],spec[4].split('/'))}
-                joined=csv(direct_bls_prices(saved_indexes.get('BLS price indexes'),mapping,cpi_expected))
+            mapping={fred:bls.strip() for spec in BLS_SPECS for fred,bls in zip(spec[2:4],spec[4].split('/'))}
+            try:joined=csv(direct_bls_prices(saved_indexes.get('BLS price indexes'),mapping,cpi_expected))
+            except (OSError,ValueError) as error:
+                print('Direct BLS CPI refresh unavailable; trying the validated FRED source: '+str(error),flush=True)
+                joined=pd.concat([csv(fetch(url)) for url in BLS_URLS],axis=1).sort_index()
             values,frame=parse_bls(joined.rename_axis('date').to_csv().encode())
+            if any(s['through']<cpi_expected for s in values):raise ValueError('CPI source has not published required reference month '+cpi_expected)
             saved_indexes['BLS price indexes']=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str));return values
         tasks.extend([('BLS',bls),('Median CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/mcpi_revised.csv'))]),('Trimmed CPI',lambda:[parse_median_cpi(fetch(CLEVELAND+'mediancpi/trim_revised.csv'),True)]),('Atlanta Fed',lambda:parse_atlanta(fetch(ATLANTA)))])
     if check_expectations or ny_sce_needs_refresh(gathered,datetime.now(timezone.utc)):
         tasks.append(('Expectations · NY Fed',lambda:parse_ny(fetch(NY_URL))))
     if check_expectations:
-        tasks.extend([('Expectations · Michigan',lambda:parse_michigan(fetch(MICH_URL),fetch(MICHIGAN_HOME))),('Expectations · Markets',lambda:parse_market(fetch(MARKET_URL))),('Expectations · Treasury breakeven',lambda:fetch_treasury_breakeven(fetch))])
+        tasks.extend([('Expectations · Michigan',lambda:parse_michigan(fetch(MICH_URL),fetch(MICHIGAN_HOME))),('Expectations · Markets',lambda:treasury_market(previous,download=fetch)),('Expectations · Treasury breakeven',lambda:fetch_treasury_breakeven(fetch))])
         def broad():
             values,frame=parse_broad_prices(fetch(BEA_BROAD_URL))
             saved_indexes['BEA broad price indexes']=frame

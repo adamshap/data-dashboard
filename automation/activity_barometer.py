@@ -156,10 +156,16 @@ def potential(raw,metadata):
     values=pd.Series(pd.to_numeric(frame.GDPPOT,errors='raise').to_numpy(),index=q).dropna()
     if values.empty or values.index.has_duplicates or not values.index.is_monotonic_increasing or (values<=0).any():raise ValueError('Invalid CBO potential GDP')
     if not values.index.equals(pd.period_range(values.index[0],values.index[-1],freq='Q-DEC')):raise ValueError('CBO potential GDP gaps')
-    updated=day(text(match(r'class="series-meta-updated-date">([^<]+)',metadata)))
+    updated=metadata['updated'] if isinstance(metadata,dict) else day(text(match(r'class="series-meta-updated-date">([^<]+)',metadata)))
     if updated>datetime.now(timezone.utc).date().isoformat():raise ValueError('Future CBO update date')
     growth=((values/values.shift(1))**4-1)*100
-    return dict(updated=updated,url=POTENTIAL_PAGE,growth={str(k):float(v) for k,v in growth.dropna().items()})
+    return dict(updated=updated,url=metadata['url'] if isinstance(metadata,dict) else POTENTIAL_PAGE,
+                growth={str(k):float(v) for k,v in growth.dropna().items()})
+
+def load_potential():
+    from cbo_economic import csv
+    raw,metadata=csv('GDPPOT')
+    return potential(raw,metadata)
 
 def dial_position(value,benchmark,scale):
     gap=value-benchmark
@@ -188,7 +194,7 @@ def run(rebuild=False,output_dir=None,*,quarters_ahead=0):
     raw=(ROOT/'spending-data.json').read_bytes();data=json.loads(raw)
     validate_input_vintage(data,as_of)
     version=json.loads((ROOT/'spending-manifest.json').read_text(encoding='utf8'))['version']
-    cbo=potential(fetch(POTENTIAL_URL),fetch(POTENTIAL_PAGE).decode('utf8',errors='replace'))
+    cbo=load_potential()
     forecast=quarters_ahead==1
     method=NEXT_QUARTER_METHOD if forecast else METHOD
     quarter=str(pd.Period(as_of,freq='Q-DEC')+quarters_ahead)

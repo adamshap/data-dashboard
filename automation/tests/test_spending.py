@@ -212,7 +212,7 @@ class SpendingTests(unittest.TestCase):
         news['through']=str(next_month)
         news['_rates']={h:pd.Series(v+[.2 if h=='reported' else np.nan],index=pd.period_range(old['dates'][0],next_month,freq='M')) for h,v in news['rates'].items()}
         def fetch(url):
-            if url in sp.PRODUCTION_URLS:raise OSError('temporary outage')
+            if url in sp.PRODUCTION_URLS or url.startswith('https://www.federalreserve.gov/releases/g17/ipdisk/'):raise OSError('temporary outage')
             return b'fixture'
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);(root/'spending-data.json').write_text(json.dumps(old))

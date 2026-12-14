@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import urllib.request
+from urllib.parse import urlsplit,parse_qs
 import numpy as np
 import pandas as pd
 from update import rates, clean
@@ -770,7 +771,12 @@ def run(cache=None):
     cache_names.update({url:'production-'+str(i)+'.csv' for i,url in enumerate(PRODUCTION_URLS)})
     def get_source(url):
         path=Path(cache)/cache_names[url] if cache and url in cache_names else None
-        return path.read_bytes() if path and path.exists() else download(url)
+        if path and path.exists():return path.read_bytes()
+        if urlsplit(url).path=='/graph/fredgraph.csv':
+            from direct_activity import SUPPORTED,csv_for_url
+            codes=parse_qs(urlsplit(url).query).get('id',[''])[0].split(',')
+            if set(codes)<=SUPPORTED:return csv_for_url(url)
+        return download(url)
     cached_workbook=lru_cache(maxsize=3)(get_source)
     def get(url):
         return cached_workbook(url) if url in (BEA_PCE,BEA_GDP,BEA_INVESTMENT) else get_source(url)

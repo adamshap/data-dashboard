@@ -49,6 +49,16 @@ class BLSPriceReleaseTests(unittest.TestCase):
                                                   'ppi': '2026-05' if cpi_first else '2026-06'})
                 self.assertEqual(check(16, 31), {'cpi': '2026-06', 'ppi': '2026-06'})
 
+    def test_import_prices_wait_for_their_own_release(self):
+        previous=parse_schedule(release('U.S. Import and Export Price Indexes','Tuesday, November 17, 2026','October 2026'))
+        current=parse_schedule(release('U.S. Import and Export Price Indexes','Tuesday, December 15, 2026','November 2026'))
+        for code,name in [('cpi','Consumer Price Index'),('ppi','Producer Price Index')]:
+            previous.update(parse_schedule(release(name,'Tuesday, November 10, 2026','October 2026')))
+            current.update(parse_schedule(release(name,'Thursday, December 10, 2026','November 2026')))
+        fetch=lambda month:previous if month.month==11 else current
+        self.assertEqual(expected_prices(datetime(2026,12,13,15,tzinfo=timezone.utc),fetch,True),{'cpi':'2026-11','ppi':'2026-11','imports':'2026-10'})
+        self.assertEqual(expected_prices(datetime(2026,12,15,13,31,tzinfo=timezone.utc),fetch,True)['imports'],'2026-11')
+
     def test_recovery_prioritizes_missing_bls_release_and_avoids_duplicate_run(self):
         now = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
         prior = {'createdAt': '2026-12-10T14:40:00+00:00', 'status': 'completed',

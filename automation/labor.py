@@ -17,6 +17,7 @@ from source_releases import text, day
 from pressure_indicators import SHORTAGE_URL,SHORTAGE_PAGE,LABOR_SHORTAGE,parse_shortages
 from browser_data import public_labor_snapshot
 from fred_download import read as read_source,DownloadBudget
+from bls_labor import bls_id,refresh as refresh_bls,request_batch as bls_request
 
 ROOT=Path(__file__).resolve().parents[1]
 ATLANTA='https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/wage-growth-tracker/wage-growth-data.xlsx'
@@ -40,6 +41,7 @@ def observation_month():
     return pd.Period(pd.Timestamp.now(tz='America/New_York').strftime('%Y-%m'),freq='M')
 
 def fetch(url):
+    if isinstance(url,urllib.request.Request):return read_source(url,timeout=40)
     headers={'User-Agent':'Economic-data-dashboard/1.0','Cache-Control':'no-cache'}
     if urlsplit(url).hostname=='api.github.com' and os.environ.get('GH_TOKEN'):
         headers['Authorization']='Bearer '+os.environ['GH_TOKEN']
@@ -455,21 +457,55 @@ def run(cache=None):
         if path:path.parent.mkdir(exist_ok=True,parents=True);path.write_bytes(result)
         return result
     gathered={s['id']:{**s,'_levels':pd.Series(s['levels'],index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float),'_rates':{k:pd.Series(v,index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float) for k,v in s['rates'].items()}} for s in previous.get('series',[]) if '(DISCONTINUED)' not in s['name'] and s['id'] not in EXCLUDED_ATLANTA}
+    direct_releases={}
     for key in ('icsa','ccsa'):
         if key in gathered and gathered[key].get('unit')=='persons':
             gathered[key]=fred_item(next(s for s in catalog if s['id']==key),gathered[key]['_levels'])
     if 'nrou' in gathered and gathered['nrou']['through']>str((observation_month().asfreq('Q')-1).asfreq('M')):
         del gathered['nrou'] # Never preserve a previously included projected quarter.
     def batch(specs):
-        url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(s['code'] for s in specs)
-        values=fred_values(get(url),specs)
-        return [fred_item(s,values[s['id']]) for s in specs if s['kind']!='deflator'],values
-    batches=[catalog[i:i+8] for i in range(0,len(catalog),8)]
+        direct=[s for s in specs if bls_id(s['code'])]
+        other=[s for s in specs if not bls_id(s['code'])]
+        values=refresh_bls(direct,previous,lambda ids:bls_request(ids,fetch)) if direct else {}
+        if other:
+            from cbo_economic import csv as cbo_csv
+            for spec in other:
+                if spec['code']=='NROU':
+                    raw,meta=cbo_csv('NROU',get);values.update(fred_values(raw,[spec]))
+                    direct_releases[spec['id']]=dict(date=meta['updated'],url=meta['url'],kind=meta['kind'],period=str(values[spec['id']].last_valid_index()))
+                elif spec['code'] in ('ICSA','CCSA'):
+                    continue # One independent DOL task refreshes both claims series.
+                else:
+                    url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+spec['code']
+                    values.update(fred_values(get(url),[spec]))
+        items=[]
+        for s in specs:
+            if s['kind']=='deflator' or s['id'] not in values:continue
+            item=fred_item(s,values[s['id']])
+            if bls_id(s['code']):
+                url='https://data.bls.gov/timeseries/'+bls_id(s['code'])
+                item['definition']=item['definition'].replace('https://fred.stlouisfed.org/series/'+s['code'],url)
+                item['source_url']=url
+            if s['id'] in direct_releases:
+                item['_release']=direct_releases[s['id']]
+                item['source_url']=direct_releases[s['id']]['url']
+                item['definition']=item['definition'].replace('https://fred.stlouisfed.org/series/'+s['code'],item['source_url'])
+            items.append(item)
+        return items,values
+    bls_catalog=[s for s in catalog if bls_id(s['code'])]
+    fred_catalog=[s for s in catalog if not bls_id(s['code'])]
+    batches=[bls_catalog[i:i+20] for i in range(0,len(bls_catalog),20)]+[[s] for s in fred_catalog if s['code'] not in ('ICSA','CCSA')]
     def safe(task):
         label,fn=task
         try:return label,fn(),None
         except Exception as exc:return label,None,str(exc)
     tasks=[('FRED '+','.join(s['code'] for s in chunk),lambda chunk=chunk:batch(chunk)) for chunk in batches]
+    def claims():
+        from dol_claims import refresh
+        values,records=refresh(previous,get)
+        return [{**fred_item(s,values[s['id']]),'_release':records[s['id']], 'source_url':records[s['id']]['url']}
+                for s in catalog if s['code'] in ('ICSA','CCSA')]
+    tasks.append(('DOL weekly claims',claims))
     tasks.append(('Atlanta wage tracker',lambda:parse_atlanta(get(ATLANTA))))
     tasks.append(('Census labor shortages',lambda:qpc_updates(previous,get)))
     tasks.append(('Caldara labor shortages',lambda:parse_caldara_labor(get(SHORTAGE_URL))))
@@ -617,7 +653,7 @@ def run(cache=None):
         period=s.get('source_period',s['through'])
         if gathered[s['id']].get('_release') is False:return s['id'],verified_prior(s)
         candidate=gathered[s['id']].get('_release') or verified_prior(s) or releases.get(s['source'])
-        if s.get('code') in catalog_codes and (not candidate or candidate.get('kind')!='Released'):
+        if s.get('code') in catalog_codes and not gathered[s['id']].get('_release') and (not candidate or candidate.get('kind')!='Released'):
             try:candidate=metadata(s)
             except Exception:candidate=verified_prior(s)
         return s['id'],candidate if candidate and candidate['period']==period else None

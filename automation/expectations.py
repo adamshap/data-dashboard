@@ -4,6 +4,8 @@ import re
 from urllib.parse import urljoin
 import pandas as pd
 from openpyxl import load_workbook
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from michigan_release import with_latest_release
 
 NY_URL='https://www.newyorkfed.org/medialibrary/interactives/sce/sce/downloads/data/frbny-sce-data.xlsx'
@@ -110,4 +112,42 @@ def parse_market(raw):
             'Treasury market-based inflation compensation, '+horizon.lower()+'. Includes inflation risk and liquidity premiums; not a pure survey expectation. Daily FRED quotes are averaged within each month; the latest month may be partial. Rates are quoted annual percentages, not price indexes.',as_of.date().isoformat())
         s.update(code=code,aggregation='Monthly mean of daily quotes')
         result.append(s)
+    return result
+
+
+def treasury_market(previous,year=None,get=None,download=None):
+    """Same-day nominal/TIPS spreads from Treasury; retain earlier verified months."""
+    from financial_fiscal import yield_file
+    if get is None:get=(lambda kind,year:yield_file(kind,year,download=download)) if download else yield_file
+    year=year or datetime.now(ZoneInfo('America/New_York')).year
+    nominal={};real={}
+    for at in (year-1,year):
+        nominal.update(get('daily_treasury_yield_curve',at))
+        real.update(get('daily_treasury_real_yield_curve',at))
+    rows=[]
+    for date in sorted(nominal.keys() & real.keys()):
+        if any(nominal[date].get(term) is None or real[date].get(term) is None for term in ('5 yr','10 yr')):continue
+        five=round(nominal[date]['5 yr']-real[date]['5 yr'],2)
+        ten=round(nominal[date]['10 yr']-real[date]['10 yr'],2)
+        forward=100*((1+ten/100)**2/(1+five/100)-1)
+        rows.append((date,five,ten,round(forward,2)))
+    if not rows:raise ValueError('Treasury nominal and TIPS calendars do not overlap')
+    frame=pd.DataFrame(rows,columns=['observation_date','T5YIE','T10YIE','T5YIFR'])
+    result=parse_market(frame.to_csv(index=False).encode())
+    old={s['id']:s for s in previous['series']}
+    for item in result:
+        recent=item['_rates']['reported'];prior=old.get(item['id'])
+        if prior is None:raise ValueError('Verified breakeven history required')
+        history=pd.Series(prior['rates']['reported'],index=pd.PeriodIndex(previous['dates'],freq='M'),dtype=float)
+        overlap=pd.concat([history.rename('old'),recent.rename('new')],axis=1).dropna().tail(12)
+        if overlap.empty or ((overlap['old']-overlap['new']).abs()>.04).any():
+            raise ValueError('Treasury/FRED breakeven alignment changed: '+item['id'])
+        if recent.last_valid_index()<pd.Period(prior['through'],freq='M'):raise ValueError('Treasury breakeven source regressed')
+        values=recent.combine_first(history).dropna().sort_index()
+        item['source']='U.S. Treasury · Nominal/TIPS spreads'
+        item['source_url']='https://home.treasury.gov/resource-center-data-chart-center/interest-rates'
+        item['definition']=('Market inflation compensation calculated from same-day Treasury nominal par yields less TIPS par yields. '
+            'The 5y5y forward compounds the 5- and 10-year spreads. Monthly means of available trading days; the current month can be partial. '
+            'Earlier verified FRED history is retained. Includes risk and liquidity premiums; not a pure survey expectation.')
+        item['_rates']['reported']=values
     return result

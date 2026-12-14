@@ -5,7 +5,7 @@ and approximate publication lags, not archived real-time forecasts.
 """
 from pathlib import Path
 from time import sleep
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from io import BytesIO, StringIO
@@ -239,11 +239,11 @@ def fetch_productivity():
     for attempt in range(attempts):
         try:
             return fetch(urls[attempt % len(urls)])
-        except HTTPError as error:
-            if error.code not in (403, 429, 500, 502, 503, 504):
+        except (HTTPError, URLError, TimeoutError, ConnectionError) as error:
+            if isinstance(error, HTTPError) and error.code not in (403, 429, 500, 502, 503, 504):
                 raise
-            error.close()
-            if (error.code == 403 or attempt + 1 == attempts) and bls_error is None:
+            if isinstance(error, HTTPError):error.close()
+            if bls_error is None:
                 try:
                     raw=fetch_bls_productivity()
                     print('Using the BLS productivity index directly after FRED download failed.',flush=True)
@@ -256,7 +256,7 @@ def fetch_productivity():
                     f"FRED OPHNFB productivity download failed after {attempts} attempts: {error}; BLS: {bls_error}"
                 ) from error
             delay = delays[attempt]
-            print(f"FRED OPHNFB returned HTTP {error.code} on attempt {attempt + 1}/{attempts}; "
+            print(f"FRED OPHNFB failed ({error}) on attempt {attempt + 1}/{attempts}; "
                   f"retrying in {delay} seconds.", flush=True)
             sleep(delay)
 

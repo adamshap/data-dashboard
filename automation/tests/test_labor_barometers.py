@@ -57,6 +57,16 @@ class LaborBarometerTests(unittest.TestCase):
                              ['1947-10-01,4.1','1948-01-01,5.0'])
             sleep.assert_not_called()
 
+    def test_productivity_timeout_uses_bls_without_waiting_for_five_http_retries(self):
+        from labor_barometers import fetch_productivity
+        with patch('labor_barometers.fetch',side_effect=TimeoutError('offline')) as fred, \
+             patch('labor_barometers.fetch_bls_productivity',return_value=b'official BLS') as bls, \
+             patch('labor_barometers.sleep') as pause:
+            self.assertEqual(fetch_productivity(),b'official BLS')
+        self.assertEqual(fred.call_count,1)
+        bls.assert_called_once()
+        pause.assert_not_called()
+
     def test_eci_targets_next_released_quarter_and_live_vintage(self):
         d=self.fixture();dates=pd.period_range('2025-01','2026-12',freq='M')
         y,available,periods=targets(d,dates,'wage')

@@ -4,6 +4,48 @@ from threading import Lock
 from urllib import request
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from urllib.parse import parse_qs,urlencode
+import csv,json,os
+from io import StringIO
+
+
+def api_csv(source, timeout):
+    """Official keyed API alternative; never print a URL containing the key."""
+    key=os.environ.get('FRED_API_KEY')
+    parts=urlsplit(source.full_url)
+    if not key or parts.hostname!='fred.stlouisfed.org' or parts.path!='/graph/fredgraph.csv':return None
+    query=parse_qs(parts.query);codes=query.get('id',[''])[0].split(',')
+    if not all(code and code.replace('_','').isalnum() for code in codes):raise ValueError('Invalid FRED series identifier')
+    columns={};dates=set()
+    for code in codes:
+        args=dict(api_key=key,file_type='json',series_id=code,sort_order='asc',limit=100000)
+        for original,target in [('cosd','observation_start'),('coed','observation_end')]:
+            if original in query:args[target]=query[original][0]
+        url='https://api.stlouisfed.org/fred/series/observations?'+urlencode(args)
+        for delay in (5, 15, None):
+            try:
+                with request.urlopen(request.Request(url,headers={'User-Agent':'Economic-data-dashboard/1.0'}),timeout=timeout) as response:
+                    result=json.load(response)
+                break
+            except HTTPError as error:
+                code_status=error.code;error.close()
+                if delay is None or code_status not in (429,500,502,503,504):
+                    raise URLError(f'FRED API returned HTTP {code_status} for {code}') from None
+            except (URLError,TimeoutError,ConnectionError):
+                if delay is None:raise URLError(f'FRED API temporarily unavailable for {code}') from None
+            print(f'FRED API request for {code} failed; retrying in {delay} seconds.',flush=True)
+            sleep(delay)
+        points=result.get('observations')
+        if not points or result.get('count',len(points))!=len(points):raise ValueError('Incomplete FRED API observations: '+code)
+        values={}
+        for row in points:
+            date=row['date'];value=row['value']
+            if date in values:raise ValueError('Duplicate FRED API date: '+code)
+            values[date]=value;dates.add(date)
+        columns[code]=values
+    output=StringIO();writer=csv.writer(output,lineterminator='\n');writer.writerow(['observation_date',*codes])
+    for date in sorted(dates):writer.writerow([date,*[columns[code].get(date,'.') for code in codes]])
+    return output.getvalue().encode()
 
 
 class DownloadBudget:
@@ -31,6 +73,8 @@ class DownloadBudget:
 
 
 def read(source, timeout):
+    alternate=api_csv(source,timeout)
+    if alternate is not None:return alternate
     host = urlsplit(source.full_url).hostname
     delays = (5, 15, None) if host in ("fred.stlouisfed.org", "apps.bea.gov") else (None,)
     for delay in delays:

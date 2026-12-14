@@ -21,10 +21,10 @@ now=datetime.now(timezone.utc)
 previous_month=f'{now.year-1}-12' if now.month==1 else f'{now.year}-{now.month-1:02}'
 extra={s['id']:s for s in state['series']}
 try:
-    bls=expected_prices(now)
+    bls=expected_prices(now,include_imports=True)
 except ValueError as exc:
     print(f'{exc}; checking the official data feeds directly.')
-    bls={'cpi':previous_month,'ppi':previous_month}
+    bls={'cpi':previous_month,'ppi':previous_month,'imports':min((extra.get(key,{}).get('through','') for key in IMPORT_IDS),default='')}
 detail=json.loads((root/'cpi-detail-manifest.json').read_bytes())
 archive=json.loads((root/'automation/pce-first-releases.json').read_bytes())
 cpi_pending=cpi_needs_refresh(extra,max(bls['cpi'],state.get('cpi_through','')))
@@ -32,7 +32,7 @@ ppi_pending=any(extra.get(key,{}).get('through','')<bls['ppi'] for key in PPI_ID
 vintages_pending=any(bls[release] and bls[release] not in archive[key]['observations']
                      for release, keys in (('cpi', ('cpi','core_cpi')), ('ppi', ('ppi','ppi_ex_food_energy')))
                      for key in keys)
-imports_pending=any(extra.get(key,{}).get('through','')<previous_month for key in IMPORT_IDS)
+imports_pending=any(extra.get(key,{}).get('through','')<bls['imports'] for key in IMPORT_IDS)
 detail_pending=detail['through']<bls['cpi']
 cpi_contributions_pending=cpi_contributions_needs_refresh(extra,extra.get('cpi',{}).get('through',''))
 median_pending='median_pce' not in extra or extra['median_pce']['through']<gate.get('expected_month','')
@@ -56,3 +56,4 @@ if os.environ.get('GITHUB_OUTPUT'):
         output.write('fetch_cpi_detail='+str(detail_pending).lower()+'\n')
         output.write('cpi_expected='+bls['cpi']+'\n')
         output.write('ppi_expected='+bls['ppi']+'\n')
+        output.write('imports_expected='+bls['imports']+'\n')

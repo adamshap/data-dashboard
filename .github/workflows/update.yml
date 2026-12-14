@@ -22,6 +22,8 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
     timeout-minutes: 20
     concurrency:
       group: inflation-data-update
@@ -68,6 +70,7 @@ jobs:
           CPI_EXPECTED: ${{ steps.calendar.outputs.cpi_expected }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
           PPI_EXPECTED: ${{ steps.calendar.outputs.ppi_expected }}
+          IMPORT_EXPECTED: ${{ steps.calendar.outputs.imports_expected }}
         run: |
           if [ "$FORCE" = "true" ]; then
             python automation/report_refresh.py "Official inflation release refresh" python -u automation/update_all.py --force

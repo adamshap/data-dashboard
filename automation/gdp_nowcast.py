@@ -149,7 +149,8 @@ def run(destination,cache=None,as_of=None,rebuild=False):
     version = json.loads((ROOT/'spending-manifest.json').read_bytes())['version']
     raw = download(cache)
     late = pending_release_forecast(raw,now)
-    cbo = potential(fetch(POTENTIAL_URL),fetch(POTENTIAL_PAGE).decode('utf8',errors='replace'))
+    from activity_barometer import load_potential
+    cbo = load_potential()
     source = hashlib.sha256(b''.join(raw.values())+as_of.isoformat().encode()+version.encode()+
                             json.dumps(cbo,sort_keys=True).encode()+json.dumps(late,sort_keys=True).encode()+
                             Path(__file__).read_bytes())

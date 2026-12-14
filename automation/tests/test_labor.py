@@ -200,7 +200,7 @@ class LaborTests(unittest.TestCase):
             self.assertEqual(r['period'],s.get('source_period',s['through']),s['id'])
             self.assertRegex(r['date'],r'^\d{4}-\d{2}-\d{2}$')
             self.assertTrue(r['url'].startswith('https://'))
-        if 'nrou' in records:self.assertEqual(records['nrou']['kind'],'FRED updated')
+        if 'nrou' in records:self.assertIn(records['nrou']['kind'],('FRED updated','Catalog updated'))
         if 'indeed_overall' in records:self.assertEqual(records['indeed_overall']['kind'],'Data updated')
         if {'real_ces0500000003','ces0500000003'}<=records.keys() and 'cpiaucsl' in d['input_releases']:
             self.assertEqual(records['real_ces0500000003']['date'],max(records['ces0500000003']['date'],d['input_releases']['cpiaucsl']['date']))

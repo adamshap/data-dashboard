@@ -61,6 +61,9 @@ FISCAL_GROUPS = ("Budget balance", "Federal receipts", "Federal outlays", "Feder
 
 
 def fetch(url):
+    if isinstance(url,str) and url.startswith('https://fred.stlouisfed.org/graph/fredgraph.csv'):
+        from fred_download import read
+        return read(Request(url,headers={'User-Agent':'Economic-data-dashboard/1.0'}),timeout=25)
     for attempt in range(3):
         try:
             request = url if isinstance(url, Request) or url.startswith("https://fred.stlouisfed.org/") else Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -131,10 +134,10 @@ def monthly_average(values):
     return {rows[-1][0]: mean(value for _, value in rows) for rows in buckets.values()}
 
 
-def yield_file(kind, year):
+def yield_file(kind, year, download=fetch):
     url = f"{TREASURY}/daily-treasury-rates.csv/{year}/all?" + urlencode(
         {"type": kind, "field_tdr_date_value": year, "_format": "csv"})
-    rows = csv_rows(fetch(url))
+    rows = csv_rows(download(url))
     return {datetime.strptime(row["Date"], "%m/%d/%Y").date().isoformat():
             {key.lower(): numeric(value) for key, value in row.items() if key and key != "Date"}
             for row in rows}

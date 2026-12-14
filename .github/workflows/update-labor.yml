@@ -26,6 +26,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
     timeout-minutes: 45
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
@@ -68,6 +70,7 @@ jobs:
         run: |
           python automation/validate_barometers.py --group labor
           git add automation/murray-vidangos.json employment-barometer.json automation/employment-barometer-state.json automation/payroll-consensus.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
+          if [ -f automation/dol-claims-weekly.json ]; then git add automation/dol-claims-weekly.json; fi
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
