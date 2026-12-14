@@ -20,7 +20,8 @@
    ```
 
    Use `HEAD` for local uncommitted changes, or an earlier commit for committed
-   changes. CI uses `HEAD^` with two commits checked out. Every feature group
+   changes. Publication CI compares the complete push/PR change range and uses
+   that same baseline again after deployment. Every feature group
    contributes a safety case. All new/edited regression cases are included,
    without a size cap, plus neighboring cases and clarification/refusal controls.
    Changed lookup modules and chart-edit code also add the complete related
