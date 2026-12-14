@@ -12375,7 +12375,8 @@ function initChartCommands() {
         const plotted=data ? plottedFormatContext() : {};
         const stack=data ? stackedChartDatasets().map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId))) : [];
         const removed=data ? removedComponentSuggestions("Add the").map(value=>value.slice(8)) : [];
-        const reply=parser.complete(current,{...plotted,stack,removed,hasGap:gapIndex()>=0});
+        const reply=parser.complete(current,{...plotted,stack,removed,hasGap:gapIndex()>=0,
+          canAverage:!scatterView&&!briefingView&&chartSeries().length>0});
         if (request.signal.aborted || input.readOnly || input.value!==current) return;
         prediction=failed ? "" : reply.suffix;
         syncPrediction();

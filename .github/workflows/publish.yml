@@ -45,6 +45,7 @@ jobs:
           node automation/tests/check_axis_requests.mjs
           node automation/tests/check_interactions.mjs 5000
           node automation/tests/check_interactions_round2.mjs 5000
+          node automation/tests/check_financial_catalog.mjs
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js
@@ -81,6 +82,7 @@ jobs:
         run: |
           python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
           python automation/tests/check_label_deletion.py --channel chrome --site _site
+          python automation/tests/check_command_suggestions.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
         timeout-minutes: 45
         run: |
@@ -179,6 +181,7 @@ jobs:
           VIEWPORT: ${{ matrix.viewport }}
         run: |
           python automation/chart_genie_parser.py
+          python automation/tests/check_command_suggestions.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT"
           if [ "$VIEWPORT" = desktop ]; then
             python automation/tests/check_label_deletion.py --channel chrome --release "$EXPECTED_RELEASE"
           fi

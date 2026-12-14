@@ -1,0 +1,51 @@
+"""Click and submit actual completions; verify the resulting benchmark lines."""
+import argparse
+from pathlib import Path
+import re
+from playwright.sync_api import sync_playwright
+from check_chart_genie_requests import SITE,route_site,wait_for_release
+
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--site',type=Path);p.add_argument('--release')
+    p.add_argument('--channel',default='chrome');p.add_argument('--viewport',default='desktop')
+    args=p.parse_args()
+    if args.release:wait_for_release(args.release)
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(channel=args.channel)
+        context=browser.new_context(viewport={'width':390 if args.viewport=='mobile' else 1280,'height':900})
+        context.add_init_script("localStorage.setItem('skipgc','t')")
+        context.route('**/*goatcounter*',lambda r:r.abort())
+        if args.site:route_site(context,args.site)
+        page=context.new_page();page.goto(SITE+'chart-genie.html',wait_until='domcontentloaded')
+        page.wait_for_function("typeof chart!=='undefined'&&chart?.data.datasets.length&&appliedCatalogs.length>=10",timeout=90000)
+        page.evaluate("reportChartSubmission=(text,status,reason)=>{window.__uiSubmission={text,status,reason};}")
+        field=page.locator('#chart-command')
+        def submit(text=None):
+            if text is not None:field.fill(text)
+            page.evaluate('window.__uiSubmission=null')
+            page.locator('#chart-command').press('Enter')
+            page.wait_for_function('window.__uiSubmission!==null',timeout=30000)
+            result=page.evaluate('window.__uiSubmission')
+            assert result['status']=='worked',result
+        for lead in ['show','plot','display']:
+            submit('show CPI')
+            field.fill(lead)
+            choice=page.get_by_role('button',name=lead+' historical averages',exact=True)
+            choice.wait_for(timeout=15000);choice.click()
+            assert field.input_value()==lead+' historical averages'
+            submit()
+            assert page.evaluate("chartAnalysis.some(a=>a.selectedAverage)&&chart.data.datasets.some(d=>d.isAnalysis&&d.data.some(Number.isFinite))"),lead
+        # Fresh selections and additions use stable finance IDs, including a typo.
+        for request in ['show bond premium','show excess bond premium','show excess bond premum']:
+            submit(request)
+            assert page.evaluate("selected.includes('excess_bond_premium')&&chart.data.datasets.some(d=>d.seriesId==='excess_bond_premium'&&d.data.some(Number.isFinite))"),request
+        submit('show CPI vs unemployment');submit('show as scatter')
+        field.fill('show')
+        page.wait_for_timeout(600)
+        assert page.get_by_role('button',name='show historical averages',exact=True).count()==0
+        print('Clicked completions, historical averages, bond premiums and scatter context passed.')
+        browser.close()
+
+
+if __name__=='__main__':main()
