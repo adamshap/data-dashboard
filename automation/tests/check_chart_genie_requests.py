@@ -102,15 +102,16 @@ def check_result(result, expected):
 
 
 def run_case(page, case, url):
-    # Start on a fresh chart so a previous edit cannot satisfy a check.
-    if page.url.startswith(SITE):
+    # Pages redirects to the custom domain. Reset the chart on its actual
+    # origin, including when the last case left only a derived series.
+    if urlsplit(page.url).path.endswith("/chart-genie.html"):
         page.evaluate("""() => {
             if (typeof rememberViewPreferences === "function")
                 window.removeEventListener("pagehide", rememberViewPreferences);
             sessionStorage.clear();
         }""")
     page.goto(url, wait_until="domcontentloaded")
-    page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length >= 6", timeout=60_000)
+    page.wait_for_function("typeof chart !== 'undefined' && chart?.data?.datasets?.length && appliedCatalogs.length >= 6", timeout=60_000)
     for request in case.get("setup", []):
         setup = page.evaluate(SNAPSHOT, request)
         if setup["error"] or setup["clarifies"]:
