@@ -64,10 +64,16 @@ jobs:
           python automation/package_site.py --output _site
           node automation/tests/test_data_loader.js _site
           node automation/tests/test_chart_renderer.js _site
+      - name: Stage ISMI and supply-demand dashboards
+        run: |
+          python -m unittest discover -s automation/tests -p test_companion_dashboards.py
+          python automation/companion_dashboards.py --output _site
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Check dashboard navigation stability
-        run: python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json
+        run: |
+          python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json
+          python automation/tests/check_companion_dashboards.py --channel chrome --site _site
       - name: Check contextual Chart Genie edits
         run: |
           node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"

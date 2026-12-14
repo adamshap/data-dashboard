@@ -4,6 +4,14 @@ A compact, static dashboard of official PCE and CPI inflation indicators and inf
 
 ## Data
 
+ISMI and supply/demand are also published at `https://econheatmap.org/ismi/` and
+`https://econheatmap.org/supply-demand/`. The publisher stages each original
+dashboard's public, immutable release manifest and data files together. The
+original repositories and their release-calendar jobs remain authoritative.
+The recovery job checks for newer companion data or interface releases every
+30 minutes and republishes them, with the existing cooldown and retry behavior.
+Old GitHub Pages addresses remain available.
+
 BEA underlying-detail tables 2.3.4U and 2.4.4U provide official seasonally adjusted aggregate price indexes. All changes use index ratios and geometric compounding. Core goods and core services use the official aggregates, never subtraction of chain-type indexes. Core services excludes energy; food excludes restaurant meals. Housing excludes utilities.
 
 Dallas Fed supplies rounded one-, six- and twelve-month annual inflation rates. Its monthly change is derived from the one-month annual rate; the unsupported three-month rate remains blank. Each source has its own reference month. Excel contains all rates, underlying BEA indexes and definitions; CSV contains all rates. The on-chart CSV contains the selected indicators and date range.

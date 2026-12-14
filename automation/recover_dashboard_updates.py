@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from dashboard_data_revision import REVISION_FILE, data_revision
 from bls_price_calendar import expected_prices
 from source_status import ny_sce_retry_due
+from companion_dashboards import needs_publish as companions_need_publish
 
 EASTERN = ZoneInfo("America/New_York")
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -139,12 +140,12 @@ def main(dry_run):
         publish_runs = [run for run in list_runs("publish.yml") if run["event"] != "pull_request"]
         if errors or dispatched or active(update_runs + publish_runs):
             messages.append("Pages recovery deferred while a refresh or publication is pending.")
-        elif live_revision(now) == data_revision(ROOT):
+        elif live_revision(now) == data_revision(ROOT) and not companions_need_publish():
             messages.append("Live Pages data revision matches the repository.")
         elif any(created(run) >= now - COOLDOWN for run in publish_runs):
             messages.append("Pages data revision differs. A recent publication has time to propagate.")
         else:
-            dispatch("publish.yml", "live Pages data differs from the repository")
+            dispatch("publish.yml", "live Pages data or a companion dashboard has a newer release")
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         errors.append(f"Pages recovery check failed ({exc}).")
 
