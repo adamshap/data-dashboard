@@ -8,18 +8,32 @@
   const formatMonth = (month, style = "short") => new Intl.DateTimeFormat("en-US", {
     month:style, year:"numeric", timeZone:"UTC"
   }).format(new Date(month + "-01T00:00:00Z"));
-  const pendingBundles = new Map();
-  async function loadBundle(version) {
-    if (!pendingBundles.has(version)) {
-      const pending = fetch("barometer-measures.json?v=" + (version || Date.now()), {cache:"no-store"})
-        .then(response => {
-          if (!response.ok) throw Error("Inflation forecasts unavailable");
-          return response.json();
-        }).finally(() => pendingBundles.delete(version));
-      pendingBundles.set(version, pending);
+  // The two headline forecasts and the other measures share a data version.
+  // Reuse requests within that release only. Failed loads can always be retried.
+  const files = new Map();
+  async function readBarometer(file, version, cache) {
+    const saved = files.get(file);
+    if (cache && saved && (!version || saved.version === version)) return saved.work;
+    const work = fetch(file + "?v=" + (version || Date.now()), {cache:"no-store"})
+      .then(response => {
+        if (!response.ok) throw Error("Barometer unavailable");
+        return response.json();
+      }).then(result => {
+        if (version && result.version !== version) throw Error("Barometer updating");
+        return result;
+      });
+    const entry = {version, work};
+    if (cache) files.set(file, entry);
+    try {
+      const result = await work;
+      entry.version = result.version;
+      return result;
+    } catch (error) {
+      if (files.get(file) === entry) files.delete(file);
+      throw error;
     }
-    return pendingBundles.get(version);
   }
+  const measureChanges = [];
 
   // Keep data and labels current while needles settle after a dashboard or measure switch.
   function drawNeedle(needle, position) {
@@ -320,7 +334,7 @@
       root.querySelector(".barometer-history").hidden = !historyData.length;
       if (historyData.length) renderHistory(historyData);
     }
-    selector?.addEventListener("change", updateNowcast);
+    measureChanges.push(() => updateNowcast);
     updateNowcast();
     continue;
   }
@@ -334,27 +348,25 @@
       if (inflight) await inflight;
       if (shown && shown.version === expectedVersion && shown.measure === selectedMeasure()) return;
     }
-    const work = fetchReading(expectedVersion);
+    const work = prepareReading(expectedVersion).then(update => update());
     inflight = work;
     try { await work; } finally { if (inflight === work) inflight = null; }
   }
-  async function fetchReading(expectedVersion) {
-    const current = ++request;
-    let measure;
+  async function prepareReading(expectedVersion) {
+    const current = ++request, measure = selectedMeasure();
+    const bundle = inflation && measure !== "headline";
+    const file = bundle ? "barometer-measures.json" :
+      forecast ? (yearForecast ? "gdp-year-forecast.json" : "gdp-forecast.json") :
+      labor ? (employment ? "employment-barometer.json" : wage ? "wage-barometer.json" : "tightness-barometer.json") :
+      activity ? "activity-barometer.json" : horizon === 12 ? "barometer-year.json" : "barometer-quarter.json";
+    const payload = await readBarometer(file, expectedVersion, inflation).catch(() => null);
+    const result = bundle ? payload?.measures?.[measure]?.[horizon] : payload;
+    return () => displayReading(current, measure, expectedVersion, result, file);
+  }
+  function displayReading(current, measure, expectedVersion, result, file) {
+    if (current !== request) return;
     try {
-      const file = forecast ? (yearForecast ? "gdp-year-forecast.json" : "gdp-forecast.json") : labor ? (employment ? "employment-barometer.json" : wage ? "wage-barometer.json" : "tightness-barometer.json") : activity ? "activity-barometer.json" : horizon === 12 ? "barometer-year.json" : "barometer-quarter.json";
-      let result;
-      measure = selectedMeasure();
-      if (inflation && measure !== "headline") {
-        const bundle = await loadBundle(expectedVersion);
-        result = bundle.measures?.[measure]?.[horizon];
-        if (result?.measure !== measure) throw Error("Inflation measure unavailable");
-      } else {
-        const response = await fetch(file + "?v=" + (expectedVersion || Date.now()), {cache:"no-store"});
-        if (!response.ok) throw Error("Barometer unavailable");
-        result = await response.json();
-      }
-      if (current !== request) return;
+      if (!result || (inflation && measure !== "headline" && result.measure !== measure)) throw Error("Barometer unavailable");
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
       if (employment ? result.target_rate !== "monthly_change" : yearForecast ? result.target_rate !== "four_quarter_growth" : wage || gdp ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== horizon) throw Error("Barometer horizon unavailable");
       const expectedModel = labor ? "xgboost" : "ridge";
@@ -414,6 +426,7 @@
       shown = result.version ? {version:result.version, measure} : null;
     } catch (error) {
       if (current !== request) return;
+      if (inflation) files.delete(file);
       shown = null;
       root.querySelector(".barometer-instrument").setAttribute("hidden", "");
       root.querySelector(".barometer-history").hidden = true;
@@ -421,17 +434,10 @@
       root.querySelector(".barometer-status").hidden = false;
     }
   }
-  if (inflation && selector) selector.addEventListener("change", () => {
-    root.querySelector(".barometer-instrument").hidden = true;
-    root.querySelector(".barometer-history").hidden = true;
-    root.querySelector(".barometer-period").textContent = "";
-    const status = root.querySelector(".barometer-status");
-    status.textContent = "Loading barometer…";
-    status.hidden = false;
-    historyData = [];
+  if (inflation && selector) measureChanges.push(() => {
     shown = null;
     inflight = null;
-    load(sourceVersion);
+    return prepareReading(sourceVersion);
   });
   if (gdp || labor) {
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState === "visible") load(sourceVersion);});
@@ -440,5 +446,18 @@
   window.addEventListener(labor ? "labor-data-updated" : (gdp) ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.barometerVersion || event.detail.version));
   document.addEventListener("DOMContentLoaded",() => load(sourceVersion),{once:true});
   }
-  if (selector) selector.disabled = false;
+  if (selector) {
+    let change = 0;
+    selector.addEventListener("change", async () => {
+      const id = ++change;
+      const grid = document.querySelector(".barometer-grid");
+      grid.setAttribute("aria-busy", "true");
+      // Keep the previous three dials intact until the new set can paint together.
+      const updates = await Promise.all(measureChanges.map(prepare => prepare()));
+      if (id !== change) return;
+      for (const update of updates) update();
+      grid.removeAttribute("aria-busy");
+    });
+    selector.disabled = false;
+  }
 })();

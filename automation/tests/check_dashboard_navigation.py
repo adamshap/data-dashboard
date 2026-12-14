@@ -141,8 +141,21 @@ def check_measure_motion(browser, root):
             return page.locator('.barometer-grid .barometer-needle').evaluate_all(
                 'lines => lines.map(n => [n.x2.baseVal.value, n.y2.baseVal.value])')
 
+        page.evaluate("""() => {
+            window.dialBlanks = 0;
+            new MutationObserver(() => {
+                if (document.querySelector('.barometer-instrument[hidden], .barometer-status:not([hidden])'))
+                    window.dialBlanks++;
+            }).observe(document.querySelector('.barometer-grid'),
+                        {subtree:true, attributes:true, attributeFilter:['hidden']});
+        }""")
+        bundles = []
+        page.on('request', lambda req: bundles.append(req.url) if 'barometer-measures.json' in req.url else None)
+
         def switch(measure):
             page.locator('#inflation-measure').select_option(measure)
+            expect(page.locator('.barometer-grid')).not_to_have_attribute('aria-busy', 'true')
+            assert page.evaluate('window.dialBlanks') == 0, (width, measure, 'dial disappeared')
             return snapshot()
 
         def close(actual, expected):
@@ -171,6 +184,7 @@ def check_measure_motion(browser, root):
         assert close(switch('core_cpi'), targets['core_cpi']), (width, 'reduced motion animated')
         page.clock.run_for(1800)
         assert close(snapshot(), targets['core_cpi'])
+        assert len(bundles) == 1, bundles
         assert not errors, errors
         context.close()
         print(width, 'inflation measure sweep, rapid switching and reduced motion passed.', flush=True)
