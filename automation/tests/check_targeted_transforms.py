@@ -7,7 +7,7 @@ from check_chart_genie_requests import SITE,route_site,wait_for_release
 SNAPSHOT="""() => ({start:document.getElementById('start').value,end:document.getElementById('end').value,selected:[...selected], lines:chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(d=>({
     key:d.isAnalysis?'analysis:'+d.label:d.seriesId,source:d.seriesId,analysis:Boolean(d.isAnalysis),
     kind:d.isAnalysis?chartAnalysis[d.analysisIndex]?.kind:null,ids:d.isAnalysis?chartAnalysis[d.analysisIndex]?.ids:[d.seriesId],
-    label:d.label,chartLabel:d.chartLabel,axis:d.yAxisID,type:d.type,color:d.borderColor,dash:d.borderDash,data:d.data}))})"""
+    label:d.label,chartLabel:d.chartLabel,axis:d.yAxisID,unit:d.unit,type:d.type,color:d.borderColor,dash:d.borderDash,data:d.data}))})"""
 
 CASES=[
     ('two series',['show CPI vs unemployment','put unemployment on the right axis'],'cpi','detrend CPI using a linear trend',False),
@@ -35,6 +35,7 @@ def check_companion_transforms(page,submit):
             ('companion',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
             ('quarterly',['normalize GDP to 100 in January 2015','smooth GDP using a 3 quarter moving average','res GDP wrt unemployment']),
             ('levels',['normalize unemployment to 100 in January 2015','smooth unemployment using a 5 month moving average','res unemployment wrt fed funds']),
+            ('shared',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
             ('mixed',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
             ('mixedlast',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
             ('last',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
@@ -51,7 +52,7 @@ def check_companion_transforms(page,submit):
                 else:submit('add existing home sales')
         elif count==3:submit('add fed funds')
         submit('show the last 10 years')
-        if not mode.startswith('mixed'):submit('put unemployment on the right axis')
+        if not mode.startswith('mixed') and mode!='shared':submit('put unemployment on the right axis')
         if mode=='custom':page.evaluate("chartStyles.cpi={...chartStyles.cpi,chartLabel:'x1'};draw()")
         if mode=='normalized':submit('normalize CPI to 100 in January 2015')
         if mode=='smoothed':submit('smooth CPI using a 5 month moving average')
@@ -77,9 +78,10 @@ def check_companion_transforms(page,submit):
                     return result.input.dates.map(date=>all[data.dates.indexOf(date)]);
                 })};
         }""",kind)
+        new_units=kind=='normalizedIndex' and target['unit']!='normalized_index' and any(line['axis']==target['axis'] for line in companions.values())
         if kind!='residualized':
             transformed=next(line for line in reversed(after['lines']) if line['kind']==kind and line['ids'][0]==target_id)
-            assert transformed['axis']==target['axis'],(request,'changed target axis')
+            assert (transformed['axis']!=target['axis'] if new_units else transformed['axis']==target['axis']),(request,'incorrect target axis')
         assert output['ids'][0]==target_id,(request,'changed target',output['ids'])
         expected_input={'normalized':'normalizedIndex','smoothed':'rolling'}.get(mode)
         if expected_input:assert output.get('inputKind')==expected_input,(request,'ignored existing calculation',output.get('inputKind'))

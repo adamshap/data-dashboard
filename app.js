@@ -8881,12 +8881,13 @@ async function transformPlottedSeries(command,targets) {
     const item=items.find(series=>series.id===dataset.seriesId);
     if (!source && !item) continue;
     const name=source?.label || legendSeriesName(item);
+    const sharedAxis=chart.data.datasets.some(other=>other!==dataset && other.yAxisID===dataset.yAxisID && other.data.some(Number.isFinite));
     const next={...command,kind:command.kind,trend:command.trend,period:command.period,years:command.years,ids:source?.ids || [item.id],
       quarterly:quarterlyChart(),sourceUnit:anchored ? (command.kind==="normalizedIndex" ? "normalized_index" : "cumulative_percent") : command.kind==="log" ? "log units" : dataset.unit,
       style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:keepSource ? "dashed" : datasetLinePattern(dataset),
         width:dataset.type==="line" ? dataset.borderWidth : undefined},
       chartLabel:benchmark ? undefined : dataset.chartLabel,
-      axis:dataset.yAxisID==="y" ? "left" : dataset.yAxisID,
+      axis:anchored && dataset.unit!=="normalized_index" && sharedAxis ? undefined : dataset.yAxisID==="y" ? "left" : dataset.yAxisID,
       ...(source ? {seriesInput:source} : {
         sourceRates:[selectedSeriesRate(item,rate)],projections:[chartValueProjection(item,rate)]
       })};
