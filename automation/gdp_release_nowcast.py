@@ -87,7 +87,10 @@ def late_nowcast(raw, atlanta_raw, release, now, target, labels, excluded_year):
     consensus=float(consensus_row.consensus.iloc[-1])
     adjustment=float(ridge.predict(pd.DataFrame({'gap':[consensus-latest.gdpnow]}))[0])
     value=float(latest.gdpnow)+adjustment
-    return dict(target_period=str(target),consensus=consensus,
+    # The late forecast is GDPNow + beta * (consensus - GDPNow).
+    beta=float(ridge.coef_[0])
+    return dict(importance={'gdpnow_atlanta':abs(1-beta),'consensus':abs(beta)},
+                target_period=str(target),consensus=consensus,
                 consensus_release=consensus_row.released.iloc[-1].isoformat(),
                 predicted_surprise=value-consensus,value=value,
                 forecast_phase='before_advance_release',input_vintage=latest.date.date().isoformat(),

@@ -97,7 +97,7 @@ def build(raw, version, cbo, as_of, late=None):
     with threadpool_limits(limits=1):
         for row in history[history.origin>=pd.Period('2005-01',freq='M')].itertuples(index=False):
             if late and row.forecast_date==as_of.isoformat():
-                forecasts.append(dict(date=str(row.origin),**late,benchmark=cbo['growth'][late['target_period']]))
+                forecasts.append(dict(date=str(row.origin),**{k:v for k,v in late.items() if k!='importance'},benchmark=cbo['growth'][late['target_period']]))
                 continue
             target = str(row.target)
             adjustment = predict_surprise(history,row,weights)
@@ -109,7 +109,7 @@ def build(raw, version, cbo, as_of, late=None):
     for row in forecasts:
         row['position'] = dial_position(row['value'],row['benchmark'],scale)
     latest = forecasts[-1]
-    result=dict(importance={"gdpnow_atlanta": 1.} if late else weights,schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
+    result=dict(importance=late["importance"] if late else weights,schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
                 target_rate='quarterly_annualized',as_of=as_of.isoformat(),as_of_month=latest['date'],
                 target_quarter=latest['target_period'],benchmark=latest['benchmark'],benchmark_source=cbo,
                 value=latest['value'],position=latest['position'],scale=scale,history=forecasts,
