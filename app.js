@@ -3993,19 +3993,37 @@ function averageImportance(models) {
   return {totals,count};
 }
 
+function heatmapImportance() {
+  const choice = $("heatmap-importance")?.value || "average";
+  const embedded = $("inflation-nowcast-measures");
+  let models;
+  if (embedded) {
+    const measures = Object.values(JSON.parse(embedded.textContent));
+    // Give each available measure equal weight within each horizon, then average horizons.
+    models = ["now", "3", "12"].map(h => Object.fromEntries(averageImportance(
+      measures.map(m => h==="now" ? m.importance : m.forecast_importance?.[h])
+    ).totals));
+  } else {
+    models = Array.from(document.querySelectorAll(".inflation-barometer"), root=>root.indicatorWeights);
+  }
+  return averageImportance(choice==="average" ? models : [models[Number(choice)]]);
+}
+
 function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr");
   const sort=$("heatmap-sort")?.value || "category", ranked=sort!=="category";
-  const importance=sort==="importance" ? averageImportance(
-    Array.from(document.querySelectorAll(".inflation-barometer"),root=>root.indicatorWeights)) : null;
+  const choice=$("heatmap-importance");
+  if (choice) choice.parentElement.hidden=sort!=="importance";
+  const importance=sort==="importance" ? heatmapImportance() : null;
   const monthly=$("heatmap-rate")?.value==="monthly";
   $("heatmap-rate-note").textContent =
     (monthly ? "Monthly changes are not annualized. Quarterly growth stays y/y." : "Year-over-year growth where applicable.") +
-    (importance ? (importance.count ? " Highest average model weight first across "+importance.count+
-      (importance.count===1 ? " barometer." : " barometers.")+" Unweighted indicators follow." :
+    (importance ? (importance.count ? " Highest model weight first."+
+      ($("inflation-nowcast-measures") ? " Averaged across headline and core PCE and CPI." : "")+
+      " Unweighted indicators follow." :
       " Barometer weights are currently unavailable.") :
       sort==="release" ? " Newest releases first. Cell dates show observation periods." :
       sort==="distance" ? " Sorted by standard deviations from the 2016–2019 average." : " Rates, shares and ratios keep their published units.");
@@ -4079,7 +4097,7 @@ function renderHeatmap() {
       label.scope = "row";
       if (importance?.count) {
         const score=importance.totals.get(series.id);
-        label.title=score ? "Average model importance "+(100*score).toPrecision(3)+"%" : "No model weight";
+        label.title=score ? "Model importance "+(100*score).toPrecision(3)+"%" : "No model weight";
       }
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
@@ -4128,7 +4146,15 @@ function renderHeatmap() {
   }
   syncHeatmapView();
 }
-$("heatmap-sort")?.addEventListener("change",renderHeatmap);
+$("heatmap-sort")?.addEventListener("change",()=>{
+  const choice=$("heatmap-importance");
+  if (choice) {
+    choice.value="average";
+    choice.parentElement.hidden=$("heatmap-sort").value!=="importance";
+  }
+  renderHeatmap();
+});
+$("heatmap-importance")?.addEventListener("change",renderHeatmap);
 document.addEventListener("barometer-importance",()=>{
   if (data && $("heatmap-sort")?.value==="importance") renderHeatmap();
 });

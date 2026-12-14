@@ -216,17 +216,33 @@ def check_heatmap_options(page, label):
             expect(current(key).locator('.heatmap-asof')).to_have_text(re.compile(r'[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}'))
             history=current(key).locator('xpath=ancestor::tr').locator('.heatmap-history-column button')
             expect(history.last).to_have_attribute('title', re.compile('Monthly average .*USD per barrel'))
+    choice = page.locator('#heatmap-importance')
+    expect(choice).to_be_hidden()
     page.select_option('#heatmap-sort', 'importance')
-    expect(rows).to_have_count(original)
-    expect(page.locator('#heatmap-rate-note')).to_contain_text('Highest average model weight')
-    assert page.evaluate("""() => {
-        const models = [...document.querySelectorAll('.inflation-barometer')].map(el=>el.indicatorWeights).filter(Boolean);
-        const values = [...document.querySelectorAll('.heatmap-row')].map(row=>{
-            const id = row.querySelector('[aria-controls]').getAttribute('aria-controls').replace('definition-heatmap-', '');
-            return models.reduce((sum,m)=>sum+(m[id]||0)/Object.values(m).reduce((a,b)=>a+b,0),0);
-        });
-        return values[0]>0 && values.every((v,i)=>!i || v<=values[i-1]+1e-12);
-    }"""), label
+    expect(choice).to_be_visible()
+    expect(choice).to_have_value('average')
+    for value in ('average', '0', '1', '2'):
+        choice.select_option(value)
+        expect(rows).to_have_count(original)
+        expect(page.locator('#heatmap-rate-note')).to_contain_text('Highest model weight')
+        assert page.evaluate("""value => {
+            const embedded = document.querySelector('#inflation-nowcast-measures');
+            const measures = embedded && Object.values(JSON.parse(embedded.textContent));
+            const groups = embedded ? ['now','3','12'].map(h=>measures.map(m=>
+                h==='now' ? m.importance : m.forecast_importance[h])) :
+                [...document.querySelectorAll('.inflation-barometer')].map(el=>[el.indicatorWeights]);
+            const models = (value==='average' ? groups : [groups[Number(value)]]).flat();
+            const sums = models.map(m=>Object.values(m).reduce((a,b)=>a+b,0));
+            const values = [...document.querySelectorAll('.heatmap-row')].map(row=>{
+                const id = row.querySelector('[aria-controls]').getAttribute('aria-controls').replace('definition-heatmap-', '');
+                return models.reduce((sum,m,i)=>sum+(m[id]||0)/sums[i],0);
+            });
+            return values[0]>0 && values.every((v,i)=>!i || v<=values[i-1]+1e-12);
+        }""",value), (label,value)
+    page.select_option('#heatmap-sort', 'release')
+    expect(choice).to_be_hidden()
+    page.select_option('#heatmap-sort', 'importance')
+    expect(choice).to_have_value('average')
     page.select_option('#heatmap-sort', 'release')
     dates = page.locator('.heatmap-group span').evaluate_all(
         'headings => headings.map(n=>Date.parse(n.textContent) || 0)')

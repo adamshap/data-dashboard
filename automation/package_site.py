@@ -112,6 +112,12 @@ def package(output):
             complete = scores["CPI and PPI"]
             targets = first_releases["headline"]
             history = [(month, annualize(targets[month][1]+error)) for month, error, _ in complete]
+            # Include the ranking inputs without loading extra forecast histories in the browser.
+            forecasts_by_measure = json.loads((output / 'barometer-measures.json').read_bytes())['measures']
+            forecasts_by_measure['headline'] = {
+                h: json.loads((output / filename).read_bytes())
+                for h, filename in [('3', 'barometer-quarter.json'), ('12', 'barometer-year.json')]
+            }
             nowcasts = {}
             for measure, rows in estimates.items():
                 historical = history if measure == "headline" else evaluate_measure(measure, first_releases)
@@ -121,6 +127,9 @@ def package(output):
                     i, value, _ = rows[0]
                     record.update(importance=weights[measure], period=inflation_dates[i], value=value, position=nowcast_position(value),
                                   monthly=100*math.expm1(math.log1p(value/100)/12))
+                record['forecast_importance'] = {
+                    h: model.get('importance', {}) for h, model in forecasts_by_measure[measure].items()
+                }
                 nowcasts[measure] = record
             html = html.replace('id="inflation-nowcast-measures">{}',
                                 'id="inflation-nowcast-measures">'+json.dumps(nowcasts,separators=(',',':'),allow_nan=False))
