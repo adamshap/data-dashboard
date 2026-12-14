@@ -66,10 +66,10 @@ def api_csv(source, timeout):
         for row in points:
             date=row['date'];value=row['value']
             if date in values:raise ValueError('Duplicate FRED API date: '+code)
-            values[date]=value;dates.add(date)
+            values[date]='' if value=='.' else value;dates.add(date)
         columns[code]=values
     output=StringIO();writer=csv.writer(output,lineterminator='\n');writer.writerow(['observation_date',*codes])
-    for date in sorted(dates):writer.writerow([date,*[columns[code].get(date,'.') for code in codes]])
+    for date in sorted(dates):writer.writerow([date,*[columns[code].get(date,'') for code in codes]])
     return output.getvalue().encode()
 
 

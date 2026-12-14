@@ -44,7 +44,8 @@ class DirectSourceTests(unittest.TestCase):
         payload=dict(count=2,observations=[dict(date='2026-07-01',value='100'),dict(date='2026-10-01',value='.')])
         with patch.dict('os.environ',{'FRED_API_KEY':'fixture-key'}),patch('fred_download.request.urlopen',return_value=BytesIO(json.dumps(payload).encode())):
             result=api_csv(Request('https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPPOT'),5)
-        self.assertEqual(result,b'observation_date,GDPPOT\n2026-07-01,100\n2026-10-01,.\n')
+        self.assertEqual(result,b'observation_date,GDPPOT\n2026-07-01,100\n2026-10-01,\n')
+        self.assertTrue(pd.isna(pd.read_csv(BytesIO(result)).iloc[-1]['GDPPOT']))
 
     @patch('fred_download.api_wait',lambda:None)
     def test_fred_api_retries_and_never_exposes_key_in_errors(self):
