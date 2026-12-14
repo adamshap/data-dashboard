@@ -2,9 +2,43 @@
 const chartCommandParserVersion=document.currentScript?.src.match(/\?v=([a-f0-9]+)/)?.[1] || "";
 const chartCommandParser=()=>import("./assets/chart-command-parser.mjs?v="+chartCommandParserVersion)
   .then(module=>module.default);
+// Keep parser initialization and autocomplete off the rendering thread.
+let parserWorker, parserSequence=0, parserUnavailable=false;
+const parserPending=new Map();
+function stopParserWorker() {
+  parserUnavailable=true;
+  parserWorker?.terminate();
+  for (const reject of Array.from(parserPending.values(),entry=>entry.reject)) reject();
+  parserPending.clear();
+}
+async function parserCall(method,...args) {
+  if (!parserUnavailable && typeof Worker==="function") {
+    try {
+      if (!parserWorker) {
+        parserWorker=new Worker("assets/parser-worker.mjs?v="+chartCommandParserVersion,{type:"module"});
+        parserWorker.onerror=parserWorker.onmessageerror=stopParserWorker;
+        parserWorker.onmessage=({data:{id,value,error}})=>{
+          const pending=parserPending.get(id);
+          parserPending.delete(id);
+          if (error) pending?.reject();
+          else pending?.resolve(value);
+        };
+      }
+      return await new Promise((resolve,reject)=>{
+        const id=++parserSequence;
+        parserPending.set(id,{resolve,reject});
+        parserWorker.postMessage({id,method,args});
+      });
+    } catch { stopParserWorker(); }
+  }
+  const parser=await chartCommandParser();
+  if (method==="warm") return;
+  if (method==="commands") return parser.split(args[0]).map(text=>({text,command:parser.parse(text)}));
+  return parser[method](...args);
+}
 async function interpretChartGenie(text) {
   if (!text.trim()) return null;
-  return (await chartCommandParser()).parse(text);
+  return parserCall("parse",text);
 }
 const $ = (id) => document.getElementById(id),
   horizons = ["monthly", "annualized", "three", "six", "year"];
@@ -3976,19 +4010,37 @@ function averageImportance(models) {
   return {totals,count};
 }
 
+function heatmapImportance() {
+  const choice = $("heatmap-importance")?.value || "average";
+  const embedded = $("inflation-nowcast-measures");
+  let models;
+  if (embedded) {
+    const measures = Object.values(JSON.parse(embedded.textContent));
+    // Give each available measure equal weight within each horizon, then average horizons.
+    models = ["now", "3", "12"].map(h => Object.fromEntries(averageImportance(
+      measures.map(m => h==="now" ? m.importance : m.forecast_importance?.[h])
+    ).totals));
+  } else {
+    models = Array.from(document.querySelectorAll(".inflation-barometer"), root=>root.indicatorWeights);
+  }
+  return averageImportance(choice==="average" ? models : [models[Number(choice)]]);
+}
+
 function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr");
   const sort=$("heatmap-sort")?.value || "category", ranked=sort!=="category";
-  const importance=sort==="importance" ? averageImportance(
-    Array.from(document.querySelectorAll(".inflation-barometer"),root=>root.indicatorWeights)) : null;
+  const choice=$("heatmap-importance");
+  if (choice) choice.parentElement.hidden=sort!=="importance";
+  const importance=sort==="importance" ? heatmapImportance() : null;
   const monthly=$("heatmap-rate")?.value==="monthly";
   $("heatmap-rate-note").textContent =
     (monthly ? (data.series.some(s=>s.measure_type==="breadth") ? "Only breadth uses annualized monthly changes. Quarterly growth stays y/y." : "Monthly changes are not annualized. Quarterly growth stays y/y.") : "Year-over-year growth where applicable.") +
-    (importance ? (importance.count ? " Highest average model weight first across "+importance.count+
-      (importance.count===1 ? " barometer." : " barometers.")+" Unweighted indicators follow." :
+    (importance ? (importance.count ? " Highest model weight first."+
+      ($("inflation-nowcast-measures") ? " Averaged across headline and core PCE and CPI." : "")+
+      " Unweighted indicators follow." :
       " Barometer weights are currently unavailable.") :
       sort==="release" ? " Newest releases first. Cell dates show observation periods." :
       sort==="distance" ? " Sorted by standard deviations from the 2016–2019 average." : " Rates, shares and ratios keep their published units.");
@@ -4063,7 +4115,7 @@ function renderHeatmap() {
       label.scope = "row";
       if (importance?.count) {
         const score=importance.totals.get(series.id);
-        label.title=score ? "Average model importance "+(100*score).toPrecision(3)+"%" : "No model weight";
+        label.title=score ? "Model importance "+(100*score).toPrecision(3)+"%" : "No model weight";
       }
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
@@ -4114,7 +4166,15 @@ function renderHeatmap() {
   }
   syncHeatmapView();
 }
-$("heatmap-sort")?.addEventListener("change",renderHeatmap);
+$("heatmap-sort")?.addEventListener("change",()=>{
+  const choice=$("heatmap-importance");
+  if (choice) {
+    choice.value="average";
+    choice.parentElement.hidden=$("heatmap-sort").value!=="importance";
+  }
+  renderHeatmap();
+});
+$("heatmap-importance")?.addEventListener("change",renderHeatmap);
 document.addEventListener("barometer-importance",()=>{
   if (data && $("heatmap-sort")?.value==="importance") renderHeatmap();
 });
@@ -4271,10 +4331,15 @@ function refreshCommandCatalogs(initial=false) {
 }
 async function load(initial = false) {
   const request=++loadRequest;
-  // Only the default chart is guaranteed to use just the Inflation snapshot.
-  // A saved chart can reference any catalog, so restore it in one pass.
-  const defaultChart=initial && chartGenie && !savedView;
+  // A returning default chart can paint before unrelated catalogs arrive too.
+  const defaultChart=initial && chartGenie && (!savedView ||
+    (!chartAnalysis.length && !scatterView && !treasuryCurveQuery && !recessionQuery &&
+     selected.length && selected.every(id=>defaultSeries.includes(id))));
   const manifest=readDashboardManifest(dataPrefix,initial);
+  // Start the primary snapshot first, including when restoring a saved cross-catalog chart.
+  const early=initial && chartGenie ? manifest.then(m=>
+    loadDashboardSnapshot(m,dataPrefix,chartInputIds(pendingSelection || selected),true)) : null;
+  early?.catch(()=>{}); // Awaited below after any saved projections have been restored.
   const catalogsReady=includeCommandCatalogs ? refreshCommandCatalogs(initial) : [];
   let [m,refreshed]=await Promise.all([manifest,defaultChart ? [] : catalogsReady]);
   if (initial && typeof chartGenie!=="undefined" && chartGenie && selected.some(id=>id.startsWith("projection_"))) {
@@ -4288,7 +4353,7 @@ async function load(initial = false) {
   if (version===m.version && refreshed.length===appliedCatalogs.length &&
       refreshed.every((catalog,i)=>catalog===appliedCatalogs[i])) return;
   const needed=chartInputIds(pendingSelection || selected);
-  const loaded=await loadDashboardSnapshot(m,dataPrefix,needed,initial);
+  const loaded=await (early || loadDashboardSnapshot(m,dataPrefix,needed,initial));
   m=loaded.manifest;
   const native=loaded.snapshot;
   if (defaultChart) {
@@ -6166,32 +6231,46 @@ function laborChoiceLabel(item) {
 }
 let commandCatalogSource, commandCatalogEntries, commandLookups, commandLookup, commandGroupNames, commandGroupHeadings, commandChoiceOverrides, financeSeriesNames;
 let quantityCommandLookup, quantityCommandEntries, quantityCommandCodes;
-function commandCatalog() {
+// Resume idle work on demand. Only publish a complete index for the current snapshot.
+let commandBuild;
+function commandCatalog(keepGoing) {
   if (commandCatalogSource!==data.series) {
-    commandCatalogSource=data.series;
-    financeSeriesNames=new Map();
-    commandCatalogEntries=data.series.map(item=>{
+    if (commandBuild?.source!==data.series)
+      commandBuild={source:data.series,steps:buildCommandCatalog(data.series)};
+    while (!commandBuild.steps.next().done) if (keepGoing && !keepGoing()) return null;
+    commandBuild=undefined;
+  }
+  return commandCatalogEntries;
+}
+function* buildCommandCatalog(source) {
+    const finance=new Map(), entries=[];
+    for (const item of source) {
+      yield;
       const aliases=commandAliases(item);
       const keys=[...new Set(aliases.map(commandSeriesKey))];
       for (const key of keys) {
         if (item.measure_type==="published_finance")
-          financeSeriesNames.set(key,financeSeriesNames.has(key) ? null : item);
+          finance.set(key,finance.has(key) ? null : item);
       }
-      return {item,aliases,keys};
-    });
+      entries.push({item,aliases,keys});
+    }
     const groups=typeof chartGenie!=="undefined" && chartGenie ? chartGenieGroups(pickerContributionGroups()) :
       [...seriesGroups,...(typeof appliedCatalogs==="undefined" ? [] : appliedCatalogs.flatMap(({snapshot})=>snapshot.groups || []))];
-    const regularEntries=commandCatalogEntries.filter(({item})=>!item.quantity_index);
-    quantityCommandEntries=commandCatalogEntries.filter(({item})=>item.quantity_index);
+    const regularEntries=entries.filter(({item})=>!item.quantity_index);
+    yield;
+    const names=commandGroups(groups,regularEntries);
+    yield;
+    const lookup=yield* ChartCommands.createSeriesLookup(regularEntries,names,commandDefaults(),true);
+    financeSeriesNames=finance;
+    commandCatalogEntries=entries;
+    quantityCommandEntries=entries.filter(({item})=>item.quantity_index);
     quantityCommandCodes=new Set(quantityCommandEntries.map(({item})=>item.code.toLowerCase()));
     quantityCommandLookup=undefined;
-    commandGroupNames=commandGroups(groups,regularEntries);
+    commandGroupNames=names;
     commandGroupHeadings=new Map(groups.flatMap(([name,ids])=>ids.map(id=>[id,name])));
     commandLookups=new Map();
-    commandLookup=ChartCommands.createSeriesLookup(regularEntries,commandGroupNames,commandDefaults());
-
-  }
-  return commandCatalogEntries;
+    commandLookup=lookup;
+    commandCatalogSource=source;
 }
 function commandDefaults() {
   return typeof spendingView!=="undefined" && spendingView
@@ -6545,7 +6624,7 @@ async function requestedMonthlyFrequency(input,command) {
     if (notice) return notice;
   }
   if (!monthlyFrequencyWording.test(input)) return null;
-  const text=(await chartCommandParser()).correctRelationSpelling(input).trim().replace(/\s+/g," ");
+  const text=(await parserCall("correctRelationSpelling",input)).trim().replace(/\s+/g," ");
   const join=command?.action==="compare" && /\bcompare\b/i.test(text)
     ? / +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with|to) +/i
     : / +(?:vs\.?|versus|against|compared (?:with|to)|alongside|next to|and|with) +/i;
@@ -8969,8 +9048,7 @@ function logUsesLevel(item,rate) {
     Boolean(item.levels?.some(value=>value>0));
 }
 async function plottedTransformTarget(command,input="") {
-  const parser=await chartCommandParser();
-  const query=(input && parser.sourceOperand?.(input)) || command.series;
+  const query=(input && await parserCall("sourceOperand",input)) || command.series;
   if (!query || isContextualSeries(query)) return null;
   const profiles=plottedStyleTargets().filter(target=>!["reference","benchmark","trend","hpTrend","trailingTrend"].includes(target.analysis?.kind))
     .map(target=>{
@@ -10183,20 +10261,33 @@ function resolveCatalogComparison(input,parsed,resolve=name=>findCommandSeries(n
 }
 // A request the grammar cannot place gets a second reading in analyst wording (assets/chart-analyst-requests.js).
 let analystIndex, analystIndexSource, analystNames=new Map();
-function analystSeriesIndex() {
+let analystBuild;
+function analystSeriesIndex(keepGoing) {
   if (typeof ChartAnalystRequests==="undefined" || typeof chartGenie==="undefined" || !chartGenie || !data) return null;
-  commandCatalog();
+  if (!commandCatalog(keepGoing)) return null;
   if (analystIndexSource!==data.series) {
+    if (analystBuild?.source!==data.series) {
+      analystBuild={source:data.series,steps:buildAnalystIndex()};
+    }
+    let step;
+    do {
+      step=analystBuild.steps.next();
+      if (!step.done && keepGoing && !keepGoing()) return null;
+    } while (!step.done);
+    analystIndex=step.value;
     analystIndexSource=data.series;
+    analystBuild=undefined;
+  }
+  return analystIndex;
+}
+function* buildAnalystIndex() {
     analystNames=new Map(commandCatalogEntries.map(({item,aliases})=>
       [item.id,[item.name,item.provider_name,...aliases].filter(name=>typeof name==="string")]));
     const rank=item=>item.measure_type==="pce_detail" ? 4 : item.measure_type==="cpi_detail" ? 3 :
       ["Education","Labor demographics"].includes(item.dashboardOrigin) ? 2 : 1;
-    analystIndex=ChartAnalystRequests.createIndex(commandCatalogEntries
+    return yield* ChartAnalystRequests.createIndex(commandCatalogEntries
       .filter(({item})=>!item.quantity_index && !item.projection_vintage)
-      .map(({item,aliases})=>({id:item.id,names:aliases.filter(name=>typeof name==="string"),rank:rank(item)})));
-  }
-  return analystIndex;
+      .map(({item,aliases})=>({id:item.id,names:aliases.filter(name=>typeof name==="string"),rank:rank(item)})),true);
 }
 function analystRestatements(input,namedOnly) {
   if (!input?.trim() || !analystSeriesIndex()) return [];
@@ -10364,24 +10455,20 @@ function buildQualifiedNames(keepGoing) {
 // build the name index, so the first request does not wait for them.
 function warmChartRequests() {
   if (!chartGenie || typeof requestIdleCallback!=="function") return;
-  // The indexes take a moment each, so they wait while someone is typing.
-  let stage=0,lastKey=-Infinity;
-  document.addEventListener("keydown",()=>{lastKey=performance.now();},true);
-  const step=deadline=>{
+  parserCall("warm").catch(()=>{});
+  const schedule=()=>typeof scheduler!=="undefined" && scheduler.postTask
+    ? scheduler.postTask(()=>step(),{priority:"background"})
+    : requestIdleCallback(step,{timeout:250});
+  function step(deadline) {
     if (!data) return;
-    try {
-      if (performance.now()-lastKey<1500) {}
-      else if (stage===0) { chartCommandParser().catch(()=>{}); stage=1; }
-      else if (stage===1) { commandCatalog(); stage=2; }
-      else if (stage===2) { analystSeriesIndex(); stage=3; }
-      else {
-        let batch=0;
-        if (buildQualifiedNames(()=>batch++<100 || deadline.timeRemaining()>2)) return;
-      }
-    } catch { return; }
-    requestIdleCallback(step,{timeout:3000});
-  };
-  requestIdleCallback(step,{timeout:3000});
+    // Idle deadlines may be long on a still page. Bound each slice independently.
+    const end=performance.now()+Math.min(6,Math.max(1,(deadline?.timeRemaining() ?? 7)-1));
+    const more=()=>performance.now()<end;
+    if (commandCatalog(more) && more() && analystSeriesIndex(more) && more() &&
+        buildQualifiedNames(more)) return;
+    schedule();
+  }
+  schedule();
 }
 function catalogReadKey(value) {
   value=value.replace(/\bmthly\b|\bby month\b/gi,"monthly")
@@ -10923,7 +11010,7 @@ function participationBreakdown(input) {
 }
 async function readChartCommand(input,prepared) {
   if(chartGenie && /\b(?:axis|scale|xaxis|yaxis|y1|y2|axix|aixs|axsi)\b/i.test(input)) {
-    const axis=(await chartCommandParser()).axisRequest?.(input,{scatter:Boolean(scatterView)});
+    const axis=await parserCall("axisRequest",input,{scatter:Boolean(scatterView)});
     if(axis)return runChartCommandOnce(input,axis);
   }
   if (chartGenie && input && prepared?.action!=="chartText") {
@@ -12750,11 +12837,10 @@ function initChartCommands() {
     suggestionRequest=request;
     suggestionTimer=setTimeout(async()=>{
       try {
-        const parser=await chartCommandParser();
         const plotted=data ? plottedFormatContext() : {};
         const stack=data ? stackedChartDatasets().map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId))) : [];
         const removed=data ? removedComponentSuggestions("Add the").map(value=>value.slice(8)) : [];
-        const reply=parser.complete(current,{...plotted,stack,removed,hasGap:gapIndex()>=0,
+        const reply=await parserCall("complete",current,{...plotted,stack,removed,hasGap:gapIndex()>=0,
           canAverage:!scatterView&&!briefingView&&chartSeries().length>0,
           canAddSeries:selected.length<chartOverlayLimit(stack.length),
           shades:chartEvents.filter(event=>event.shaded).map(event=>event.label).filter(Boolean)});
@@ -12866,8 +12952,7 @@ function initChartCommands() {
     try {
       if (localCommand) interpretation={commands:[{text:submitted,command:localCommand}]};
       else {
-        const parser=await chartCommandParser();
-        interpretation={commands:parser.split(submitted).map(text=>({text,command:parser.parse(text)}))};
+        interpretation={commands:await parserCall("commands",submitted)};
       }
     } catch (error) {
       console.error("Chart Genie parser failed",error);

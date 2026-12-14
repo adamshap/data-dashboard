@@ -1,4 +1,6 @@
 [
+  {"group":"Dashboard navigation","request":"show the unemployment rate","result":{"series":["unrate"]}},
+  {"group":"Dashboard navigation","setup":["show the unemployment rate"],"request":"add core PCE","result":{"series":["unrate","core"]}},
   {"group":"Avoid unnecessary clarifications","request":"show output relative to CBO potential","checkInput":true,"result":{"series":["output_gap"]}},
 
   {"group": "Avoid unnecessary clarifications", "request": "show prime age share with a job", "checkInput": true, "result": {"series": ["lns12300060"]}},

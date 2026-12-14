@@ -532,7 +532,14 @@ var ChartCommands = (() => {
     if (/^(?:job finding|job search conditions)$/.test(topic)) return "job finding conditions";
     return stripSuffix ? topic.replace(/ (?:data series|data|series|indicators?|measures?|metrics?|stats|statistics|indexes|indices|gauges|readings)$/, "") : topic;
   }
-  function createSeriesLookup(entries, groups, defaults) {
+  function createSeriesLookup(entries, groups, defaults, incremental = false) {
+    const build = buildSeriesLookup(entries, groups, defaults);
+    if (incremental) return build;
+    let step;
+    do { step = build.next(); } while (!step.done);
+    return step.value;
+  }
+  function* buildSeriesLookup(entries, groups, defaults) {
     const exact = /* @__PURE__ */ new Map(), deletionIndex = /* @__PURE__ */ new Map(), catalog = /* @__PURE__ */ new Map(), reorderedIndex = /* @__PURE__ */ new Map();
     const add = (map, key, id) => {
       if (!key) return;
@@ -542,14 +549,16 @@ var ChartCommands = (() => {
     const signatures = (word) => [word, ...[...word].map((_, i) => word.slice(0, i) + word.slice(i + 1))];
     const numbers = (word) => word.match(/\d+/g)?.join(" ") || "";
     for (const { item, keys } of entries) {
+      yield;
       catalog.set(item.id, item);
       for (const key of keys) add(exact, key, item.id);
     }
     for (const [key, id] of defaults) if (catalog.has(id)) exact.set(key, /* @__PURE__ */ new Set([id]));
     const names = /* @__PURE__ */ new Set([...exact.keys(), ...groups.keys()]);
     const wordOrder = (key) => key.split(" ").sort().join(" ");
-    for (const key of names) if (key.includes(" ")) add(reorderedIndex, wordOrder(key), key);
+    for (const key of names) if (key.includes(" ")) { yield; add(reorderedIndex, wordOrder(key), key); }
     for (const key of names) if (key.length >= 3) {
+      yield;
       for (const signature of signatures(key)) add(deletionIndex, signature, key);
     }
     const groupFor = (key) => catalog.has(defaults.get(key)) ? void 0 : groups.get(key);

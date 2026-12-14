@@ -367,7 +367,14 @@ const ChartAnalystRequests=(()=>{
     return [...new Set([strict,loose].filter(Boolean))];
   }
 
-  function createIndex(entries) {
+  function createIndex(entries, incremental=false) {
+    const build=buildIndex(entries);
+    if (incremental) return build;
+    let step;
+    do { step=build.next(); } while (!step.done);
+    return step.value;
+  }
+  function* buildIndex(entries) {
     const named=new Map(), namedLoose=new Map(), strict=new Map(), loose=new Map(), rawWords=new Set(), every=new Map();
     const note=(map,key,id,rank)=>{
       const current=map.get(key);
@@ -388,6 +395,7 @@ const ChartAnalystRequests=(()=>{
     for (const [id,list] of Object.entries(aliases)) if (known.has(id) || id[0]==="=")
       for (const name of list.split(" | ")) {
         const [exact,relaxed]=keys(name);
+        yield;
         note(named,exact,id,0);
         note(namedLoose,relaxed || exact,id,0);
         if (known.has(id)) file(id,name,0);
@@ -395,6 +403,7 @@ const ChartAnalystRequests=(()=>{
       }
     const spoken=names=>names.flatMap(name=>name && / \([^)]+\)$/.test(name) ? [name,name.replace(/ \([^)]+\)$/,"")] : [name]);
     for (const {id,names,rank} of entries) for (const name of spoken(names)) if (name) {
+      yield;
       const [exact,relaxed]=keys(name);
       if (exact) {
         note(strict,exact,id,rank);
@@ -408,12 +417,13 @@ const ChartAnalystRequests=(()=>{
     const one=entry=>entry?.ids.size===1 ? [...entry.ids][0] : undefined;
     // Spelling: a word that is not in any series name becomes the one catalog word a single slip away.
     const vocabulary=new Set([...commandWords,...rawWords]);
-    for (const map of [named,strict]) for (const key of map.keys()) for (const word of key.split(" ")) vocabulary.add(word);
+    for (const map of [named,strict]) for (const key of map.keys()) { yield; for (const word of key.split(" ")) vocabulary.add(word); }
     const deletions=word=>Array.from(word,(_,index)=>word.slice(0,index)+word.slice(index+1));
     const nearby=new Map();
     for (const word of vocabulary) if (word.length>=5 && /^[a-z]+$/.test(word) &&
         !commandWords.has(word) && !stopWords.has(word))
       for (const variant of [word,...deletions(word)]) {
+        yield;
         if (!nearby.has(variant)) nearby.set(variant,new Set());
         nearby.get(variant).add(word);
       }

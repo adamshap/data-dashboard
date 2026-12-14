@@ -115,6 +115,12 @@ def package(output):
             complete = scores["CPI and PPI"]
             targets = first_releases["headline"]
             history = [(month, annualize(targets[month][1]+error)) for month, error, _ in complete]
+            # Include the ranking inputs without loading extra forecast histories in the browser.
+            forecasts_by_measure = json.loads((output / 'barometer-measures.json').read_bytes())['measures']
+            forecasts_by_measure['headline'] = {
+                h: json.loads((output / filename).read_bytes())
+                for h, filename in [('3', 'barometer-quarter.json'), ('12', 'barometer-year.json')]
+            }
             nowcasts = {}
             for measure, rows in estimates.items():
                 historical = history if measure == "headline" else evaluate_measure(measure, first_releases, panel=historical_inputs)
@@ -129,6 +135,9 @@ def package(output):
                     record.update(importance=importance, input_importance=weights[measure], input_dates=input_dates[measure],
                                   period=inflation_dates[i], value=value, position=nowcast_position(value),
                                   monthly=100*math.expm1(math.log1p(value/100)/12))
+                record['forecast_importance'] = {
+                    h: model.get('importance', {}) for h, model in forecasts_by_measure[measure].items()
+                }
                 nowcasts[measure] = record
             html = html.replace('id="inflation-nowcast-measures">{}',
                                 'id="inflation-nowcast-measures">'+json.dumps(nowcasts,separators=(',',':'),allow_nan=False))
@@ -136,12 +145,16 @@ def package(output):
         for name in ('style.css','assets/dashboard-shell.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/chart-topic-requests.js','assets/chart-analyst-requests.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
             digest=hashlib.sha256((ROOT/name).read_bytes())
             if name == 'app.js':
+                digest.update((ROOT/'assets/parser-worker.mjs').read_bytes())
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
                 digest.update((ROOT/'assets/briefing-charts.mjs').read_bytes())
                 digest.update((ROOT/'assets/series-search.mjs').read_bytes())
                 digest.update((ROOT/'assets/budget-projections.mjs').read_bytes())
             version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
+        if page == 'chart-genie.html':
+            primary = json.loads(packaged_manifests)['']['browser_data']
+            html = html.replace('<link rel="stylesheet"', f'<link rel="preload" as="fetch" crossorigin href="{primary}" fetchpriority="high" />\n    <link rel="stylesheet"', 1)
         manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'
         (output/page).write_text(html.replace('</head>',manifest_tag+'\n</head>'),encoding='utf-8')
 

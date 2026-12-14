@@ -107,6 +107,11 @@ def check_first_chart(browser, root, width):
     page.wait_for_function("chart?.data.datasets.length === 2")
     assert page.evaluate("selected.join() === 'headline,core' && !appliedCatalogs.length")
     assert page.evaluate("chart.data.datasets.every(d => d.data.some(Number.isFinite))")
+    # Reopening the default view should also draw without the labor catalog.
+    release()
+    page.reload(wait_until='domcontentloaded')
+    page.wait_for_function("chart?.data?.datasets.length === 2")
+    assert page.evaluate("savedView && selected.join() === 'headline,core' && !appliedCatalogs.length")
     command = page.locator('#chart-command')
     command.fill('show the unemployment rate')
     command.press('Enter')
@@ -115,11 +120,19 @@ def check_first_chart(browser, root, width):
     page.wait_for_function("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
     page.wait_for_function("!document.querySelector('#chart-command').readOnly")
 
+    assert page.evaluate("!parserUnavailable && !!parserWorker")
     # A saved chart must never be replaced by the default while its catalog loads.
     page.reload(wait_until='domcontentloaded')
     assert page.evaluate("selected.join() === 'unrate' && !chart")
     release()
     assert page.evaluate("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
+    page.route('**/parser-worker.mjs*',lambda route:route.abort())
+    page.unroute(SITE+labor)
+    page.reload(wait_until='domcontentloaded')
+    page.evaluate('() => startup')
+    command.fill('show core PCE')
+    command.press('Enter')
+    page.wait_for_function("parserUnavailable && selected.join()==='core' && chart.data.datasets[0].seriesId==='core'")
     context.close()
     print('Chart Genie passed at', width, 'px for first chart, early request and saved view.', flush=True)
 
@@ -197,23 +210,56 @@ def check_heatmap_options(page, label):
     def current(series):
         return page.locator(f'tr:has([aria-controls="definition-heatmap-{series}"]) .heatmap-cell').first
 
+    def check_breadth(monthly):
+        assert page.evaluate("""monthly => {
+            const breadth=data.series.filter(s=>s.measure_type==="breadth");
+            return breadth.length===12 && breadth.every(s=>{
+                const preview=monthly ? s.heatmap_monthly : s.heatmap_preview;
+                const label=document.querySelector('[aria-controls="definition-heatmap-'+s.id+'"]');
+                const cells=label.closest('tr').querySelectorAll('.heatmap-cell');
+                const latest=preview.points.find(([i])=>i===preview.latestIndex)?.[1];
+                return label.textContent.includes('m/m ann.')===monthly &&
+                    cells[0].firstChild.nodeValue===latest.toFixed(2) &&
+                    cells[1].textContent===preview.mean.toFixed(2) &&
+                    cells[0].title.includes(monthly ? 'annualized one-month' : '12-month');
+            });
+        }""",monthly), ('breadth switch', monthly)
+
     if label == 'Inflation':
+        expect(page.locator('#heatmap-rate')).to_be_visible()
+        check_breadth(False)
         for key in ('commodity_wti', 'commodity_brent'):
             expect(current(key)).to_have_attribute('title', re.compile('Daily spot price .*USD per barrel'))
             expect(current(key).locator('.heatmap-asof')).to_have_text(re.compile(r'[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}'))
             history=current(key).locator('xpath=ancestor::tr').locator('.heatmap-history-column button')
             expect(history.last).to_have_attribute('title', re.compile('Monthly average .*USD per barrel'))
+    choice = page.locator('#heatmap-importance')
+    expect(choice).to_be_hidden()
     page.select_option('#heatmap-sort', 'importance')
-    expect(rows).to_have_count(original)
-    expect(page.locator('#heatmap-rate-note')).to_contain_text('Highest average model weight')
-    assert page.evaluate("""() => {
-        const models = [...document.querySelectorAll('.inflation-barometer')].map(el=>el.indicatorWeights).filter(Boolean);
-        const values = [...document.querySelectorAll('.heatmap-row')].map(row=>{
-            const id = row.querySelector('[aria-controls]').getAttribute('aria-controls').replace('definition-heatmap-', '');
-            return models.reduce((sum,m)=>sum+(m[id]||0)/Object.values(m).reduce((a,b)=>a+b,0),0);
-        });
-        return values[0]>0 && values.every((v,i)=>!i || v<=values[i-1]+1e-12);
-    }"""), label
+    expect(choice).to_be_visible()
+    expect(choice).to_have_value('average')
+    for value in ('average', '0', '1', '2'):
+        choice.select_option(value)
+        expect(rows).to_have_count(original)
+        expect(page.locator('#heatmap-rate-note')).to_contain_text('Highest model weight')
+        assert page.evaluate("""value => {
+            const embedded = document.querySelector('#inflation-nowcast-measures');
+            const measures = embedded && Object.values(JSON.parse(embedded.textContent));
+            const groups = embedded ? ['now','3','12'].map(h=>measures.map(m=>
+                h==='now' ? m.importance : m.forecast_importance[h])) :
+                [...document.querySelectorAll('.inflation-barometer')].map(el=>[el.indicatorWeights]);
+            const models = (value==='average' ? groups : [groups[Number(value)]]).flat();
+            const sums = models.map(m=>Object.values(m).reduce((a,b)=>a+b,0));
+            const values = [...document.querySelectorAll('.heatmap-row')].map(row=>{
+                const id = row.querySelector('[aria-controls]').getAttribute('aria-controls').replace('definition-heatmap-', '');
+                return models.reduce((sum,m,i)=>sum+(m[id]||0)/sums[i],0);
+            });
+            return values[0]>0 && values.every((v,i)=>!i || v<=values[i-1]+1e-12);
+        }""",value), (label,value)
+    page.select_option('#heatmap-sort', 'release')
+    expect(choice).to_be_hidden()
+    page.select_option('#heatmap-sort', 'importance')
+    expect(choice).to_have_value('average')
     page.select_option('#heatmap-sort', 'release')
     dates = page.locator('.heatmap-group span').evaluate_all(
         'headings => headings.map(n=>Date.parse(n.textContent) || 0)')
@@ -228,6 +274,8 @@ def check_heatmap_options(page, label):
                     cell.firstChild.nodeValue===s.heatmap_preview.currentValue.toFixed(2);
             }""",key)
     page.select_option('#heatmap-rate', 'monthly')
+    if label == 'Inflation':
+        check_breadth(True)
     example = {'Inflation':'headline', 'Real activity':'real_pce', 'Labor market':'ces0500000003'}[label]
     expect(current(example)).to_have_attribute('title', re.compile('Month-over-month change'))
     if label == 'Inflation':
@@ -240,6 +288,8 @@ def check_heatmap_options(page, label):
     expect(rows).to_have_count(original)
     page.select_option('#heatmap-sort', 'category')
     page.select_option('#heatmap-rate', 'year')
+    if label == 'Inflation':
+        check_breadth(False)
 
 
 def main():
