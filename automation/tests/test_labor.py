@@ -126,7 +126,10 @@ class LaborTests(unittest.TestCase):
         columns=pd.read_csv(labor.ROOT/'labor.csv',nrows=0).columns
         self.assertNotIn('payems_year',columns)
         self.assertIn('payems_change_reported',columns)
-        self.assertNotIn('payems_reported',columns)
+        self.assertIn('payems_reported',columns)
+        exported=pd.read_csv(labor.ROOT/'labor.csv').set_index('date')['payems_reported']
+        observed=pd.Series(series['payems']['levels'],index=d['dates'],dtype=float).dropna()
+        np.testing.assert_allclose(exported.loc[observed.index],observed)
         public={s['id']:s for s in labor.public_labor_snapshot(d)['series']}
         self.assertFalse({'ce16ov','uspriv'} & public.keys())
         self.assertIn('payems',public)
