@@ -44,7 +44,29 @@ def main():
         field.fill('show')
         page.wait_for_timeout(600)
         assert page.get_by_role('button',name='show historical averages',exact=True).count()==0
-        print('Clicked completions, historical averages, bond premiums and scatter context passed.')
+        submit('show CPI')
+        field.fill('make');page.wait_for_timeout(300)
+        assert page.get_by_role('button',name='Make the COVID shading dark blue',exact=True).count()==0
+        submit('Shade from March 2020 to June 2020 and label it COVID')
+        field.fill('make');page.wait_for_timeout(300)
+        page.get_by_role('button',name='Make the COVID shading dark blue',exact=True).click();submit()
+        submit('show CPI vs unemployment');submit('add core PCE');submit('add fed funds');submit('add WTI')
+        field.fill('add Mich');page.wait_for_timeout(300)
+        assert page.locator('.chart-commands > .command-examples button').filter(has_text=re.compile('Michigan')).count()==0
+        submit('show CPI');submit('put job openings')
+        assert page.evaluate("selected.includes('cpi')&&selected.includes('jtsjol')")
+        submit('make core PCE contributions')
+        assert page.evaluate("selected.includes('core')&&selected.includes('pce_contrib_core_housing')")
+        field.fill('LFP of Women \u00b7 High');page.wait_for_timeout(300)
+        page.get_by_role('button',name='LFP of Women \u00b7 High school, no college',exact=True).click();submit()
+        assert page.evaluate("selected.includes('cps_participation_women_high_school')")
+        submit('show CPI');field.fill('normalize series to Jan');page.wait_for_timeout(300)
+        choice=page.locator('.chart-commands > .command-examples button').filter(has_text=re.compile('January YEAR$')).first
+        choice.click()
+        assert field.evaluate('(element)=>element.value.slice(element.selectionStart,element.selectionEnd)')=='YEAR'
+        page.keyboard.type('2019');submit()
+        assert page.evaluate("chartAnalysis.some(a=>a.kind==='normalizedIndex')")
+        print('Executable completions, averages, finance, chart capacity, shading, contributions, demographics and date templates passed.')
         browser.close()
 
 

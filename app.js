@@ -7364,6 +7364,10 @@ function analysisAfterTransform(ids) {
     ? chartAnalysis.filter(line=>line.ids.every(id=>!ids.includes(id)))
     : [];
 }
+function chartOverlayLimit(stackSize=0) {
+  return Math.max(selected.length,5,stackSize+2);
+}
+
 async function addChartSeries(command,input) {
   const snapshot=data;
   const items=chartSeries();
@@ -7377,7 +7381,7 @@ async function addChartSeries(command,input) {
   if (unknown) return repeatChoiceError(unknown,unknown.query,input);
   const ids=requested.map(({series})=>series.id);
   const next=ChartCommands.chartSelectionAfter("add",selected,ids);
-  const limit=Math.max(selected.length,5,stack.length+2);
+  const limit=chartOverlayLimit(stack.length);
   if (next.length>limit) return {error:"Remove a series to make room for the overlay."};
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the requested series."};}
@@ -8801,9 +8805,31 @@ function logUsesLevel(item,rate) {
   return hasSeriesRates(item) && !["level","reported","change"].includes(selectedSeriesRate(item,rate)) &&
     Boolean(item.levels?.some(value=>value>0));
 }
-async function transformPlottedSeries(command) {
+async function plottedTransformTarget(command,input) {
+  const parser=await chartCommandParser();
+  const query=parser.sourceOperand?.(input) || command.series;
+  if (!query || isContextualSeries(query)) return null;
+  const profiles=plottedStyleTargets().filter(target=>!["reference","benchmark","trend","hpTrend","trailingTrend"].includes(target.analysis?.kind))
+    .map(target=>{
+      const source=target.item || (target.analysis?.ids.length===1 && data.series.find(item=>item.id===target.analysis.ids[0]));
+      const concept=source && ({headline:["inflation","headline inflation"],cpi:["inflation","headline inflation"],
+        core:["core inflation"],core_cpi:["core inflation"]})[source.id] || [];
+      return {...target,label:target.dataset.chartLabel || target.label,id:target.id || source?.id,aliases:[...target.aliases,target.dataset.chartLabel,...(source ? commandAliases(source) : []),...concept].filter(Boolean)};
+    });
+  let matches=matchPlottedStyleTarget(query,profiles);
+  const originals=matches.filter(target=>!target.analysis);
+  if (originals.length) matches=originals;
+  if (!matches.length) return null;
+  const choiceKey="transform-target:"+commandSeriesKey(query);
+  const identifier=target=>target.analysis ? "analysis-"+chartAnalysis.indexOf(target.analysis) : target.id;
+  const chosen=commandChoiceOverrides?.get(choiceKey);
+  const target=matches.length===1 ? matches[0] : matches.find(item=>identifier(item)===chosen);
+  return target ? {target,query} : {error:"Which plotted series should I change?",choiceKey,
+    candidates:matches.map(item=>({id:identifier(item),name:item.label}))};
+}
+async function transformPlottedSeries(command,targets) {
   const eligible=new Set(plottedAnalysisDatasets());
-  const datasets=chart.data.datasets.filter((dataset,i)=>chart.isDatasetVisible(i) && (!dataset.isAnalysis || eligible.has(dataset)));
+  const datasets=chart.data.datasets.filter((dataset,i)=>chart.isDatasetVisible(i) && (!dataset.isAnalysis || eligible.has(dataset)) && (!targets || targets.includes(dataset)));
   if (!datasets.length) return {error:"Plot at least one series first.",keepChart:true};
   if (command.count && datasets.length!==command.count)
     return {error:"There are "+datasets.length+" plotted data series. Name a series or say “all series.”",keepChart:true};
@@ -8817,7 +8843,7 @@ async function transformPlottedSeries(command) {
     const item=items.find(series=>series.id===dataset.seriesId);
     if (!source && !item) continue;
     const name=source?.label || legendSeriesName(item);
-    const next={kind:command.kind,trend:command.trend,period:command.period,years:command.years,ids:source?.ids || [item.id],
+    const next={...command,kind:command.kind,trend:command.trend,period:command.period,years:command.years,ids:source?.ids || [item.id],
       quarterly:quarterlyChart(),sourceUnit:command.kind==="log" ? "log units" : dataset.unit,
       style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:benchmark ? "dashed" : datasetLinePattern(dataset),
         width:dataset.type==="line" ? dataset.borderWidth : undefined},
@@ -8842,8 +8868,15 @@ async function transformPlottedSeries(command) {
   if (benchmark && retained.length+adjusted.length>5)
     return {error:"Remove an analysis line to make room for the averages.",keepChart:true};
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...adjusted);
-  if (replacedIds.size) await changeSelection(selected.filter(id=>!replacedIds.has(id)));
-  else {draw();renderSources();}
+  if (replacedIds.size) {
+    for (const dataset of chart.data.datasets) {
+      if (!dataset.isAnalysis && dataset.seriesId && !replacedIds.has(dataset.seriesId)) {
+        if (typeof dataset.borderColor==="string") chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
+        chartAxes[dataset.seriesId]=dataset.yAxisID==="right" ? "right" : "left";
+      }
+    }
+    await changeSelection(selected.filter(id=>!replacedIds.has(id)));
+  } else {draw();renderSources();}
   const basis=command.period ? "the "+analysisPeriod(...command.period)+" average" :
     command.years ? "the "+command.years+"-year trailing average" : "its own average";
   const count=adjusted.length+" plotted series";
@@ -9368,7 +9401,10 @@ async function restoreChartEdit(previous) {
   $("recessions").checked=previous.recessions && !$("recessions").disabled;
   applySelection(previous.selected);
   const {start,end,years}=previous.range;
-  setCommandDateRange([start,end]) || setRange(years || "all");
+  const savedMonth=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value || "");
+  if (savedMonth(start) && savedMonth(end) && start<=end) {
+    $("start").value=start;$("end").value=end;
+  } else setRange(years || "all");
   document.querySelectorAll("[data-years]").forEach(button=>
     button.setAttribute("aria-pressed",String(button.dataset.years===years)));
   draw();
@@ -11550,6 +11586,10 @@ async function executeChartCommand(input,prepared) {
   if (["addChartSeries","select"].includes(command.action) && command.series && !isContextualSeries(command.series))
     return addChartSeries(command,input);
   if (command.action==="chooseDetrend") {
+    const scoped=await plottedTransformTarget(command,input);
+    if (scoped?.error) return scoped;
+    if (scoped?.target) return {message:"Which trend for "+scoped.target.label+"?",
+      detrend:{...command,series:scoped.target.analysis ? scoped.target.label : "["+scoped.target.id+"]"},completion:"Detrend "+scoped.target.label+" using "};
     if (isContextualSeries(command.series)) {
       if (!selected.length && !plottedAnalysisDatasets().length) return {error:"Plot at least one series first."};
       if (/^both\b/i.test(command.series) && plottedStyleTargets().length!==2)
@@ -11666,6 +11706,11 @@ async function executeChartCommand(input,prepared) {
   if (command.months && !["range","compare","namedGap"].includes(command.action))
     command.period=recentCommandPeriod(command.months);
   if (command.allPlotted) return transformPlottedSeries(command);
+  if (command.action==="overlay" && intent==="transform" && command.series && !command.other) {
+    const scoped=await plottedTransformTarget(command,input);
+    if (scoped?.error) return scoped;
+    if (scoped?.target) return transformPlottedSeries(command,[scoped.target.dataset]);
+  }
   if (command.action==="plottedStatistic") return showPlottedStatistic(command);
   if (command.action==="selectedGap" || command.action==="namedGap") return showGap(command);
   if (command.action==="deselect" && (ChartCommands.plottedPosition(command.series,plottedStyleTargets().length)!==undefined ||
@@ -12284,7 +12329,7 @@ function initChartCommands() {
     guide.open=false;
     input.value=prior+value;
     input.focus();
-    const blank=/\b(?:SERIES|START|END|DATE|LABEL|N)\b/.exec(value);
+    const blank=/\b(?:SERIES|START|END|DATE|LABEL|YEAR|N)\b/.exec(value);
     if(blank) input.setSelectionRange(prior.length+blank.index,prior.length+blank.index+blank[0].length);
     updateSuggestions();
   }
@@ -12376,7 +12421,9 @@ function initChartCommands() {
         const stack=data ? stackedChartDatasets().map(dataset=>contributionLabel(data.series.find(item=>item.id===dataset.seriesId))) : [];
         const removed=data ? removedComponentSuggestions("Add the").map(value=>value.slice(8)) : [];
         const reply=parser.complete(current,{...plotted,stack,removed,hasGap:gapIndex()>=0,
-          canAverage:!scatterView&&!briefingView&&chartSeries().length>0});
+          canAverage:!scatterView&&!briefingView&&chartSeries().length>0,
+          canAddSeries:selected.length<chartOverlayLimit(stack.length),
+          shades:chartEvents.filter(event=>event.shaded).map(event=>event.label).filter(Boolean)});
         if (request.signal.aborted || input.readOnly || input.value!==current) return;
         prediction=failed ? "" : reply.suffix;
         syncPrediction();

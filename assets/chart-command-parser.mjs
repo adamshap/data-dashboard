@@ -2643,7 +2643,7 @@ var require_chart_commands = __commonJS({
         ["500+ employees", "Firms with 500+ employees", ["500 + employees", "firms with 500+ employees", "companies with 500+ employees"]],
         ["all workers", "All workers", ["all employees"]]
       ];
-      const canonicalDemographicName = (text) => text.toLowerCase().replace(/[–—]/g, "-").replace(/[’']s$/, "").replace(/[’']/g, "").replace(/(\d)\s+to\s+(?=\d)/g, "$1-").replace(/\s*-\s*/g, "-").replace(/^(?:the )/, "").replace(/^(?:workers|people|adults) (?:(?:with (?:an? )?)|(?=ages? |aged |\d))/, "").replace(/\s+yrs?\.?$/, "").replace(/(?:\s+years? old|-year-olds?)$/, "").trim();
+      const canonicalDemographicName = (text) => text.toLowerCase().replace(/\bhigh school,\s*no college\b/g, "high school no college").replace(/\s+·\s+/g, " with ").replace(/[–—]/g, "-").replace(/[’']s$/, "").replace(/[’']/g, "").replace(/(\d)\s+to\s+(?=\d)/g, "$1-").replace(/\s*-\s*/g, "-").replace(/^(?:the )/, "").replace(/^(?:workers|people|adults) (?:(?:with (?:an? )?)|(?=ages? |aged |\d))/, "").replace(/\s+yrs?\.?$/, "").replace(/(?:\s+years? old|-year-olds?)$/, "").trim();
       const educationDemographics = /* @__PURE__ */ new Set([
         "less than high school",
         "high school no college",
@@ -4130,7 +4130,7 @@ var require_chart_commands = __commonJS({
         if (!input.trim()) return "";
         const prefix = input.toLowerCase();
         for (const option of choices) {
-          const placeholder = option.search(/\b(?:SERIES|START|END|DATE|LABEL|N)\b/);
+          const placeholder = option.search(/\b(?:SERIES|START|END|DATE|LABEL|YEAR|N)\b/);
           const target = placeholder < 0 ? option : option.slice(0, placeholder);
           if (target.toLowerCase().startsWith(prefix) && target.length > input.length)
             return target.slice(input.length);
@@ -6697,6 +6697,10 @@ var require_engine_names = __commonJS({
           "bank real estate loans",
           "commercial bank real estate lending",
           "real estate bank loans"
+        ],
+        "rrptmtsyd": [
+          "term reverse repo",
+          "term reverse repurchase agreement"
         ]
       },
       "plainDescriptions": {
@@ -10103,7 +10107,17 @@ function complete(text, context = {}) {
   const viewLead = import_chart_commands.default.viewOperand(typed);
   const separate = (choice) => viewLead && !viewLead.operand && !/\s$/.test(viewLead.lead) && choice.startsWith(viewLead.lead) && /[a-z]/i.test(choice[viewLead.lead.length] || "") ? viewLead.lead + " " + choice.slice(viewLead.lead.length) : choice;
   const averageChoices = new Set(import_chart_commands.default.selectedAverageSuggestions(typed).map(separate));
-  const available = (choices2) => choices2.map(separate).filter((choice) => {
+  const unfinishedMonth = (choice) => /\b(?:normalize|normalise|rebase)\b.*\b(?:January|February|March|April|May|June|July|August|September|October|November|December) $/i.test(choice) ? choice + "YEAR" : choice;
+  const available = (choices2) => choices2.map(separate).map(unfinishedMonth).filter((choice) => {
+    const addition = choice.match(/^(?:add|include|overlay) (?:the )?(.+)$/i);
+    if (context.canAddSeries === false && addition && index.has(lower(addition[1].trim()))) return false;
+    if (Array.isArray(context.shades) && /shad(?:e|ing)/i.test(choice)) {
+      const edit = import_chart_commands.default.parse(choice);
+      if (["recolorShading", "renameShading"].includes(edit?.action)) {
+        const key = (value) => lower(value || "").replace(/[^a-z0-9]+/g, " ").trim();
+        if (!context.shades.some((label) => !edit.label || key(label) === key(edit.label))) return false;
+      }
+    }
     if (!averageChoices.has(choice)) return true;
     if (context.canAverage === false) return false;
     const count = choice.match(/\b(?:these|those) (two|three|four|five) series\b/i);
@@ -10365,6 +10379,8 @@ var browser_parser_default = {
         return axis;
       }
       let phrased = normalizeRequestPhrasing(text);
+      if (/^(?:make|compare) .*(?:\bcontributions?\b|\bCPI (?:by category|as a stacked bar chart)\b)/i.test(phrased))
+        phrased = phrased.replace(/^(?:make|compare) /i, "show ");
       const choice = (0, import_measure_choice.default)(phrased);
       if (choice && !choice.selected) return {
         action: "catalogSeriesChoice",
@@ -10408,7 +10424,20 @@ var browser_parser_default = {
             if (parsed.comparisonOperands[i]?.series) parsed[field] = parsed.comparisonOperands[i].series;
         }
       }
+      if (!parsed) {
+        const put = corrected.match(/^put (.+)$/i);
+        const addition = put && import_financial_interpret2.default.interpret("add " + put[1]);
+        if (["select", "addChartSeries", "catalogSeriesChoice", "stockIndex"].includes(addition?.action) && hasResolvedOperands(addition))
+          return { ...addition, addToChart: true };
+      }
       return corrected !== text && freeTextActions.has(parsed?.action) ? import_financial_interpret2.default.interpret(text) ?? parsed : parsed;
+    } finally {
+      import_chart_commands2.default.clearRequestCache();
+    }
+  },
+  sourceOperand(text) {
+    try {
+      return import_chart_commands2.default.parse(normalizeRequestPhrasing(text))?.series;
     } finally {
       import_chart_commands2.default.clearRequestCache();
     }

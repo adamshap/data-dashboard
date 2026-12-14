@@ -83,6 +83,7 @@ jobs:
           python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
           python automation/tests/check_label_deletion.py --channel chrome --site _site
           python automation/tests/check_command_suggestions.py --channel chrome --site _site
+          python automation/tests/check_targeted_transforms.py --channel chrome --site _site
       - name: Replay reviewed Chart Genie requests before publishing
         timeout-minutes: 45
         run: |
@@ -183,6 +184,7 @@ jobs:
           python automation/chart_genie_parser.py
           python automation/tests/check_command_suggestions.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT"
           if [ "$VIEWPORT" = desktop ]; then
+            python automation/tests/check_targeted_transforms.py --channel chrome --release "$EXPECTED_RELEASE"
             python automation/tests/check_label_deletion.py --channel chrome --release "$EXPECTED_RELEASE"
           fi
           node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
