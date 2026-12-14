@@ -49,6 +49,8 @@ jobs:
       - run: pip install -r automation/requirements.txt
         if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.fetch_cpi_detail == 'true' || steps.calendar.outputs.check_wti == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
       - run: python -m unittest discover -s automation/tests
+        env:
+          FRED_API_KEY: ""
         if: steps.calendar.outputs.fetch_sources == 'true'
       - run: node automation/tests/test_chart_axes.js
       - run: node automation/tests/test_chart_renderer.js

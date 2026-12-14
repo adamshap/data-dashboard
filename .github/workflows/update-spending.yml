@@ -48,15 +48,33 @@ jobs:
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
       - run: python -m unittest discover -s automation/tests -p test_spending.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_census_constraints.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_public_activity.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_pressure_indicators.py
+        env:
+          FRED_API_KEY: ""
       - run: node automation/tests/test_spending.js
       - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_gdp_consensus.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_gdp_nowcast.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_update_push.py
+        env:
+          FRED_API_KEY: ""
       - name: Refresh official spending and sentiment sources
         if: inputs.rebuild_barometer != true
         id: fetch

@@ -42,12 +42,24 @@ jobs:
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
       - run: python -m unittest discover -s automation/tests -p test_labor.py
+        env:
+          FRED_API_KEY: ""
       - run: node automation/tests/test_labor.js
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_employment_barometer.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_payroll_consensus.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
+        env:
+          FRED_API_KEY: ""
       - run: python -m unittest discover -s automation/tests -p test_update_push.py
+        env:
+          FRED_API_KEY: ""
       - name: Refresh labor market sources
         if: inputs.employment_only != true
         id: fetch
