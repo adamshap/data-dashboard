@@ -10369,14 +10369,14 @@ var browser_parser_default = {
         addToChart: /^(add|include|overlay)\b/i.test(phrased)
       };
       if (choice?.selected) phrased = choice.selected;
+      const shortEdit = shortChartEdit(phrased);
+      if (shortEdit) return shortEdit;
       const namedFinance = import_financial_interpret2.default.financialNameRequest(phrased);
       if (namedFinance) return namedFinance;
       const pair = phrased.match(/^put (.+?) and (.+?) on (?:the same|one|a single) (?:chart|graph|plot|axis)\b(.*)$/i);
       if (pair) return import_financial_interpret2.default.interpret("show " + pair[1] + " vs " + pair[2] + pair[3]);
       if (/^(?:show |plot |chart )?6[ -]month treasury bill(?: yield)?$/i.test(phrased))
         return { action: "range", series: "[treasury_6m]" };
-      const shortEdit = shortChartEdit(phrased);
-      if (shortEdit) return shortEdit;
       const growth = customGrowthRequest(phrased);
       if (growth) return growth;
       const original = correctRelationSpelling(phrased);
