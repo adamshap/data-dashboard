@@ -16,18 +16,25 @@ for (const group of [
   "information info", "purchases buying", "transportation transport", "services svcs",
   "gasoline gas", "electricity power", "excluding ex", "industry sector",
   "development dev", "manufacturing mfg", "nonresidential nonres",
-  "financial finance", "corporate corp", "contribution impact"
+  "financial finance", "corporate corp", "contribution impact effect", "treasury treasuries ust"
 ]) {
   const variants=group.split(" ");
   for (const term of variants) words.set(term,variants[0]);
 }
 function normalize(text) {
   return text.toLowerCase().replace(/['’]/g,"").replace(/≥/g," at least ").replace(/≤/g," at most ")
+    .replace(/\b(?:united states|u\.?\s*s\.?)\b/g,"us")
+    .replace(/\bc\s*&\s*i\b/g,"commercial and industrial")
+    .replace(/\bfrns?\b/g,"floating rate notes")
+    .replace(/\bin current dollars\b/g,"nominal")
+    .replace(/\bposted wage growth\b/g,"wage tracker")
     .replace(/>/g," above ").replace(/</g," below ").replace(/%/g," percent ")
     .replace(/\bgross domestic product\b/g,"gdp").replace(/\bpersonal consumption expenditures\b/g,"pce")
+    .replace(/\bconsumer price index\b/g,"cpi")
     .replace(/[^a-z0-9]+/g," ").trim();
 }
 const canonical = word => words.get(word) || word;
+const aliasKey = phrase => phrase.split(" ").map(canonical).join(" ");
 // Only use patterns with enough information to distinguish levels from
 // rates. In particular, do not turn a question about counts into a percent.
 export function everyday(text) {
@@ -97,13 +104,21 @@ export function release(text) {
 }
 
 export function subject(text) {
-  const clean=normalize(text);
-  return clean.replace(/^(?:(?:can|could|would) (?:u|you) |please )?(?:show(?: trend for| me)?|plot|chart|graph|draw|display|track|find|pull up|get|give me|let me see|see|quick chart of|looking for|what about|how about|can i see|i need|need|any data on|do (?:you|we) have|where is|history of|trend in|data for) /,"")
-    .replace(/ (?:chart|graph|please|trend|history|over time|numbers|data)$/,"").trim();
+  let clean=normalize(text);
+  for (let i=0;i<10;i++) {
+    const previous=clean;
+    clean=clean.replace(/^(?:please |(?:can|could|would) (?:u|you) )/,"")
+      .replace(/^(?:what is happening with|what is the latest|i want to see|show a graph of|plot a chart of|give me a chart of|a chart of|a graph of|historical data for|time series of|show historical|show trend for|show me|plot me|could you show me|show|plot|chart|graph|draw|display|track|find|look up|pull up|get me|get|give me|let me see|see|quick chart of|looking for|what about|how about|how is|can i see|i need|need|any data on|do (?:you|we) have|where is|history of|trend in|data for) /,"")
+      .replace(/^the /,"")
+      .replace(/^(?:(?:historical|published|recorded|reported|available) )?(?:data points|time series|observations|readings|figures|numbers|statistics|values|data|series|indicator) (?:of|for|on|covering) /,"")
+      .replace(/ (?:historical (?:data|series|indicator)|time series|data points|over time|for me|thank you|chart|graph|plot|please|thanks|trend|history|numbers|figures|readings|values|observations|data|series)$/,"").trim();
+    if (clean===previous) break;
+  }
+  return clean;
 }
 
 function indexCatalog(items) {
-  const postings=new Map(), byId=new Map();
+  const postings=new Map(), byId=new Map(), exact=new Map();
   function add(word,i) {
     const key=canonical(word);
     if (!postings.has(key)) postings.set(key,new Set());
@@ -113,6 +128,12 @@ function indexCatalog(items) {
     const item=items[i];
     if (item.unavailable || item.projection_vintage) continue;
     if (item.id) byId.set(item.id,item);
+    for (const name of [item.name,item.provider_name,item.code,item.id,...item.aliases||[]]) {
+      if (typeof name!=="string" || !name.trim()) continue;
+      const key=aliasKey(normalize(name));
+      if (!exact.has(key)) exact.set(key,[]);
+      if (!exact.get(key).includes(item)) exact.get(key).push(item);
+    }
     let title=item.name+" "+(item.frequency || "");
     if (item.dashboardOrigin==="CPI Detail") title+=" prices inflation index";
     if (item.dashboardOrigin==="PCE Detail") {
@@ -136,7 +157,7 @@ function indexCatalog(items) {
     if (terms.includes("pce") && /personal consumption expenditures/i.test(title)) terms.push("personal","consumption","expenditures");
     for (const w of terms) if (w && !articles.has(w)) add(w,i);
   }
-  return {postings,byId};
+  return {postings,byId,exact};
 }
 
 function posting(catalog, word, retry) {
@@ -158,6 +179,8 @@ function search(phrase,items,archive,retry=false) {
     catalog=indexCatalog(items);
     catalogs.set(items,catalog);
   }
+  const exact=catalog.exact.get(aliasKey(phrase));
+  if (exact?.length) return exact;
   // Rank a common interpretation first. If the same description also
   // fits narrower series, keep them available in the clarification.
   const preferred=!archive && catalog.byId.get(everyday(phrase));
@@ -180,7 +203,7 @@ function search(phrase,items,archive,retry=false) {
 }
 
 export function lookup(text,items,vintage) {
-  if (!text || text.length>156 || /[\[\];]|\b(?:vs|versus|compare|scatter|overlay|detrend|axis|instead|undo)\b/i.test(text)) return;
+  if (!text || text.length>300 || /[\[\];]|\b(?:vs|versus|compare|scatter|overlay|detrend|axis|instead|undo)\b/i.test(text)) return;
   if (vintage && release(text)!==vintage) return;
   if (!vintage && /\b(?:against|since|through)\b/i.test(text)) return;
   const phrase=subject(vintage ? text.replace(releaseName," ") : text);
@@ -189,7 +212,7 @@ export function lookup(text,items,vintage) {
     const prices=householdPrices(phrase,items);
     if (prices) return prices;
   }
-  return search(phrase,items,vintage);
+  return search(phrase,items,vintage) || (/^us /.test(phrase) ? search(phrase.slice(3),items,vintage) : undefined);
 }
 
 export function choiceLabels(items) {

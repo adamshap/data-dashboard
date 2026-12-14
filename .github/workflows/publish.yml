@@ -46,6 +46,7 @@ jobs:
           node automation/tests/check_interactions.mjs 5000
           node automation/tests/check_interactions_round2.mjs 5000
           node automation/tests/check_financial_catalog.mjs
+            node automation/tests/test_series_search.mjs
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs
           node automation/tests/test_chart_renderer.js

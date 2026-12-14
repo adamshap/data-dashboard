@@ -30,6 +30,40 @@ assert.equal(ids("annual unknownsubject equipment"),undefined);
 assert.equal(ids("compare unemployment vs job openings"),undefined);
 assert.equal(ids("plot unemployment since 2020"),undefined);
 assert.equal(ids("add a moving average"),undefined);
+for(const frame of ["please can you show the %s data points please", "could you plot %s values",
+  "give me a chart of %s", "what is happening with %s", "show us %s historical series"])
+  assert.deepEqual(ids(frame.replace("%s","unemployment rate")),["unrate"]);
+const alternativeNames=[
+  {id:"loan",name:"Commercial and industrial loans",code:"BUSLOANS",aliases:["C&I bank lending","business bank loans"]},
+  {id:"rate",name:"Other lending rate",aliases:["business bank loans"]}
+];
+assert.deepEqual(lookup("please show C&I bank lending values",alternativeNames),[alternativeNames[0]]);
+assert.deepEqual(lookup("show BUSLOANS",alternativeNames),[alternativeNames[0]]);
+assert.deepEqual(lookup("show data points for Commercial and industrial loans",alternativeNames),[alternativeNames[0]]);
+assert.deepEqual(lookup("business bank loans",alternativeNames),alternativeNames);
+assert.deepEqual(lookup("C&I loans",alternativeNames),[alternativeNames[0]]);
+const shorthandNames=[
+  {id:"mortgage",name:"30-Year Fixed Rate Mortgage Average in the United States"},
+  {id:"notes",name:"Treasury Floating Rate Notes held by the public"},
+  {id:"nominal",name:"Nominal Personal Consumption Expenditures: Goods"},
+  {id:"indeed",name:"Indeed Wage Tracker: Community & Social Service (monthly)"}
+];
+for(const query of ['show 30-year fixed rate mortgage average in the US','show 30-year fixed rate mortgage average in the U.S.'])
+  assert.deepEqual(lookup(query,shorthandNames),[shorthandNames[0]]);
+assert.deepEqual(lookup('plot UST FRNs held by public',shorthandNames),[shorthandNames[1]]);
+const noteAlias=[{id:'notes',name:'Floating Rate Notes',aliases:['Treasury FRNs']}];
+assert.deepEqual(lookup('UST FRNs',noteAlias),noteAlias);
+const travel=[{id:'travel',name:'U.S. travel outside the United States prices (PCE)',dashboardOrigin:'PCE Detail'}];
+assert.deepEqual(lookup('show U.S. travel outside the United States inflation',travel),travel);
+assert.deepEqual(lookup('show personal consumption expenditures goods in current dollars',shorthandNames),[shorthandNames[2]]);
+assert.deepEqual(lookup('Indeed posted wage growth Community and Social Service monthly',shorthandNames),[shorthandNames[3]]);
+assert.deepEqual(lookup('please could you please display Treasury floating rate notes held by the public please thanks',shorthandNames),[shorthandNames[1]]);
+const cpiNames=[
+  {id:"breadth",name:"CPI category share: ≥3%"},
+  {id:"food_energy",name:"Food & energy contribution to Headline CPI"}
+];
+assert.deepEqual(lookup("consumer price index category share at least 3 percent",cpiNames),[cpiNames[0]]);
+assert.deepEqual(lookup("food and energy effect on headline consumer price index",cpiNames),[cpiNames[1]]);
 assert.equal(everyday(subject("could you show hourly wages after inflation?")),"real_ces0500000003");
 assert.equal(everyday(subject("how many got laid off")),"jtsldl");
 assert.equal(everyday(subject("how many got hired")),"jtshil");

@@ -6019,6 +6019,8 @@ var require_engine_names = __commonJS({
           "what are people paying for shelter according to CPI"
         ],
         "cpi_oer": [
+          "OER",
+          "CPI OER",
           "owners equivalent rent CPI",
           "owner equivalent rent CPI"
         ],
@@ -6071,6 +6073,9 @@ var require_engine_names = __commonJS({
           "CPI health care",
           "CPI healthcare",
           "health care CPI"
+        ],
+        "nrou": [
+          "CBO full employment jobless rate"
         ],
         "mortgage_rate_30y": [
           "30-year mortgage rate",
@@ -6320,6 +6325,7 @@ var require_engine_names = __commonJS({
           "FCI G"
         ],
         "shiller_cape": [
+          "SandP 500 CAPE",
           "Shiller CAPE",
           "CAPE ratio",
           "cyclically adjusted P/E",

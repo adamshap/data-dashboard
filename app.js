@@ -10639,7 +10639,7 @@ function ismDataUnavailable() {
 // can be more informative than a partial alias match. Use the broader keyword
 // search only after the command interpreter could not identify a series.
 async function shortSeriesRequest(input, outcome) {
-  if (!input || input.length>156 || !data?.series ||
+  if (!input || input.length>300 || !data?.series ||
       /\b(?:omb|cbo|ism|add|remove|swap|change to|set|rename|compare|versus|vs|scatter|correlation|detrend|average of)\b/i.test(input)) return;
   const search=await import("./assets/series-search.mjs?v="+chartCommandParserVersion);
   const key="description:"+input.toLowerCase();

@@ -1,4 +1,12 @@
 [
+  {"group":"Alternative series names","request":"show UST FRNs","result":{"series":["treasury_debt_floating_rate_notes_total"]}},
+  {"group":"Alternative series names","request":"plot marketable UST debt public holdings","result":{"series":["treasury_debt_total_marketable_public"]}},
+  {"group":"Alternative series names","request":"show 1-year UST rate","result":{"series":["treasury_1y"]}},
+  {"group":"Alternative series names","request":"show CBO full employment jobless rate","result":{"series":["nrou"]}},
+  {"group":"Alternative series names","request":"show U.S. travel outside the United States inflation","result":{"series":["pce_detail_price_336"]}},
+  {"group":"Alternative series names","request":"look up OER","result":{"series":["cpi_oer"]}},
+  {"group":"Alternative series names","request":"show SandP 500 CAPE","result":{"series":["shiller_cape"]}},
+  {"group":"Alternative series names","request":"show data points for Total borrowings from the Federal Reserve","result":{"series":["borrow"]}},
   {"group":"BEA quantity indexes","request":"show real residential investment quantity index since 1947","result":{"series":["bea_qty_a011ra_q"],"start":"1947-01"}},
   {"group":"BEA quantity indexes","request":"show annual residential investment quantity index","result":{"series":["bea_qty_a011ra_a"]}},
   {"group":"BEA quantity indexes","request":"show monthly new motor vehicles quantity index","result":{"series":["bea_qty_dnmvra_m"]}},
