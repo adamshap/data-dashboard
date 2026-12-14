@@ -10,3 +10,4 @@ xgboost==3.4.1
 xlrd==2.0.2
 python-calamine==0.10.0
 requests==2.34.2
+lxml==6.1.1
