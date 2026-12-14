@@ -1,4 +1,7 @@
 [
+  {"group":"Avoid unnecessary clarifications","request":"show DDURRA","checkInput":true,"result":{"series":["bea_qty_ddurra_m"]}},
+  {"group":"Avoid unnecessary clarifications","request":"add DDURRA","setup":["show unemployment rate"],"checkInput":true,"result":{"series":["unrate","bea_qty_ddurra_m"]}},
+
   {"group": "Avoid unnecessary clarifications", "request": "show consumer price index Apparel", "checkInput": true, "result": {"series": ["cpi_detail_saa"]}},
   {"group": "Avoid unnecessary clarifications", "request": "show consumer price index food prices", "checkInput": true, "result": {"series": ["cpi_food"]}},
   {"group": "Avoid unnecessary clarifications", "request": "show Core services ex housing effect on Core personal consumption expenditures", "checkInput": true, "result": {"series": ["pce_contrib_core_supercore"]}},

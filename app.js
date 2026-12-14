@@ -10329,6 +10329,19 @@ function catalogReadKey(value) {
   return commandSeriesKey(value).replace(/\bfor\b/g," ").replace(/\s+/g," ").trim();
 }
 function qualifiedCatalogCommand(input) {
+  // Published quantity codes identify the series before fuzzy catalog matching
+  // can mistake an RA quantity index for the similarly named RX dollar series.
+  if (!/\b(?:label|title|rename|name|call)\b/i.test(input)) {
+    commandCatalog();
+    const codes=new Map();
+    for(const match of input.matchAll(/\b[a-z][a-z0-9]{3,}\b/gi)) {
+      if(!quantityCommandCodes.has(match[0].toLowerCase()))continue;
+      const found=findCommandSeries(match[0],data.series);
+      if(found.series)codes.set(match[0].toLowerCase(),found.series.id);
+    }
+    if(codes.size) return input.replace(/\b[a-z][a-z0-9]{3,}\b/gi,code=>
+      codes.has(code.toLowerCase()) ? "["+codes.get(code.toLowerCase())+"]" : code);
+  }
   if(/^(?:(?:can|could|would) (?:u|you) |please |help me |i need |i want to see |give me |quick chart of )*(?:(?:show|plot|chart|find|draw|graph|display|track) )?(?:the )?(?:u\.?s\.? )?trade (?:balance|deficit) (?:ex|excluding|less|without) (?:nonmonetary )?gold[.!?]*$/i.test(input.trim()))
     return {action:"range",series:"[trade_balance_ex_gold]",catalogExact:true};
   if(typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)) return null;
