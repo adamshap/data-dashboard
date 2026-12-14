@@ -2,6 +2,11 @@
 (() => {
   "use strict";
   const selector = document.getElementById?.("inflation-measure");
+  function publishImportance(root, scores) {
+    root.indicatorWeights = scores;
+    if (document.getElementById?.("heatmap-sort")?.value === "importance")
+      document.dispatchEvent(new Event("barometer-importance"));
+  }
   const selectedMeasure = () => selector?.value || "headline";
   const measureName = () => selector?.selectedOptions[0]?.textContent || "Headline PCE";
   const inflationReference = () => selectedMeasure() === "headline" ? "2% target" : "2% reference";
@@ -306,6 +311,7 @@
     const nowcasts = JSON.parse(document.getElementById("inflation-nowcast-measures").textContent);
     function updateNowcast() {
       const estimate = nowcasts[selectedMeasure()];
+      publishImportance(root, estimate?.importance);
       const instrument = root.querySelector(".barometer-instrument");
       const status = root.querySelector(".barometer-status");
       const period = root.querySelector(".barometer-period");
@@ -423,9 +429,11 @@
       root.querySelector(".barometer-history").hidden = false;
       historyData = result.history;
       renderHistory(historyData);
+      publishImportance(root, result.importance);
       shown = result.version ? {version:result.version, measure} : null;
     } catch (error) {
       if (current !== request) return;
+      publishImportance(root, null);
       if (inflation) files.delete(file);
       shown = null;
       root.querySelector(".barometer-instrument").setAttribute("hidden", "");

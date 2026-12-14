@@ -155,3 +155,10 @@ assert.equal(ctx.heatmapGroupLabels('Flows · JOLTS rates',true).family,'Job flo
 assert.deepEqual(Array.from(grouped.flatMap(g=>g[1])).sort(),activity.groups.flatMap(g=>g[1]).sort(),'Short headings preserve every series exactly once');
 assert.ok(grouped.some(g=>g[0]==='Businesses · Labor productivity (BLS)'));
 assert.ok(grouped.some(g=>g[0]==='Businesses · Total factor productivity (SF Fed)'));
+
+// Each fitted model contributes equally, regardless of its raw units.
+const weights=ctx.averageImportance([{x:3,y:1},{y:100,z:0},null,{}]);
+assert.equal(weights.count,2);
+assert.equal(weights.totals.get("x"),.375);
+assert.equal(weights.totals.get("y"),.625);
+assert.equal(weights.totals.has("z"),false);

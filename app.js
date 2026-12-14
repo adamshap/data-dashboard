@@ -3945,16 +3945,35 @@ function rankHeatmapRows(rows) {
     return b.score - a.score;
   });
 }
+function averageImportance(models) {
+  const totals = new Map();
+  let count = 0;
+  for (const weights of models) {
+    const scores = Object.entries(weights || {}).filter(([,v])=>Number.isFinite(v) && v>0);
+    const sum = scores.reduce((total,[,v])=>total+v,0);
+    if (!sum) continue;
+    count++;
+    for (const [id,value] of scores) totals.set(id,(totals.get(id)||0)+value/sum);
+  }
+  for (const [id,value] of totals) totals.set(id,value/count);
+  return {totals,count};
+}
+
 function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
   const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr");
   const sort=$("heatmap-sort")?.value || "category", ranked=sort!=="category";
+  const importance=sort==="importance" ? averageImportance(
+    Array.from(document.querySelectorAll(".inflation-barometer"),root=>root.indicatorWeights)) : null;
   const monthly=$("heatmap-rate")?.value==="monthly";
   $("heatmap-rate-note").textContent =
     (monthly ? "Monthly changes are not annualized. Quarterly growth stays y/y." : "Year-over-year growth where applicable.") +
-    (sort==="release" ? " Newest releases first. Cell dates show observation periods." :
+    (importance ? (importance.count ? " Highest average model weight first across "+importance.count+
+      (importance.count===1 ? " barometer." : " barometers.")+" Unweighted indicators follow." :
+      " Barometer weights are currently unavailable.") :
+      sort==="release" ? " Newest releases first. Cell dates show observation periods." :
       sort==="distance" ? " Sorted by standard deviations from the 2016–2019 average." : " Rates, shares and ratios keep their published units.");
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
@@ -3989,7 +4008,9 @@ function renderHeatmap() {
     if (!rankedManufacturing.hidden)
       rankedManufacturing.append(manufacturingBasisSelect("Heat map manufacturing values"));
   }
-  const displayed = sort==="release" ? heatmapByRelease(groups.flatMap(group=>group.rows),data) :
+  const displayed = importance ? [{rows:groups.flatMap(group=>group.rows).map(row=>({...row,depth:0,parent:null})).sort((a,b)=>
+    (importance.totals.get(b.series.id)||0)-(importance.totals.get(a.series.id)||0))}] :
+    sort==="release" ? heatmapByRelease(groups.flatMap(group=>group.rows),data) :
     ranked ? [{rows:rankHeatmapRows(groups.flatMap(group=>group.rows))}] : groups;
   for (const {group, manufacturing, rows} of displayed) {
     if (group) {
@@ -4022,6 +4043,10 @@ function renderHeatmap() {
       const row = document.createElement("tr"), label = document.createElement("th");
       row.className = "heatmap-row";
       label.scope = "row";
+      if (importance?.count) {
+        const score=importance.totals.get(series.id);
+        label.title=score ? "Average model importance "+(100*score).toPrecision(3)+"%" : "No model weight";
+      }
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
       const nameText=(ranked ? displaySeriesName(s) : heatmapSeriesName(s,parent))+heatmapUnits(s,monthly);
@@ -4070,6 +4095,9 @@ function renderHeatmap() {
   syncHeatmapView();
 }
 $("heatmap-sort")?.addEventListener("change",renderHeatmap);
+document.addEventListener("barometer-importance",()=>{
+  if (data && $("heatmap-sort")?.value==="importance") renderHeatmap();
+});
 $("heatmap-rate")?.addEventListener("change",renderHeatmap);
 let heatmapMobileView = "current";
 function syncHeatmapView() {

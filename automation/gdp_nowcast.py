@@ -13,7 +13,7 @@ from threadpoolctl import threadpool_limits
 
 from activity_barometer import ROOT, POTENTIAL_PAGE, POTENTIAL_URL, dial_position, potential
 from barometer import atomic_json
-from gdp_consensus import FILES, FEATURES, archive, download, features, first_releases
+from gdp_consensus import indicator_weights, FILES, FEATURES, archive, download, features, first_releases
 from gdp_release_nowcast import EASTERN, GDPNOW_URL, RELEASE_WINDOW_DAYS, advance_releases, late_nowcast
 from gdp_survey import survey_history
 from release_calendar import download_calendar
@@ -71,7 +71,7 @@ def training_sample(history, origin):
     ].dropna(subset=['actual'])
 
 
-def predict_surprise(history, row):
+def predict_surprise(history, row, weights=None):
     train = training_sample(history,row.origin)
     if len(train)<24:
         raise ValueError(f'Insufficient released GDP history at {row.origin}')
@@ -85,11 +85,14 @@ def predict_surprise(history, row):
     standard = StandardScaler().fit(x)
     actual = train.actual-train.consensus
     ridge = Ridge(alpha=len(train)*PENALTY).fit(standard.transform(x),actual)
+    if weights is not None:
+        weights.update(indicator_weights(PREDICTORS, ridge.coef_))
     return SURPRISE_WEIGHT*float(ridge.predict(standard.transform(latest))[0])
 
 
 def build(raw, version, cbo, as_of, late=None):
     history = observations(raw,as_of)
+    weights = {}
     forecasts = []
     with threadpool_limits(limits=1):
         for row in history[history.origin>=pd.Period('2005-01',freq='M')].itertuples(index=False):
@@ -97,7 +100,7 @@ def build(raw, version, cbo, as_of, late=None):
                 forecasts.append(dict(date=str(row.origin),**late,benchmark=cbo['growth'][late['target_period']]))
                 continue
             target = str(row.target)
-            adjustment = predict_surprise(history,row)
+            adjustment = predict_surprise(history,row,weights)
             forecasts.append(dict(date=str(row.origin),target_period=target,consensus=float(row.consensus),
                                   consensus_release=row.consensus_release,predicted_surprise=adjustment,
                                   value=float(row.consensus+adjustment),benchmark=cbo['growth'][target]))
@@ -106,7 +109,7 @@ def build(raw, version, cbo, as_of, late=None):
     for row in forecasts:
         row['position'] = dial_position(row['value'],row['benchmark'],scale)
     latest = forecasts[-1]
-    result=dict(schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
+    result=dict(importance={"gdpnow_atlanta": 1.} if late else weights,schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
                 target_rate='quarterly_annualized',as_of=as_of.isoformat(),as_of_month=latest['date'],
                 target_quarter=latest['target_period'],benchmark=latest['benchmark'],benchmark_source=cbo,
                 value=latest['value'],position=latest['position'],scale=scale,history=forecasts,

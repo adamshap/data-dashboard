@@ -186,7 +186,7 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
             key=name.split(':')[0];importance[key]=importance.get(key,0)+float(gain)
         diagnostic=dict(target_periods=len(grouped),rmse=float(np.sqrt(np.mean((grouped.pred-grouped.actual)**2))),
             importance=sorted([dict(id=k,gain=v) for k,v in importance.items()],key=lambda r:-r['gain']),predictor_count=len(specs),active_features=int(active.sum()))
-        public=dict(schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
+        public=dict(importance=importance,schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
             kind=kind,units='percent' if kind=='wage' else 'ratio',target_rate='quarterly_annualized' if kind=='wage' else 'level',
             as_of=as_of,as_of_month=str(dates[-1]),target_period=periods[-1],forecast_horizon_months=None if kind=='wage' else 3,
             benchmark=rows[-1]['benchmark'],benchmark_source=benchmark_source if kind=='wage' else dict(value=1),

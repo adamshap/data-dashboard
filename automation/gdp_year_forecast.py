@@ -88,7 +88,8 @@ def build(raw, version, benchmark, as_of):
         settings = min(SETTINGS, key=development_rmse)
         test = predictions(eligible, holdout, settings)
         origins = pd.concat([history[history.origin >= HOLDOUT], pd.DataFrame([live])])
-        forecast = predictions(eligible, origins, settings)
+        weights = {}
+        forecast = predictions(eligible, origins, settings, weights=weights)
     if test.empty or len(test) != len(holdout) or len(forecast) != len(origins):
         raise ValueError('Incomplete one-year GDP forecasts')
 
@@ -104,7 +105,7 @@ def build(raw, version, benchmark, as_of):
         row['position'] = dial_position(row['value'], row['benchmark'], scale)
     last = rows[-1]
     clean_test = test[~test.target_period.map(lambda q: overlaps_2020(pd.Period(q, freq='Q')))]
-    return dict(version=version, model='ridge', estimator_method=METHOD, kind='one_year_gdp',
+    return dict(importance=weights, version=version, model='ridge', estimator_method=METHOD, kind='one_year_gdp',
                 target_rate='four_quarter_growth', units='percent', as_of=as_of.isoformat(),
                 as_of_month=last['date'], target_quarter=last['target_period'], value=last['value'],
                 benchmark=last['benchmark'], benchmark_source=benchmark['url'], position=last['position'],

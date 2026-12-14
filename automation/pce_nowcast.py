@@ -50,7 +50,7 @@ def load_first_releases():
     return {key: series["observations"] for key, series in raw.items()}
 
 
-def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None, *, measure="headline"):
+def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None, *, measure="headline", weights=None):
     x, y = [], []
     # The detailed producer indexes are published without seasonal adjustment.
     has_nsa_components = any(code in PPI_COMPONENTS for code in signals)
@@ -90,22 +90,34 @@ def fit_prediction(history, period, gap, signals, origin, now, oil_prices=None, 
     if has_nsa_components:
         penalty[-12:] = 24
     beta = np.linalg.solve(z.T @ z + np.diag(penalty), z.T @ (y-y.mean()))
+    if weights is not None:
+        names = [measure, measure, *signals]
+        if oil_prices is not None:
+            names.append("commodity_wti")
+        for name, coefficient in zip(names, beta):
+            weights[name] = weights.get(name, 0.) + abs(float(coefficient))
     return float(y.mean() + ((now-mean)/scale) @ beta)
 
 
 def bridge_prediction(history, period, gap, signals, origin, now, oil_prices=None, oil_days=None,
-                      details=(), detail_values=(), *, measure="headline"):
-    baseline = fit_prediction(history, period, gap, signals, origin, now, oil_prices, oil_days, measure=measure)
+                      details=(), detail_values=(), *, measure="headline", weights=None):
+    if weights is not None:
+        weights.clear()
+    baseline = fit_prediction(history, period, gap, signals, origin, now, oil_prices, oil_days, measure=measure, weights=weights)
     if baseline is None or not details:
         return baseline, 0
     # Keep the headline bridge as the anchor while letting the detailed inputs
     # move the reading. Their common vintage history is shorter.
     split = 2 + len(signals)
     detailed_now = [*now[:split], *detail_values, *now[split:]]
+    extra = {}
     detailed = fit_prediction(history, period, gap, (*signals, *details), origin, detailed_now,
-                              oil_prices, oil_days, measure=measure)
+                              oil_prices, oil_days, measure=measure, weights=extra)
     if detailed is None:
         return baseline, 0
+    if weights is not None:
+        for key in weights.keys() | extra.keys():
+            weights[key] = .75*weights.get(key,0.) + .25*extra.get(key,0.)
     return baseline + 0.25*(detailed-baseline), len(details)
 
 
@@ -113,7 +125,7 @@ def annualize(monthly):
     return 100*math.expm1(12*math.log1p(monthly/100))
 
 
-def forecast(snapshot, today=None, *, measure="headline"):
+def forecast(snapshot, today=None, *, measure="headline", weights=None):
     dates = snapshot["dates"]
     month = (today or date.today()).strftime("%Y-%m")
     monthly = {s["id"]: s["rates"]["monthly"] for s in snapshot["series"]
@@ -150,7 +162,8 @@ def forecast(snapshot, today=None, *, measure="headline"):
                 now.append(oil[0])
             value, detail_count = bridge_prediction(
                 history, dates[i], i-latest, signals, as_of, now, oil_prices if oil else None, oil_days,
-                details, [available(key,i) for key in details], measure=measure)
+                details, [available(key,i) for key in details], measure=measure,
+                weights=weights if not estimates else None)
             if value is not None:
                 break
         if value is not None:
@@ -164,9 +177,9 @@ def forecast(snapshot, today=None, *, measure="headline"):
     return estimates
 
 
-def add_nowcast(snapshot):
+def add_nowcast(snapshot, *, weights=None):
     dates = snapshot["dates"]
-    estimates = forecast(snapshot)
+    estimates = forecast(snapshot, weights=weights)
     if not estimates:
         return []
     values = [None]*len(dates)

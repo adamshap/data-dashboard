@@ -155,7 +155,7 @@ def live_bls_features(data, config, dates, *, measure="headline"):
 
 
 def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None, live_wti_change=None,
-                  live_prices=None, measure="headline"):
+                  live_prices=None, measure="headline", weights=None):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -215,6 +215,10 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
                 return ((frame-mean)/sd).fillna(0).clip(-5,5)
             model=Ridge(alpha=len(training),solver='cholesky')
             model.fit(transform(sample).to_numpy(),training)
+            if i==last and weights is not None:
+                for key, effect in zip(sample.columns,model.coef_,strict=True):
+                    key = 'commodity_wti' if key == WTI_SERIES else key
+                    weights[key] = weights.get(key,0.) + abs(float(effect))
             current=live_features if i==last else features.iloc[i:i+1]
             adjustment=model.predict(transform(current.loc[:,active]).to_numpy())[0]
             forecast=float(anchor.iloc[i]+adjustment)
@@ -259,7 +263,8 @@ def run(rebuild=False):
 def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti_digest,live_oil,oil_check,
                     *, measure="headline"):
     live_prices,price_months=live_bls_features(data,config,pd.PeriodIndex(data['dates'],freq='M'),measure=measure)
-    history=ridge_history(data,config,horizon,wti_change=wti_change,
+    weights={}
+    history=ridge_history(data,config,horizon,weights=weights,wti_change=wti_change,
                           live_wti_month=pd.Period(live_oil['wti_through'],'M'),
                           live_wti_change=live_oil['wti_monthly_change'] if live_oil['wti_basis']=='daily_average' else None,
                           live_prices=live_prices,measure=measure)
@@ -270,7 +275,7 @@ def publish_horizon(data,config,horizon,output,version,source_sha,wti_change,wti
                prediction_sd=float(np.std(list(history.values()),ddof=1)))
     rows=[dict(date=k,target_end=str(pd.Period(k,'M')+horizon),value=v,position=position(v,scale),
                sd=standardized_reading(v,scale)) for k,v in history.items()]
-    public=dict(schema_version=6,version=version,source_sha256=source_sha,model='ridge',
+    public=dict(importance=weights,schema_version=6,version=version,source_sha256=source_sha,model='ridge',
         forecast_horizon_months=horizon,target_rate='forward_three_month_annualized' if horizon==3 else 'forward_twelve_month',units='percent',
         as_of=latest,target_end=rows[-1]['target_end'],value=history[latest],position=rows[-1]['position'],
         scale=scale,history=rows,wti_source_sha256=wti_digest,bls_input_months=price_months,**live_oil,

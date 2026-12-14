@@ -203,6 +203,17 @@ def check_heatmap_options(page, label):
             expect(current(key).locator('.heatmap-asof')).to_have_text(re.compile(r'[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}'))
             history=current(key).locator('xpath=ancestor::tr').locator('.heatmap-history-column button')
             expect(history.last).to_have_attribute('title', re.compile('Monthly average .*USD per barrel'))
+    page.select_option('#heatmap-sort', 'importance')
+    expect(rows).to_have_count(original)
+    expect(page.locator('#heatmap-rate-note')).to_contain_text('Highest average model weight')
+    assert page.evaluate("""() => {
+        const models = [...document.querySelectorAll('.inflation-barometer')].map(el=>el.indicatorWeights).filter(Boolean);
+        const values = [...document.querySelectorAll('.heatmap-row')].map(row=>{
+            const id = row.querySelector('[aria-controls]').getAttribute('aria-controls').replace('definition-heatmap-', '');
+            return models.reduce((sum,m)=>sum+(m[id]||0)/Object.values(m).reduce((a,b)=>a+b,0),0);
+        });
+        return values[0]>0 && values.every((v,i)=>!i || v<=values[i-1]+1e-12);
+    }"""), label
     page.select_option('#heatmap-sort', 'release')
     dates = page.locator('.heatmap-group span').evaluate_all(
         'headings => headings.map(n=>Date.parse(n.textContent) || 0)')

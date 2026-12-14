@@ -151,7 +151,17 @@ def db(raw, as_of):
     return pd.DataFrame([row for row in rows if row is not None]),live
 
 
-def predictions(history, rows, settings):
+def indicator_weights(names, coefficients):
+    ids = dict(gdp="real_gdp", consumption="real_pce", payroll="payems",
+               housing="housing_starts", production="industrial_production", unemployment="unrate")
+    scores = {}
+    for name, coefficient in zip(names, coefficients, strict=True):
+        key = ids.get(name.split("_")[0], name)
+        scores[key] = scores.get(key, 0.) + abs(float(coefficient))
+    return scores
+
+
+def predictions(history, rows, settings, *, weights=None):
     penalty, surprise_weight = settings
     history = history[history.target.dt.year != EXCLUDED_TRAINING_YEAR]
     out = []
@@ -174,6 +184,8 @@ def predictions(history, rows, settings):
         surprise=usable.actual-usable.consensus
         model=Ridge(alpha=float(sample_weight.sum())*penalty)
         model.fit(standard.transform(x),surprise,sample_weight=sample_weight)
+        if weights is not None:
+            weights.update(indicator_weights(FEATURES, model.coef_))
         correction=surprise_weight*float(model.predict(standard.transform(latest))[0])
         value=row.consensus+correction
         out.append(dict(date=str(row.origin), target_period=str(row.target), value=value,
@@ -200,7 +212,8 @@ def build(raw,version,benchmark,as_of):
         test=predictions(history,holdout,SETTINGS)
         if len(test)!=len(holdout):
             raise ValueError('Incomplete GDP holdout')
-        forecast=predictions(history,pd.concat([history[history.origin>=split],pd.DataFrame([live])]),SETTINGS)
+        weights={}
+        forecast=predictions(history,pd.concat([history[history.origin>=split],pd.DataFrame([live])]),SETTINGS,weights=weights)
     grouped=test[~test.target_period.str.startswith(str(EXCLUDED_TRAINING_YEAR))]
     diagnostics=dict(holdout=scores(test),excluding_2020=scores(grouped),start=test.target_period.iloc[0],
                      end=test.target_period.iloc[-1],
@@ -216,7 +229,7 @@ def build(raw,version,benchmark,as_of):
     last=rows[-1]
     if last['date']!=str(live['origin']) or last['target_period']!=str(live['target']):
         raise ValueError('The latest survey has insufficient training data for its horizon')
-    public=dict(version=version,model='ridge',estimator_method=METHOD,kind='next_quarter_gdp',
+    public=dict(importance=weights,version=version,model='ridge',estimator_method=METHOD,kind='next_quarter_gdp',
                 target_rate='quarterly_annualized',units='percent',as_of=as_of.isoformat(),as_of_month=last['date'],
                 target_quarter=last['target_period'],benchmark_source=benchmark,value=last['value'],
                 benchmark=last['benchmark'],position=last['position'],scale=scale,history=rows,
