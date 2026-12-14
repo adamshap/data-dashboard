@@ -3,6 +3,7 @@ import csv
 from datetime import date, timedelta
 from io import StringIO
 import json
+import os,math
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -27,6 +28,22 @@ URL = "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
 
 
 def download(code, releases):
+    if os.environ.get('FRED_API_KEY'):
+        from fred_download import api_result
+        results={}
+        for period,released in releases:
+            y,m=map(int,period.split('-'));prior=f'{y if m>1 else y-1}-{m-1 if m>1 else 12:02}'
+            response=api_result('series/observations',code,45,realtime_start=released,realtime_end=released,
+                                observation_start=prior+'-01',observation_end=period+'-01',sort_order='asc',limit=100000)
+            rows=response.get('observations',[])
+            if response.get('count',len(rows))!=len(rows):raise ValueError('Incomplete component vintage: '+code)
+            values={row['date'][:7]:row['value'] for row in rows}
+            current,previous=values.get(period),values.get(prior)
+            if current not in (None,'','.') and previous not in (None,'','.'):
+                current,previous=float(current),float(previous)
+                if not all(math.isfinite(v) and v>0 for v in (current,previous)):raise ValueError('Invalid component price index: '+code)
+                results[period]=[released,round(100*(current/previous-1),8)]
+        return results
     dates = [r for _, r in releases]
     year = int(releases[0][0][:4])-1
     params = {"id": ",".join([code]*len(dates)), "vintage_date": ",".join(dates),

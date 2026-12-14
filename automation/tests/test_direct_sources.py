@@ -67,6 +67,15 @@ class DirectSourceTests(unittest.TestCase):
         with patch.dict('os.environ',{'FRED_API_KEY':'fixture-key'}),patch('fred_download.request.urlopen',return_value=BytesIO(json.dumps(payload).encode())):
             with self.assertRaisesRegex(ValueError,'metadata'):series_metadata('PAYEMS')
 
+    def test_component_history_requests_the_release_vintage_not_revised_data(self):
+        from pce_components import download
+        rows=dict(count=2,observations=[dict(date='2026-10-01',value='100'),dict(date='2026-11-01',value='100.2')])
+        with patch.dict('os.environ',{'FRED_API_KEY':'fixture-key'}),patch('fred_download.api_result',return_value=rows) as api:
+            self.assertEqual(download('CUSR0000SEHA',[('2026-11','2026-12-10')]),{'2026-11':['2026-12-10',.2]})
+            self.assertEqual(api.call_args.kwargs['realtime_start'],'2026-12-10')
+            self.assertEqual(api.call_args.kwargs['realtime_end'],'2026-12-10')
+            self.assertEqual(api.call_args.kwargs['observation_start'],'2026-10-01')
+
     def test_g17_rebases_index_and_keeps_utilization_as_percent(self):
         raw=b'"B50001: Total index"\n"B50001" 2022 '+b' '.join([b'80']*12)+b'\n"B50001" 2023 88\n'
         with patch.object(direct_activity,'fetch',return_value=raw):
