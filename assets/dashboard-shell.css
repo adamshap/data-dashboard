@@ -100,3 +100,22 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   @view-transition { navigation: auto; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 100ms; }
 }
+
+/* The home link anchors the dashboard tabs without adding another header row. */
+.dashboard-navigation > .dashboard-brand {
+  flex: none;
+  min-height: 38px;
+  padding: 0;
+  color: var(--dash-ink);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -.04em;
+}
+.dashboard-navigation > .dashboard-brand:hover { background: transparent; color: var(--dash-accent); }
+.dashboard-tabs { margin-right: auto; }
+@media (max-width: 850px) {
+  .dashboard-navigation { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 8px; }
+  .dashboard-navigation > .dashboard-brand { grid-column: 1; grid-row: 1; justify-self: start; min-height: 30px; font-size: 20px; }
+  .dashboard-related { grid-column: 2; grid-row: 1; margin-top: 0; }
+  .dashboard-tabs { grid-column: 1 / -1; grid-row: 2; width: 100%; margin-right: 0; }
+}
