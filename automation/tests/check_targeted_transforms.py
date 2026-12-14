@@ -35,14 +35,23 @@ def check_companion_transforms(page,submit):
             ('companion',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
             ('quarterly',['normalize GDP to 100 in January 2015','smooth GDP using a 3 quarter moving average','res GDP wrt unemployment']),
             ('levels',['normalize unemployment to 100 in January 2015','smooth unemployment using a 5 month moving average','res unemployment wrt fed funds']),
+            ('mixed',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
+            ('mixedlast',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
             ('last',['normalize CPI to 100 in January 2015','smooth CPI using a 5 month moving average','res CPI wrt unemployment']),
         ]:
             cases.extend((count,mode,request) for request in requests)
     for count,mode,request in cases:
         target_id='real_gdp' if mode=='quarterly' else 'unrate' if mode=='levels' else 'cpi'
         submit('show GDP vs unemployment' if mode=='quarterly' else 'show unemployment vs CPI' if mode in ('last','levels') else 'show CPI vs unemployment')
-        if count==3:submit('add fed funds')
-        submit('show the last 10 years');submit('put unemployment on the right axis')
+        if mode.startswith('mixed'):
+            submit('show WTI vs CPI' if mode=='mixedlast' else 'show CPI vs WTI')
+            if count==3:
+                if mode=='mixedlast':
+                    submit('show WTI vs existing home sales');submit('add CPI')
+                else:submit('add existing home sales')
+        elif count==3:submit('add fed funds')
+        submit('show the last 10 years')
+        if not mode.startswith('mixed'):submit('put unemployment on the right axis')
         if mode=='custom':page.evaluate("chartStyles.cpi={...chartStyles.cpi,chartLabel:'x1'};draw()")
         if mode=='normalized':submit('normalize CPI to 100 in January 2015')
         if mode=='smoothed':submit('smooth CPI using a 5 month moving average')
@@ -68,6 +77,9 @@ def check_companion_transforms(page,submit):
                     return result.input.dates.map(date=>all[data.dates.indexOf(date)]);
                 })};
         }""",kind)
+        if kind!='residualized':
+            transformed=next(line for line in reversed(after['lines']) if line['kind']==kind and line['ids'][0]==target_id)
+            assert transformed['axis']==target['axis'],(request,'changed target axis')
         assert output['ids'][0]==target_id,(request,'changed target',output['ids'])
         expected_input={'normalized':'normalizedIndex','smoothed':'rolling'}.get(mode)
         if expected_input:assert output.get('inputKind')==expected_input,(request,'ignored existing calculation',output.get('inputKind'))

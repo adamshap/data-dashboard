@@ -134,7 +134,7 @@ if(savedView) {
   const hiddenTitles=Object.entries(savedView.chartText?.hiddenAxisTitles || {}).filter(([key,value])=>
     /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|(?:treasury|recession):y)$/.test(key) && value===true);
   if(hiddenTitles.length)chartText.hiddenAxisTitles=Object.fromEntries(hiddenTitles);
-  for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && ["left","right"].includes(axis)) chartAxes[id]=axis;
+  for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && /^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
@@ -330,7 +330,7 @@ function chartUnitAxes() {
   for (const s of items) {
     const choice=chartAxes[s.id];
     if (!choice) continue;
-    const axis=choice==="right" ? "right" : "y";
+    const axis=choice==="right" ? "right" : /^unit[3-9]$/.test(choice) ? choice : "y";
     axes.set(s.id,axis);
     // An explicit secondary axis belongs to that series. Shared units
     // alone should not move other lines to the secondary axis.
@@ -6717,7 +6717,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       ...original,label,type,order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       ...(command.kind==="residualized" ? {directLabel:label} : {}),
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
-      yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,
+      yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : /^(?:unit[3-9]|analysis|ismi|sentiment(?:Left)?)$/.test(command.axis) ? command.axis : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,
       spanGaps,pointRadius,pointHoverRadius:pointRadius,
       ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
@@ -8842,13 +8842,13 @@ async function plottedTransformTarget(command,input="") {
 }
 function preservePlottedAppearance() {
   for (const dataset of chart.data.datasets) {
-    const axis=dataset.yAxisID==="right" ? "right" : "left";
+    const axis=dataset.yAxisID==="y" ? "left" : dataset.yAxisID;
     if (dataset.isAnalysis) {
       const source=chartAnalysis[dataset.analysisIndex];
       if (source) {source.style={...source.style,color:dataset.borderColor};source.axis=axis;}
     } else if (dataset.seriesId) {
       chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
-      chartAxes[dataset.seriesId]=axis;
+      if (/^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[dataset.seriesId]=axis;
     }
   }
 }
@@ -8886,7 +8886,7 @@ async function transformPlottedSeries(command,targets) {
       style:{type:benchmark ? "line" : dataset.type,color:dataset.borderColor,line:keepSource ? "dashed" : datasetLinePattern(dataset),
         width:dataset.type==="line" ? dataset.borderWidth : undefined},
       chartLabel:benchmark ? undefined : dataset.chartLabel,
-      axis:dataset.yAxisID==="right" ? "right" : dataset.yAxisID==="y" ? "left" : undefined,
+      axis:dataset.yAxisID==="y" ? "left" : dataset.yAxisID,
       ...(source ? {seriesInput:source} : {
         sourceRates:[selectedSeriesRate(item,rate)],projections:[chartValueProjection(item,rate)]
       })};
@@ -8904,16 +8904,10 @@ async function transformPlottedSeries(command,targets) {
   if (!adjusted.length) return {error:"No plotted series has usable observations for that calculation.",keepChart:true};
   const retained=chartAnalysis.filter(entry=>!replacedAnalysis.has(entry));
   if (retained.length+adjusted.length>5)
-    return {error:"Remove an analysis line to make room for the averages.",keepChart:true};
+    return {error:"Remove an analysis line before adding another calculation.",keepChart:true};
   preservePlottedAppearance();
   chartAnalysis.splice(0,chartAnalysis.length,...retained,...adjusted);
   if (replacedIds.size) {
-    for (const dataset of chart.data.datasets) {
-      if (!dataset.isAnalysis && dataset.seriesId && !replacedIds.has(dataset.seriesId)) {
-        if (typeof dataset.borderColor==="string") chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
-        chartAxes[dataset.seriesId]=dataset.yAxisID==="right" ? "right" : "left";
-      }
-    }
     await changeSelection(selected.filter(id=>!replacedIds.has(id)));
   } else {draw();renderSources();}
   const basis=command.period ? "the "+analysisPeriod(...command.period)+" average" :
