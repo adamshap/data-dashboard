@@ -595,10 +595,18 @@ def release_dates(items,previous,downloader=fetch):
     def get(url):
         if url not in pages:pages[url]=downloader(url)
         return pages[url]
+    @lru_cache(maxsize=128)
+    def fred_metadata(code):
+        url='https://fred.stlouisfed.org/series/'+code
+        if os.environ.get('FRED_API_KEY'):
+            from fred_download import series_metadata
+            value=series_metadata(code)
+            return value['last_updated'][:10],value['observation_end'],url
+        raw=get(url).decode('utf8',errors='replace')
+        return day(text(match(r'class="series-meta-updated-date">([^<]+)',raw))),match(r'id="coed" value="(\d{4}-\d{2}-\d{2})"',raw),url
     def fred_date(code,expected):
-        url='https://fred.stlouisfed.org/series/'+code;raw=get(url).decode('utf8',errors='replace')
-        if match(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)!=expected:raise ValueError('FRED input metadata month mismatch: '+code)
-        at=day(text(match(r'class="series-meta-updated-date">([^<]+)',raw)))
+        at,end,url=fred_metadata(code)
+        if end[:7]!=expected:raise ValueError('FRED input metadata month mismatch: '+code)
         return at,url
     for s in items:groups.setdefault(s['source'],[]).append(s)
     for source,members in groups.items():
@@ -629,10 +637,9 @@ def release_dates(items,previous,downloader=fetch):
                 codes=['GDPC1','GDPPOT'] if source.startswith('CBO') else [m['code'] for m in members]
                 inputs=[]
                 for code in codes:
-                    url='https://fred.stlouisfed.org/series/'+code;raw=get(url).decode('utf8',errors='replace')
-                    end=match(r'id="coed" value="(\d{4}-\d{2}-\d{2})"',raw)
+                    at,end,url=fred_metadata(code)
                     if pd.Period(end,freq='Q-DEC')<pd.Period(period.replace(' ',''),freq='Q-DEC'):raise ValueError('FRED quarterly vintage mismatch')
-                    inputs.append((day(text(match(r'class="series-meta-updated-date">([^<]+)',raw))),url))
+                    inputs.append((at,url))
                 at,url=max(inputs);candidate=record(at,period,'Inputs updated' if source.startswith('CBO') else 'FRED updated',url,now)
             elif source=='Census · Economic activity':
                 candidate=record(s['source_as_of'],period,'Provider update',IDEA_PAGE,now)
@@ -684,9 +691,7 @@ def release_dates(items,previous,downloader=fetch):
                 candidate=record(at,period,'Updated',url,now)
             else:
                 code=s['code'] if source.startswith('Federal Reserve') else 'RRSFS'
-                url='https://fred.stlouisfed.org/series/'+code;raw=downloader(url).decode('utf8',errors='replace')
-                if match(r'id="coed" value="(\d{4}-\d{2})-\d{2}"',raw)!=s['through']:raise ValueError('FRED metadata month mismatch')
-                at=day(text(match(r'class="series-meta-updated-date">([^<]+)',raw)))
+                at,url=fred_date(code,s['through'])
                 candidate=record(at,period,'FRED updated',url,now)
             records[source]=candidate
         except Exception as exc:
