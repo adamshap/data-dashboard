@@ -8,7 +8,7 @@ import json
 import math
 from pathlib import Path
 
-from heatmap_oil import PATH as OIL_PATH, SOURCES as OIL_SOURCES
+from heatmap_oil import DAILY_URL, PATH as OIL_PATH, SOURCES as OIL_SOURCES
 
 DEFAULTS={'':{'headline','core'},'spending-':{'real_pce'},'labor-':{'unrate','vacancy_unemployment'}}
 
@@ -53,9 +53,9 @@ def heatmap_stats(values,dates,unavailable=False):
     return dict(mean=mean,sd=sd,n=len(reference),latestIndex=latest,points=[[i,values[i]] for i in indices if i<len(values) and values[i] is not None])
 
 def oil_heatmap(records, dates):
-    """Separate the latest EIA quote from the last monthly average, even in a new month."""
+    """Separate the latest daily close from the last monthly average, even in a new month."""
     rows=[]
-    for key,(name,url) in OIL_SOURCES.items():
+    for key,(name,_) in OIL_SOURCES.items():
         record=records[key]
         prices=record['monthly']
         as_of=record['as_of']
@@ -69,10 +69,10 @@ def oil_heatmap(records, dates):
         levels['currentValue']=record['price']
         growth['currentValue']=change(through)
         rows.append(dict(id=key,name=name+" crude oil",unit="commodity_price",horizon="USD per barrel",
-                         frequency="Daily",source="U.S. Energy Information Administration · "+name,
-                         source_url=url,source_release_date=record['released'],source_as_of=as_of,through=through,
-                         definition=("The default view shows the latest daily spot price in dollars per barrel. "
-                                     "History shows monthly averages. The latest m/m change compares the average "
+                         frequency="Daily",source="Refinitiv via EIA Daily Prices · "+name,
+                         source_url=DAILY_URL,source_release_date=record['released'],source_as_of=as_of,through=through,
+                         definition=("EIA publishes Refinitiv's closing spot price the next business day. "
+                                     "History shows monthly averages. The m/m change compares the average "
                                      "through the displayed date with the previous month's average."),
                          rates={'reported':[]},heatmap_preview=levels,heatmap_monthly=growth))
     return rows

@@ -9,6 +9,7 @@ from source_status import sf_needs_refresh,sd_needs_refresh,expectations_due,cpi
 from source_releases import due as release_dates_due
 from source_status import IMPORT_IDS, PPI_IDS, ny_sce_needs_refresh, wti_refresh_due
 from source_status import pce_derived_pending
+from heatmap_oil import PATH as HEATMAP_OIL_PATH, refresh_due as heatmap_oil_due
 
 root=Path(__file__).resolve().parents[1]
 state=json.loads((root/'data.json').read_text(encoding='utf-8'))
@@ -45,13 +46,15 @@ nonhousing_pending='pce_nonhousing_services' not in extra or extra['pce_nonhousi
 expectation_path=root/'automation/expectations-state.json'
 expectation_state=json.loads(expectation_path.read_text()) if expectation_path.exists() else {}
 barometer_state=root/'automation/barometer-state.json'
+spot_due=heatmap_oil_due(json.loads(HEATMAP_OIL_PATH.read_bytes()),now)
 oil_due=wti_refresh_due(json.loads(barometer_state.read_bytes()) if barometer_state.exists() else {},now)
 expectation_pending=ny_sce_needs_refresh(extra,now) or expectations_due(expectation_state,now) or not state.get('recessions') or release_dates_due(expectation_state,now) or not state.get('source_releases')
 pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or ppi_pending or vintages_pending or cpi_contributions_pending or imports_pending or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or contributions_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
-print(json.dumps({**gate,'bls_expected':bls,'fetch_sources':pending,'check_wti':oil_due,'fetch_cpi_detail':detail_pending}))
+print(json.dumps({**gate,'bls_expected':bls,'fetch_sources':pending,'check_wti':oil_due,'check_heatmap_oil':spot_due,'fetch_cpi_detail':detail_pending}))
 if os.environ.get('GITHUB_OUTPUT'):
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:
         output.write('fetch_sources='+str(pending).lower()+'\n')
+        output.write('check_heatmap_oil='+str(spot_due).lower()+'\n')
         output.write('check_wti='+str(oil_due).lower()+'\n')
         output.write('fetch_cpi_detail='+str(detail_pending).lower()+'\n')
         output.write('cpi_expected='+bls['cpi']+'\n')

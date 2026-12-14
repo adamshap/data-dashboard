@@ -89,11 +89,11 @@ jobs:
         if: steps.calendar.outputs.fetch_sources == 'true'
         continue-on-error: true
         run: python automation/report_refresh.py "BEA-linked CPI and PPI release vintages" python -u automation/pce_components.py
-      - name: Refresh EIA spot prices for the inflation heat map
+      - name: Refresh daily Refinitiv spot closes for the inflation heat map
         id: heatmap_oil
-        if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.check_wti == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
-        run: python automation/report_refresh.py "EIA crude oil spot prices" python -u automation/heatmap_oil.py
+        run: python automation/report_refresh.py "EIA Daily Prices for WTI and Brent" python -u automation/heatmap_oil.py
       - name: Refresh the Inflation Barometer from validated data
         id: barometer
         if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.check_wti == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'

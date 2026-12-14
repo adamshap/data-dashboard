@@ -1,8 +1,9 @@
 import json,math,statistics,sys,tempfile,unittest
+from datetime import date, datetime
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from browser_data import stage,DEFAULTS,oil_heatmap
-from heatmap_oil import PATH,SOURCES,parse_table,summarize
+from heatmap_oil import DAILY_URL, PATH, SOURCES, combine, parse_daily, parse_table, refresh_due, summarize
 
 ROOT=Path(__file__).resolve().parents[2]
 def expand(packed,n):
@@ -42,6 +43,60 @@ class BrowserDataTests(unittest.TestCase):
             self.assertIsNone(row['heatmap_monthly']['currentValue'])
             self.assertEqual(row['heatmap_monthly']['points'],[])
 
+    def test_daily_oil_closes_use_the_spot_table_and_the_actual_release_day(self):
+        page = """<span class="date">December 14, 2026</span>
+            <h1>Daily Prices</h1>
+            <table><b>Wholesale Spot Petroleum Prices, 12/11/26 Close</b>
+            <td>Crude Oil<br> ($/barrel)</td><td class="s2">WTI</td><td class="d1">79.00</td>
+            <td>Brent</td><td>84.37</td></table>
+            <table>Prompt-Month Energy Futures<td>WTI</td><td>77.20</td></table>"""
+        today = date(2026, 12, 14)
+        quote = parse_daily(page, today)
+        self.assertEqual(quote, ('2026-12-14', '2026-12-11', {'commodity_wti':79, 'commodity_brent':84.37}))
+        self.assertEqual(parse_daily(page.replace('84.37','NA'),today)[2], {'commodity_wti':79})
+        for bad in (page.replace('Brent','Other'), page.replace('84.37','nan'),
+                    page.replace('12/11','12/13'), page.replace('12/11','12/14'),
+                    page.replace('December 14','December 15'), page.replace('$/barrel','$/gallon')):
+            with self.assertRaises(ValueError):
+                parse_daily(bad, today)
+
+    def test_merge_daily_oil_across_months_and_archive_revisions(self):
+        key = 'commodity_wti'
+        history = {f'{year}-{month:02}-01':70 for year in range(2021,2026) for month in range(1,13)}
+        archive = ('2025-12-31', history)
+        friday = ('2026-01-02', '2025-12-31', {key:80})
+        monday = ('2026-01-05', '2026-01-02', {key:81})
+        first = combine({}, archive, friday, key)
+        record = combine(first, archive, monday, key)
+        self.assertEqual(record['monthly']['2025-12'],75)
+        self.assertEqual(record['monthly']['2026-01'],81)
+        self.assertEqual(record['released'],monday[0])
+        self.assertEqual(combine(record, archive, friday, key),record)
+        stale = (friday[0], friday[1], {key:5})
+        self.assertEqual(combine(record, archive, stale, key),record)
+        self.assertEqual(combine(first, (first['released'], {}), monday, key),record)
+        self.assertEqual(combine(record, archive, ('2026-01-06','2026-01-05',{}), key),record)
+        # A weekly update corrects Dec 31, covers Jan 2, and fills a missed Jan 5.
+        updated = ('2026-01-07', {**history,'2025-12-31':78,'2026-01-02':81,'2026-01-05':83})
+        backfilled = combine(record, updated, ('2026-01-07','2026-01-06',{key:85}), key)
+        self.assertEqual(backfilled['monthly']['2025-12'],74)
+        self.assertEqual(backfilled['monthly']['2026-01'],83)
+        self.assertEqual(backfilled['price'],85)
+        self.assertEqual(backfilled['as_of'],'2026-01-06')
+        self.assertEqual(len(backfilled['recent']),5)
+
+    def test_heatmap_checks_for_both_daily_prices_in_the_morning(self):
+        saved = {key:{'released':'2026-12-11'} for key in SOURCES}
+        def due(ts):
+            return refresh_due(saved, datetime.fromisoformat(ts+'+00:00'))
+        self.assertFalse(due('2026-12-13T14:31'))
+        self.assertFalse(due('2026-12-14T12:29'))
+        self.assertTrue(due('2026-12-14T12:31'))
+        saved['commodity_wti']['released']='2026-12-14'
+        self.assertTrue(due('2026-12-14T13:31'))
+        saved['commodity_brent']['released']='2026-12-14'
+        self.assertFalse(due('2026-12-14T13:41'))
+
     def test_oil_snapshot_current_price_and_monthly_history(self):
         records=json.loads(PATH.read_bytes())
         dates=json.loads((ROOT/'data.json').read_bytes())['dates']
@@ -50,6 +105,12 @@ class BrowserDataTests(unittest.TestCase):
         for row in oil:
             source=records[row['id']]
             self.assertLessEqual(row['source_as_of'],row['source_release_date'])
+            self.assertEqual(row['source_url'], DAILY_URL)
+            self.assertIn('Refinitiv', row['definition'])
+            self.assertEqual(source['recent'][source['as_of']], source['price'])
+            month = source['as_of'][:7]
+            current = [v for d,v in source['recent'].items() if d.startswith(month)]
+            self.assertAlmostEqual(source['monthly'][month], statistics.mean(current))
             self.assertEqual(row['heatmap_preview']['currentValue'],source['price'])
             self.assertEqual(row['heatmap_preview']['n'],48)
             self.assertEqual(row['heatmap_monthly']['n'],48)
