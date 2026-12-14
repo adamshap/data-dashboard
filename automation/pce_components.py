@@ -6,6 +6,7 @@ import json
 import os,math
 from pathlib import Path
 from urllib.parse import urlencode
+from industry_ppi import INDUSTRIES, CODES
 from urllib.request import urlopen
 
 ARCHIVE = Path(__file__).with_name("pce-first-releases.json")
@@ -18,12 +19,7 @@ CPI_COMPONENTS = {
     "CUSR0000SETA01": "New vehicles",
     "CUSR0000SETA02": "Used cars and trucks",
 }
-PPI_COMPONENTS = {
-    "PCU622110622110": "General medical and surgical hospitals",
-    "PCU621111621111": "Offices of physicians",
-    "PCU623110623110": "Nursing care facilities",
-    "PCU4811114811111": "Domestic scheduled passenger air transportation",
-}
+PPI_COMPONENTS = {code: INDUSTRIES[key][1] for key, code in CODES.items()}
 URL = "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
 
 

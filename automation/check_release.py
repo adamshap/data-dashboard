@@ -5,6 +5,7 @@ import json
 import os
 from release_calendar import download_calendar, parse_calendar, decide
 from bls_price_calendar import expected_prices
+from pce_components import PPI_COMPONENTS, CPI_COMPONENTS
 from source_status import sf_needs_refresh,sd_needs_refresh,expectations_due,cpi_needs_refresh,cpi_contributions_needs_refresh,ismi_needs_refresh,rents_need_refresh
 from source_releases import due as release_dates_due
 from source_status import IMPORT_IDS, PPI_IDS, ny_sce_needs_refresh, wti_refresh_due
@@ -33,6 +34,10 @@ ppi_pending=any(extra.get(key,{}).get('through','')<bls['ppi'] for key in PPI_ID
 vintages_pending=any(bls[release] and bls[release] not in archive[key]['observations']
                      for release, keys in (('cpi', ('cpi','core_cpi')), ('ppi', ('ppi','ppi_ex_food_energy')))
                      for key in keys)
+# A headline release can precede ALFRED publication of the industry vintages.
+components=json.loads((root/'automation/pce-component-releases.json').read_bytes())
+vintages_pending |= any(bls[release] and bls[release] not in components.get(code,{}).get('observations',{})
+                        for release, codes in (('ppi',PPI_COMPONENTS),('cpi',CPI_COMPONENTS)) for code in codes)
 imports_pending=any(extra.get(key,{}).get('through','')<bls['imports'] for key in IMPORT_IDS)
 detail_pending=detail['through']<bls['cpi']
 cpi_contributions_pending=cpi_contributions_needs_refresh(extra,extra.get('cpi',{}).get('through',''))

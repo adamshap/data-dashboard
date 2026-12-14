@@ -12,6 +12,7 @@ from browser_data import public_labor_snapshot, stage
 from validate_barometers import validate
 from pce_detail import add_rates
 from inflation_bridge_inputs import BridgePanel
+from industry_ppi import ROWS as INDUSTRY_ROWS
 from pce_nowcast import MEASURES, add_nowcast, annualize, forecast, load_first_releases
 from evaluate_pce_nowcast import evaluate as evaluate_pce_nowcast, evaluate_measure
 from stock_indexes import stage_stocks
@@ -131,6 +132,7 @@ def package(output):
                     importance = {}
                     for key, weight in weights[measure].items():
                         row = key.removesuffix("_monthly") if "_breadth_" in key else key.removesuffix("_target")
+                        row = INDUSTRY_ROWS.get(row, row)
                         importance[row] = importance.get(row,0.) + weight
                     record.update(importance=importance, input_importance=weights[measure], input_dates=input_dates[measure],
                                   period=inflation_dates[i], value=value, position=nowcast_position(value),

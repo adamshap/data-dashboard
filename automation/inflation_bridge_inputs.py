@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from functools import lru_cache
 import math
 
+from industry_ppi import CODES
 from pce_wti import OILS, load_prices, market_prices, oil_signal
 
 
@@ -27,6 +28,9 @@ class BridgePanel:
         self.oil = {}
         if include_oil:
             self.oil = market_prices(live_as_of) if live_as_of else {k: load_prices(k) for k in OILS}
+        # Earlier stages use the last published industry changes. Once the
+        # target PPI arrives the detailed bridge takes over, without duplication.
+        self.industry = {key:history[code] for key,code in CODES.items() if code in history}
         self.breadth = {}
         for series in snapshot["series"]:
             if series.get("measure_type") != "breadth":
@@ -69,6 +73,14 @@ class BridgePanel:
                         columns[key + "_target"] = (period, target[0], None, target[2])
                 columns[key] = (month, quote[0], quote[1] if month == cutoff[:7] else None, quote[2])
                 break
+        lagged = {} if {"ppi", "ppi_ex_food_energy"}.intersection(signals) else self.industry
+        for key, values in lagged.items():
+            for lag in (1, 2, 3):
+                month = offset(period, -lag)
+                item = values.get(month)
+                if item and item[0] <= origin:
+                    columns[key] = (month, item[1], None, item[0])
+                    break
         for name, values in self.breadth.items():
             # CPI breadth for the target month requires a same-month CPI print.
             # PCE breadth for the target month would disclose the PCE release.
@@ -106,7 +118,8 @@ class BridgeInputs:
                 oil = oil_signal(self.panel.oil[key], month, cutoff, days)
                 row.append(oil[0] if oil else math.nan)
             else:
-                item = self.panel.breadth[key].get(month)
+                source = self.panel.industry if key in self.panel.industry else self.panel.breadth
+                item = source[key].get(month)
                 row.append(item[1] if item and item[0] < release else math.nan)
         self.training[cache_key] = row
         return row

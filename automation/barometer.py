@@ -14,6 +14,7 @@ from threadpoolctl import threadpool_limits
 from pce_nowcast import CPI, MEASURES
 from pce_wti import oil_signal
 from inflation_breadth_ids import CPI_IDS as CPI_BREADTH, PCE_IDS as PCE_BREADTH
+from industry_ppi import INDUSTRIES
 from source_status import CPI_IDS, PPI_IDS, wti_refresh_due
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -149,7 +150,7 @@ def live_bls_features(data, config, dates, *, measure="headline"):
             continue
         values = pd.Series(series[key]['rates'][spec['rate']], index=dates, dtype=float)
         last = values.last_valid_index()
-        if last is not None and (key in BREADTH_IDS or last > origin or (measure in CPI and key in PPI_IDS and last == origin)):
+        if last is not None and (key in BREADTH_IDS or key in INDUSTRIES or last > origin or (measure in CPI and key in PPI_IDS and last == origin)):
             features[spec['id']] = ridge_features(values.to_frame(key)).loc[last].to_numpy()
             months[spec['id']] = str(last)
     return features, months
@@ -264,7 +265,7 @@ def run(rebuild=False):
     config=json.loads((ROOT/'automation/barometer-config.json').read_text())
     ids={p['id'] for p in config['predictors']}
     expected={*OIL_IDS,*BREADTH_IDS,*(k+'_monthly' for k in BREADTH_IDS)}
-    if config['model']!='ridge' or len(ids)!=94 or not expected<=ids:
+    if config['model']!='ridge' or len(ids)!=94+len(INDUSTRIES) or not INDUSTRIES.keys()<=ids or not expected<=ids:
         raise ValueError('Unexpected inflation barometer specification')
     data=json.loads(raw)
     checked_at=datetime.now(ZoneInfo('America/Los_Angeles'))
@@ -310,7 +311,7 @@ def publish_horizon(data,config,horizon,output,version,source_sha,changes,oil_fe
         bls_input_months={k:v for k,v in price_months.items() if k in CPI_IDS|PPI_IDS},
         breadth_input_months={k:v for k,v in price_months.items() if '_breadth_' in k},**live_oil,
         methodology=f'Trailing 12-month {"core CPI" if measure in CPI else "core PCE"} plus a ridge correction from {len(config["predictors"])} indicators. '
-        'Inputs include the latest WTI and Brent monthly average changes and both 12-month and annualized one-month PCE and CPI breadth. '
+        'Inputs include industry PPIs, the latest WTI and Brent monthly average changes and both 12-month and annualized one-month PCE and CPI breadth. '
         f'Target is the annualized {MEASURES[measure]} price change over the following {horizon} months. '
         'Historical estimates use revised indicators and approximate publication lags.')
     if horizon==3 and measure=="headline":

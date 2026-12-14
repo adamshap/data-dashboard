@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from dashboard_data_revision import REVISION_FILE, data_revision
 from bls_price_calendar import expected_prices
-from source_status import ny_sce_retry_due
+from source_status import ny_sce_retry_due, PPI_IDS
 from companion_dashboards import needs_publish as companions_need_publish
 
 EASTERN = ZoneInfo("America/New_York")
@@ -112,7 +112,7 @@ def main(dry_run):
         prices = {"cpi": "", "ppi": ""}
     bls_pending = (detail["through"] < prices["cpi"] or
                    any(survey.get(key, {}).get("through", "") < prices[release]
-                       for release, keys in (("cpi", ("cpi", "core_cpi")), ("ppi", ("ppi", "ppi_core")))
+                       for release, keys in (("cpi", ("cpi", "core_cpi")), ("ppi", PPI_IDS))
                        for key in keys))
     messages, errors, update_runs = [], [], []
     dispatched = False

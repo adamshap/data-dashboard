@@ -1538,6 +1538,13 @@ let seriesGroups = [
     ["ppi", "ppi_core"],
     "Producer & imports",
   ],
+  ["PPI · Health care", ["ppi_health", "ppi_hospitals", "ppi_general_hospitals", "ppi_physicians", "ppi_nursing", "ppi_labs", "ppi_home_health"], "Producer & imports"],
+  ["PPI · Air travel", ["ppi_air", "ppi_air_domestic"], "Producer & imports"],
+  [
+    "PPI · Other industries",
+    ["ppi_manufacturing", "ppi_trade", "ppi_transport", "ppi_other_services"],
+    "Producer & imports",
+  ],
   [
     "Import prices",
     ["import_prices", "import_nonfuel"],

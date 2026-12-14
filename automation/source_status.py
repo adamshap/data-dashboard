@@ -1,6 +1,7 @@
 """Source-specific freshness checks without data-processing dependencies."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from industry_ppi import INDUSTRIES
 from inflation_breadth_ids import CPI_IDS as BREADTH_IDS, PCE_IDS as PCE_BREADTH_IDS
 from contribution_ids import CPI_IDS as CPI_CONTRIBUTIONS, PCE_IDS as PCE_CONTRIBUTIONS
 PCE_EXCLUSION_IDS=('pce_ex_food_energy_housing','pce_ex_food_energy_housing_used_vehicles')
@@ -17,7 +18,7 @@ SF_CONTRIBUTION_IDS=('pce_contrib_cyclical','pce_contrib_acyclical')
 SF_IDS=('cyclical_pce','acyclical_pce',*SF_CONTRIBUTION_IDS)
 SD_IDS=tuple(f'{kind}_{scope}_pce' for scope in ('headline','core') for kind in ('supply','demand','ambiguous'))
 CPI_IDS=frozenset(BREADTH_IDS)|frozenset(('cpi','core_cpi','cpi_ex_shelter','cpi_food','cpi_energy','cpi_core_goods','cpi_services_ex_energy','cpi_shelter','cpi_rent','cpi_oer','median_cpi','trimmed_cpi','sticky_cpi','flexible_cpi','core_sticky_cpi','core_flexible_cpi'))
-PPI_IDS=frozenset(('ppi','ppi_core'))
+PPI_IDS=frozenset(('ppi','ppi_core',*INDUSTRIES))
 IMPORT_IDS=frozenset(('import_prices','import_nonfuel'))
 RENT_IDS=frozenset(('zillow_zori',))
 

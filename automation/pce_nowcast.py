@@ -8,6 +8,7 @@ import numpy as np
 
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS, OUTPUT as COMPONENT_ARCHIVE
 from inflation_bridge_inputs import BridgePanel
+from industry_ppi import INDUSTRIES, CODES
 
 
 CPI = ("cpi", "core_cpi")
@@ -48,6 +49,10 @@ def load_first_releases():
     raw = json.loads(Path(__file__).with_name("pce-first-releases.json").read_bytes())
     raw.update(json.loads(COMPONENT_ARCHIVE.read_bytes()))
     return {key: series["observations"] for key, series in raw.items()}
+
+
+def both_released(measure, signals):
+    return measure in ("headline", "core") and any(k in signals for k in CPI) and any(k in signals for k in PPI)
 
 
 def fit_prediction(history, period, gap, signals, origin, now, predictors=None, *, measure="headline", weights=None):
@@ -92,6 +97,15 @@ def fit_prediction(history, period, gap, signals, origin, now, predictors=None, 
     for i, code in enumerate(signals, start=2):
         if code in CPI_COMPONENTS or code in PPI_COMPONENTS:
             penalty[i] = 24
+    # Lagged industry changes supplement the pre-release nowcast.
+    for i, name in enumerate(name for name, keep in zip(names, active) if keep):
+        if name in INDUSTRIES:
+            penalty[i] = 120
+    if both_released(measure, signals):
+        # After both same-month reports, shrink lagged inflation, oil and
+        # breadth much harder than published prices. Keep calendar controls.
+        penalty[:2] = 1200
+        penalty[2+len(signals):] = 1200
     if has_nsa_components:
         penalty[-12:] = 24
     beta = np.linalg.solve(z.T @ z + np.diag(penalty), z.T @ (y-y.mean()))
@@ -109,8 +123,8 @@ def bridge_prediction(history, period, gap, signals, origin, now, predictors=Non
     baseline = fit_prediction(history, period, gap, signals, origin, now, predictors, measure=measure, weights=weights)
     if baseline is None or not details:
         return baseline, 0
-    # Keep the headline bridge as the anchor while letting the detailed inputs
-    # move the reading. Their common vintage history is shorter.
+    # Prefer the detailed bridge once both price releases are available.
+    share = 0.8 if both_released(measure, signals) else 0.25
     split = 2 + len(signals)
     detailed_now = [*now[:split], *detail_values, *now[split:]]
     extra = {}
@@ -120,8 +134,8 @@ def bridge_prediction(history, period, gap, signals, origin, now, predictors=Non
         return baseline, 0
     if weights is not None:
         for key in weights.keys() | extra.keys():
-            weights[key] = .75*weights.get(key,0.) + .25*extra.get(key,0.)
-    return baseline + 0.25*(detailed-baseline), len(details)
+            weights[key] = (1-share)*weights.get(key,0.) + share*extra.get(key,0.)
+    return baseline + share*(detailed-baseline), len(details)
 
 
 def annualize(monthly):
@@ -135,6 +149,17 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None, input_da
                if s["id"] in (measure, *CPI, *PPI)}
     history = load_first_releases()
     as_of = (today or date.today()).isoformat()
+    # Direct BLS levels may arrive before the corresponding ALFRED vintage.
+    # Use only the current snapshot's latest observation and never persist it
+    # as a historical first print.
+    stamp = snapshot["updated_at"][:10]
+    if stamp <= as_of:
+        for row in snapshot["series"]:
+            code = CODES.get(row["id"])
+            if code and row["through"] in dates:
+                value = row["rates"]["monthly"][dates.index(row["through"])]
+                if value is not None:
+                    history.setdefault(code, {}).setdefault(row["through"], [stamp, value])
     panel = BridgePanel(snapshot, history, live_as_of=as_of)
     def available(key, pos):
         archived = history.get(key, {}).get(dates[pos])
@@ -169,9 +194,10 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None, input_da
         if value is not None:
             inputs = [title for keys, title in ((CPI,"CPI"), (PPI,"PPI")) if any(k in signals for k in keys)]
             if detail_count:
-                inputs.append(f"{detail_count} BEA-linked price components")
+                inputs.append(f"{detail_count} detailed price components")
             if input_dates is not None and not estimates:
                 input_dates.update(predictors.dates)
+                input_dates.update({key:dates[i] for key in (*signals,*details) if weights is None or key in weights})
             for key, title in (("commodity_wti","WTI"), ("commodity_brent","Brent")):
                 if key in predictors.dates:
                     inputs.append(title + " through " + predictors.dates[key])

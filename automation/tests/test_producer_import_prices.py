@@ -3,7 +3,8 @@ import sys
 import unittest
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from producer_import_prices import parse_ppi,parse_imports,PPI_CODES,IMPORT_CODES
+from industry_ppi import CODES
+from producer_import_prices import parse_industries,parse_ppi,parse_imports,PPI_CODES,IMPORT_CODES
 
 
 class ProducerImportTests(unittest.TestCase):
@@ -24,6 +25,17 @@ class ProducerImportTests(unittest.TestCase):
             self.assertAlmostEqual(s['_rates']['year'].iloc[-1],(1.02**12-1)*100)
             self.assertEqual(s['source'],'BLS · Producer prices')
             self.assertEqual(s['through'],'2026-10')
+
+    def test_industry_rates_and_partial_release(self):
+        f=self.frame(CODES.values())
+        items,_=parse_industries(f.to_csv(index=False).encode())
+        self.assertEqual({s['id'] for s in items},set(CODES))
+        for i,s in enumerate(items):
+            self.assertEqual(s['seasonal_adjustment'],'NSA')
+            self.assertAlmostEqual(s['_rates']['monthly'].iloc[-1],1+i%2)
+        f.loc[13,CODES['ppi_health']]=None
+        with self.assertRaises(ValueError):
+            parse_industries(f.to_csv(index=False).encode())
 
     def test_imports_preserve_nsa_rates_and_missing_october(self):
         f=self.frame(IMPORT_CODES)

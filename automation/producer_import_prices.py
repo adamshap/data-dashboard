@@ -2,6 +2,7 @@
 from io import BytesIO
 import pandas as pd
 import update
+from industry_ppi import CODES, INDUSTRIES
 
 PPI_SPECS = (
     ('ppi', 'PPI · Final demand', 'PPIFIS', 'PPIFID', 'Prices received by domestic producers for goods, services and construction sold for final demand.'),
@@ -65,3 +66,17 @@ def parse_imports(raw):
             'BLS Import Price Index. ' + description + ' Not seasonally adjusted (NSA), at every horizon. Monthly and annualized changes compound the published index without seasonal adjustment. Import duties/tariffs are excluded. Historical observations may be revised; early quarterly observations and missing months are not interpolated.',
             update.rates(f[code]), code, 'NSA'))
     return items, f
+
+
+def parse_industries(raw):
+    frame = indexes(raw, CODES.values())
+    items = []
+    for key, code in CODES.items():
+        name = INDUSTRIES[key][1]
+        values = frame[code]
+        item = indicator(key, 'PPI · '+name, 'BLS · Producer prices',
+            'Producer Price Index for '+name+'. All changes use unadjusted indexes. Monthly changes may reflect seasonal patterns. Historical observations may be revised.',
+            update.rates(values), code, 'NSA')
+        item['_levels'] = values
+        items.append(item)
+    return items, frame
