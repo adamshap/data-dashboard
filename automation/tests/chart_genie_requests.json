@@ -1,4 +1,6 @@
 [
+  {"group":"Avoid unnecessary clarifications","request":"show output relative to CBO potential","checkInput":true,"result":{"series":["output_gap"]}},
+
   {"group": "Avoid unnecessary clarifications", "request": "show prime age share with a job", "checkInput": true, "result": {"series": ["lns12300060"]}},
   {"group": "Avoid unnecessary clarifications", "request": "show six months unemployed share", "checkInput": true, "result": {"series": ["longterm_share"]}},
   {"group": "Avoid unnecessary clarifications", "request": "show people looking for work", "checkInput": true, "result": {"series": ["unemploy"]}},

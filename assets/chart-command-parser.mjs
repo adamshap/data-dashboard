@@ -6085,6 +6085,11 @@ var require_engine_names = __commonJS({
           "CBO full employment jobless rate",
           "CBO noncyclical jobless rate"
         ],
+        "output_gap": [
+          "output relative to CBO potential",
+          "distance from CBO potential",
+          "CBO potential gap"
+        ],
         "real_government": [
           "government purchases"
         ],
