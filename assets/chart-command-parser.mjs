@@ -5967,6 +5967,9 @@ var require_engine_names = __commonJS({
   "engine-names.cjs"(exports, module) {
     module.exports = {
       "ordinaryNames": {
+        "unemploy": [
+          "people looking for work"
+        ],
         "unrate": [
           "what fraction of the labor force is out of work",
           "share of the labor force unemployed",
@@ -6074,9 +6077,20 @@ var require_engine_names = __commonJS({
           "CPI healthcare",
           "health care CPI"
         ],
+        "lns12300060": [
+          "prime age share with a job",
+          "prime age employed share"
+        ],
         "nrou": [
           "CBO full employment jobless rate",
           "CBO noncyclical jobless rate"
+        ],
+        "real_government": [
+          "government purchases"
+        ],
+        "longterm_share": [
+          "six months unemployed share",
+          "long term share of unemployment"
         ],
         "federal_debt_historical": [
           "historical national debt",
@@ -7382,10 +7396,6 @@ var require_engine_names = __commonJS({
         ]
       },
       "broadNames": {
-        "people looking for work": [
-          "unemploy",
-          "unrate"
-        ],
         "people out of work": [
           "unemploy",
           "unrate"

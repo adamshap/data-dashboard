@@ -1,4 +1,11 @@
 [
+  {"group": "Avoid unnecessary clarifications", "request": "show prime age share with a job", "checkInput": true, "result": {"series": ["lns12300060"]}},
+  {"group": "Avoid unnecessary clarifications", "request": "show six months unemployed share", "checkInput": true, "result": {"series": ["longterm_share"]}},
+  {"group": "Avoid unnecessary clarifications", "request": "show people looking for work", "checkInput": true, "result": {"series": ["unemploy"]}},
+  {"group": "Avoid unnecessary clarifications", "request": "show government purchases", "checkInput": true, "result": {"series": ["real_government"]}},
+  {"group": "Avoid unnecessary clarifications", "request": "show EPOP \u00b7 Men with less than a high school diploma (age 25+)", "checkInput": true, "result": {"series": ["cps_employment_ratio_men_less_hs"]}},
+  {"group": "Avoid unnecessary clarifications", "request": "show EPOP \u00b7 Women with less than a high school diploma (age 25+)", "checkInput": true, "result": {"series": ["cps_employment_ratio_women_less_hs"]}},
+
   {"group":"Avoid unnecessary clarifications","request":"show annual DDURRA","checkInput":true,"result":{"series":["bea_qty_ddurra_a"]}},
 
   {"group":"Avoid unnecessary clarifications","request":"show DDURRA","checkInput":true,"result":{"series":["bea_qty_ddurra_m"]}},
