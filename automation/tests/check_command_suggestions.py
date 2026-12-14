@@ -16,7 +16,7 @@ def main():
         context=browser.new_context(viewport={'width':390 if args.viewport=='mobile' else 1280,'height':900})
         context.add_init_script("localStorage.setItem('skipgc','t')")
         context.route('**/*goatcounter*',lambda r:r.abort())
-        if args.site:route_site(context,args.site)
+        if args.site:route_site(context,args.site.resolve())
         page=context.new_page();page.goto(SITE+'chart-genie.html',wait_until='domcontentloaded')
         page.wait_for_function("typeof chart!=='undefined'&&chart?.data.datasets.length&&appliedCatalogs.length>=10",timeout=90000)
         page.evaluate("reportChartSubmission=(text,status,reason)=>{window.__uiSubmission={text,status,reason};}")
