@@ -223,8 +223,17 @@ def main():
                 page.evaluate('document.fonts.ready')
                 page.wait_for_timeout(200)
                 final=page.evaluate(SNAPSHOT)
+                # The compact layout used to cut off the date below the current value.
+                final['datesFit']=page.locator('.heatmap-asof').evaluate_all("""dates =>
+                    dates.length > 0 && dates.every(date => {
+                        const button = date.parentElement;
+                        const bounds = button.getBoundingClientRect();
+                        const label = date.getBoundingClientRect();
+                        return label.top >= bounds.top && label.bottom <= bounds.bottom &&
+                               button.scrollHeight <= button.clientHeight;
+                    })""")
                 good=final['readings']==[s.strip() for s in static_readings[label]] and all(initial['dials']) and initial['readings']==final['readings'] and initial['period']==final['period'] and final['cls']<.01
-                good=good and all(abs(a['top']-b['top'])<1 for a,b in zip(initial['bounds'],final['bounds']))
+                good=good and final['datesFit'] and all(abs(a['top']-b['top'])<1 for a,b in zip(initial['bounds'],final['bounds']))
                 row={'viewport':view,'dashboard':label,'pass':good,'staticReadings':static_readings[label],'initial':initial,'final':final}
                 results.append(row)
                 print(view,label,'passed' if good else 'FAILED','CLS',round(final['cls'],5),flush=True)

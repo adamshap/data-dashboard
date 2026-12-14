@@ -1331,8 +1331,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 #heatmap-table .heatmap-row > th:first-child { padding-left: calc(6px + var(--heatmap-depth, 0) * 12px); }
 .heatmap-cell {
   width: 100%;
-  height: 40px;
-  min-height: 34px;
+  min-height: 40px;
   border: 0;
   border-radius: 2px;
   padding: 4px 2px;
@@ -1356,7 +1355,7 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
   #heatmap-table { width: 1150px; min-width: 1150px; }
   #heatmap-table th:first-child { width: 158px; font-size: 11px; }
   .heatmap-scroll { max-height: 480px; }
-  .heatmap-cell { height: 42px; min-height: 42px; }
+  .heatmap-cell { min-height: 42px; }
   #heatmap-detail { min-height: 60px; font-size: 12px; }
   .heatmap-key { gap: 10px; font-size: 11px; }
   .heatmap-key-label { flex-basis: 80px; }
@@ -2266,7 +2265,7 @@ select.dashboard-select {
   #heatmap-table th:first-child { width: 176px; }
   #heatmap-table .heatmap-group th { font-size: 12px; }
   #heatmap-table .heatmap-row th:first-child { font-size: 11px; }
-  .heatmap-cell { height: 27px; min-height: 27px; font-size: 11px; }
+  .heatmap-cell { display: block; min-height: 32px; padding-block: 3px; font-size: 11px; }
   .heatmap-asof { font-size: 9px; }
   .chart-commands { max-width: 608px; margin-bottom: 11px; font-size: 12px; }
   .command-label { font-size: 12px; }
