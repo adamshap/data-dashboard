@@ -466,7 +466,13 @@ def run(cache=None):
     def batch(specs):
         direct=[s for s in specs if bls_id(s['code'])]
         other=[s for s in specs if not bls_id(s['code'])]
-        values=refresh_bls(direct,previous,lambda ids:bls_request(ids,fetch)) if direct else {}
+        values={}
+        if direct:
+            try:values=refresh_bls(direct,previous,lambda ids:bls_request(ids,fetch))
+            except (OSError,ValueError):
+                if not os.environ.get('FRED_API_KEY'):raise
+                print('BLS batch unavailable; using official keyed FRED observations.',flush=True)
+                values=fred_values(get('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(s['code'] for s in direct)),direct)
         if other:
             from cbo_economic import csv as cbo_csv
             for spec in other:

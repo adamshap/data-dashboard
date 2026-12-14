@@ -9,6 +9,18 @@ import csv,json,os
 from io import StringIO
 
 
+_api_lock=Lock()
+_api_next=0.
+
+def api_wait():
+    """Pace requests across download threads; keep headroom for API retries."""
+    global _api_next
+    with _api_lock:
+        delay=max(0.,_api_next-monotonic())
+        if delay:sleep(delay)
+        _api_next=monotonic()+.65
+
+
 def api_csv(source, timeout):
     """Official keyed API alternative; never print a URL containing the key."""
     key=os.environ.get('FRED_API_KEY')
@@ -24,6 +36,7 @@ def api_csv(source, timeout):
         url='https://api.stlouisfed.org/fred/series/observations?'+urlencode(args)
         for delay in (5, 15, None):
             try:
+                api_wait()
                 with request.urlopen(request.Request(url,headers={'User-Agent':'Economic-data-dashboard/1.0'}),timeout=timeout) as response:
                     result=json.load(response)
                 break

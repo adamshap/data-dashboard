@@ -39,12 +39,14 @@ class DirectSourceTests(unittest.TestCase):
         self.assertEqual(bls_labor.bls_id('JTS1000JOR'),'JTS100000000000000JOR')
         self.assertIsNone(bls_labor.bls_id('SAHMREALTIME'))
 
+    @patch('fred_download.api_wait',lambda:None)
     def test_fred_api_preserves_native_dates_and_missing_values(self):
         payload=dict(count=2,observations=[dict(date='2026-07-01',value='100'),dict(date='2026-10-01',value='.')])
         with patch.dict('os.environ',{'FRED_API_KEY':'fixture-key'}),patch('fred_download.request.urlopen',return_value=BytesIO(json.dumps(payload).encode())):
             result=api_csv(Request('https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDPPOT'),5)
         self.assertEqual(result,b'observation_date,GDPPOT\n2026-07-01,100\n2026-10-01,.\n')
 
+    @patch('fred_download.api_wait',lambda:None)
     def test_fred_api_retries_and_never_exposes_key_in_errors(self):
         from urllib.error import HTTPError,URLError
         payload=json.dumps(dict(count=1,observations=[dict(date='2026-01-01',value='1')])).encode()
