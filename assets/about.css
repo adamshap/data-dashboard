@@ -43,7 +43,7 @@
   font-size: 13px; color: #536b7d;
 }
 @media screen and (min-width:1100px) and (max-width:1800px) and (min-height:650px) and (max-height:1100px) and (hover:hover) and (pointer:fine) {
-  main .dashboard-navigation #about-toggle { min-height: 29px; padding: 3px 10px; font-size: 12px; }
+  #about-toggle { min-height: 29px; padding: 3px 10px; font-size: 12px; }
 }
 @media (max-width: 850px) {
   #about-toggle { min-height: 32px; padding: 4px 9px; font-size: 14px; }

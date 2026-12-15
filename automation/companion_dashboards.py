@@ -43,12 +43,13 @@ def public_html(raw):
     html = html.replace("https://adamshap.github.io/data-dashboard/", BASE)
     html = re.sub(r'(<meta property="og:site_name" content=")[^"]*', r'\g<1>EconHeatmap', html)
     if '</head>' in html and 'assets/about.js' not in html:
-        def about_asset(name):
+        def site_asset(name):
             content = (Path(__file__).resolve().parents[1] / "assets" / name).read_bytes()
             return f"/assets/{name}?v={hashlib.sha256(content).hexdigest()[:12]}"
 
-        html = html.replace('</head>', f'<link rel="stylesheet" href="{about_asset("about.css")}">'
-                            f'<script src="{about_asset("about.js")}" defer></script></head>', 1)
+        html = html.replace(BASE + "assets/dashboard-shell.css", site_asset("dashboard-shell.css"))
+        html = html.replace('</head>', f'<link rel="stylesheet" href="{site_asset("about.css")}">'
+                            f'<script src="{site_asset("about.js")}" defer></script></head>', 1)
     return html
 
 

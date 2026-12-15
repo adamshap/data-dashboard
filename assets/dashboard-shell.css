@@ -121,5 +121,43 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
 }
 
 @media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
-  .dashboard-shell .dashboard-navigation > .dashboard-brand { font-size: 15px; }
+  .dashboard-navigation { gap: 10px; margin-bottom: 16px; }
+  .dashboard-navigation > .dashboard-brand { min-height: 31px; font-size: 15px; }
+  .dashboard-tabs { padding: 3px; border-radius: 11px; }
+  .dashboard-tabs a { min-height: 31px; padding: 5px 19px; font-size: 13.6px; }
+  .dashboard-related a { min-height: 29px; padding: 3px 10px; font-size: 12px; }
+
+  body.dashboard-companion { font-size: 13px; }
+  .dashboard-shell, body.dashboard-companion .container {
+    max-width: 960px;
+    padding-inline: 22px;
+  }
+  .dashboard-shell { font-size: 13px; }
+  .dashboard-shell .dashboard-navigation { margin-bottom: 10px; }
+  body.dashboard-companion header h1 { font-size: 26px; margin-bottom: 6px; }
+  body.dashboard-companion :is(.header-copy p,.description,.subtitle) { font-size: 12px; }
+  body.dashboard-companion .header-layout { gap: 12px 19px; }
+  body.dashboard-companion .data-downloads { max-width: 248px; gap: 6px; }
+  body.dashboard-companion .description { margin: 11px 0 14px; }
+  body.dashboard-companion :is(.stat-label,.citation,.data-status,.data-update,.control-group label,
+    .group-heading,.custom-date-range,.date-range-label,.chart-basket-note,.checkbox-row,
+    .advanced-toggle,.checkbox-control,.download-caption,.date-display,.date-label-inline) { font-size: 11px; }
+  body.dashboard-companion .stats-container { padding: 12px 0; }
+  body.dashboard-companion .stat-box { padding-inline: 18px; gap: 4px; }
+  body.dashboard-companion .stat-value { font-size: 22px; }
+  body.dashboard-companion .controls .controls-content { gap: 10px 18px; }
+  body.dashboard-companion .controls-grid { gap: 11px; }
+  body.dashboard-companion .controls { padding-bottom: 11px; margin-bottom: 13px; }
+  body.dashboard-companion :is(.radio-group label,.model-help,.model-help summary) { font-size: 12px; }
+  body.dashboard-companion .radio-group { gap: 4px 10px; min-height: 32px; }
+  body.dashboard-companion :is(select,.month-input) { font-size: 12px; min-height: 32px; padding: 6px 8px; }
+  body.dashboard-companion :is(.download-btn,.share-chart-btn-prominent) { font-size: 11px; min-height: 32px; padding-block: 5px; }
+  body.dashboard-companion :is(.chart-heading,.chart-title) { font-size: 13px; }
+  body.dashboard-companion :is(.preset-chips,.chart-type-toggle) button {
+    font-size: 11px; min-height: 30px; min-width: 35px; padding: 5px 10px;
+  }
+  body.dashboard-companion .chart-toolbar { gap: 14px; }
+  body.dashboard-companion .chart-wrapper { height: 336px; }
+  body.dashboard-companion .advanced-toggle { min-height: 32px; padding: 6px 10px; }
+  body.dashboard-companion footer { max-width: 916px; width: calc(100% - 44px); margin-top: 38px; padding: 11px 0 16px; font-size: 11px; }
 }

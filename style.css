@@ -2239,12 +2239,7 @@ select.dashboard-select {
 @media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
   body { font-size: 13px; }
   main { max-width: 960px; padding: 22px 22px 0; }
-  body[data-dashboard="genie"] main { padding-top: 10px; }
-  .dashboard-navigation { gap: 10px; margin-bottom: 16px; }
-  .dashboard-navigation > .dashboard-brand { min-height: 31px; font-size: 15px; }
-  .dashboard-tabs { padding: 3px; border-radius: 11px; }
-  .dashboard-tabs a { min-height: 31px; padding: 5px 19px; font-size: 13.6px; }
-  .dashboard-related a { min-height: 29px; padding: 3px 10px; font-size: 12px; }
+  body[data-dashboard="genie"] main { padding-top: 12px; }
   h1 { font-size: 26px; }
   .heading { gap: 16px; margin-bottom: 18px; }
   .inflation-pressure > h2, .inflation-barometer-header h2 { font-size: 21px; }
