@@ -2132,7 +2132,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 #ok-trend :is(th,td) {min-width:0;line-height:1.4;font-size:14px;padding:5px 2px}
 #okun-calibrator th:first-child {position:static;box-shadow:none}
 #ok-trend tbody th {font-weight:400}
-#ok-trend tbody :is(tr:first-child,tr:last-child) {color:#205a84;font-weight:600}
+#ok-asof {flex-basis:100%;font-weight:600}
 #ok-results {display:flex;gap:6px 12%;flex-wrap:wrap;border-top:1px solid #dfe8ed;margin-top:16px;padding-top:15px}
 #ok-results strong {display:block;font-size:clamp(26px,3.3vw,34px);font-weight:500;line-height:1.2;color:#205a84}
 #ok-results span,.ok-layout p,.ok-layout details {font-size:14px;color:#536c81}
@@ -2148,11 +2148,21 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .ok-path table {table-layout:fixed;margin-top:10px}
 .ok-path :is(th,td) {min-width:0;padding:6px 4px;font-size:15px;line-height:1.25}
 .ok-path thead th {font-weight:400;font-size:14px;color:#536c81}
-.ok-path th:first-child {padding-left:0;width:23%}
+.ok-path th:first-child {padding-left:0;width:21%}
 .ok-path tbody th {font-weight:400;color:#20394d}
-.ok-path :is(th,td):last-child {padding-right:0;width:23%}
-.ok-path td:last-child {color:#205a84;font-weight:550}
-.ok-tools button {padding:7px 0;border:0;color:#205a84;background:none;font-size:15px}
+.ok-path :is(th,td):nth-last-child(-n+2) {width:18%;text-align:right}
+.ok-path :is(th,td):last-child {padding-right:0}
+.ok-path .ok-estimate {color:#205a84;font-weight:550}
+.ok-path input.ok-rate {
+  padding-inline:1px;font-size:inherit;font-weight:inherit;background:transparent;
+  color:inherit;border-radius:0;border-bottom:1px dotted #9fb6ca;cursor:text
+}
+.ok-path input.ok-rate:disabled {opacity:1;border-color:transparent;cursor:default}
+.ok-path input.ok-rate:hover:not(:disabled),.ok-path input.ok-rate:focus {background:#f1f6fa}
+.ok-path input.ok-fixed {border-bottom:2px solid #205a84;background:#eef5fa}
+.ok-tools button,#ok-restore {padding:7px 0;border:0;color:#205a84;background:none;font-size:15px}
+#ok-restore {font-size:14px;padding:0}
+#ok-restore[hidden] {display:none}
 .ok-tools button:hover {text-decoration:underline}
 #ok-clear {color:#536c81}
 .ok-layout summary {cursor:pointer;width:fit-content}
@@ -2169,6 +2179,11 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   .ok-path table {margin-top:4px}
   .ok-path :is(th,td) {padding:5px 3px}
   .ok-path input {height:40px;padding-inline:4px}
+}
+@media (max-width:420px) {
+  .ok-path :is(th,td),.ok-path thead th {font-size:13px;padding-inline:2px}
+  .ok-path input {padding-inline:2px}
+  .ok-path input.ok-rate:focus {font-size:16px}
   #ok-unit {padding-inline:0}
 }
 #quarterly-inflation {font-variant-numeric:tabular-nums;color:#20394d}

@@ -180,6 +180,40 @@ def run_case(page, case, url):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkOkunPaths"):
+        # A mid-forecast rise in unemployment should bend both paths away
+        # from a single interpolation. The final rates still belong to the user.
+        rates = page.evaluate("""() => {
+            const panel=document.querySelector("#okun-calibrator");
+            const rows=[...panel.querySelectorAll("#ok-rows tr")];
+            const fields=rows.map(row=>row.querySelectorAll("input"));
+            for (const [i,[g,u]] of fields.entries()) {
+                if (!g.readOnly) g.value="2";
+                if (!u.readOnly) u.value=i>=3 && i<=6?"4.8":"4.2";
+            }
+            panel.querySelector("#ok-long-u").value="4.2";
+            panel.querySelector("#ok-long-g").value="2";
+            const gap=panel.querySelector("#ok-gap");
+            gap.value="0";
+            gap.dispatchEvent(new Event("input",{bubbles:true}));
+            const read=()=>rows.map(row=>[...row.querySelectorAll(".ok-estimate")].map(cell=>
+                cell.getClientRects().length ? parseFloat(cell.querySelector("input")?.value || cell.textContent) : null));
+            const original=read();
+            const g=rows[0].querySelector(".ok-estimate:last-child input:enabled");
+            if (!g) return [];
+            g.value="2.5";
+            g.dispatchEvent(new Event("input",{bubbles:true}));
+            const changed=read();
+            if (changed[0][1]!==2.5 || changed[0][0]===original[0][0] || changed.at(-1)[0]!==4.2 ||
+                changed.at(-1)[1]!==2 || !panel.querySelector("#ok-check-title").textContent.includes("Both gaps close"))
+                return [];
+            panel.querySelector("#ok-restore").click();
+            return JSON.stringify(read())===JSON.stringify(original)?original:[];
+        }""")
+        if (len(rates)!=12 or rates[-1]!=[4.2,2] or any(len(r)!=2 or None in r for r in rates)
+                or any(not (any(a>b for a,b in zip(col,col[1:])) and any(a<b for a,b in zip(col,col[1:])))
+                       for col in zip(*rates))):
+            return "miss", "quarterly Okun paths", rates
     if not problem and case.get("checkLatestBasket"):
         latest_is_visible = page.evaluate("""() => {
             const entry = chartAnalysis.at(-1);

@@ -14,8 +14,33 @@ export function remaining(t,half=8,horizon=12) {
   return left-.5*x*x*(3-2*x)+length*x*(1-x)*((1-x)*slope0-x*slope1);
 }
 
+// Solve the positive-definite normal equations in place by Cholesky.
+function solve(matrix,rhs) {
+  for (let i=0;i<rhs.length;i++) {
+    const row=matrix[i];
+    for (let j=0;j<=i;j++) {
+      let x=row[j];
+      const other=matrix[j];
+      for (let k=0;k<j;k++) x-=row[k]*other[k];
+      if (j===i) {
+        if (!(x>0)) return null;
+        row[j]=Math.sqrt(x);
+      } else {
+        row[j]=x/other[j];
+        rhs[i]-=row[j]*rhs[j];
+      }
+    }
+    rhs[i]/=row[i];
+  }
+  for (let i=rhs.length-1;i>=0;i--) {
+    for (let j=i+1;j<rhs.length;j++) rhs[i]-=matrix[j][i]*rhs[j];
+    rhs[i]/=matrix[i][i];
+  }
+  return rhs;
+}
+
 export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
-                         half=8,horizon=12,history=0}) {
+                         half=8,horizon=12,history=0,edits=[]}) {
   if (path.length<history+horizon || !Number.isFinite(gap) ||
       (kind==="unemployment"?Math.abs(gap)>100:gap<=-100) ||
       !Number.isFinite(beta) || beta<=0 || !Number.isFinite(longU) || longU<0 || longU>100 ||
@@ -25,72 +50,150 @@ export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
   // sets the initial log output gap, without constraining the fitted u*.
   let level=kind==="unemployment"?-gap/beta:100*Math.log1p(gap/100);
   const levels=[],weights=[];
-  let n=0,ww=0;
+  let n=0;
+  const end=history+horizon;
   for (const [growth,u] of path) {
     if (!Number.isFinite(growth) || growth<=-100) return null;
     level+=(annualized?25:100)*Math.log1p(growth/100);
     levels.push(level);
-    const w=remaining(levels.length-history,half,horizon);
-    weights.push(w);
-    // A missing historical survey keeps its place in GDP and calendar time.
+    weights.push(remaining(levels.length-history,half,horizon));
     if (u===null) continue;
     if (!Number.isFinite(u) || u<0 || u>100) return null;
     n++;
-    ww+=w*w;
   }
-  if (n<2 || !ww || !path.slice(history).some(([,u])=>Number.isFinite(u))) return null;
-  // Profile out starting u* analytically at each trial annual g*. Interpolating
-  // in annual percentage rates makes the displayed halfway rates exact.
-  const errors=new Float64Array(path.length);
-  function evaluate(g0,collect=false) {
-    let potential=0,wy=0,closing;
-    for (let i=0;i<path.length;i++) {
-      const w=weights[i],g=w*g0+(1-w)*longG;
-      potential+=25*Math.log1p(g/100);
-      if (collect && i+1===history+horizon) {
-        // Check the user's path at the requested date. A fitted unemployment
-        // rate would hide discrepancies between the two supplied forecasts.
-        closing={output:100*Math.expm1((levels[i]-potential)/100),
-                 unemployment:path[i][1]===null?null:path[i][1]-longU};
+  if (n<2 || !path.slice(history).some(([,u])=>u!==null) ||
+      !path.slice(0,end-1).some(([,u])=>u!==null)) return null;
+
+  // Every quarter has its own pair of departures from the user's endpoints.
+  // Taper them by remaining(t). Sharing one pair at the latest GDP date and
+  // halfway enforces the exact midpoint while leaving other quarters free.
+  const first=history?1:0, midpoint=history+half;
+  const slot=t=>2*((t===midpoint?history:t>midpoint?t-1:t)-first);
+  const size=2*(end-first-1);
+  // Edits are [forecast quarter (1-based), column (0 = u*, 1 = g*), rate].
+  // Fix only those coordinates. No rounded values from the displayed path
+  // enter the next fit unless the user explicitly changes them.
+  const fixed=new Map();
+  for (const [t,k,value] of edits) {
+    if (!Number.isInteger(t) || t<1 || t>=horizon || ![0,1].includes(k) ||
+        !Number.isFinite(value) || (k===0?value<0 || value>100:value<=-100)) return null;
+    const j=slot(history+t)+k;
+    if (fixed.has(j)) return null;
+    fixed.set(j,(value-(k===0?longU:longG))/weights[history+t-1]);
+  }
+  // Relative to a 0.10 pp unemployment error, a 0.025 pp change in the u*
+  // departure or a 0.20 pp change in the annual g* departure costs as much.
+  const penalties=[16,.25];
+  function evaluate(x,mode,linearize=false) {
+    const matrix=linearize?Array.from({length:size},()=>new Float64Array(size)):null;
+    const rhs=linearize?new Float64Array(size):null;
+    const derivative=linearize?new Float64Array(size):null;
+    const rates=[],fitted=[];
+    let potential=0,sse=0,penalty=0,closing,worst=0,worstIndex=-1,missing=0;
+    const add=(error,weight)=>{
+      if (!linearize) return;
+      for (let a=0;a<size;a++) {
+        if (!derivative[a]) continue;
+        const d=weight*derivative[a];
+        rhs[a]+=d*error;
+        for (let b=0;b<=a;b++) matrix[a][b]+=d*derivative[b];
       }
-      errors[i]=path[i][1]-longU+beta*(levels[i]-potential);
-      if (path[i][1]!==null) wy+=w*errors[i];
-    }
-    const offset=wy/ww;
-    let loss=0;
-    const fitted=collect?[]:null;
+    };
     for (let i=0;i<path.length;i++) {
-      const error=errors[i]-weights[i]*offset;
-      if (path[i][1]!==null) loss+=error*error;
-      if (collect) fitted.push(path[i][1]-error);
+      const t=i+1,w=weights[i],j=slot(t);
+      const uStar=w?longU+w*x[j]:longU;
+      const growth=w?longG+w*x[j+1]:longG;
+      if (growth<=-100) return null;
+      potential+=25*Math.log1p(growth/100);
+      const outputLog=levels[i]-potential;
+      const estimate=uStar-beta*outputLog;
+      const u=path[i][1];
+      rates.push([uStar,growth]);
+      fitted.push(estimate);
+      if (t===end) closing={output:100*Math.expm1(outputLog/100),unemployment:u===null?null:u-longU};
+      // Each growth rate affects all subsequent quarters, even across a
+      // missing survey. Only the current u* affects this quarter's fit.
+      if (linearize && w) derivative[j+1]+=beta*25*w/(100+growth);
+      // A zero log gap closes the output gap. With g* and u* fixed at
+      // the horizon, a conflicting final unemployment input cannot be
+      // repaired by trading it against a nonzero output gap.
+      if (t===end && mode!=="baseline") {
+        penalty+=1e8*outputLog*outputLog;
+        add(beta*outputLog,1e8/(beta*beta));
+      }
+      const forecast=t>history && t<end;
+      if (u===null) {
+        if (forecast) missing++;
+        continue;
+      }
+      const error=u-estimate;
+      sse+=error*error;
+      if (forecast && Math.abs(error)>Math.abs(worst)) {worst=error;worstIndex=i;}
+      const extra=forecast && mode==="exact"?1e8:0;
+      penalty+=extra*error*error;
+      if (linearize && w) derivative[j]=w;
+      add(error,1+extra);
+      if (linearize && w) derivative[j]=0;
     }
-    if (!collect) return loss;
-    return {uStar:longU+offset,potentialGrowth:g0,n,fitted,rmse:Math.sqrt(loss/n),closing};
-  }
-  // Bracket the minimum in annual growth rates above -100%, then use a
-  // scalar golden-section search. The number of quarters is normally small.
-  let low=-100,high=100;
-  while (high<1e12 && evaluate(high)<evaluate(high/2)) high*=2;
-  const ratio=(Math.sqrt(5)-1)/2;
-  let a=high-ratio*(high-low), b=low+ratio*(high-low);
-  let fa=evaluate(a),fb=evaluate(b);
-  for (let i=0;i<96 && high-low>1e-11;i++) {
-    if (fa<=fb) {
-      high=b; b=a; fb=fa;
-      a=high-ratio*(high-low); fa=evaluate(a);
-    } else {
-      low=a; a=b; fa=fb;
-      b=low+ratio*(high-low); fb=evaluate(b);
+    for (let t=first+1;t<end;t++) for (let k=0;k<2;k++) {
+      // During a refit, penalize changes in actual percentage points
+      // relative to the glide, so a late edit isn't magnified by 1/w.
+      const a=slot(t)+k,b=slot(t-1)+k,p=penalties[k]*(fixed.size?weights[t-1]**2:1);
+      if (a===b) continue;
+      const diff=x[a]-x[b];
+      penalty+=p*diff*diff;
+      if (linearize) {
+        matrix[a][a]+=p;
+        matrix[b][b]+=p;
+        matrix[Math.max(a,b)][Math.min(a,b)]-=p;
+        rhs[a]-=p*diff;
+        rhs[b]+=p*diff;
+      }
     }
+    if (linearize) for (const j of fixed.keys()) {
+      // Constrain the *step* to zero at every user edit.
+      for (let k=0;k<size;k++) matrix[Math.max(j,k)][Math.min(j,k)]=0;
+      matrix[j][j]=1;
+      rhs[j]=0;
+    }
+    const loss=sse+penalty;
+    if (!Number.isFinite(loss) || !Number.isFinite(closing.output)) return null;
+    return {loss,matrix,rhs,rates,fitted,rmse:Math.sqrt(sse/n),closing,worst,worstIndex,missing};
   }
-  const result=evaluate((low+high)/2,true);
-  if (![result.uStar,result.potentialGrowth,result.rmse,result.closing.output].every(Number.isFinite) ||
-      result.potentialGrowth<=-100+1e-9 || result.potentialGrowth>=1e12) return null;
-  result.trend=Array.from({length:horizon+1},(_,t)=>{
-    const w=remaining(t,half,horizon);
-    return [w*result.uStar+(1-w)*longU,w*result.potentialGrowth+(1-w)*longG];
-  });
-  return result;
+  // Gauss–Newton keeps the exact annual compounding in the objective.
+  // Backtrack if a trial step increases loss or leaves the growth domain.
+  function optimize(mode) {
+    let x=new Float64Array(size);
+    for (const [j,value] of fixed) x[j]=value;
+    for (let iteration=0;iteration<24;iteration++) {
+      const here=evaluate(x,mode,true);
+      if (!here) return null;
+      const step=solve(here.matrix,here.rhs);
+      if (!step || !step.every(Number.isFinite)) return null;
+      if (step.every(d=>Math.abs(d)<1e-10)) break;
+      let scale=1;
+      while (scale>1e-8) {
+        const trial=x.map((value,j)=>value+scale*step[j]);
+        const next=evaluate(trial,mode);
+        if (next && next.loss<here.loss) {x=trial;break;}
+        scale/=2;
+      }
+      if (scale<=1e-8) break;
+    }
+    const {rates,fitted,rmse,closing,worst,worstIndex,missing}=evaluate(x,mode);
+    const anchor=slot(history);
+    const uStar=longU+x[anchor],potentialGrowth=longG+x[anchor+1];
+    if (potentialGrowth<=-100 || !Number.isFinite(uStar)) return null;
+    const trend=[[uStar,potentialGrowth],...rates.slice(history,end)];
+    return {uStar,potentialGrowth,n,rates,trend,fitted,rmse,closing,worst,worstIndex,missing};
+  }
+  if (!fixed.size) return optimize("baseline");
+  // Check actual residuals. If the edits conflict, prioritize output
+  // closure and report the remaining Okun errors instead of hiding them.
+  const adjusted=optimize("exact");
+  if (adjusted && Math.abs(adjusted.worst)<.0001 && Math.abs(adjusted.closing.output)<.0001)
+    return adjusted;
+  return optimize("close") || adjusted;
 }
 
 // Undefined means a forecast can be entered. A missing historical quarter
@@ -191,18 +294,20 @@ export function mount(container,snapshot,request,onClose) {
           <label>At long run (quarters)<input ${numeric} id="ok-horizon" value="12" required></label>
         </details>
         <div id="ok-results" aria-live="polite" aria-atomic="true">
-          <div><span>Fitted u*</span><strong id="ok-ustar">—</strong></div>
-          <div><span>Fitted g* (annual)</span><strong id="ok-growth">—</strong></div>
+          <span id="ok-asof"></span>
+          <div><span>u*</span><strong id="ok-ustar">—</strong></div>
+          <div><span>g* (annual)</span><strong id="ok-growth">—</strong></div>
         </div>
         <p id="ok-status" role="status"></p>
         <div id="ok-check" role="status" hidden>
           <strong id="ok-check-title"></strong>
           <div id="ok-gaps"></div>
+          <div id="ok-warning"></div>
         </div>
         <details id="ok-trend" hidden>
-          <summary>Quarterly u* and g*</summary>
-          <table aria-label="Convergence of u* and annual potential growth">
-            <thead><tr><th>Quarter</th><th>u*</th><th>g*</th></tr></thead>
+          <summary>Unemployment fit</summary>
+          <table aria-label="Reported or forecast unemployment and fitted unemployment">
+            <thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th></tr></thead>
             <tbody id="ok-trend-rows"></tbody>
           </table>
         </details>
@@ -214,10 +319,12 @@ export function mount(container,snapshot,request,onClose) {
             <option value="quarterly">GDP · Q/Q</option>
           </select>
         </div>
-        <p id="ok-hint"></p>
-        <table aria-label="Quarterly forecast and fitted unemployment">
+        <p><span id="ok-hint"></span> <button type="button" id="ok-restore" hidden>Restore baseline</button></p>
+        <table aria-label="Quarterly GDP growth, unemployment, fitted u* and annualized g*">
           <thead><tr><th scope="col">Quarter</th><th scope="col">Real GDP<br>growth</th>
-            <th scope="col">Unemp.<br>rate</th><th scope="col">Fitted<br>unemp.</th></tr></thead>
+            <th scope="col">Unemp.<br>rate</th>
+            <th scope="col" title="Fitted natural rate of unemployment">u*</th>
+            <th scope="col" title="Fitted annualized potential GDP growth">g*<br>annual</th></tr></thead>
           <tbody id="ok-rows"></tbody>
         </table>
         <div class="ok-tools">
@@ -233,9 +340,12 @@ export function mount(container,snapshot,request,onClose) {
         <p>We divide the unemployment gap by the negative Okun coefficient to get the starting log output gap. This leaves u* free to fit the path.</p>
         <p>We use BEA real GDP growth and average the three monthly BLS unemployment rates for each complete quarter. Enter the quarterly average for any quarter still in progress.</p>
         <p>Fitted unemployment equals u* minus the Okun coefficient times 100 × ln(GDP / potential GDP). We convert a starting output gap from percent to log points and compound real and potential GDP each quarter.</p>
-        <p>We fit u* and annual potential growth (g*) by minimizing squared unemployment errors. Published quarters after the base date and your forecasts get equal weight.</p>
+        <p>We estimate u* and annualized potential GDP growth (g*) for each quarter. Your GDP and unemployment forecasts and both long-run rates stay fixed.</p>
+        <p>Many paths can fit the same forecasts. We minimize squared unemployment errors and smooth the two paths, letting g* move more freely than u*. Published and forecast unemployment rates get equal weight.</p>
         <p id="ok-explain"></p>
-        <p>Enter GDP growth through the closing quarter. We check both gaps to two decimal places without forcing them to zero. The output gap is forecast GDP relative to fitted potential GDP. The unemployment gap is your forecast minus long-run u*. An empty unemployment cell is excluded from the fit.</p>
+        <p>We scale each rate’s distance from its long-run value by a smooth curve that falls from 1 to 0. Before scaling, a quarterly change of 0.025 pp in u* or 0.20 pp in g* carries the same cost as a 0.10 pp unemployment error. These are smoothing assumptions.</p>
+        <p>Edit any blue rate before the closing quarter to hold it fixed. We refit the other estimates to match Okun’s law each forecast quarter and close the output gap. We smooth changes relative to the glide in percentage points. Clear an edit to release it or restore the baseline to remove all edits.</p>
+        <p>Enter GDP growth through the closing quarter. The output gap compares forecast GDP with potential GDP. The closing unemployment gap is your forecast minus long-run u*. If the conditions conflict, we prioritize closing the output gap and flag discrepancies at two decimal places. Blank unemployment cells are excluded.</p>
         <p>Calculations stay in this tab.</p>
         <a href="https://www.imf.org/external/pubs/ft/wp/2014/wp1424.pdf#page=6" target="_blank" rel="noopener noreferrer">Gap equation · Ball, Jalles and Loungani (2014)</a>
       </details>
@@ -244,7 +354,9 @@ export function mount(container,snapshot,request,onClose) {
   const start=get("start"),gap=get("gap"),kind=get("kind"),coefficient=get("coefficient"),rows=get("rows");
   const {first,last,base}=baseQuarters(snapshot);
   const published=publishedQuarters(snapshot);
-  const drafts=new Map();
+  get("asof").textContent=quarter(base)+" estimates";
+  const drafts=new Map(),overrides=new Map();
+  const editKey=(q,k)=>2*q+k;
   const periodOf=row=>Number(row.dataset.period);
   const annualized=()=>get("unit").value==="annualized";
   function actual(q,column) {
@@ -264,12 +376,12 @@ export function mount(container,snapshot,request,onClose) {
     get("reset-gap").textContent=defaultGap===null?"":"Restore BEA/CBO gap ("+fmt(defaultGap)+")";
   }
   get("reset-gap").onclick=()=>{selectGap();update();};
-  const fields=row=>row.querySelectorAll("input");
+  const fields=row=>row.querySelectorAll("input:not(.ok-rate)");
   function addRow() {
     const row=rows.insertRow();
     const q=Number(start.value)+row.sectionRowIndex+1;
     row.dataset.period=String(q);
-    row.innerHTML='<th scope="row"></th><td><input '+numeric+'></td><td><input '+numeric+'></td><td>—</td>';
+    row.innerHTML='<th scope="row"></th><td><input '+numeric+'></td><td><input '+numeric+'></td><td class="ok-estimate">—</td><td class="ok-estimate">—</td>';
     row.cells[0].textContent=quarter(q);
     fields(row).forEach((input,j)=>{
       const value=actual(q,j);
@@ -282,7 +394,19 @@ export function mount(container,snapshot,request,onClose) {
       } else input.value=drafts.get(q)?.[j]??"";
       input.setAttribute("aria-label",name+", percent"+(input.readOnly?", "+input.title:""));
     });
+    if (q>base) for (let k=0;k<2;k++) {
+      const cell=row.cells[3+k];
+      cell.innerHTML='<input class="ok-rate" '+numeric+' placeholder="—" disabled>';
+      const input=cell.firstChild;
+      input.setAttribute("aria-label",quarter(q)+(k===0?" u*":" annual g*")+", percent");
+      input.title="Edit to hold this rate fixed. Clear to release.";
+    }
     return row;
+  }
+  function formatEdit(text) {
+    const value=number(text);
+    if (!Number.isFinite(value)) return text;
+    return Number(value.toFixed(2))===value?fmt(value):value+"%";
   }
   function update(pasteError="") {
     const path=Array.from(rows.rows,row=>Array.from(fields(row),(input,j)=>
@@ -295,15 +419,32 @@ export function mount(container,snapshot,request,onClose) {
     const half=number(get("half").value,false),horizon=number(get("horizon").value,false);
     const timing=Number.isInteger(half) && Number.isInteger(horizon) && half>0 && half<horizon && horizon<=400;
     get("timing-label").textContent=timing?"Halfway in "+half+" quarters · Long run "+quarter(base+horizon):"Convergence timing";
-    get("explain").textContent=timing?"The fitted rates stay constant through "+quarter(base)+
-      ", the latest published GDP quarter. They follow a smooth cubic path to the midpoint in "+quarter(base+half)+
-      " and reach your long-run rates in "+quarter(base+horizon)+". After that they stay at those rates.":"";
+    get("explain").textContent=timing?"Convergence starts in "+quarter(base)+
+      ", the latest published GDP quarter. Each rate is halfway from its "+quarter(base)+" estimate to your long-run value in "+
+      quarter(base+half)+". Both reach your values in "+quarter(base+horizon)+" and stay there.":"";
     const history=base-Number(start.value),closing=base+horizon;
     const values=path.map(row=>row.map((v,j)=>j===1 && v===""?null:typeof v==="string"?number(v):v));
     const invalid=values.findIndex(([g,u])=>!Number.isFinite(g) || g<=-100 ||
       u!==null && (!Number.isFinite(u) || u<0 || u>100));
-    const result=timing && fit(values,{gap:initial,kind:kind.value,beta,annualized:annualized(),
-      longU,longG,half,horizon,history});
+    const edits=[];
+    let editError="";
+    for (const [key,text] of overrides) {
+      const q=Math.floor(key/2),k=key%2;
+      if (q>=closing) continue;
+      const value=number(text);
+      if (!Number.isFinite(value) || (k===0?value<0 || value>100:value<=-100)) {
+        editError=quarter(q)+(k===0?" · Enter u* from 0% to 100%.":" · Enter annual g* above −100%.");
+        break;
+      }
+      edits.push([q-base,k,value]);
+    }
+    const result=timing && !editError && fit(values,{gap:initial,kind:kind.value,beta,annualized:annualized(),
+      longU,longG,half,horizon,history,edits});
+    get("restore").hidden=!overrides.size;
+    get("hint").textContent=overrides.size?"Edited rates stay fixed.":
+      result?"Edit u* or g* to refit the remaining quarters.":
+      history?"Published rates are fixed. Enter or paste forecasts (%) below.":
+      "Enter rates in percent or paste two columns from Excel.";
     get("ustar").textContent=result?fmt(result.uStar):"—";
     get("growth").textContent=result?fmt(result.potentialGrowth):"—";
     get("trend").hidden=!result;
@@ -312,7 +453,14 @@ export function mount(container,snapshot,request,onClose) {
       const {output,unemployment}=result.closing;
       const openOutput=Math.abs(output)>=.005;
       const openUR=unemployment!==null && Math.abs(unemployment)>=.005;
-      const warning=unemployment===null || openOutput || openUR;
+      const warnings=[];
+      if (edits.length && Math.abs(result.worst)>=.005) {
+        warnings.push("Largest Okun error is "+Math.abs(result.worst).toFixed(2)+" pp in "+
+          quarter(Number(start.value)+result.worstIndex+1)+".");
+      }
+      if (edits.length && result.missing) warnings.push("Blank unemployment forecasts can’t be checked.");
+      const warning=unemployment===null || openOutput || openUR || warnings.length>0;
+      get("warning").textContent=warnings.join(" ");
       get("check").classList.toggle("ok-warning",warning);
       const label=unemployment===null?"Missing unemployment forecast":
         openOutput && openUR?"Both gaps remain open":openOutput?"Output gap remains open":
@@ -321,10 +469,23 @@ export function mount(container,snapshot,request,onClose) {
       get("gaps").textContent="Output "+signed(output)+"% · Unemployment "+
         (unemployment===null?"—":signed(unemployment)+" pp");
     }
-    get("trend-rows").innerHTML=result?result.trend.map(([u,g],i)=>
-      "<tr><th scope='row'>"+quarter(base+i)+"</th><td>"+fmt(u)+"</td><td>"+fmt(g)+"</td></tr>").join(""):"";
+    get("trend-rows").innerHTML=result?result.fitted.map((u,i)=>
+      "<tr><th scope='row'>"+quarter(Number(start.value)+i+1)+"</th><td>"+
+      (values[i][1]===null?"—":fmt(values[i][1]))+"</td><td>"+fmt(u)+"</td></tr>").join(""):"";
     Array.from(rows.rows).forEach((row,i)=>{
-      row.cells[3].textContent=result && i<path.length?fmt(result.fitted[i]):"—";
+      const rates=result && result.rates[i];
+      const q=periodOf(row);
+      for (let k=0;k<2;k++) {
+        const cell=row.cells[k+3],input=cell.querySelector("input");
+        const display=rates?fmt(rates[k]):"—";
+        if (!input) {cell.textContent=display;continue;}
+        const short=timing && q<closing;
+        const own=short?overrides.get(editKey(q,k)):undefined;
+        input.disabled=!short || (!rates && own===undefined && document.activeElement!==input);
+        input.classList.toggle("ok-fixed",own!==undefined);
+        input.dataset.display=own===undefined?(rates?display:""):formatEdit(own);
+        if (document.activeElement!==input) input.value=input.dataset.display;
+      }
     });
     let message="";
     if (pasteError) message=pasteError;
@@ -344,8 +505,10 @@ export function mount(container,snapshot,request,onClose) {
     } else if (path.length<history+horizon) message="Enter GDP growth through "+quarter(closing)+".";
     else if (!values.slice(history).some(([,u])=>Number.isFinite(u))) message="Enter an unemployment forecast.";
     else if (values.filter(([,u])=>u!==null).length<2) message="Include at least two quarters with both rates.";
-    else if (!result) message="Check the coefficient and forecast rates.";
-    else if (result.uStar<0 || result.uStar>100) message="These assumptions imply a u* outside 0–100%.";
+    else if (editError) message=editError;
+    else if (!result) message=edits.length?"Unable to fit these edits. Check the rates or restore the baseline.":"Check the coefficient and forecast rates.";
+    else if (result.uStar<0 || result.uStar>100 || result.rates.some(([u])=>u<0 || u>100))
+      message="These assumptions imply a u* outside 0–100%.";
     else if (result.n===2 && result.rmse<1e-6) message="Two quarters give an exact fit.";
     else message="Through "+quarter(Number(start.value)+path.length)+" · RMSE "+result.rmse.toFixed(2)+" pp";
     get("status").textContent=message;
@@ -369,8 +532,6 @@ export function mount(container,snapshot,request,onClose) {
       addRow();
     }
     get("path-title").textContent=end>from?"Actuals and forecast":"Forecast path";
-    get("hint").textContent=end>from?"Published rates are fixed. Enter or paste forecasts (%) below.":
-      "Enter rates in percent or paste two columns from Excel.";
     get("missing").hidden=!missing.length;
     get("missing").textContent=missing.join(", ")+" unemployment unavailable. Only GDP growth is used for that quarter.";
     update();
@@ -389,19 +550,53 @@ export function mount(container,snapshot,request,onClose) {
   };
   root.addEventListener("input",e=>{
     if (e.target===gap) useDefault=false;
+    if (e.target.matches(".ok-rate")) {
+      const input=e.target,q=periodOf(input.closest("tr"));
+      const key=editKey(q,input.closest("td").cellIndex-3);
+      if (input.value.trim()) overrides.set(key,input.value.trim());
+      else overrides.delete(key);
+    }
     if (e.target.matches("input")) update();
   });
   get("unit").onchange=()=>{saveDrafts();renderRows();};
-  get("horizon").onchange=()=>{saveDrafts();renderRows();};
+  get("horizon").onchange=()=>{
+    const h=number(get("horizon").value,false);
+    if (Number.isInteger(h) && h>=2 && h<=400) {
+      for (const key of overrides.keys()) if (Math.floor(key/2)>=base+h) overrides.delete(key);
+    }
+    saveDrafts();renderRows();
+  };
+  rows.addEventListener("focusin",e=>{
+    if (e.target.matches(".ok-rate")) {
+      e.target.value=e.target.value.replace(/%$/,"");
+      e.target.select();
+    }
+  });
+  rows.addEventListener("focusout",e=>{
+    if (e.target.matches(".ok-rate")) e.target.value=e.target.dataset.display;
+  });
+  get("restore").onclick=()=>{overrides.clear();update();};
   rows.addEventListener("paste",event=>{
     const input=event.target;
-    if (!input.matches("input") || input.readOnly) return;
+    if (!input.matches("input") || input.readOnly || input.disabled) return;
     const text=event.clipboardData?.getData("text/plain") || "";
     if (!/[\t\r\n,]/.test(text)) return;
     event.preventDefault();
     const block=pastedCells(text);
     const first=input.closest("tr").sectionRowIndex;
     const column=input.closest("td").cellIndex-1;
+    if (input.matches(".ok-rate")) {
+      const q=periodOf(input.closest("tr"));
+      if (!block || column-2+block[0].length>2 || q+block.length>base+number(get("horizon").value,false)) {
+        update("Paste only short-run rates before the closing quarter.");
+        return;
+      }
+      block.forEach((values,i)=>values.forEach((value,j)=>
+        overrides.set(editKey(q+i,column-2+j),String(value))));
+      input.value=String(block[0][0]);
+      update();
+      return;
+    }
     if (!block || column+block[0].length>2 || first+block.length>400) {
       update("Paste one numeric column, or start both columns in Real GDP growth. Limit 400 quarters.");
       return;
@@ -410,6 +605,7 @@ export function mount(container,snapshot,request,onClose) {
     // whole path. Otherwise a shorter forecast would inherit the old tail.
     if (input===rows.querySelector("input:not([readonly])") && block[0].length===2) {
       drafts.clear();
+      overrides.clear();
       renderRows();
     }
     block.forEach((values,i)=>{
@@ -422,6 +618,7 @@ export function mount(container,snapshot,request,onClose) {
   });
   get("add").onclick=()=>fields(addRow())[0].focus();
   get("clear").onclick=()=>{
+    overrides.clear();
     drafts.clear();
     renderRows();
     rows.querySelector("input:not([readonly])").focus();

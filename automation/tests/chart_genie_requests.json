@@ -1,6 +1,6 @@
 [
   {"group":"Okun calibrator","request":"Okun’s law calibrator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
-  {"group":"Okun calibrator","request":"okun calc","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","request":"okun calc","checkOkunPaths":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"Okun calculator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"okun's law","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"open the Okun calculator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},

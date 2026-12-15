@@ -78,6 +78,55 @@ for (const bad of [[null,4],[0,NaN],[-100,2],[0,-1]])
   assert.equal(fit([bad,...constant.slice(1)],settings),null);
 for (const bad of [{gap:null},{gap:-100},{beta:0},{beta:Infinity},{half:12},{longU:null},{longG:NaN}])
   assert.equal(fit(constant,{...settings,...bad}),null);
+// No preset curve can explain both turning points below.
+const pulse=constant.map(([g,u],i)=>[g,u+(i>=3 && i<=6?.6:0)]);
+const bent=fit(pulse,fixed);
+for (let k=0;k<2;k++) {
+  const steps=bent.rates.slice(1).map((pair,i)=>pair[k]-bent.rates[i][k]);
+  assert.ok(Math.max(...steps)>0 && Math.min(...steps)<0);
+}
+function assertAdjusted(data,out,params) {
+  let ratio=params.kind==="unemployment"?Math.exp(-params.gap/(100*params.beta)):1+params.gap/100;
+  const h=params.history||0;
+  const e=h+(params.horizon||12);
+  for (let i=0;i<e;i++) {
+    const [g,u]=data[i], [star,trend]=out.rates[i];
+    ratio*=(1+g/100)**(params.annualized===false?1:.25)/(1+trend/100)**.25;
+    const implied=star-(params.beta??.5)*100*Math.log(ratio);
+    close(implied,out.fitted[i]);
+    if (i>=h && u!==null) assert.ok(Math.abs(implied-u)<.0001);
+  }
+  assert.ok(Math.abs(100*(ratio-1))<.0001);
+  close(100*(ratio-1),out.closing.output);
+  assert.deepEqual(out.rates[e-1],[params.longU,params.longG]);
+}
+for (const edits of [[[1,1,2.5]],[[1,0,4.3]],[[2,1,2.3],[6,0,4.35]],[[8,1,2.2]],[[11,1,2.5]]]) {
+  const adjusted=fit(constant,{...fixed,edits});
+  for (const [t,k,v] of edits) close(adjusted.rates[t-1][k],v);
+  assertAdjusted(constant,adjusted,fixed);
+  assert.notEqual(adjusted.rates[2][0],4.2);
+  assert.notEqual(adjusted.rates[2][1],2);
+}
+assert.deepEqual(fit(constant,{...fixed,edits:[]}),flat);
+const conflict=fit(constant,{...fixed,edits:[[1,1,2.5],[1,0,4.3]]});
+assert.deepEqual(conflict.rates[0],[4.3,2.5]);
+assert.ok(Math.abs(conflict.worst)>.16 && Math.abs(conflict.closing.output)<.0001);
+const lockedGrowth=fit(constant,{...fixed,edits:Array.from({length:11},(_,i)=>[i+1,1,2.5])});
+assert.ok(Math.abs(lockedGrowth.closing.output)>1);
+const wrongEnd=fit([...constant.slice(0,-1),[2,4.6]],{...fixed,edits:[[1,1,2.5]]});
+close(wrongEnd.closing.unemployment,.4);
+assert.ok(Math.abs(wrongEnd.closing.output)<.0001);
+const historyPath=[[1,4.4],[3,null],[1.5,4.5],...constant];
+for (const annualized of [true,false]) {
+  const data=historyPath.map(([g,u])=>[annualized?g:100*((1+g/100)**.25-1),u]);
+  const opts={...fixed,gap:.3,kind:"unemployment",beta:.4,history:3,annualized,edits:[[2,1,2.5]]};
+  const adjusted=fit(data,opts);
+  assertAdjusted(data,adjusted,opts);
+  close(adjusted.rates[4][1],2.5);
+  close(adjusted.rates[2][0],adjusted.uStar);
+}
+for (const edit of [[0,0,4],[12,1,2],[3,0,101],[6,1,-100],[2,1,NaN]])
+  assert.equal(fit(constant,{...fixed,edits:[edit]}),null);
 const source={dates:["2025-10","2025-11","2025-12","2026-01","2026-02","2026-03","2026-04","2026-05","2026-06"],
   series:[{id:"unrate",through:"2026-05",rates:{reported:[null,4.5,4.4,4.3,4.4,4.2,4.2,4,null]}},
     {id:"real_gdp",through:"2025-12",rates:{three:[null,null,2]}}]};
