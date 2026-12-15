@@ -15,6 +15,8 @@
   {"group":"Quarterly inflation calculator","request":"inflation calculator","result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"inf calc","result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"pi calc","result":{"calculator":{"measure":"headline","mode":"months"}}},
+  {"group":"Quarterly inflation calculator","request":"quarterly core CPI calculator 0.5% q/q","result":{"calculator":{"measure":"core_cpi","mode":"target","target":0.5}}},
+  {"group":"Quarterly inflation calculator","request":"pi calc","result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"m/m to q/q core CPI","result":{"calculator":{"measure":"core_cpi","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"what monthly rate do we need for 2.5 percent headline CPI this quarter?","result":{"calculator":{"measure":"cpi","mode":"target","target":2.5}}},
   {"group":"Quarterly inflation calculator","setup":["show unemployment rate","quarterly core PCE calculator"],"request":"back to chart","result":{"series":["unrate"],"calculator":null}},

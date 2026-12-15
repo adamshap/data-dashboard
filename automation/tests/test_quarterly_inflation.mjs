@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {calculate,quarter,parse} from "../../assets/quarterly-inflation.mjs";
+import {calculate,quarter,parse,diagram} from "../../assets/quarterly-inflation.mjs";
 
 const dates=["2026-07","2026-08","2026-09","2026-10","2026-11","2026-12"];
 const levels=[130.148,130.505,130.929,131.312,131.7,132];
@@ -28,6 +28,12 @@ for(const n of [3,4,5,6]) for (const fromRates of [true,false]){
       const target=i/10;
       const inverse=calculate(period,[.12,-.3,.2],{target,annualized,lastOnly});
       const check=calculate(period,inverse.rates);
+      const {points,prior,average,flatAnnualized}=diagram(period,inverse);
+      assert.equal(points.length,4);
+      assert.deepEqual(points.slice(0,period.count+1),period.levels.slice(2));
+      assert.ok(Math.abs(100*(average/prior-1)-check.quarterly)<1e-9);
+      const flat=calculate({...period,count:0,levels:period.levels.slice(0,3)},[0,...inverse.rates.slice(1)]);
+      assert.ok(Math.abs(flatAnnualized-flat.annualized)<1e-9);
       assert.ok(Math.abs(check[annualized?"annualized":"quarterly"]-target)<1e-9);
       if(!lastOnly) assert.equal(new Set(inverse.rates.slice(period.count)).size,1);
       checks++;

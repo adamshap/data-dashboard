@@ -97,6 +97,60 @@ function inputValue(value) {
 }
 const options=Object.entries(measures).map(([key,label])=>`<option value="${key}">${label}</option>`).join("");
 
+// Use unrounded levels for the diagram and for both directions of the calculator.
+export function diagram(period,result) {
+  const {levels,count}=period;
+  const prior=(levels[0]+levels[1]+levels[2])/3;
+  const points=[levels[2]];
+  result.rates.forEach((rate,i)=>{
+    points.push(i<count ? levels[3+i] : points[i]*(1+rate/100));
+  });
+  const average=(points[1]+points[2]+points[3])/3;
+  // Hold subsequent monthly rates fixed while removing the first month's change.
+  const flatAnnualized=100*((average*points[0]/points[1]/prior)**4-1);
+  return {count,prior,points,average,flatAnnualized};
+}
+
+function drawLevels(svg,values,scale) {
+  const {prior,points,average}=values;
+  const w=svg.clientWidth,h=svg.clientHeight;
+  if (!w || !h) return;
+  const small=w<570,left=small?34:44,dx=(w-left)/4;
+  const low=Math.min(prior,...points),high=Math.max(prior,...points);
+  if (!scale || low<scale.min+.04 || high>scale.max-.04 || scale.step>high-low+1) {
+    const raw=Math.max(.25,(high-low+.15)/4);
+    const power=10**Math.floor(Math.log10(raw));
+    const step=power*[1,2,2.5,5,10].find(n=>n*power>=raw);
+    scale={min:Math.floor((low-.08)/step)*step,max:Math.ceil((high+.36)/step)*step,step};
+  }
+  const {min,max,step}=scale,bottom=h-4;
+  const y=z=>bottom-5-(bottom-32)*(z-min)/(max-min);
+  const line=(x1,x2,top,color,width=1,dashed=false)=>
+    `<line x1="${x1}" x2="${x2}" y1="${top}" y2="${top}" stroke="${color}" stroke-width="${width}" ${dashed?'stroke-dasharray="7 4"':''}/>`;
+  const text=(x,top,label,color,size,anchor="middle")=>
+    `<text x="${x}" y="${top}" fill="${color}" font-size="${size}" text-anchor="${anchor}" paint-order="stroke" stroke="white" stroke-width="3" stroke-linejoin="round">${label}</text>`;
+  let html="";
+  for (let i=0;i<=Math.round((max-min)/step);i++) {
+    const value=min+step*i;
+    html+=line(left,w,y(value),"#e3ebf0")+text(left-5,y(value)+4,+value.toFixed(2),"#617b8c",small?10:13,"end");
+  }
+  points.forEach((value,i)=>{
+    const x=left+i*dx+2,top=y(value);
+    const color=i===0?"#627f92":i<=values.count?"#225d89":"#509ac4";
+    html+=`<rect x="${x}" y="${top}" width="${dx-4}" height="${bottom-top}" fill="${color}" opacity="${i<=values.count ? .17 : .11}"/>`;
+    html+=line(x,x+dx-4,top,color,3);
+  });
+  html+=line(left,left+dx-2,y(prior),"#ce303d",2.5,true)+line(left+dx,w,y(average),"#ce303d",2.5,true);
+  points.forEach((value,i)=>{
+    let top=y(value)-9;
+    const mean=y(i?average:prior);
+    if (Math.abs(mean-top+4)<11) top=y(value)+18<bottom ? y(value)+18 : mean-10;
+    html+=text(left+(i+.5)*dx,top,format(value,3),i<=values.count?"#1b4563":"#226a98",small?12:16);
+  });
+  svg.innerHTML=html;
+  return scale;
+}
+
 export function mount(container,snapshot,request,onClose) {
   const root=document.createElement("section");
   root.id="quarterly-inflation";
@@ -113,6 +167,7 @@ export function mount(container,snapshot,request,onClose) {
           <option value="months">Set monthly rates</option>
           <option value="target">Set quarterly target</option>
         </select>
+        <button type="button" id="qi-reset">Reset</button>
       </div>
       <p id="qi-error" role="status" hidden></p>
       <div id="qi-content">
@@ -126,13 +181,18 @@ export function mount(container,snapshot,request,onClose) {
           </div>
           <div id="qi-results" aria-live="polite"></div>
         </div>
-        <div class="qi-months">
-          <div class="qi-captions"><span>Month</span><span>Monthly change</span></div>
-          <div id="qi-rows"></div>
-          <label id="qi-solve-row" hidden>Solve for
-            <select id="qi-solve"><option value="equal">Same rate each month</option><option value="final">Final month only</option></select>
-          </label>
+        <div class="qi-key"><span id="qi-index"></span><span>Quarterly averages</span></div>
+        <div class="qi-grid qi-averages">
+          <div><span id="qi-previous"></span><strong id="qi-prior"></strong></div>
+          <div><span id="qi-estimate"></span><strong id="qi-average"></strong></div>
         </div>
+        <svg id="qi-levels" role="img"></svg>
+        <div class="qi-grid" id="qi-rows"></div>
+        <label id="qi-solve-row" hidden>Solve for
+          <select id="qi-solve"><option value="equal">Same rate each month</option><option value="final">Final month only</option></select>
+        </label>
+        <p id="qi-bridge"></p>
+        <p id="qi-note"></p>
       </div>
       <p id="qi-validation" role="status" hidden></p>
       <details><summary>Calculation &amp; source</summary>
@@ -147,7 +207,7 @@ export function mount(container,snapshot,request,onClose) {
   unit.value=request.annualized?"annualized":"quarterly";
   target.value=request.target===null?"":String(request.target);
   const scenarios=new Map();
-  let period,assumptions,lastResult;
+  let period,assumptions,lastResult,scale;
   function update() {
     if (!period) return;
     const reverse=method.value==="target",annualized=unit.value==="annualized";
@@ -155,16 +215,38 @@ export function mount(container,snapshot,request,onClose) {
     const result=calculate(period,assumptions,{target:reverse?target.valueAsNumber:null,annualized,lastOnly});
     lastResult=result;
     const metric=(key,label)=>`<div><strong>${result?format(result[key])+"%":"—"}</strong><span>${label}</span></div>`;
-    get("results").innerHTML=(reverse && annualized?"":metric("annualized","Q/Q annualized"))+
-      (reverse && !annualized?"":metric("quarterly","Q/Q"));
+    get("results").innerHTML=(reverse && !annualized?"":metric("quarterly","Q/Q"))+
+      (reverse && annualized?"":metric("annualized","Q/Q annualized"));
     get("rows").querySelectorAll("output").forEach(out=>{
       out.value=result?format(result.rates[Number(out.dataset.index)],3)+"%":"—";
     });
     get("validation").hidden=Boolean(result);
     get("validation").textContent=result?"":"Enter a valid rate above −100% for each field and check that the target is attainable.";
+    const values=result && diagram(period,result);
+    get("prior").textContent=values?format(values.prior,3):"—";
+    get("average").textContent=values?format(values.average,3):"—";
+    get("bridge").hidden=get("note").hidden=!values;
+    if (!values) {
+      get("levels").replaceChildren();
+      get("levels").removeAttribute("aria-label");
+      return;
+    }
+    const {months,count,label}=period;
+    const first=months[0],priorMonth=names[(names.indexOf(first)+11)%12];
+    get("levels").setAttribute("aria-label",[priorMonth,...months].map((m,i)=>m+" "+format(values.points[i],3)).join(", "));
+    scale=drawLevels(get("levels"),values,scale);
+    const rate=result.rates[0];
+    get("bridge").innerHTML=`<strong>${priorMonth.slice(0,3)} → ${first.slice(0,3)} &nbsp; ${rate>0?"+":""}${format(rate)}% m/m</strong> &nbsp; With a flat ${first} and the same ${months[1]} and ${months[2]} rates, annualized ${label.slice(0,2)} inflation would be <strong>${format(values.flatAnnualized)}%</strong> instead of <strong>${format(result.annualized)}%</strong>.`;
+    const diff=result.annualized-calculate(period,[.2,.2,.2]).annualized;
+    const affected=count===0 ? months.join(", ").replace(", "+months[2],", and "+months[2]) : months.slice(count).join(" and ");
+    get("note").textContent=reverse ? "Required monthly rates are calculated from your quarterly target." :
+      Math.abs(diff)>=.005 ? `Annualized inflation is ${format(Math.abs(diff))} percentage points ${diff>0?"higher":"lower"} than with a 0.20% m/m guess for each unpublished month.` :
+      `Change the ${months[count]} m/m guess to update ${affected}. Each month counts equally in ${label.slice(0,2)}.`;
   }
   function render() {
     const id=measure.value;
+    scale=null;
+    lastResult=null;
     period=quarter(snapshot,id);
     get("error").hidden=Boolean(period);
     get("content").hidden=!period;
@@ -178,18 +260,24 @@ export function mount(container,snapshot,request,onClose) {
     if (!scenarios.has(key)) scenarios.set(key,[.2,.2,.2]);
     assumptions=scenarios.get(key);
     const reverse=method.value==="target";
-    get("period").textContent=period.label;
+    const first=names.indexOf(period.months[0]);
+    const priorMonth=names[(first+11)%12],priorRate=100*(period.levels[2]/period.levels[1]-1);
+    get("index").textContent=id.includes("cpi")?"CPI · "+names[(first+9)%12]+" = 100":"PCE price index";
+    get("previous").textContent="Q"+(first/3||4)+" average";
+    get("estimate").textContent=period.label.slice(0,2)+" estimate";
+    get("period").innerHTML=period.label+"<span>"+(reverse?"Inflation target":"Implied inflation")+"</span>";
     get("target-row").hidden=!reverse;
     get("solve-row").hidden=!reverse || period.count===2;
     solve.options[1].textContent=period.months[2]+" only";
-    get("rows").innerHTML=period.months.map((name,i)=>{
+    const cell=(month,status,value)=>`<div class="qi-row"><strong>${month.slice(0,3)}</strong><span>${status}</span>${value}</div>`;
+    get("rows").innerHTML=cell(priorMonth,"Published","<span>"+format(priorRate)+"%</span>")+period.months.map((name,i)=>{
       const actual=i<period.count;
       const required=!actual && reverse && (solve.value==="equal" || i===2);
-      const label=actual?"Published":required?"Required":"Assumed";
-      const value=actual?`<span>${format(100*(period.levels[i+3]/period.levels[i+2]-1),3)}%</span>`:
+      const label=actual?"Published":required?"Required":"Your guess";
+      const value=actual?`<span>${format(100*(period.levels[i+3]/period.levels[i+2]-1),2)}%</span>`:
         required?`<output data-index="${i}" aria-label="Required ${name} change"></output>`:
         `<label class="qi-field"><input type="number" step="0.01" data-index="${i}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></label>`;
-      return `<div class="qi-row"><span>${name}</span><span>${label}</span>${value}</div>`;
+      return cell(name,label,value);
     }).join("");
     update();
   }
@@ -210,15 +298,27 @@ export function mount(container,snapshot,request,onClose) {
     update();
   });
   for (const field of [measure,solve]) field.addEventListener("change",render);
+  get("reset").onclick=()=>{
+    if (!period) return;
+    scenarios.delete(measure.value+period.label);
+    method.value="months";
+    solve.value="equal";
+    unit.value="annualized";
+    render();
+  };
   get("close").onclick=()=>onClose(true);
   root.addEventListener("keydown",event=>{
     if (event.key==="Escape") {event.preventDefault();onClose(true);}
   });
   render();
   container.append(root);
+  const observer=new ResizeObserver(()=>{
+    if (lastResult) scale=drawLevels(get("levels"),diagram(period,lastResult),scale);
+  });
+  observer.observe(get("levels"));
   container.classList.add("show-quarterly-inflation");
   return {
     refresh(next) {snapshot=next;render();},
-    close() {root.remove();container.classList.remove("show-quarterly-inflation");}
+    close() {observer.disconnect();root.remove();container.classList.remove("show-quarterly-inflation");}
   };
 }
