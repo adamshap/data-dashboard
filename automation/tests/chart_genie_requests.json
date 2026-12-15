@@ -1,4 +1,13 @@
 [
+  {"group":"Okun calibrator","request":"Okun’s law calibrator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","request":"okun calc","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","request":"Okun calculator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","request":"okun's law","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","request":"open the Okun calculator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","setup":["show unemployment rate","okun"],"request":"back to chart","result":{"series":["unrate"],"calculator":null}},
+  {"group":"Okun calibrator","setup":["inf calc"],"request":"Okuns law calculator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","setup":["okun calc"],"request":"pi calc","result":{"calculator":{"measure":"headline","mode":"months"}}},
+  {"group":"Okun calibrator","setup":["okun calculator"],"request":"show core CPI","result":{"series":["core_cpi"],"calculator":null}},
   {"group":"Quarterly inflation calculator","request":"quarterly core PCE calculator","result":{"calculator":{"measure":"core","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"convert monthly CPI to quarterly","result":{"calculator":{"measure":"cpi","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"what would get us to 3% core PCE this quarter?","result":{"calculator":{"measure":"core","mode":"target","target":3}}},

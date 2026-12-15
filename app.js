@@ -11117,43 +11117,47 @@ async function shortSeriesRequest(input, outcome) {
 }
 
 // Keep the chart and its editing history intact behind the temporary calculator.
-let quarterlyView;
+let calculatorView;
 const quarterlyIds=["headline","core","cpi","core_cpi"];
-function closeQuarterlyView(focus=false) {
-  if (!quarterlyView) return;
-  quarterlyView.close();
-  quarterlyView=undefined;
+function closeCalculator(focus=false) {
+  if (!calculatorView) return;
+  calculatorView.close();
+  calculatorView=undefined;
   chart?.resize();
   if (focus) $("chart-command")?.focus({preventScroll:true});
 }
-async function quarterlyRequest(input) {
+async function calculatorRequest(input) {
   if (!chartGenie) return null;
-  if (quarterlyView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? calculator)[.!]?$/i.test(input.trim()))
+  if (calculatorView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? (?:calculator|calibrator))[.!]?$/i.test(input.trim()))
     return {action:"closeCalculator"};
+  if (/^(?:(?:open|show|launch|run) (?:the )?)?okun(?:['’]?s)?(?: law)?(?: (?:calc(?:ulator)?|calibrator|calibration))?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
+    const engine=await import("./assets/okun.mjs?v="+chartCommandParserVersion);
+    return {action:"openCalculator",request:{},engine,ids:["real_gdp","unrate","output_gap"]};
+  }
   if (!/\b(?:calc(?:ulator)?|quarter(?:ly)?|qtr|qoq|q\/q)\b/i.test(input)) return null;
   const engine=await import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
   const request=engine.parse(input);
-  return request && {action:"quarterlyCalculator",request,engine};
+  return request && {action:"openCalculator",request,engine,ids:quarterlyIds};
 }
 let commandChoiceReducer;
 async function runChartCommand(input,prepared) {
   if (chartGenie) {
-    const calculator=prepared?.action==="quarterlyCalculator" || prepared?.action==="closeCalculator" ?
-      prepared : await quarterlyRequest(input);
+    const calculator=prepared?.action==="openCalculator" || prepared?.action==="closeCalculator" ?
+      prepared : await calculatorRequest(input);
     if (calculator?.request) {
       const snapshot=data;
       try {
-        await DashboardData.ensure(snapshot,quarterlyIds);
+        await DashboardData.ensure(snapshot,calculator.ids);
         if (snapshot!==data) return {error:"Data just refreshed. Please retry the calculator.",keepChart:true};
-        closeQuarterlyView();
-        quarterlyView=calculator.engine.mount(document.querySelector(".chart-section"),snapshot,calculator.request,closeQuarterlyView);
+        closeCalculator();
+        calculatorView=calculator.engine.mount(document.querySelector(".chart-section"),snapshot,calculator.request,closeCalculator);
         return {message:"",keepChart:true};
       } catch (error) {
-        console.error("Quarterly calculator unavailable",error);
-        return {error:"Unable to load quarterly inflation data. Please try again.",keepChart:true};
+        console.error("Calculator unavailable",error);
+        return {error:"Unable to load the calculator. Please try again.",keepChart:true};
       }
     }
-    closeQuarterlyView();
+    closeCalculator();
     if (calculator) return {message:"",keepChart:true};
   }
   if (chartGenie && !commandChoiceReducer) {
@@ -12714,11 +12718,12 @@ function reportChartSubmission(text,outcome,reason) {
 }
 function initChartCommands() {
   if (chartGenie) window.addEventListener("inflation-data-updated",()=>{
-    if (!quarterlyView) return;
-    const view=quarterlyView,next=data;
+    // A forward scenario keeps its chosen dates even when new GDP data arrive.
+    if (!calculatorView?.refresh) return;
+    const view=calculatorView,next=data;
     void DashboardData.ensure(next,quarterlyIds).then(()=>{
-      if (data===next && view===quarterlyView) view.refresh(next);
-    }).catch(()=>{if (view===quarterlyView && data===next) closeQuarterlyView();});
+      if (data===next && view===calculatorView) view.refresh(next);
+    }).catch(()=>{if (view===calculatorView && data===next) closeCalculator();});
   });
   const panel=document.createElement("section");
   panel.className="chart-commands";
@@ -13041,6 +13046,7 @@ function initChartCommands() {
       ...(chartGenie ? [buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart")] : []),
       ...(chartGenie ? [buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart")] : []),
       ...(chartGenie ? [buttonFor("Quarterly inflation calculator","")] : []),
+      ...(chartGenie ? [buttonFor("Okun’s law calibrator","")] : []),
       ...(chartGenie ? [buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")] : []),
       ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
       ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
@@ -13182,9 +13188,9 @@ function initChartCommands() {
   }
   async function handleSubmission(submitted) {
     let calculator;
-    try {calculator=await quarterlyRequest(submitted);}
+    try {calculator=await calculatorRequest(submitted);}
     catch (error) {
-      result.textContent="Unable to load the quarterly calculator. Please refresh and try again.";
+      result.textContent="Unable to load the calculator. Please refresh and try again.";
       return;
     }
     if (calculator) {

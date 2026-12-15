@@ -21,11 +21,21 @@ CASES = Path(__file__).with_name("chart_genie_requests.json")
 SNAPSHOT = """async text => {
     const reply = await runChartCommand(text);
     const calculator = document.querySelector("#quarterly-inflation");
+    const okun = document.querySelector("#okun-calibrator");
+    function matchesBaseGap() {
+        const q=Number(okun.querySelector("#ok-start").value);
+        const date=Math.floor(q/4)+"-"+String((q%4+1)*3).padStart(2,"0");
+        const gap=data.series.find(s=>s.id==="output_gap")?.rates.reported?.[data.dates.indexOf(date)];
+        return Number.isFinite(gap) && okun.querySelector("#ok-gap").value===gap.toFixed(2);
+    }
     const rendered = chart.data.datasets.filter(line =>
         line.data.some(value => Number.isFinite(value) || Number.isFinite(value?.y)));
     return {
         message: reply.message || "", error: reply.error || "",
-        calculator: calculator?.getClientRects().length ? {
+        calculator: okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
+            type: "okun", coefficient: okun.querySelector("#ok-coefficient").value,
+            gap: matchesBaseGap() ? "BEA/CBO" : "unexpected gap"
+        } : calculator?.getClientRects().length ? {
             measure: calculator.querySelector("#qi-measure").value,
             mode: calculator.querySelector("#qi-method").value,
             ...(calculator.querySelector("#qi-method").value === "target" ?

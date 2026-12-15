@@ -2098,6 +2098,79 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .canvas-wrap.scatter-active { height:clamp(390px,48vw,545px); margin-top:.45rem; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section.show-quarterly-inflation > :not(.chart-commands):not(#quarterly-inflation) {display:none!important}
+.chart-section.show-okun > :not(.chart-commands):not(#okun-calibrator) {display:none!important}
+#okun-calibrator {font-variant-numeric:tabular-nums;color:#20394d}
+#okun-calibrator header,.ok-path-head,.ok-tools {
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap
+}
+#okun-calibrator header {padding:6px 0 12px;border-bottom:1px solid #dfe8ed}
+#ok-title {font-size:clamp(18px,2vw,22px);font-weight:600;margin:0}
+#ok-close {padding:5px 10px;font-size:15px}
+.ok-layout {
+  display:grid;grid-template-columns:minmax(272px, .8fr) minmax(340px,1.2fr);
+  grid-template-rows:auto 1fr;gap:18px 6%;align-items:start;margin:28px auto;max-width:860px
+}
+.ok-setup,.ok-path {min-width:0}
+.ok-layout select,.ok-layout input {
+  width:100%;min-width:0;max-width:100%;padding:5px 7px;margin:0;font-size:16px;text-align:right;color:#20394d
+}
+.ok-layout input {display:block;height:37px;background:#f1f6fa;border-color:transparent}
+.ok-layout input:focus {background:#fff;border-color:#467ba4}
+.ok-path input[readonly] {background:transparent;color:#536c81;outline:none;cursor:default}
+.ok-path tr:has(input[readonly]):not(:has(input:not([readonly]))) input {height:26px}
+.ok-path tr:has(input[readonly]) + tr:not(:has(input[readonly])) {border-top:2px solid #aac3d3}
+.ok-assumptions label,.ok-anchor,#ok-timing label {
+  display:grid;grid-template-columns:1fr 110px;align-items:center;
+  gap:6px;min-height:49px;font-size:16px;color:inherit
+}
+#ok-kind {padding-left:0;text-align:left;border-color:transparent}
+#ok-reset-gap {grid-column:1/-1;width:100%;padding:0;text-align:right;font-size:13px;color:#205a84;border:0;background:none}
+#ok-reset-gap:hover {text-decoration:underline}
+#ok-timing,#ok-trend {margin-top:12px}
+#ok-timing label {font-size:15px}
+#ok-trend table {margin-top:8px;table-layout:fixed}
+#ok-trend :is(th,td) {min-width:0;line-height:1.4;font-size:14px;padding:5px 2px}
+#okun-calibrator th:first-child {position:static;box-shadow:none}
+#ok-trend tbody th {font-weight:400}
+#ok-trend tbody :is(tr:first-child,tr:last-child) {color:#205a84;font-weight:600}
+#ok-results {display:flex;gap:6px 12%;flex-wrap:wrap;border-top:1px solid #dfe8ed;margin-top:16px;padding-top:15px}
+#ok-results strong {display:block;font-size:clamp(26px,3.3vw,34px);font-weight:500;line-height:1.2;color:#205a84}
+#ok-results span,.ok-layout p,.ok-layout details {font-size:14px;color:#536c81}
+.ok-layout p {margin:5px 0 0}
+#ok-status {margin-top:10px}
+#ok-check {margin-top:12px;font-size:14px;line-height:1.55;color:#23695d}
+#ok-check strong {font-weight:600}
+#ok-check.ok-warning {color:#8a4a18}
+#ok-check[hidden],#ok-trend[hidden] {display:none}
+.ok-path {grid-column:2;grid-row:1/3}
+.ok-path h4 {font-size:18px;font-weight:600;margin:0}
+#ok-unit {width:auto;font-size:15px;padding-inline:5px;border-color:transparent}
+.ok-path table {table-layout:fixed;margin-top:10px}
+.ok-path :is(th,td) {min-width:0;padding:6px 4px;font-size:15px;line-height:1.25}
+.ok-path thead th {font-weight:400;font-size:14px;color:#536c81}
+.ok-path th:first-child {padding-left:0;width:23%}
+.ok-path tbody th {font-weight:400;color:#20394d}
+.ok-path :is(th,td):last-child {padding-right:0;width:23%}
+.ok-path td:last-child {color:#205a84;font-weight:550}
+.ok-tools button {padding:7px 0;border:0;color:#205a84;background:none;font-size:15px}
+.ok-tools button:hover {text-decoration:underline}
+#ok-clear {color:#536c81}
+.ok-layout summary {cursor:pointer;width:fit-content}
+.ok-layout details p {margin:8px 0}
+@media (max-width:760px) {
+  .ok-layout {display:flex;flex-direction:column;align-items:stretch;gap:18px;max-width:480px;margin:12px auto}
+  .ok-assumptions {display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .ok-anchor {grid-column:1/-1;grid-template-columns:minmax(0,1fr) 90px;min-height:37px}
+  .ok-assumptions label {display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;font-size:14px}
+  #ok-start {padding-inline:2px}
+  #ok-results {margin-top:12px;padding-top:8px}
+  #ok-status {margin-top:6px}
+  .ok-path h4 {font-size:16px}
+  .ok-path table {margin-top:4px}
+  .ok-path :is(th,td) {padding:5px 3px}
+  .ok-path input {height:40px;padding-inline:4px}
+  #ok-unit {padding-inline:0}
+}
 #quarterly-inflation {font-variant-numeric:tabular-nums;color:#20394d}
 #quarterly-inflation [hidden] {display:none!important}
 #quarterly-inflation header,.qi-controls,.qi-captions,#qi-solve-row {
