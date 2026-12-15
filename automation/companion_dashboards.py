@@ -42,6 +42,13 @@ def public_html(raw):
         html = html.replace(source, BASE + slug + "/")
     html = html.replace("https://adamshap.github.io/data-dashboard/", BASE)
     html = re.sub(r'(<meta property="og:site_name" content=")[^"]*', r'\g<1>EconHeatmap', html)
+    if '</head>' in html and 'assets/about.js' not in html:
+        def about_asset(name):
+            content = (Path(__file__).resolve().parents[1] / "assets" / name).read_bytes()
+            return f"/assets/{name}?v={hashlib.sha256(content).hexdigest()[:12]}"
+
+        html = html.replace('</head>', f'<link rel="stylesheet" href="{about_asset("about.css")}">'
+                            f'<script src="{about_asset("about.js")}" defer></script></head>', 1)
     return html
 
 

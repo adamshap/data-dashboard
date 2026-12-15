@@ -152,7 +152,7 @@ def package(output):
             html = html.replace('id="inflation-nowcast-measures">{}',
                                 'id="inflation-nowcast-measures">'+json.dumps(nowcasts,separators=(',',':'),allow_nan=False))
         html = render_first_paint(html, output)
-        for name in ('style.css','assets/dashboard-shell.css','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/chart-topic-requests.js','assets/chart-analyst-requests.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
+        for name in ('style.css','assets/dashboard-shell.css','assets/about.css','assets/about.js','app.js','assets/stock-indexes.js','assets/analytics.js','assets/barometer.js','assets/data-loader.js','assets/chart-commands.js','assets/chart-topic-requests.js','assets/chart-analyst-requests.js','assets/cpi-basket.js','assets/scatter-chart.js','assets/scatter-labels.js','assets/scatter-edits.js'):
             digest=hashlib.sha256((ROOT/name).read_bytes())
             if name == 'app.js':
                 digest.update((ROOT/'assets/parser-worker.mjs').read_bytes())
