@@ -41,6 +41,16 @@ function solve(matrix,rhs) {
 
 const initialLogGap=(gap,kind,beta)=>kind==="unemployment"?-gap/beta:100*Math.log1p(gap/100);
 
+// Output is a percent deviation from potential, unemployment is u − u* in pp.
+// Convert through the same log output gap that initializes the fit.
+export function convertGap(value,from,beta) {
+  if (!Number.isFinite(value) || !Number.isFinite(beta) || beta<=0 ||
+      (from==="output"?value<=-100:Math.abs(value)>100)) return null;
+  const logGap=initialLogGap(value,from,beta);
+  const result=from==="output"?-beta*logGap:100*Math.expm1(logGap/100);
+  return Number.isFinite(result)?result:null;
+}
+
 export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
                          half=8,horizon=12,history=0,edits=[],targetClosure=false}) {
   if (path.length<history+horizon || !Number.isFinite(gap) ||
@@ -627,15 +637,28 @@ export function mount(container,snapshot,request,onClose) {
   for (let t=2;t<=400;t++) horizonSelect.add(new Option(quarter(base+t),String(t)));
   horizonSelect.value="12";
 
-  let defaultGap=null,useDefault=false;
+  let defaultGap=null,gapEdit=null;
   function selectGap() {
     const q=Number(start.value);
     get("gap-period").textContent="Base quarter · "+quarter(q);
-    defaultGap=kind.value==="output"?startingGap(snapshot,q):null;
-    useDefault=defaultGap!==null;
-    gap.value=defaultGap===null?"":defaultGap.toFixed(2);
-    gap.title=defaultGap===null?"":"BEA real GDP and CBO potential GDP · "+quarter(q);
+    defaultGap=startingGap(snapshot,q);
+    gapEdit=null;
     get("reset-gap").textContent=defaultGap===null?"":"Restore BEA/CBO gap ("+fmt(defaultGap)+")";
+  }
+  function displayGap(beta) {
+    // Keep the published value or last edit in its original units. Switching
+    // the selector changes only the display, never the input to the model.
+    const from=gapEdit?.kind??"output";
+    const value=gapEdit?number(gapEdit.text,from==="output"):defaultGap;
+    const convert=kind.value!==from;
+    const shown=convert?convertGap(value,from,beta):value;
+    const text=!convert && gapEdit?gapEdit.text:
+      Number.isFinite(shown)?Number(shown.toFixed(2)).toFixed(2):"";
+    if (gap.value!==text) gap.value=text;
+    gap.title=convert && text?"Implied by the "+from+" gap and Okun coefficient":
+      !gapEdit && defaultGap!==null && !convert?"BEA real GDP and CBO potential GDP · "+quarter(Number(start.value)):"";
+    get("reset-gap").hidden=defaultGap===null || !gapEdit;
+    return {gap:value,kind:from};
   }
   get("reset-gap").onclick=()=>{selectGap();update();};
   const fields=row=>row.querySelectorAll("input:not(.ok-rate)");
@@ -691,9 +714,8 @@ export function mount(container,snapshot,request,onClose) {
     const path=Array.from(rows.rows,row=>Array.from(fields(row),(input,j)=>
       input.readOnly?actual(periodOf(row),j):input.dataset.sep!==undefined?Number(input.dataset.sep):input.value.trim()));
     while (path.length && path.at(-1).every(x=>x==="")) path.pop();
-    const output=kind.value==="output";
-    get("reset-gap").hidden=defaultGap===null || useDefault;
-    const initial=useDefault?defaultGap:number(gap.value,output), beta=number(coefficient.value,false);
+    const beta=number(coefficient.value,false);
+    const anchor=displayGap(beta);
     const longU=number(get("long-u").value), longG=number(get("long-g").value);
     const horizon=Number(horizonSelect.value);
     const timing=Number.isInteger(horizon) && horizon>=2 && horizon<=400;
@@ -717,7 +739,7 @@ export function mount(container,snapshot,request,onClose) {
       }
       edits.push([q-base,k,value]);
     }
-    const params={gap:initial,kind:kind.value,beta,annualized:annualized(),
+    const params={...anchor,beta,annualized:annualized(),
       longU,longG,half,horizon,history,edits,targetClosure:true};
     const result=timing && !editError && fit(values,params);
     get("restore").hidden=!overrides.size;
@@ -779,10 +801,10 @@ export function mount(container,snapshot,request,onClose) {
     });
     let message="";
     if (pasteError) message=pasteError;
-    else if (!gap.value.trim()) message=(output?"Enter the output gap for ":"Enter u − u* in pp for ")+quarter(Number(start.value))+".";
-    else if (output && (!Number.isFinite(initial) || initial<=-100)) message="Enter a starting gap above −100%.";
-    else if (!output && (!Number.isFinite(initial) || Math.abs(initial)>100)) message="Enter u − u* in percentage points.";
     else if (!Number.isFinite(beta) || beta<=0) message="The Okun coefficient must be positive.";
+    else if (!gap.value.trim()) message=(kind.value==="output"?"Enter the output gap for ":"Enter u − u* in pp for ")+quarter(Number(start.value))+".";
+    else if (anchor.kind==="output" && (!Number.isFinite(anchor.gap) || anchor.gap<=-100)) message="Enter a starting gap above −100%.";
+    else if (anchor.kind==="unemployment" && (!Number.isFinite(anchor.gap) || Math.abs(anchor.gap)>100)) message="Enter u − u* in percentage points.";
     else if (!get("long-u").value.trim() || !get("long-g").value.trim()) message="Enter long-run u* and g*.";
     else if (!Number.isFinite(longU) || longU<0 || longU>100) message="Enter a long-run u* from 0% to 100%.";
     else if (!Number.isFinite(longG) || longG<=-100) message="Enter annual long-run g* above −100%.";
@@ -834,14 +856,13 @@ export function mount(container,snapshot,request,onClose) {
     renderRows();
   };
   kind.onchange=()=>{
-    selectGap();
     gap.setAttribute("aria-label",kind.value==="output"?"Output gap, percent":
       "Unemployment gap, percentage points");
     update();
     gap.focus();
   };
   root.addEventListener("input",e=>{
-    if (e.target===gap) useDefault=false;
+    if (e.target===gap) gapEdit={kind:kind.value,text:gap.value};
     if (useSep && e.target.matches("#ok-long-u,#ok-long-g")) {
       const j=e.target===get("long-g")?0:1;
       const value=number(e.target.value);

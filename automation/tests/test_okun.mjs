@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
-import {fit,pastedCells,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline} from "../../assets/okun.mjs";
+import {fit,pastedCells,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap} from "../../assets/okun.mjs";
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
+for (const beta of [.2,.5,.8]) for (const output of [-6,-.25,0,1.920634,4]) {
+  const unemployment=convertGap(output,"output",beta);
+  close(unemployment,-beta*100*Math.log(1+output/100));
+  close(convertGap(unemployment,"unemployment",beta),output);
+}
+for (const bad of [0,-1,NaN,Infinity]) assert.equal(convertGap(2,"output",bad),null);
+for (const bad of [null,NaN,-100,-200]) assert.equal(convertGap(bad,"output",.5),null);
+assert.equal(convertGap(101,"unemployment",.5),null);
 const catalog={series:[{id:"real_gdp",through:"2026-09"}]};
 const range=baseQuarters(catalog,new Date(2026,11,14));
 assert.equal(range.first,2024*4+3);

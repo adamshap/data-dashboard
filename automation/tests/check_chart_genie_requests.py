@@ -206,6 +206,24 @@ def run_case(page, case, url):
         }""")
         if not baseline:
             return "miss", "Okun SEP forecast at launch", baseline
+    if not problem and case.get("checkOkunGapConversion"):
+        box=page.locator("#okun-calibrator")
+        gap=box.locator("#ok-gap")
+        kind=box.locator("#ok-kind")
+        rates=box.locator("#ok-rows input.ok-rate")
+        read="fields=>fields.map(f=>f.value)"
+        gap.fill("2.00")
+        original=rates.evaluate_all(read)
+        kind.select_option("unemployment")
+        if gap.input_value()!="-0.99" or not original or rates.evaluate_all(read)!=original:
+            return "miss", "convert output to unemployment without changing the fit", gap.input_value()
+        box.locator("#ok-coefficient").fill("0.4")
+        if gap.input_value()!="-0.79":
+            return "miss", "refresh implied unemployment gap with coefficient", gap.input_value()
+        gap.fill("0.30")
+        kind.select_option("output")
+        if gap.input_value()!="-0.75":
+            return "miss", "convert unemployment gap back to output", gap.input_value()
     if not problem and case.get("checkOkunGapPeriod"):
         box=page.locator("#okun-calibrator")
         start=box.locator("#ok-start")

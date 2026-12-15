@@ -1,6 +1,7 @@
 """Exercise the complete calculator in a packaged Chart Genie, without sending scenarios."""
 import argparse
 import json
+import math
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -95,6 +96,41 @@ def check(browser, root, width, screenshots):
         return panel.locator("#ok-rows tr").evaluate_all(
             "rs=>rs.map(r=>[...r.querySelectorAll('input')].map(i=>i.value))")
     original=forecast_values()
+    kind=panel.locator("#ok-kind")
+    reset_gap=panel.locator("#ok-reset-gap")
+    def implied_gap(q,beta):
+        value=gap_by_month[f"{q//4}-{(q%4+1)*3:02d}"]
+        if value is None:return ""
+        return f"{-beta*100*math.log1p(value/100):.2f}".replace("-0.00","0.00")
+    default_gap=gap.input_value()
+    kind.select_option("unemployment")
+    expect(gap).to_have_value(implied_gap(base,.5))
+    expect(reset_gap).to_be_hidden()
+    assert forecast_values()==original
+    if screenshots:
+        panel.locator(".ok-assumptions").screenshot(path=screenshots/f"okun-implied-{width}.png")
+    coef.fill("0.4")
+    expect(gap).to_have_value(implied_gap(base,.4))
+    coef.fill("")
+    expect(gap).to_have_value("")
+    expect(panel.locator("#ok-status")).to_contain_text("coefficient must be positive")
+    coef.fill("0.5")
+    expect(gap).to_have_value(implied_gap(base,.5))
+    gap.fill("0.371")
+    manual=forecast_values()
+    kind.select_option("output")
+    expect(gap).to_have_value("-0.74")
+    assert forecast_values()==manual
+    coef.fill("0.4")
+    expect(gap).to_have_value("-0.92")
+    coef.fill("0.5")
+    kind.select_option("unemployment")
+    expect(gap).to_have_value("0.371")
+    reset_gap.click()
+    expect(gap).to_have_value(implied_gap(base,.5))
+    kind.select_option("output")
+    expect(gap).to_have_value(default_gap)
+    assert forecast_values()==original
     u_target=round(sep["longU"]+0.4,2)
     g_target=round(sep["longG"]+0.4,2)
     long_u=panel.locator("#ok-long-u")
@@ -301,11 +337,11 @@ def check(browser, root, width, screenshots):
     coef.fill("0.5")
     panel.locator("#ok-kind").select_option("unemployment")
     expect(gap_period).to_have_text("Base quarter · "+quarter(base))
-    expect(gap).to_have_value("")
+    expect(gap).to_have_value("-0.60")
     panel.locator("#ok-kind").select_option("output")
-    expect(gap).to_have_value(f"{gap_by_month[gap_row['through']]:.2f}")
+    expect(gap).to_have_value("1.2")
     panel.locator("#ok-kind").select_option("unemployment")
-    expect(gap).to_have_value("")
+    expect(gap).to_have_value("-0.60")
     gap.fill("0.3")
     # The date picker explicitly targets closure even before individual edits.
     expect(us).to_have_text("3.99%")
@@ -382,7 +418,7 @@ def check(browser, root, width, screenshots):
     if screenshots:
         panel.screenshot(path=screenshots/f"okun-edit-{width}.png")
     start.select_option(index=0)
-    expect(gap).to_have_value("")
+    expect(gap).to_have_value(implied_gap(current-8,.5))
     gap.fill("0.3")
     assert observed.evaluate_all("els=>els.map(el=>el.value)")==locked
     expect(first).to_have_value("2.5")
