@@ -470,7 +470,8 @@ def run(force=False):
     old_periods={s['id']:tuple(s.get(k) for k in ('through','source_as_of','source_period')) for s in previous['series']}
     periods_changed=any(tuple(s.get(k) for k in ('through','source_as_of','source_period')) != old_periods.get(s['id']) for s in items)
     if force or release_dates_due(release_state,datetime.now(timezone.utc)) or periods_changed or not previous_releases:
-        ppi_dates = json.loads((ROOT/'automation/pce-first-releases.json').read_bytes())['ppi']['observations']
+        archive = ROOT/'automation/pce-first-releases.json'
+        ppi_dates = json.loads(archive.read_bytes()).get('ppi', {}).get('observations') if archive.exists() else None
         current['source_releases'],release_errors=collect_releases(current,previous_releases,
             fetch=lambda url:fetch(url,timeout=25), ppi_dates=ppi_dates)
         if release_errors:
