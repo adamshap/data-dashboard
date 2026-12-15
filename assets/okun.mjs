@@ -264,6 +264,50 @@ export function baseQuarters(snapshot,now=new Date()) {
   return {first,last:base,base};
 }
 
+// GDP medians are Q4/Q4 changes. Build the target Q4 level from the
+// preceding Q4, then distribute only the remaining log change. The
+// unemployment medians are quarterly averages, interpolated in points.
+export function sepBaseline(snapshot,published,base,sep) {
+  if (!sep) return null;
+  const real=snapshot.series.find(row=>row.id==="real_gdp");
+  const level=q=>real?.levels?.[snapshot.dates.indexOf(monthOf(q))];
+  const quarters=new Map();
+  function record(q,j,value) {
+    if (!quarters.has(q)) quarters.set(q,[]);
+    quarters.get(q)[j]=value;
+  }
+  let gDate=base,y=level(base);
+  let uDate=null,u=null;
+  for (const [q,values] of published) {
+    if (Number.isFinite(values[1])) {uDate=q;u=values[1];}
+  }
+  if (!(y>0) || uDate===null) return null;
+  for (const [i,year] of sep.years.entries()) {
+    const end=year*4+3;
+    if (end>gDate) {
+      const prior=end-4===gDate?y:level(end-4);
+      if (!(prior>0) || end-gDate>4) return null;
+      const target=prior*(1+sep.growth[i]/100);
+      const growth=100*Math.expm1(4*Math.log(target/y)/(end-gDate));
+      for (let q=gDate+1;q<=end;q++) record(q,0,growth);
+      y=target;
+      gDate=end;
+    }
+    if (end>uDate) {
+      for (let q=uDate+1;q<=end;q++)
+        record(q,1,u+(sep.unemployment[i]-u)*(q-uDate)/(end-uDate));
+      uDate=end;
+      u=sep.unemployment[i];
+    }
+  }
+  const last=sep.years.at(-1)*4+3;
+  if (last<=base) return null;
+  return {last,rate(q,j) {
+    if (q>last) return j===0?sep.longG:sep.longU;
+    return quarters.get(q)?.[j];
+  }};
+}
+
 // Use published BEA levels through the latest release and compound from
 // there. The model's g* is annualized regardless of the user's GDP units.
 export function chartPath(snapshot,from,baseU,path,fitResult,{history,gap,kind,beta,annualized}) {
@@ -293,6 +337,7 @@ export function chartPath(snapshot,from,baseU,path,fitResult,{history,gap,kind,b
 const quarter=q=>"Q"+(q%4+1)+" "+Math.floor(q/4);
 const fmt=x=>Number(x.toFixed(2)).toFixed(2)+"%";
 const signed=x=>(Math.abs(x)<.005?"":x<0?"−":"+")+Math.abs(x).toFixed(2);
+const forecastDisplay=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
 const numeric='type="text" inputmode="decimal" autocomplete="off" spellcheck="false"';
 
 // Three aligned scales keep dollar levels and unemployment rates legible.
@@ -483,12 +528,8 @@ export function mount(container,snapshot,request,onClose) {
           <button type="button" id="ok-reset-gap" hidden></button>
           <label>Long-run u* (%)<input ${numeric} id="ok-long-u" required></label>
           <label>Long-run g* (%)<input ${numeric} id="ok-long-g" required></label>
+          <label class="ok-beta">Okun coefficient<input ${numeric} id="ok-coefficient" value="0.5" required></label>
         </div>
-        <details id="ok-timing">
-          <summary id="ok-timing-label">Convergence</summary>
-          <label>Halfway (quarters)<input ${numeric} id="ok-half" value="8" required></label>
-          <label>Okun coefficient<input ${numeric} id="ok-coefficient" value="0.5" required></label>
-        </details>
         <div id="ok-results" aria-live="polite" aria-atomic="true">
           <span id="ok-asof"></span>
           <div><span>u*</span><strong id="ok-ustar">—</strong></div>
@@ -515,7 +556,7 @@ export function mount(container,snapshot,request,onClose) {
             <option value="quarterly">GDP · Q/Q</option>
           </select>
         </div>
-        <p><span id="ok-hint"></span> <button type="button" id="ok-restore" hidden>Restore baseline</button></p>
+        <p><span id="ok-hint"></span> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
         <table aria-label="Quarterly GDP growth, unemployment, fitted u* and annualized g*">
           <thead><tr><th scope="col">Quarter</th><th scope="col">Real GDP<br>growth</th>
             <th scope="col">Unemp.<br>rate</th>
@@ -531,6 +572,7 @@ export function mount(container,snapshot,request,onClose) {
       </div>
       <details>
         <summary>How it works</summary>
+        <p id="ok-source" hidden><a target="_blank" rel="noopener noreferrer"></a> supplies the Q4 medians. We spread the remaining GDP growth evenly over unpublished quarters to match Q4/Q4 growth and interpolate unemployment in percentage points. The longer-run medians prefill u* and g* and extend the forecast beyond the final SEP year. All forecast inputs are editable.</p>
         <p>Choose a base quarter and one starting gap. A positive output gap means GDP exceeds potential. A positive unemployment gap means unemployment exceeds u*.</p>
         <p>The default output gap uses actual BEA real GDP and the latest CBO estimate of potential GDP for the selected quarter. We use the unrounded gap unless you enter your own.</p>
         <p>We divide the unemployment gap by the negative Okun coefficient to get the starting log output gap. This leaves u* free to fit the path.</p>
@@ -554,6 +596,19 @@ export function mount(container,snapshot,request,onClose) {
   const start=get("start"),gap=get("gap"),kind=get("kind"),coefficient=get("coefficient"),rows=get("rows");
   const {first,last,base}=baseQuarters(snapshot);
   const published=publishedQuarters(snapshot);
+  const sep=JSON.parse(document.getElementById("okun-sep")?.textContent||"null");
+  const baseline=sepBaseline(snapshot,published,base,sep);
+  let useSep=!!baseline,sepLabel="",changed=false;
+  if (baseline) {
+    const vintage=new Date(sep.date+"T00:00:00Z");
+    sepLabel=vintage.toLocaleString("en-US",{month:"short",year:"numeric",timeZone:"UTC"})+" SEP";
+    const link=get("source").querySelector("a");
+    link.href="https://www.federalreserve.gov/monetarypolicy/fomcprojtabl"+sep.date.replaceAll("-","")+".htm";
+    link.textContent="The "+sepLabel+" (Table 1)";
+    get("source").hidden=false;
+    get("long-u").value=String(sep.longU);
+    get("long-g").value=String(sep.longG);
+  }
   get("asof").textContent=quarter(base)+" estimates";
   const drafts=new Map(),overrides=new Map();
   const editKey=(q,k)=>2*q+k;
@@ -570,7 +625,7 @@ export function mount(container,snapshot,request,onClose) {
   const horizonSelect=get("horizon");
   for (let t=2;t<=400;t++) horizonSelect.add(new Option(quarter(base+t),String(t)));
   horizonSelect.value="12";
-  let preferredHalf=8;
+
   let defaultGap=null,useDefault=false;
   function selectGap() {
     defaultGap=kind.value==="output"?startingGap(snapshot,Number(start.value)):null;
@@ -595,7 +650,18 @@ export function mount(container,snapshot,request,onClose) {
         input.tabIndex=-1;
         input.value=value===null?"—":value.toFixed(2);
         input.title=value===null?"Quarterly unemployment unavailable":j===0?"BEA real GDP growth":"BLS quarterly average";
-      } else input.value=drafts.get(q)?.[j]??"";
+      } else {
+        const draft=drafts.get(q)?.[j];
+        const projected=useSep && draft===undefined?baseline.rate(q,j):undefined;
+        if (Number.isFinite(projected)) {
+          const v=j===0 && !annualized()?100*Math.expm1(Math.log1p(projected/100)/4):projected;
+          // Round only for display. A full year's quarterly rates must
+          // compound back to the published median at machine precision.
+          input.dataset.sep=String(v);
+          input.value=forecastDisplay.format(v);
+          input.title=q>baseline.last?"SEP longer run":j===1 && q%4===3?"SEP Q4 median":"Interpolated from SEP medians";
+        } else input.value=draft??"";
+      }
       input.setAttribute("aria-label",name+", percent"+(input.readOnly?", "+input.title:""));
     });
     if (q>base) for (let k=0;k<2;k++) {
@@ -614,18 +680,20 @@ export function mount(container,snapshot,request,onClose) {
   }
   function update(pasteError="") {
     const path=Array.from(rows.rows,row=>Array.from(fields(row),(input,j)=>
-      input.readOnly?actual(periodOf(row),j):input.value.trim()));
+      input.readOnly?actual(periodOf(row),j):input.dataset.sep!==undefined?Number(input.dataset.sep):input.value.trim()));
     while (path.length && path.at(-1).every(x=>x==="")) path.pop();
     const output=kind.value==="output";
     get("reset-gap").hidden=defaultGap===null || useDefault;
     const initial=useDefault?defaultGap:number(gap.value,output), beta=number(coefficient.value,false);
     const longU=number(get("long-u").value), longG=number(get("long-g").value);
-    const half=number(get("half").value,false),horizon=number(get("horizon").value,false);
-    const timing=Number.isInteger(half) && Number.isInteger(horizon) && half>0 && half<horizon && horizon<=400;
-    get("timing-label").textContent=timing?"Halfway by "+quarter(base+half)+" · β = "+coefficient.value:"Convergence and Okun coefficient";
-    get("explain").textContent=timing?"Convergence starts in "+quarter(base)+
-      ", the latest published GDP quarter. Each rate is halfway from its "+quarter(base)+" estimate to your long-run value in "+
-      quarter(base+half)+". Both reach your values in "+quarter(base+horizon)+" and stay there.":"";
+    const horizon=Number(horizonSelect.value);
+    const timing=Number.isInteger(horizon) && horizon>=2 && horizon<=400;
+    // Retain the calibrated curve. The closing quarter is the only
+    // timing choice and is always measured from the latest GDP quarter.
+    const half=horizon>8?8:Math.round(2*horizon/3);
+    get("explain").textContent=timing?"We fit rates through "+quarter(base)+
+      ", the latest published GDP quarter. They converge to your long-run values by "+quarter(base+horizon)+
+      " and stay there.":"";
     const history=base-Number(start.value),closing=base+horizon;
     const values=path.map(row=>row.map((v,j)=>j===1 && v===""?null:typeof v==="string"?number(v):v));
     const invalid=values.findIndex(([g,u])=>!Number.isFinite(g) || g<=-100 ||
@@ -646,7 +714,10 @@ export function mount(container,snapshot,request,onClose) {
       longU,longG,half,horizon,history,edits,targetClosure:true};
     const result=timing && !editError && fit(values,params);
     get("restore").hidden=!overrides.size;
-    get("hint").textContent=overrides.size?"Edited rates stay fixed.":
+    get("load-sep").hidden=!baseline || (useSep && !changed && !overrides.size);
+    get("hint").textContent=useSep?(changed?"Edited forecast":sepLabel+
+      (Number(start.value)+path.length>baseline.last?" · incl. longer run":" · interpolated")):
+      overrides.size?"Edited rates stay fixed.":
       result?"Edit u* or g* to refit the remaining quarters.":
       history?"Published rates are fixed. Enter or paste forecasts (%) below.":
       "Enter rates in percent or paste two columns from Excel.";
@@ -707,7 +778,7 @@ export function mount(container,snapshot,request,onClose) {
     else if (!get("long-u").value.trim() || !get("long-g").value.trim()) message="Enter long-run u* and g*.";
     else if (!Number.isFinite(longU) || longU<0 || longU>100) message="Enter a long-run u* from 0% to 100%.";
     else if (!Number.isFinite(longG) || longG<=-100) message="Enter annual long-run g* above −100%.";
-    else if (!timing) message="Use whole quarters. Halfway must come before convergence (up to 400 quarters).";
+    else if (!timing) message="Choose a closing quarter.";
     else if (invalid>=0) {
       const [g]=values[invalid], when=rows.rows[invalid].cells[0].textContent;
       message=path[invalid][0]===""?"Enter GDP growth for "+when+".":
@@ -727,8 +798,9 @@ export function mount(container,snapshot,request,onClose) {
   }
   function saveDrafts() {
     for (const row of rows.rows) {
-      const values=Array.from(fields(row),input=>input.readOnly?"":input.value);
-      if (values.some(Boolean)) drafts.set(periodOf(row),values);
+      const values=Array.from(fields(row),input=>
+        input.readOnly || input.dataset.sep!==undefined?undefined:input.value);
+      if (values.some(v=>v!==undefined && (useSep || v!==""))) drafts.set(periodOf(row),values);
       else drafts.delete(periodOf(row));
     }
   }
@@ -762,7 +834,11 @@ export function mount(container,snapshot,request,onClose) {
   };
   root.addEventListener("input",e=>{
     if (e.target===gap) useDefault=false;
-    if (e.target===get("half")) preferredHalf=number(e.target.value,false);
+    if (e.target.matches("#ok-long-u,#ok-long-g,#ok-rows input:not(.ok-rate)")) {
+      changed=true;
+      delete e.target.dataset.sep;
+      e.target.removeAttribute("title");
+    }
     if (e.target.matches(".ok-rate")) {
       const input=e.target,q=periodOf(input.closest("tr"));
       const key=editKey(q,input.closest("td").cellIndex-3);
@@ -771,14 +847,29 @@ export function mount(container,snapshot,request,onClose) {
     }
     if (e.target.matches("input")) update();
   });
-  get("unit").onchange=()=>{saveDrafts();renderRows();};
-  get("horizon").onchange=()=>{
-    const h=Number(horizonSelect.value);
-    // A shorter horizon may precede the old halfway point. Keep the
-    // preferred setting for longer horizons and all edits by calendar date.
-    get("half").value=Number.isInteger(preferredHalf) && preferredHalf>0 && preferredHalf<h
-      ?preferredHalf:Math.max(1,Math.round(2*h/3));
-    saveDrafts();renderRows();
+  get("unit").onchange=()=>{
+    saveDrafts();
+    // Convert user-entered growth as well as the SEP cells so mixed
+    // paths retain the same GDP levels when changing units.
+    for (const values of drafts.values()) {
+      if (!values[0]) continue;
+      const growth=number(values[0]);
+      if (Number.isFinite(growth) && growth>-100) {
+        const v=100*Math.expm1(Math.log1p(growth/100)*(annualized()?4:.25));
+        values[0]=String(Number(v.toFixed(9)));
+      }
+    }
+    renderRows();
+  };
+  get("horizon").onchange=()=>{saveDrafts();renderRows();};
+  get("load-sep").onclick=()=>{
+    useSep=true;
+    changed=false;
+    drafts.clear();
+    overrides.clear();
+    get("long-u").value=String(sep.longU);
+    get("long-g").value=String(sep.longG);
+    renderRows();
   };
   rows.addEventListener("focusin",e=>{
     if (e.target.matches("input")) charts.inspect(periodOf(e.target.closest("tr")));
@@ -819,6 +910,7 @@ export function mount(container,snapshot,request,onClose) {
     // Pasting a new two-column forecast from the first cell replaces the
     // whole path. Otherwise a shorter forecast would inherit the old tail.
     if (input===rows.querySelector("input:not([readonly])") && block[0].length===2) {
+      useSep=false;
       drafts.clear();
       overrides.clear();
       renderRows();
@@ -826,13 +918,20 @@ export function mount(container,snapshot,request,onClose) {
     block.forEach((values,i)=>{
       const inputs=fields(rows.rows[first+i] || addRow());
       values.forEach((value,j)=>{
-        if (!inputs[column+j].readOnly) inputs[column+j].value=String(value);
+        const field=inputs[column+j];
+        if (!field.readOnly) {
+          delete field.dataset.sep;
+          field.removeAttribute("title");
+          field.value=String(value);
+          changed=true;
+        }
       });
     });
     update();
   });
   get("add").onclick=()=>fields(addRow())[0].focus();
   get("clear").onclick=()=>{
+    useSep=false;
     overrides.clear();
     drafts.clear();
     renderRows();

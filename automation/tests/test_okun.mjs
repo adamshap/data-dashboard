@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {fit,pastedCells,baseQuarters,remaining,publishedQuarters,startingGap,chartPath} from "../../assets/okun.mjs";
+import {fit,pastedCells,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline} from "../../assets/okun.mjs";
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
 const catalog={series:[{id:"real_gdp",through:"2026-09"}]};
@@ -8,6 +8,42 @@ assert.equal(range.first,2024*4+3);
 assert.equal(range.base,2026*4+2);
 assert.equal(baseQuarters(catalog,new Date(2027,0,1)).first,2025*4);
 assert.equal(baseQuarters({series:[]},new Date(2027,3,1)).first,2025*4+1);
+// Interpolate from the most recently observed quarter, without applying
+// an entire year's growth to only its unpublished quarters.
+const vintage={years:[2026,2027,2028,2029],growth:[2.9,2.5,2.2,2.3],
+  unemployment:[4.1,4.2,4.2,4.2],longG:2.2,longU:4.2};
+const y0=24125479,previous=2025*4+3;
+const history={dates:["2025-12","2026-03","2026-06","2026-09","2026-12"],
+  series:[{id:"real_gdp",levels:[y0,24274383,24408011,24665201,24800000]}]};
+for(let i=0;i<=4;i++) {
+  const base=previous+i,actuals=new Map([[base,[2,4.4]]]);
+  const forecast=sepBaseline(history,actuals,base,vintage);
+  let level=history.series[0].levels[i];
+  let last=i===4?level:y0;
+  for(let q=base+1;q<=forecast.last;q++) {
+    const annual=forecast.rate(q,0);
+    level*=(1+annual/100)**.25;
+    if (q%4===3) {
+      const idx=Math.floor(q/4)-2026;
+      close((level/last-1)*100,vintage.growth[idx]);
+      close(forecast.rate(q,1),vintage.unemployment[idx]);
+      last=level;
+    }
+  }
+  close(forecast.rate(forecast.last+1,0),2.2);
+  close(forecast.rate(forecast.last+1,1),4.2);
+  assert.equal(forecast.rate(base,0),undefined);
+  if (i===3) {
+    close(forecast.rate(base+1,0),2.61873165293529);
+    close(forecast.rate(base+2,1),4.125);
+  }
+  if (i===2) close(forecast.rate(base+1,1),4.25);
+}
+const ahead=sepBaseline(history,new Map([[previous+4,[undefined,4.6]]]),previous+3,vintage);
+assert.equal(ahead.rate(previous+4,1),undefined);
+close(ahead.rate(previous+5,1),4.5);
+assert.equal(sepBaseline(history,new Map(),previous+3,vintage),null);
+assert.equal(sepBaseline(history,new Map([[previous,[1,4]]]),previous,null),null);
 const settings={longU:4.2,longG:1.7,gap:0};
 for (const [half,horizon] of [[8,12],[1,2],[4,12],[11,12],[3,20]]) {
   const w=t=>remaining(t,half,horizon);

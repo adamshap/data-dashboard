@@ -176,6 +176,10 @@ def package(output):
             version=digest.hexdigest()[:12]
             html=html.replace('"'+name+'"','"'+name+'?v='+version+'"')
         if page == 'chart-genie.html':
+            # Include the last validated release without a browser-side Fed request.
+            sep = json.loads((ROOT/'automation/okun-sep.json').read_bytes())
+            sep_json = json.dumps(sep, separators=(',',':'), allow_nan=False).replace('<',r'\u003c')
+            html = html.replace('</head>',f'<script type="application/json" id="okun-sep">{sep_json}</script>\n</head>')
             primary = json.loads(packaged_manifests)['']['browser_data']
             html = html.replace('<link rel="stylesheet"', f'<link rel="preload" as="fetch" crossorigin href="{primary}" fetchpriority="high" />\n    <link rel="stylesheet"', 1)
         manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'

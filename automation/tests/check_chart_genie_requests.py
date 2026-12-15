@@ -180,11 +180,25 @@ def run_case(page, case, url):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkOkunSep"):
+        baseline=page.evaluate("""() => {
+            const box=document.querySelector("#okun-calibrator");
+            const sep=JSON.parse(document.querySelector("#okun-sep")?.textContent || "null");
+            if (!sep || !box || !box.querySelector("#ok-charts").getClientRects().length) return false;
+            const fields=[...box.querySelectorAll("#ok-rows input:not(.ok-rate):not([readonly])")];
+            return fields.length>0 && fields.every(f=>f.value && isFinite(Number(f.dataset.sep))) &&
+                Number(box.querySelector("#ok-long-u").value)===sep.longU &&
+                Number(box.querySelector("#ok-long-g").value)===sep.longG &&
+                !/halfway/i.test(box.textContent) && box.querySelector("#ok-horizon").value==="12";
+        }""")
+        if not baseline:
+            return "miss", "Okun SEP forecast at launch", baseline
     if not problem and case.get("checkOkunPaths"):
         # A mid-forecast rise in unemployment should bend both paths away
         # from a single interpolation. The final rates still belong to the user.
         rates = page.evaluate("""() => {
             const panel=document.querySelector("#okun-calibrator");
+            panel.querySelector("#ok-clear").click();
             const rows=[...panel.querySelectorAll("#ok-rows tr")];
             const fields=rows.map(row=>row.querySelectorAll("input"));
             for (const [i,[g,u]] of fields.entries()) {

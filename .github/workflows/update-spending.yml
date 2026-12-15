@@ -89,6 +89,13 @@ jobs:
       - name: Rebuild Inflation Barometer with newly validated predictors
         if: inputs.rebuild_inflation_barometer == true
         run: python automation/barometer.py --rebuild
+      - name: Refresh the FOMC projections for Chart Genie
+        if: inputs.rebuild_barometer != true
+        id: sep
+        continue-on-error: true
+        run: |
+          python -m unittest discover -s automation/tests -p test_okun_sep.py
+          python automation/report_refresh.py "FOMC SEP medians" python -u automation/okun_sep.py
       - name: Refresh the Chart Genie compensation series
         if: inputs.rebuild_barometer != true
         id: compensation
@@ -128,7 +135,7 @@ jobs:
         id: commit
         run: |
           python automation/validate_barometers.py --group activity
-          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json barometer-year.json barometer-measures.json spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json gdp-year-forecast.json activity-barometer.json automation/activity-potential.json assets/briefing-compensation.json bea-quantity-data.json.gz bea-quantity-manifest.json
+          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json barometer-year.json barometer-measures.json spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json gdp-year-forecast.json activity-barometer.json automation/activity-potential.json automation/okun-sep.json assets/briefing-compensation.json bea-quantity-data.json.gz bea-quantity-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -139,7 +146,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Check for failed spending refresh steps
-        if: steps.fetch.outcome == 'failure' || steps.compensation.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.quantity.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.compensation.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.quantity.outcome == 'failure' || steps.sep.outcome == 'failure'
         run: |
           echo 'See the failed refresh and its diagnostic in the run summary.'
           exit 1
