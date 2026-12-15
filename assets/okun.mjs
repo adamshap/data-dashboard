@@ -253,6 +253,40 @@ export function pastedCells(text) {
   return rows.map(row=>row.map(x=>number(x)));
 }
 
+function readQuarter(text) {
+  const yearFirst=text.match(/^(\d{4})[ -]?Q([1-4])$/i);
+  if (yearFirst) return Number(yearFirst[1])*4+Number(yearFirst[2])-1;
+  const quarterFirst=text.match(/^Q([1-4])[ -]?(\d{4})$/i);
+  if (quarterFirst) return Number(quarterFirst[2])*4+Number(quarterFirst[1])-1;
+  const iso=text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const excel=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!iso && !excel) return null;
+  const [year,month,day]=(iso?iso.slice(1):[excel[3],excel[1],excel[2]]).map(Number);
+  const date=new Date(Date.UTC(year,month-1,day));
+  if (date.getUTCFullYear()!==year || date.getUTCMonth()!==month-1 || date.getUTCDate()!==day) return null;
+  return year*4+Math.floor((month-1)/3);
+}
+
+// Undefined means this is a legacy numeric paste. Null means the dated
+// block is invalid and must not fall through to positional pasting.
+export function pastedForecast(text) {
+  const separator=text.includes("\t")?"\t":",";
+  const rows=text.trimEnd().split(/\r\n?|\n/).map(line=>line.split(separator).map(cell=>cell.trim()));
+  const header=/^(quarter|date|period)$/i.test(rows[0][0]);
+  if (!header && !rows.some(row=>row.length>=3 && readQuarter(row[0])!==null)) return undefined;
+  if (header) rows.shift();
+  if (!rows.length) return null;
+  const forecast=new Map();
+  for (const row of rows) {
+    const q=readQuarter(row[0]);
+    if (row.length<2 || row.length>3 || q===null || forecast.has(q)) return null;
+    const rates=[row[1],row[2]??""].map(value=>value===""?null:number(value));
+    if (rates.some(value=>value!==null && !Number.isFinite(value))) return null;
+    forecast.set(q,rates);
+  }
+  return forecast;
+}
+
 const monthOf=q=>Math.floor(q/4)+"-"+String((q%4+1)*3).padStart(2,"0");
 
 // Match the dashboard's reported gap by calendar quarter. Never substitute
@@ -556,12 +590,14 @@ export function mount(container,snapshot,request,onClose) {
           <strong id="ok-check-title"></strong>
           <div id="ok-gaps"></div>
           <div id="ok-warning"></div>
+          <button type="button" id="ok-advice" hidden></button>
         </div>
         <details id="ok-trend" hidden>
           <summary>Unemployment fit</summary>
           <p id="ok-fit-summary"></p>
-          <table aria-label="Reported or forecast unemployment and fitted unemployment">
-            <thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th></tr></thead>
+          <p>Δ is the unemployment change needed to match the current fit.</p>
+          <table aria-label="Unemployment and the adjustment needed to match Okun’s law">
+            <thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th><th title="Change in unemployment to match the current fit">Δ (pp)</th></tr></thead>
             <tbody id="ok-trend-rows"></tbody>
           </table>
           <p id="ok-results" aria-live="polite" aria-atomic="true">
@@ -588,8 +624,11 @@ export function mount(container,snapshot,request,onClose) {
         </table>
         <div class="ok-tools">
           <button type="button" id="ok-add">+ Add quarter</button>
+          <button type="button" id="ok-copy">Copy table</button>
           <button type="button" id="ok-clear">Clear forecasts</button>
         </div>
+        <p id="ok-copy-status" role="status" hidden></p>
+        <p class="ok-paste-hint">Paste Quarter, GDP growth and Unemployment into a forecast cell.</p>
         <p id="ok-missing" hidden></p>
       </div>
       <details id="ok-help">
@@ -710,6 +749,59 @@ export function mount(container,snapshot,request,onClose) {
     if (!Number.isFinite(value)) return text;
     return Number(value.toFixed(2))===value?fmt(value):value+"%";
   }
+  let exportTable="";
+  function showAdvice(values,result,history,closing) {
+    const from=Number(start.value);
+    const advice=get("advice");
+    let biggest=null;
+    let terminal=null;
+    get("trend-rows").innerHTML=result?result.fitted.map((fitted,i)=>{
+      const q=from+i+1;
+      const input=values[i][1];
+      // Only forecast unemployment can be changed. Compare u with the
+      // value implied by the current fitted u* and log output gap.
+      const delta=i>=history && actual(q,1)===undefined && Number.isFinite(input) &&
+        fitted>=0 && fitted<=100?fitted-input:null;
+      const actionable=delta!==null && Math.abs(delta)>=.005;
+      if (actionable) {
+        const entry={q,delta};
+        if (!biggest || Math.abs(delta)>Math.abs(biggest.delta)) biggest=entry;
+        if (q===closing) terminal=entry;
+      }
+      return "<tr><th scope='row'>"+quarter(q)+"</th><td>"+(input===null?"—":fmt(input))+
+        "</td><td>"+fmt(fitted)+"</td><td>"+(actionable?signed(delta):"—")+"</td></tr>";
+    }).join(""):"";
+    const suggestion=terminal??biggest;
+    advice.hidden=!suggestion;
+    if (!suggestion) return;
+    const {q,delta}=suggestion;
+    advice.textContent=quarter(q)+" · "+(delta>0?"Raise":"Lower")+" unemployment "+
+      Math.abs(delta).toFixed(2)+" pp to match the fit";
+    advice.onclick=()=>{
+      const row=rows.rows[q-from-1];
+      if (!row) return;
+      const input=fields(row)[1];
+      input.focus();
+      input.select();
+    };
+  }
+  function prepareExport(values,result) {
+    get("copy").disabled=!result;
+    get("copy").textContent="Copy table";
+    get("copy-status").hidden=true;
+    if (!result) {
+      exportTable="";
+      return;
+    }
+    const units=annualized()?"q/q annualized":"q/q";
+    const headings=["Quarter","Real GDP growth ("+units+", %)","Unemployment rate (%)",
+      "u* (%)","g* (annualized, %)","Fitted unemployment (%)"];
+    const from=Number(start.value);
+    const cell=value=>Number.isFinite(value)?String(Number(value.toFixed(8))):"";
+    const data=values.map((rates,i)=>[quarter(from+i+1),
+      ...[...rates,...result.rates[i],result.fitted[i]].map(cell)]);
+    exportTable=[headings,...data].map(row=>row.join("\t")).join("\r\n");
+  }
   function update(pasteError="") {
     const path=Array.from(rows.rows,row=>Array.from(fields(row),(input,j)=>
       input.readOnly?actual(periodOf(row),j):input.dataset.sep!==undefined?Number(input.dataset.sep):input.value.trim()));
@@ -749,8 +841,8 @@ export function mount(container,snapshot,request,onClose) {
       (Number(start.value)+path.length>baseline.last?" · incl. longer run":" · interpolated")):
       overrides.size?"Edited rates stay fixed.":
       result?"Edit u* or g* to refit the remaining quarters.":
-      history?"Published rates are fixed. Enter or paste forecasts (%) below.":
-      "Enter rates in percent or paste two columns from Excel.";
+      history?"Published rates are fixed. Enter forecasts (%) below.":
+      "Enter forecasts in percent.";
     get("ustar").textContent=result?fmt(result.uStar):"—";
     get("growth").textContent=result?fmt(result.potentialGrowth):"—";
     const points=result?chartPath(snapshot,Number(start.value),actual(Number(start.value),1),values,result,params):[];
@@ -781,9 +873,8 @@ export function mount(container,snapshot,request,onClose) {
       get("gaps").textContent="Output "+signed(output)+"% · Unemployment "+
         (unemployment===null?"—":signed(unemployment)+" pp");
     }
-    get("trend-rows").innerHTML=result?result.fitted.map((u,i)=>
-      "<tr><th scope='row'>"+quarter(Number(start.value)+i+1)+"</th><td>"+
-      (values[i][1]===null?"—":fmt(values[i][1]))+"</td><td>"+fmt(u)+"</td></tr>").join(""):"";
+    showAdvice(values,result,history,closing);
+    prepareExport(values,result);
     Array.from(rows.rows).forEach((row,i)=>{
       const rates=result && result.rates[i];
       const q=periodOf(row);
@@ -923,12 +1014,56 @@ export function mount(container,snapshot,request,onClose) {
     if (e.target.matches(".ok-rate")) e.target.value=e.target.dataset.display;
   });
   get("restore").onclick=()=>{overrides.clear();update();};
+  function importForecast(forecast) {
+    if (!forecast) return "Use unique quarters such as 2027Q1, with GDP growth and unemployment.";
+    const upcoming=[...forecast.keys()].filter(q=>q>base);
+    if (!upcoming.length) return "Include at least one forecast quarter after "+quarter(base)+".";
+    const lastQuarter=upcoming.reduce((last,q)=>Math.max(last,q),base);
+    if (lastQuarter-Number(start.value)>400) return "Paste at most 400 quarters after the base quarter.";
+    const imported=new Map();
+    for (let q=base+1;q<=lastQuarter;q++) {
+      const values=forecast.get(q);
+      if (!values || values[0]===null) return "Include GDP growth for "+quarter(q)+".";
+      const [growth,u]=values;
+      if (growth<=-100 || u!==null && (u<0 || u>100))
+        return "Check GDP growth and unemployment in "+quarter(q)+".";
+      imported.set(q,values.map(value=>value===null?"":String(value)));
+    }
+    // Replace the forecast as one block after validating every quarter.
+    // Published cells and any explicit constraints on u* and g* stay fixed.
+    useSep=false;
+    changed=true;
+    drafts.clear();
+    for (const [q,values] of imported) drafts.set(q,values);
+    renderRows();
+    return "";
+  }
+  get("copy").onclick=async()=>{
+    const copied=exportTable;
+    if (!copied) return;
+    try {
+      await navigator.clipboard.writeText(copied);
+      if (copied===exportTable) get("copy").textContent="Copied";
+    } catch {
+      const status=get("copy-status");
+      status.textContent="Clipboard unavailable. Allow clipboard access and try again.";
+      status.hidden=false;
+    }
+  };
   rows.addEventListener("paste",event=>{
     const input=event.target;
     if (!input.matches("input") || input.readOnly || input.disabled) return;
     const text=event.clipboardData?.getData("text/plain") || "";
     if (!/[\t\r\n,]/.test(text)) return;
     event.preventDefault();
+    if (!input.matches(".ok-rate")) {
+      const forecast=pastedForecast(text);
+      if (forecast!==undefined) {
+        const error=importForecast(forecast);
+        if (error) update(error);
+        return;
+      }
+    }
     const block=pastedCells(text);
     const first=input.closest("tr").sectionRowIndex;
     const column=input.closest("td").cellIndex-1;

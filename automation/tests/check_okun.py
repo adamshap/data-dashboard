@@ -306,6 +306,7 @@ def check(browser, root, width, screenshots):
     last_ur.fill("4.6")
     expect(panel.locator("#ok-check-title")).to_contain_text("Unemployment gap remains open")
     expect(panel.locator("#ok-gaps")).to_contain_text("+0.40 pp")
+    expect(panel.locator("#ok-advice")).to_contain_text("Lower unemployment 0.40 pp")
     expect(last_ur).to_have_value("4.6")
     cursor.press("End")
     expect(reading("negativeGap")).to_have_text("−0.40 pp")
@@ -463,6 +464,23 @@ def check(browser, root, width, screenshots):
     assert observed.count()>=len(locked)
     panel.locator("#ok-add").click()
     expect(panel.locator("#ok-rows tr")).to_have_count(base-current+8+9)
+    # Reject a discontinuous dated block before clearing the current forecast.
+    start.select_option(str(base))
+    closing.select_option("12")
+    panel.locator("#ok-load-sep").click()
+    original_excel=forecast_values()
+    paste(f"Quarter\tGDP\tUnemployment\n{quarter(base+1)}\t2.1\t4.1\n{quarter(base+3)}\t2.1\t4.1")
+    expect(panel.locator("#ok-status")).to_have_text("Include GDP growth for "+quarter(base+2)+".")
+    assert original_excel==forecast_values()
+    dated=[f"{quarter(base+i)}\t2.13\t{3.5 if i==12 else 4.15}" for i in range(1,13)]
+    paste("Quarter\tGDP growth\tUnemployment\n"+"\n".join(reversed(dated)))
+    expect(first).to_have_value("2.13")
+    expect(last_ur).to_have_value("3.5")
+    expect(panel.locator("#ok-advice")).to_contain_text("Raise unemployment")
+    panel.locator("#ok-advice").click()
+    expect(last_ur).to_be_focused()
+    if screenshots:
+        panel.screenshot(path=screenshots/f"okun-excel-{width}.png")
     assert not posts,posts
     panel.locator("#ok-close").click()
     expect(page.locator("#chart")).to_be_visible()

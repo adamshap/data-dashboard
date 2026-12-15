@@ -2142,6 +2142,8 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 #ok-check {margin-top:12px;font-size:14px;line-height:1.55;color:#23695d}
 #ok-check strong {font-weight:600}
 #ok-check.ok-warning {color:#8a4a18}
+#ok-advice {display:block;padding:4px 0 0;border:0;background:none;color:#205a84;text-align:left;text-decoration:underline;text-underline-offset:3px}
+#ok-advice[hidden] {display:none}
 #ok-check[hidden],#ok-trend[hidden] {display:none}
 .ok-path {grid-column:2;grid-row:1/3}
 .ok-path h4 {font-size:18px;font-weight:600;margin:0}
@@ -2166,6 +2168,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 #ok-restore[hidden],#ok-load-sep[hidden] {display:none}
 #ok-restore:hover,#ok-load-sep:hover {text-decoration:underline}
 .ok-tools button:hover {text-decoration:underline}
+.ok-tools button:disabled {opacity:.45;cursor:default;text-decoration:none}
 #ok-clear {color:#536c81}
 .ok-layout summary {cursor:pointer;width:fit-content}
 .ok-layout details p {margin:8px 0}

@@ -268,6 +268,31 @@ def run_case(page, case, url):
         reopened=page.evaluate(SNAPSHOT, case["request"])
         if reopened["error"] or inputs.evaluate_all(read)!=original:
             return "miss", "Okun should reopen with the original SEP", reopened["error"]
+    if not problem and case.get("checkOkunExcel"):
+        box=page.locator("#okun-calibrator")
+        first=box.locator("#ok-rows input:not([readonly])").first
+        imported=first.evaluate(r"""el=>{
+            const rows=[...document.querySelectorAll('#ok-rows tr')];
+            const lines=rows.map((r,i)=>[r.cells[0].textContent,2.2,i===rows.length-1?2:4.1].join('\t'));
+            const data=new DataTransfer();
+            data.setData('text/plain','Quarter\tGDP growth\tUnemployment\n'+lines.reverse().join('\n'));
+            el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+            const advice=document.querySelector('#ok-advice');
+            return [document.querySelector('#ok-rows input').value,advice.textContent,advice.hidden];
+        }""")
+        if imported[0]!="2.2" or "Raise unemployment" not in imported[1] or imported[2]:
+            return "miss", "Okun dated paste and unemployment advice", imported
+        box.locator("#ok-advice").click()
+        if not box.locator("#ok-rows tr").last.locator("input").nth(1).evaluate("el=>el===document.activeElement"):
+            return "miss", "Okun advice should focus the affected forecast", None
+        page.evaluate("""()=>Object.defineProperty(navigator.clipboard,'writeText',{
+            configurable:true,value:async text=>{window.okunCopiedTable=text;}
+        })""")
+        box.locator("#ok-copy").click()
+        copied=page.evaluate("""()=>{const text=window.okunCopiedTable;delete navigator.clipboard.writeText;
+            delete window.okunCopiedTable;return text;}""")
+        if not copied or len(copied.splitlines())!=13 or "\tFitted unemployment (%)" not in copied:
+            return "miss", "Okun Excel table export", copied
     if not problem and case.get("checkOkunPaths"):
         # A mid-forecast rise in unemployment should bend both paths away
         # from a single interpolation. The final rates still belong to the user.

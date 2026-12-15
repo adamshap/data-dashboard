@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {fit,pastedCells,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap} from "../../assets/okun.mjs";
+import {fit,pastedCells,pastedForecast,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap} from "../../assets/okun.mjs";
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
 for (const beta of [.2,.5,.8]) for (const output of [-6,-.25,0,1.920634,4]) {
@@ -240,6 +240,13 @@ assert.deepEqual(pastedCells("2\t-1\t2.5\n4.2\t4.3\t4.4"),expected);
 assert.deepEqual(pastedCells("GDP\t2\t-1\nUR\t4.2\t4.3"),expected.slice(0,2));
 assert.deepEqual(pastedCells("2,4.2\n-1,4.3\n2.5,4.4"),expected);
 assert.deepEqual(pastedCells("1\n2\n3\n"),[[1],[2],[3]]);
+assert.deepEqual([...pastedForecast("Quarter\tGDP\tUnemployment\r\n2027Q2\t2%\t4.3%\r\nQ1 2027\t−0.5\t")],
+  [[2027*4+1,[2,4.3]],[2027*4,[-.5,null]]]);
+assert.deepEqual([...pastedForecast("2027-03-31,2.1,4.2\n6/30/2027,2.2,4.4")],
+  [[2027*4,[2.1,4.2]],[2027*4+1,[2.2,4.4]]]);
+assert.equal(pastedForecast("2\t4.2\n3\t4.3"),undefined);
+for (const invalid of ["Quarter\tGDP\tUR\n2027Q5\t2\t4", "2027Q1\t2\t4\nQ1 2027\t3\t5",
+  "Quarter,GDP,UR\n2027-02-30,2,4", "2027Q1,2,foo"]) assert.equal(pastedForecast(invalid),null);
 for (const malformed of ["2\t\n1\t4","2\t4\n\n2\t4","NA\t4","1\t4\n0\t#REF!","1,2,3\n2,4,5\n1,2,3"])
   assert.equal(pastedCells(malformed),null);
 console.log("Okun forecast calibration, units, fit, validation and paste checks passed.");
