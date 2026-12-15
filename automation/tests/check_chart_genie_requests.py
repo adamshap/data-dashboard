@@ -189,9 +189,10 @@ def run_case(page, case, url):
         explanation = help_box.inner_text()
         closing = page.locator("#ok-horizon option:checked").text_content()
         summary.click()
-        if (len(explanation.split()) > 80 or not all(term in explanation for term in
-                ("g*", "potential GDP", "u*", "4.50%", "unemployment forecast", closing))):
-            return "miss", "concise Okun explanation and worked example", explanation
+        if (case["checkOkunHelp"]["exclude"] in explanation or len(explanation.split()) > 65
+                or not all(term in explanation for term in
+                           ("g*", "u* is unemployment at potential GDP", "unemployment forecast", closing))):
+            return "miss", "concise Okun explanation without the numerical example", explanation
     if not problem and case.get("checkOkunSep"):
         baseline=page.evaluate("""() => {
             const box=document.querySelector("#okun-calibrator");

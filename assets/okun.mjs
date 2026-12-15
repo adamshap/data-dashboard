@@ -573,7 +573,7 @@ export function mount(container,snapshot,request,onClose) {
       <details id="ok-help">
         <summary>How it works</summary>
         <p>Your starting gap and GDP forecast determine how much potential GDP must grow to close the gap. <strong>g*</strong> sets the pace each quarter.</p>
-        <p><strong>u*</strong> is unemployment at potential GDP. <span id="ok-example">With GDP 1% above potential and unemployment at 4%, an exact fit gives u* ≈ <span id="ok-implied"></span>.</span></p>
+        <p><strong>u*</strong> is unemployment at potential GDP.</p>
         <p>We fit both paths to your unemployment forecast, allowing some error to keep u* smoother than g*. Both reach your long-run values in <span id="ok-end"></span>.</p>
         <span id="ok-source" hidden><a target="_blank" rel="noopener noreferrer"></a> · </span><a href="https://www.imf.org/external/pubs/ft/wp/2014/wp1424.pdf#page=6" target="_blank" rel="noopener noreferrer">Okun’s law</a>
       </details>
@@ -681,10 +681,6 @@ export function mount(container,snapshot,request,onClose) {
     // timing choice and is always measured from the latest GDP quarter.
     const half=horizon>8?8:Math.round(2*horizon/3);
     get("end").textContent=timing?quarter(base+horizon):"the closing quarter";
-    // Invert the same log-gap equation as the fit for the 1% example.
-    const implied=4+beta*100*Math.log1p(.01);
-    get("example").hidden=!(beta>0 && Number.isFinite(implied));
-    get("implied").textContent=get("example").hidden?"":fmt(implied);
     const history=base-Number(start.value),closing=base+horizon;
     const values=path.map(row=>row.map((v,j)=>j===1 && v===""?null:typeof v==="string"?number(v):v));
     const invalid=values.findIndex(([g,u])=>!Number.isFinite(g) || g<=-100 ||
