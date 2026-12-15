@@ -1,4 +1,12 @@
 [
+  {"group":"Quarterly inflation calculator","request":"quarterly core PCE calculator","result":{"calculator":{"measure":"core","mode":"months"}}},
+  {"group":"Quarterly inflation calculator","request":"convert monthly CPI to quarterly","result":{"calculator":{"measure":"cpi","mode":"months"}}},
+  {"group":"Quarterly inflation calculator","request":"what would get us to 3% core PCE this quarter?","result":{"calculator":{"measure":"core","mode":"target","target":3}}},
+  {"group":"Quarterly inflation calculator","request":"Quarterly inflation calculator","result":{"calculator":{"measure":"headline","mode":"months"}}},
+  {"group":"Quarterly inflation calculator","request":"m/m to q/q core CPI","result":{"calculator":{"measure":"core_cpi","mode":"months"}}},
+  {"group":"Quarterly inflation calculator","request":"what monthly rate do we need for 2.5 percent headline CPI this quarter?","result":{"calculator":{"measure":"cpi","mode":"target","target":2.5}}},
+  {"group":"Quarterly inflation calculator","setup":["show unemployment rate","quarterly core PCE calculator"],"request":"back to chart","result":{"series":["unrate"],"calculator":null}},
+  {"group":"Quarterly inflation calculator","setup":["quarterly PCE calculator"],"request":"show core CPI","result":{"series":["core_cpi"],"calculator":null}},
   {"group": "Multi-step chart edits", "setup": [], "request": "Would you graph bond yields against vacancies?", "result": {"series": ["treasury_10y", "jtsjol"]}},
   {"group": "Multi-step chart edits", "setup": [], "request": "Would you graph bond yields against job openings rate?", "result": {"series": ["treasury_10y", "jtsjor"]}},
   {"group": "Multi-step chart edits", "setup": ["show housing starts", "add nonrevolving credit"], "request": "take m/m", "result": {"analysis": {"kind": "periodGrowth", "ids": ["nonrevsl"], "growth": "month"}, "styles": ["line", "line"]}},

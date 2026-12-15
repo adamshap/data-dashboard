@@ -13,7 +13,7 @@ def historical_panel(history, include_oil=True):
     return BridgePanel(snapshot, history, include_oil=include_oil)
 
 
-def evaluate(start="2020-01", include_wti=True, include_components=True, *, panel=None):
+def evaluate(start="2020-01", include_wti=True, include_components=True, *, panel=None, latest_terms=None):
     history = load_first_releases()
     panel = panel or historical_panel(history, include_wti)
     stages = {"Prior PCE": (), "CPI": CPI, "PPI": PPI, "CPI and PPI": CPI+PPI}
@@ -44,12 +44,16 @@ def evaluate(start="2020-01", include_wti=True, include_components=True, *, pane
             if example is None or example[3]>origin:
                 break
             predictors = panel.inputs(period, origin, signals)
+            terms={} if latest_terms is not None else None
             prediction, _ = bridge_prediction(history, period, gap, signals, origin, example[0], predictors,
-                                              details=details, detail_values=[history[k][period][1] for k in details])
+                                              details=details, detail_values=[history[k][period][1] for k in details],terms=terms)
             if prediction is None:
                 break
             comparison[stage] = prediction
         if len(comparison) == len(stages):
+            if latest_terms is not None:
+                latest_terms.clear()
+                latest_terms.update(terms)
             for stage, prediction in comparison.items():
                 errors[stage].append((period,prediction-actual,annualize(prediction)-annualize(actual)))
         else:
@@ -57,7 +61,7 @@ def evaluate(start="2020-01", include_wti=True, include_components=True, *, pane
     return errors, misses
 
 
-def evaluate_measure(measure, history, start="2020-01", *, panel=None):
+def evaluate_measure(measure, history, start="2020-01", *, panel=None, latest_terms=None):
     """Recreate each monthly estimate as of the day before its first release."""
     targets = history[measure]
     panel = panel or historical_panel(history)
@@ -82,10 +86,14 @@ def evaluate_measure(measure, history, start="2020-01", *, panel=None):
                 continue
             details = component_signals(history, period, inputs, origin)
             predictors = panel.inputs(period, origin, inputs)
+            terms={} if latest_terms is not None else None
             value, _ = bridge_prediction(history, period, gap, inputs, origin, example[0], predictors,
                                          details=details,
-                                         detail_values=[history[k][period][1] for k in details], measure=measure)
+                                         detail_values=[history[k][period][1] for k in details], measure=measure,terms=terms)
             if value is not None:
+                if latest_terms is not None:
+                    latest_terms.clear()
+                    latest_terms.update(terms)
                 rows.append((period, annualize(value)))
                 break
     return rows

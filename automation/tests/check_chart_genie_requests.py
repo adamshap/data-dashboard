@@ -20,10 +20,17 @@ CASES = Path(__file__).with_name("chart_genie_requests.json")
 
 SNAPSHOT = """async text => {
     const reply = await runChartCommand(text);
+    const calculator = document.querySelector("#quarterly-inflation");
     const rendered = chart.data.datasets.filter(line =>
         line.data.some(value => Number.isFinite(value) || Number.isFinite(value?.y)));
     return {
         message: reply.message || "", error: reply.error || "",
+        calculator: calculator?.getClientRects().length ? {
+            measure: calculator.querySelector("#qi-measure").value,
+            mode: calculator.querySelector("#qi-method").value,
+            ...(calculator.querySelector("#qi-method").value === "target" ?
+                {target: calculator.querySelector("#qi-target").valueAsNumber} : {})
+        } : null,
         choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
         selected, rendered: rendered.map(line => line.seriesId),
@@ -93,6 +100,7 @@ def check_result(result, expected):
         "projectionVintages": (result["projectionVintages"] == expected.get("projectionVintages")
                                and len(result["rendered"]) == len(result["projectionVintages"])),
         "histogram": result["histogram"] == expected.get("histogram"),
+        "calculator": result.get("calculator") == expected.get("calculator"),
     }
     if "stackByAverage" in expected:
         means = result["stackMeans"]

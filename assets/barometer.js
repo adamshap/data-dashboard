@@ -13,9 +13,133 @@
   const formatMonth = (month, style = "short") => new Intl.DateTimeFormat("en-US", {
     month:style, year:"numeric", timeZone:"UTC"
   }).format(new Date(month + "-01T00:00:00Z"));
+  function forecastPeriod(asOf,end,compact=false) {
+    // The forecast starts the month after the last observed price index.
+    const [year,month]=asOf.split("-").map(Number);
+    const start=new Date(Date.UTC(year,month,1)).toISOString().slice(0,7);
+    if (compact && start.slice(0,4)===end.slice(0,4))
+      return formatMonth(start).split(" ")[0]+"–"+formatMonth(end);
+    return formatMonth(start)+" – "+formatMonth(end);
+  }
   // The two headline forecasts and the other measures share a data version.
   // Reuse requests within that release only. Failed loads can always be retried.
   const files = new Map();
+  let detailsFile;
+  function readDetails() {
+    return detailsFile ??= fetch("assets/dial-details.json",{cache:"no-cache"}).then(response=>{
+      if (!response.ok) throw Error("Dial details unavailable");
+      return response.json();
+    }).catch(error=>{detailsFile=null;throw error;});
+  }
+  function dialControls(root) {
+    const history=root.querySelector(".barometer-history");
+    const dial=root.querySelector(".barometer-dial");
+    const make=(tag,text,cls)=>{
+      const el=document.createElement(tag);
+      if (text) el.textContent=text;
+      if (cls) el.className=cls;
+      return el;
+    };
+    const movement=make("details","","dial-movement");
+    const accuracy=make("details","","dial-accuracy");
+    const body=make("div","","dial-detail");
+    const score=make("div","","dial-detail");
+    movement.id=root.id+"-movement";
+    movement.append(make("summary","What moved the dial?"),body);
+    accuracy.append(make("summary","Forecast accuracy"),score);
+    history.append(movement,accuracy);
+    const historySummary=history.querySelector("summary");
+    historySummary.setAttribute("aria-label","History, dial changes and forecast accuracy");
+    dial.setAttribute("role","button");
+    dial.setAttribute("tabindex","0");
+    dial.setAttribute("aria-controls",movement.id);
+    dial.setAttribute("aria-expanded","false");
+    dial.setAttribute("aria-description","What moved the dial? Activate for details.");
+    function toggleMovement() {
+      // A click on the needle bypasses the history plot. Keep the same
+      // disclosure inside History at all other times.
+      if (!movement.open && !history.open) history.after(movement);
+      movement.open=!movement.open;
+    }
+    dial.addEventListener("click",toggleMovement);
+    dial.addEventListener("keydown",event=>{
+      if (event.key==="Enter" || event.key===" ") {
+        event.preventDefault();toggleMovement();
+      }
+    });
+    const period=s=>s.includes("Q") ? s.replace("Q"," Q") : formatMonth(s);
+    function line(parent,name,value) {
+      const row=make("div","","dial-stat");
+      row.append(make("span",name),make("strong",value));
+      parent.append(row);
+    }
+    let current;
+    async function populate() {
+      const expected=current;
+      if (!expected || (!movement.open && !accuracy.open)) return;
+      body.textContent=score.textContent="Loading…";
+      try {
+        const file=await readDetails();
+        if (expected!==current) return;
+        const row=file[expected.key];
+        if (!row || row.date!==expected.date || Math.abs(row.value-expected.value)>1e-6) {
+          detailsFile=null;
+          throw Error("Data changed");
+        }
+        const {unit,stats}=row;
+        const digits=unit==="k"?1:unit==="V/U" || expected.key.endsWith("/now") ||
+          Math.abs(row.value-row.previous)<.01?3:2;
+        const amount=(n,signed=false,level=false)=>{
+          const abs=Math.abs(n).toFixed(digits);
+          const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
+          return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
+        };
+        body.replaceChildren();
+        const delta=row.value-row.previous;
+        const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
+        const samePeriod=row.priorPeriod===row.period;
+        const label=(date,end)=>forward ? forecastPeriod(date,end,true) : period(samePeriod?date:end);
+        const comparison=make("div","","dial-comparison");
+        if (forward) line(comparison,"Forecast period","Annualized rate");
+        else if (samePeriod) line(comparison,"As of","Forecast for "+period(row.period));
+        else if (expected.key.endsWith("/now")) line(comparison,"Month","Monthly rate");
+        else line(comparison,"Forecast period","Forecast");
+        line(comparison,label(row.priorDate,row.priorPeriod),amount(row.previous,false,true));
+        line(comparison,label(row.date,row.period),amount(row.value,false,true));
+        body.append(comparison);
+        line(body,"Change",amount(delta,true));
+        for (const [label,change] of row.drivers) line(body,label,amount(change,true));
+        if (row.note) body.append(make("p",row.note));
+        score.replaceChildren();
+        if (!stats) {score.textContent="No matching releases yet.";return;}
+        const range=stats.start?" · "+period(stats.start)+" – "+period(stats.end):"";
+        score.append(make("p","Historical backtest · "+stats.n+" observations"+range));
+        line(score,"Mean absolute error",amount(stats.mae));
+        line(score,"Root mean squared error",amount(stats.rmse));
+        if (Number.isFinite(stats.consensus)) line(score,"Consensus MAE",amount(stats.consensus));
+        score.append(make("p",stats.basis));
+      } catch {
+        if (expected===current) body.textContent=score.textContent="Details unavailable for this reading.";
+      }
+    }
+    history.addEventListener("toggle",()=>{
+      if (history.open && !history.contains(movement)) accuracy.before(movement);
+      if (!history.open) {accuracy.open=false;movement.open=false;}
+    });
+    movement.addEventListener("toggle",()=>{
+      dial.setAttribute("aria-expanded",String(movement.open));
+      if (movement.open) {accuracy.open=false;populate();}
+      else if (!history.contains(movement)) accuracy.before(movement);
+    });
+    accuracy.addEventListener("toggle",()=>{
+      if (accuracy.open) {movement.open=false;populate();}
+    });
+    return (key,date,value)=>{
+      current=Number.isFinite(value)?{key,date,value}:null;
+      if (current) populate();
+      else {movement.open=false;accuracy.open=false;}
+    };
+  }
   async function readBarometer(file, version, cache) {
     const saved = files.get(file);
     if (cache && saved && (!version || saved.version === version)) return saved.work;
@@ -225,6 +349,7 @@
   const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness || employment;
   const barometerName = forecast ? forecastName : employment ? "Employment Nowcast" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
   const inflation = !gdp && !labor;
+  const updateControls=document.createElement ? dialControls(root) : ()=>{};
   const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(2) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
@@ -323,12 +448,11 @@
       root.querySelector("h3").textContent = "Monthly nowcast";
       const reference = inflationReference();
       root.querySelector(".barometer-reference").textContent = reference;
+      instrument.title=available ? displayValue(estimate.value)+" annualized" : "";
+      root.querySelector(".barometer-history .note").textContent=available ?
+        period.textContent+" · "+instrument.title : "Annualized monthly nowcasts";
       if (available) {
-        const monthly = document.createElement("span");
-        monthly.className = "barometer-monthly";
-        // CSS keeps the abbreviation consistent before first paint and after resizing.
-        monthly.innerHTML = "(" + displayValue(estimate.value) + ' <span class="barometer-annualized-full">annualized</span><span class="barometer-annualized-short">ann.</span>)';
-        root.querySelector(".barometer-reading").replaceChildren(displayValue(estimate.monthly) + " ", monthly);
+        root.querySelector(".barometer-reading").textContent=displayValue(estimate.monthly);
         setNeedle(root, estimate.position);
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.monthly) +
@@ -337,6 +461,7 @@
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
         measureName() + " · monthly annualized";
       historyData = estimate?.history || [];
+      updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly);
       root.querySelector(".barometer-history").hidden = !historyData.length;
       if (historyData.length) renderHistory(historyData);
     }
@@ -419,9 +544,7 @@
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           measureName() + " inflation over the next " + horizon + " months: " + latestValue.toFixed(2) +
           "%, relative to the " + reference + ".");
-        const [year, month] = result.as_of.split("-").map(Number);
-        const firstForecastMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
-        root.querySelector(".barometer-period").textContent = formatMonth(firstForecastMonth)+" – "+formatMonth(result.target_end);
+        root.querySelector(".barometer-period").textContent = forecastPeriod(result.as_of,result.target_end);
       }
       root.querySelector(".barometer-instrument").removeAttribute("hidden");
       if (gdp) {
@@ -434,12 +557,14 @@
       root.querySelector(".barometer-status").hidden = true;
       root.querySelector(".barometer-history").hidden = false;
       historyData = result.history;
+      updateControls(inflation?measure+"/"+horizon:root.id,historyData.at(-1).date,latestValue);
       renderHistory(historyData);
       publishImportance(root, result.importance);
       shown = result.version ? {version:result.version, measure} : null;
     } catch (error) {
       if (current !== request) return;
       publishImportance(root, null);
+      updateControls(null);
       if (inflation) files.delete(file);
       shown = null;
       root.querySelector(".barometer-instrument").setAttribute("hidden", "");

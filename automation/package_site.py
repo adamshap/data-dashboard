@@ -20,6 +20,7 @@ from dashboard_data_revision import REVISION_FILE, data_revision
 from chart_genie_parser import verify_parser
 from bea_quantity import materialize as materialize_bea_quantity
 from dashboard_first_paint import render as render_first_paint
+from dial_details import build as build_dial_details
 
 ROOT=Path(__file__).resolve().parents[1]
 def nowcast_position(value):
@@ -45,8 +46,12 @@ def package(output):
     input_dates = {key: {} for key in MEASURES}
     methods = {key: {} for key in MEASURES}
     historical_inputs = BridgePanel(snapshot, first_releases)
-    estimates = {measure: forecast(snapshot, measure=measure, weights=weights[measure], input_dates=input_dates[measure], method=methods[measure]) for measure in MEASURES if measure != "headline"}
-    estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"], input_dates=input_dates["headline"], method=methods["headline"])
+    live_terms = {key: {} for key in MEASURES}
+    past_terms = {key: {} for key in MEASURES}
+    estimates = {measure: forecast(snapshot, measure=measure, weights=weights[measure], input_dates=input_dates[measure],
+                                  method=methods[measure],terms=live_terms[measure]) for measure in MEASURES if measure != "headline"}
+    estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"], input_dates=input_dates["headline"],
+                                        method=methods["headline"],terms=live_terms["headline"])
     inflation_dates = snapshot["dates"]
     inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     manifest_path = output/'manifest.json'
@@ -109,13 +114,15 @@ def package(output):
                 # The dial spans +/- 6 annualized percentage points around 2%.
                 angle = math.pi * (1-nowcast_position(value))
                 html = (html.replace('NOWCAST_PERIOD',date.fromisoformat(inflation_dates[i]+'-01').strftime('%B %Y'))
-                        .replace('NOWCAST_READING',f'{monthly:.2f}% <span class="barometer-monthly">({value:.2f}% <span class="barometer-annualized-full">annualized</span><span class="barometer-annualized-short">ann.</span>)</span>')
+                        .replace('NOWCAST_READING',f'{monthly:.2f}%')
+                        .replace('NOWCAST_ANNUALIZED',f'{value:.2f}% annualized')
                         .replace('NOWCAST_X',f'{240+166*math.cos(angle):.2f}')
                         .replace('NOWCAST_Y',f'{207-166*math.sin(angle):.2f}'))
             else:
+                html = html.replace('NOWCAST_ANNUALIZED','Annualized monthly nowcasts')
                 html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('role="status" hidden></p>','role="status">No current estimate available.</p>',1)
                 html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')
-            scores, _ = evaluate_pce_nowcast(panel=historical_inputs)
+            scores, _ = evaluate_pce_nowcast(panel=historical_inputs,latest_terms=past_terms["headline"])
             complete = scores["CPI and PPI"]
             targets = first_releases["headline"]
             history = [(month, annualize(targets[month][1]+error)) for month, error, _ in complete]
@@ -127,7 +134,8 @@ def package(output):
             }
             nowcasts = {}
             for measure, rows in estimates.items():
-                historical = history if measure == "headline" else evaluate_measure(measure, first_releases, panel=historical_inputs)
+                historical = history if measure == "headline" else evaluate_measure(
+                    measure,first_releases,panel=historical_inputs,latest_terms=past_terms[measure])
                 record = {"history": [dict(date=day, value=round(value,4), position=nowcast_position(value))
                                       for day, value in historical]}
                 if rows:
@@ -144,6 +152,7 @@ def package(output):
                     h: model.get('importance', {}) for h, model in forecasts_by_measure[measure].items()
                 }
                 nowcasts[measure] = record
+            build_dial_details(ROOT,output,nowcasts,forecasts_by_measure,live_terms,past_terms,first_releases,labor_source)
             # Give open tabs a versioned copy of the same payload as first paint.
             manifests = json.loads(packaged_manifests)
             manifests['']['nowcasts'] = write_content(output, nowcasts)
@@ -158,6 +167,7 @@ def package(output):
                 digest.update((ROOT/'assets/parser-worker.mjs').read_bytes())
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
                 digest.update((ROOT/'assets/briefing-charts.mjs').read_bytes())
+                digest.update((ROOT/'assets/quarterly-inflation.mjs').read_bytes())
                 digest.update((ROOT/'assets/series-search.mjs').read_bytes())
                 digest.update((ROOT/'assets/budget-projections.mjs').read_bytes())
             version=digest.hexdigest()[:12]

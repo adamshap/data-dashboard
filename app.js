@@ -11116,8 +11116,46 @@ async function shortSeriesRequest(input, outcome) {
     choiceLabels:search.choiceLabels(matches),filterChoices:search.matchingIndexes,keepChart:true};
 }
 
+// Keep the chart and its editing history intact behind the temporary calculator.
+let quarterlyView;
+const quarterlyIds=["headline","core","cpi","core_cpi"];
+function closeQuarterlyView(focus=false) {
+  if (!quarterlyView) return;
+  quarterlyView.close();
+  quarterlyView=undefined;
+  chart?.resize();
+  if (focus) $("chart-command")?.focus({preventScroll:true});
+}
+async function quarterlyRequest(input) {
+  if (!chartGenie) return null;
+  if (quarterlyView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? calculator)[.!]?$/i.test(input.trim()))
+    return {action:"closeCalculator"};
+  if (!/\b(?:calc(?:ulator)?|quarter(?:ly)?|qtr|qoq|q\/q)\b/i.test(input)) return null;
+  const engine=await import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
+  const request=engine.parse(input);
+  return request && {action:"quarterlyCalculator",request,engine};
+}
 let commandChoiceReducer;
 async function runChartCommand(input,prepared) {
+  if (chartGenie) {
+    const calculator=prepared?.action==="quarterlyCalculator" || prepared?.action==="closeCalculator" ?
+      prepared : await quarterlyRequest(input);
+    if (calculator?.request) {
+      const snapshot=data;
+      try {
+        await DashboardData.ensure(snapshot,quarterlyIds);
+        if (snapshot!==data) return {error:"Data just refreshed. Please retry the calculator.",keepChart:true};
+        closeQuarterlyView();
+        quarterlyView=calculator.engine.mount(document.querySelector(".chart-section"),snapshot,calculator.request,closeQuarterlyView);
+        return {message:"",keepChart:true};
+      } catch (error) {
+        console.error("Quarterly calculator unavailable",error);
+        return {error:"Unable to load quarterly inflation data. Please try again.",keepChart:true};
+      }
+    }
+    closeQuarterlyView();
+    if (calculator) return {message:"",keepChart:true};
+  }
   if (chartGenie && !commandChoiceReducer) {
     const search=await import("./assets/series-search.mjs?v="+chartCommandParserVersion);
     commandChoiceReducer=search.collapseSeriesChoices;
@@ -12675,6 +12713,13 @@ function reportChartSubmission(text,outcome,reason) {
   }).catch(()=>{});
 }
 function initChartCommands() {
+  if (chartGenie) window.addEventListener("inflation-data-updated",()=>{
+    if (!quarterlyView) return;
+    const view=quarterlyView,next=data;
+    void DashboardData.ensure(next,quarterlyIds).then(()=>{
+      if (data===next && view===quarterlyView) view.refresh(next);
+    }).catch(()=>{if (view===quarterlyView && data===next) closeQuarterlyView();});
+  });
   const panel=document.createElement("section");
   panel.className="chart-commands";
   panel.setAttribute("aria-label","Chart commands");
@@ -12995,6 +13040,7 @@ function initChartCommands() {
       buttonFor("PCE less used cars",""),
       ...(chartGenie ? [buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart")] : []),
       ...(chartGenie ? [buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart")] : []),
+      ...(chartGenie ? [buttonFor("Quarterly inflation calculator","")] : []),
       ...(chartGenie ? [buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")] : []),
       ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
       ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
@@ -13135,6 +13181,19 @@ function initChartCommands() {
     return null;
   }
   async function handleSubmission(submitted) {
+    let calculator;
+    try {calculator=await quarterlyRequest(submitted);}
+    catch (error) {
+      result.textContent="Unable to load the quarterly calculator. Please refresh and try again.";
+      return;
+    }
+    if (calculator) {
+      if (submitted!==input.value || input.readOnly) return;
+      pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
+      await submitCommands([submitted],new Map(),new Map([[submitted,calculator]]));
+      // Calculator requests can include internal forecast targets. Do not report them.
+      return;
+    }
     let interpretation;
     const scatterEdit=scatterView && ScatterEdits.parse(submitted);
     const scatterOperand=scatterEdit?.action==="scatterAxisEdit" && scatterEdit.series && await interpretChartGenie("show "+scatterEdit.series);

@@ -56,6 +56,9 @@ class SharingPreviewTests(unittest.TestCase):
                         pattern=r'<section id="pce-nowcast-barometer"[^>]*>.*?</section>'
                         rendered=re.search(pattern,html,flags=re.S)[0]
                         self.assertNotIn('NOWCAST_READING',rendered)
+                        self.assertNotIn('NOWCAST_ANNUALIZED',rendered)
+                        self.assertRegex(rendered,r'class="barometer-reading">-?\d+\.\d{2}%</strong>')
+                        self.assertRegex(rendered,r'class="note">-?\d+\.\d{2}% annualized</p>')
                         self.assertIn('<h3 id="pce-nowcast-heading">Monthly nowcast</h3>',rendered)
                         payload=json.loads(re.search(r'id="inflation-nowcast-measures">(.*?)</script>',rendered)[1])
                         self.assertEqual(set(payload),{'headline','core','cpi','core_cpi'})

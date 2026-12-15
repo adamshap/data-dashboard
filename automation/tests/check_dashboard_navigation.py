@@ -204,6 +204,33 @@ def check_measure_motion(browser, root):
         print(width, 'inflation measure sweep, rapid switching and reduced motion passed.', flush=True)
 
 
+def check_forecast_periods(page, root):
+    """Pair each rate with the months it forecasts, including across New Year."""
+    months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    for horizon, name in ((3, 'quarter'), (12, 'year')):
+        history = json.loads((root / f'barometer-{name}.json').read_bytes())['history']
+        card = page.locator(f'#inflation-{horizon}-barometer')
+        dial = card.locator('.barometer-dial')
+        comparison = card.locator('.dial-comparison')
+        expect(comparison).to_be_hidden()
+        dial.press('Enter')
+        expect(comparison).to_be_visible()
+        expected = ['Forecast period', 'Annualized rate']
+        for row in history[-2:]:
+            year, month = map(int, row['target_end'].split('-'))
+            start_year, start_month = divmod(year * 12 + month - horizon, 12)
+            start = months[start_month] + ('–' if start_year == year else f' {start_year} – ')
+            expected.extend([f'{start}{months[month-1]} {year}', f"{row['value']:.2f}%"])
+        expect(comparison.locator('span,strong')).to_have_text(expected)
+        expect(card.locator('.dial-movement')).not_to_contain_text(re.compile(r'targets|refit', re.I))
+        dial.press('Space')
+        expect(comparison).to_be_hidden()
+        card.locator('.barometer-history > summary').click()
+        card.locator('.dial-accuracy > summary').click()
+        expect(card.locator('.dial-accuracy')).to_contain_text('Mean absolute error')
+        card.locator('.barometer-history > summary').click()
+
+
 def check_heatmap_options(page, label):
     rows = page.locator('.heatmap-row')
     original = rows.count()
@@ -352,6 +379,8 @@ def main():
                 good=good and final['datesFit'] and all(abs(a['top']-b['top'])<1 for a,b in zip(initial['bounds'],final['bounds']))
                 row={'viewport':view,'dashboard':label,'pass':good,'staticReadings':static_readings[label],'initial':initial,'final':final}
                 if args.site and not any(r['viewport']==view and r['dashboard']==label for r in results):
+                    if label=='Inflation':
+                        check_forecast_periods(page,args.site)
                     check_heatmap_options(page,label)
                 results.append(row)
                 print(view,label,'passed' if good else 'FAILED','CLS',round(final['cls'],5),flush=True)
