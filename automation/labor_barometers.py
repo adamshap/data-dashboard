@@ -37,7 +37,7 @@ def publication_lag(s):
     return 1
 
 
-def inputs(data,as_of,predictor_order=None):
+def inputs(data,as_of,predictor_order=None,*,periods_used=None):
     data=ordered_snapshot(data,predictor_order)
     dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -54,6 +54,10 @@ def inputs(data,as_of,predictor_order=None):
             live=raw.dropna()
             if len(live) and dates[-1].ordinal-live.index[-1].ordinal<=limit+lag:
                 released.iloc[-1]=live.iloc[-1]
+                if periods_used is not None:
+                    period = str(live.index[-1])
+                    stamp = s.get('source_as_of') or period
+                    periods_used[s['id']] = max(periods_used.get(s['id'],''),stamp if stamp.startswith(period) else period)
             bases.append(released.to_numpy());names.append(s['id']+':'+rate)
         specs.append(dict(id=s['id'],name=s.get('provider_name') or s['name'],source=s['source'],rates=choices,publication_lag_months=lag))
     base=np.column_stack(bases);blocks=[];features=[]
@@ -166,7 +170,8 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
             reports[kind]=old;continue
         state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() and not rebuild else {}
         model_data=ordered_snapshot(data,[s['id'] for s in state.get('predictors',[])])
-        dates,X,features,specs=inputs(model_data,as_of)
+        periods_used = {}
+        dates,X,features,specs=inputs(model_data,as_of,periods_used=periods_used)
         signature=hashlib.sha256(json.dumps(dict(method=METHOD,parameters=PARAMETERS,grid=GRID,features=features,specs=specs),sort_keys=True).encode()).hexdigest()
         # Refit the historical readings after source revisions to older data or
         # changes to the predictor universe, not only the newest observation.
@@ -200,7 +205,8 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
             key=name.split(':')[0];importance[key]=importance.get(key,0)+float(gain)
         diagnostic=dict(target_periods=len(grouped),rmse=float(np.sqrt(np.mean((grouped.pred-grouped.actual)**2))),
             importance=sorted([dict(id=k,gain=v) for k,v in importance.items()],key=lambda r:-r['gain']),predictor_count=len(specs),active_features=int(active.sum()))
-        public=dict(importance=importance,schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
+        public=dict(input_vintages={k:v for k,v in periods_used.items() if importance.get(k)},
+                    importance=importance,schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
             kind=kind,units='percent' if kind=='wage' else 'ratio',target_rate='quarterly_annualized' if kind=='wage' else 'level',
             as_of=as_of,as_of_month=str(dates[-1]),target_period=periods[-1],forecast_horizon_months=None if kind=='wage' else 3,
             benchmark=rows[-1]['benchmark'],benchmark_source=benchmark_source if kind=='wage' else dict(value=1),

@@ -95,7 +95,7 @@ def first_releases(raw, gdp):
     return values,pd.Series(available)
 
 
-def features(archives, when):
+def features(archives, when, *, vintages=None):
     # Use a completed archive month, never the partial current month's vintage.
     cutoff = pd.Period(when,freq='M')-1
     histories = {}
@@ -103,6 +103,9 @@ def features(archives, when):
         vintage = source.columns[source.columns<=cutoff][-1]
         last_period = cutoff if source.index.freqstr=='M' else cutoff.asfreq('Q')
         histories[key] = source[vintage].loc[:last_period].dropna()
+        if vintages is not None and not histories[key].empty:
+            # Use the actual Philly Fed vintage, never the date the model ran.
+            vintages[key] = str(vintage)
     gdp = histories['gdp']
     gdp_change = ((gdp/gdp.shift(1))**4-1)*100
     trailing = float(gdp_change.dropna().tail(40).mean())
@@ -134,7 +137,9 @@ def opportunity(archives, surveys, labels, available, when):
     if options.empty:
         return None
     survey = options.iloc[-1].to_dict()
-    macro = features(archives,when)
+    vintages = {}
+    macro = features(archives,when,vintages=vintages)
+    macro['input_vintages'] = vintages
     return dict(**survey, **macro, origin=pd.Period(when,freq='M'), date=when,
                 actual=labels.get(target,np.nan), available=available.get(target,pd.NaT))
 
@@ -229,7 +234,7 @@ def build(raw,version,benchmark,as_of):
     last=rows[-1]
     if last['date']!=str(live['origin']) or last['target_period']!=str(live['target']):
         raise ValueError('The latest survey has insufficient training data for its horizon')
-    public=dict(importance=weights,version=version,model='ridge',estimator_method=METHOD,kind='next_quarter_gdp',
+    public=dict(input_vintages=live['input_vintages'],importance=weights,version=version,model='ridge',estimator_method=METHOD,kind='next_quarter_gdp',
                 target_rate='quarterly_annualized',units='percent',as_of=as_of.isoformat(),as_of_month=last['date'],
                 target_quarter=last['target_period'],benchmark_source=benchmark,value=last['value'],
                 benchmark=last['benchmark'],position=last['position'],scale=scale,history=rows,

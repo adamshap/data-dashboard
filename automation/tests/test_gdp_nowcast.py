@@ -13,6 +13,19 @@ from gdp_release_nowcast import late_nowcast
 
 
 class GDPNowcastTests(unittest.TestCase):
+    def test_live_vintage_dates_follow_available_archives(self):
+        from gdp_consensus import features, FILES
+        archives = {}
+        for key in FILES:
+            freq = 'Q' if key in ('gdp','consumption') else 'M'
+            dates = pd.period_range('2000-01','2026-12',freq=freq)
+            archives[key] = pd.DataFrame({pd.Period(month,'M'):range(1,len(dates)+1)
+                for month in ('2026-10','2026-11','2026-12')},index=dates)
+        archives['payroll'] = archives['payroll'].iloc[:,:1]
+        stamps = {}
+        features(archives,datetime(2026,12,15),vintages=stamps)
+        self.assertEqual(stamps,{k:('2026-10' if k=='payroll' else '2026-11') for k in FILES})
+
     def test_late_nowcast_adjusts_gdpnow_only_when_consensus_differs(self):
         training=pd.period_range('2018Q1','2019Q4',freq='Q')
         covid=pd.Period('2020Q4',freq='Q')

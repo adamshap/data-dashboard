@@ -52,7 +52,9 @@ def opportunity(archives, surveys, labels, available, when):
         return None
     survey = options.iloc[-1].to_dict()
     target = survey['target']
-    macro = features(archives, when)
+    vintages = {}
+    macro = features(archives, when, vintages=vintages)
+    macro['input_vintages'] = vintages
     macro['trailing_average'] = macro['trailing_annual_average']
     return dict(**survey, **macro, origin=pd.Period(when, freq='M'),
                 actual=labels.get(target, np.nan), available=available.get(target, pd.NaT))
@@ -105,7 +107,7 @@ def build(raw, version, benchmark, as_of):
         row['position'] = dial_position(row['value'], row['benchmark'], scale)
     last = rows[-1]
     clean_test = test[~test.target_period.map(lambda q: overlaps_2020(pd.Period(q, freq='Q')))]
-    return dict(importance=weights, version=version, model='ridge', estimator_method=METHOD, kind='one_year_gdp',
+    return dict(input_vintages=live['input_vintages'], importance=weights, version=version, model='ridge', estimator_method=METHOD, kind='one_year_gdp',
                 target_rate='four_quarter_growth', units='percent', as_of=as_of.isoformat(),
                 as_of_month=last['date'], target_quarter=last['target_period'], value=last['value'],
                 benchmark=last['benchmark'], benchmark_source=benchmark['url'], position=last['position'],

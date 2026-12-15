@@ -140,7 +140,7 @@ def reported_payroll_feature(series):
     return 'reported'
 
 
-def inputs(data,as_of,predictor_order=None,live_target=None):
+def inputs(data,as_of,predictor_order=None,live_target=None,*,periods_used=None):
     dates=pd.period_range('1985-01',pd.Period(as_of,freq='M'),freq='M')
     source_dates=pd.PeriodIndex(data['dates'],freq='M')
     bases=[];names=[];specs=[]
@@ -163,7 +163,12 @@ def inputs(data,as_of,predictor_order=None,live_target=None):
                 released.iloc[-1]=np.nan
             else:
                 live=raw.dropna()
-            if len(live) and dates[-1].ordinal-live.index[-1].ordinal<=limit+lag:released.iloc[-1]=live.iloc[-1]
+            if len(live) and dates[-1].ordinal-live.index[-1].ordinal<=limit+lag:
+                released.iloc[-1]=live.iloc[-1]
+                if periods_used is not None:
+                    period = str(live.index[-1])
+                    stamp = series.get('source_as_of') or period
+                    periods_used[series['id']] = max(periods_used.get(series['id'],''),stamp if stamp.startswith(period) else period)
             bases.append(released.to_numpy());names.append(series['id']+':'+rate)
         specs.append(dict(id=series['id'],rates=rates,publication_lag_months=lag))
     base=np.column_stack(bases);blocks=[];features=[]
@@ -280,7 +285,8 @@ def run(destination=None):
     payroll=next(s for s in data['series'] if s['id']=='payems')
     latest=pd.Period(payroll['through'],freq='M')
     live_target=max(latest,targets.index[-1])+1
-    dates,X,features,specs=inputs(data,as_of,predictor_order,live_target)
+    periods_used = {}
+    dates,X,features,specs=inputs(data,as_of,predictor_order,live_target,periods_used=periods_used)
     periods=forecast_periods(dates,payroll['through'],str(targets.index[-1]))
     consensus_path=destination/'automation/payroll-consensus.json'
     consensus_seed=consensus_path if consensus_path.exists() else ROOT/'automation/payroll-consensus.json'
@@ -358,6 +364,10 @@ def run(destination=None):
         position=rows[-1]['position'],scale=scale,history=rows,
         forecast_mode=rows[-1]['mode'],consensus=rows[-1]['consensus'],predicted_surprise=rows[-1]['predicted_surprise'],
         methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor rates, changes and flows (including SF Fed weather-adjusted payroll change) and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint uses Murray and Vidangos through 2026 Q1 and a CBO-based estimate from 2026 Q2. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
+    public['input_vintages']={k:v for k,v in periods_used.items() if importance.get(k)}
+    if residual:
+        source_row = next(r for r in consensus['forecasts'] if r['target_period']==str(periods[-1]))
+        public['input_vintages']['payroll_consensus'] = source_row['captured_at']
     public['contributions']=labor_terms(model,active,current,features,correction)
     if residual:
         public['contributions']['Survey consensus']=baseline

@@ -54,7 +54,9 @@ def observations(raw, as_of):
         latest = published.iloc[-1]
         row = dict(origin=origin,target=target,actual=labels.get(target,np.nan),available=available.get(target,pd.NaT),
                    consensus=latest.consensus,consensus_release=latest.released.isoformat(),forecast_date=when.isoformat())
-        row.update(features(archives,when))
+        vintages = {}
+        row.update(features(archives,when,vintages=vintages))
+        row['input_vintages'] = vintages
         for key in QTD_SERIES:
             row[key+'_qtd'] = qtd_growth(archives[key],target,origin-1)
         rows.append(row)
@@ -109,7 +111,8 @@ def build(raw, version, cbo, as_of, late=None):
     for row in forecasts:
         row['position'] = dial_position(row['value'],row['benchmark'],scale)
     latest = forecasts[-1]
-    result=dict(importance=late["importance"] if late else weights,schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
+    result=dict(input_vintages={'gdpnow_atlanta':late['input_vintage']} if late else history.iloc[-1]['input_vintages'],
+                importance=late["importance"] if late else weights,schema_version=1,version=version,model='ridge',estimator_method=METHOD,units='percent',
                 target_rate='quarterly_annualized',as_of=as_of.isoformat(),as_of_month=latest['date'],
                 target_quarter=latest['target_period'],benchmark=latest['benchmark'],benchmark_source=cbo,
                 value=latest['value'],position=latest['position'],scale=scale,history=forecasts,

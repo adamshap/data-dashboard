@@ -96,7 +96,12 @@ class LaborBarometerTests(unittest.TestCase):
         self.assertLessEqual(dates[ix[-1]],dates[-1]-5)
 
     def test_future_observations_do_not_change_historical_predictors(self):
-        d=self.fixture();dates,X,names,specs=inputs(d,'2026-12-01');origin=dates.get_loc('2026-06')
+        d=self.fixture()
+        used={}
+        dates,X,names,specs=inputs(d,'2026-12-01',periods_used=used)
+        origin=dates.get_loc('2026-06')
+        self.assertEqual(used['unrate'],max(day for day,v in zip(d['dates'],d['series'][2]['rates']['reported'])
+                                            if v is not None and day<='2026-12'))
         j=names.index('unrate:reported:lag0');k=names.index('unrate:reported:lag12')
         source=d['dates'].index('2026-05')
         self.assertEqual(X[origin,j],d['series'][2]['rates']['reported'][source])

@@ -83,6 +83,38 @@ def restored_comparisons():
     return result
 
 
+def record_inputs(row, record):
+    """Only date the inputs selected by this fit, never the dashboard build."""
+    dates = dict(record.get("input_vintages", {}))
+    if record.get("input_vintage"):
+        dates = {"gdpnow_atlanta":record["input_vintage"]}
+    if record.get("consensus_release"):
+        dates["consensus"] = record["consensus_release"]
+    if "payroll_consensus" in dates:
+        row["payrollConsensus"] = record["consensus"]
+    row["releases"] = dates
+    row["modelInputs"] = True
+
+
+def advanced_inputs(row, previous):
+    prior = previous.get("releases", {})
+    if not row.get("modelInputs"):
+        return prior and any(date > prior.get(key, "") for key,date in row["releases"].items())
+    # Introducing metadata for an existing input is not a release. A new
+    # payroll survey or the first GDPNow vintage can enter mid-forecast.
+    if not previous.get("modelInputs"):
+        return False
+    for key, stamp in row["releases"].items():
+        if key == "payroll_consensus":
+            if row.get("payrollConsensus") == previous.get("payrollConsensus"):
+                continue
+        elif key != "gdpnow_atlanta" and key not in prior:
+            continue
+        if stamp > prior.get(key, ""):
+            return True
+    return False
+
+
 def forecast_updates(row, previous, timestamp):
     """Only retain real readings for the same target. Never substitute backtest points."""
     points = []
@@ -95,9 +127,7 @@ def forecast_updates(row, previous, timestamp):
                     (not points or date > points[-1][0]) and math.isfinite(value)):
                 points.append([date, value])
     if points and "releases" in row:
-        prior = previous.get("releases", {})
-        advanced = prior and any(date > prior.get(key, "") for key,date in row["releases"].items())
-        if not advanced or not same_model:
+        if not same_model or not advanced_inputs(row, previous):
             return points
         # Carry the last valid comparison through a correction. At the next
         # actual release compare against the corrected same-model baseline.
@@ -105,6 +135,10 @@ def forecast_updates(row, previous, timestamp):
         if baseline == current:
             return points
         if baseline != points[-1][1]:
+            # Avoid attributing a correction to the preceding data release.
+            # Start the next comparison at the corrected reading.
+            if row.get("modelInputs"):
+                points = points[-1:]
             points[-1][1] = baseline
     if not points or points[-1][1] != current:
         points.append([timestamp, current])
@@ -185,13 +219,6 @@ def build(root, output, nowcasts, forecasts, live_terms):
                 **record["bls_input_months"], **record["breadth_input_months"],
                 "wti":record.get("wti_price_through"), "brent":record.get("brent_price_through")})
 
-    observations = {}
-    for source in ("spending-data","labor-data"):
-        dataset = read(source)
-        for series in dataset["series"]:
-            period = series.get("source_as_of") or series.get("through")
-            if period:
-                observations[series["id"]] = period
     for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
         last=record["history"][-1]
@@ -200,10 +227,7 @@ def build(root, output, nowcasts, forecasts, live_terms):
             terms={"Survey consensus":last["consensus"],"Model adjustment":last["predicted_surprise"]}
         unit={"employment":"k","tightness":"V/U"}.get(kind,"pp")
         row = result[kind+"-barometer"]=details(last,terms,unit)
-        row["releases"] = {k:observations[k] for k,w in record.get("importance",{}).items()
-                           if w and k in observations}
-        if record.get("consensus_release"):
-            row["releases"]["consensus"] = record["consensus_release"]
+        record_inputs(row, record)
     seed_updates(root, result)
     (output/"assets/dial-details.json").write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
 
@@ -225,7 +249,8 @@ def carry_forward(path, previous, labels=None):
         points = row["updates"] = forecast_updates(row, old, stamp)
         if "releases" in row and old.get("period") == row["period"]:
             # Preserve the high-water mark across a delayed feed or stale cache.
-            for source, prior in old.get("releases", {}).items():
+            prior_dates = old.get("releases", {}) if row.get("modelInputs")==old.get("modelInputs") else {}
+            for source, prior in prior_dates.items():
                 row["releases"][source] = max(prior, row["releases"].get(source,""))
         if "drivers" in row:
             row["drivers"] = []

@@ -126,7 +126,9 @@ class EmploymentTests(unittest.TestCase):
         october=data['dates'].index('2026-10')
         september=data['dates'].index('2026-09')
         weather['rates']['reported'][october]=99999.
-        _,X,names,specs=inputs(data,'2026-12-03',live_target=pd.Period('2026-10',freq='M'))
+        used={}
+        _,X,names,specs=inputs(data,'2026-12-03',live_target=pd.Period('2026-10',freq='M'),periods_used=used)
+        self.assertEqual(used['sf_fed_weather_payrolls'],'2026-09')
         self.assertEqual(X[-1,names.index('sf_fed_weather_payrolls:reported:lag0')],
                          weather['rates']['reported'][september])
         self.assertIn('sf_fed_weather_payrolls:reported:lag12',names)

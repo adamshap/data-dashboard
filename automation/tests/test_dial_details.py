@@ -54,6 +54,52 @@ class DetailTests(unittest.TestCase):
                 self.assertEqual(len(updated["updates"]),3)
                 self.assertAlmostEqual(sum(v for _,v in updated["drivers"]),.02)
 
+    def test_six_noninflation_dials_only_record_released_inputs(self):
+        from dial_details import record_inputs
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"details.json"
+            for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
+                key = kind+"-barometer"
+                name = kind if kind.startswith("gdp") else key
+                record = json.loads((root/(name+".json")).read_bytes())
+                def publish(value, inputs, old, version="model", **changes):
+                    row = dict(period="2027Q1", value=value, terms={"input":value}, drivers=[],
+                               updates=[["2026-01-01T00:00:00Z",value]], modelVersion=version)
+                    record_inputs(row,dict(record,input_vintages=inputs,input_vintage=None,**changes))
+                    path.write_text(json.dumps({key:row}))
+                    carry_forward(path,{key:old})
+                    return json.loads(path.read_bytes())[key]
+                with self.subTest(dial=key):
+                    initial = publish(2,{"input":"2025-11"},{})
+                    repeat = publish(2,{"input":"2025-11"},initial,as_of="2026-01-08")
+                    stale = publish(2,{"input":"2025-10"},repeat)
+                    correction = publish(2.3,{"input":"2025-11"},stale,"repair")
+                    for row in (repeat,stale,correction):
+                        self.assertEqual(row["updates"],initial["updates"])
+                        self.assertFalse(row["drivers"])
+                    release = publish(2.4,{"input":"2025-12"},correction,"repair")
+                    self.assertEqual([p[1] for p in release["updates"]],[2.3,2.4])
+                    self.assertAlmostEqual(sum(x[1] for x in release["drivers"]),.1)
+                    self.assertEqual(publish(2.4,{"input":"2025-12"},release,"repair"),release)
+
+    def test_special_forecast_inputs(self):
+        from dial_details import advanced_inputs, record_inputs
+        def row(**record):
+            result = {}
+            record_inputs(result,record)
+            return result
+        base = row(consensus_release="2026-11-16")
+        late = row(input_vintage="2026-12-19",consensus_release="2026-11-16")
+        self.assertTrue(advanced_inputs(late,base))
+        self.assertFalse(advanced_inputs(late,late))
+        self.assertTrue(advanced_inputs(row(input_vintage="2026-12-20"),late))
+        self.assertTrue(advanced_inputs(row(consensus_release="2027-02-12"),base))
+        survey = row(input_vintages={"payroll_consensus":"2026-12-19"},consensus=90)
+        self.assertTrue(advanced_inputs(survey,row()))
+        self.assertFalse(advanced_inputs(row(input_vintages={"payroll_consensus":"2026-12-20"},consensus=90),survey))
+        self.assertTrue(advanced_inputs(row(input_vintages={"payroll_consensus":"2026-12-20"},consensus=85),survey))
+
     def test_updates(self):
         earlier = "2026-12-14T12:00:00Z"
         later = "2026-12-14T14:00:00Z"
