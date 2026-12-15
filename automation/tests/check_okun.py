@@ -51,6 +51,25 @@ def check(browser, root, width, screenshots):
         "https://www.federalreserve.gov/monetarypolicy/fomcprojtabl"+sep["date"].replace("-","")+".htm")
     if screenshots:
         panel.screenshot(path=screenshots/f"okun-start-{width}.png")
+    help_box=panel.locator("#ok-help")
+    summary=help_box.locator("summary")
+    summary.click()
+    expect(help_box.locator("#ok-implied")).to_have_text("4.50%")
+    expect(help_box.locator("#ok-end")).to_have_text(closing.locator("option:checked").inner_text())
+    assert len(help_box.inner_text().split())<=80
+    assert help_box.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    if screenshots:
+        help_box.screenshot(path=screenshots/f"okun-help-{width}.png")
+    coef.fill("0.3")
+    expect(help_box.locator("#ok-implied")).to_have_text("4.30%")
+    coef.fill("")
+    expect(help_box.locator("#ok-example")).to_be_hidden()
+    coef.fill("0.5")
+    expect(help_box.locator("#ok-example")).to_be_visible()
+    closing.select_option("6")
+    expect(help_box.locator("#ok-end")).to_have_text(closing.locator("option:checked").inner_text())
+    closing.select_option("12")
+    summary.click()
     posts=[]
     page.on("request",lambda req:posts.append(req.url) if req.method=="POST" else None)
     current=page.evaluate("new Date().getFullYear()*4+Math.floor(new Date().getMonth()/3)")

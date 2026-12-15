@@ -570,23 +570,12 @@ export function mount(container,snapshot,request,onClose) {
         </div>
         <p id="ok-missing" hidden></p>
       </div>
-      <details>
+      <details id="ok-help">
         <summary>How it works</summary>
-        <p id="ok-source" hidden><a target="_blank" rel="noopener noreferrer"></a> supplies the Q4 medians. We spread the remaining GDP growth evenly over unpublished quarters to match Q4/Q4 growth and interpolate unemployment in percentage points. The longer-run medians prefill u* and g* and extend the forecast beyond the final SEP year. All forecast inputs are editable.</p>
-        <p>Choose a base quarter and one starting gap. A positive output gap means GDP exceeds potential. A positive unemployment gap means unemployment exceeds u*.</p>
-        <p>The default output gap uses actual BEA real GDP and the latest CBO estimate of potential GDP for the selected quarter. We use the unrounded gap unless you enter your own.</p>
-        <p>We divide the unemployment gap by the negative Okun coefficient to get the starting log output gap. This leaves u* free to fit the path.</p>
-        <p>We use BEA real GDP growth and average the three monthly BLS unemployment rates for each complete quarter. Enter the quarterly average for any quarter still in progress.</p>
-        <p>Fitted unemployment equals u* minus the Okun coefficient times 100 × ln(GDP / potential GDP). We convert a starting output gap from percent to log points and compound real and potential GDP each quarter.</p>
-        <p>We estimate u* and annualized potential GDP growth (g*) for each quarter. Your GDP and unemployment forecasts and both long-run rates stay fixed.</p>
-        <p>Many paths can fit the same forecasts. We minimize squared unemployment errors and smooth the two paths, letting g* move more freely than u*. Published and forecast unemployment rates get equal weight.</p>
-        <p id="ok-explain"></p>
-        <p>We smooth changes relative to a curve that reaches your long-run rates. A quarterly deviation of 0.025 pp in u* or 0.20 pp in g* costs as much as a 0.10 pp unemployment error in the baseline fit.</p>
-        <p>Edit any blue rate before the closing quarter to hold it fixed. We refit the other estimates to match Okun’s law each forecast quarter and close the output gap. Clear an edit to release it or restore the baseline to remove all edits.</p>
-        <p>Choose a closing quarter at least two quarters after the last GDP release. Enter GDP growth through that date. We target a zero output gap then. If unemployment differs from your long-run u*, we keep your forecast and flag the gap.</p>
-        <p>Real GDP (Y) and potential GDP (Y*) are in trillions of chained 2017 dollars at annual rates. The charts show 100 × (Y / Y* − 1) and the negative unemployment gap, u* − u. Missing unemployment rates leave a break in the line.</p>
-        <p>Calculations stay in this tab.</p>
-        <a href="https://www.imf.org/external/pubs/ft/wp/2014/wp1424.pdf#page=6" target="_blank" rel="noopener noreferrer">Gap equation · Ball, Jalles and Loungani (2014)</a>
+        <p>Your starting gap and GDP forecast determine how much potential GDP must grow to close the gap. <strong>g*</strong> sets the pace each quarter.</p>
+        <p><strong>u*</strong> is unemployment at potential GDP. <span id="ok-example">With GDP 1% above potential and unemployment at 4%, an exact fit gives u* ≈ <span id="ok-implied"></span>.</span></p>
+        <p>We fit both paths to your unemployment forecast, allowing some error to keep u* smoother than g*. Both reach your long-run values in <span id="ok-end"></span>.</p>
+        <span id="ok-source" hidden><a target="_blank" rel="noopener noreferrer"></a> · </span><a href="https://www.imf.org/external/pubs/ft/wp/2014/wp1424.pdf#page=6" target="_blank" rel="noopener noreferrer">Okun’s law</a>
       </details>
     </div>
     <section id="ok-charts" aria-label="Quarterly paths" hidden></section>
@@ -604,7 +593,7 @@ export function mount(container,snapshot,request,onClose) {
     sepLabel=vintage.toLocaleString("en-US",{month:"short",year:"numeric",timeZone:"UTC"})+" SEP";
     const link=get("source").querySelector("a");
     link.href="https://www.federalreserve.gov/monetarypolicy/fomcprojtabl"+sep.date.replaceAll("-","")+".htm";
-    link.textContent="The "+sepLabel+" (Table 1)";
+    link.textContent=sepLabel;
     get("source").hidden=false;
     get("long-u").value=String(sep.longU);
     get("long-g").value=String(sep.longG);
@@ -691,9 +680,11 @@ export function mount(container,snapshot,request,onClose) {
     // Retain the calibrated curve. The closing quarter is the only
     // timing choice and is always measured from the latest GDP quarter.
     const half=horizon>8?8:Math.round(2*horizon/3);
-    get("explain").textContent=timing?"We fit rates through "+quarter(base)+
-      ", the latest published GDP quarter. They converge to your long-run values by "+quarter(base+horizon)+
-      " and stay there.":"";
+    get("end").textContent=timing?quarter(base+horizon):"the closing quarter";
+    // Invert the same log-gap equation as the fit for the 1% example.
+    const implied=4+beta*100*Math.log1p(.01);
+    get("example").hidden=!(beta>0 && Number.isFinite(implied));
+    get("implied").textContent=get("example").hidden?"":fmt(implied);
     const history=base-Number(start.value),closing=base+horizon;
     const values=path.map(row=>row.map((v,j)=>j===1 && v===""?null:typeof v==="string"?number(v):v));
     const invalid=values.findIndex(([g,u])=>!Number.isFinite(g) || g<=-100 ||

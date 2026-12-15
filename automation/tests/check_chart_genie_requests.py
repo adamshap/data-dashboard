@@ -180,6 +180,18 @@ def run_case(page, case, url):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkOkunHelp"):
+        help_box = page.locator("#okun-calibrator #ok-help")
+        if help_box.count() != 1:
+            return "miss", "Okun explanation missing", None
+        summary = help_box.locator("summary")
+        summary.click()
+        explanation = help_box.inner_text()
+        closing = page.locator("#ok-horizon option:checked").text_content()
+        summary.click()
+        if (len(explanation.split()) > 80 or not all(term in explanation for term in
+                ("g*", "potential GDP", "u*", "4.50%", "unemployment forecast", closing))):
+            return "miss", "concise Okun explanation and worked example", explanation
     if not problem and case.get("checkOkunSep"):
         baseline=page.evaluate("""() => {
             const box=document.querySelector("#okun-calibrator");
