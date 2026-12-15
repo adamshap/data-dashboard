@@ -214,6 +214,23 @@ def run_case(page, case, url):
                 or any(not (any(a>b for a,b in zip(col,col[1:])) and any(a<b for a,b in zip(col,col[1:])))
                        for col in zip(*rates))):
             return "miss", "quarterly Okun paths", rates
+    if not problem and case.get("checkOkunCharts"):
+        inspected = page.evaluate("""() => {
+            const box=document.querySelector("#okun-calibrator");
+            const close=box.querySelector("#ok-horizon");
+            const charts=box.querySelector("#ok-charts");
+            if (!charts || close.tagName!=="SELECT") return false;
+            close.value="6";
+            close.dispatchEvent(new Event("change",{bubbles:true}));
+            const curves=[...charts.querySelectorAll("[data-series]")];
+            return charts.getClientRects().length>0 && curves.length===6 &&
+                curves.every(c=>c.getAttribute("d")?.includes("L")) &&
+                charts.querySelector("#ok-cursor").textContent===close.selectedOptions[0].text &&
+                charts.querySelector('[data-value="output"]').textContent==="0.00%" &&
+                charts.querySelector('[data-value="negativeGap"]').textContent==="−0.60 pp";
+        }""")
+        if not inspected:
+            return "miss", "Okun levels, signed gaps or closing quarter", inspected
     if not problem and case.get("checkLatestBasket"):
         latest_is_visible = page.evaluate("""() => {
             const entry = chartAnalysis.at(-1);

@@ -2186,6 +2186,60 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   .ok-path input.ok-rate:focus {font-size:16px}
   #ok-unit {padding-inline:0}
 }
+@media (min-width:761px) {
+  .ok-anchor {grid-template-columns:minmax(0,1fr) min(28%,90px)}
+  #ok-kind {font-size:14px}
+}
+#ok-charts {min-width:0;max-width:860px;margin:22px auto 30px;font-size:14px;color:#20394d}
+#ok-charts[hidden] {display:none}
+#ok-charts figure {margin:0}
+.ok-plot-head,.ok-nav,.ok-keys {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ok-plot-head {border-top:1px solid #dfe8ed;padding-top:12px;margin:16px 0 8px}
+.ok-plot-head h4 {margin:0;font-size:18px;font-weight:600}
+#ok-gap-date {color:#536c81;font-size:13px}
+.ok-nav {gap:0}
+.ok-nav button {font:inherit;font-size:23px;color:#205a84;background:none;border:0;padding:0;line-height:1;width:32px;height:32px}
+.ok-nav button:disabled {opacity:.33;cursor:default}
+#ok-cursor {padding:4px 2px;font-weight:600}
+#ok-charts :focus-visible {outline:2px solid #6d9cbc;outline-offset:1px}
+.ok-keys {align-items:start;margin:10px 0 3px;font-size:13px;line-height:1.35;gap:4px}
+.ok-key {display:grid;grid-template-columns:17px auto;align-items:center;column-gap:5px}
+.ok-key:before {content:"";border-top:2px solid currentColor}
+.ok-key strong {grid-column:2;font-size:16px;font-weight:550}
+.ok-y,.ok-output {color:#17659c}
+.ok-yStar {color:#486882}
+.ok-u,.ok-negativeGap {color:#a45020}
+.ok-uStar {color:#946626}
+.ok-yStar:before,.ok-uStar:before {border-top-style:dashed}
+#ok-charts svg {width:100%;display:block;overflow:visible;touch-action:pan-y;cursor:crosshair;user-select:none}
+#ok-charts text {font:11px system-ui,sans-serif;fill:#576f81}
+#ok-charts path {fill:none}
+#ok-charts .ok-actual {fill:#f3f7fa}
+#ok-charts .ok-gridline {stroke:#e1e9ee}
+#ok-charts .ok-zero {stroke:#8da5b6}
+#ok-charts .ok-curve {stroke:currentColor;stroke-width:2.2;stroke-linejoin:round}
+#ok-charts :is(.ok-yStar,.ok-uStar).ok-curve {stroke-dasharray:5 3;stroke-width:1.9}
+#ok-charts .ok-close-line {stroke:#7b939e;stroke-dasharray:3 4}
+#ok-charts .ok-guide {stroke:#91a8b9}
+#ok-charts circle {fill:currentColor;stroke:white;stroke-width:1.3}
+@media (min-width:1190px) {
+  body[data-dashboard="genie"] main:has(.show-okun) {max-width:1490px}
+  .ok-workspace.ok-has-plots {
+    display:grid;grid-template-columns:minmax(690px,1.55fr) minmax(380px,1fr);gap:3%;align-items:start
+  }
+  .ok-workspace .ok-layout {width:100%;gap:18px 4%;grid-template-columns:minmax(260px,.8fr) minmax(380px,1.2fr)}
+  #ok-charts {position:sticky;top:12px;width:100%;margin-top:25px}
+  #ok-charts .ok-plot-head:first-child {border:0;padding-top:0;margin-top:0}
+}
+@media (max-width:760px) {
+  #ok-charts {max-width:480px;margin-top:14px}
+  .ok-nav button {height:38px;width:38px}
+}
+@media (max-width:390px) {
+  .ok-keys {font-size:12px}
+  .ok-key {grid-template-columns:13px auto;column-gap:4px}
+  .ok-key strong {font-size:15px}
+}
 #quarterly-inflation {font-variant-numeric:tabular-nums;color:#20394d}
 #quarterly-inflation [hidden] {display:none!important}
 #quarterly-inflation header,.qi-controls,.qi-captions,#qi-solve-row {

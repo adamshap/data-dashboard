@@ -39,8 +39,10 @@ function solve(matrix,rhs) {
   return rhs;
 }
 
+const initialLogGap=(gap,kind,beta)=>kind==="unemployment"?-gap/beta:100*Math.log1p(gap/100);
+
 export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
-                         half=8,horizon=12,history=0,edits=[]}) {
+                         half=8,horizon=12,history=0,edits=[],targetClosure=false}) {
   if (path.length<history+horizon || !Number.isFinite(gap) ||
       (kind==="unemployment"?Math.abs(gap)>100:gap<=-100) ||
       !Number.isFinite(beta) || beta<=0 || !Number.isFinite(longU) || longU<0 || longU>100 ||
@@ -48,7 +50,7 @@ export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
       !Number.isInteger(half) || half<=0 || !Number.isInteger(horizon) || half>=horizon) return null;
   // Normalize potential GDP in the base quarter to 1. An unemployment gap
   // sets the initial log output gap, without constraining the fitted u*.
-  let level=kind==="unemployment"?-gap/beta:100*Math.log1p(gap/100);
+  let level=initialLogGap(gap,kind,beta);
   const levels=[],weights=[];
   let n=0;
   const end=history+horizon;
@@ -138,7 +140,7 @@ export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
     for (let t=first+1;t<end;t++) for (let k=0;k<2;k++) {
       // During a refit, penalize changes in actual percentage points
       // relative to the glide, so a late edit isn't magnified by 1/w.
-      const a=slot(t)+k,b=slot(t-1)+k,p=penalties[k]*(fixed.size?weights[t-1]**2:1);
+      const a=slot(t)+k,b=slot(t-1)+k,p=penalties[k]*(mode!=="baseline"?weights[t-1]**2:1);
       if (a===b) continue;
       const diff=x[a]-x[b];
       penalty+=p*diff*diff;
@@ -187,7 +189,9 @@ export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
     const trend=[[uStar,potentialGrowth],...rates.slice(history,end)];
     return {uStar,potentialGrowth,n,rates,trend,fitted,rmse,closing,worst,worstIndex,missing};
   }
-  if (!fixed.size) return optimize("baseline");
+  // For a requested closing date, retain the smooth baseline but target
+  // zero output gap there. Never change a supplied unemployment forecast.
+  if (!fixed.size) return optimize(targetClosure?"close":"baseline");
   // Check actual residuals. If the edits conflict, prioritize output
   // closure and report the remaining Okun errors instead of hiding them.
   const adjusted=optimize("exact");
@@ -239,11 +243,13 @@ export function pastedCells(text) {
   return rows.map(row=>row.map(x=>number(x)));
 }
 
+const monthOf=q=>Math.floor(q/4)+"-"+String((q%4+1)*3).padStart(2,"0");
+
 // Match the dashboard's reported gap by calendar quarter. Never substitute
 // a forecast, the prior observation or another quarter's current estimate.
 export function startingGap(snapshot,q) {
   const row=snapshot.series.find(s=>s.id==="output_gap");
-  const date=Math.floor(q/4)+"-"+String((q%4+1)*3).padStart(2,"0");
+  const date=monthOf(q);
   const value=row?.rates?.reported?.[snapshot.dates.indexOf(date)];
   return Number.isFinite(value) && date<=row.through?value:null;
 }
@@ -258,10 +264,199 @@ export function baseQuarters(snapshot,now=new Date()) {
   return {first,last:base,base};
 }
 
+// Use published BEA levels through the latest release and compound from
+// there. The model's g* is annualized regardless of the user's GDP units.
+export function chartPath(snapshot,from,baseU,path,fitResult,{history,gap,kind,beta,annualized}) {
+  const real=snapshot.series.find(r=>r.id==="real_gdp");
+  const first=snapshot.dates.indexOf(monthOf(from));
+  const scale=/^millions/i.test(real?.level_unit)?1e6:/^billions/i.test(real?.level_unit)?1e3:null;
+  if (first<0 || !scale || !(real.levels?.[first]>0)) return [];
+  let y=real.levels[first]/scale;
+  let yStar=y*Math.exp(-initialLogGap(gap,kind,beta)/100);
+  const points=[];
+  function add(u,uStar) {
+    points.push({q:from+points.length,y,yStar,u:u??null,uStar,
+      output:100*(y/yStar-1),negativeGap:Number.isFinite(u) && Number.isFinite(uStar)?uStar-u:null});
+  }
+  // A base quarter preceding the estimation sample has no fitted u*.
+  add(baseU,history?null:fitResult.uStar);
+  for (let i=0;i<path.length;i++) {
+    const [growth,u]=path[i],[uStar,gStar]=fitResult.rates[i];
+    y=i<history?real.levels[first+3*(i+1)]/scale:y*(1+growth/100)**(annualized ? .25 : 1);
+    yStar*=(1+gStar/100)**.25;
+    if (!(y>0 && yStar>0 && Number.isFinite(y) && Number.isFinite(yStar))) return [];
+    add(u,uStar);
+  }
+  return points;
+}
+
 const quarter=q=>"Q"+(q%4+1)+" "+Math.floor(q/4);
 const fmt=x=>Number(x.toFixed(2)).toFixed(2)+"%";
 const signed=x=>(Math.abs(x)<.005?"":x<0?"−":"+")+Math.abs(x).toFixed(2);
 const numeric='type="text" inputmode="decimal" autocomplete="off" spellcheck="false"';
+
+// Three aligned scales keep dollar levels and unemployment rates legible.
+// Only the cursors and readouts move during inspection, never the fitted path.
+function quarterCharts(root,base) {
+  const host=root.querySelector("#ok-charts");
+  const series=[
+    ["y","Real GDP (Y)",v=>"$"+v.toFixed(3)+"T"],
+    ["yStar","Potential GDP (Y*)",v=>"$"+v.toFixed(3)+"T"],
+    ["u","Unemployment",fmt],
+    ["uStar","Natural rate (u*)",fmt],
+    ["output","Output gap",v=>signed(v)+"%"],
+    ["negativeGap","u* − u",v=>signed(v)+" pp"]
+  ];
+  const plots=[["y","yStar"],["u","uStar"],["output","negativeGap"]];
+  const legend=keys=>keys.map(key=>{
+    const label=series.find(s=>s[0]===key)[1];
+    return '<span class="ok-key ok-'+key+'"><span>'+label+'</span><strong data-value="'+key+'"></strong></span>';
+  }).join("");
+  function band(keys) {
+    return '<div class="ok-keys">'+legend(keys)+'</div><svg data-plot="'+keys[0]+
+      '" aria-hidden="true" focusable="false"></svg>';
+  }
+  host.innerHTML=`
+    <div class="ok-plot-head"><h4>Levels</h4>
+      <div class="ok-nav">
+        <button type="button" aria-label="Previous quarter">‹</button>
+        <span tabindex="0" role="slider" aria-label="Quarter for both charts" id="ok-cursor"></span>
+        <button type="button" aria-label="Next quarter">›</button>
+      </div>
+    </div>
+    <figure id="ok-levels" aria-label="Real and potential GDP, unemployment and the natural rate">
+      ${band(plots[0])}${band(plots[1])}
+    </figure>
+    <div class="ok-plot-head"><h4>Gaps</h4><span id="ok-gap-date"></span></div>
+    <figure id="ok-gap-plot" aria-label="Output gap and negative unemployment gap">${band(plots[2])}</figure>`;
+  const cursor=host.querySelector("#ok-cursor"),gapDate=host.querySelector("#ok-gap-date");
+  const [prev,next]=host.querySelectorAll("button");
+  const nodes=Array.from(host.querySelectorAll("svg"));
+  const labels=Array.from(host.querySelectorAll("[data-value]"));
+  let points=[],closing,chosen,geometry=[],lastWidth=0;
+  function inspect(q) {
+    if (!points.length) return;
+    chosen=Math.max(points[0].q,Math.min(q,points.at(-1).q));
+    const i=chosen-points[0].q,p=points[i];
+    const label=quarter(chosen);
+    cursor.textContent=label;
+    cursor.setAttribute("aria-valuenow",chosen);
+    gapDate.textContent=(chosen===closing?"Target":chosen<=base?"Actual":"Forecast")+" · "+label;
+    prev.disabled=!i;
+    next.disabled=i===points.length-1;
+    const descriptions=[];
+    series.forEach(([key,name,format],k)=>{
+      const value=Number.isFinite(p[key])?format(p[key]):"—";
+      labels[k].textContent=value;
+      descriptions.push(name+" "+value);
+    });
+    cursor.setAttribute("aria-valuetext",gapDate.textContent+", "+descriptions.join(", "));
+    geometry.forEach(({line,dots,x,y,keys})=>{
+      line.setAttribute("transform","translate("+x(i)+" 0)");
+      keys.forEach((key,k)=>{
+        dots[k].style.display=Number.isFinite(p[key])?"":"none";
+        if (Number.isFinite(p[key])) {
+          dots[k].setAttribute("cx",x(i));
+          dots[k].setAttribute("cy",y(p[key]));
+        }
+      });
+    });
+  }
+  function draw() {
+    const width=host.clientWidth;
+    if (!points.length || width<120) return;
+    lastWidth=width;
+    const left=49,right=width-14,top=10,bottom=width<370?108:126;
+    const n=points.length-1;
+    const x=i=>left+(right-left)*i/n;
+    const at=q=>x(q-points[0].q);
+    const stride=Math.max(1,Math.floor((right-left)/69));
+    geometry=nodes.map((svg,j)=>{
+      const keys=plots[j],isGap=j===2;
+      const all=points.flatMap(p=>keys.map(k=>p[k])).filter(Number.isFinite);
+      if (isGap) all.push(0);
+      const min=Math.min(...all),max=Math.max(...all);
+      // Round the grid step to readable increments even for flat paths.
+      const raw=Math.max(.01,(max-min)/3);
+      const unit=10**Math.floor(Math.log10(raw));
+      const step=unit*[1,2,2.5,5,10].find(m=>m*unit>=raw);
+      const lo=Math.floor(min/step+1e-8),hi=Math.ceil(max/step-1e-8);
+      const low=lo===hi?lo-1:lo,high=lo===hi?hi+1:hi;
+      const y=v=>bottom-(bottom-top)*(v/step-low)/(high-low);
+      const height=bottom+(j===0?12:31);
+      svg.setAttribute("viewBox","0 0 "+width+" "+height);
+      let html="";
+      if (base>points[0].q) html+='<rect class="ok-actual" x="'+left+'" y="'+top+
+        '" width="'+(at(base)-left)+'" height="'+(bottom-top)+'"/>';
+      for (let tick=0;tick<=high-low && tick<=6;tick++) {
+        const k=low+tick,h=y(k*step),value=Number((k*step).toFixed(3));
+        const label=j===0?"$"+value+"T":j===1?value+"%":String(value).replace("-","−");
+        html+='<path class="'+(isGap && k===0?"ok-zero":"ok-gridline")+'" d="M'+left+' '+h+'H'+right+'"/>'+
+          '<text text-anchor="end" x="'+(left-7)+'" y="'+(h+4)+'">'+label+'</text>';
+      }
+      if (j!==0) {
+        const intervals=Math.min(n,stride);
+        for (let k=0;k<=intervals;k++) {
+          const i=Math.round(k*n/intervals),q=points[i].q;
+          const label="Q"+(q%4+1)+" ’"+String(Math.floor(q/4)).slice(-2);
+          html+='<text x="'+(k===intervals?width-1:x(i))+'" y="'+(bottom+22)+
+            '" text-anchor="'+(k===intervals?"end":"middle")+'">'+label+'</text>';
+        }
+      }
+      html+='<path class="ok-close-line" d="M'+at(closing)+' '+top+'V'+bottom+'"/>';
+      for (const key of keys) {
+        let d="",start=true;
+        points.forEach((p,i)=>{
+          if (!Number.isFinite(p[key])) {start=true;return;}
+          d+=(start?"M":"L")+x(i).toFixed(2)+" "+y(p[key]).toFixed(2);
+          start=false;
+        });
+        html+='<path class="ok-curve ok-'+key+'" data-series="'+key+'" d="'+d+'"/>';
+      }
+      svg.innerHTML=html+'<path class="ok-guide" d="M0 '+(top-3)+'V'+(bottom+3)+'"/>'+
+        keys.map(key=>'<circle r="3.5" class="ok-'+key+'"/>').join("");
+      return {keys,x,y,line:svg.querySelector(".ok-guide"),dots:svg.querySelectorAll("circle")};
+    });
+    inspect(chosen);
+  }
+  nodes.forEach(svg=>{
+    function move(e) {
+      if (!geometry.length) return;
+      const {x}=geometry[0],n=points.length-1;
+      const bounds=svg.getBoundingClientRect();
+      const px=(e.clientX-bounds.left)*lastWidth/bounds.width;
+      inspect(points[0].q+Math.round(n*(px-x(0))/(x(n)-x(0))));
+    }
+    svg.onpointerdown=move;
+    svg.onpointermove=move;
+  });
+  prev.onclick=()=>inspect(chosen-1);
+  next.onclick=()=>inspect(chosen+1);
+  cursor.onkeydown=e=>{
+    const quarterForKey={ArrowRight:chosen+1,ArrowLeft:chosen-1,ArrowUp:chosen+1,ArrowDown:chosen-1,
+      Home:points[0].q,End:points.at(-1).q};
+    if (Object.hasOwn(quarterForKey,e.key)) {
+      e.preventDefault();
+      inspect(quarterForKey[e.key]);
+    }
+  };
+  const observer=new ResizeObserver(()=>{if (host.clientWidth!==lastWidth) draw();});
+  observer.observe(host);
+  return {
+    inspect,
+    update(data,target) {
+      if (target!==closing || !points.length) chosen=target;
+      points=data;
+      closing=target;
+      host.hidden=!points.length;
+      if (!points.length) {geometry=[];return;}
+      cursor.setAttribute("aria-valuemin",points[0].q);
+      cursor.setAttribute("aria-valuemax",points.at(-1).q);
+      draw();
+    },
+    destroy(){observer.disconnect();}
+  };
+}
 
 export function mount(container,snapshot,request,onClose) {
   const root=document.createElement("section");
@@ -272,11 +467,12 @@ export function mount(container,snapshot,request,onClose) {
       <h3 id="ok-title">Okun’s law calibrator</h3>
       <button type="button" id="ok-close">Back to chart</button>
     </header>
+    <div class="ok-workspace">
     <div class="ok-layout">
       <div class="ok-setup">
         <div class="ok-assumptions">
           <label>Base quarter<select id="ok-start"></select></label>
-          <label>Okun coefficient<input ${numeric} id="ok-coefficient" value="0.5" required></label>
+          <label>Closing quarter<select id="ok-horizon"></select></label>
           <div class="ok-anchor">
             <select id="ok-kind" aria-label="Base quarter gap type">
               <option value="output">Output gap (%)</option>
@@ -291,7 +487,7 @@ export function mount(container,snapshot,request,onClose) {
         <details id="ok-timing">
           <summary id="ok-timing-label">Convergence</summary>
           <label>Halfway (quarters)<input ${numeric} id="ok-half" value="8" required></label>
-          <label>At long run (quarters)<input ${numeric} id="ok-horizon" value="12" required></label>
+          <label>Okun coefficient<input ${numeric} id="ok-coefficient" value="0.5" required></label>
         </details>
         <div id="ok-results" aria-live="polite" aria-atomic="true">
           <span id="ok-asof"></span>
@@ -343,13 +539,17 @@ export function mount(container,snapshot,request,onClose) {
         <p>We estimate u* and annualized potential GDP growth (g*) for each quarter. Your GDP and unemployment forecasts and both long-run rates stay fixed.</p>
         <p>Many paths can fit the same forecasts. We minimize squared unemployment errors and smooth the two paths, letting g* move more freely than u*. Published and forecast unemployment rates get equal weight.</p>
         <p id="ok-explain"></p>
-        <p>We scale each rate’s distance from its long-run value by a smooth curve that falls from 1 to 0. Before scaling, a quarterly change of 0.025 pp in u* or 0.20 pp in g* carries the same cost as a 0.10 pp unemployment error. These are smoothing assumptions.</p>
-        <p>Edit any blue rate before the closing quarter to hold it fixed. We refit the other estimates to match Okun’s law each forecast quarter and close the output gap. We smooth changes relative to the glide in percentage points. Clear an edit to release it or restore the baseline to remove all edits.</p>
-        <p>Enter GDP growth through the closing quarter. The output gap compares forecast GDP with potential GDP. The closing unemployment gap is your forecast minus long-run u*. If the conditions conflict, we prioritize closing the output gap and flag discrepancies at two decimal places. Blank unemployment cells are excluded.</p>
+        <p>We smooth changes relative to a curve that reaches your long-run rates. A quarterly deviation of 0.025 pp in u* or 0.20 pp in g* costs as much as a 0.10 pp unemployment error in the baseline fit.</p>
+        <p>Edit any blue rate before the closing quarter to hold it fixed. We refit the other estimates to match Okun’s law each forecast quarter and close the output gap. Clear an edit to release it or restore the baseline to remove all edits.</p>
+        <p>Choose a closing quarter at least two quarters after the last GDP release. Enter GDP growth through that date. We target a zero output gap then. If unemployment differs from your long-run u*, we keep your forecast and flag the gap.</p>
+        <p>Real GDP (Y) and potential GDP (Y*) are in trillions of chained 2017 dollars at annual rates. The charts show 100 × (Y / Y* − 1) and the negative unemployment gap, u* − u. Missing unemployment rates leave a break in the line.</p>
         <p>Calculations stay in this tab.</p>
         <a href="https://www.imf.org/external/pubs/ft/wp/2014/wp1424.pdf#page=6" target="_blank" rel="noopener noreferrer">Gap equation · Ball, Jalles and Loungani (2014)</a>
       </details>
+    </div>
+    <section id="ok-charts" aria-label="Quarterly paths" hidden></section>
     </div>`;
+  const charts=quarterCharts(root);
   const get=id=>root.querySelector("#ok-"+id);
   const start=get("start"),gap=get("gap"),kind=get("kind"),coefficient=get("coefficient"),rows=get("rows");
   const {first,last,base}=baseQuarters(snapshot);
@@ -367,6 +567,10 @@ export function mount(container,snapshot,request,onClose) {
   }
   for (let q=first;q<=last;q++) start.add(new Option(quarter(q),String(q)));
   start.value=String(base);
+  const horizonSelect=get("horizon");
+  for (let t=2;t<=400;t++) horizonSelect.add(new Option(quarter(base+t),String(t)));
+  horizonSelect.value="12";
+  let preferredHalf=8;
   let defaultGap=null,useDefault=false;
   function selectGap() {
     defaultGap=kind.value==="output"?startingGap(snapshot,Number(start.value)):null;
@@ -418,7 +622,7 @@ export function mount(container,snapshot,request,onClose) {
     const longU=number(get("long-u").value), longG=number(get("long-g").value);
     const half=number(get("half").value,false),horizon=number(get("horizon").value,false);
     const timing=Number.isInteger(half) && Number.isInteger(horizon) && half>0 && half<horizon && horizon<=400;
-    get("timing-label").textContent=timing?"Halfway in "+half+" quarters · Long run "+quarter(base+horizon):"Convergence timing";
+    get("timing-label").textContent=timing?"Halfway by "+quarter(base+half)+" · β = "+coefficient.value:"Convergence and Okun coefficient";
     get("explain").textContent=timing?"Convergence starts in "+quarter(base)+
       ", the latest published GDP quarter. Each rate is halfway from its "+quarter(base)+" estimate to your long-run value in "+
       quarter(base+half)+". Both reach your values in "+quarter(base+horizon)+" and stay there.":"";
@@ -438,8 +642,9 @@ export function mount(container,snapshot,request,onClose) {
       }
       edits.push([q-base,k,value]);
     }
-    const result=timing && !editError && fit(values,{gap:initial,kind:kind.value,beta,annualized:annualized(),
-      longU,longG,half,horizon,history,edits});
+    const params={gap:initial,kind:kind.value,beta,annualized:annualized(),
+      longU,longG,half,horizon,history,edits,targetClosure:true};
+    const result=timing && !editError && fit(values,params);
     get("restore").hidden=!overrides.size;
     get("hint").textContent=overrides.size?"Edited rates stay fixed.":
       result?"Edit u* or g* to refit the remaining quarters.":
@@ -447,6 +652,11 @@ export function mount(container,snapshot,request,onClose) {
       "Enter rates in percent or paste two columns from Excel.";
     get("ustar").textContent=result?fmt(result.uStar):"—";
     get("growth").textContent=result?fmt(result.potentialGrowth):"—";
+    const points=result?chartPath(snapshot,Number(start.value),actual(Number(start.value),1),values,result,params):[];
+    // Keep the input columns still while a forecast is being corrected.
+    const workspace=root.querySelector(".ok-workspace");
+    if (points.length || path.length<=history) workspace.classList.toggle("ok-has-plots",!!points.length);
+    charts.update(points,closing);
     get("trend").hidden=!result;
     get("check").hidden=!result;
     if (result) {
@@ -459,6 +669,7 @@ export function mount(container,snapshot,request,onClose) {
           quarter(Number(start.value)+result.worstIndex+1)+".");
       }
       if (edits.length && result.missing) warnings.push("Blank unemployment forecasts can’t be checked.");
+      if (edits.length<overrides.size) warnings.push("Edits from the closing quarter onward are inactive.");
       const warning=unemployment===null || openOutput || openUR || warnings.length>0;
       get("warning").textContent=warnings.join(" ");
       get("check").classList.toggle("ok-warning",warning);
@@ -507,6 +718,7 @@ export function mount(container,snapshot,request,onClose) {
     else if (values.filter(([,u])=>u!==null).length<2) message="Include at least two quarters with both rates.";
     else if (editError) message=editError;
     else if (!result) message=edits.length?"Unable to fit these edits. Check the rates or restore the baseline.":"Check the coefficient and forecast rates.";
+    else if (!points.length) message="Real GDP levels are unavailable for this period.";
     else if (result.uStar<0 || result.uStar>100 || result.rates.some(([u])=>u<0 || u>100))
       message="These assumptions imply a u* outside 0–100%.";
     else if (result.n===2 && result.rmse<1e-6) message="Two quarters give an exact fit.";
@@ -550,6 +762,7 @@ export function mount(container,snapshot,request,onClose) {
   };
   root.addEventListener("input",e=>{
     if (e.target===gap) useDefault=false;
+    if (e.target===get("half")) preferredHalf=number(e.target.value,false);
     if (e.target.matches(".ok-rate")) {
       const input=e.target,q=periodOf(input.closest("tr"));
       const key=editKey(q,input.closest("td").cellIndex-3);
@@ -560,13 +773,15 @@ export function mount(container,snapshot,request,onClose) {
   });
   get("unit").onchange=()=>{saveDrafts();renderRows();};
   get("horizon").onchange=()=>{
-    const h=number(get("horizon").value,false);
-    if (Number.isInteger(h) && h>=2 && h<=400) {
-      for (const key of overrides.keys()) if (Math.floor(key/2)>=base+h) overrides.delete(key);
-    }
+    const h=Number(horizonSelect.value);
+    // A shorter horizon may precede the old halfway point. Keep the
+    // preferred setting for longer horizons and all edits by calendar date.
+    get("half").value=Number.isInteger(preferredHalf) && preferredHalf>0 && preferredHalf<h
+      ?preferredHalf:Math.max(1,Math.round(2*h/3));
     saveDrafts();renderRows();
   };
   rows.addEventListener("focusin",e=>{
+    if (e.target.matches("input")) charts.inspect(periodOf(e.target.closest("tr")));
     if (e.target.matches(".ok-rate")) {
       e.target.value=e.target.value.replace(/%$/,"");
       e.target.select();
@@ -631,5 +846,5 @@ export function mount(container,snapshot,request,onClose) {
   renderRows();
   container.append(root);
   container.classList.add("show-okun");
-  return {close() {root.remove();container.classList.remove("show-okun");}};
+  return {close() {charts.destroy();root.remove();container.classList.remove("show-okun");}};
 }

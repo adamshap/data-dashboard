@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {fit,pastedCells,baseQuarters,remaining,publishedQuarters,startingGap} from "../../assets/okun.mjs";
+import {fit,pastedCells,baseQuarters,remaining,publishedQuarters,startingGap,chartPath} from "../../assets/okun.mjs";
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
 const catalog={series:[{id:"real_gdp",through:"2026-09"}]};
@@ -127,6 +127,42 @@ for (const annualized of [true,false]) {
 }
 for (const edit of [[0,0,4],[12,1,2],[3,0,101],[6,1,-100],[2,1,NaN]])
   assert.equal(fit(constant,{...fixed,edits:[edit]}),null);
+// The user's closing date must constrain the fit even on an unedited path.
+// Recompute GDP in levels without using any model log-gap calculations.
+const start=2026*4+2;
+const snapshot={dates:["2026-09","2026-10","2026-11","2026-12"],series:[{
+  id:"real_gdp",level_unit:"Millions of chained (2017) dollars, SAAR",levels:[24665201,null,null,24800101]}]};
+for (const horizon of [2,4,7,12,16]) for (const annualized of [false,true]) {
+  const opts={...fixed,beta:.5,gap:1.2,kind:"output",history:0,annualized,
+    half:Math.floor(horizon*2/3),horizon,targetClosure:true};
+  const data=Array.from({length:horizon+2},(_,i)=>[annualized?2.1:.5,i===horizon-1?4.6:4.2]);
+  const result=fit(data,opts);
+  assert.ok(result && Math.abs(result.closing.output)<.0001);
+  close(result.closing.unemployment,.4);
+  const points=chartPath(snapshot,start,4.1,data,result,opts);
+  assert.equal(points.length,data.length+1);
+  close(points[0].yStar,24.665201/1.012);
+  close(points[0].output,1.2);
+  close(points[horizon].negativeGap,-.4);
+  close(points[horizon].output,result.closing.output);
+  assert.equal(points[horizon].q,start+horizon);
+  let y=24.665201,star=y/1.012;
+  for (const [i,[g,u]] of data.entries()) {
+    y*=annualized?(1+g/100)**.25:1+g/100;
+    star*=(1+result.rates[i][1]/100)**.25;
+    close(points[i+1].y,y);
+    close(points[i+1].yStar,star);
+    close(points[i+1].negativeGap,result.rates[i][0]-u);
+  }
+}
+const earlier={...fixed,gap:.3,kind:"unemployment",beta:.5,history:1,annualized:true,targetClosure:true};
+const historic=[[2.2,null],...constant];
+const plotted=chartPath(snapshot,start,4.1,historic,fit(historic,earlier),earlier);
+close(plotted[0].yStar,24.665201*Math.exp(.006));
+close(plotted[1].y,24.800101);
+assert.equal(plotted[0].uStar,null);
+assert.equal(plotted[1].negativeGap,null);
+assert.equal(plotted[1].u,null);
 const source={dates:["2025-10","2025-11","2025-12","2026-01","2026-02","2026-03","2026-04","2026-05","2026-06"],
   series:[{id:"unrate",through:"2026-05",rates:{reported:[null,4.5,4.4,4.3,4.4,4.2,4.2,4,null]}},
     {id:"real_gdp",through:"2025-12",rates:{three:[null,null,2]}}]};
