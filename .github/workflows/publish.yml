@@ -50,6 +50,7 @@ jobs:
           node automation/tests/test_definition_dismiss.js
           python -m unittest discover -s automation/tests -p test_browser_data.py
           node automation/tests/test_barometer_rendering.js
+          python -m unittest discover -s automation/tests -p test_dial_details.py
           node automation/tests/test_chart_styles.js
           node automation/tests/test_direct_series_labels.js
           node automation/tests/test_residualization_requests.js
@@ -125,6 +126,10 @@ jobs:
         id: release
         run: |
           release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # Carry forward only the readings that made it to the public site.
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
+            "https://econheatmap.org/assets/dial-details.json?before=$release" -o "$RUNNER_TEMP/previous-dials.json"
+          python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
           printf '%s\n' "$release" > _site/chart-genie-release.txt
           printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
           printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

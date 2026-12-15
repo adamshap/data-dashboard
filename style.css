@@ -1229,8 +1229,17 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .barometer-dial[role="button"] {cursor:pointer}
 .barometer-dial[role="button"]:focus:not(:focus-visible) {outline:none}
 .barometer-dial[role="button"]:focus-visible {outline:2px solid var(--dash-accent);outline-offset:3px}
-.dial-movement,.dial-accuracy {color:#536a78;font-size:13px}
-.dial-movement summary,.dial-accuracy summary {cursor:pointer;margin-inline:auto;width:fit-content;color:var(--dash-accent);font-weight:500;padding:4px 8px;min-height:28px}
+.dial-movement {color:#536a78;font-size:13px}
+.dial-movement summary {cursor:pointer;margin-inline:auto;width:fit-content;color:var(--dash-accent);font-weight:500;padding:4px 8px;min-height:28px}
+.barometer-history.show-updates > :is(.note,.barometer-history-chart,.barometer-history-tooltip) {display:none}
+.dial-views {display:flex;justify-content:center;gap:16px;margin:4px 0 6px}
+.dial-views button {appearance:none;cursor:pointer;border:0;border-bottom:1px solid transparent;border-radius:0;background:none;box-shadow:none;padding:5px 0;color:#566d7b;font:inherit;font-size:12px}
+.dial-views button[aria-pressed=true] {color:var(--dash-accent);border-bottom-color:currentColor;font-weight:600}
+.dial-updates {max-width:330px;margin:8px auto;font-size:12px;text-align:center;line-height:1.5;font-variant-numeric:tabular-nums}
+.dial-updates svg {display:block;width:100%;height:auto;color:#24766d;cursor:crosshair;touch-action:pan-y}
+.dial-updates svg text {font-size:12px;fill:#516979}
+.dial-updates .dial-stat {margin:6px 6px 0}
+.dial-updates .dial-stat strong {color:#206e65}
 .dial-detail {font-variant-numeric:tabular-nums;line-height:1.35;margin:5px auto 8px;max-width:330px}
 .dial-stat {display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding-block:2px;color:#26465c}
 .dial-stat strong {font-weight:600;white-space:nowrap}
@@ -1764,7 +1773,7 @@ body[data-dashboard="labor"] .series-categories { display:grid; grid-template-co
   .barometer-history summary { margin: 0; padding-inline: 0 12px; font-size: 12px; }
   .barometer-history[open] { grid-area: 3 / 1 / auto / -1; }
   .barometer-pair > .dial-movement {grid-area:3/1/auto/-1}
-  .dial-movement summary,.dial-accuracy summary {padding:5px 0;margin:0;font-size:12px}
+  .dial-movement summary {padding:5px 0;margin:0;font-size:12px}
   .dial-detail {max-width:none}
 }
 

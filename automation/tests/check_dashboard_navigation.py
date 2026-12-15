@@ -226,8 +226,14 @@ def check_forecast_periods(page, root):
         dial.press('Space')
         expect(comparison).to_be_hidden()
         card.locator('.barometer-history > summary').click()
-        card.locator('.dial-accuracy > summary').click()
-        expect(card.locator('.dial-accuracy')).to_contain_text('Mean absolute error')
+        updates = card.locator('.dial-updates')
+        expect(updates).to_be_visible()
+        expect(updates).to_contain_text(re.compile(r' PT|Tracking since'))
+        expect(card.locator('.barometer-history-chart')).to_be_hidden()
+        card.get_by_role('button', name='Longer history').click()
+        expect(card.locator('.barometer-history-chart')).to_be_visible()
+        card.get_by_role('button', name='Forecast updates').click()
+        expect(updates).to_be_visible()
         card.locator('.barometer-history > summary').click()
 
 

@@ -31,6 +31,96 @@
       return response.json();
     }).catch(error=>{detailsFile=null;throw error;});
   }
+  // Plot successive releases of one forecast, not the rolling backtest.
+  function renderUpdates(host,row,monthly) {
+    const points=row.updates||[];
+    const dates=points.map(([stamp])=>Date.parse(stamp));
+    const values=points.map(([,value])=>value);
+    const last=points.length-1;
+    const format=options=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",...options});
+    const day=format({month:"short",day:"numeric"});
+    const clock=format({hour:"numeric",minute:"2-digit"});
+    if (last<1) {
+      host.textContent=last===0 ? "Tracking since "+day.format(dates[0]) : "No earlier estimates yet.";
+      return;
+    }
+    const lo=Math.min(...values),hi=Math.max(...values);
+    const digits=row.unit==="k"?1:row.unit==="V/U"||monthly||hi-lo<.01?3:2;
+    const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
+    const rate=n=>Number(n.toFixed(digits)).toFixed(digits).replace("-","−")+suffix;
+    const duration=dates[last]-dates[0];
+    const x=t=>54+232*(t-dates[0])/duration;
+    const y=v=>hi===lo?56:96-80*(v-lo)/(hi-lo);
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("viewBox","0 0 300 124");
+    svg.setAttribute("tabindex","0");
+    svg.setAttribute("role","slider");
+    svg.setAttribute("aria-label","Forecast by update date");
+    svg.setAttribute("aria-valuemin","0");
+    svg.setAttribute("aria-valuemax",last);
+    const draw=(tag,attrs,content)=>{
+      const el=document.createElementNS(svg.namespaceURI,tag);
+      for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+      if (content!==undefined) el.textContent=content;
+      svg.append(el);
+      return el;
+    };
+    const labels=new Set();
+    for (const value of [hi,(lo+hi)/2,lo]) {
+      if (labels.has(rate(value))) continue;
+      labels.add(rate(value));
+      draw("line",{x1:54,x2:286,y1:y(value),y2:y(value),stroke:"#d7e1e7"});
+      draw("text",{x:47,y:y(value)+4,"text-anchor":"end"},rate(value));
+    }
+    const singleDay=day.format(dates[0])===day.format(dates[last]);
+    const axis=singleDay?clock:day;
+    for (const [t,anchor] of [[dates[0],"start"],[dates[last],"end"]])
+      draw("text",{x:x(t),y:118,"text-anchor":anchor},axis.format(t));
+    if (duration>4*86400000) draw("text",{x:170,y:118,"text-anchor":"middle"},day.format(dates[0]+duration/2));
+    draw("polyline",{points:dates.map((t,i)=>x(t)+","+y(values[i])).join(" "),
+      fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round"});
+    for (const [i,t] of dates.entries()) draw("circle",{cx:x(t),cy:y(values[i]),r:2.4,fill:"currentColor"});
+    const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
+    const caption=document.createElement("div");
+    caption.className="dial-stat";
+    const date=document.createElement("span"),value=document.createElement("strong");
+    caption.append(date,value);
+    host.replaceChildren(svg,caption);
+    let active=last;
+    function show(i) {
+      active=Math.max(0,Math.min(last,i));
+      const t=dates[active];
+      date.textContent=day.format(t)+" · "+clock.format(t)+" PT";
+      value.textContent=rate(values[active])+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
+      marker.setAttribute("cx",x(t));
+      marker.setAttribute("cy",y(values[active]));
+      svg.setAttribute("aria-valuenow",active);
+      svg.setAttribute("aria-valuetext",date.textContent+", "+value.textContent);
+    }
+    function inspect(event) {
+      const rect=svg.getBoundingClientRect();
+      const px=(event.clientX-rect.left)*300/rect.width;
+      const py=(event.clientY-rect.top)*124/rect.height;
+      // Intraday releases may be less than a pixel apart on the time axis.
+      // Favor a nearby dot, then fall back to the closest date.
+      let nearest=0,distance=Infinity,dot=-1,radius=12;
+      dates.forEach((t,i)=>{
+        const dx=Math.abs(x(t)-px),d=Math.hypot(dx,y(values[i])-py);
+        if (dx<distance) {nearest=i;distance=dx;}
+        if (d<radius) {dot=i;radius=d;}
+      });
+      show(dot<0?nearest:dot);
+    }
+    svg.onpointerdown=inspect;
+    svg.onpointermove=e=>{if (e.pointerType==="mouse" || e.buttons) inspect(e);};
+    svg.onpointerleave=e=>{if (e.pointerType==="mouse") show(last);};
+    svg.onblur=()=>show(last);
+    svg.onkeydown=e=>{
+      const index={ArrowLeft:active-1,ArrowDown:active-1,ArrowRight:active+1,ArrowUp:active+1,Home:0,End:last,Escape:last}[e.key];
+      if (Number.isInteger(index)) {e.preventDefault();show(index);}
+    };
+    show(last);
+  }
   function dialControls(root) {
     const history=root.querySelector(".barometer-history");
     const dial=root.querySelector(".barometer-dial");
@@ -41,15 +131,25 @@
       return el;
     };
     const movement=make("details","","dial-movement");
-    const accuracy=make("details","","dial-accuracy");
     const body=make("div","","dial-detail");
-    const score=make("div","","dial-detail");
+    const views=make("div","","dial-views");
+    const recent=make("button","Forecast updates"),long=make("button","Longer history");
+    recent.type=long.type="button";
+    views.append(recent,long);
+    const updates=make("div","","dial-updates");
     movement.id=root.id+"-movement";
     movement.append(make("summary","What moved the dial?"),body);
-    accuracy.append(make("summary","Forecast accuracy"),score);
-    history.append(movement,accuracy);
-    const historySummary=history.querySelector("summary");
-    historySummary.setAttribute("aria-label","History, dial changes and forecast accuracy");
+    history.querySelector("summary").after(views,updates);
+    history.append(movement);
+    function chooseView(showRecent) {
+      recent.setAttribute("aria-pressed",String(showRecent));
+      long.setAttribute("aria-pressed",String(!showRecent));
+      updates.hidden=!showRecent;
+      history.classList.toggle("show-updates",showRecent);
+    }
+    recent.onclick=()=>{chooseView(true);populate();};
+    long.onclick=()=>chooseView(false);
+    chooseView(true);
     dial.setAttribute("role","button");
     dial.setAttribute("tabindex","0");
     dial.setAttribute("aria-controls",movement.id);
@@ -76,17 +176,21 @@
     let current;
     async function populate() {
       const expected=current;
-      if (!expected || (!movement.open && !accuracy.open)) return;
-      body.textContent=score.textContent="Loading…";
+      if (!expected || (!movement.open && (!history.open || updates.hidden))) return;
+      body.textContent=updates.textContent="Loading…";
       try {
-        const file=await readDetails();
+        const matches=r=>r && r.date===expected.date && Math.abs(r.value-expected.value)<=1e-6;
+        const request=readDetails();
+        let row=(await request)[expected.key];
         if (expected!==current) return;
-        const row=file[expected.key];
-        if (!row || row.date!==expected.date || Math.abs(row.value-expected.value)>1e-6) {
-          detailsFile=null;
-          throw Error("Data changed");
+        if (!matches(row)) {
+          // Open tabs can receive a new reading while the previous detail file is cached.
+          if (detailsFile===request) detailsFile=null;
+          row=(await readDetails())[expected.key];
+          if (expected!==current) return;
+          if (!matches(row)) throw Error("Data changed");
         }
-        const {unit,stats}=row;
+        const {unit}=row;
         const digits=unit==="k"?1:unit==="V/U" || expected.key.endsWith("/now") ||
           Math.abs(row.value-row.previous)<.01?3:2;
         const amount=(n,signed=false,level=false)=>{
@@ -110,34 +214,31 @@
         line(body,"Change",amount(delta,true));
         for (const [label,change] of row.drivers) line(body,label,amount(change,true));
         if (row.note) body.append(make("p",row.note));
-        score.replaceChildren();
-        if (!stats) {score.textContent="No matching releases yet.";return;}
-        const range=stats.start?" · "+period(stats.start)+" – "+period(stats.end):"";
-        score.append(make("p","Historical backtest · "+stats.n+" observations"+range));
-        line(score,"Mean absolute error",amount(stats.mae));
-        line(score,"Root mean squared error",amount(stats.rmse));
-        if (Number.isFinite(stats.consensus)) line(score,"Consensus MAE",amount(stats.consensus));
-        score.append(make("p",stats.basis));
+        if (history.open && !updates.hidden) renderUpdates(updates,row,expected.key.endsWith("/now"));
       } catch {
-        if (expected===current) body.textContent=score.textContent="Details unavailable for this reading.";
+        if (expected===current) body.textContent=updates.textContent="Details unavailable for this reading.";
       }
     }
     history.addEventListener("toggle",()=>{
-      if (history.open && !history.contains(movement)) accuracy.before(movement);
-      if (!history.open) {accuracy.open=false;movement.open=false;}
+      if (history.open) {
+        if (!history.contains(movement)) history.append(movement);
+        populate();
+      } else movement.open=false;
     });
     movement.addEventListener("toggle",()=>{
       dial.setAttribute("aria-expanded",String(movement.open));
-      if (movement.open) {accuracy.open=false;populate();}
-      else if (!history.contains(movement)) accuracy.before(movement);
-    });
-    accuracy.addEventListener("toggle",()=>{
-      if (accuracy.open) {movement.open=false;populate();}
+      if (movement.open) populate();
+      else if (!history.contains(movement)) history.append(movement);
     });
     return (key,date,value)=>{
+      if (current?.key===key && current.date===date && current.value===value) return;
+      // Closed disclosures can become visible before the browser dispatches toggle.
+      // Discard the previous measure immediately, even while History is collapsed.
+      updates.replaceChildren();
+      body.replaceChildren();
       current=Number.isFinite(value)?{key,date,value}:null;
       if (current) populate();
-      else {movement.open=false;accuracy.open=false;}
+      else movement.open=false;
     };
   }
   async function readBarometer(file, version, cache) {

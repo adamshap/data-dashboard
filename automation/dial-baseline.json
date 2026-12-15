@@ -1,0 +1,88 @@
+{
+  "release": "49472051938-1",
+  "observedUTC": "2026-12-15T05:59:06Z",
+  "versions": {
+    "monthly": "23517958b038f91134ce",
+    "forward": "06dd25ec3d4e8f77311e",
+    "activity-barometer": "8861ec8f0d27ce65a5f1",
+    "gdp-forecast-barometer": "b155a3a69a368d353485",
+    "gdp-year-forecast-barometer": "ca83fcdfbd2765d363be",
+    "employment-barometer": "5efca2712442db0b1270",
+    "wage-barometer": "a98d35db524d0af90500",
+    "tightness-barometer": "a98d35db524d0af90500"
+  },
+  "readings": {
+    "activity-barometer": {
+      "period": "2026Q4",
+      "value": 2.398538
+    },
+    "core/12": {
+      "period": "2027-10",
+      "value": 3.318557
+    },
+    "core/3": {
+      "period": "2027-01",
+      "value": 3.164441
+    },
+    "core/now": {
+      "period": "2026-11",
+      "value": 0.230892
+    },
+    "core_cpi/12": {
+      "period": "2027-11",
+      "value": 3.430578
+    },
+    "core_cpi/3": {
+      "period": "2027-02",
+      "value": 3.250046
+    },
+    "core_cpi/now": {
+      "period": "2026-12",
+      "value": 0.212154
+    },
+    "cpi/12": {
+      "period": "2027-11",
+      "value": 3.458896
+    },
+    "cpi/3": {
+      "period": "2027-02",
+      "value": 3.514887
+    },
+    "cpi/now": {
+      "period": "2026-12",
+      "value": 0.105764
+    },
+    "employment-barometer": {
+      "period": "2026-12",
+      "value": 149.711121
+    },
+    "gdp-forecast-barometer": {
+      "period": "2027Q1",
+      "value": 2.143051
+    },
+    "gdp-year-forecast-barometer": {
+      "period": "2027Q4",
+      "value": 2.152897
+    },
+    "headline/12": {
+      "period": "2027-10",
+      "value": 3.230673
+    },
+    "headline/3": {
+      "period": "2027-01",
+      "value": 3.011418
+    },
+    "headline/now": {
+      "period": "2026-11",
+      "value": 0.035405
+    },
+    "tightness-barometer": {
+      "period": "2027-03",
+      "value": 1.045393
+    },
+    "wage-barometer": {
+      "period": "2026Q4",
+      "value": 3.172822
+    }
+  }
+}

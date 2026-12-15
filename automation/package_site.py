@@ -152,7 +152,7 @@ def package(output):
                     h: model.get('importance', {}) for h, model in forecasts_by_measure[measure].items()
                 }
                 nowcasts[measure] = record
-            build_dial_details(ROOT,output,nowcasts,forecasts_by_measure,live_terms,past_terms,first_releases,labor_source)
+            build_dial_details(ROOT,output,nowcasts,forecasts_by_measure,live_terms,past_terms,labor_source)
             # Give open tabs a versioned copy of the same payload as first paint.
             manifests = json.loads(packaged_manifests)
             manifests['']['nowcasts'] = write_content(output, nowcasts)

@@ -2,38 +2,68 @@
 from collections import defaultdict
 import json
 import math
-from statistics import mean
+from datetime import datetime, timezone
+from hashlib import sha256
 
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS
 from industry_ppi import INDUSTRIES
 
 
-def scores(pairs, basis):
-    # One observation per target. A later estimate for the same quarter replaces
-    # the earlier one instead of giving that quarter more weight.
-    matched = {period: (forecast, actual) for period, forecast, actual in pairs
-               if actual is not None and math.isfinite(actual) and math.isfinite(forecast)}
-    if not matched:
-        return None
-    errors = [forecast-actual for forecast, actual in matched.values()]
-    return dict(n=len(errors), start=min(matched), end=max(matched), basis=basis,
-                mae=mean(map(abs, errors)), rmse=math.sqrt(mean(e*e for e in errors)))
+def model_versions(root):
+    # Pin the forecasting code and model specifications, not the input snapshots
+    # or fitted weights. Scheduled data updates should not restart the chart.
+    gdp = ("gdp_consensus.py", "gdp_survey.py")
+    labor = ("labor_barometers.py", "model_input_order.py", "activity_barometer.py")
+    sources = {
+        "monthly": ("pce_nowcast.py", "pce_components.py", "inflation_bridge_inputs.py",
+                    "pce_wti.py", "industry_ppi.py", "inflation_breadth_ids.py"),
+        "forward": ("barometer.py", "barometer-config.json", "pce_nowcast.py",
+                    "pce_wti.py", "industry_ppi.py", "inflation_breadth_ids.py"),
+        "activity-barometer": gdp + ("gdp_nowcast.py", "gdp_release_nowcast.py"),
+        "gdp-forecast-barometer": gdp,
+        "gdp-year-forecast-barometer": gdp + ("gdp_year_forecast.py",),
+        "employment-barometer": labor + ("employment_barometer.py",),
+        "wage-barometer": labor,
+        "tightness-barometer": labor,
+    }
+    def digest(files):
+        contents = [(root/"automation"/f).read_text(encoding="utf-8") for f in files]
+        return sha256("\0".join(contents).encode()).hexdigest()[:20]
+    return {key:digest(files) for key,files in sources.items()}
 
 
-def forward_scores(rows, dates, monthly, horizon):
-    """Use the forward window on the dial, including SA CPI at both horizons."""
-    pairs = []
-    for row in rows:
-        if row["target_end"] not in dates:
-            continue
-        i = dates.index(row["date"])
-        j = dates.index(row["target_end"])
-        window = monthly[i+1:j+1]
-        if j-i != horizon or len(window) != horizon or any(x is None for x in window):
-            continue
-        growth = 100*(math.prod(1+x/100 for x in window)**(12/horizon)-1)
-        pairs.append((row["target_end"], row["value"], growth))
-    return scores(pairs, "Revised prices · "+str(horizon)+"-month growth"+(" annualized" if horizon==3 else ""))
+def family(key):
+    if "/" not in key:
+        return key
+    return "monthly" if key.endswith("/now") else "forward"
+
+
+def forecast_updates(row, previous, timestamp):
+    """Only retain real readings for the same target. Never substitute backtest points."""
+    points = []
+    if previous.get("period") == row["period"] and previous.get("modelVersion") == row["modelVersion"]:
+        for date, value in previous.get("updates", []):
+            if (isinstance(date, str) and date < timestamp and
+                    (not points or date > points[-1][0]) and math.isfinite(value)):
+                points.append([date, value])
+    value = round(row["value"], 6)
+    if not points or points[-1][1] != value:
+        points.append([timestamp, value])
+    return points
+
+
+def seed_updates(root, rows):
+    baseline = json.loads((root / "automation/dial-baseline.json").read_bytes())
+    versions = model_versions(root)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for key, row in rows.items():
+        group = family(key)
+        row["modelVersion"] = versions[group]
+        prior = baseline["readings"].get(key)
+        previous = {} if not prior else dict(period=prior["period"],
+            modelVersion=baseline["versions"][group],
+            updates=[[baseline["observedUTC"],prior["value"]]])
+        row["updates"] = forecast_updates(row, previous, stamp)
 
 
 def summarize(terms, labels, delta):
@@ -68,14 +98,14 @@ def target(row):
     return row.get("target_period",row.get("target_end",row["date"]))
 
 
-def details(previous, current, terms, labels, stats, note, unit="pp"):
+def details(previous, current, terms, labels, note="", unit="pp"):
     delta = current["value"]-previous["value"]
     return dict(previous=previous["value"], value=current["value"], date=current["date"],
                 priorDate=previous["date"], period=target(current), priorPeriod=target(previous),
-                drivers=summarize(terms,labels,delta) if terms else [], stats=stats, note=note, unit=unit)
+                drivers=summarize(terms,labels,delta) if terms else [], note=note, unit=unit)
 
 
-def build(root, output, nowcasts, forecasts, live_terms, past_terms, releases, labor):
+def build(root, output, nowcasts, forecasts, live_terms, past_terms, labor):
     def read(name):
         return json.loads((root/(name+".json")).read_bytes())
     data=read("data")
@@ -89,54 +119,25 @@ def build(root, output, nowcasts, forecasts, live_terms, past_terms, releases, l
         if estimate.get("period") and estimate["history"]:
             history=[dict(date=row["date"],value=100*math.expm1(math.log1p(row["value"]/100)/12))
                      for row in estimate["history"] if row["date"]<estimate["period"]]
-            stats=scores(((row["date"],row["value"],releases[measure][row["date"]][1]) for row in history),
-                         "First release · monthly change")
             if history:
                 old,new=past_terms[measure],live_terms[measure]
                 changes={key:new.get(key,0)-old.get(key,0) for key in new.keys()|old.keys()}
                 current=dict(date=estimate["period"],value=estimate["monthly"])
-                result[measure+"/now"]=details(history[-1],current,changes,labels,stats,"")
+                result[measure+"/now"]=details(history[-1],current,changes,labels)
         for h,record in bundle.items():
             rows=record["history"]
-            stats=forward_scores(rows,data["dates"],series[measure]["rates"]["monthly"],int(h))
-            result[measure+"/"+h]=details(*rows[-2:],record.get("movement"),labels,stats,
+            result[measure+"/"+h]=details(*rows[-2:],record.get("movement"),labels,
                 "" if record.get("movement") else "Individual contributions weren’t saved for these readings.")
 
-    labor_series={row["id"]:row for row in labor["series"]}
-    gdp=read("spending-data")
-    gdp_rates=next(row["rates"]["three"] for row in gdp["series"] if row["id"]=="real_gdp")
-    def quarter_rates(dates,rates):
-        return {date[:4]+"Q"+str(int(date[-2:])//3):v for date,v in zip(dates,rates)
-                if int(date[-2:])%3==0 and v is not None}
-    actuals={
-        "activity":quarter_rates(gdp["dates"],gdp_rates),
-        "wage":quarter_rates(labor["dates"], labor_series["eciwag"]["rates"]["three"]),
-        "tightness":dict(zip(labor["dates"],labor_series["vacancy_unemployment"]["rates"]["reported"])),
-    }
     for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
         rows=record["history"]
         prior,last=rows[-2:]
         terms=record.get("movement")
         note=""
-        if kind in actuals:
-            basis={"activity":"Revised GDP · last estimate per quarter","wage":"Revised ECI · last estimate per quarter",
-                   "tightness":"Revised vacancies per unemployed worker"}[kind]
-            stats=scores(((target(row),row["value"],actuals[kind].get(target(row))) for row in rows),basis)
-        elif kind=="employment":
-            state=read("automation/employment-barometer-state")
-            diag=state["diagnostics"]
-            stats=None
-            if [(r["date"],r["value"]) for r in state["history"]]==[(r["date"],r["value"]) for r in rows]:
-                stats=dict(n=diag["months"],mae=diag["mae"],rmse=diag["rmse"],basis="First-release payroll changes")
-            if prior["mode"]!=last["mode"]:
-                note=("The model switched to labor indicators alone. The earlier estimate included survey consensus."
-                      if last["consensus"] is None else "Survey consensus is now available and the model estimates the payroll surprise.")
-        else:
-            diag=record["diagnostics"]
-            stats=dict(n=diag["holdout"]["quarters"],start=diag["start"],end=diag["end"],
-                       basis="First-release GDP · holdout",**diag["holdout"]["model"],
-                       consensus=diag["holdout"]["consensus"]["mae"])
+        if kind=="employment" and prior["mode"]!=last["mode"]:
+            note=("The model switched to labor indicators alone. The earlier estimate included survey consensus."
+                  if last["consensus"] is None else "The latest forecast now includes survey consensus.")
         if kind=="activity" or kind.startswith("gdp") or (kind=="employment" and not terms and
                 all(row.get("consensus") is not None for row in (last,prior))):
             terms={"Survey consensus":last["consensus"]-prior["consensus"],
@@ -144,5 +145,23 @@ def build(root, output, nowcasts, forecasts, live_terms, past_terms, releases, l
         if not terms and not note:
             note="A breakdown by indicator is unavailable for these readings."
         unit={"employment":"k","tightness":"V/U"}.get(kind,"pp")
-        result[kind+"-barometer"]=details(prior,last,terms,labels,stats,note,unit)
+        result[kind+"-barometer"]=details(prior,last,terms,labels,note,unit)
+    seed_updates(root, result)
     (output/"assets/dial-details.json").write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
+
+
+def carry_forward(path, previous):
+    """Advance from the last public release, ignoring failed or cancelled builds."""
+    rows = json.loads(path.read_bytes())
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for key, row in rows.items():
+        old = previous.get(key, {})
+        if old.get("updates"):
+            row["updates"] = forecast_updates(row, old, stamp)
+    path.write_text(json.dumps(rows, allow_nan=False, separators=(",",":")), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+    import sys
+    carry_forward(Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_bytes()))
