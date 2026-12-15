@@ -12,6 +12,12 @@ from inflation_bridge_inputs import BridgePanel
 
 
 class IndustryTests(unittest.TestCase):
+    def test_release_download_codes(self):
+        import update_all
+        self.assertEqual(update_all.BLS_CODES, BLS_CODES)
+        self.assertEqual(set(update_all.BLS_CODES), set(CODES.values()))
+        self.assertTrue(set(update_all.CPI_CODES).isdisjoint(BLS_CODES))
+
     def test_dashboard_and_forecasts(self):
         snapshot = json.loads((ROOT / "data.json").read_bytes())
         items = {s["id"]:s for s in snapshot["series"]}

@@ -47,8 +47,8 @@ BLS_SPECS=[
     ('cpi_oer','Owners’ equivalent rent CPI','CUSR0000SEHC','CUUR0000SEHC','CUSR0000SEHC / CUUR0000SEHC'),
 ]
 BLS_FRED='https://fred.stlouisfed.org/release?rid=10'
-BLS_CODES=[code for s in BLS_SPECS for code in s[2:4]]
-BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_CODES[i:i+10]) for i in range(0,len(BLS_CODES),10)]
+CPI_CODES=[code for s in BLS_SPECS for code in s[2:4]]
+BLS_URLS=['https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(CPI_CODES[i:i+10]) for i in range(0,len(CPI_CODES),10)]
 BEA_SURVEY='https://apps.bea.gov/national/Release/XLS/Survey/Section2All_xls.xlsx'
 SF_DATA='https://www.frbsf.org/wp-content/uploads/cyclical-acyclical-core-pce-data.xlsx'
 SD_DATA='https://adamshap.github.io/supply-demand-webapp/supply_demand_ambiguous.csv'
