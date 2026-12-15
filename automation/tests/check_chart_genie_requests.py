@@ -66,6 +66,8 @@ def check_result(result, expected):
         "selected": sorted(result["selected"]) == sorted(expected.get("selected", [])),
         "rendered": set(result["rendered"]) == set(expected.get("rendered", [])),
         "message": all(part in result["message"] for part in expected.get("message", [])),
+        "relativeIds": sorted(item["ids"] for item in result["analyses"] if item["kind"] == "relative")
+                       == sorted([key] for key in expected.get("relativeIds", [])),
         "analysis": any(all(item.get(key) == value for key, value in expected.get("analysis", {}).items())
                         for item in result["analyses"]),
         "rates": all(result["rates"].get(key) == value for key, value in expected.get("rates", {}).items()),

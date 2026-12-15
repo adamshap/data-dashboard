@@ -6398,7 +6398,7 @@ function findCommandSeries(text,items,unchecked) {
   // A Treasury maturity identifies the instrument, so leave it intact before parsing rates.
   const instrument=financeSeriesNames.get(rawKey);
   if (instrument && items.includes(instrument)) return {series:instrument};
-  const exactAggregate={cpi:"cpi","industrial production":"industrial_production"};
+  const exactAggregate={cpi:"cpi",ppi:"ppi","industrial production":"industrial_production"};
   const rawTopic=matchingTopicKey(rawKey);
   const {name,rate,conflictingRates}=rawTopic && !exactAggregate[rawKey] ? {name:operand} : ChartCommands.seriesQuery(operand);
   if (conflictingRates) return {error:"Choose one rate per series."};
@@ -12213,6 +12213,32 @@ async function executeChartCommand(input,prepared) {
   if (command.months && !["range","compare","namedGap"].includes(command.action))
     command.period=recentCommandPeriod(command.months);
   if (command.allPlotted) return transformPlottedSeries(command);
+  if (command.action==="overlay" && ["relative","relativeTrailing"].includes(command.kind) &&
+      command.series && !command.other && /,|\s+(?:and|plus|&|\+|vs\.?|versus)\s+/i.test(command.series)) {
+    // Resolve complete names first so "food and energy" stays together.
+    const names=command.series.replace(/\s+(?:&|\+|vs\.?|versus)\s+/gi," and ");
+    const matches=chartOverlayList(names,data.series);
+    const missing=matches.find(match=>match.error);
+    if (missing) return missing;
+    if (matches.length>1) {
+      const ids=matches.map(match=>match.series.id);
+      if (new Set(ids).size!==ids.length) return {error:"Choose different series for this comparison."};
+      if (ids.length>5) return {error:"Choose up to five series for this comparison."};
+      const current=ids.every(id=>selected.includes(id)) && !/^(?:show|plot|graph|chart|display|compare)\b/i.test(input.trim());
+      if (!current) {
+        if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load the requested series."};
+        chartAnalysis.length=0;
+      }
+      for (const {series,rate} of matches) {
+        const desired=rate || command.rate || (!current && "year");
+        const resolved=desired && commandRateChoice(series,desired);
+        if (resolved) chartRates[series.id]=resolved;
+      }
+      draw();
+      return transformPlottedSeries({...command,series:undefined,count:ids.length},
+        chart.data.datasets.filter(d=>!d.isAnalysis && ids.includes(d.seriesId)));
+    }
+  }
   if (command.action==="overlay" && intent==="transform" && command.series && !command.other) {
     const scoped=await plottedTransformTarget(command,input);
     if (scoped?.error) return scoped;

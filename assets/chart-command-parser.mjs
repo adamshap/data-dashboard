@@ -10297,7 +10297,7 @@ function correctRelationSpelling(text) {
   );
 }
 function normalizeRequestPhrasing(text) {
-  return text.trim().replace(/^(?:(?:now|then|but|please|pls|plz)[,]? +|(?:can|could|would) (?:you|u) +)+/i, "").replace(/^(?:gimme|let me see|pull up|show me) +/i, "show ").replace(/^(?:throw|add) in +/i, "add ").replace(/^((?:add|include|overlay) .+\b(?:less|ex|excluding|without)\b.+?) (?:on|to|onto) (?:the same|this|the current) (?:chart|plot|graph)(?: (?:please|pls|plz))?[?.!]*$/i, "$1").replace(/,? (?:please|pls|plz)[.!?]*$/i, "").replace(/^also (?=add\b)/i, "").replace(
+  return text.trim().replace(/^(?:(?:now|then|but|please|pls|plz)[,]? +|(?:can|could|would) (?:you|u) +)+/i, "").replace(/^(?:gimme|let me see|pull up|show me) +/i, "show ").replace(/^(?:throw|add) in +/i, "add ").replace(/\b(?:rel\.? to|deviations? from|gaps? from|(?:vs\.?|versus)(?= their )) (?=(?:(?:their|its|the) )?(?:own )?(?:pre[- ]?(?:pandemic|covid)|\d{4}).*\b(?:avgs?|averages?|means?)\b)/i, "relative to ").replace(/^((?:add|include|overlay) .+\b(?:less|ex|excluding|without)\b.+?) (?:on|to|onto) (?:the same|this|the current) (?:chart|plot|graph)(?: (?:please|pls|plz))?[?.!]*$/i, "$1").replace(/,? (?:please|pls|plz)[.!?]*$/i, "").replace(/^also (?=add\b)/i, "").replace(
     /^((?:(?:please|pls|plz|(?:can|could|would) (?:you|u)) )*)(plt|grph|cmp|scat|norm|dtrnd|ad)(?= )/i,
     (_, prefix, word) => prefix + { plt: "plot", grph: "graph", cmp: "compare", scat: "scatter", norm: "normalize", dtrnd: "detrend", ad: "add" }[word.toLowerCase()]
   ).replace(/^comp (?=.+ (?:v\.?|vs\.?|versus|against|with) .+)/i, "compare ").replace(/\bv\s+u(?=\s+ratio\b)/gi, "V/U").replace(
@@ -10422,6 +10422,10 @@ var browser_parser_default = {
       if (choice?.selected) phrased = choice.selected;
       const shortEdit = shortChartEdit(phrased);
       if (shortEdit) return shortEdit;
+      if (/\b(?:relative to|minus)\b.*\b(?:avgs?|averages?|means?)\b/i.test(phrased)) {
+        const benchmark = import_chart_commands2.default.parse(phrased);
+        if (benchmark?.kind === "relative" && benchmark.series && /,|\s(?:and|plus|&|\+|vs\.?|versus)\s/i.test(benchmark.series)) return benchmark;
+      }
       const namedFinance = import_financial_interpret2.default.financialNameRequest(phrased);
       if (namedFinance) return namedFinance;
       const pair = phrased.match(/^put (.+?) and (.+?) on (?:the same|one|a single) (?:chart|graph|plot|axis)\b(.*)$/i);
