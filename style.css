@@ -1243,7 +1243,8 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .dial-detail {font-variant-numeric:tabular-nums;line-height:1.35;margin:5px auto 8px;max-width:330px}
 .dial-stat {display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding-block:2px;color:#26465c}
 .dial-stat strong {font-weight:600;white-space:nowrap}
-.dial-comparison {padding-bottom:5px;margin-bottom:5px;border-bottom:1px solid #26465c24}
+.dial-comparison:not(:only-child) {padding-bottom:5px;margin-bottom:5px;border-bottom:1px solid #26465c24}
+.dial-comparison:only-child {text-align:center}
 .dial-comparison .dial-stat:first-child,
 .dial-comparison .dial-stat:first-child strong {font-weight:400;font-size:12px;color:#546c7c}
 .dial-comparison + .dial-stat {font-weight:600;margin-bottom:4px}

@@ -47,7 +47,6 @@ def package(output):
     methods = {key: {} for key in MEASURES}
     historical_inputs = BridgePanel(snapshot, first_releases)
     live_terms = {key: {} for key in MEASURES}
-    past_terms = {key: {} for key in MEASURES}
     estimates = {measure: forecast(snapshot, measure=measure, weights=weights[measure], input_dates=input_dates[measure],
                                   method=methods[measure],terms=live_terms[measure]) for measure in MEASURES if measure != "headline"}
     estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"], input_dates=input_dates["headline"],
@@ -122,7 +121,7 @@ def package(output):
                 html = html.replace('NOWCAST_ANNUALIZED','Annualized monthly nowcasts')
                 html = html.replace('NOWCAST_PERIOD','').replace('NOWCAST_READING','—').replace('role="status" hidden></p>','role="status">No current estimate available.</p>',1)
                 html = html.replace('x2="NOWCAST_X" y2="NOWCAST_Y"','visibility="hidden" x2="240" y2="45"')
-            scores, _ = evaluate_pce_nowcast(panel=historical_inputs,latest_terms=past_terms["headline"])
+            scores, _ = evaluate_pce_nowcast(panel=historical_inputs)
             complete = scores["CPI and PPI"]
             targets = first_releases["headline"]
             history = [(month, annualize(targets[month][1]+error)) for month, error, _ in complete]
@@ -135,7 +134,7 @@ def package(output):
             nowcasts = {}
             for measure, rows in estimates.items():
                 historical = history if measure == "headline" else evaluate_measure(
-                    measure,first_releases,panel=historical_inputs,latest_terms=past_terms[measure])
+                    measure,first_releases,panel=historical_inputs)
                 record = {"history": [dict(date=day, value=round(value,4), position=nowcast_position(value))
                                       for day, value in historical]}
                 if rows:
@@ -152,7 +151,7 @@ def package(output):
                     h: model.get('importance', {}) for h, model in forecasts_by_measure[measure].items()
                 }
                 nowcasts[measure] = record
-            build_dial_details(ROOT,output,nowcasts,forecasts_by_measure,live_terms,past_terms,labor_source)
+            build_dial_details(ROOT,output,nowcasts,forecasts_by_measure,live_terms)
             # Give open tabs a versioned copy of the same payload as first paint.
             manifests = json.loads(packaged_manifests)
             manifests['']['nowcasts'] = write_content(output, nowcasts)

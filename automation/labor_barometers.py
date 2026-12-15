@@ -133,17 +133,18 @@ def stable_digest(data,cutoff):
     return hashlib.sha256(json.dumps(series,sort_keys=True).encode()).hexdigest()
 
 
-def labor_movement(model,active,X,features,rows):
-    """Compare input rows under the same fitted trees. Combine lags by series."""
+def labor_terms(model,active,current,features,value):
+    """Save the current tree prediction's signed components, combining lags by series."""
     from xgboost import DMatrix
-    pair=DMatrix(X[-2:,active],nthread=1)
-    effects=model.get_booster().predict(pair,pred_contribs=True)
-    movement={}
-    for name,change in zip(np.array(features)[active],effects[1,:-1]-effects[0,:-1],strict=True):
+    sample=DMatrix(current[:,active],nthread=1)
+    effects=model.get_booster().predict(sample,pred_contribs=True)[0]
+    terms={}
+    for name,effect in zip(np.array(features)[active],effects[:-1],strict=True):
         key=name.split(':')[0]
-        movement[key]=movement.get(key,0.)+float(change)
-    movement["Model refit"]=rows[-1]['value']-rows[-2]['value']-sum(movement.values())
-    return movement
+        terms[key]=terms.get(key,0.)+float(effect)
+    # Include the tree bias, floating-point rounding and any floor on tightness.
+    terms["Model baseline"]=value-sum(terms.values())
+    return terms
 
 
 def build(data,version,as_of,productivity_raw,destination,rebuild=False):
@@ -205,7 +206,7 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
             benchmark=rows[-1]['benchmark'],benchmark_source=benchmark_source if kind=='wage' else dict(value=1),
             value=rows[-1]['value'],position=rows[-1]['position'],scale=scale,history=rows,
             methodology='Expanding-window XGBoost with all dashboard labor indicators and 12 monthly lags. Historical readings use revised data and approximate release lags, not real-time vintages.')
-        public['movement']=labor_movement(model,active,X,features,rows)
+        public['contributions']=labor_terms(model,active,X[-1:],features,value)
         cutoff=str(dates[-1]-12)
         state.update(signature=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],stable_cutoff=cutoff,stable_sha256=stable_digest(model_data,cutoff),diagnostics=diagnostic,predictors=specs)
         atomic_json(state_path,state);atomic_json(output,public);reports[kind]=public

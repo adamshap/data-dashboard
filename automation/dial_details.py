@@ -29,7 +29,15 @@ def model_versions(root):
     def digest(files):
         contents = [(root/"automation"/f).read_text(encoding="utf-8") for f in files]
         return sha256("\0".join(contents).encode()).hexdigest()[:20]
-    return {key:digest(files) for key,files in sources.items()}
+    # These exact builds added component reporting without changing any estimator.
+    # Keep the Dec 14 series intact. Any subsequent source change gets a new ID.
+    reporting_only = {
+        "02c005cbf04979539cc3": "06dd25ec3d4e8f77311e",
+        "965372dc62ca40b6e328": "a98d35db524d0af90500",
+        "d9e97f2fd7bdc50e6d3e": "5efca2712442db0b1270",
+    }
+    versions = {key:digest(files) for key,files in sources.items()}
+    return {key:reporting_only.get(version,version) for key,version in versions.items()}
 
 
 def family(key):
@@ -41,14 +49,14 @@ def family(key):
 def forecast_updates(row, previous, timestamp):
     """Only retain real readings for the same target. Never substitute backtest points."""
     points = []
+    current = round(row["value"], 6)
     if previous.get("period") == row["period"] and previous.get("modelVersion") == row["modelVersion"]:
         for date, value in previous.get("updates", []):
-            if (isinstance(date, str) and date < timestamp and
+            if (isinstance(date, str) and (date < timestamp or (date == timestamp and value == current)) and
                     (not points or date > points[-1][0]) and math.isfinite(value)):
                 points.append([date, value])
-    value = round(row["value"], 6)
-    if not points or points[-1][1] != value:
-        points.append([timestamp, value])
+    if not points or points[-1][1] != current:
+        points.append([timestamp, current])
     return points
 
 
@@ -70,12 +78,8 @@ def summarize(terms, labels, delta):
     grouped = defaultdict(float)
     for key, value in sorted(terms.items()):
         key=key.removesuffix("_target")
-        if key in ("commodity_wti", "MCOILWTICO"):
-            label = "WTI oil"
-        elif key in ("commodity_brent", "MCOILBRENTEU"):
-            label = "Brent oil"
-        elif key == "Model refit":
-            label = "Model update"
+        if key in ("commodity_wti", "MCOILWTICO", "commodity_brent", "MCOILBRENTEU"):
+            label = "Oil prices"
         elif "breadth" in key:
             label = ("CPI" if "cpi" in key else "PCE")+" breadth"
         elif key in PPI_COMPONENTS or key in INDUSTRIES:
@@ -98,70 +102,76 @@ def target(row):
     return row.get("target_period",row.get("target_end",row["date"]))
 
 
-def details(previous, current, terms, labels, note="", unit="pp"):
-    delta = current["value"]-previous["value"]
-    return dict(previous=previous["value"], value=current["value"], date=current["date"],
-                priorDate=previous["date"], period=target(current), priorPeriod=target(previous),
-                drivers=summarize(terms,labels,delta) if terms else [], note=note, unit=unit)
+def details(current, terms, unit="pp"):
+    if terms and not math.isclose(sum(terms.values()),current["value"],abs_tol=1e-6):
+        raise ValueError("Dial components must add up to the published reading")
+    return dict(value=current["value"], date=current["date"], period=target(current),
+                terms=terms, drivers=[], unit=unit)
 
 
-def build(root, output, nowcasts, forecasts, live_terms, past_terms, labor):
+def indicator_labels(root):
+    labels={}
+    for filename in ("data.json","labor-data.json"):
+        labels.update({r["id"]:r["name"] for r in json.loads((root/filename).read_bytes())["series"]})
+    predictors=json.loads((root/"automation/barometer-config.json").read_bytes())["predictors"]
+    labels.update({r["id"]:r["name"] for r in predictors if r.get("name")})
+    return labels
+
+
+def build(root, output, nowcasts, forecasts, live_terms):
     def read(name):
         return json.loads((root/(name+".json")).read_bytes())
-    data=read("data")
-    series={row["id"]:row for row in data["series"]}
-    labels={key:row["name"] for key,row in series.items()}
-    labels.update({row["id"]:row["name"] for row in labor["series"]})
-    labels.update({row["id"]:row["name"] for row in read("automation/barometer-config")["predictors"] if row.get("name")})
     result={}
     for measure, bundle in forecasts.items():
         estimate=nowcasts[measure]
-        if estimate.get("period") and estimate["history"]:
-            history=[dict(date=row["date"],value=100*math.expm1(math.log1p(row["value"]/100)/12))
-                     for row in estimate["history"] if row["date"]<estimate["period"]]
-            if history:
-                old,new=past_terms[measure],live_terms[measure]
-                changes={key:new.get(key,0)-old.get(key,0) for key in new.keys()|old.keys()}
-                current=dict(date=estimate["period"],value=estimate["monthly"])
-                result[measure+"/now"]=details(history[-1],current,changes,labels)
+        if estimate.get("period"):
+            current=dict(date=estimate["period"],value=estimate["monthly"])
+            result[measure+"/now"]=details(current,live_terms[measure])
         for h,record in bundle.items():
-            rows=record["history"]
-            result[measure+"/"+h]=details(*rows[-2:],record.get("movement"),labels,
-                "" if record.get("movement") else "Individual contributions weren’t saved for these readings.")
+            result[measure+"/"+h]=details(record["history"][-1],record["contributions"])
 
     for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
-        rows=record["history"]
-        prior,last=rows[-2:]
-        terms=record.get("movement")
-        note=""
-        if kind=="employment" and prior["mode"]!=last["mode"]:
-            note=("The model switched to labor indicators alone. The earlier estimate included survey consensus."
-                  if last["consensus"] is None else "The latest forecast now includes survey consensus.")
-        if kind=="activity" or kind.startswith("gdp") or (kind=="employment" and not terms and
-                all(row.get("consensus") is not None for row in (last,prior))):
-            terms={"Survey consensus":last["consensus"]-prior["consensus"],
-                   "Model adjustment":last["predicted_surprise"]-prior["predicted_surprise"]}
-        if not terms and not note:
-            note="A breakdown by indicator is unavailable for these readings."
+        last=record["history"][-1]
+        terms=record.get("contributions")
+        if kind=="activity" or kind.startswith("gdp"):
+            terms={"Survey consensus":last["consensus"],"Model adjustment":last["predicted_surprise"]}
         unit={"employment":"k","tightness":"V/U"}.get(kind,"pp")
-        result[kind+"-barometer"]=details(prior,last,terms,labels,note,unit)
+        result[kind+"-barometer"]=details(last,terms,unit)
     seed_updates(root, result)
     (output/"assets/dial-details.json").write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
 
 
-def carry_forward(path, previous):
+def carry_forward(path, previous, labels=None):
     """Advance from the last public release, ignoring failed or cancelled builds."""
     rows = json.loads(path.read_bytes())
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for key, row in rows.items():
         old = previous.get(key, {})
-        if old.get("updates"):
-            row["updates"] = forecast_updates(row, old, stamp)
+        if not old.get("updates"):
+            continue
+        points = row["updates"] = forecast_updates(row, old, stamp)
+        if "drivers" in row:
+            row["drivers"] = []
+        if len(points)<2:
+            continue
+        # A site republish is not a new forecast. Keep the last comparison
+        # attached to the exact same two published points.
+        if points[-2:] == old["updates"][-2:]:
+            if old.get("terms"):
+                row["drivers"] = old.get("drivers", [])
+                row["terms"] = old["terms"]
+            continue
+        before,after = old.get("terms"),row.get("terms")
+        if not before or not after or points[-2] != old["updates"][-1]:
+            continue
+        changes={k:after.get(k,0)-before.get(k,0) for k in before.keys() | after.keys()}
+        row["drivers"] = summarize(changes, labels or {}, points[-1][1]-points[-2][1])
     path.write_text(json.dumps(rows, allow_nan=False, separators=(",",":")), encoding="utf-8")
 
 
 if __name__ == "__main__":
     from pathlib import Path
     import sys
-    carry_forward(Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_bytes()))
+    carry_forward(Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_bytes()),
+                  indicator_labels(Path(__file__).resolve().parents[1]))

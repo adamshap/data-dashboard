@@ -31,15 +31,15 @@
       return response.json();
     }).catch(error=>{detailsFile=null;throw error;});
   }
+  const publicationTime=options=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",...options});
   // Plot successive releases of one forecast, not the rolling backtest.
   function renderUpdates(host,row,monthly) {
     const points=row.updates||[];
     const dates=points.map(([stamp])=>Date.parse(stamp));
     const values=points.map(([,value])=>value);
     const last=points.length-1;
-    const format=options=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",...options});
-    const day=format({month:"short",day:"numeric"});
-    const clock=format({hour:"numeric",minute:"2-digit"});
+    const day=publicationTime({month:"short",day:"numeric"});
+    const clock=publicationTime({hour:"numeric",minute:"2-digit"});
     if (last<1) {
       host.textContent=last===0 ? "Tracking since "+day.format(dates[0]) : "No earlier estimates yet.";
       return;
@@ -190,31 +190,42 @@
           if (expected!==current) return;
           if (!matches(row)) throw Error("Data changed");
         }
+        const monthly=expected.key.endsWith("/now");
+        if (history.open && !updates.hidden) renderUpdates(updates,row,monthly);
+        body.replaceChildren();
+        const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
+        const target=forward ? forecastPeriod(row.date,row.period,true) : period(row.period);
+        const pair=row.updates.slice(-2);
+        if (pair.length<2) {
+          body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
+          return;
+        }
         const {unit}=row;
-        const digits=unit==="k"?1:unit==="V/U" || expected.key.endsWith("/now") ||
-          Math.abs(row.value-row.previous)<.01?3:2;
+        const delta=pair[1][1]-pair[0][1];
+        let digits=unit==="k"?1:unit==="V/U" || monthly || Math.abs(delta)<.01?3:2;
+        while (digits<6 && (Number(delta.toFixed(digits))===0 ||
+            pair[0][1].toFixed(digits)===pair[1][1].toFixed(digits))) digits++;
         const amount=(n,signed=false,level=false)=>{
           const abs=Math.abs(n).toFixed(digits);
           const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
           return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
         };
-        body.replaceChildren();
-        const delta=row.value-row.previous;
-        const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
-        const samePeriod=row.priorPeriod===row.period;
-        const label=(date,end)=>forward ? forecastPeriod(date,end,true) : period(samePeriod?date:end);
         const comparison=make("div","","dial-comparison");
-        if (forward) line(comparison,"Forecast period","Annualized rate");
-        else if (samePeriod) line(comparison,"As of","Forecast for "+period(row.period));
-        else if (expected.key.endsWith("/now")) line(comparison,"Month","Monthly rate");
-        else line(comparison,"Forecast period","Forecast");
-        line(comparison,label(row.priorDate,row.priorPeriod),amount(row.previous,false,true));
-        line(comparison,label(row.date,row.period),amount(row.value,false,true));
+        const day=publicationTime({month:"short",day:"numeric"});
+        const dates=pair.map(([stamp])=>new Date(stamp));
+        const sameDay=day.format(dates[0])===day.format(dates[1]);
+        const clock=publicationTime({hour:"numeric",minute:"2-digit"});
+        line(comparison,sameDay?"Published (PT)":"Published",target);
+        pair.forEach(([,value],i)=>{
+          const label=day.format(dates[i])+(sameDay?" · "+clock.format(dates[i]):"");
+          line(comparison,label,amount(value,false,true));
+        });
         body.append(comparison);
         line(body,"Change",amount(delta,true));
-        for (const [label,change] of row.drivers) line(body,label,amount(change,true));
-        if (row.note) body.append(make("p",row.note));
-        if (history.open && !updates.hidden) renderUpdates(updates,row,expected.key.endsWith("/now"));
+        for (const [label,change] of row.drivers) {
+          if (Number(change.toFixed(digits))) line(body,label,amount(change,true));
+        }
+        if (!row.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
       } catch {
         if (expected===current) body.textContent=updates.textContent="Details unavailable for this reading.";
       }

@@ -97,8 +97,12 @@ class BarometerTests(unittest.TestCase):
         ]}
         for horizon in (3,12):
             with self.subTest(horizon=horizon):
-                baseline=ridge_history(data,config,horizon,wti_change=oil,live_wti_month=dates[-1])
-                updated=ridge_history(data,config,horizon,wti_change=oil,live_wti_month=available.index[-1])
+                before,after={},{}
+                baseline=ridge_history(data,config,horizon,wti_change=oil,live_wti_month=dates[-1],terms=before)
+                updated=ridge_history(data,config,horizon,wti_change=oil,live_wti_month=available.index[-1],terms=after)
+                self.assertAlmostEqual(sum(before.values()),baseline['2026-10'])
+                self.assertAlmostEqual(sum(after.values()),updated['2026-10'])
+                self.assertAlmostEqual(after[WTI_SERIES]-before[WTI_SERIES],updated['2026-10']-baseline['2026-10'])
                 self.assertEqual(list(baseline),list(updated))
                 self.assertEqual(list(baseline.values())[:-1],list(updated.values())[:-1])
                 self.assertNotAlmostEqual(baseline['2026-10'],updated['2026-10'])

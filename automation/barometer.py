@@ -157,7 +157,7 @@ def live_bls_features(data, config, dates, *, measure="headline"):
 
 
 def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=None, live_wti_change=None,
-                  live_prices=None, measure="headline", weights=None, oil_changes=None, changes=None):
+                  live_prices=None, measure="headline", weights=None, oil_changes=None, terms=None):
     # Index rows by the latest PCE observation. The tested release-origin
     # specification indexes the same rows one month later.
     dates=pd.PeriodIndex(data['dates'],freq='M')
@@ -223,17 +223,17 @@ def ridge_history(data, config, horizon=3, *, wti_change=None, live_wti_month=No
                 for key, effect in zip(sample.columns,model.coef_,strict=True):
                     weights[key] = weights.get(key,0.) + abs(float(effect))
             current=live_features if i==last else features.iloc[i:i+1]
-            adjustment=model.predict(transform(current.loc[:,active]).to_numpy())[0]
+            predictors=transform(current.loc[:,active]).to_numpy()
+            adjustment=model.predict(predictors)[0]
             forecast=float(anchor.iloc[i]+adjustment)
-            if changes is not None and i==last:
-                # Hold the current fit fixed when comparing successive input rows.
-                # Combine the gap and three-month change for each indicator.
-                previous=features.iloc[i-1:i].loc[:,active]
-                delta=transform(current.loc[:,active]).to_numpy()[0]-transform(previous).to_numpy()[0]
-                changes["Core inflation baseline"]=float(anchor.iloc[i]-anchor.iloc[i-1])
-                for key,effect in zip(sample.columns,delta*model.coef_,strict=True):
-                    changes[key]=changes.get(key,0.)+float(effect)
-                changes["Model refit"]=forecast-forecasts[str(dates[i-1])]-sum(changes.values())
+            if terms is not None and i==last:
+                # Save this reading's signed components. Only the publisher knows
+                # which previous reading actually reached the public dashboard.
+                terms.clear()
+                terms["Core inflation baseline"]=float(anchor.iloc[i])
+                terms["Model baseline"]=float(model.intercept_)
+                for key,effect in zip(sample.columns,predictors[0]*model.coef_,strict=True):
+                    terms[key]=terms.get(key,0.)+float(effect)
             if not np.isfinite(forecast):
                 raise ValueError(f'Invalid inflation forecast for {dates[i]}')
             forecasts[str(dates[i])]=forecast
@@ -298,9 +298,9 @@ def publish_horizon(data,config,horizon,output,version,source_sha,changes,oil_fe
                     *, measure="headline"):
     live_prices,price_months=live_bls_features(data,config,pd.PeriodIndex(data['dates'],freq='M'),measure=measure)
     weights={}
-    movement={}
+    terms={}
     history=ridge_history(data,config,horizon,weights=weights, oil_changes=changes,
-                          live_prices={**live_prices,**oil_features},measure=measure,changes=movement)
+                          live_prices={**live_prices,**oil_features},measure=measure,terms=terms)
     importance={}
     for spec in config['predictors']:
         key = spec['id']
@@ -324,7 +324,7 @@ def publish_horizon(data,config,horizon,output,version,source_sha,changes,oil_fe
         'Inputs include industry PPIs, the latest WTI and Brent monthly average changes and both 12-month and annualized one-month PCE and CPI breadth. '
         f'Target is the annualized {MEASURES[measure]} price change over the following {horizon} months. '
         'Historical estimates use revised indicators and approximate publication lags.')
-    public['movement']=movement
+    public['contributions']=terms
     if horizon==3 and measure=="headline":
         atomic_json(ROOT/'automation/barometer-state.json',dict(model='ridge',source_sha256=source_sha,oil_source_sha256=oil_digest,
         wti_checked_at=oil_check,

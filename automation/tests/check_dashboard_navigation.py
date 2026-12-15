@@ -205,7 +205,8 @@ def check_measure_motion(browser, root):
 
 
 def check_forecast_periods(page, root):
-    """Pair each rate with the months it forecasts, including across New Year."""
+    """Only compare published readings for the displayed window, including across New Year."""
+    details=json.loads((root / 'assets/dial-details.json').read_bytes())
     months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
     for horizon, name in ((3, 'quarter'), (12, 'year')):
         history = json.loads((root / f'barometer-{name}.json').read_bytes())['history']
@@ -215,14 +216,19 @@ def check_forecast_periods(page, root):
         expect(comparison).to_be_hidden()
         dial.press('Enter')
         expect(comparison).to_be_visible()
-        expected = ['Forecast period', 'Annualized rate']
-        for row in history[-2:]:
-            year, month = map(int, row['target_end'].split('-'))
-            start_year, start_month = divmod(year * 12 + month - horizon, 12)
-            start = months[start_month] + ('–' if start_year == year else f' {start_year} – ')
-            expected.extend([f'{start}{months[month-1]} {year}', f"{row['value']:.2f}%"])
-        expect(comparison.locator('span,strong')).to_have_text(expected)
-        expect(card.locator('.dial-movement')).not_to_contain_text(re.compile(r'targets|refit', re.I))
+        year, month = map(int, history[-1]['target_end'].split('-'))
+        start_year, start_month = divmod(year * 12 + month - horizon, 12)
+        start = months[start_month] + ('–' if start_year == year else f' {start_year} – ')
+        window=f'{start}{months[month-1]} {year}'
+        points=details[f'headline/{horizon}']['updates']
+        if len(points)==1:
+            expect(comparison).to_have_text(f'No revisions yet for {window}.')
+            expect(card.locator('.dial-detail .dial-stat')).to_have_count(0)
+        else:
+            expect(comparison.locator('strong').first).to_have_text(window)
+            expect(comparison.locator('.dial-stat')).to_have_count(3)
+            expect(card.locator('.dial-detail')).to_contain_text("Change")
+        expect(card.locator('.dial-movement')).not_to_contain_text(re.compile(r'targets|refit|WTI|Brent', re.I))
         dial.press('Space')
         expect(comparison).to_be_hidden()
         card.locator('.barometer-history > summary').click()

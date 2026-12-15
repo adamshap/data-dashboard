@@ -6,10 +6,18 @@ from urllib.error import HTTPError
 import numpy as np
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from labor_barometers import inputs, targets, training_indices, productivity_benchmark
+from labor_barometers import inputs, targets, training_indices, productivity_benchmark, labor_terms
 
 
 class LaborBarometerTests(unittest.TestCase):
+    def test_current_contributions_group_lags_and_include_bias(self):
+        from unittest.mock import Mock
+        model=Mock()
+        model.get_booster.return_value.predict.return_value=np.array([[.5,-.25,.1,2.]])
+        terms=labor_terms(model,np.array([True,True,False,True]),np.ones((1,4)),
+                         ["w:lag0","w:lag1","unused","jobs:lag0"],2.35)
+        self.assertEqual(terms,{"w":.25,"jobs":.1,"Model baseline":2.})
+
     def fixture(self):
         dates=pd.period_range('2000-01','2027-03',freq='M')
         eci=[3.+i/100 if d.month%3==0 else None for i,d in enumerate(dates)]

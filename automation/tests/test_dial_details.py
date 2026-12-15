@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from dial_details import carry_forward, forecast_updates, seed_updates, summarize
+from dial_details import carry_forward, details, forecast_updates, seed_updates, summarize
 
 
 class DetailTests(unittest.TestCase):
@@ -60,6 +60,54 @@ class DetailTests(unittest.TestCase):
         rows=summarize(terms,{},.6)
         self.assertLessEqual(len(rows),4)
         self.assertAlmostEqual(sum(v for _,v in rows),.6)
-        self.assertIn(("WTI oil",-.4),rows)
+        self.assertIn(("Oil prices",-.4),rows)
         with self.assertRaises(ValueError):
             summarize(terms,{},-.6)
+
+    def test_net_oil_before_ranking(self):
+        for wti,brent in (("MCOILWTICO","MCOILBRENTEU"),("commodity_wti","commodity_brent_target")):
+            both={wti:.16,brent:.16,"a":.25,"b":.23,"c":.2}
+            drivers=summarize(both,{},1.)
+            self.assertEqual([name for name,_ in drivers],["Oil prices","a","b","Other changes"])
+            self.assertAlmostEqual(drivers[0][1],.32)
+            both[brent]=-.16
+            self.assertEqual(summarize(both,{},.68),[("a",.25),("b",.23),("c",.2)])
+
+    def test_publication_compares_only_the_last_two_distinct_releases(self):
+        from unittest.mock import patch
+        start=datetime(2026,12,15,tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as folder, patch("dial_details.datetime") as clock:
+            path=Path(folder)/"dial-details.json"
+            def publish(hour,prior,wti,brent,level=2.,period="2027-01",version="v1"):
+                clock.now.return_value=start+timedelta(hours=hour)
+                terms={"MCOILWTICO":wti,"MCOILBRENTEU":brent,"core":level}
+                row=details(dict(date="2026-10",target_end=period,value=sum(terms.values())),terms)
+                row.update(modelVersion=version,updates=[["unused",row["value"]]])
+                path.write_text(json.dumps({"headline/3":row}),encoding="utf-8")
+                carry_forward(path,{"headline/3":prior},{"core":"Core inflation"})
+                return json.loads(path.read_bytes())["headline/3"]
+            legacy=dict(period="2027-01",modelVersion="v1",updates=[["2026-12-14T23:00:00Z",2.3]],
+                        drivers=[["Brent oil",.7]],previous=1.6)
+            first=publish(0,legacy,.1,.2)
+            self.assertEqual(first["drivers"],[])
+            self.assertEqual(first["updates"],legacy["updates"])
+            second=publish(1,first,.6,-.1,2.1)
+            self.assertEqual([r[0] for r in second["drivers"]],["Oil prices","Core inflation"])
+            self.assertAlmostEqual(second["drivers"][0][1],.2)
+            self.assertAlmostEqual(sum(v for _,v in second["drivers"]),.3)
+            same=publish(2,second,.6,-.1,2.1)
+            self.assertEqual(same,second)
+            third=publish(3,same,.5,.0,1.8)
+            self.assertEqual([v for _,v in third["updates"]],[2.3,2.6,2.3])
+            self.assertEqual([name for name,_ in third["drivers"]],["Core inflation"])
+            self.assertAlmostEqual(third["drivers"][0][1],-.3)
+            for reset in (publish(4,third,.6,.1,period="2027-02"),publish(4,third,.6,.1,version="v2")):
+                self.assertEqual(len(reset["updates"]),1)
+                self.assertEqual(reset["drivers"],[])
+            without_terms=publish(5,legacy,.5,.3)
+            self.assertEqual(len(without_terms["updates"]),2)
+            self.assertEqual(without_terms["drivers"],[])
+
+    def test_inconsistent_reading_is_rejected(self):
+        with self.assertRaises(ValueError):
+            details(dict(date="2026-12",value=3.),{"Oil prices":.1})
