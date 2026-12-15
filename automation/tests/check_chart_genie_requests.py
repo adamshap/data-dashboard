@@ -206,6 +206,18 @@ def run_case(page, case, url):
         }""")
         if not baseline:
             return "miss", "Okun SEP forecast at launch", baseline
+    if not problem and case.get("checkOkunGapPeriod"):
+        box=page.locator("#okun-calibrator")
+        start=box.locator("#ok-start")
+        period=box.locator("#ok-gap-period")
+        initial=start.input_value()
+        for index in (None,0):
+            if index is not None:
+                start.select_option(index=index)
+            expected="Base quarter · "+start.locator("option:checked").text_content()
+            if not period.is_visible() or period.inner_text()!=expected:
+                return "miss", "Okun gap label must show the selected base quarter", expected
+        start.select_option(initial)
     if not problem and case.get("checkOkunFit"):
         box=page.locator("#okun-calibrator")
         fit=box.locator("#ok-trend")

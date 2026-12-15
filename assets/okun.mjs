@@ -527,11 +527,14 @@ export function mount(container,snapshot,request,onClose) {
           <label>Base quarter<select id="ok-start"></select></label>
           <label>Closing quarter<select id="ok-horizon"></select></label>
           <div class="ok-anchor">
-            <select id="ok-kind" aria-label="Base quarter gap type">
-              <option value="output">Output gap (%)</option>
-              <option value="unemployment">Unemployment gap (pp)</option>
-            </select>
-            <input ${numeric} id="ok-gap" aria-label="Base quarter output gap, percent" required>
+            <label id="ok-gap-choice">
+              <select id="ok-kind" aria-label="Gap type" aria-describedby="ok-gap-period">
+                <option value="output">Output gap (%)</option>
+                <option value="unemployment">Unemployment gap (pp)</option>
+              </select>
+              <span id="ok-gap-period"></span>
+            </label>
+            <input ${numeric} id="ok-gap" aria-label="Output gap, percent" aria-describedby="ok-gap-period" required>
           </div>
           <button type="button" id="ok-reset-gap" hidden></button>
           <label>Long-run u* (%)<input ${numeric} id="ok-long-u" required></label>
@@ -626,10 +629,12 @@ export function mount(container,snapshot,request,onClose) {
 
   let defaultGap=null,useDefault=false;
   function selectGap() {
-    defaultGap=kind.value==="output"?startingGap(snapshot,Number(start.value)):null;
+    const q=Number(start.value);
+    get("gap-period").textContent="Base quarter · "+quarter(q);
+    defaultGap=kind.value==="output"?startingGap(snapshot,q):null;
     useDefault=defaultGap!==null;
     gap.value=defaultGap===null?"":defaultGap.toFixed(2);
-    gap.title=defaultGap===null?"":"BEA real GDP and CBO potential GDP · "+quarter(Number(start.value));
+    gap.title=defaultGap===null?"":"BEA real GDP and CBO potential GDP · "+quarter(q);
     get("reset-gap").textContent=defaultGap===null?"":"Restore BEA/CBO gap ("+fmt(defaultGap)+")";
   }
   get("reset-gap").onclick=()=>{selectGap();update();};
@@ -830,8 +835,8 @@ export function mount(container,snapshot,request,onClose) {
   };
   kind.onchange=()=>{
     selectGap();
-    gap.setAttribute("aria-label",kind.value==="output"?"Base quarter output gap, percent":
-      "Base quarter unemployment gap, percentage points");
+    gap.setAttribute("aria-label",kind.value==="output"?"Output gap, percent":
+      "Unemployment gap, percentage points");
     update();
     gap.focus();
   };
