@@ -206,6 +206,19 @@ def run_case(page, case, url):
         }""")
         if not baseline:
             return "miss", "Okun SEP forecast at launch", baseline
+    if not problem and case.get("checkOkunFit"):
+        box=page.locator("#okun-calibrator")
+        fit=box.locator("#ok-trend")
+        estimates=fit.locator("#ok-results")
+        if (not fit.is_visible() or estimates.is_visible() or fit.locator("#ok-fit-summary").is_visible()
+                or not box.locator("#ok-check").is_visible()):
+            return "miss", "Okun fit should start collapsed with gap status visible", None
+        fit.locator("summary").click()
+        if (not estimates.is_visible() or not fit.locator("#ok-trend-rows tr").first.is_visible()
+                or "RMSE" not in fit.locator("#ok-fit-summary").inner_text()
+                or not all(estimates.locator(k).inner_text().endswith("%") for k in ("#ok-ustar","#ok-growth"))):
+            return "miss", "Okun fit should show the quarterly comparison and estimates", None
+        fit.locator("summary").click()
     if not problem and case.get("checkOkunTargets"):
         box=page.locator("#okun-calibrator")
         inputs=box.locator("#ok-rows tr")

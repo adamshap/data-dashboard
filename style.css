@@ -2131,12 +2131,12 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 #ok-trend :is(th,td) {min-width:0;line-height:1.4;font-size:14px;padding:5px 2px}
 #okun-calibrator th:first-child {position:static;box-shadow:none}
 #ok-trend tbody th {font-weight:400}
-#ok-asof {flex-basis:100%;font-weight:600}
-#ok-results {display:flex;gap:6px 12%;flex-wrap:wrap;border-top:1px solid #dfe8ed;margin-top:16px;padding-top:15px}
-#ok-results strong {display:block;font-size:clamp(26px,3.3vw,34px);font-weight:500;line-height:1.2;color:#205a84}
-#ok-results span,.ok-layout p,.ok-layout details {font-size:14px;color:#536c81}
+#ok-results {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px}
+#ok-results > span {white-space:nowrap}
+.ok-layout p,.ok-layout details {font-size:14px;color:#536c81}
 .ok-layout p {margin:5px 0 0}
 #ok-status {margin-top:10px}
+#ok-status:empty {display:none}
 #ok-check {margin-top:12px;font-size:14px;line-height:1.55;color:#23695d}
 #ok-check strong {font-weight:600}
 #ok-check.ok-warning {color:#8a4a18}
@@ -2174,7 +2174,6 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   .ok-assumptions label {display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;font-size:14px}
   .ok-assumptions .ok-beta {display:grid;grid-column:1/-1;grid-template-columns:1fr 90px;align-items:center;min-height:37px}
   #ok-start,#ok-horizon {padding-inline:2px}
-  #ok-results {margin-top:12px;padding-top:8px}
   #ok-status {margin-top:6px}
   .ok-path h4 {font-size:16px}
   .ok-path table {margin-top:4px}

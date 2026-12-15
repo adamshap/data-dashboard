@@ -538,11 +538,6 @@ export function mount(container,snapshot,request,onClose) {
           <label>Long-run g* (%)<input ${numeric} id="ok-long-g" required></label>
           <label class="ok-beta">Okun coefficient<input ${numeric} id="ok-coefficient" value="0.5" required></label>
         </div>
-        <div id="ok-results" aria-live="polite" aria-atomic="true">
-          <span id="ok-asof"></span>
-          <div><span>u*</span><strong id="ok-ustar">—</strong></div>
-          <div><span>g* (annual)</span><strong id="ok-growth">—</strong></div>
-        </div>
         <p id="ok-status" role="status"></p>
         <div id="ok-check" role="status" hidden>
           <strong id="ok-check-title"></strong>
@@ -551,10 +546,16 @@ export function mount(container,snapshot,request,onClose) {
         </div>
         <details id="ok-trend" hidden>
           <summary>Unemployment fit</summary>
+          <p id="ok-fit-summary"></p>
           <table aria-label="Reported or forecast unemployment and fitted unemployment">
             <thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th></tr></thead>
             <tbody id="ok-trend-rows"></tbody>
           </table>
+          <p id="ok-results" aria-live="polite" aria-atomic="true">
+            <span id="ok-asof"></span>
+            <span>u* <span id="ok-ustar">—</span></span>
+            <span>g* (annual) <span id="ok-growth">—</span></span>
+          </p>
         </details>
       </div>
       <div class="ok-path">
@@ -606,7 +607,7 @@ export function mount(container,snapshot,request,onClose) {
     get("long-u").value=String(sep.longU);
     get("long-g").value=String(sep.longG);
   }
-  get("asof").textContent=quarter(base)+" estimates";
+  get("asof").textContent=quarter(base);
   const drafts=new Map(),overrides=new Map();
   const editKey=(q,k)=>2*q+k;
   const periodOf=row=>Number(row.dataset.period);
@@ -794,8 +795,8 @@ export function mount(container,snapshot,request,onClose) {
     else if (!points.length) message="Real GDP levels are unavailable for this period.";
     else if (result.uStar<0 || result.uStar>100 || result.rates.some(([u])=>u<0 || u>100))
       message="These assumptions imply a u* outside 0–100%.";
-    else if (result.n===2 && result.rmse<1e-6) message="Two quarters give an exact fit.";
-    else message="Through "+quarter(Number(start.value)+path.length)+" · RMSE "+result.rmse.toFixed(2)+" pp";
+    get("fit-summary").textContent=!result?"":result.n===2 && result.rmse<1e-6?"Two quarters give an exact fit.":
+      "Through "+quarter(Number(start.value)+path.length)+" · RMSE "+result.rmse.toFixed(2)+" pp";
     get("status").textContent=message;
   }
   function saveDrafts() {
