@@ -36,6 +36,8 @@ SNAPSHOT = """async text => {
         analyses: chartAnalysis.map(({kind, ids, level, growth, window, frequency, annualize, base}) =>
             ({kind, ids, level, growth, window, frequency, annualize, base})),
         rates: chartRates, scatterX: scatterView?.x?.id,
+        scatterGrowthX: displayedScatter?.plots?.[0]?.points.length ?
+            chartAnalysis.find(a=>a.kind==="periodGrowth" && a.label===scatterView?.x?.analysis)?.ids[0] : null,
         styles: rendered.map(line => line.type),
         gridHidden: Boolean(chartText.hideGridlines),
         regressionDegree: displayedScatter?.plots[0].regression
@@ -69,6 +71,7 @@ def check_result(result, expected):
         "rates": all(result["rates"].get(key) == value for key, value in expected.get("rates", {}).items()),
         "styles": result["styles"] == expected.get("styles"),
         "gridHidden": result["gridHidden"] == expected.get("gridHidden"),
+        "scatterGrowthX": result.get("scatterGrowthX") == expected.get("scatterGrowthX"),
         "scatterX": result.get("scatterX") == expected.get("scatterX"),
         "regressionDegree": result["regressionDegree"] == expected.get("regressionDegree"),
         "start": result["start"] == expected.get("start"),

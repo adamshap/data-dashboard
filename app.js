@@ -2597,6 +2597,11 @@ function scatterAxis(ref,quarterly) {
   return {name,unit,measure,frequency:source.frequency,axis:[name,measure].filter(Boolean).join(" · "),
     ids:[source.id],stock:source.stock_closes,values:new Map(data.dates.map((date,i)=>[date,values?.[i]]))};
 }
+function scatterSourceId(axis) {
+  if (axis.id) return axis.id;
+  const line=chartAnalysis.find(entry=>entry.label===axis.analysis);
+  return line?.ids?.length===1 ? line.ids[0] : undefined;
+}
 function scatterAxes(view) {
   return view.secondY ? [view.y,view.x,view.secondY] : [view.y,view.x];
 }
@@ -2741,8 +2746,9 @@ async function showScatter(command) {
     const eligible=new Set(plottedAnalysisDatasets());
     axes=(chart?.data.datasets || []).flatMap((dataset,index)=>{
       if (!chart.isDatasetVisible(index)) return [];
-      if (dataset.seriesId) return [{id:dataset.seriesId}];
-      return eligible.has(dataset) ? [{analysis:chartAnalysis[dataset.analysisIndex].label}] : [];
+      // Growth datasets retain the source ID, but their values live in the analysis.
+      if (eligible.has(dataset)) return [{analysis:chartAnalysis[dataset.analysisIndex].label}];
+      return dataset.seriesId && !dataset.isAnalysis ? [{id:dataset.seriesId}] : [];
     });
     if (!axes.length) return {message:"Name two series for the scatter plot, such as CPI and unemployment.",
       completion:"Scatter CPI against unemployment"};
@@ -2764,7 +2770,7 @@ async function showScatter(command) {
       axes.push({id:addedAxis});
     } else if (axes.length>=3) {
       const entries=axes.map((axis,index)=>({axis,item:axis.id ? snapshot.series.find(series=>series.id===axis.id)
-        : {id:"scatter_analysis_"+index,name:axis.analysis}}));
+        : {id:"scatter_analysis_"+index,name:axis.analysis,sourceId:scatterSourceId(axis)}}));
       const choose=(key,options)=>options.find(entry=>entry.item.id===commandChoiceOverrides?.get(key));
       const prompt=(message,key,options)=>{
         const candidates=options.map(entry=>entry.item);
@@ -2899,7 +2905,11 @@ async function setScatterAxis(command) {
   const match=analysis ? null : findCommandSeries(name,snapshot.series);
   if (match?.error) return {...match,keepChart:true};
   const id=match?.series.id;
-  const existing=axes.findIndex(ref=>analysis ? ref===analysis : ref.id===id);
+  let existing=axes.findIndex(ref=>analysis ? ref===analysis : ref.id===id);
+  if (existing<0 && id && !command.rate) {
+    const choices=axes.filter(ref=>scatterSourceId(ref)===id);
+    if (choices.length===1) existing=axes.indexOf(choices[0]);
+  }
   const replacement=existing<0 ? {id} : {...axes[existing]};
   const oldAxis=axes[slot];
   axes[slot]=replacement;
@@ -10214,6 +10224,10 @@ async function switchChartGrowth(rate) {
   const available=items.filter(item=>quarterly
     ? quarterGrowthValues(item,rate,ids).some((value,i)=>Number.isFinite(value) && data.dates[i]>=range && data.dates[i]<=end)
     : commandRateChoice(item,rate,false));
+  // A native rate on just one series must not leave its neighbors in levels.
+  if (!quarterly && !items.some(contributionScope) &&
+      (available.length!==items.length || chartAnalysis.some(line=>line.kind==="periodGrowth")))
+    return calculateGrowth();
   if (!available.length) return items.some(contributionScope)
     ? {error:"The plotted contributions do not offer this growth rate in the selected date range.",keepChart:true}
     : calculateGrowth();
@@ -12418,6 +12432,14 @@ async function executeChartCommand(input,prepared) {
       !chartAnalysis.some(line=>line.kind==="trend" && (!command.trend || line.trend===command.trend)))
     return transformPlottedSeries({action:"overlay",kind:"detrend",trend:command.trend || "linear"});
   let items=chartSeries(command.action==="removeTrend" ? chartInputIds(selected,data.series) : selected);
+  if (command.action==="rateAll" && !command.type && !command.period && !scatterView && !contributionStack) {
+    const window={monthly:1,annualized:1,three:3,six:6,year:12}[command.rate];
+    const growth=chartAnalysis.some(line=>line.kind==="periodGrowth");
+    if (window && (growth || ([3,6].includes(window) && items.some(item=>!commandRateChoice(item,command.rate))))) {
+      return takePeriodGrowth({action:"periodGrowth",window,frequency:"month",mode:"edit",
+        annualize:["annualized","three","six"].includes(command.rate)});
+    }
+  }
   if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
   const namedPlotOnEmptyChart=!chart?.data.datasets.length && command.series &&
     /^(?:show|plot|graph|chart|display)\b/i.test(input.trim());
@@ -13119,6 +13141,13 @@ function initChartCommands() {
       const labelIndex=prompt.labels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const compactIndex=prompt.compactLabels?.findIndex(label=>commandSeriesKey(label)===answerKey) ?? -1;
       const request=interpretation.commands[0]?.command;
+      if (prompt.key?.startsWith("scatter-horizontal:")) {
+        const axisRequest=request?.action==="scatterXAxis" || (request?.action==="scatterAxisEdit" && request.axis==="x");
+        const source=axisRequest ? request.series : request?.action==="range" ? request.series : answer;
+        const id=source && findCommandSeries(source,data.series).series?.id;
+        const matches=id && prompt.items.filter(item=>(item.sourceId || item.id)===id);
+        if (matches?.length===1) return resumeSeries(prompt,matches[0].id);
+      }
       const newQuestion=request?.addToChart || request?.keepEnd || ["catalogQuestion","chartHelp","axis","yAxisBounds","undoChart","chartText","categoryPriceIndex","treasuryCurve"].includes(request?.action) ||
         (request?.action==="demographics" && request.groups?.length>1);
       const unit=/^(?:the )?(rate|count|level)(?: one)?$/i.exec(answer)?.[1].toLowerCase();

@@ -10297,7 +10297,7 @@ function correctRelationSpelling(text) {
   );
 }
 function normalizeRequestPhrasing(text) {
-  return text.trim().replace(/^(?:(?:now|then|but|please|pls|plz)[,]? +|(?:can|could|would) (?:you|u) +)+/i, "").replace(/^(?:gimme|let me see|pull up|show me) +/i, "show ").replace(/^throw in +/i, "add ").replace(/^((?:add|include|overlay) .+\b(?:less|ex|excluding|without)\b.+?) (?:on|to|onto) (?:the same|this|the current) (?:chart|plot|graph)(?: (?:please|pls|plz))?[?.!]*$/i, "$1").replace(/,? (?:please|pls|plz)[.!?]*$/i, "").replace(/^also (?=add\b)/i, "").replace(
+  return text.trim().replace(/^(?:(?:now|then|but|please|pls|plz)[,]? +|(?:can|could|would) (?:you|u) +)+/i, "").replace(/^(?:gimme|let me see|pull up|show me) +/i, "show ").replace(/^(?:throw|add) in +/i, "add ").replace(/^((?:add|include|overlay) .+\b(?:less|ex|excluding|without)\b.+?) (?:on|to|onto) (?:the same|this|the current) (?:chart|plot|graph)(?: (?:please|pls|plz))?[?.!]*$/i, "$1").replace(/,? (?:please|pls|plz)[.!?]*$/i, "").replace(/^also (?=add\b)/i, "").replace(
     /^((?:(?:please|pls|plz|(?:can|could|would) (?:you|u)) )*)(plt|grph|cmp|scat|norm|dtrnd|ad)(?= )/i,
     (_, prefix, word) => prefix + { plt: "plot", grph: "graph", cmp: "compare", scat: "scatter", norm: "normalize", dtrnd: "detrend", ad: "add" }[word.toLowerCase()]
   ).replace(/^comp (?=.+ (?:v\.?|vs\.?|versus|against|with) .+)/i, "compare ").replace(/\bv\s+u(?=\s+ratio\b)/gi, "V/U").replace(
@@ -10317,6 +10317,11 @@ function shortChartEdit(text) {
     return { action: "annualizeChartGrowth", annualize: false };
   if (/^(?:annuali[sz]e(?: it| this| the change)?|make (?:it|this|that) annuali[sz]ed|show it at an annual rate|use annuali[sz]ed|turn annuali[sz]ation back on)$/.test(body))
     return { action: "annualizeChartGrowth", annualize: true };
+  const horizon = body.match(/^(?:take|use) (\d{1,3})\s*(?:m|mo|mos|months?)$/);
+  if (horizon && Number(horizon[1]) > 0) {
+    const window = Number(horizon[1]), rate = { 1: "monthly", 3: "three", 6: "six", 12: "year" }[window];
+    return rate ? { action: "rateAll", rate } : { action: "periodGrowth", window, frequency: "month", annualize: true, mode: "edit" };
+  }
   const target = body.match(/^(?:make|set|change|move) (?:the )?target(?: to)? ([-+]?\d+(?:\.\d+)?)%$/);
   if (target) return { action: "changeReference", level: Number(target[1]), targetOnly: true };
   const polynomial = body.match(/^(?:fit a degree (\d+) polynomial|add an order (\d+) polynomial regression)$/);
