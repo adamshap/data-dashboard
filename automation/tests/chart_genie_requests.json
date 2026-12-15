@@ -1,4 +1,8 @@
 [
+  {"group":"Breadth wording","request":"number of categories increasing more than 3 pct. in PCE","result":{"series":["pce_breadth_raw_ge3"]}},
+  {"group":"Breadth wording","request":"how many PCE categories rose above 3%?","result":{"series":["pce_breadth_raw_ge3"]}},
+  {"group":"Breadth wording","request":"count of CPI components up at least 4 percent","result":{"series":["cpi_breadth_raw_ge4"]}},
+  {"group":"Breadth wording","request":"share of PCE categories above 3%","result":{"series":["pce_breadth_raw_ge3"]}},
   {"group":"Okun calibrator","request":"Okun’s law calibrator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"okun calc","checkOkunPaths":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"Okun calculator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},

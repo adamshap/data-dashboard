@@ -20,6 +20,27 @@ gap.series[0].rates={monthly:monthly.map((v,i)=>i===2?null:v)};
 assert.equal(quarter(gap,"price"),null);
 assert.equal(calculate(q4,[null,NaN,.2]),null);
 assert.equal(calculate(q4,[null,.2,.2],{target:-100}),null);
+// CPI can finish a quarter weeks before PCE. Exercise every calendar boundary.
+for (let last=3;last<=12;last+=3) {
+  const dates=Array.from({length:6},(_,i)=>new Date(Date.UTC(2026,last-6+i,1)).toISOString().slice(0,7));
+  const series=["headline","core","cpi","core_cpi"].map(id=>({
+    id,through:dates[id.includes("cpi")?5:4],levels:id.includes("cpi")?undefined:levels,rates:{monthly}
+  }));
+  const snapshot={dates,series};
+  for (const row of series) {
+    const next="Q"+(last/3%4+1)+" "+(last===12?2027:2026);
+    if (!row.id.includes("cpi")) {
+      assert.equal(quarter(snapshot,row.id).label,"Q"+last/3+" 2026");
+      assert.equal(quarter(snapshot,row.id).count,2);
+      row.through=dates[5];
+    }
+    const period=quarter(snapshot,row.id);
+    assert.equal(period.label,next);
+    assert.equal(period.count,0);
+    assert.equal(period.levels.length,3);
+    assert.ok(Math.abs(period.levels[2]/period.levels[0]-levels[5]/levels[3])<1e-10);
+  }
+}
 let checks=0;
 for(const n of [3,4,5,6]) for (const fromRates of [true,false]){
   const period=quarter(sample(n,fromRates),"price");

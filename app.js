@@ -4400,7 +4400,9 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   do {
     const needed=chartInputIds(pendingSelection || selected,next.series);
     selection=needed.join("\n");
-    await DashboardData.ensure(next,needed);
+    // Hydrate an open calculator before committing the release version.
+    // A transient history download failure then retries at the next poll.
+    await DashboardData.ensure(next,chartGenie && calculatorView?.refresh ? [...new Set([...needed,...quarterlyIds])] : needed);
   } while (selection!==chartInputIds(pendingSelection || selected,next.series).join("\n"));
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through !== m.bea_through)
@@ -5131,6 +5133,15 @@ const startup=refreshDashboard(true).catch((error) => {
 });
 if (overviewPage) startup.then(()=>refreshDashboard().catch(()=>{}));
 else startup.then(warmChartRequests);
+if (chartGenie) {
+  // The HTML (including its embedded manifest) may predate the release.
+  const checkRelease=async()=>{
+    if (document.visibilityState==="visible" && version!==(await readDashboardManifest(dataPrefix)).version)
+      await refreshDashboard();
+  };
+  startup.then(checkRelease).catch(()=>{});
+  window.addEventListener("pageshow",event=>{if (event.persisted) checkRelease().catch(()=>{});});
+}
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshDashboard().catch(() => {});
 });
@@ -9861,7 +9872,7 @@ function inflationMeasureRequest(input) {
     return {action:"catalogSeriesChoice",candidates:ids,reason:"Which three-month annualized inflation rate?",
       choiceLabels:Object.fromEntries(ids.map(id=>[id,data.series.find(s=>s.id===id).name])),rate:"three"};
   }
-  if (!/\b(?:breadth|categories|widespread|broad)\b/.test(text)) return null;
+  if (!/\b(?:breadth|categories|components|widespread|broad)\b/.test(text)) return null;
   const broad=text.match(/^how (?:broad(?:[ -]based)?|widespread) (?:is|are) (?:(cpi|pce) )?(?:inflation|price increases)$/);
   const {family,weight,cut,rate}=broad ? {family:broad[1]} : parseBreadthRequest(text) || {};
   if (!broad && !family && !cut) return null;
@@ -9875,6 +9886,7 @@ function inflationMeasureRequest(input) {
     choiceLabels[series.id]=[index.toUpperCase(),label,basis==="raw"?"Equal weight":"Spending weight"].join(" · ");
   }
   if (!candidates.length) return null;
+  if (candidates.length===1) return {action:"range",series:"["+candidates[0]+"]",rate:rate || "year"};
   return {action:"catalogSeriesChoice",candidates,choiceLabels,
     reason:"Which inflation breadth measure?",rate:rate || "year"};
 }
@@ -9887,7 +9899,11 @@ function parseBreadthRequest(text) {
   const rate=monthly.test(text)?"monthly":yearly.test(text)?"year":null;
   const subject=text.replace(rate==="monthly"?monthly:yearly," ")
     .replace(/\b(?:annualized|annualised)\b/g," ")
-    .replace(/\b(?:at or above|above|over) (?=(?:3|4|three|four)\b)/g,"at least ")
+    .replace(/\b(?:how many|(?:number|count|no\.?) of)\b/g,"share of")
+    .replace(/\bcomponents\b/g,"categories")
+    .replace(/\bpct\b\.?/g,"%")
+    .replace(/\b(?:increasing|increased|rising|rose|up|have risen|are rising|are increasing|in)\b/g," ")
+    .replace(/\b(?:at or above|above|over|more than|greater than) (?=(?:3|4|three|four)\b)/g,"at least ")
     .replace(/\b(?:fraction|proportion|percent) of\b/,"share of")
     .replace(/\s+/g," ").trim();
   const options=breadthOptions(subject);
@@ -11234,7 +11250,7 @@ async function readChartCommand(input,prepared) {
     if(axis)return runChartCommandOnce(input,axis);
   }
   if (chartGenie && input && prepared?.action!=="chartText") {
-    if (/\b(?:pce|cpi|core|headline|inflation|breadth|categories|widespread|broad)\b/i.test(input)) {
+    if (/\b(?:pce|cpi|core|headline|inflation|breadth|categories|components|widespread|broad)\b/i.test(input)) {
       const measure=inflationMeasureRequest(input);
       if (measure) return runChartCommandOnce("",measure);
     }
