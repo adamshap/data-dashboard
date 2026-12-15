@@ -78,7 +78,28 @@ def record(at, period, kind, url, now):
     return {'date': at, 'period': period, 'kind': kind, 'url': url}
 
 
-def collect(content, previous=None, fetch=download, now=None):
+def apply_ppi_dates(snapshot, history, now=None):
+    """Use the dated first print even when the news page or FRED times out."""
+    now = now or datetime.now(timezone.utc)
+    groups = {}
+    for series in snapshot['series']:
+        if series['source'] != 'BLS \u00b7 Producer prices':
+            continue
+        period = period_key(series)
+        groups.setdefault(period, []).append(series)
+    for period, rows in groups.items():
+        observed = history.get('ppi', {}).get(period)
+        if not observed or observed[0] > now.date().isoformat():
+            continue
+        release = record(observed[0], period, 'Released', 'https://www.bls.gov/news.release/ppi.htm', now)
+        if len(groups) == 1:
+            snapshot.setdefault('source_releases', {})[rows[0]['source']] = release
+        else:
+            for series in rows:
+                snapshot.setdefault('series_releases', {})[series['id']] = release
+
+
+def collect(content, previous=None, fetch=download, now=None, *, ppi_dates=None):
     now = now or datetime.now(timezone.utc)
     previous = previous or {}
     groups = {}
@@ -94,6 +115,8 @@ def collect(content, previous=None, fetch=download, now=None):
         period = period_key(s)
         through = s['through']
         kind = 'Updated'
+        if k == 'BLS \u00b7 Producer prices' and ppi_dates and period in ppi_dates:
+            return record(ppi_dates[period][0], period, 'Released', 'https://www.bls.gov/news.release/ppi.htm', now)
         if k == 'BEA':
             return record(content['bea_release_date'], period, 'Released', 'https://www.bea.gov/news/schedule', now)
         if k == 'Dallas Fed':

@@ -62,6 +62,27 @@ def fetch(url,timeout=90):
         timeout = min(timeout, 30)
     return read_source(req, timeout=timeout)
 
+def refresh_industries(saved_indexes, gathered, expected):
+    """Accept one complete release, including when the BLS API lags FRED."""
+    sheet = 'Industry PPI indexes'
+    required = max([expected or '']+[gathered.get(k, {}).get('through', '') for k in INDUSTRIES])
+
+    def verified(raw):
+        rows, frame = parse_industries(raw)
+        if ({s['id'] for s in rows} != set(INDUSTRIES) or
+                any(s['through'] < required for s in rows)):
+            raise ValueError('Incomplete industry PPI release for '+required)
+        return rows, frame
+
+    try:
+        values, frame = verified(direct_bls_prices(saved_indexes.get(sheet), BLS_CODES, required or None))
+    except (OSError, ValueError) as error:
+        print('Industry PPI batch unavailable from BLS, checking FRED: '+str(error), flush=True)
+        values, frame = verified(fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_CODES)))
+    saved_indexes[sheet] = frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str))
+    return values
+
+
 def pce_contributions(raw,current):
     prices, spending, published, lines = parse_pce(raw, include_lines=True)
     aggregates = {s['id']:pd.Series(s['rates']['monthly'],index=pd.PeriodIndex(current['dates'],freq='M'))/100
@@ -322,18 +343,7 @@ def run(force=False):
                 return values
             tasks.append((label,price_task))
     if force or check_expectations or any(gathered.get(k,{}).get('through','') < ppi_expected or k not in gathered for k in INDUSTRIES):
-        def industry_task():
-            sheet='Industry PPI indexes'
-            try:
-                raw=direct_bls_prices(saved_indexes.get(sheet),BLS_CODES,ppi_expected or None)
-            except (OSError,ValueError):
-                raw=fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+','.join(BLS_CODES))
-            values,frame=parse_industries(raw)
-            if any(s['through']<max(ppi_expected or '',gathered.get(s['id'],{}).get('through','')) for s in values):
-                raise ValueError('Industry PPI release incomplete')
-            saved_indexes[sheet]=frame.rename_axis('date').reset_index().assign(date=lambda x:x.date.astype(str))
-            return values
-        tasks.append(('Industry PPI',industry_task))
+        tasks.append(('Industry PPI',lambda:refresh_industries(saved_indexes,gathered,ppi_expected)))
     median=gathered.get('median_pce')
     if force or not median or median['through']<current['bea_through']:
         tasks.append(('Median PCE',lambda:[parse_median_pce(fetch(CLEVELAND+'medianpce/median-pce-full-history.csv'))]))
@@ -460,7 +470,9 @@ def run(force=False):
     old_periods={s['id']:tuple(s.get(k) for k in ('through','source_as_of','source_period')) for s in previous['series']}
     periods_changed=any(tuple(s.get(k) for k in ('through','source_as_of','source_period')) != old_periods.get(s['id']) for s in items)
     if force or release_dates_due(release_state,datetime.now(timezone.utc)) or periods_changed or not previous_releases:
-        current['source_releases'],release_errors=collect_releases(current,previous_releases,fetch=lambda url:fetch(url,timeout=25))
+        ppi_dates = json.loads((ROOT/'automation/pce-first-releases.json').read_bytes())['ppi']['observations']
+        current['source_releases'],release_errors=collect_releases(current,previous_releases,
+            fetch=lambda url:fetch(url,timeout=25), ppi_dates=ppi_dates)
         if release_errors:
             for error in release_errors:print('Release-date check: '+error)
         else:

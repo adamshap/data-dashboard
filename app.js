@@ -5133,13 +5133,14 @@ const startup=refreshDashboard(true).catch((error) => {
 });
 if (overviewPage) startup.then(()=>refreshDashboard().catch(()=>{}));
 else startup.then(warmChartRequests);
+let initialReleaseCheck=startup;
 if (chartGenie) {
   // The HTML (including its embedded manifest) may predate the release.
   const checkRelease=async()=>{
     if (document.visibilityState==="visible" && version!==(await readDashboardManifest(dataPrefix)).version)
       await refreshDashboard();
   };
-  startup.then(checkRelease).catch(()=>{});
+  initialReleaseCheck=startup.then(checkRelease).catch(()=>{});
   window.addEventListener("pageshow",event=>{if (event.persisted) checkRelease().catch(()=>{});});
 }
 document.addEventListener("visibilitychange", () => {
@@ -13123,7 +13124,7 @@ function initChartCommands() {
   let catalogWarmup;
   function prepareCatalogs() {
     if (!catalogWarmup) {
-      catalogWarmup=startup.then(async()=>{
+      catalogWarmup=initialReleaseCheck.then(async()=>{
         if (!data) return;
         includeCommandCatalogs=true;
         if (appliedCatalogs.length<dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie)).length) await load();

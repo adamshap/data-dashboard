@@ -46,6 +46,17 @@ def component_signals(history, period, signals, origin):
                  if (row := history.get(code, {}).get(period)) and row[0] <= origin)
 
 
+def complete_release_signals(history, period, signals, origin):
+    # Aggregate releases and industry details can arrive on separate retries.
+    # Keep the pre-PPI specification until every current-month price is usable.
+    if any(key in PPI for key in signals):
+        for code in PPI_COMPONENTS:
+            row = history.get(code, {}).get(period)
+            if not row or row[0] > origin or row[1] is None or not math.isfinite(row[1]):
+                return [key for key in signals if key not in PPI]
+    return signals
+
+
 def load_first_releases():
     raw = json.loads(Path(__file__).with_name("pce-first-releases.json").read_bytes())
     raw.update(json.loads(COMPONENT_ARCHIVE.read_bytes()))
@@ -238,6 +249,7 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None, input_da
         if dates[i] > month or i-latest > 3:
             break
         signals = [key for key in release_signals(measure) if available(key,i) is not None]
+        signals = complete_release_signals(history, dates[i], signals, as_of)
         lags = [available(measure, pos) for pos in range(latest-2,latest+1)]
         if any(v is None for v in lags):
             continue

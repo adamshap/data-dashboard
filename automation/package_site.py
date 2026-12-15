@@ -9,8 +9,9 @@ import json
 import shutil
 from sharing_preview import generate,generate_spending,generate_labor,BASE_URL
 from browser_data import public_labor_snapshot, stage, write_content
-from validate_barometers import validate
+from validate_barometers import validate, validate_industry_inputs
 from pce_detail import add_rates
+from source_releases import apply_ppi_dates
 from inflation_bridge_inputs import BridgePanel
 from industry_ppi import ROWS as INDUSTRY_ROWS
 from pce_nowcast import MEASURES, add_nowcast, annualize, ensure_pce_month, forecast, load_first_releases
@@ -29,6 +30,7 @@ def nowcast_position(value):
 
 def package(output):
     validate(ROOT)
+    validate_industry_inputs(ROOT)
     verify_parser(ROOT)
     output.mkdir(parents=True,exist_ok=True)
     (output / REVISION_FILE).write_text(data_revision(ROOT)+'\n', encoding='ascii')
@@ -42,6 +44,7 @@ def package(output):
     snapshot = json.loads(inflation.read_bytes())
     ensure_pce_month(snapshot)
     first_releases = load_first_releases()
+    apply_ppi_dates(snapshot, first_releases)
     weights = {key: {} for key in MEASURES}
     input_dates = {key: {} for key in MEASURES}
     methods = {key: {} for key in MEASURES}

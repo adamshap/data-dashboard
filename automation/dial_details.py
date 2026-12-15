@@ -46,6 +46,23 @@ def family(key):
     return "monthly" if key.endswith("/now") else "forward"
 
 
+def inflation_releases(dates):
+    # A late industry backfill is still the same PPI release. Count the
+    # release month once regardless of how many components were retrieved.
+    releases = {}
+    for key, date in dates.items():
+        if not date:
+            continue
+        if key in PPI_COMPONENTS or key in INDUSTRIES or key in ('ppi','ppi_core','ppi_ex_food_energy'):
+            key = 'ppi'
+        elif key in CPI_COMPONENTS or key in ('cpi','core_cpi') or key.startswith('cpi_breadth'):
+            key = 'cpi'
+        elif key.startswith('pce_breadth'):
+            key = 'pce'
+        releases[key] = max(date, releases.get(key,''))
+    return releases
+
+
 def forecast_updates(row, previous, timestamp):
     """Only retain real readings for the same target. Never substitute backtest points."""
     points = []
@@ -55,6 +72,11 @@ def forecast_updates(row, previous, timestamp):
             if (isinstance(date, str) and (date < timestamp or (date == timestamp and value == current)) and
                     (not points or date > points[-1][0]) and math.isfinite(value)):
                 points.append([date, value])
+    if points and points[-1][1] != current and "releases" in row:
+        prior = previous.get("releases", {})
+        if not prior or not any(date > prior.get(key, "") for key,date in row["releases"].items()):
+            # A correction becomes the new baseline, never a data-driven move.
+            points = []
     if not points or points[-1][1] != current:
         points.append([timestamp, current])
     return points
@@ -127,8 +149,12 @@ def build(root, output, nowcasts, forecasts, live_terms):
         if estimate.get("period"):
             current=dict(date=estimate["period"],value=estimate["monthly"])
             result[measure+"/now"]=details(current,live_terms[measure])
+            result[measure+"/now"]["releases"]=inflation_releases(estimate["input_dates"])
         for h,record in bundle.items():
             result[measure+"/"+h]=details(record["history"][-1],record["contributions"])
+            result[measure+"/"+h]["releases"]=inflation_releases({
+                **record["bls_input_months"], **record["breadth_input_months"],
+                "wti":record.get("wti_price_through"), "brent":record.get("brent_price_through")})
 
     for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")

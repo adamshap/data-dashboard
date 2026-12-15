@@ -1,4 +1,6 @@
 [
+  {"group":"Release refresh","setup":["show us inflation pressures metrics"],"request":"quarterly core PCE calculator","result":{"calculator":{"measure":"core","mode":"months"}}},
+  {"group":"Release refresh","request":"plot some indicators of financial conditions","result":{"series":["nfci","excess_bond_premium","treasury_10y_2y"]}},
   {"group":"Breadth wording","request":"number of categories increasing more than 3 pct. in PCE","result":{"series":["pce_breadth_raw_ge3"]}},
   {"group":"Breadth wording","request":"how many PCE categories rose above 3%?","result":{"series":["pce_breadth_raw_ge3"]}},
   {"group":"Breadth wording","request":"count of CPI components up at least 4 percent","result":{"series":["cpi_breadth_raw_ge4"]}},

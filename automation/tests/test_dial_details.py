@@ -11,6 +11,16 @@ from dial_details import carry_forward, details, forecast_updates, seed_updates,
 
 
 class DetailTests(unittest.TestCase):
+    def test_data_release_vs_technical_correction(self):
+        from dial_details import inflation_releases
+        earlier, later = "2026-12-15T14:00:00Z","2026-12-15T17:00:00Z"
+        old = dict(modelVersion="v1",period="2026-11",updates=[[earlier,.2]],releases={"ppi":"2026-11"})
+        row = dict(modelVersion="v1",period="2026-11",value=.1,
+                   releases=inflation_releases({"ppi":"2026-11","ppi_health":"2026-11"}))
+        self.assertEqual(forecast_updates(row,old,later),[[later,.1]])
+        row["releases"]["cpi"]="2026-11"
+        self.assertEqual(forecast_updates(row,old,later),[[earlier,.2],[later,.1]])
+
     def test_updates(self):
         earlier = "2026-12-14T12:00:00Z"
         later = "2026-12-14T14:00:00Z"

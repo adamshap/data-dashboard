@@ -12,11 +12,65 @@ from inflation_bridge_inputs import BridgePanel
 
 
 class IndustryTests(unittest.TestCase):
+    def test_sort_uses_verified_period_even_after_timeout(self):
+        from source_releases import apply_ppi_dates
+        from datetime import datetime, timezone
+        now = datetime(2026,12,15,15,tzinfo=timezone.utc)
+        history = {"ppi":{"2026-11":["2026-12-15",-.1],"2026-10":["2026-11-13",.1]}}
+        source = "BLS \u00b7 Producer prices"
+        items = [{"source":source,"id":key,"through":"2026-11"} for key in ("ppi","ppi_core",*CODES)]
+        panel = {"series":items}
+        from source_releases import collect
+        records, errors = collect(panel, fetch=lambda _:self.fail("Unnecessary network lookup"),
+                                  now=now, ppi_dates=history["ppi"])
+        self.assertFalse(errors)
+        self.assertEqual(records[source]["date"],"2026-12-15")
+        apply_ppi_dates(panel, history, now)
+        self.assertEqual(panel["source_releases"][source]["date"],"2026-12-15")
+        panel = {"series":items}
+        items[-1]["through"]="2026-10"
+        apply_ppi_dates(panel, history, now)
+        self.assertEqual(panel["series_releases"][items[-1]["id"]]["date"],"2026-11-13")
+        self.assertEqual(panel["series_releases"]["ppi"]["date"],"2026-12-15")
+
     def test_release_download_codes(self):
         import update_all
         self.assertEqual(update_all.BLS_CODES, BLS_CODES)
         self.assertEqual(set(update_all.BLS_CODES), set(CODES.values()))
         self.assertTrue(set(update_all.CPI_CODES).isdisjoint(BLS_CODES))
+
+    def test_batch_fallback_and_retry(self):
+        from unittest.mock import patch
+        import update_all
+        import pandas as pd
+        frame = pd.DataFrame({code:[100,101] for code in CODES.values()},
+                             index=['2026-10-01','2026-11-01']).rename_axis('observation_date')
+        complete = frame.to_csv().encode()
+        partial = frame.iloc[:,:-1].to_csv().encode()
+        saved = {}
+        with patch.object(update_all, 'direct_bls_prices', return_value=partial) as direct, \
+             patch.object(update_all, 'fetch', side_effect=[partial, complete]) as backup:
+            with self.assertRaises(ValueError):
+                update_all.refresh_industries(saved, {}, '2026-11')
+            self.assertFalse(saved)
+            rows = update_all.refresh_industries(saved, {}, '2026-11')
+            direct.assert_called_with(None, BLS_CODES, '2026-11')
+            self.assertEqual(set(backup.call_args.args[0].split('id=')[1].split(',')),set(CODES.values()))
+            self.assertEqual({r['id'] for r in rows},set(CODES))
+            self.assertEqual({r['through'] for r in rows},{'2026-11'})
+
+    def test_partial_ppi_does_not_activate_late_models(self):
+        from pce_nowcast import complete_release_signals
+        month, day = '2026-11','2026-12-15'
+        h = {code:{month:[day,0.0]} for code in CODES.values()}
+        self.assertEqual(len(h),13)
+        for code in CODES.values():
+            for signals in (list(PPI),list(CPI+PPI)):
+                with self.subTest(code=code,signals=signals):
+                    pending = [s for s in signals if s in CPI]
+                    for missing in ({},{month:['2026-12-16',0.1]},{month:[day,None]}):
+                        self.assertEqual(complete_release_signals({**h,code:missing},month,signals,day),pending)
+                    self.assertEqual(complete_release_signals(h,month,signals,day),signals)
 
     def test_dashboard_and_forecasts(self):
         snapshot = json.loads((ROOT / "data.json").read_bytes())
