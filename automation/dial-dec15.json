@@ -25,7 +25,13 @@
     "core/now": {
       "yesterday": 0.230892,
       "oil_only": 0.228938,
-      "today": 0.165311
+      "today": 0.165311,
+      "republished": {
+        "commit": "c7cf34e",
+        "observedUTC": "2026-12-15T19:13:12Z",
+        "modelVersion": "fbcf2e2286f2c10e0622",
+        "value": 0.207449
+      }
     },
     "core/3": {
       "yesterday": 3.164441,

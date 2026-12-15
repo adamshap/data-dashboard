@@ -64,7 +64,7 @@ def inflation_releases(dates):
     return releases
 
 
-def restored_comparisons():
+def restored_comparisons(previous=None):
     # Both endpoints were published. The intermediate oil-only replay is
     # attribution, never an additional point on the public update chart.
     folder = Path(__file__).parent
@@ -76,10 +76,23 @@ def restored_comparisons():
         start, oil, end = (reading[k] for k in ('yesterday','oil_only','today'))
         if prior['value'] != start:
             raise ValueError('Mismatched Dec 14 forecast for '+key)
-        result[key] = dict(period=prior['period'],modelVersion=replay['versions'][family(key)],
-            updates=[[baseline['observedUTC'],start],[replay['observedUTC'],end]],
+        stamp = replay['observedUTC']
+        version = replay['versions'][family(key)]
+        # A post-release model replaced the PPI endpoint. The pre-PPI model
+        # and oil-only replay are unchanged. Require an exact public match.
+        revised = reading.get("republished")
+        old = (previous or {}).get(key, {})
+        if (revised and old.get("modelVersion") == revised["modelVersion"]
+                and old.get("period") == prior["period"]
+                and round(old.get("value", 0), 6) == revised["value"]
+                and old.get("updates") == [[baseline["observedUTC"], start], [stamp, end]]):
+            end, stamp, version = revised["value"], revised["observedUTC"], revised["modelVersion"]
+        result[key] = dict(period=prior['period'],modelVersion=version,
+            updates=[[baseline['observedUTC'],start],[stamp,end]],
             drivers=sorted([['Oil prices',round(oil-start,6)],['Producer prices',round(end-oil,6)]],
                            key=lambda pair:-abs(pair[1])))
+        if stamp != replay["observedUTC"]:
+            result[key]["replayed"] = True
     return result
 
 
@@ -127,19 +140,13 @@ def forecast_updates(row, previous, timestamp):
                     (not points or date > points[-1][0]) and math.isfinite(value)):
                 points.append([date, value])
     if points and "releases" in row:
-        if not same_model or not advanced_inputs(row, previous):
-            return points
-        # Carry the last valid comparison through a correction. At the next
-        # actual release compare against the corrected same-model baseline.
-        baseline = round(previous.get("value",points[-1][1]),6)
-        if baseline == current:
-            return points
+        baseline = round(previous.get("value", points[-1][1]), 6)
+        if not same_model or not advanced_inputs(row, previous) or baseline == current:
+            # A correction cannot be plotted as a data release. If no verified
+            # replay exists, restart tracking at the actual published value.
+            return points if points[-1][1] == current else [[timestamp, current]]
         if baseline != points[-1][1]:
-            # Avoid attributing a correction to the preceding data release.
-            # Start the next comparison at the corrected reading.
-            if row.get("modelInputs"):
-                points = points[-1:]
-            points[-1][1] = baseline
+            points = [[points[-1][0], baseline]]
     if not points or points[-1][1] != current:
         points.append([timestamp, current])
     return points
@@ -236,11 +243,11 @@ def carry_forward(path, previous, labels=None):
     """Advance from the last public release, ignoring failed or cancelled builds."""
     rows = json.loads(path.read_bytes())
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    restored = restored_comparisons()
+    restored = restored_comparisons(previous)
     for key, row in rows.items():
         old = previous.get(key, {})
         anchor = restored.get(key)
-        if (anchor and old.get("updates") == anchor["updates"][-1:]
+        if (anchor and (old.get("updates") == anchor["updates"][-1:] or anchor.get("replayed"))
                 and anchor["period"] == old.get("period")
                 and anchor["modelVersion"] == old.get("modelVersion")):
             old = {**old, **anchor}
@@ -269,6 +276,14 @@ def carry_forward(path, previous, labels=None):
             continue
         changes={k:after.get(k,0)-before.get(k,0) for k in before.keys() | after.keys()}
         row["drivers"] = summarize(changes, labels or {}, points[-1][1]-points[-2][1])
+    for key, row in rows.items():
+        if not row.get("updates") or row["updates"][-1][1] != round(row["value"], 6):
+            raise ValueError("Forecast history disagrees with dial for " + key)
+        drivers = row.get("drivers", [])
+        if drivers:
+            points = row["updates"]
+            if len(points)<2 or abs(sum(v for _,v in drivers)-(points[-1][1]-points[-2][1]))>5e-6:
+                raise ValueError("Forecast drivers disagree with update for " + key)
     path.write_text(json.dumps(rows, allow_nan=False, separators=(",",":")), encoding="utf-8")
 
 

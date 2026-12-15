@@ -179,7 +179,7 @@
       if (!expected || (!movement.open && (!history.open || updates.hidden))) return;
       body.textContent=updates.textContent="Loading…";
       try {
-        const matches=r=>r && r.date===expected.date && Math.abs(r.value-expected.value)<=1e-6;
+        const matches=r=>r && r.date===expected.date && Math.abs(r.value-expected.value)<=1e-6 && Math.abs(r.updates?.at(-1)?.[1]-r.value)<=1e-6;
         const request=readDetails();
         let row=(await request)[expected.key];
         if (expected!==current) return;

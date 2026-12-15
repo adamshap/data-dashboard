@@ -17,7 +17,7 @@ class DetailTests(unittest.TestCase):
         old = dict(modelVersion="v1",period="2026-11",updates=[[earlier,.2]],releases={"ppi":"2026-11"})
         row = dict(modelVersion="v1",period="2026-11",value=.1,
                    releases=inflation_releases({"ppi":"2026-11","ppi_health":"2026-11"}))
-        self.assertEqual(forecast_updates(row,old,later),old["updates"])
+        self.assertEqual(forecast_updates(row,old,later),[[later,.1]])
         row["releases"]["cpi"]="2026-11"
         self.assertEqual(forecast_updates(row,old,later),[[earlier,.2],[later,.1]])
 
@@ -47,12 +47,32 @@ class DetailTests(unittest.TestCase):
                 self.assertEqual(repaired["updates"],previous["updates"])
                 corrected = dict(row,value=end[1]+.01,terms={"ppi":end[1]+.01})
                 held = publish(corrected,previous)
-                self.assertEqual(held["updates"],previous["updates"])
-                self.assertEqual(held["drivers"],previous["drivers"])
+                self.assertEqual([v for _,v in held["updates"]],[round(corrected["value"],6)])
+                self.assertEqual(held["drivers"],[])
+                held["updates"][-1][0] = "2026-12-15T17:00:00Z"  # distinct publication times
                 next_row = dict(row,value=end[1]+.03,terms={"ppi":end[1]+.03},releases={"ppi":"2026-12"})
                 updated = publish(next_row,held)
-                self.assertEqual(len(updated["updates"]),3)
+                self.assertEqual(len(updated["updates"]),2)
                 self.assertAlmostEqual(sum(v for _,v in updated["drivers"]),.02)
+
+    def test_core_replay_and_endpoint_guard(self):
+        from dial_details import restored_comparisons
+        key = "core/now"
+        row = dict(restored_comparisons()[key], value=.20744906182525,
+                   releases={"ppi":"2026-11"},terms={"ppi":.20744906182525},
+                   modelVersion="fbcf2e2286f2c10e0622")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"details.json"
+            path.write_text(json.dumps({key:row}))
+            carry_forward(path,{key:row})
+            fixed = json.loads(path.read_bytes())
+            self.assertEqual([v for _,v in fixed[key]["updates"]],[.230892,.207449])
+            self.assertEqual(dict(fixed[key]["drivers"]),{"Oil prices":-.001954,"Producer prices":-.021489})
+            carry_forward(path,fixed)
+            self.assertEqual(json.loads(path.read_bytes()),fixed)
+            path.write_text(json.dumps({key:row}))
+            with self.assertRaisesRegex(ValueError,"history disagrees"):
+                carry_forward(path,{})
 
     def test_six_noninflation_dials_only_record_released_inputs(self):
         from dial_details import record_inputs
@@ -75,9 +95,12 @@ class DetailTests(unittest.TestCase):
                     repeat = publish(2,{"input":"2025-11"},initial,as_of="2026-01-08")
                     stale = publish(2,{"input":"2025-10"},repeat)
                     correction = publish(2.3,{"input":"2025-11"},stale,"repair")
-                    for row in (repeat,stale,correction):
+                    self.assertEqual([v for _,v in correction["updates"]],[2.3])
+                    self.assertFalse(correction["drivers"])
+                    for row in (repeat,stale):
                         self.assertEqual(row["updates"],initial["updates"])
                         self.assertFalse(row["drivers"])
+                    correction["updates"][-1][0] = "2026-01-08T00:00:00Z"
                     release = publish(2.4,{"input":"2025-12"},correction,"repair")
                     self.assertEqual([p[1] for p in release["updates"]],[2.3,2.4])
                     self.assertAlmostEqual(sum(x[1] for x in release["drivers"]),.1)
