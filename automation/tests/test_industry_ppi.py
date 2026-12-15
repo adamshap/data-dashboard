@@ -114,7 +114,7 @@ class IndustryTests(unittest.TestCase):
             first_day = h[first][month][0]
             second_day = max(h[k][month][0] for k in CPI+PPI)
             self.assertLess(first_day,second_day)
-            for target, late in (("core","bottom_up"),("headline","combined")):
+            for target, late in (("core","direct_core_ridge"),("headline","combined")):
                 release = date.fromisoformat(h[target][month][0])
                 for day,expected in [(date.fromisoformat(first_day),"bridge"),
                                      (date.fromisoformat(second_day),late),
@@ -126,10 +126,38 @@ class IndustryTests(unittest.TestCase):
                     self.assertEqual(periods[0], month if day < release else offset(month,1))
                     self.assertEqual(month in periods, day < release)
                     self.assertEqual(info["model"],expected,(month,day,target))
-                    if expected == "bottom_up":
-                        self.assertEqual(set(info["components"]),{5,12,154,160,172,207})
-                        combined = sum(info["components"].values()) + info["remainder_monthly"]
-                        self.assertAlmostEqual(rows[0][1],100*((1+combined/100)**12-1))
+                    if expected == "direct_core_ridge":
+                        self.assertEqual(info["seasonal_penalty"],1200)
+                        self.assertEqual(info["detailed_share"],0.8)
+
+    def test_direct_core_precision_and_vintage_gate(self):
+        h = load_first_releases()
+        t, origin = "2026-11", "2026-12-15"
+        s = CPI + PPI
+        keys = component_signals(h, t, s, origin)
+        now = [0, 0] + [h[k][t][1] for k in s]
+        values = [h[k][t][1] for k in keys]
+        method, weights, terms = {}, {}, {}
+        def run():
+            return bridge_prediction(h,t,1,s,origin,now,None,keys,values,measure="core",
+                                     weights=weights,method=method,terms=terms)[0]
+        y = run()
+        self.assertEqual(method["model"],"direct_core_ridge")
+        self.assertAlmostEqual(sum(terms.values()),y)
+        self.assertIn("WPU402101", weights)
+        self.assertNotIn("cpi",weights)
+        self.assertNotIn("ppi",weights)
+        self.assertAlmostEqual(h["CPILFESL"][t][1],0.24477788)
+        now[0:5] = [99]*5  # rounded lags and headline aggregates are unused
+        self.assertAlmostEqual(run(),y)
+        h["CPILFESL"][t][1] += .05
+        self.assertGreater(run(),y)
+        for code, month in [("WPU402101",t),("CPILFESL",t),("PCEPILFE","2026-10")]:
+            stamp = h[code][month][0]
+            h[code][month][0] = "2099-01-01"
+            run()
+            self.assertEqual(method["model"],"bridge_pending_detail")
+            h[code][month][0] = stamp
 
     def test_release_stages(self):
         import datetime
@@ -153,10 +181,11 @@ class IndustryTests(unittest.TestCase):
                 _,count = bridge_prediction(history,month,1,signals,origin,example[0],
                     panel.inputs(month,origin,signals), details,[history[k][month][1] for k in details],
                     measure=target,weights=weights)
-                self.assertEqual(count,len(details))
+                direct = target=="core" and signals==both
+                self.assertEqual(count,len(details)+int(direct))
                 self.assertTrue(all(weights[c]>0 for c in CODES.values()))
                 if signals==both:
-                    self.assertGreater(sum(weights[k] for k in signals+details),sum(weights.values())*.5)
+                    self.assertGreater(sum(weights.get(k,0) for k in signals+details),sum(weights.values())*.5)
 
 
 if __name__ == "__main__":

@@ -54,7 +54,7 @@ def inflation_releases(dates):
     for key, date in dates.items():
         if not date:
             continue
-        if key in PPI_COMPONENTS or key in INDUSTRIES or key in ('ppi','ppi_core','ppi_ex_food_energy'):
+        if key == "WPU402101" or key in PPI_COMPONENTS or key in INDUSTRIES or key in ('ppi','ppi_core','ppi_ex_food_energy'):
             key = 'ppi'
         elif key in CPI_COMPONENTS or key in ('cpi','core_cpi') or key.startswith('cpi_breadth'):
             key = 'cpi'
@@ -167,7 +167,7 @@ def summarize(terms, labels, delta):
             label = "Oil prices"
         elif "breadth" in key:
             label = ("CPI" if "cpi" in key else "PCE")+" breadth"
-        elif key in PPI_COMPONENTS or key in INDUSTRIES:
+        elif key == "WPU402101" or key in PPI_COMPONENTS or key in INDUSTRIES:
             label = "Producer prices"
         elif key in CPI_COMPONENTS:
             label = "CPI components"

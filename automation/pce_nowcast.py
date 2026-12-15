@@ -8,7 +8,6 @@ import numpy as np
 
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS, OUTPUT as COMPONENT_ARCHIVE
 from inflation_bridge_inputs import BridgePanel, offset
-from core_pce_bridge import reconstruct
 from industry_ppi import INDUSTRIES, CODES
 
 
@@ -67,7 +66,7 @@ def both_released(measure, signals):
     return measure in ("headline", "core") and any(k in signals for k in CPI) and any(k in signals for k in PPI)
 
 
-def fit_prediction(history, period, gap, signals, origin, now, predictors=None, *, measure="headline", weights=None, early=False, terms=None):
+def fit_prediction(history, period, gap, signals, origin, now, predictors=None, *, measure="headline", weights=None, early=False, terms=None, reduced_season=False):
     x, y = [], []
     # The detailed producer indexes are published without seasonal adjustment.
     has_nsa_components = any(code in PPI_COMPONENTS for code in signals)
@@ -107,7 +106,7 @@ def fit_prediction(history, period, gap, signals, origin, now, predictors=None, 
     z = (x-mean)/scale
     penalty = np.ones(z.shape[1])
     for i, code in enumerate(signals, start=2):
-        if code in CPI_COMPONENTS or code in PPI_COMPONENTS:
+        if code in CPI_COMPONENTS or code in PPI_COMPONENTS or code == "WPU402101":
             penalty[i] = 24
     # Lagged industry changes supplement the pre-release nowcast.
     for i, name in enumerate(name for name, keep in zip(names, active) if keep):
@@ -119,7 +118,7 @@ def fit_prediction(history, period, gap, signals, origin, now, predictors=None, 
         penalty[:2] = 1200
         penalty[2+len(signals):] = 1200
     if has_nsa_components:
-        penalty[-12:] = 24
+        penalty[-12:] = 1200 if reduced_season else 24
     beta = np.linalg.solve(z.T @ z + np.diag(penalty), z.T @ (y-y.mean()))
     if weights is not None:
         fitted = (name for name, keep in zip(names, active) if keep)
@@ -131,6 +130,39 @@ def fit_prediction(history, period, gap, signals, origin, now, predictors=None, 
         for name,value in zip(np.array(columns)[active],((now-mean)/scale)*beta,strict=True):
             terms[str(name)]=terms.get(name,0.)+float(value)
     return float(y.mean() + ((now-mean)/scale) @ beta)
+
+
+def direct_core(history, period, gap, origin, now, signals, predictors, details,
+                detail_values, weights, method, terms):
+    """Post-release core model with precise first prints and reduced month effects."""
+    def value(key, month):
+        row = history.get(key, {}).get(month)
+        if row and row[0] <= origin and row[1] is not None and math.isfinite(row[1]):
+            return row[1]
+
+    cpi = value("CPILFESL", period)
+    portfolio = value("WPU402101", period)
+    lags = [value("PCEPILFE", offset(period, -gap-j)) for j in range(3)]
+    if (None in (cpi, portfolio, *lags) or "ppi_ex_food_energy" not in signals
+            or "core_cpi" not in signals or not PPI_COMPONENTS.keys() <= set(details)
+            or not CPI_COMPONENTS.keys() <= set(details)):
+        return None
+    # Retain rounded training observations only where no vintage exists.
+    precise = dict(history)
+    for target, code in (("core", "PCEPILFE"), ("core_cpi", "CPILFESL")):
+        precise[target] = {**history[target], **history[code]}
+    core_signals = ("core_cpi", "ppi_ex_food_energy")
+    current = [lags[0], sum(lags)/3, cpi, now[2+signals.index("ppi_ex_food_energy")]]
+    inputs = predictors.without_cpi_breadth() if predictors is not None else None
+    result, count = ridge_bridge(
+        precise, period, gap, core_signals, origin, current, inputs,
+        (*details, "WPU402101"), [*detail_values, portfolio], measure="core",
+        weights=weights, terms=terms, reduced_season=True)
+    if not count:
+        return None
+    if method is not None:
+        method.update(model="direct_core_ridge", seasonal_penalty=1200, detailed_share=0.8)
+    return result, count
 
 
 def bridge_prediction(history, period, gap, signals, origin, now, predictors=None,
@@ -146,24 +178,11 @@ def bridge_prediction(history, period, gap, signals, origin, now, predictors=Non
     if method is not None:
         method.update(model="combined" if late and measure=="headline" else "bridge")
     if measure == "core" and late:
-        parts = reconstruct(history, period, gap, origin, details)
-        if parts is not None:
-            residual, lags, contributions, component_weights = parts
-            rest, count = ridge_bridge({**history, "core":residual}, period, gap, signals, origin,
-                                       [*lags,*now[2:]], predictors, details, detail_values,
-                                       measure=measure, weights=weights, terms=terms)
-            if rest is not None:
-                if terms is not None:
-                    terms["Core PCE components"]=sum(contributions.values())
-                if weights is not None:
-                    for code, weight in component_weights.items():
-                        weights[code] = weights.get(code,0.) + weight
-                if method is not None:
-                    method.update(model="bottom_up", components=contributions,
-                                  remainder_monthly=rest)
-                return sum(contributions.values()) + rest, count
-        # If the entire detail panel is delayed, preserve the early bridge
-        # until the refresh supplies enough data to reconstruct core.
+        result = direct_core(history, period, gap, origin, now, signals, predictors, details,
+                             detail_values, weights, method, terms)
+        if result is not None:
+            return result
+        # Keep the existing early model while precise releases are delayed.
         if method is not None:
             method.update(model="bridge_pending_detail")
         return ridge_bridge(history, period, gap, signals, origin, now, predictors, details,
@@ -173,7 +192,7 @@ def bridge_prediction(history, period, gap, signals, origin, now, predictors=Non
 
 
 def ridge_bridge(history, period, gap, signals, origin, now, predictors, details, detail_values,
-                 *, measure, weights, early=False, terms=None):
+                 *, measure, weights, early=False, terms=None, reduced_season=False):
     baseline = fit_prediction(history, period, gap, signals, origin, now, predictors, measure=measure, weights=weights, early=early, terms=terms)
     if baseline is None or not details:
         return baseline, 0
@@ -184,7 +203,8 @@ def ridge_bridge(history, period, gap, signals, origin, now, predictors, details
     extra = {}
     detailed_terms = {} if terms is not None else None
     detailed = fit_prediction(history, period, gap, (*signals, *details), origin, detailed_now,
-                              predictors, measure=measure, weights=extra, early=early, terms=detailed_terms)
+                              predictors, measure=measure, weights=extra, early=early, terms=detailed_terms,
+                              reduced_season=reduced_season)
     if detailed is None:
         return baseline, 0
     if terms is not None:
@@ -270,6 +290,10 @@ def forecast(snapshot, today=None, *, measure="headline", weights=None, input_da
             if detail_count:
                 inputs.append(f"{detail_count} detailed price components")
             if input_dates is not None and not estimates:
+                if measure == "core" and detail_count > len(details):
+                    predictors = predictors.without_cpi_breadth()
+                    signals = ("core_cpi", "ppi_ex_food_energy")
+                    details = (*details, "WPU402101")
                 input_dates.update(predictors.dates)
                 input_dates.update({key:dates[i] for key in (*signals,*details) if weights is None or key in weights})
             for key, title in (("commodity_wti","WTI"), ("commodity_brent","Brent")):

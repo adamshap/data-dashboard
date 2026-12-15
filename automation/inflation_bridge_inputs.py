@@ -104,6 +104,16 @@ class BridgeInputs:
         self.specs = specs
         self.training = panel.training.setdefault(specs, {})
 
+    def without_cpi_breadth(self):
+        # Match the core backtest. Historical CPI breadth vintages are incomplete.
+        import copy
+        filtered = copy.copy(self)
+        filtered.values = {k:v for k,v in self.values.items() if not k.startswith("cpi_breadth")}
+        filtered.dates = {k:v for k,v in self.dates.items() if k in filtered.values}
+        filtered.specs = tuple(s for s in self.specs if not s[0].startswith("cpi_breadth"))
+        filtered.training = self.panel.training.setdefault(filtered.specs, {})
+        return filtered
+
     def training_row(self, period, release):
         # Match the live lags and partial-month trading-day count in each past
         # example. No observation may reveal the target before its release.

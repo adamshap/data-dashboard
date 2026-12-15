@@ -20,6 +20,12 @@ CPI_COMPONENTS = {
     "CUSR0000SETA02": "Used cars and trucks",
 }
 PPI_COMPONENTS = {code: INDUSTRIES[key][1] for key, code in CODES.items()}
+# Keep these out of the shared detail panel used by headline and early bridges.
+CORE_VINTAGES = {
+    "core_cpi": ("CPILFESL", "Core CPI"),
+    "core": ("PCEPILFE", "Core PCE"),
+    "ppi": ("WPU402101", "Portfolio management"),
+}
 URL = "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
 
 
@@ -66,7 +72,9 @@ def refresh():
     releases = json.loads(ARCHIVE.read_bytes())
     data = json.loads(OUTPUT.read_bytes()) if OUTPUT.exists() else {}
     recent = (date.today()-timedelta(days=45)).isoformat()
-    for aggregate, components in (("cpi", CPI_COMPONENTS), ("ppi", PPI_COMPONENTS)):
+    panels = [("cpi", CPI_COMPONENTS), ("ppi", PPI_COMPONENTS)]
+    panels.extend((key, {code: name}) for key, (code, name) in CORE_VINTAGES.items())
+    for aggregate, components in panels:
         calendar = releases[aggregate]["observations"]
         for code, name in components.items():
             history = data.get(code, {}).get("observations", {})

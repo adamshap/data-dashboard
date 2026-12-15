@@ -70,10 +70,16 @@ class InflationInputTests(unittest.TestCase):
                 # The next reference month may not yet be on the dashboard calendar.
                 if data['dates'][-1] <= (data['cpi_through'] if 'cpi' in measure else data['bea_through']):
                     continue
-                weights, stamps = {}, {}
-                rows = forecast(data, date.fromisoformat(as_of), measure=measure, weights=weights, input_dates=stamps)
+                weights, stamps, method = {}, {}, {}
+                rows = forecast(data, date.fromisoformat(as_of), measure=measure, weights=weights, input_dates=stamps, method=method)
                 if rows:
-                    self.assertTrue(expected <= weights.keys())
+                    if method["model"] == "direct_core_ridge":
+                        self.assertEqual(measure, "core")
+                        self.assertEqual(expected & weights.keys(), {k for k in expected if k.startswith("pce_")})
+                        self.assertFalse(any(k.startswith("cpi_breadth") for k in stamps))
+                        self.assertEqual(stamps["WPU402101"], data["dates"][rows[0][0]])
+                    else:
+                        self.assertTrue(expected <= weights.keys())
                     for key in OIL_IDS.values():
                         self.assertIn(key,weights)
                         self.assertEqual(stamps[key],oil[key]['as_of'])
