@@ -1,0 +1,71 @@
+{
+  "observedUTC": "2026-12-15T16:40:22Z",
+  "before": "b25e1b7",
+  "after": "5bf2170",
+  "versions": {
+    "monthly": "d118a65889d064a764ce",
+    "forward": "74db71a0174ba7eeb783"
+  },
+  "readings": {
+    "headline/now": {
+      "yesterday": 0.035405,
+      "oil_only": 0.033916,
+      "today": -0.051229
+    },
+    "headline/3": {
+      "yesterday": 3.011418,
+      "oil_only": 2.9916,
+      "today": 3.057846
+    },
+    "headline/12": {
+      "yesterday": 3.230673,
+      "oil_only": 3.222357,
+      "today": 3.17945
+    },
+    "core/now": {
+      "yesterday": 0.230892,
+      "oil_only": 0.228938,
+      "today": 0.165311
+    },
+    "core/3": {
+      "yesterday": 3.164441,
+      "oil_only": 3.159816,
+      "today": 3.147032
+    },
+    "core/12": {
+      "yesterday": 3.318557,
+      "oil_only": 3.31517,
+      "today": 3.252648
+    },
+    "cpi/now": {
+      "yesterday": 0.105764,
+      "oil_only": 0.076791,
+      "today": 0.065742
+    },
+    "cpi/3": {
+      "yesterday": 3.514887,
+      "oil_only": 3.477396,
+      "today": 3.589338
+    },
+    "cpi/12": {
+      "yesterday": 3.458896,
+      "oil_only": 3.446137,
+      "today": 3.414991
+    },
+    "core_cpi/now": {
+      "yesterday": 0.212154,
+      "oil_only": 0.208597,
+      "today": 0.205125
+    },
+    "core_cpi/3": {
+      "yesterday": 3.250046,
+      "oil_only": 3.243793,
+      "today": 3.178241
+    },
+    "core_cpi/12": {
+      "yesterday": 3.430578,
+      "oil_only": 3.425357,
+      "today": 3.376096
+    }
+  }
+}

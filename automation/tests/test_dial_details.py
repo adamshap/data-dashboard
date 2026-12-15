@@ -17,9 +17,42 @@ class DetailTests(unittest.TestCase):
         old = dict(modelVersion="v1",period="2026-11",updates=[[earlier,.2]],releases={"ppi":"2026-11"})
         row = dict(modelVersion="v1",period="2026-11",value=.1,
                    releases=inflation_releases({"ppi":"2026-11","ppi_health":"2026-11"}))
-        self.assertEqual(forecast_updates(row,old,later),[[later,.1]])
+        self.assertEqual(forecast_updates(row,old,later),old["updates"])
         row["releases"]["cpi"]="2026-11"
         self.assertEqual(forecast_updates(row,old,later),[[earlier,.2],[later,.1]])
+
+    def test_restoration_republish_delay_and_correction(self):
+        from dial_details import restored_comparisons
+        restored = restored_comparisons()
+        self.assertEqual(len(restored),12)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"details.json"
+            for key,anchor in restored.items():
+                start,end = anchor["updates"]
+                self.assertAlmostEqual(sum(x for _,x in anchor["drivers"]),end[1]-start[1])
+                row = dict(anchor, updates=[end], value=end[1], releases={"ppi":"2026-11"},
+                           terms={"ppi":end[1]},drivers=[])
+                def publish(current,previous):
+                    path.write_text(json.dumps({key:current}))
+                    carry_forward(path,{key:previous})
+                    return json.loads(path.read_bytes())[key]
+                previous = publish(row,row)
+                self.assertEqual(previous["updates"],[start,end])
+                self.assertEqual(previous["drivers"],anchor["drivers"])
+                self.assertEqual(publish(row,previous),previous)
+                delayed = publish(dict(row,releases={"ppi":"2026-10"}), previous)
+                self.assertEqual(delayed,previous)
+                self.assertEqual(publish(row,delayed),previous)
+                repaired = publish(dict(row,modelVersion="repair"),previous)
+                self.assertEqual(repaired["updates"],previous["updates"])
+                corrected = dict(row,value=end[1]+.01,terms={"ppi":end[1]+.01})
+                held = publish(corrected,previous)
+                self.assertEqual(held["updates"],previous["updates"])
+                self.assertEqual(held["drivers"],previous["drivers"])
+                next_row = dict(row,value=end[1]+.03,terms={"ppi":end[1]+.03},releases={"ppi":"2026-12"})
+                updated = publish(next_row,held)
+                self.assertEqual(len(updated["updates"]),3)
+                self.assertAlmostEqual(sum(v for _,v in updated["drivers"]),.02)
 
     def test_updates(self):
         earlier = "2026-12-14T12:00:00Z"

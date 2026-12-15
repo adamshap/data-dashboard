@@ -205,6 +205,8 @@
         let digits=unit==="k"?1:unit==="V/U" || monthly || Math.abs(delta)<.01?3:2;
         while (digits<6 && (Number(delta.toFixed(digits))===0 ||
             pair[0][1].toFixed(digits)===pair[1][1].toFixed(digits))) digits++;
+        if (unit==="pp" && row.drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
+          digits=Math.max(3,digits);
         const amount=(n,signed=false,level=false)=>{
           const abs=Math.abs(n).toFixed(digits);
           const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";

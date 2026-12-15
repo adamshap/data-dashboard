@@ -1,5 +1,6 @@
 """Build the on-demand dial explanations from the same release as the dials."""
 from collections import defaultdict
+from pathlib import Path
 import json
 import math
 from datetime import datetime, timezone
@@ -63,20 +64,48 @@ def inflation_releases(dates):
     return releases
 
 
+def restored_comparisons():
+    # Both endpoints were published. The intermediate oil-only replay is
+    # attribution, never an additional point on the public update chart.
+    folder = Path(__file__).parent
+    baseline = json.loads((folder/'dial-baseline.json').read_bytes())
+    replay = json.loads((folder/'dial-dec15.json').read_bytes())
+    result = {}
+    for key, reading in replay['readings'].items():
+        prior = baseline['readings'][key]
+        start, oil, end = (reading[k] for k in ('yesterday','oil_only','today'))
+        if prior['value'] != start:
+            raise ValueError('Mismatched Dec 14 forecast for '+key)
+        result[key] = dict(period=prior['period'],modelVersion=replay['versions'][family(key)],
+            updates=[[baseline['observedUTC'],start],[replay['observedUTC'],end]],
+            drivers=sorted([['Oil prices',round(oil-start,6)],['Producer prices',round(end-oil,6)]],
+                           key=lambda pair:-abs(pair[1])))
+    return result
+
+
 def forecast_updates(row, previous, timestamp):
     """Only retain real readings for the same target. Never substitute backtest points."""
     points = []
     current = round(row["value"], 6)
-    if previous.get("period") == row["period"] and previous.get("modelVersion") == row["modelVersion"]:
+    same_model = previous.get("modelVersion") == row["modelVersion"]
+    tracked = "releases" in row and "releases" in previous
+    if previous.get("period") == row["period"] and (same_model or tracked):
         for date, value in previous.get("updates", []):
             if (isinstance(date, str) and (date < timestamp or (date == timestamp and value == current)) and
                     (not points or date > points[-1][0]) and math.isfinite(value)):
                 points.append([date, value])
-    if points and points[-1][1] != current and "releases" in row:
+    if points and "releases" in row:
         prior = previous.get("releases", {})
-        if not prior or not any(date > prior.get(key, "") for key,date in row["releases"].items()):
-            # A correction becomes the new baseline, never a data-driven move.
-            points = []
+        advanced = prior and any(date > prior.get(key, "") for key,date in row["releases"].items())
+        if not advanced or not same_model:
+            return points
+        # Carry the last valid comparison through a correction. At the next
+        # actual release compare against the corrected same-model baseline.
+        baseline = round(previous.get("value",points[-1][1]),6)
+        if baseline == current:
+            return points
+        if baseline != points[-1][1]:
+            points[-1][1] = baseline
     if not points or points[-1][1] != current:
         points.append([timestamp, current])
     return points
@@ -156,6 +185,13 @@ def build(root, output, nowcasts, forecasts, live_terms):
                 **record["bls_input_months"], **record["breadth_input_months"],
                 "wti":record.get("wti_price_through"), "brent":record.get("brent_price_through")})
 
+    observations = {}
+    for source in ("spending-data","labor-data"):
+        dataset = read(source)
+        for series in dataset["series"]:
+            period = series.get("source_as_of") or series.get("through")
+            if period:
+                observations[series["id"]] = period
     for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
         last=record["history"][-1]
@@ -163,7 +199,11 @@ def build(root, output, nowcasts, forecasts, live_terms):
         if kind=="activity" or kind.startswith("gdp"):
             terms={"Survey consensus":last["consensus"],"Model adjustment":last["predicted_surprise"]}
         unit={"employment":"k","tightness":"V/U"}.get(kind,"pp")
-        result[kind+"-barometer"]=details(last,terms,unit)
+        row = result[kind+"-barometer"]=details(last,terms,unit)
+        row["releases"] = {k:observations[k] for k,w in record.get("importance",{}).items()
+                           if w and k in observations}
+        if record.get("consensus_release"):
+            row["releases"]["consensus"] = record["consensus_release"]
     seed_updates(root, result)
     (output/"assets/dial-details.json").write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
 
@@ -172,11 +212,21 @@ def carry_forward(path, previous, labels=None):
     """Advance from the last public release, ignoring failed or cancelled builds."""
     rows = json.loads(path.read_bytes())
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    restored = restored_comparisons()
     for key, row in rows.items():
         old = previous.get(key, {})
+        anchor = restored.get(key)
+        if (anchor and old.get("updates") == anchor["updates"][-1:]
+                and anchor["period"] == old.get("period")
+                and anchor["modelVersion"] == old.get("modelVersion")):
+            old = {**old, **anchor}
         if not old.get("updates"):
             continue
         points = row["updates"] = forecast_updates(row, old, stamp)
+        if "releases" in row and old.get("period") == row["period"]:
+            # Preserve the high-water mark across a delayed feed or stale cache.
+            for source, prior in old.get("releases", {}).items():
+                row["releases"][source] = max(prior, row["releases"].get(source,""))
         if "drivers" in row:
             row["drivers"] = []
         if len(points)<2:
@@ -186,10 +236,11 @@ def carry_forward(path, previous, labels=None):
         if points[-2:] == old["updates"][-2:]:
             if old.get("terms"):
                 row["drivers"] = old.get("drivers", [])
-                row["terms"] = old["terms"]
+                if round(row["value"],6) == points[-1][1] and old.get("value",points[-1][1]) == row["value"]:
+                    row["terms"] = old["terms"]
             continue
         before,after = old.get("terms"),row.get("terms")
-        if not before or not after or points[-2] != old["updates"][-1]:
+        if not before or not after or points[-2][0] != old["updates"][-1][0]:
             continue
         changes={k:after.get(k,0)-before.get(k,0) for k in before.keys() | after.keys()}
         row["drivers"] = summarize(changes, labels or {}, points[-1][1]-points[-2][1])
@@ -197,7 +248,8 @@ def carry_forward(path, previous, labels=None):
 
 
 if __name__ == "__main__":
-    from pathlib import Path
     import sys
-    carry_forward(Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_bytes()),
-                  indicator_labels(Path(__file__).resolve().parents[1]))
+    previous = json.loads(Path(sys.argv[2]).read_bytes())
+    if not previous or any(not r.get("updates") for r in previous.values()):
+        raise ValueError("Incomplete public dial history. Retry before publishing.")
+    carry_forward(Path(sys.argv[1]), previous, indicator_labels(Path(__file__).resolve().parents[1]))
