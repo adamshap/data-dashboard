@@ -14,7 +14,8 @@ export function parse(text) {
   const convert=/\b(?:monthly|month.to.month|month.over.month|mom|m\/m)\b.*\b(?:to|into|as|→)\s+(?:a )?(?:quarter(?:ly)?|qoq|q\/q|qtr)\b/.test(s);
   const hit=s.match(/([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent\b)/);
   const target=hit && /\b(?:get|gets|hit|reach|give|target|need|needed|require|imply|achieve|take|takes|deliver|solve)\b/.test(s);
-  if (!(calc && (inflation && (quarter || !/\b(?:annual|yearly|monthly|basket)\b/.test(s)) || /^(?:open |show )?(?:quarterly|qoq|q\/q) calc(?:ulator)?$/.test(s))
+  const shortcut=/^(?:(?:open|show) )?(?:quarterly|qoq|q\/q|inf|pi) calc(?:ulator)?$/.test(s);
+  if (!(shortcut || calc && inflation && (quarter || !/\b(?:annual|yearly|monthly|basket)\b/.test(s))
       || inflation && (convert || quarter && target))) return null;
   if (/\b(?:year.over.year|y\/y|yoy|gdp|ppi|deflator|median|trimmed|shelter|ex(?:cluding)?)\b/.test(s)) return null;
   const core=/\bcore\b/.test(s);

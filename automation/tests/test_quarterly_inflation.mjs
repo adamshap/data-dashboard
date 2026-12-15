@@ -34,7 +34,10 @@ for(const n of [3,4,5,6]) for (const fromRates of [true,false]){
     }
   }
 }
-for (const text of ["quarterly core PCE","show monthly CPI","PCE trend bar chart",
+for (const text of ["inflation calculator","inf calc","pi calc","  INF   CALC  ","Pi Calc?"])
+  assert.deepEqual(parse(text),{measure:"headline",target:null,annualized:true},text);
+for (const text of ["pi","inf","plot PI","show personal income","title this pi calc",
+    "quarterly core PCE","show monthly CPI","PCE trend bar chart",
     "convert monthly GDP to quarterly","title this quarterly core CPI calculator","plot core CPI q/q"])
   assert.equal(parse(text),null,text);
 assert.equal(parse("what would get us to 3% core PCE this quarter?").target,3);
