@@ -282,6 +282,7 @@ export function sepBaseline(snapshot,published,base,sep) {
     if (Number.isFinite(values[1])) {uDate=q;u=values[1];}
   }
   if (!(y>0) || uDate===null) return null;
+  const observedThrough=[base,Math.max(base,uDate)];
   for (const [i,year] of sep.years.entries()) {
     const end=year*4+3;
     if (end>gDate) {
@@ -302,9 +303,16 @@ export function sepBaseline(snapshot,published,base,sep) {
   }
   const last=sep.years.at(-1)*4+3;
   if (last<=base) return null;
-  return {last,rate(q,j) {
-    if (q>last) return j===0?sep.longG:sep.longU;
-    return quarters.get(q)?.[j];
+  return {last,rate(q,j,closing,target) {
+    const value=q>last?(j===0?sep.longG:sep.longU):quarters.get(q)?.[j];
+    if (!Number.isFinite(value) || !Number.isFinite(target) || !Number.isInteger(closing)) return value;
+    // Blend the original SEP rate into an edited target. A cubic weight
+    // keeps near-term revisions small and flattens at the closing quarter.
+    const start=observedThrough[j];
+    if (q<=start) return value;
+    if (q>=closing) return target;
+    const t=(q-start)/(closing-start);
+    return value+(target-value)*t*t*(3-2*t);
   }};
 }
 
@@ -625,6 +633,19 @@ export function mount(container,snapshot,request,onClose) {
   }
   get("reset-gap").onclick=()=>{selectGap();update();};
   const fields=row=>row.querySelectorAll("input:not(.ok-rate)");
+  // Only a change to the corresponding long-run input adjusts a column.
+  // Always start from the original rates, never the rounded display values.
+  const targets=[undefined,undefined];
+  function fillProjection(input,q,j) {
+    const target=targets[j];
+    const projected=baseline.rate(q,j,base+Number(horizonSelect.value),target);
+    if (!Number.isFinite(projected)) return;
+    const v=j===0 && !annualized()?100*Math.expm1(Math.log1p(projected/100)/4):projected;
+    input.dataset.sep=String(v);
+    input.value=forecastDisplay.format(v);
+    input.title=target!==undefined?"Adjusted SEP · converges to long-run "+(j===0?"g*":"u*"):
+      q>baseline.last?"SEP longer run":j===1 && q%4===3?"SEP Q4 median":"Interpolated from SEP medians";
+  }
   function addRow() {
     const row=rows.insertRow();
     const q=Number(start.value)+row.sectionRowIndex+1;
@@ -641,15 +662,8 @@ export function mount(container,snapshot,request,onClose) {
         input.title=value===null?"Quarterly unemployment unavailable":j===0?"BEA real GDP growth":"BLS quarterly average";
       } else {
         const draft=drafts.get(q)?.[j];
-        const projected=useSep && draft===undefined?baseline.rate(q,j):undefined;
-        if (Number.isFinite(projected)) {
-          const v=j===0 && !annualized()?100*Math.expm1(Math.log1p(projected/100)/4):projected;
-          // Round only for display. A full year's quarterly rates must
-          // compound back to the published median at machine precision.
-          input.dataset.sep=String(v);
-          input.value=forecastDisplay.format(v);
-          input.title=q>baseline.last?"SEP longer run":j===1 && q%4===3?"SEP Q4 median":"Interpolated from SEP medians";
-        } else input.value=draft??"";
+        if (useSep && draft===undefined) fillProjection(input,q,j);
+        else input.value=draft??"";
       }
       input.setAttribute("aria-label",name+", percent"+(input.readOnly?", "+input.title:""));
     });
@@ -701,8 +715,9 @@ export function mount(container,snapshot,request,onClose) {
       longU,longG,half,horizon,history,edits,targetClosure:true};
     const result=timing && !editError && fit(values,params);
     get("restore").hidden=!overrides.size;
-    get("load-sep").hidden=!baseline || (useSep && !changed && !overrides.size);
-    get("hint").textContent=useSep?(changed?"Edited forecast":sepLabel+
+    const adjusted=targets.some(v=>v!==undefined);
+    get("load-sep").hidden=!baseline || (useSep && !changed && !overrides.size && longG===sep.longG && longU===sep.longU);
+    get("hint").textContent=useSep?(adjusted?"Adjusted SEP":changed?"Edited forecast":sepLabel+
       (Number(start.value)+path.length>baseline.last?" · incl. longer run":" · interpolated")):
       overrides.size?"Edited rates stay fixed.":
       result?"Edit u* or g* to refit the remaining quarters.":
@@ -821,7 +836,18 @@ export function mount(container,snapshot,request,onClose) {
   };
   root.addEventListener("input",e=>{
     if (e.target===gap) useDefault=false;
-    if (e.target.matches("#ok-long-u,#ok-long-g,#ok-rows input:not(.ok-rate)")) {
+    if (useSep && e.target.matches("#ok-long-u,#ok-long-g")) {
+      const j=e.target===get("long-g")?0:1;
+      const value=number(e.target.value);
+      if (Number.isFinite(value) && (j===0?value>-100:value>=0 && value<=100)) {
+        targets[j]=value===(j===0?sep.longG:sep.longU)?undefined:value;
+        for (const row of rows.rows) {
+          const input=fields(row)[j];
+          if (input.dataset.sep!==undefined) fillProjection(input,periodOf(row),j);
+        }
+      }
+    }
+    if (e.target.matches("#ok-rows input:not(.ok-rate)")) {
       changed=true;
       delete e.target.dataset.sep;
       e.target.removeAttribute("title");
@@ -851,6 +877,7 @@ export function mount(container,snapshot,request,onClose) {
   get("horizon").onchange=()=>{saveDrafts();renderRows();};
   get("load-sep").onclick=()=>{
     useSep=true;
+    targets.fill(undefined);
     changed=false;
     drafts.clear();
     overrides.clear();

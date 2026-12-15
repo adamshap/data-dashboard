@@ -206,6 +206,25 @@ def run_case(page, case, url):
         }""")
         if not baseline:
             return "miss", "Okun SEP forecast at launch", baseline
+    if not problem and case.get("checkOkunTargets"):
+        box=page.locator("#okun-calibrator")
+        inputs=box.locator("#ok-rows tr")
+        read="rs=>rs.map(r=>[...r.querySelectorAll('input')].map(f=>f.value))"
+        original=inputs.evaluate_all(read)
+        sep=json.loads(page.locator("#okun-sep").text_content())
+        u=round(sep["longU"]+0.4,2)
+        g=round(sep["longG"]+0.4,2)
+        box.locator("#ok-long-u").fill(str(u))
+        box.locator("#ok-long-g").fill(str(g))
+        adjusted=inputs.evaluate_all(read)
+        if (len(adjusted)!=12 or adjusted[-1]!=[f"{g:.2f}",f"{u:.2f}",f"{u:.2f}%",f"{g:.2f}%"]
+                or not all(any(a[k]!=b[k] for a,b in zip(original[:-1],adjusted[:-1])) for k in (0,1))
+                or "Both gaps close" not in box.locator("#ok-check-title").inner_text()):
+            return "miss", "Okun adjusted forecast and fitted paths", adjusted
+        box.locator("#ok-close").click()
+        reopened=page.evaluate(SNAPSHOT, case["request"])
+        if reopened["error"] or inputs.evaluate_all(read)!=original:
+            return "miss", "Okun should reopen with the original SEP", reopened["error"]
     if not problem and case.get("checkOkunPaths"):
         # A mid-forecast rise in unemployment should bend both paths away
         # from a single interpolation. The final rates still belong to the user.

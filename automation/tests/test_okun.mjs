@@ -33,6 +33,18 @@ for(let i=0;i<=4;i++) {
   close(forecast.rate(forecast.last+1,0),2.2);
   close(forecast.rate(forecast.last+1,1),4.2);
   assert.equal(forecast.rate(base,0),undefined);
+  // A scenario must never mutate the SEP medians or accumulate edits.
+  for (const [j,target] of [[0,2.6],[1,4.6]]) {
+    const first=forecast.rate(base+1,j);
+    for (const horizon of [2,6,12,24]) {
+      const end=base+horizon,mid=base+horizon/2;
+      close(forecast.rate(mid,j,end,target),(forecast.rate(mid,j)+target)/2);
+      close(forecast.rate(end,j,end,target),target);
+      close(forecast.rate(end+1,j,end,target),target);
+      assert.equal(forecast.rate(base,j,end,target),undefined);
+      close(forecast.rate(base+1,j),first);
+    }
+  }
   if (i===3) {
     close(forecast.rate(base+1,0),2.61873165293529);
     close(forecast.rate(base+2,1),4.125);
@@ -42,6 +54,8 @@ for(let i=0;i<=4;i++) {
 const ahead=sepBaseline(history,new Map([[previous+4,[undefined,4.6]]]),previous+3,vintage);
 assert.equal(ahead.rate(previous+4,1),undefined);
 close(ahead.rate(previous+5,1),4.5);
+assert.equal(ahead.rate(previous+4,1,previous+8,4.9),undefined);
+close(ahead.rate(previous+6,1,previous+8,4.9),(ahead.rate(previous+6,1)+4.9)/2);
 assert.equal(sepBaseline(history,new Map(),previous+3,vintage),null);
 assert.equal(sepBaseline(history,new Map([[previous,[1,4]]]),previous,null),null);
 const settings={longU:4.2,longG:1.7,gap:0};

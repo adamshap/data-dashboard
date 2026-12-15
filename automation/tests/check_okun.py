@@ -81,6 +81,61 @@ def check(browser, root, width, screenshots):
     first_rate=panel.locator("#ok-rows input:not([readonly])").first
     initial=first_rate.input_value()
     assert initial
+    def forecast_values():
+        return panel.locator("#ok-rows tr").evaluate_all(
+            "rs=>rs.map(r=>[...r.querySelectorAll('input')].map(i=>i.value))")
+    original=forecast_values()
+    u_target=round(sep["longU"]+0.4,2)
+    g_target=round(sep["longG"]+0.4,2)
+    long_u=panel.locator("#ok-long-u")
+    long_g=panel.locator("#ok-long-g")
+    long_u.fill(str(u_target))
+    adjusted=forecast_values()
+    assert [r[0] for r in adjusted]==[r[0] for r in original]
+    assert adjusted[-1][1:3]==[f"{u_target:.2f}",f"{u_target:.2f}%"]
+    assert any(a[1]!=b[1] for a,b in zip(original[:-1],adjusted[:-1]))
+    long_g.fill(str(g_target))
+    expect(panel.locator("#ok-hint")).to_have_text("Adjusted SEP")
+    expect(panel.locator("#ok-check-title")).to_contain_text("Both gaps close")
+    adjusted=forecast_values()
+    assert adjusted[-1]==[f"{g_target:.2f}",f"{u_target:.2f}",f"{u_target:.2f}%",f"{g_target:.2f}%"]
+    assert any(a[0]!=b[0] for a,b in zip(original[:-1],adjusted[:-1]))
+    cursor.press("End")
+    expect(charts.locator('[data-value="u"]')).to_have_text(f"{u_target:.2f}%")
+    expect(charts.locator('[data-value="negativeGap"]')).to_have_text("0.00 pp")
+    expect(charts.locator('[data-value="output"]')).to_have_text("0.00%")
+    if screenshots:
+        panel.screenshot(path=screenshots/f"okun-adjusted-{width}.png")
+    closing.select_option("6")
+    assert forecast_values()[-1]==adjusted[-1]
+    panel.locator("#ok-unit").select_option("quarterly")
+    assert abs(float(forecast_values()[-1][0])-100*((1+g_target/100)**.25-1))<.005
+    panel.locator("#ok-unit").select_option("annualized")
+    closing.select_option("12")
+    assert forecast_values()==adjusted
+    long_g.fill(str(sep["longG"]))
+    long_u.fill(str(sep["longU"]))
+    assert forecast_values()==original
+    # A manual closing forecast wins even if it keeps the gap open.
+    panel.locator("#ok-rows tr").last.locator("input").nth(1).fill("3.85")
+    first_rate.fill("3.55")
+    long_u.fill(str(u_target))
+    long_g.fill(str(g_target))
+    expect(first_rate).to_have_value("3.55")
+    assert forecast_values()[-1][1]=="3.85"
+    expect(panel.locator("#ok-check-title")).to_contain_text("Unemployment gap remains open")
+    panel.locator("#ok-load-sep").click()
+    assert forecast_values()==original
+    # Closing the calculator discards the scenario, even within the same tab.
+    long_u.fill(str(u_target))
+    long_g.fill(str(g_target))
+    panel.locator("#ok-close").click()
+    command.fill("okun calc")
+    command.press("Enter")
+    expect(panel).to_be_visible()
+    expect(long_u).to_have_value(str(sep["longU"]))
+    expect(long_g).to_have_value(str(sep["longG"]))
+    assert forecast_values()==original
     if base==2026*4+2 and sep["date"]=="2026-12-09":
         expect(first_rate).to_have_value("2.62")
         expect(panel.locator("#ok-rows tr").first.locator("input").nth(1)).to_have_value("4.10")
