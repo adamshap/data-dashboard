@@ -10420,6 +10420,12 @@ var browser_parser_default = {
         addToChart: /^(add|include|overlay)\b/i.test(phrased)
       };
       if (choice?.selected) phrased = choice.selected;
+      if (/\b(?:relative to|minus|rel to)\b/i.test(phrased)) {
+        phrased = phrased.replace(/\b(CPI|PCE) (?:less|ex|excluding|without) food (?:and|&) energy\b/gi, "core $1");
+        const trailing = phrased.match(/^(?:(?:show|plot|chart|graph|display) )?(.+?) (?:relative to|rel to|minus) (?:(?:their|its|the) )?(?:own )?(?:(?:trailing|rolling|moving) )?(\d{1,2})[ -]?(?:years?|yrs?|y) (?:(?:trailing|moving|rolling) )?(?:averages?|avgs?|means?)[.?!]*$/i);
+        if (trailing && /,|\s(?:and|plus|&|\+|vs\.?|versus)\s/i.test(trailing[1]))
+          return { action: "overlay", kind: "relativeTrailing", series: trailing[1], years: Number(trailing[2]) };
+      }
       const shortEdit = shortChartEdit(phrased);
       if (shortEdit) return shortEdit;
       if (/\b(?:relative to|minus)\b.*\b(?:avgs?|averages?|means?)\b/i.test(phrased)) {

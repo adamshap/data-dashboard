@@ -6486,7 +6486,7 @@ function analysisLabel(command, names, period) {
     case "benchmark": return name+" average"+suffix;
     case "reference": return formatAnalysisValue(command.level)+"% "+(command.target ? "target" : "reference");
     case "alternateRate": return name+" · "+command.rateLabel;
-    case "relative": return name+" minus its "+analysisPeriod(...period)+" average";
+    case "relative": return name+" minus its "+(command.historicalAverage ? "historical" : analysisPeriod(...period))+" average";
     case "trend": return command.preTrend ? "Pre-trend"+suffix+(selected.length>1 ? " · "+name : "") :
       name+" · "+command.trend+" trend"+suffix;
     case "hpTrend": case "hpCycle": return name+" · HP "+(command.kind==="hpTrend"?"trend":"cycle")+
@@ -9134,6 +9134,56 @@ async function normalizePlottedSeries(command,target) {
   if (!base) return {error:"Choose a base date with a nonzero observation for that series.",keepChart:true};
   return transformPlottedSeries({...command,base},[target.dataset]);
 }
+function sharedTransform(command) {
+  return command?.series && !command.other && !command.names && !command.preTrendFit &&
+    (command.action==="anchoredPath" || command.action==="overlay" &&
+      ["relative","relativeTrailing","detrend","hpCycle","trailingCycle","rolling","rollingMedian","centered","ema","log","difference"].includes(command.kind)) &&
+    /,|\s+(?:and|plus|&|\+|vs\.?|versus)\s+/i.test(command.series);
+}
+async function transformNamedSeries(command,input,intent) {
+  // Resolve complete names first so "food and energy" stays together.
+  const names=command.series
+    .replace(/^(headline|core) (?:and|&|plus|vs\.?) (?!\1\b)(?:core|headline) (CPI|PCE)$/i,
+      (_,first,measure)=>first+" "+measure+" and "+(/^core$/i.test(first)?"headline":"core")+" "+measure)
+    .replace(/\s+(?:&|\+|vs\.?|versus)\s+/gi," and ");
+  const matches=chartOverlayList(names,data.series);
+  const missing=matches.find(match=>match.error);
+  if (missing) return missing;
+  if (matches.length>1) {
+    const ids=matches.map(match=>match.series.id);
+    if (new Set(ids).size!==ids.length) return {error:"Choose different series for this comparison."};
+    if (ids.length>5) return {error:"Choose up to five series for this comparison."};
+    if (command.action==="anchoredPath") return showAnchoredPath({...command,names:ids.map(id=>"["+id+"]")});
+    const current=ids.every(id=>selected.includes(id)) && !/^(?:show|plot|graph|chart|display|compare)\b/i.test(input.trim());
+    if (intent==="add" && !current) {
+      if (chartAnalysis.length+ids.length>5) return {error:"Remove an analysis line before adding another calculation.",keepChart:true};
+      const original=[...selected], overlays=[...chartAnalysis], messages=[];
+      for (const {series,rate} of matches) {
+        const result=await executeChartCommand("",{...command,series:"["+series.id+"]",rate:rate || command.rate,addToChart:true});
+        if (result.error) {
+          chartAnalysis.splice(0,chartAnalysis.length,...overlays);
+          await changeSelection(original);
+          return result;
+        }
+        await changeSelection(original);
+        messages.push(result.message);
+      }
+      return {message:messages.join(" ")};
+    }
+    if (!current) {
+      if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load the requested series."};
+      chartAnalysis.length=0;
+    }
+    for (const {series,rate} of matches) {
+      const desired=rate || command.rate || (!current && "year");
+      const resolved=desired && commandRateChoice(series,desired);
+      if (resolved) chartRates[series.id]=resolved;
+    }
+    draw();
+    return transformPlottedSeries({...command,series:undefined,addToChart:intent==="add",count:ids.length},
+      chart.data.datasets.filter(d=>!d.isAnalysis && ids.includes(d.seriesId)));
+  }
+}
 async function transformPlottedSeries(command,targets) {
   const eligible=new Set(plottedAnalysisDatasets());
   const datasets=chart.data.datasets.filter((dataset,i)=>chart.isDatasetVisible(i) && (!dataset.isAnalysis || eligible.has(dataset)) && (!targets || targets.includes(dataset)));
@@ -9181,7 +9231,7 @@ async function transformPlottedSeries(command,targets) {
   if (replacedIds.size) {
     await changeSelection(selected.filter(id=>!replacedIds.has(id)));
   } else {draw();renderSources();}
-  const basis=command.period ? "the "+analysisPeriod(...command.period)+" average" :
+  const basis=command.historicalAverage ? "the historical average" : command.period ? "the "+analysisPeriod(...command.period)+" average" :
     command.years ? "the "+command.years+"-year trailing average" : "its own average";
   const count=adjusted.length+" plotted series";
   const message=anchored ? (command.kind==="normalizedIndex" ? "Normalized to 100 in " : "Showing cumulative growth since ")+month(command.base)+"." :
@@ -11297,7 +11347,10 @@ async function runChartCommandOnce(input,prepared) {
         typeof ChartTopicRequests!=="undefined" && ChartTopicRequests.match(input)))
       prepared=await interpretChartGenie(input);
     const unstack=/^\s*(?:please )?unstack[.!?]*\s*$/i.test(input);
-    const topic=(unstack ? {action:"stackPlotted",enabled:false} : quickChartGrowth(input) || shorthandGDPGrowth(input)) ||
+    if (prepared===undefined && /,|\s(?:and|plus|&|\+)\s/i.test(input) &&
+        /\b(?:detrend|smooth|normalize|rebase|filter|relative|average|avgs?|averages|mean|log|difference|growth)\b/i.test(input))
+      prepared=await interpretChartGenie(input);
+    const topic=sharedTransform(prepared) ? null : (unstack ? {action:"stackPlotted",enabled:false} : quickChartGrowth(input) || shorthandGDPGrowth(input)) ||
       catalogTopicCommand(input,prepared) || resolveCatalogComparison(input,prepared) ||
       (asksContributions && contributionFollowup(input,prepared));
     if (topic) prepared=topic;
@@ -12029,7 +12082,7 @@ async function executeChartCommand(input,prepared) {
   // A breakdown can also match the catalog names of several individual contributions.
   const breakdownRequest=parsed?.action==="contributions";
   let command=breakdown ? {action:"range",series:breakdown.series} :
-    explicitSeries || breakdownRequest || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || parsed?.allPlotted ||
+    explicitSeries || breakdownRequest || sharedTransform(parsed) || parsed?.activityQuestion || parsed?.broadTopics || parsed?.relationship || parsed?.allPlotted ||
       ["industry","demographics","spendingRanking","followUpPeriod","editTrendStart","chooseTrendStart","scatterPlot","scatterRegression","scatterExit"].includes(parsed?.action) || parsed?.datedTrend ?
       parsed : plotRequestForTopic(input) || parsed;
   if (!command) {
@@ -12175,6 +12228,7 @@ async function executeChartCommand(input,prepared) {
     return {error:"Enter a valid trend start date, such as “Add a linear trend line starting in January 2020.”",keepChart:true};
   if (command.period) {
     const [first,last]=command.period;
+    if (!first && !last && command.kind==="relative") command.historicalAverage=true;
     const replacingDatedSeries=first && !command.keepEnd && ["compare","range"].includes(command.action) && command.series;
     const end=last || (command.keepEnd || command.datedTrend ? $("end").value : first && !replacingDatedSeries ? latest() : data.dates.at(-1));
     const displayWindow=chartGenie && !command.keepEnd && !command.datedTrend &&
@@ -12195,6 +12249,10 @@ async function executeChartCommand(input,prepared) {
     if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
     command.series="["+target.id+"]";
   }
+  if (sharedTransform(command)) {
+    const outcome=await transformNamedSeries(command,input,intent);
+    if (outcome) return outcome;
+  }
   const movingAverage=command.action==="overlay" && ["centered","rolling","rollingMedian","ema"].includes(command.kind);
   if (movingAverage) {
     if (scatterView || briefingView) return {error:"Open a time-series chart before adding a moving average.",keepChart:true};
@@ -12213,32 +12271,6 @@ async function executeChartCommand(input,prepared) {
   if (command.months && !["range","compare","namedGap"].includes(command.action))
     command.period=recentCommandPeriod(command.months);
   if (command.allPlotted) return transformPlottedSeries(command);
-  if (command.action==="overlay" && ["relative","relativeTrailing"].includes(command.kind) &&
-      command.series && !command.other && /,|\s+(?:and|plus|&|\+|vs\.?|versus)\s+/i.test(command.series)) {
-    // Resolve complete names first so "food and energy" stays together.
-    const names=command.series.replace(/\s+(?:&|\+|vs\.?|versus)\s+/gi," and ");
-    const matches=chartOverlayList(names,data.series);
-    const missing=matches.find(match=>match.error);
-    if (missing) return missing;
-    if (matches.length>1) {
-      const ids=matches.map(match=>match.series.id);
-      if (new Set(ids).size!==ids.length) return {error:"Choose different series for this comparison."};
-      if (ids.length>5) return {error:"Choose up to five series for this comparison."};
-      const current=ids.every(id=>selected.includes(id)) && !/^(?:show|plot|graph|chart|display|compare)\b/i.test(input.trim());
-      if (!current) {
-        if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load the requested series."};
-        chartAnalysis.length=0;
-      }
-      for (const {series,rate} of matches) {
-        const desired=rate || command.rate || (!current && "year");
-        const resolved=desired && commandRateChoice(series,desired);
-        if (resolved) chartRates[series.id]=resolved;
-      }
-      draw();
-      return transformPlottedSeries({...command,series:undefined,count:ids.length},
-        chart.data.datasets.filter(d=>!d.isAnalysis && ids.includes(d.seriesId)));
-    }
-  }
   if (command.action==="overlay" && intent==="transform" && command.series && !command.other) {
     const scoped=await plottedTransformTarget(command,input);
     if (scoped?.error) return scoped;
