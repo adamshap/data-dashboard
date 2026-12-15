@@ -17,6 +17,11 @@ class NewIndicatorTests(unittest.TestCase):
         self.assertTrue(s['_rates']['year'].isna().all())
         self.assertEqual(s['measure_type'],'gap')
 
+    def test_gap_rejects_mismatched_units_in_either_direction(self):
+        for actual,potential in [(24665201,24200.4),(24665.201,24200400)]:
+            with self.assertRaisesRegex(ValueError,'GDP units'):
+                parse_gap(f'observation_date,GDPC1,GDPPOT\n2026-07-01,{actual},{potential}\n'.encode())
+
     def test_productivity_compounds_quarterly_indexes(self):
         f=pd.DataFrame({'observation_date':pd.date_range('2016-01-01',periods=5,freq='QS')})
         for code in ['OPHNFB','OPHPBS','OPHMFG']:f[code]=100*1.01**np.arange(5)

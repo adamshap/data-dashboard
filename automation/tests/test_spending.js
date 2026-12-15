@@ -141,6 +141,10 @@ assert.ok(fs.readFileSync(path.join(root,"index.html"),"utf8").includes('<h1 cla
 assert.ok(source.includes('spendingView ? ["real_pce"] : ["headline", "core"]'));
 ctx.previousRate="year";ctx.selected=["output_gap"];ctx.syncRateMode();assert.equal(rate.value,"series");
 const gap=data.series.find(s=>s.id==="output_gap");
+assert.equal(gap.unit,"percent");
+assert.deepEqual(gap.levels,gap.rates.reported);
+const gaps=gap.rates.reported.filter(Number.isFinite);
+assert.ok(gaps.length && gaps.every(x=>x>=-50 && x<=100),"Check the units of actual and potential GDP before publishing");
 for(const h of ["monthly","three","year","gap"]) assert.deepEqual(ctx.valuesFor(gap,h),gap.rates.reported);
 assert.equal(ctx.valueScales(12).y.display,true);
 ctx.selected=["output_gap","real_pce"];ctx.syncRateMode();assert.equal(rate.value,"series");

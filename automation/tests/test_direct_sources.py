@@ -20,6 +20,15 @@ from urllib.request import Request
 
 
 class DirectSourceTests(unittest.TestCase):
+    def test_direct_gdp_matches_cbo_units_and_fred_gap(self):
+        from activity_indicators import GAP_URL,parse_gap
+        dates=pd.period_range('2026-09',periods=1,freq='M')
+        actual=pd.DataFrame({'A191RX':[24665201.]},index=dates)
+        potential=pd.DataFrame({'real_potential_gdp':[24200.4]},index=dates.asfreq('Q'))
+        with patch('direct_activity.fetch',return_value=b''), patch('spending.bea_table',return_value=(actual,None)), patch('cbo_economic.load',return_value=(potential,{})):
+            raw=direct_activity.csv_for_url(GAP_URL)
+        self.assertAlmostEqual(parse_gap(raw)[0]['_levels'].iloc[0],1.920633543,places=8)
+
     def test_bls_retains_history_and_replaces_explicit_missing_month(self):
         spec=dict(id='unrate',code='UNRATE',frequency='Monthly')
         old=dict(dates=['2023-12','2024-01','2024-02'],series=[dict(id='unrate',levels=[3.6,3.7,3.8])])

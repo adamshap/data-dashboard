@@ -112,7 +112,9 @@ def agency_series(code):
     if code in {'RPI','DSPIC96','W875RX1','PSAVERT','A939RX0Q048SBEA','GDPC1'}:
         from spending import bea_table
         if code=='GDPC1':
-            frame,_=bea_table(fetch('https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'),'T10106-Q',['A191RX']);return frame['A191RX']
+            frame,_=bea_table(fetch('https://apps.bea.gov/national/Release/XLS/Survey/Section1All_xls.xlsx'),'T10106-Q',['A191RX'])
+            # BEA Table 1.1.6 reports millions. GDPC1 and CBO potential use billions.
+            return frame['A191RX']/1000
         if code=='A939RX0Q048SBEA':
             frame,_=bea_table(fetch(BEA7),'T70100-Q',['A939RX']);return frame['A939RX']
         bea={'RPI':'A065RC','DSPIC96':'A067RX','W875RX1':'W875RX','PSAVERT':'A072RC'}[code]

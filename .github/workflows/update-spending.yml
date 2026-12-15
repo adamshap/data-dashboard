@@ -59,6 +59,12 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_pressure_indicators.py
         env:
           FRED_API_KEY: ""
+      - name: Verify GDP source units and quarterly calculations
+        env:
+          FRED_API_KEY: ""
+        run: |
+          python -m unittest discover -s automation/tests -p test_activity_indicators.py
+          python -m unittest discover -s automation/tests -p test_direct_sources.py
       - run: node automation/tests/test_spending.js
       - run: python -m unittest discover -s automation/tests -p test_activity_barometer.py
         env:

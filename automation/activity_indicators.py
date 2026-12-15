@@ -35,10 +35,13 @@ def parse_gap(raw):
     last=f.GDPC1.last_valid_index();f=f.loc[:last].dropna()
     if f.empty or f.index[-1]!=last or (f<=0).any().any():raise ValueError('Invalid GDP / potential GDP')
     if not f.index.asfreq('Q-DEC').equals(pd.period_range(f.index[0].asfreq('Q-DEC'),f.index[-1].asfreq('Q-DEC'),freq='Q-DEC')):raise ValueError('Output-gap history has missing quarters')
-    values=100*(f.GDPC1/f.GDPPOT-1);missing=pd.Series(np.nan,index=f.index)
+    ratio=f.GDPC1/f.GDPPOT
+    if not ratio.between(0.5,2).all():
+        raise ValueError('Inconsistent actual and potential GDP units; expected billions of chained 2017 dollars')
+    values=100*(ratio-1);missing=pd.Series(np.nan,index=f.index)
     return [dict(id='output_gap',name='Output gap (CBO potential GDP)',source='CBO / BEA · Output gap',family='Overview',code='100 × (GDPC1 / GDPPOT − 1)',
         through=str(last),source_period=f'{last.year} Q{last.quarter}',frequency='Quarterly',measure_type='gap',unit='percent',horizon='% of potential GDP',
-        definition='Actual BEA real GDP minus CBO real potential GDP, divided by potential GDP, times 100. Positive means output is above potential. Both inputs are in chained 2017 dollars at annual rates, obtained through FRED. Observed quarters only; no forecasts or monthly interpolation. This is a gap level, never a growth rate.',
+        definition='Actual BEA real GDP minus CBO real potential GDP, divided by potential GDP, times 100. Positive means output is above potential. Both inputs are in billions of chained 2017 dollars at annual rates, from BEA and CBO or via FRED. Observed quarters only; no forecasts or monthly interpolation. This is a gap level, never a growth rate.',
         _rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values},_levels=values)]
 
 def parse_tfp(raw):
