@@ -121,7 +121,13 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
 }
 
 @media screen and (min-width: 1100px) and (max-width: 1800px) and (min-height: 650px) and (max-height: 1100px) and (hover: hover) and (pointer: fine) {
+  /* Keep link positions fixed during font loading and active-tab changes. */
+  html { scrollbar-gutter: stable both-edges; }
   .dashboard-navigation { gap: 10px; margin-bottom: 16px; }
+  .dashboard-navigation > .dashboard-brand { width: 5.6em; justify-content: flex-start; }
+  .dashboard-tabs { display: grid; grid-template-columns: 87px 109px 116px 108px; }
+  .dashboard-related { display: grid; grid-template-columns: 42px 108px 50px; }
+  .dashboard-navigation :is(.dashboard-tabs,.dashboard-related) a { padding-inline: 0; }
   .dashboard-navigation > .dashboard-brand { min-height: 31px; font-size: 15px; }
   .dashboard-tabs { padding: 3px; border-radius: 11px; }
   .dashboard-tabs a { min-height: 31px; padding: 5px 19px; font-size: 13.6px; }

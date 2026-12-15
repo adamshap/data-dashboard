@@ -48,6 +48,10 @@ def public_html(raw):
             return f"/assets/{name}?v={hashlib.sha256(content).hexdigest()[:12]}"
 
         html = html.replace(BASE + "assets/dashboard-shell.css", site_asset("dashboard-shell.css"))
+        html = html.replace('<head>', '<head><link rel="preload" href="/assets/source-sans-3.woff2" '
+                                      'as="font" type="font/woff2" crossorigin>', 1)
+        html = re.sub(r'(<nav class="dashboard-related"[^>]*>.*?)(</nav>)',
+                      r'\1<button type="button" id="about-toggle" aria-expanded="false" aria-controls="econ-about">About</button>\2', html, count=1, flags=re.S)
         html = html.replace('</head>', f'<link rel="stylesheet" href="{site_asset("about.css")}">'
                             f'<script src="{site_asset("about.js")}" defer></script></head>', 1)
     return html

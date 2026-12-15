@@ -1,15 +1,7 @@
 (() => {
   const nav = document.querySelector(".dashboard-navigation");
-  const links = nav?.querySelector(".dashboard-related");
-  if (!links || nav.querySelector("#about-toggle")) return;
-
-  const toggle = document.createElement("button");
-  toggle.id = "about-toggle";
-  toggle.type = "button";
-  toggle.textContent = "About";
-  toggle.setAttribute("aria-expanded", "false");
-  toggle.setAttribute("aria-controls", "econ-about");
-  links.append(toggle);
+  const toggle = nav?.querySelector("#about-toggle");
+  if (!toggle || nav.querySelector("#econ-about")) return;
 
   const panel = document.createElement("section");
   panel.id = "econ-about";
