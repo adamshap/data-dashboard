@@ -41,17 +41,25 @@ function benchmarkYears(q) {
 
 export function parse(text, previous) {
   const q=normalizedRequest(text);
-  if (/\b(?:cpi|consumer price index)\b/.test(q) &&
-      /\b(?:pce|personal consumption expenditures?)\b/.test(q) &&
+  const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
+  const mentionsPce=/\b(?:pce|personal consumption expenditures?)\b/.test(q);
+  if ((ownsCpi || mentionsPce) &&
       /\b(?:for?e?casts?|fcsts?|projections?|outlook|spf|survey of professional forecasters)\b/.test(q) &&
-      !/\b(?:core|excluding|nowcasts?|forecast errors?|accuracy|revisions?|no forecasts?|without forecasts?)\b/.test(q))
-    return {kind:"spfOutlook"};
+      !/\b(?:core|excluding|nowcasts?|forecast errors?|accuracy|revisions?|no forecasts?|without forecasts?)\b/.test(q)) {
+    if (ownsCpi && mentionsPce) return {kind:"spfOutlook"};
+    // Preserve standalone SPF time series and other providers' forecasts. The
+    // composite view is for requests that pair the actuals with an outlook.
+    const measure=q.replace(/\b(?:consumer price index|personal consumption expenditures?|cpi|pce)\b/,"measure");
+    const join=measure.match(/\bmeasure\b(?:\s+(?:price index|inflation|deflator|yoy|y\/y|history|historical|actuals?))*\s*(?:,|with\b|w\/|w\b|and\b|plus\b|including\b|incl\b|&|\+)\s*(.*)$/);
+    if (join && !/\b(?:real|nominal|trimmed|median|ex|less|food|energy|shelter|goods|services|spending|contributions?|cbo|omb|cleveland|fomc)\b/.test(q) &&
+        /^(?:(?:the|its|latest|annual|spf|philly fed|philadelphia fed|survey of professional forecasters|1,? 5,? (?:and )?10[ -]?(?:yr|year))\s+)*(?:for?e?casts?|fcsts?|projections?|outlook|spf)\b/.test(join[1]))
+      return {kind:"spfOutlook",measure:ownsCpi?"cpi":"headline"};
+  }
   if (/^(?:(?:show(?: me)?|plot|display|give me) )?(?:the |a )?(?:frequency bar chart|bar chart by frequency)(?: please)?$/.test(q)) {
     return previous?.kind==="headline" ? {...previous} :
       {kind:"headline",family:"pce",end:null,years:["2016","2019"],only:null};
   }
   if (/^(?:back to (?:the )?(?:chart|time series)|(?:exit|close) (?:the )?briefing chart|exit snapshot)$/.test(q)) return {kind:"exit"};
-  const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
   const ownsPce=/\b(?:pce|personal consumption expenditures? price index)\b/.test(q);
   const labor=(/\b(?:real (?:labor|labour) (?:income|earnings|comp(?:ensation)?|pay)|real (?:aggregate payrolls|payroll income|wage bill|aggregate compensation)|(?:labor|labour) income(?: growth)?[, ]+real|pce.deflated (?:ces|compensation|aggregate payrolls)|(?:payrolls|compensation).*adjusted (?:for|by) (?:the )?pce)\b/.test(q) ||
     new Set(q.match(/\b(?:ces|eci|nipa)\b/g)).size>=2) &&
@@ -105,8 +113,12 @@ export function edit(text,previous) {
 
 const componentIds=["cpi_services_ex_energy","cpi_shelter","cpi_core_goods"];
 const laborIds=["awhaetp","ces0500000011","ecicom","headline"];
+const outlookMeasures={
+  cpi:{key:"cpi",label:"CPI",source:"BLS",color:"#195c91"},
+  headline:{key:"pce",label:"PCE",source:"BEA",color:"#c05a34"}
+};
 export function seriesIds(command) {
-  if (command.kind==="spfOutlook") return ["cpi","headline"];
+  if (command.kind==="spfOutlook") return command.measure ? [command.measure] : Object.keys(outlookMeasures);
   return command.kind==="components" ? componentIds : command.kind==="labor" ? laborIds :
     command.family==="pce" ? ["headline","core"] : ["cpi","core_cpi"];
 }
@@ -130,7 +142,7 @@ export function makeModel(command,snapshot,extra,recessions) {
   const series=id=>snapshot.series.find(item=>item.id===id);
   const ids=seriesIds(command);
   if (!ids.every(id=>series(id))) throw Error("Some inputs for this chart are unavailable.");
-  if (command.kind==="spfOutlook") return inflationOutlook(snapshot,series,recessions);
+  if (command.kind==="spfOutlook") return inflationOutlook(snapshot,series,recessions,ids);
   if (command.kind==="labor") return laborModel(command,snapshot,series,extra,recessions);
   const weights=extra;
   const component=command.kind==="components";
@@ -313,21 +325,24 @@ export function horizonPanel(model,index) {
 
 // Leave the full monthly history intact. The trailing category slots are
 // discrete survey horizons, separated from the time axis by a divider.
-function inflationOutlook(snapshot,series,recessions) {
+function inflationOutlook(snapshot,series,recessions,ids) {
   const spf=snapshot.spf_inflation;
   if (!spf) throw Error("The SPF survey is temporarily unavailable.");
-  const families=[["cpi","CPI","cpi"],["pce","PCE","headline"]];
-  const last=Math.max(...families.map(([, ,id])=>snapshot.dates.indexOf(series(id).through)));
-  if (last<119) throw Error("Ten years of CPI and PCE history are required.");
+  const measures=ids.map(id=>outlookMeasures[id].label).join(" and ");
+  const last=Math.max(...ids.map(id=>snapshot.dates.indexOf(series(id).through)));
+  if (last<119) throw Error("Ten years of "+measures+" history are required.");
   const dates=snapshot.dates.slice(last-119,last+1);
-  const lines=families.map(([key,label,id])=>({label,id,values:series(id).rates.year.slice(last-119,last+1),
-    forecasts:[1,5,10].map(term=>({term,...spf[key][term]}))}));
+  const lines=ids.map(id=>{
+    const {key,label}=outlookMeasures[id];
+    return {label,id,values:series(id).rates.year.slice(last-119,last+1),
+      forecasts:[1,5,10].map(term=>({term,...spf[key][term]}))};
+  });
   const year=Number(spf.survey.slice(0,4));
-  return {kind:"spfOutlook",date:spf.survey,title:"CPI and PCE inflation",
+  return {kind:"spfOutlook",date:spf.survey,title:measures+" inflation",
     subtitle:spf.survey+" SPF · Whiskers show the 25th–75th percentiles of forecasts.",
     note:"1Y compounds the next four quarterly medians. 5Y and 10Y are median annual averages for "+
       year+"–"+(year+4)+" and "+year+"–"+(year+9)+". Ranges use individual responses.",
-    source:"BLS, BEA and Philadelphia Fed Survey of Professional Forecasters",
+    source:ids.map(id=>outlookMeasures[id].source).join(", ")+" and Philadelphia Fed Survey of Professional Forecasters",
     dates,lines,recessions:dates.map(recessions)};
 }
 
@@ -341,12 +356,13 @@ function outlookCSV(model) {
 }
 
 function outlookConfig(model,exporting) {
-  const colors=["#195c91","#c05a34"],scale=exporting?2.45:1;
+  const count=model.lines.length,scale=exporting?2.45:1;
+  const colors=model.lines.map(line=>outlookMeasures[line.id].color);
   const boundary=model.dates.length,centers=[boundary+17,boundary+50,boundary+83];
   const length=boundary+101,labels=[...model.dates,...Array(length-boundary).fill("")];
   const years=["1Y","5Y","10Y"];
   centers.forEach((x,i)=>labels[x]=years[i]);
-  const slot=(i,j)=>centers[j]+(i?6:-6);
+  const slot=(i,j)=>centers[j]+(count===1 ? 0 : i?6:-6);
   const lines=model.lines.map(({label,id,values},i)=>({
     label,seriesId:id,type:"line",data:values,borderColor:colors[i],backgroundColor:colors[i],
     borderWidth:2*scale,pointRadius:({dataIndex:k})=>number(values[k]) &&
@@ -357,7 +373,7 @@ function outlookConfig(model,exporting) {
     const values=Array(length).fill(null);
     forecasts.forEach((f,j)=>values[slot(i,j)]=f.estimate);
     return {type:"bar",label:label+" SPF",data:values,backgroundColor:colors[i],
-      grouped:false,barThickness:ctx=>Math.max(5,Math.floor((ctx.chart.chartArea?.width || ctx.chart.width)*.042)),
+      grouped:false,barThickness:ctx=>Math.max(5,Math.floor((ctx.chart.chartArea?.width || ctx.chart.width)*(count===1 ? .072 : .042))),
       borderRadius:2*scale};
   });
   const distribution={
@@ -365,7 +381,7 @@ function outlookConfig(model,exporting) {
     afterDatasetsUpdate(chart) {
       // Null bars otherwise participate in Chart.js index hit tests, including
       // over the other measure's bar and over the historical lines.
-      for (const i of [2,3]) {
+      for (let i=count;i<2*count;i++) {
         const values=chart.data.datasets[i].data;
         chart.getDatasetMeta(i).data.forEach((bar,k)=>{bar.skip=!number(values[k]);});
       }
@@ -382,14 +398,14 @@ function outlookConfig(model,exporting) {
     afterDatasetsDraw(chart) {
       const {ctx,scales:{x,y},chartArea:a}=chart;
       const split=x.getPixelForValue(boundary+1);
-      const compact=!exporting && chart.width<560;
+      const compact=count>1 && !exporting && chart.width<560;
       ctx.save();
       ctx.textAlign="center";ctx.fillStyle="#405e73";
       ctx.font='600 '+(compact?11:13*scale)+'px "Source Sans", sans-serif';
       ctx.fillText("Year-over-year",(a.left+split)/2,a.top-10*scale);
       ctx.fillText("SPF forecasts",(split+a.right)/2,a.top-10*scale);
       model.lines.forEach((line,i)=>line.forecasts.forEach((f,j)=>{
-        const k=slot(i,j),bar=chart.getDatasetMeta(2+i).data[k];
+        const k=slot(i,j),bar=chart.getDatasetMeta(count+i).data[k];
         const top=y.getPixelForValue(f.p75),bottom=y.getPixelForValue(f.p25);
         const cap=Math.min(7*scale,bar.width*.32);
         ctx.beginPath();
@@ -411,13 +427,13 @@ function outlookConfig(model,exporting) {
     options:{responsive:!exporting,maintainAspectRatio:false,animation:false,devicePixelRatio:exporting?1:undefined,
       layout:{padding:{left:3,right:6,top:26*scale,bottom:2}},interaction:{mode:"index",axis:"x",intersect:false},
       plugins:{briefingLabels:{enabled:false},briefingRecessions:{flags:model.showRecessions?model.recessions:null},
-        legend:{position:"bottom",onClick:()=>{},labels:{filter:item=>item.datasetIndex<2,
+        legend:{position:"bottom",onClick:()=>{},labels:{filter:item=>item.datasetIndex<count,
           boxWidth:12*scale,boxHeight:9*scale,padding:13*scale,font:{size:13*scale}}},
         tooltip:{filter:p=>number(p.raw),callbacks:{
           title:([p])=>p.dataIndex<boundary?monthLabel(model.dates[p.dataIndex]):model.date+" SPF",
           label:p=>{
-            if (p.datasetIndex<2) return p.dataset.label+"  "+p.parsed.y.toFixed(2)+"%";
-            const n=p.datasetIndex-2,f=model.lines[n].forecasts.find((_,j)=>slot(n,j)===p.dataIndex);
+            if (p.datasetIndex<count) return p.dataset.label+"  "+p.parsed.y.toFixed(2)+"%";
+            const n=p.datasetIndex-count,f=model.lines[n].forecasts.find((_,j)=>slot(n,j)===p.dataIndex);
             return [model.lines[n].label+" · "+f.term+"Y  "+f.estimate.toFixed(2)+"%",
               "25th–75th  "+f.p25.toFixed(2)+"–"+f.p75.toFixed(2)+"%","Responses  "+f.n];
           }

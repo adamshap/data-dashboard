@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {parse,edit,makeModel,csvRows,configuration,horizonPanel} from "../../assets/briefing-charts.mjs";
+import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from "../../assets/briefing-charts.mjs";
 
 const before=["","plot ","show ","graph ","chart ","could you show ","for the briefing show "];
 const dates=[" for September 2026"," as of 2026-09"," in Sep 2026"," September 2026"];
@@ -124,6 +124,42 @@ for (const exporting of [true,false]) {
   for (const [i,d] of config.data.datasets.slice(2).entries())
     assert.deepEqual(d.data.filter(Number.isFinite),chart.lines[i].forecasts.map(f=>f.estimate));
 }
+for (const [label,id,source] of [["CPI","cpi","BLS"],["PCE","headline","BEA"]]) {
+  for (const lead of before) for (const join of ["with","plus","including","w/","and","+" ]) {
+    for (const forecast of ["forecasts","SPF projections","outlook","1, 5 and 10 year forecasts"])
+      check(lead+label+" inflation "+join+" "+forecast,{kind:"spfOutlook",measure:id});
+  }
+  const request=parse(label+" with forecasts");
+  assert.deepEqual(seriesIds(request),[id]);
+  const key=label.toLowerCase();
+  const [series]=inflation.series.filter(s=>s.id===id);
+  const solo=makeModel(request,{dates:inflation.dates,series:[series],
+    spf_inflation:{survey:spf.survey,[key]:spf[key]}},null,()=>false);
+  assert.equal(solo.title,label+" inflation");
+  assert.equal(solo.dates.length,120);
+  assert.equal(solo.dates.at(-1),series.through);
+  assert.equal(solo.source,source+" and Philadelphia Fed Survey of Professional Forecasters");
+  const rows=csvRows(solo);
+  assert.equal(rows.length,124);
+  assert.ok(rows.slice(1).every(r=>r[1]===label));
+  assert.deepEqual(rows.slice(-3).map(r=>r[4]),[1,5,10]);
+  for (const exportPNG of [true,false]) {
+    const config=configuration(solo,exportPNG);
+    const datasets=config.data.datasets;
+    assert.deepEqual(datasets.map(s=>s.type),["line","bar"]);
+    assert.equal(datasets[0].seriesId,id);
+    assert.equal(datasets[0].borderColor,datasets[1].backgroundColor);
+    assert.equal(datasets[0].borderColor,configuration(chart).data.datasets.find(d=>d.seriesId===id).borderColor);
+    for (const f of solo.lines[0].forecasts) {
+      const k=config.data.labels.indexOf(f.term+"Y");
+      assert.equal(datasets[1].data[k],spf[key][f.term].estimate);
+    }
+  }
+}
+for (const request of ["Core CPI with forecasts","PCE with no forecasts","CPI with Cleveland Fed forecasts",
+    "CPI with forecast errors","10-year SPF CPI","Real PCE with forecasts","PCE nowcast",
+    "CPI and unemployment with forecasts","PCE with projections from CBO"])
+  assert.notEqual(parse(request)?.kind,"spfOutlook",request);
 const snapshot=makeModel(headline,inflation,weights);
 assert.equal(snapshot.groups.length,2);
 assert.equal(snapshot.title,"CPI trend bar chart");

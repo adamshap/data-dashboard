@@ -28,6 +28,13 @@ def main():
             page.wait_for_function('window.__uiSubmission!==null',timeout=30000)
             result=page.evaluate('window.__uiSubmission')
             assert result['status']=='worked',result
+        example='CPI and PCE with forecasts'
+        page.locator('.command-guide summary').click()
+        page.locator('.command-help-examples').get_by_role('button',name=example,exact=True).click()
+        assert field.input_value()==example
+        submit()
+        assert page.evaluate("briefingView?.model.kind==='spfOutlook' && selected.join()==='cpi,headline' && chart.data.datasets.length===4")
+        page.locator('#briefing-exit').click()
         for lead in ['show','plot','display']:
             submit('show CPI')
             field.fill(lead)

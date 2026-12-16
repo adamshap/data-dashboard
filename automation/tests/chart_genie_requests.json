@@ -1,5 +1,10 @@
 [
   {"group":"SPF inflation outlook","request":"cpi and pce inflation with forecasts","result":{"spfOutlook":true},"checkSurveyTooltip":true},
+  {"group":"SPF inflation outlook","request":"CPI with forecasts","result":{"spfOutlook":"CPI","selected":["cpi"]},"checkSurveyTooltip":true},
+  {"group":"SPF inflation outlook","request":"PCE with forecasts","result":{"spfOutlook":"PCE","selected":["headline"]},"checkSurveyTooltip":true},
+  {"group":"SPF inflation outlook","setup":["CPI and PCE with forecasts"],"request":"plot PCE inflation with SPF forecasts","result":{"spfOutlook":"PCE","selected":["headline"]}},
+  {"group":"SPF inflation outlook","setup":["PCE with forecasts"],"request":"show CPI w/ projections","result":{"spfOutlook":"CPI","selected":["cpi"]}},
+  {"group":"SPF inflation outlook","setup":["CPI with forecasts"],"request":"CPI and PCE with forecasts","result":{"spfOutlook":true,"selected":["cpi","headline"]}},
   {"group":"SPF inflation outlook","request":"Plot CPI vs PCE with the Philly Fed's 1, 5 and 10 year projections","result":{"spfOutlook":true}},
   {"group":"SPF inflation outlook","request":"PCE & CPI incl SPF fcsts","result":{"spfOutlook":true}},
   {"group":"SPF inflation outlook","request":"show the last 10 years of CPI and PCE plus forecasts","result":{"spfOutlook":true}},

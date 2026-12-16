@@ -43,10 +43,18 @@ SNAPSHOT = """async text => {
         } : null,
         choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
-        spfOutlook: briefingView?.model.kind==="spfOutlook" && briefingView.model.dates.length===120 &&
-            rendered.length===4 && rendered.slice(0,2).every(d=>d.type==="line" && d.data.length===120) &&
-            rendered.slice(2).every(d=>d.type==="bar" && d.data.filter(Number.isFinite).length===3) &&
-            chart.isPluginEnabled('spfIntervals'),
+        spfOutlook: (() => {
+            if (briefingView?.model.kind!=="spfOutlook" || briefingView.model.dates.length!==120 ||
+                !chart.isPluginEnabled('spfIntervals')) return false;
+            const lines=briefingView.model.lines;
+            if (rendered.length!==2*lines.length || !lines.every((line,i)=>{
+                const history=rendered[i], bars=rendered[lines.length+i];
+                return history.type==="line" && history.label===line.label && history.data.length===120 &&
+                    bars.type==="bar" && bars.label===line.label+" SPF" &&
+                    bars.data.filter(Number.isFinite).length===3;
+            })) return false;
+            return lines.length===1 ? lines[0].label : lines.map(l=>l.label).join()==="CPI,PCE";
+        })(),
         selected, rendered: rendered.map(line => line.seriesId),
         axes: rendered.map(line => line.yAxisID),
         stackMeans: rendered.filter(line => line.stack === "contributions").map(line => {
@@ -789,7 +797,7 @@ def run_case(page, case, url, *, live=False):
         canvas.scroll_into_view_if_needed()
         box = canvas.bounding_box()
         bars = page.evaluate("""() => briefingView.model.lines.flatMap((line,i) => {
-            const points = chart.getDatasetMeta(2+i).data.filter(p=>Number.isFinite(p.y) && !p.skip);
+            const points = chart.getDatasetMeta(briefingView.model.lines.length+i).data.filter(p=>Number.isFinite(p.y) && !p.skip);
             return line.forecasts.map((f,j)=>({
                 x: points[j].x / chart.width, y: (points[j].y + points[j].base) / (2*chart.height),
                 expected: [line.label, f.term+"Y", f.estimate.toFixed(2), f.p25.toFixed(2),
