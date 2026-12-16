@@ -2148,12 +2148,20 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .ok-path {grid-column:2;grid-row:1/3;position:relative}
 .ok-path h4 {font-size:18px;font-weight:600;margin:0}
 #ok-unit {width:auto;font-size:15px;padding-inline:5px;border-color:transparent}
-.ok-path table {table-layout:fixed;margin-top:10px}
+.ok-path table {table-layout:fixed;min-width:440px;margin-top:10px}
+#ok-table-scroll {overflow-x:auto}
+#ok-table-scroll:focus-visible {outline-offset:-2px}
+#ok-table-scroll.ok-table-overflow th:first-child {position:sticky;left:0;z-index:1;background:#fff}
+#ok-scroll-hint {font-size:13px;margin-bottom:4px}
 .ok-path :is(th,td) {min-width:0;padding:6px 4px;font-size:15px;line-height:1.25}
 .ok-path thead th {font-weight:400;font-size:14px;color:#536c81}
-.ok-path th:first-child {padding-left:0;width:21%}
+.ok-path th:first-child {padding-left:0}
 .ok-path tbody th {font-weight:400;color:#20394d}
-.ok-path :is(th,td):nth-last-child(-n+2) {width:18%;text-align:right}
+.ok-quarter-col,.ok-input-col {width:17%}
+.ok-rate-col {width:14%}
+.ok-gap-col {width:10.5%}
+.ok-path :is(.ok-rate-head,.ok-estimate,.ok-gap-cell) {text-align:right}
+.ok-path .ok-gap-cell {color:#536c81}
 .ok-path :is(th,td):last-child {padding-right:0}
 .ok-path .ok-estimate {color:#205a84;font-weight:550}
 .ok-forecast-input {position:relative}
@@ -2207,7 +2215,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   #ok-start,#ok-horizon {padding-inline:2px}
   #ok-status {margin-top:6px}
   .ok-path h4 {font-size:16px}
-  .ok-path table {margin-top:4px}
+  .ok-path table {min-width:400px;margin-top:4px}
   .ok-path :is(th,td) {padding:5px 3px}
   .ok-path input {height:40px;padding-inline:4px}
   .ok-adjustment-label {inset-inline-end:6px}
@@ -2259,9 +2267,9 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 @media (min-width:1190px) {
   body[data-dashboard="genie"] main:has(.show-okun) {max-width:1490px}
   .ok-workspace.ok-has-plots {
-    display:grid;grid-template-columns:minmax(690px,1.55fr) minmax(380px,1fr);gap:3%;align-items:start
+    display:grid;grid-template-columns:minmax(730px,1.55fr) minmax(350px,1fr);gap:3%;align-items:start
   }
-  .ok-workspace .ok-layout {width:100%;gap:18px 4%;grid-template-columns:minmax(260px,.8fr) minmax(380px,1.2fr)}
+  .ok-workspace .ok-layout {width:100%;gap:18px 4%;grid-template-columns:minmax(260px,.8fr) minmax(440px,1.2fr)}
   #ok-charts {position:sticky;top:12px;width:100%;margin-top:25px}
   #ok-charts .ok-plot-head:first-child {border:0;padding-top:0;margin-top:0}
 }

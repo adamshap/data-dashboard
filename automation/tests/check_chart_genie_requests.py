@@ -293,6 +293,22 @@ def run_case(page, case, url):
             delete window.okunCopiedTable;return text;}""")
         if not copied or len(copied.splitlines())!=13 or "\tFitted unemployment (%)" not in copied:
             return "miss", "Okun Excel table export", copied
+        if case.get("checkOkunGapColumns"):
+            headers=copied.splitlines()[0].split("\t")
+            if headers[-2:]!=["y-gap (Okun coefficient × log output gap, pp)","u-gap (u* − u, pp)"]:
+                return "miss", "Okun Excel export should include both gap columns", headers
+            records=[line.split("\t") for line in copied.splitlines()[1:]]
+            if any(len(values)!=8 for values in records):
+                return "miss", "Okun Excel export should populate both gap columns", records
+            cursor=box.locator("#ok-cursor")
+            cursor.press("Home")
+            cursor.press("ArrowRight")
+            for series,selector,value in zip(("okunGap","negativeGap"),(".ok-y-gap",".ok-u-gap"),records[0][-2:]):
+                shown=box.locator("#ok-rows tr").first.locator(selector).inner_text()
+                chart=box.locator(f'[data-value="{series}"]').inner_text()
+                if (shown+" pp"!=chart or not value or
+                        abs(float(value)-float(shown.replace("−","-")))>.00500001):
+                    return "miss", "Okun gap columns should match the chart and copied values", [shown,chart,value]
     if not problem and case.get("checkOkunUndo"):
         box=page.locator("#okun-calibrator")
         rates=box.locator("#ok-rows .ok-rate-editor")
@@ -341,7 +357,7 @@ def run_case(page, case, url):
             const read=()=>rows.map(row=>[...row.querySelectorAll(".ok-estimate")].map(cell=>
                 cell.getClientRects().length ? parseFloat(cell.querySelector("input")?.value || cell.textContent) : null));
             const original=read();
-            const g=rows[0].querySelector(".ok-estimate:last-child input:enabled");
+            const g=rows[0].cells[4].querySelector("input:enabled");
             if (!g) return [];
             g.value="2.5";
             g.dispatchEvent(new Event("input",{bubbles:true}));
@@ -390,10 +406,14 @@ def run_case(page, case, url):
         implied=charts.locator('[data-value="okunGap"]')
         if implied.inner_text()!="+0.99 pp":
             return "miss", "Okun gap chart should use the default coefficient", implied.inner_text()
+        if box.locator("#ok-y-gap-factor").inner_text()!="0.5 ×":
+            return "miss", "Okun y-gap column should show the default coefficient", None
         box.locator("#ok-coefficient").fill("0.75")
         if (implied.inner_text()!="+1.49 pp" or
                 charts.locator('[data-legend="okunGap"]').inner_text()!="0.75 × log output gap"):
             return "miss", "Okun gap chart should use the selected coefficient in percentage points", None
+        if box.locator("#ok-y-gap-factor").inner_text()!="0.75 ×":
+            return "miss", "Okun y-gap column should show the selected coefficient", None
     if not problem and case.get("checkOkunGdpAdjustment"):
         box=page.locator("#okun-calibrator")
         closing_row=box.locator("#ok-rows tr").nth(5)

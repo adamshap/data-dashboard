@@ -39,6 +39,7 @@ def check(browser, root, width, screenshots):
     gap_row=next(s for s in snapshot["series"] if s["id"]=="output_gap")
     gap_by_month=dict(zip(snapshot["dates"],gap_row["rates"]["reported"],strict=True))
     expect(coef).to_have_value("0.5")
+    expect(panel.locator("#ok-y-gap-factor")).to_have_text("0.5 ×")
     charts=panel.locator("#ok-charts")
     cursor=panel.locator("#ok-cursor")
     closing=panel.locator("#ok-horizon")
@@ -110,6 +111,7 @@ def check(browser, root, width, screenshots):
     if screenshots:
         panel.locator(".ok-assumptions").screenshot(path=screenshots/f"okun-implied-{width}.png")
     coef.fill("0.4")
+    expect(panel.locator("#ok-y-gap-factor")).to_have_text("0.4 ×")
     expect(gap).to_have_value(implied_gap(base,.4))
     coef.fill("")
     expect(gap).to_have_value("")
@@ -264,6 +266,18 @@ def check(browser, root, width, screenshots):
     def reading(key):return charts.locator('[data-value="'+key+'"]')
     expect(reading("negativeGap")).to_have_text("0.00 pp")
     expect(reading("okunGap")).to_have_text("0.00 pp")
+    table_scroll=panel.locator("#ok-table-scroll")
+    closing_row=panel.locator("#ok-rows tr").last
+    expect(closing_row.locator(".ok-y-gap")).to_have_text("0.00")
+    expect(closing_row.locator(".ok-u-gap")).to_have_text("0.00")
+    if width<=390:
+        expect(panel.locator("#ok-scroll-hint")).to_be_visible()
+        table_scroll.evaluate("el=>el.scrollLeft=el.scrollWidth")
+        assert table_scroll.evaluate("""el=>el.scrollLeft>0 &&
+            el.querySelector('tr:last-child .ok-u-gap').getBoundingClientRect().right<=el.getBoundingClientRect().right+1 &&
+            el.querySelector('tr:last-child th').getBoundingClientRect().left>=el.getBoundingClientRect().left-1""")
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        table_scroll.evaluate("el=>el.scrollLeft=0")
     cursor.press("Home")
     expect(cursor).to_have_text(quarter(base))
     level=next(s for s in snapshot["series"] if s["id"]=="real_gdp")
@@ -314,6 +328,7 @@ def check(browser, root, width, screenshots):
     expect(last_ur).to_have_value("4.6")
     cursor.press("End")
     expect(reading("negativeGap")).to_have_text("−0.40 pp")
+    expect(closing_row.locator(".ok-u-gap")).to_have_text("−0.40")
     expect(reading("u")).to_have_text("4.60%")
     expect(reading("uStar")).to_have_text("4.20%")
     last_ur.fill("4.2")
@@ -335,6 +350,7 @@ def check(browser, root, width, screenshots):
     expect(last_ur.locator("xpath=ancestor::td[1]").locator(".ok-adjustment-label")).to_be_hidden()
     cursor.press("End")
     expect(reading("negativeGap")).to_have_text("—")
+    expect(closing_row.locator(".ok-u-gap")).to_have_text("—")
     expect(reading("u")).to_have_text("—")
     last_ur.fill("4.2")
     gap.fill("1.2")

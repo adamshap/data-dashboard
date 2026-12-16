@@ -627,13 +627,21 @@ export function mount(container,snapshot,request,onClose) {
           </select>
         </div>
         <p><span id="ok-hint"></span> <button type="button" id="ok-undo" title="Undo the last u* or g* edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
-        <table aria-label="Quarterly GDP growth, unemployment, fitted u* and annualized g*">
+        <p id="ok-scroll-hint" hidden>Scroll right to see gaps.</p>
+        <div id="ok-table-scroll" role="region" aria-label="Forecast table" tabindex="0">
+        <table aria-label="Quarterly GDP growth, unemployment, fitted rates, and gaps">
+          <colgroup><col class="ok-quarter-col"><col class="ok-input-col" span="2"><col class="ok-rate-col" span="2"><col class="ok-gap-col" span="2"></colgroup>
           <thead><tr><th scope="col">Quarter</th><th scope="col" title="GDP growth relative to the rate implied by Okun’s law">Real GDP<br>growth</th>
             <th scope="col" title="Unemployment relative to the rate implied by Okun’s law">Unemp.<br>rate</th>
-            <th scope="col" title="Fitted natural rate of unemployment">u*</th>
-            <th scope="col" title="Fitted annualized potential GDP growth">g*<br>annual</th></tr></thead>
+            <th scope="col" class="ok-rate-head" title="Fitted natural rate of unemployment">u*</th>
+            <th scope="col" class="ok-rate-head" title="Fitted annualized potential GDP growth">g*<br>annual</th>
+            <th scope="col" id="ok-y-gap-head" class="ok-gap-cell" title="Okun coefficient times the log output gap, in percentage points"
+              aria-label="y-gap, scaled by the Okun coefficient, percentage points"><span id="ok-y-gap-factor">0.5 ×</span><br>y-gap</th>
+            <th scope="col" class="ok-gap-cell" title="Natural unemployment rate minus unemployment, in percentage points"
+              aria-label="u-gap, u* minus unemployment, percentage points">u-gap<br>pp</th></tr></thead>
           <tbody id="ok-rows"></tbody>
         </table>
+        </div>
         <div class="ok-tools">
           <button type="button" id="ok-add">+ Add quarter</button>
           <button type="button" id="ok-copy">Copy table</button>
@@ -758,7 +766,8 @@ export function mount(container,snapshot,request,onClose) {
       '"><div class="ok-forecast-input"><input '+numeric+'><span class="ok-adjustment-label" aria-hidden="true" hidden></span></div>'+
       '<span class="ok-adjustment-detail" aria-hidden="true" hidden></span></td>').join("");
     row.innerHTML='<th scope="row"></th>'+forecasts+
-      '<td class="ok-estimate">—</td><td class="ok-estimate">—</td>';
+      '<td class="ok-estimate">—</td><td class="ok-estimate">—</td>'+
+      '<td class="ok-gap-cell ok-y-gap">—</td><td class="ok-gap-cell ok-u-gap">—</td>';
     row.cells[0].textContent=quarter(q);
     fields(row).forEach((input,j)=>{
       const value=actual(q,j);
@@ -864,7 +873,7 @@ export function mount(container,snapshot,request,onClose) {
       input.select();
     };
   }
-  function prepareExport(values,result) {
+  function prepareExport(values,result,points) {
     get("copy").disabled=!result;
     get("copy").textContent="Copy table";
     get("copy-status").hidden=true;
@@ -874,11 +883,12 @@ export function mount(container,snapshot,request,onClose) {
     }
     const units=annualized()?"q/q annualized":"q/q";
     const headings=["Quarter","Real GDP growth ("+units+", %)","Unemployment rate (%)",
-      "u* (%)","g* (annualized, %)","Fitted unemployment (%)"];
+      "u* (%)","g* (annualized, %)","Fitted unemployment (%)",
+      "y-gap (Okun coefficient × log output gap, pp)","u-gap (u* − u, pp)"];
     const from=Number(start.value);
     const cell=value=>Number.isFinite(value)?String(Number(value.toFixed(8))):"";
     const data=values.map((rates,i)=>[quarter(from+i+1),
-      ...[...rates,...result.rates[i],result.fitted[i]].map(cell)]);
+      ...[...rates,...result.rates[i],result.fitted[i],points[i+1]?.okunGap,points[i+1]?.negativeGap].map(cell)]);
     exportTable=[headings,...data].map(row=>row.join("\t")).join("\r\n");
   }
   function update(pasteError="") {
@@ -886,6 +896,9 @@ export function mount(container,snapshot,request,onClose) {
       input.readOnly?actual(periodOf(row),j):input.dataset.sep!==undefined?Number(input.dataset.sep):input.value.trim()));
     while (path.length && path.at(-1).every(x=>x==="")) path.pop();
     const beta=number(coefficient.value,false);
+    const factor=Number.isFinite(beta) && beta>0?String(beta):"";
+    get("y-gap-factor").textContent=(factor && factor.length<=5?factor:"β")+" ×";
+    get("y-gap-head").setAttribute("aria-label",(factor || "Okun coefficient")+" times the log output gap, percentage points");
     const anchor=displayGap(beta);
     const longU=number(get("long-u").value), longG=number(get("long-g").value);
     const horizon=Number(horizonSelect.value);
@@ -954,10 +967,13 @@ export function mount(container,snapshot,request,onClose) {
         (unemployment===null?"—":signed(unemployment)+" pp");
     }
     showAdvice(values,result,history,closing,beta);
-    prepareExport(values,result);
+    prepareExport(values,result,points);
     Array.from(rows.rows).forEach((row,i)=>{
       const rates=result && result.rates[i];
       const q=periodOf(row);
+      const point=points[i+1];
+      row.cells[5].textContent=Number.isFinite(point?.okunGap)?signed(point.okunGap):"—";
+      row.cells[6].textContent=Number.isFinite(point?.negativeGap)?signed(point.negativeGap):"—";
       for (let k=0;k<2;k++) {
         const cell=row.cells[k+3],input=cell.querySelector("input");
         const display=rates?fmt(rates[k]):"—";
@@ -1243,5 +1259,18 @@ export function mount(container,snapshot,request,onClose) {
   renderRows();
   container.append(root);
   container.classList.add("show-okun");
-  return {close() {charts.destroy();root.remove();container.classList.remove("show-okun");}};
+  const tableScroll=get("table-scroll");
+  const scrollObserver=new ResizeObserver(()=>{
+    const scrolls=tableScroll.scrollWidth>tableScroll.clientWidth+1;
+    get("scroll-hint").hidden=!scrolls;
+    tableScroll.classList.toggle("ok-table-overflow",scrolls);
+    tableScroll.tabIndex=scrolls?0:-1;
+  });
+  scrollObserver.observe(tableScroll);
+  return {close() {
+    scrollObserver.disconnect();
+    charts.destroy();
+    root.remove();
+    container.classList.remove("show-okun");
+  }};
 }
