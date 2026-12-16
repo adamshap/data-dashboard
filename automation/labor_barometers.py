@@ -30,11 +30,12 @@ PRODUCTIVITY_BLS_RECENT='https://api.bls.gov/publicAPI/v2/timeseries/data/'+PROD
 
 def publication_lag(s):
     key=s['id']
-    if key=='eciwag' or s.get('source','').startswith('BLS Ã‚Â· Employment cost index'):return 1
+    # Match the BLS source name independently of the separator's encoding.
+    source=s.get('source','')
+    if key=='eciwag' or (source.startswith('BLS') and source.endswith(('Employment cost index','Usual weekly earnings'))):
+        return 1
     if key.startswith('jts') or key=='vacancy_unemployment':return 2
-    if s['frequency']=='Quarterly':
-        return 1 if s.get('source','').startswith('BLS Ã‚Â· Usual weekly earnings') else 2
-    return 1
+    return 2 if s['frequency']=='Quarterly' else 1
 
 
 def inputs(data,as_of,predictor_order=None,*,periods_used=None):
@@ -54,10 +55,12 @@ def inputs(data,as_of,predictor_order=None,*,periods_used=None):
             live=raw.dropna()
             if len(live) and dates[-1].ordinal-live.index[-1].ordinal<=limit+lag:
                 released.iloc[-1]=live.iloc[-1]
-                if periods_used is not None:
-                    period = str(live.index[-1])
-                    stamp = s.get('source_as_of') or period
-                    periods_used[s['id']] = max(periods_used.get(s['id'],''),stamp if stamp.startswith(period) else period)
+            # A fit can also use older observations in its training or lagged rows.
+            # Date those inputs too, without carrying them into the live value.
+            if periods_used is not None and len(live):
+                period = str(live.index[-1])
+                stamp = s.get('source_as_of') or period
+                periods_used[s['id']] = max(periods_used.get(s['id'],''),stamp if stamp.startswith(period) else period)
             bases.append(released.to_numpy());names.append(s['id']+':'+rate)
         specs.append(dict(id=s['id'],name=s.get('provider_name') or s['name'],source=s['source'],rates=choices,publication_lag_months=lag))
     base=np.column_stack(bases);blocks=[];features=[]
@@ -205,7 +208,7 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
             key=name.split(':')[0];importance[key]=importance.get(key,0)+float(gain)
         diagnostic=dict(target_periods=len(grouped),rmse=float(np.sqrt(np.mean((grouped.pred-grouped.actual)**2))),
             importance=sorted([dict(id=k,gain=v) for k,v in importance.items()],key=lambda r:-r['gain']),predictor_count=len(specs),active_features=int(active.sum()))
-        public=dict(input_vintages={k:v for k,v in periods_used.items() if importance.get(k)},
+        public=dict(input_vintages={k:v for k,v in periods_used.items() if k in importance},
                     importance=importance,schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
             kind=kind,units='percent' if kind=='wage' else 'ratio',target_rate='quarterly_annualized' if kind=='wage' else 'level',
             as_of=as_of,as_of_month=str(dates[-1]),target_period=periods[-1],forecast_horizon_months=None if kind=='wage' else 3,
