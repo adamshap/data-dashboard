@@ -6,6 +6,7 @@ assert.equal(nominalRows.length,37);
 assert.ok(nominalRows.every(s=>s.dashboard_only && s.price_basis==="Nominal" && s.levels.some(Number.isFinite)));
 data.series=data.series.filter(s=>!s.chart_only);
 const rate={value:"year",options:[],closest:()=>({}),replaceChildren(...v){this.options=v}},ctx=vm.createContext({spendingView:true,data,selected:["real_pce","news_sentiment"],previousRate:"year",chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?"â€”":v.toFixed(2),axisLabel:()=>"Percent"});
+ctx.chartGenie=false;
 vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
 assert.equal(ctx.selectedChartType(),"bar","Real activity defaults to bars");
 ctx.activityChartStyle="line";assert.equal(ctx.selectedChartType(),"line");

@@ -4,6 +4,7 @@ const root=path.join(__dirname,"../.."),source=fs.readFileSync(path.join(root,"a
 for (const [file,spendingView,laborView] of [["data.json",false,false],["spending-data.json",true,false],["labor-data.json",false,true]]) {
  const data=JSON.parse(fs.readFileSync(path.join(root,file),"utf8"));
  const ctx=vm.createContext({data,spendingView,laborView,selected:[],chartRates:{},heatmapRates:{},chartAxes:{},horizons:["monthly","annualized","three","six","year"],format:v=>v==null?"—":v.toFixed(2),$:()=>({value:"series"})});
+ ctx.chartGenie=false;
  vm.runInContext(source.slice(source.indexOf("function hasReportedMeasures()"),source.indexOf("function latest()"))+source.slice(source.indexOf("function heatmapSeries("),source.indexOf("function renderHeatmap("))+source.slice(source.indexOf("function axisLabel("),source.indexOf("function syncPicker("))+source.slice(source.indexOf("function chartValuesFor("),source.indexOf("function draw(")),ctx);
  for (const s of data.series) {
   if (!ctx.hasSeriesRates(s)) {
