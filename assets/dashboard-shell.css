@@ -31,7 +31,7 @@
   border-radius: 14px;
   background: var(--dash-fill);
 }
-.dashboard-tabs a { min-height: 38px; padding: 6px clamp(12px,1.6vw,24px); font-size: 17px; }
+.dashboard-tabs a { min-height: 38px; padding: 6px 14px; font-size: 17px; }
 .dashboard-related { gap: 4px; }
 .dashboard-related a { min-height: 36px; padding: 4px 12px; font-size: 15px; }
 .dashboard-navigation a:hover { background: #e7edf5; color: var(--dash-ink); }
@@ -53,6 +53,8 @@
   .dashboard-tabs { padding: 3px; gap: 0; }
   .dashboard-tabs a { font-size: clamp(12px,3.75vw,16px); padding-inline: 2px; }
 }
+/* Hold the canvas inside its new bounds until Chart.js redraws it. */
+body.dashboard-companion .chart-wrapper canvas, .canvas-wrap > canvas { max-width: 100%; }
 body.dashboard-companion .stats-container { background: #f5f8fb; border-radius: 16px; }
 body.dashboard-companion .stat-box + .stat-box { border-left-color: var(--dash-line); }
 body.dashboard-companion h1 { color: var(--dash-ink); letter-spacing: -.025em; }
@@ -78,6 +80,7 @@ body.dashboard-companion {
 }
 @media (max-width: 360px) {
   body.dashboard-companion .container { padding-inline: 16px; }
+  body.dashboard-companion footer { width: calc(100% - 32px); }
 }
 body.dashboard-companion :is(.preset-chips, .chart-type-toggle) {
   background: var(--dash-fill);

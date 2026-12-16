@@ -1,0 +1,82 @@
+// Record CSS pixels so data revisions and antialiasing do not invalidate the test.
+async () => {
+  await document.fonts.ready;
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const errors = [];
+  const anchors = {};
+  const rect = el => el.getBoundingClientRect();
+  const visible = selector => [...document.querySelectorAll(selector)].filter(el =>
+    el.checkVisibility({visibilityProperty: true}) && rect(el).width);
+  const identify = el => el.id || el.className || el.innerText?.slice(0, 40) || el.tagName;
+  const near = (a,b) => Math.abs(a-b) < 1;
+  const root = document.documentElement;
+  const nav = document.querySelector('.dashboard-navigation');
+  const spill = root.scrollWidth - root.clientWidth;
+  if (spill > 1) errors.push('page overflows by ' + spill + 'px');
+
+  function group(selector, name) {
+    const items = visible(selector);
+    for (const [i,el] of items.entries()) {
+      const r = rect(el);
+      if (r.left < -1 || r.right > innerWidth+1) errors.push(name+' outside viewport: '+identify(el));
+      for (const other of items.slice(i+1)) {
+        const s = rect(other);
+        if (Math.min(r.right,s.right)-Math.max(r.left,s.left)>1 &&
+            Math.min(r.bottom,s.bottom)-Math.max(r.top,s.top)>1)
+          errors.push(name+' overlap: '+identify(el)+' / '+identify(other));
+      }
+    }
+    return items;
+  }
+  for (const el of visible('button, summary, h1, h2, h3, .dashboard-navigation a, .barometer-reading, .stat-value')) {
+    if (el.closest('.sr-only, .heatmap-scroll, dialog, .series-panel') || !el.clientWidth) continue;
+    if (el.scrollWidth > el.clientWidth+1) errors.push('clipped text: '+identify(el));
+  }
+  if (!nav) return {errors, anchors};
+  const bounds = rect(nav);
+  const links = group('.dashboard-brand, .dashboard-tabs a, .dashboard-related a, #about-toggle','navigation');
+  if (links.length < 8) errors.push('missing navigation items');
+  anchors.navigation = links.flatMap(el => {
+    const r = rect(el);
+    if (r.x < bounds.x-1 || r.right > bounds.right+1) errors.push('link outside header: '+identify(el));
+    return [r.x,r.y,r.width,r.height];
+  });
+  for (const el of visible('footer, .barometer-grid, .heatmap-scroll, .header-layout, .stats-container, .chart-container, .chart-section, .canvas-wrap')) {
+    const r = rect(el);
+    if (!near(r.left,bounds.left) || !near(r.right,bounds.right))
+      errors.push(identify(el)+' edges '+[r.left,r.right]+' vs header '+[bounds.left,bounds.right]);
+  }
+  for (const el of visible('#econ-about, .command-guide-panel, .controls-section, .chart-wrapper, .chart-actions, .heatmap-toolbar label')) {
+    const r = rect(el);
+    if (r.left < bounds.left-1 || r.right > bounds.right+1) errors.push('outside content: '+identify(el));
+  }
+  if (document.body.classList.contains('dashboard-companion')) {
+    const title = rect(document.querySelector('.header-layout'));
+    anchors.companionTitle = [title.x, title.y, title.width];
+  }
+  group('.presets button, .chart-display-options label, .series-label-toggle', 'chart controls');
+  group('.heatmap-toolbar label, .heatmap-toolbar .note', 'heat map controls');
+  if (document.body.hasAttribute('data-overview')) {
+    for (const key of ['.barometer-grid','.barometer-dial','.barometer-reading','#heatmap-heading','.heatmap-toolbar','#heatmap-sort','#heatmap-rate','.heatmap-key','.heatmap-scroll']) {
+      const elements = visible(key);
+      const count = ['.barometer-dial','.barometer-reading'].includes(key) ? 3 : 1;
+      if (elements.length !== count) errors.push(key+' expected '+count+', found '+elements.length);
+      anchors[key] = elements.flatMap(el => {
+        const r = rect(el);
+        if (key==='.barometer-reading') return [r.x+r.width/2,r.y];
+        if (el.tagName==='SELECT' || key==='#heatmap-heading') return [r.x,r.y];
+        return [r.x,r.y,r.width];
+      });
+    }
+    const ctx = document.createElement('canvas').getContext('2d');
+    for (const el of visible('select.dashboard-select')) {
+      const css = getComputedStyle(el);
+      ctx.font = css.fontWeight+' '+css.fontSize+' '+css.fontFamily;
+      const text = el.selectedOptions[0]?.label || '';
+      // Allow room for the native arrow in Chrome.
+      const space = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 16;
+      if (ctx.measureText(text).width > space+1) errors.push('clipped menu: '+text);
+    }
+  }
+  return {errors, anchors};
+}

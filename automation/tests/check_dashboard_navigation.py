@@ -452,8 +452,7 @@ def main():
                 for key in ('navigation', 'controls'):
                     for a, b in zip(baseline[key], final[key], strict=True):
                         assert all(abs(x-y)<0.5 for x,y in zip(a,b)), (label, view, key, a, b)
-                # Labor has an extra row of controls on phones.
-                for i in range(2 if view == 'desktop' else 1):
+                for i in range(2):
                     a, b = baseline['bounds'][i]['top'], final['bounds'][i]['top']
                     assert abs(a-b)<0.5, (label, view, 'panel moved', i, a, b)
                 titles=page.locator('.barometer-copy').evaluate_all(copy_positions)

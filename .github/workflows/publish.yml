@@ -90,6 +90,8 @@ jobs:
         run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
+      - name: Check site alignment before publication
+        run: python automation/tests/check_site_alignment.py --channel chrome --site _site --output site-alignment
       - name: Check dashboard navigation stability
         run: |
           python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json
@@ -121,6 +123,7 @@ jobs:
           path: |
             chart-genie-replay.json
             dashboard-navigation.json
+            site-alignment/
             chart-genie-interactions.jsonl
             chart-genie-round2.jsonl
             chart-genie-ism.jsonl
@@ -225,6 +228,11 @@ jobs:
           python-version: '3.13'
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Verify site alignment on the public release
+        run: >-
+          python automation/tests/check_site_alignment.py --channel chrome
+          --release "${{ needs.build.outputs.release }}" --viewport "${{ matrix.viewport }}"
+          --output site-alignment-live
       - name: Verify safety cases and changed regressions on the live site
         env:
           EXPECTED_RELEASE: ${{ needs.build.outputs.release }}
@@ -255,6 +263,7 @@ jobs:
           path: |
             chart-genie-live.json
             dashboard-navigation-live.json
+            site-alignment-live/
             chart-genie-interactions-live.jsonl
             chart-genie-round2-live.jsonl
             chart-genie-ism-live.jsonl
