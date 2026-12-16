@@ -180,6 +180,36 @@ def run_case(page, case, url):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkQuarterlyInflationCopy"):
+        calculator=page.locator("#quarterly-inflation")
+        result_text=calculator.locator("#qi-results").inner_text()
+        if not calculator.locator("#qi-levels").is_visible() or "%" not in result_text:
+            return "miss", "Quarterly inflation calculator should still show its chart and estimates", result_text
+        monthly_input=calculator.locator("#qi-rows input").last
+        monthly_input.fill("0.35" if monthly_input.input_value()!="0.35" else "0.45")
+        if (calculator.locator("#qi-bridge").count()!=0 or "With a flat" in calculator.inner_text()
+                or calculator.locator("#qi-results").inner_text()==result_text):
+            return "miss", "Quarterly inflation should recalculate without the flat-month comparison", None
+    if not problem and case.get("checkQuarterlyInflationReferences"):
+        calculator=page.locator("#quarterly-inflation")
+        references=json.loads(page.locator("#inflation-references").text_content())
+        inputs=calculator.locator("#qi-rows input")
+        assumptions=inputs.evaluate_all("(fields) => fields.map(field => field.value)")
+        for measure in ("headline", "core", "cpi", "core_cpi", "headline"):
+            calculator.locator("#qi-measure").select_option(measure)
+            for key, prefix, unit in (("nowcast", "", "m/m"), ("forecast", "Through ", "annualized")):
+                row=calculator.locator(f"#qi-{key}")
+                estimate=references[measure][key]
+                if estimate["period"] is None or estimate["value"] is None:
+                    if row.is_visible():
+                        return "miss", "Unavailable inflation reference should be hidden", measure
+                    continue
+                month=datetime.strptime(estimate["period"], "%Y-%m").strftime("%b %Y")
+                expected=f'{prefix}{month} · {estimate["value"]:.2f}% {unit}'
+                if not row.is_visible() or row.locator("dd").inner_text()!=expected:
+                    return "miss", "Incorrect inflation reference for the selected measure", (measure, key, expected)
+        if inputs.evaluate_all("(fields) => fields.map(field => field.value)")!=assumptions:
+            return "miss", "Switching inflation references should preserve monthly assumptions", None
     if not problem and case.get("checkOkunHelp"):
         help_box = page.locator("#okun-calibrator #ok-help")
         if help_box.count() != 1:
@@ -359,9 +389,17 @@ def run_case(page, case, url):
             g_expected="Too high by 4.00 pp. Implied value -2.00%." if entered=="4.6" else "Too low by 4.16 pp. Implied value 6.16%."
             if descriptions!=[u_expected,g_expected]:
                 return "miss", "Okun fitted-rate advice should quantify the adjustment", descriptions
-        u_star.fill("4.1")
-        if row.locator(".ok-adjustment-label:visible").count()!=0:
-            return "miss", "Okun should leave matching rates unmarked", None
+        tolerance=case["checkOkunStarAdvice"]["gapTolerance"]
+        for residual in (0,tolerance,-tolerance,0.975*tolerance,-0.975*tolerance):
+            entered=f"{4.1+residual:.4f}"
+            u_star.fill(entered)
+            if (row.locator(".ok-adjustment-label:visible").count()!=0 or
+                    row.locator("input[aria-description]").count()!=0):
+                return "miss", "Okun should leave small gap differences unmarked in all four cells", entered
+        for sign in (-1,1):
+            u_star.fill(f"{4.1+sign*(tolerance+0.002):.4f}")
+            if row.locator(".ok-adjustment-label:visible").count()!=4:
+                return "miss", "Okun should still label larger gap differences", sign
         if box.locator("#ok-rows tr").last.locator(".ok-estimate .ok-adjustment-label:visible").count()!=0:
             return "miss", "Okun closing-quarter fitted targets should remain unmarked", None
     if not problem and case.get("checkOkunPaths"):

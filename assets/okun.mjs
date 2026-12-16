@@ -398,6 +398,7 @@ export function chartPath(snapshot,from,baseU,path,fitResult,{history,gap,kind,b
 const quarter=q=>"Q"+(q%4+1)+" "+Math.floor(q/4);
 const fmt=x=>Number(x.toFixed(2)).toFixed(2)+"%";
 const signed=x=>(Math.abs(x)<.005?"":x<0?"−":"+")+Math.abs(x).toFixed(2);
+const adviceGapTolerance=.004;
 const forecastDisplay=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
 const numeric='type="text" inputmode="decimal" autocomplete="off" spellcheck="false"';
 const adjustmentLabel='<span class="ok-adjustment-label" aria-hidden="true" hidden></span>';
@@ -843,10 +844,11 @@ export function mount(container,snapshot,request,onClose) {
       const q=from+i+1;
       const [growth,input]=values[i]??[];
       const fitted=result?result.fitted[i]:undefined;
-      // The same gap between the fitted and input unemployment rates
-      // determines either adjustment at the current fit.
+      // Apply the tolerance to the mismatch in percentage points before
+      // converting it into any rate adjustment, including annualized GDP.
+      const residual=fitted-input;
       const delta=i>=history && Number.isFinite(input) &&
-        fitted>=0 && fitted<=100?fitted-input:null;
+        fitted>=0 && fitted<=100 && Math.abs(residual)>adviceGapTolerance+1e-12?residual:null;
       const [gdp,unemployment]=fields(row);
       const growthDelta=delta!==null && Number.isFinite(growth)?
         gdpGrowthAdjustment(growth,delta,beta,isAnnualized):null;

@@ -122,6 +122,7 @@ def package(output):
     image_url=generate(output)
     spending_image=generate_spending(output)
     labor_image=generate_labor(output)
+    inflation_references = {}
     for page in ('index.html','spending.html','labor.html','chart-genie.html'):
         html=(ROOT/page).read_text(encoding='utf-8')
         if page in ('index.html','chart-genie.html'):html=html.replace(BASE_URL+'preview.png',image_url)
@@ -173,6 +174,11 @@ def package(output):
                     h: model.get('importance', {}) for h, model in forecasts_by_measure[measure].items()
                 }
                 nowcasts[measure] = record
+                forecast_3m = forecasts_by_measure[measure]['3']
+                inflation_references[measure] = {
+                    'nowcast': {'period': record.get('period'), 'value': record.get('monthly')},
+                    'forecast': {'period': forecast_3m['target_end'], 'value': forecast_3m['value']},
+                }
             build_dial_details(ROOT,output,nowcasts,forecasts_by_measure,live_terms)
             # Give open tabs a versioned copy of the same payload as first paint.
             manifests = json.loads(packaged_manifests)
@@ -198,7 +204,9 @@ def package(output):
             # Include the last validated release without a browser-side Fed request.
             sep = json.loads((ROOT/'automation/okun-sep.json').read_bytes())
             sep_json = json.dumps(sep, separators=(',',':'), allow_nan=False).replace('<',r'\u003c')
-            html = html.replace('</head>',f'<script type="application/json" id="okun-sep">{sep_json}</script>\n</head>')
+            references_json = json.dumps(inflation_references, separators=(',',':'), allow_nan=False)
+            html = html.replace('</head>', f'<script type="application/json" id="okun-sep">{sep_json}</script>\n'
+                                f'<script type="application/json" id="inflation-references">{references_json}</script>\n</head>')
             primary = json.loads(packaged_manifests)['']['browser_data']
             html = html.replace('<link rel="stylesheet"', f'<link rel="preload" as="fetch" crossorigin href="{primary}" fetchpriority="high" />\n    <link rel="stylesheet"', 1)
         manifest_tag='<script type="application/json" id="packaged-dashboard-manifests">'+packaged_manifests+'</script>'

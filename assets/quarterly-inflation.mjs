@@ -96,6 +96,7 @@ function inputValue(value) {
   return value===Number(value.toFixed(2))?value.toFixed(2):String(value);
 }
 const options=Object.entries(measures).map(([key,label])=>`<option value="${key}">${label}</option>`).join("");
+const referenceMonth=new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
 
 // Use unrounded levels for the diagram and for both directions of the calculator.
 export function diagram(period,result) {
@@ -181,6 +182,10 @@ export function mount(container,snapshot,request,onClose) {
           </div>
           <div id="qi-results" aria-live="polite"></div>
         </div>
+        <dl id="qi-references" hidden>
+          <div id="qi-nowcast" hidden><dt>Monthly nowcast</dt><dd></dd></div>
+          <div id="qi-forecast" hidden><dt>3-month forecast</dt><dd></dd></div>
+        </dl>
         <div class="qi-key"><span id="qi-index"></span><span>Quarterly averages</span></div>
         <div class="qi-grid qi-averages">
           <div><span id="qi-previous"></span><strong id="qi-prior"></strong></div>
@@ -191,7 +196,6 @@ export function mount(container,snapshot,request,onClose) {
         <label id="qi-solve-row" hidden>Solve for
           <select id="qi-solve"><option value="equal">Same rate each month</option><option value="final">Final month only</option></select>
         </label>
-        <p id="qi-bridge"></p>
         <p id="qi-note"></p>
       </div>
       <p id="qi-validation" role="status" hidden></p>
@@ -202,6 +206,7 @@ export function mount(container,snapshot,request,onClose) {
     </div>`;
   const get=id=>root.querySelector("#qi-"+id);
   const measure=get("measure"),method=get("method"),target=get("target"),unit=get("unit"),solve=get("solve");
+  const references=JSON.parse(document.getElementById("inflation-references")?.textContent || "{}");
   measure.value=request.measure;
   method.value=request.target===null?"months":"target";
   unit.value=request.annualized?"annualized":"quarterly";
@@ -225,7 +230,7 @@ export function mount(container,snapshot,request,onClose) {
     const values=result && diagram(period,result);
     get("prior").textContent=values?format(values.prior,3):"—";
     get("average").textContent=values?format(values.average,3):"—";
-    get("bridge").hidden=get("note").hidden=!values;
+    get("note").hidden=!values;
     if (!values) {
       get("levels").replaceChildren();
       get("levels").removeAttribute("aria-label");
@@ -235,8 +240,6 @@ export function mount(container,snapshot,request,onClose) {
     const first=months[0],priorMonth=names[(names.indexOf(first)+11)%12];
     get("levels").setAttribute("aria-label",[priorMonth,...months].map((m,i)=>m+" "+format(values.points[i],3)).join(", "));
     scale=drawLevels(get("levels"),values,scale);
-    const rate=result.rates[0];
-    get("bridge").innerHTML=`<strong>${priorMonth.slice(0,3)} → ${first.slice(0,3)} &nbsp; ${rate>0?"+":""}${format(rate)}% m/m</strong> &nbsp; With a flat ${first} and the same ${months[1]} and ${months[2]} rates, annualized ${label.slice(0,2)} inflation would be <strong>${format(values.flatAnnualized)}%</strong> instead of <strong>${format(result.annualized)}%</strong>.`;
     const diff=result.annualized-calculate(period,[.2,.2,.2]).annualized;
     const affected=count===0 ? months.join(", ").replace(", "+months[2],", and "+months[2]) : months.slice(count).join(" and ");
     get("note").textContent=reverse ? "Required monthly rates are calculated from your quarterly target." :
@@ -245,6 +248,17 @@ export function mount(container,snapshot,request,onClose) {
   }
   function render() {
     const id=measure.value;
+    const reference=references[id];
+    const nowcast=get("nowcast"),forecast=get("forecast");
+    for (const [row,estimate,prefix,units] of [
+      [nowcast,reference?.nowcast,"","m/m"],
+      [forecast,reference?.forecast,"Through ","annualized"]
+    ]) {
+      const date=Date.parse(estimate?.period+"-01T00:00:00Z");
+      row.hidden=!Number.isFinite(date) || !Number.isFinite(estimate?.value);
+      row.querySelector("dd").textContent=row.hidden?"":`${prefix}${referenceMonth.format(date)} · ${format(estimate.value)}% ${units}`;
+    }
+    get("references").hidden=nowcast.hidden && forecast.hidden;
     scale=null;
     lastResult=null;
     period=quarter(snapshot,id);

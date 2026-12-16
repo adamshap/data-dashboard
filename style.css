@@ -2319,6 +2319,8 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 #qi-period span,#qi-results span,.qi-row>span:nth-child(2),#qi-solve-row,.qi-main details,.qi-key {
   display:block;font-size:14px;font-weight:400;color:#536c81
 }
+#qi-references {display:flex;flex-wrap:wrap;gap:8px 24px;margin:0 0 18px;font-size:14px;color:#536c81}
+#qi-references dd {margin:2px 0 0;font-weight:550;color:#244861}
 .qi-key {display:flex;justify-content:space-between;margin-bottom:12px}
 .qi-key span:last-child,.qi-averages {color:#b42330}
 .qi-key span:last-child::before {content:"";display:inline-block;width:24px;border-top:2px dashed #ce303d;vertical-align:middle;margin-right:6px}
@@ -2344,9 +2346,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 #qi-target-row {gap:8px}
 #qi-target {font-size:18px}
 #qi-solve-row {margin-top:10px;display:flex;justify-content:flex-end}
-#qi-bridge,#qi-note {margin:12px 0 0;color:#47657b;font-size:14px;line-height:1.42}
-#qi-bridge {margin-top:18px;background:#eff6fa;padding:11px 16px;border-radius:10px;color:#244f6b;font-size:15px}
-#qi-bridge strong {color:#0b5683;font-weight:600}
+#qi-note {margin:12px 0 0;color:#47657b;font-size:14px;line-height:1.42}
 .qi-main details {margin-top:10px}
 .qi-main summary {cursor:pointer;width:fit-content;color:#145e8b}
 .qi-main details p {margin:.4em 0}
@@ -2367,7 +2367,6 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   .qi-row {font-size:14px;padding-inline:1px}
   .qi-field {padding-inline:1px}
   .qi-field input {font-size:16px;width:49px}
-  #qi-bridge {font-size:14px;padding:10px 12px}
   #qi-target-row {order:3;width:100%;justify-content:space-between}
   #qi-target {width:72px}
 }
