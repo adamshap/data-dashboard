@@ -34,9 +34,8 @@ def model_versions(root):
             # Only these two constants are imported from the monthly estimator.
             contents.append(json.dumps([CPI, MEASURES], sort_keys=True))
         return sha256("\0".join(contents).encode()).hexdigest()[:20]
-    # These exact builds added component reporting without changing any estimator.
-    # Keep the Dec 14 series intact. Any subsequent source change gets a new ID.
-    reporting_only = {
+    # These exact builds can share a history ID. Later source changes get a new ID.
+    compatible_builds = {
         # Only the wage fit changed in the shared labor builder.
         "0fac95ae23179fdd67e3": "5eb6560258ad186203ad",
         "8e1b2fb87331db337ced": "469c69a315a5343163e9",
@@ -46,9 +45,12 @@ def model_versions(root):
         "02c005cbf04979539cc3": "06dd25ec3d4e8f77311e",
         "965372dc62ca40b6e328": "a98d35db524d0af90500",
         "d9e97f2fd7bdc50e6d3e": "5efca2712442db0b1270",
+        # The current-quarter GDP blend starts earlier with the same estimator.
+        # The GDPNow input change starts its own segment in forecast_updates.
+        "0a5dacdad09f15831a62": "f2273ca0c8f81d216edb",
     }
     versions = {key:digest(key, files) for key,files in sources.items()}
-    return {key:reporting_only.get(version,version) for key,version in versions.items()}
+    return {key:compatible_builds.get(version,version) for key,version in versions.items()}
 
 
 def family(key):
@@ -265,7 +267,7 @@ def forecast_updates(row, previous, timestamp):
                 points.append([date, value])
     if points and "releases" in row:
         baseline = round(previous.get("value", points[-1][1]), 6)
-        # The six-week GDPNow handoff is a change of method, not a release.
+        # The GDPNow handoff starts a separate sequence of readings.
         phase_change = ("gdpnow_atlanta" in row["releases"]) != ("gdpnow_atlanta" in previous.get("releases", {}))
         if phase_change or not same_model or not advanced_inputs(row, previous) or baseline == current:
             # A correction cannot be plotted as a data release. If no verified

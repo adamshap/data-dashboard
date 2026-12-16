@@ -14,6 +14,7 @@ EASTERN = ZoneInfo('America/New_York')
 GDPNOW_URL = ('https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/'
               'research-and-data/data/gdpnow/GDPTrackingModelDataAndForecasts.xlsx')
 GDPNOW_SOURCE = 'https://www.atlantafed.org/research-and-data/data/gdpnow'
+# Maximum historical lead used to fit the GDPNow adjustment.
 RELEASE_WINDOW_DAYS = 42
 # Selected on the pre-2019 development sample at the 14-, 7-, and 1-day leads.
 RIDGE_PENALTY = .05
@@ -63,7 +64,7 @@ def late_nowcast(raw, atlanta_raw, release, now, target, labels, excluded_year):
     if published.empty or consensus_row is None or consensus_row.empty:
         return None
     latest=published.iloc[-1]
-    # Match the lead at the latest actual input, bounded by the handoff.
+    # Match the lead at the latest actual input, using the existing fit cap.
     # Re-running on a quiet day must not refit against a different lead.
     information_date=max(latest.date.date(),consensus_row.released.iloc[-1])
     lead=min(RELEASE_WINDOW_DAYS,max(1,(release.date()-information_date).days))

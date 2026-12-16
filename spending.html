@@ -142,7 +142,7 @@
         </div>
         <details class="barometer-method">
           <summary>How it works</summary>
-          <p class="note"><strong>GDP Nowcast.</strong> Ridge uses incoming economic data to adjust Philly Fed consensus for the quarter being tracked. In the final six weeks before the first GDP release, the nowcast starts from Atlanta Fed GDPNow and adjusts it based on its gap from consensus.</p>
+          <p class="note"><strong>GDP Nowcast.</strong> A monthly model adjusts Philly Fed consensus until the first Atlanta Fed GDPNow estimate for the quarter. The nowcast then adjusts GDPNow based on its gap from consensus.</p>
           <p class="note"><strong>Next-Quarter GDP Forecast.</strong> A separate ridge model uses today’s economic indicators to estimate how much growth next quarter will differ from Philly Fed consensus. It adds that estimate to the consensus forecast.</p>
           <p class="note"><strong>One-Year-Ahead GDP Forecast.</strong> Ridge adjusts Philly Fed consensus for real GDP growth over the four quarters after the latest survey quarter.</p>
           <p class="note"><a href="https://doi.org/10.1080/00401706.1970.10488634">Hoerl and Kennard (1970)</a> · <a href="https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/median-forecasts">Philadelphia Fed SPF</a> · <a href="https://www.atlantafed.org/research-and-data/data/gdpnow">Atlanta Fed GDPNow</a>.</p>

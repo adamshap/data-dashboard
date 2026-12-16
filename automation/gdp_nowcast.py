@@ -14,7 +14,7 @@ from threadpoolctl import threadpool_limits
 from activity_barometer import ROOT, POTENTIAL_PAGE, POTENTIAL_URL, dial_position, potential
 from barometer import atomic_json
 from gdp_consensus import indicator_weights, FILES, FEATURES, archive, download, features, first_releases
-from gdp_release_nowcast import EASTERN, GDPNOW_URL, RELEASE_WINDOW_DAYS, advance_releases, late_nowcast
+from gdp_release_nowcast import EASTERN, GDPNOW_URL, advance_releases, late_nowcast
 from gdp_survey import survey_history
 from release_calendar import download_calendar
 from spending import fetch
@@ -119,8 +119,8 @@ def build(raw, version, cbo, as_of, late=None):
                 consensus=latest['consensus'],consensus_release=latest['consensus_release'],
                 predicted_surprise=latest['predicted_surprise'],excluded_training_target_years=[EXCLUDED_YEAR],
                 methodology='Survey consensus plus a ridge estimate of the first-release GDP surprise. '
-                            'In the six weeks before release and after quarter-end, ridge adjusts GDPNow '
-                            'using its gap from survey consensus. '
+                            'Once Atlanta Fed GDPNow is available for the target quarter, ridge adjusts '
+                            'GDPNow using its gap from survey consensus. '
                             'Training excludes 2020 GDP outcomes.')
     if late:
         result.update({key:late[key] for key in ('forecast_phase','input_vintage','input_source','advance_release')})
@@ -141,7 +141,7 @@ def pending_release_forecast(raw, now, calendar=download_calendar, fetch_gdpnow=
         target,release=previous,prior_release
     else:
         target,release=current,schedule.get(current)
-        if release is None or now>=release or (release.date()-now.date()).days>RELEASE_WINDOW_DAYS:
+        if release is None or now>=release:
             return None
     forecast=late_nowcast(raw,fetch_gdpnow(GDPNOW_URL),release,now,target,labels,EXCLUDED_YEAR)
     if forecast is None and target==previous:

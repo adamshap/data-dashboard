@@ -84,21 +84,38 @@ class GDPNowcastTests(unittest.TestCase):
             check_gdpnow_vintage(prior,dict(target_period="2026Q4",input_vintage="2026-12-28"),datetime(2027,1,5))
         check_gdpnow_vintage(prior,None,datetime(2027,2,1))
 
-    def test_single_nowcast_starts_using_gdpnow_six_weeks_before_release(self):
+    def test_uses_first_gdpnow_for_current_quarter_with_existing_calibration(self):
         calendar=(
+            'BEGIN:VEVENT\nSUMMARY:GDP (Advance Estimate)\\, 3rd Quarter 2026\n'
+            'DTSTART;TZID=America/New_York:20261028T083000\nEND:VEVENT\n'
             'BEGIN:VEVENT\nSUMMARY:GDP (Advance Estimate)\\, 4th Quarter and Year 2026\n'
             'DTSTART;TZID=America/New_York:20270128T083000\nEND:VEVENT\n'
         )
         target=pd.Period('2026Q4',freq='Q')
-        before=datetime(2026,12,16,12,tzinfo=EASTERN)
-        start=before.replace(day=17)
+        first=datetime(2026,10,29,12,tzinfo=EASTERN)
+        prior=pd.period_range('2018Q1','2019Q4',freq='Q')
+        # Older quarters have readings at the existing 42-day fit cap.
+        # An uncapped fit at the new 91-day activation would have no sample.
+        rows, surveys, labels = [], [], {}
+        for i, quarter in enumerate(prior, 1):
+            release=quarter.end_time.normalize()+pd.Timedelta(days=28)
+            rows.append(dict(target=quarter,release=release,date=release-pd.Timedelta(days=42),gdpnow=3.))
+            surveys.append(dict(target=quarter,released=quarter.start_time.date(),consensus=3.-i/8))
+            labels[quarter]=3.-i/16
+        rows.extend([dict(target=target-1,release=pd.Timestamp('2026-10-28'),date=pd.Timestamp('2026-10-27'),gdpnow=2.),
+                     dict(target=target,release=pd.Timestamp('2027-01-28'),date=pd.Timestamp(first.date()),gdpnow=3.)])
+        surveys.append(dict(target=target,released=target.start_time.date(),consensus=3.))
         available=pd.Series({target-1:pd.Period('2026-11',freq='M')})
-        with patch('gdp_nowcast.archive'), patch('gdp_nowcast.first_releases',return_value=(pd.Series(),available)), \
-             patch('gdp_nowcast.late_nowcast',return_value={'target_period':str(target)}) as late:
-            self.assertIsNone(pending_release_forecast({},before,lambda:calendar,lambda _:self.fail('GDPNow fetched early')))
-            self.assertEqual(pending_release_forecast({},start,lambda:calendar,lambda _:b'GDPNow')['target_period'],str(target))
-            self.assertEqual(late.call_args.args[3:5],(start,target))
-            late.assert_called_once()
+        labels=pd.Series(labels)
+        with patch('gdp_nowcast.archive'), patch('gdp_nowcast.first_releases',return_value=(labels,available)), \
+             patch('gdp_release_nowcast.atlanta_forecasts',return_value=pd.DataFrame(rows)), \
+             patch('gdp_release_nowcast.survey_history',return_value=pd.DataFrame(surveys)):
+            self.assertIsNone(pending_release_forecast({},first.replace(day=28),lambda:calendar,lambda _:b'GDPNow'))
+            forecast=pending_release_forecast({},first,lambda:calendar,lambda _:b'GDPNow')
+        self.assertEqual(forecast['target_period'],'2026Q4')
+        self.assertEqual(forecast['target_period'],str(target))
+        self.assertEqual(forecast['input_vintage'],'2026-10-29')
+        self.assertEqual(forecast['value'],3.)
 
     def test_keeps_prior_quarter_until_the_scheduled_advance_release(self):
         vintage_calendar=(
