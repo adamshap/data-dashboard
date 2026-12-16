@@ -62,8 +62,11 @@ def late_nowcast(raw, atlanta_raw, release, now, target, labels, excluded_year):
     consensus_row=current[current.released<=now.date()] if current is not None else None
     if published.empty or consensus_row is None or consensus_row.empty:
         return None
-    lead=max(1,(release.date()-now.date()).days)
     latest=published.iloc[-1]
+    # Match the lead at the latest actual input, bounded by the handoff.
+    # Re-running on a quiet day must not refit against a different lead.
+    information_date=max(latest.date.date(),consensus_row.released.iloc[-1])
+    lead=min(RELEASE_WINDOW_DAYS,max(1,(release.date()-information_date).days))
     training=[]
     for quarter, rows in forecasts[forecasts.release<when].groupby('target'):
         if quarter.year==excluded_year or quarter>=target or quarter not in labels.index or quarter not in surveys:

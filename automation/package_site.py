@@ -20,10 +20,28 @@ from stock_indexes import stage_stocks
 from dashboard_data_revision import REVISION_FILE, data_revision
 from chart_genie_parser import verify_parser
 from bea_quantity import materialize as materialize_bea_quantity
-from dashboard_first_paint import render as render_first_paint
+from dashboard_first_paint import render as render_first_paint, FILES as DIALS
 from dial_details import build as build_dial_details
 
 ROOT=Path(__file__).resolve().parents[1]
+def stage_forecast_revisions(output):
+    """Use the existing overview manifest check for forecast-only releases."""
+    for prefix, keys in (("labor-", ("employment", "wage", "tightness")),
+                         ("spending-", ("activity", "gdp-forecast", "gdp-year-forecast"))):
+        manifest_path = output / (prefix + "manifest.json")
+        manifest = json.loads(manifest_path.read_bytes())
+        revisions = {}
+        for key in keys:
+            dial = key + "-barometer"
+            path = output / DIALS[dial]
+            content = path.read_bytes()
+            payload = json.loads(content)
+            revisions[dial] = payload["revision"] = hashlib.sha256(content).hexdigest()[:16]
+            path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        manifest["forecast_revisions"] = revisions
+        manifest_path.write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
+
+
 def nowcast_position(value):
     return max(0,min(1,0.5+(value-2)/12))
 
@@ -92,6 +110,7 @@ def package(output):
     prefixes=('', 'stock-', 'spending-', 'labor-', 'financial-', 'fiscal-', 'education-', 'demographics-', 'pce-detail-', 'cpi-detail-', 'bea-quantity-')
     for prefix in prefixes:
         stage(output,prefix)
+    stage_forecast_revisions(output)
     packaged_manifests=json.dumps({
         prefix:json.loads((output/(prefix+'manifest.json')).read_text(encoding='utf-8'))
         for prefix in prefixes

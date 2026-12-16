@@ -26,9 +26,9 @@ const payload=kind=>kind==='gdp-year-forecast'?{
  benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,benchmark_source:{updated:'2026-11-01',vintage:'2026-02'},position:.6,
  history:[{date:'2010-01',value:.8,position:.2,benchmark:3.8,target_period:kind==='employment'?'2009-12':kind==='tightness'?'2010-04':kind==='gdp-forecast'?'2010Q2':'2010Q1'},
  {date:'2026-12',value:kind==='employment'?158.4:kind==='tightness'?1.12:4.1,position:.6,benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':kind==='gdp-forecast'?'2027Q1':'2026Q4'}]});
-const ready=[];
-const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS:()=>new Node(),addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready.push(fn);}},
- window:{matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(){}},setInterval(){},
+const ready=[],polls=[],versions=[];
+const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll:()=>roots,createElementNS:()=>new Node(),addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready.push(fn);}},
+ window:{matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(event,fn){if(event.endsWith('-data-updated'))versions.push(fn);if(event==='forecast-revisions')polls.push(fn);}},setInterval(){},
  fetch:async url=>({ok:true,json:async()=>payload(url.startsWith('activity')?'activity':url.startsWith('gdp-forecast')?'gdp-forecast':url.startsWith('gdp-year-forecast')?'gdp-year-forecast':url.startsWith('wage')?'wage':url.startsWith('tightness')?'tightness':url.startsWith('employment')?'employment':url.startsWith('barometer-year')?'inflation-12':'inflation-3')})});
 (async()=>{
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),ctx);
@@ -57,5 +57,29 @@ const ctx=vm.createContext({document:{querySelectorAll:()=>roots,createElementNS
   if(kinds[i]==='activity')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% potential growth');
  }
  assert.equal(new Set(gradients).size,roots.length,'Each history owns a distinct SVG gradient');
- console.log('Inflation, activity, wage, tightness and employment dials render independently with correct units and history tooltips.');
+ assert.equal(versions.length,8);
+ await Promise.all(versions.map(notify=>notify({detail:{version:"v1"}})));
+ assert.equal(polls.length,6);
+ const initialFetch=ctx.fetch, requests=[];
+ ctx.fetch=async url=>{
+  requests.push(url);
+  const result=await (await initialFetch(url)).json();
+  if(result.kind==="activity" || result.kind==="wage") result.value=result.history.at(-1).value=3.75;
+  result.revision='r2';
+  if(result.kind==="activity") result.predicted_surprise=result.value-result.consensus;
+  return {ok:true,json:async()=>result};
+ };
+ const check=detail=>Promise.all(polls.map(fn=>fn({detail})));
+ const revisions={"activity-barometer":"r2","wage-barometer":"r2"};
+ await check(revisions);
+ await check(revisions);
+ assert.equal(requests.length,2);
+ for (const url of requests) assert.match(url,/v=v1&revision=r2/);
+ for (const kind of ['wage','activity']) {
+  assert.equal(roots[kinds.indexOf(kind)].querySelector('.barometer-reading').textContent,'3.75%');
+ }
+ ctx.fetch=async()=>({ok:false});
+ await check({"activity-barometer":"r3"});
+ for (const root of roots) assert.equal(root.querySelector('.barometer-instrument').attrs.hidden,undefined);
+ console.log('Dials render independently and refresh without a heat map change.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

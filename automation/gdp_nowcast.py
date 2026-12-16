@@ -149,6 +149,14 @@ def pending_release_forecast(raw, now, calendar=download_calendar, fetch_gdpnow=
     return forecast
 
 
+def check_gdpnow_vintage(prior, late, as_of):
+    """Fail closed on a temporary provider gap, including after quarter-end."""
+    target = late["target_period"] if late else str(pd.Period(as_of, freq="Q"))
+    if (prior.get("input_vintage") and prior.get("target_quarter") == target
+            and (not late or late["input_vintage"] < prior["input_vintage"])):
+        raise ValueError("GDPNow input regressed for the same quarter. Retry the release.")
+
+
 def run(destination,cache=None,as_of=None,rebuild=False):
     now = datetime.combine(as_of,time.max,tzinfo=EASTERN) if as_of else datetime.now(EASTERN)
     as_of = now.date()
@@ -164,7 +172,9 @@ def run(destination,cache=None,as_of=None,rebuild=False):
         source.update(Path(__file__).with_name(filename).read_bytes())
     fingerprint = source.hexdigest()
     path = destination/'activity-barometer.json'
-    if not rebuild and path.exists() and json.loads(path.read_bytes()).get('source_sha256')==fingerprint:
+    prior = json.loads(path.read_bytes()) if path.exists() else {}
+    check_gdpnow_vintage(prior, late, as_of)
+    if not rebuild and prior.get('source_sha256')==fingerprint:
         return
     results = build(raw,version,cbo,as_of,late)
     results['source_sha256'] = fingerprint

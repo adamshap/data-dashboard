@@ -242,6 +242,81 @@ class DetailTests(unittest.TestCase):
             verify_continuity("core/3", broken, previous)
         verify_continuity("core/3",dict(broken,period="2027-02"),previous)
 
+    def test_complete_labor_and_activity_coverage(self):
+        from dial_details import record_inputs, check_model_inputs, labor_release_details
+        root = Path(__file__).resolve().parents[2]
+        def read(name):
+            return json.loads((root / (name + ".json")).read_bytes())
+        labor = read("labor-data")
+        for name in ("employment-barometer","wage-barometer","tightness-barometer",
+                     "activity-barometer","gdp-forecast","gdp-year-forecast"):
+            with self.subTest(dial=name):
+                record = read(name)
+                row = {}
+                record_inputs(row,record)
+                check_model_inputs(record,row)
+                if record["model"] == "xgboost":
+                    specs = read("automation/"+name+"-state")["predictors"]
+                    labor_release_details(row,labor,specs)
+                    # Include fitted zero-gain sources and every historical lag.
+                    self.assertTrue(set(record["importance"])-{"month_of_quarter"} <= row["releases"].keys())
+                    for key in ("icsa","ccsa"):
+                        self.assertIn(key,row["releases"])
+                        if key in labor["series_releases"]:
+                            self.assertEqual(row["releaseDetails"][key][0],labor["series_releases"][key]["date"])
+                elif record.get("input_vintage"):
+                    self.assertEqual(set(row["releases"]),{"gdpnow_atlanta","consensus"})
+                else:
+                    self.assertEqual(set(row["releases"]),{"gdp","consumption","payroll","production",
+                                                            "housing","unemployment","consensus"})
+                row["releases"].pop(next(iter(row["releases"])))
+                with self.assertRaisesRegex(ValueError,"Inconsistent forecast inputs"):
+                    check_model_inputs(record,row)
+
+    def test_weekly_release_requires_both_new_numbers_and_new_release(self):
+        from dial_details import labor_release_details, model_releases
+        def claims(day, value, period="2026-12"):
+            row = dict(modelInputs=True,releases={"icsa":"2026-12"})
+            source = dict(id="icsa",through="2026-12",rates={"reported":[210,value]})
+            data = dict(dates=["2026-11","2026-12"],series=[source],
+                        series_releases={"icsa":dict(date=day,period=period)})
+            labor_release_details(row,data,[dict(id="icsa",rates=["reported"])])
+            return row
+        old = claims("2026-12-03",221)
+        fresh = claims("2026-12-10",223)
+        self.assertEqual(model_releases(fresh,old),["icsa"])
+        for change in (old,claims("2026-12-10",221),claims("2026-12-03",223),
+                       claims("2026-12-10",223,"2026-11"),claims("2026-11-30",230)):
+            self.assertFalse(model_releases(change,old))
+        self.assertFalse(model_releases(fresh,fresh))
+
+    def test_gdpnow_handoff_preserves_previous_moves_and_then_tracks_the_new_inputs(self):
+        from unittest.mock import patch
+        from dial_details import record_inputs
+        key = "activity-barometer"
+        with tempfile.TemporaryDirectory() as folder, patch("dial_details.datetime") as clock:
+            path = Path(folder)/"details.json"
+            def publish(day,value,vintage,old):
+                clock.now.return_value=datetime(2026,12,day,20,tzinfo=timezone.utc)
+                row = dict(period="2026Q4",value=value,terms={"Model adjustment":value},
+                           modelVersion="gdp",drivers=[],updates=[["2026-12-01T00:00:00Z",value]])
+                record_inputs(row,dict(input_vintage=vintage,consensus_release="2026-11-16"))
+                path.write_text(json.dumps({key:row}))
+                carry_forward(path,{key:old})
+                return json.loads(path.read_bytes())[key]
+            early = dict(period="2026Q4",value=2.1,terms={"Model adjustment":2.1},
+                         modelVersion="gdp",modelInputs=True,drivers=[["Payrolls",.1]],
+                         releases={"consensus":"2026-11-16","payroll":"2026-11"},
+                         updates=[["2026-12-01T00:00:00Z",2],["2026-12-10T00:00:00Z",2.1]])
+            late = publish(17,3,"2026-12-16",early)
+            self.assertEqual(late["earlierSegments"][0]["updates"],early["updates"])
+            self.assertFalse(late["drivers"])
+            self.assertNotIn("payroll",late["releases"])
+            self.assertEqual(publish(18,3,"2026-12-16",late),late)
+            fresh = publish(19,3.2,"2026-12-19",late)
+            self.assertEqual(fresh["drivers"],[["Atlanta Fed GDPNow",.2]])
+            self.assertEqual([v for _,v in fresh["updates"]],[3,3.2])
+
     def test_special_forecast_inputs(self):
         from dial_details import advanced_inputs, record_inputs
         def row(**record):

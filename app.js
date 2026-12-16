@@ -5088,7 +5088,10 @@ async function loadOverview(initial) {
   // for a manifest request; the published manifest is checked right after.
   initial=initial===true;
   const listed=await readDashboardManifest(dataPrefix,initial);
-  if (version===listed.version && overviewAsset===listed.browser_data && nowcastAsset===listed.nowcasts) return;
+  if (version===listed.version && overviewAsset===listed.browser_data && nowcastAsset===listed.nowcasts) {
+    if (listed.forecast_revisions) window.dispatchEvent(new CustomEvent("forecast-revisions",{detail:listed.forecast_revisions}));
+    return;
+  }
   const {manifest,snapshot}=await loadDashboardSnapshot(listed,dataPrefix,[],initial);
   const oil=snapshot.heatmap_oil || [];
   const next={...snapshot,series:[...snapshot.series.filter(series=>!series.chart_only),...oil]};

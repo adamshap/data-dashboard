@@ -283,10 +283,11 @@
       else movement.open=false;
     };
   }
-  async function readBarometer(file, version, cache) {
+  async function readBarometer(file, version, cache, refresh) {
     const saved = files.get(file);
     if (cache && saved && (!version || saved.version === version)) return saved.work;
-    const work = fetch(file + "?v=" + (version || Date.now()), {cache:"no-store"})
+    const query = "?v=" + (version || Date.now()) + (refresh ? "&revision="+refresh : "");
+    const work = fetch(file + query, {cache:"no-store"})
       .then(response => {
         if (!response.ok) throw Error("Barometer unavailable");
         return response.json();
@@ -621,25 +622,27 @@
   // The dial first loads without a version, then the page's data arrives and
   // names one. When the dial already shows that version, it is not fetched again.
   let shown = null, inflight = null;
-  async function load(expectedVersion) {
+  async function load(expectedVersion, refresh=false) {
     if (expectedVersion) sourceVersion=expectedVersion;
     expectedVersion=expectedVersion || sourceVersion;
     if (expectedVersion) {
       if (inflight) await inflight;
-      if (shown && shown.version === expectedVersion && shown.measure === selectedMeasure()) return;
+      if (!refresh && shown && shown.version === expectedVersion && shown.measure === selectedMeasure()) return;
     }
-    const work = prepareReading(expectedVersion).then(update => update());
+    const work = prepareReading(expectedVersion, refresh).then(update => update());
     inflight = work;
     try { await work; } finally { if (inflight === work) inflight = null; }
   }
-  async function prepareReading(expectedVersion) {
+  async function prepareReading(expectedVersion, refresh=false) {
     const current = ++request, measure = selectedMeasure();
     const bundle = inflation && measure !== "headline";
     const file = bundle ? "barometer-measures.json" :
       forecast ? (yearForecast ? "gdp-year-forecast.json" : "gdp-forecast.json") :
       labor ? (employment ? "employment-barometer.json" : wage ? "wage-barometer.json" : "tightness-barometer.json") :
       activity ? "activity-barometer.json" : horizon === 12 ? "barometer-year.json" : "barometer-quarter.json";
-    const payload = await readBarometer(file, expectedVersion, inflation).catch(() => null);
+    const payload = await readBarometer(file, expectedVersion, inflation, refresh).catch(() => null);
+    // A brief outage during a background poll should not clear a good dial.
+    if (refresh && shown && payload?.revision!==refresh) return () => {};
     const result = bundle ? payload?.measures?.[measure]?.[horizon] : payload;
     return () => displayReading(current, measure, expectedVersion, result, file);
   }
@@ -703,7 +706,7 @@
       updateControls(inflation?measure+"/"+horizon:root.id,historyData.at(-1).date,latestValue);
       renderHistory(historyData);
       publishImportance(root, result.importance);
-      shown = result.version ? {version:result.version, measure} : null;
+      shown = result.version ? {version:result.version, measure,revision:result.revision} : null;
     } catch (error) {
       if (current !== request) return;
       publishImportance(root, null);
@@ -722,8 +725,12 @@
     return prepareReading(sourceVersion);
   });
   if (gdp || labor) {
-    document.addEventListener("visibilitychange",()=>{if(document.visibilityState === "visible") load(sourceVersion);});
-    setInterval(()=>{if(document.visibilityState === "visible") load(sourceVersion);},300000);
+    // GDPNow and payroll surveys can change without a heat map version bump.
+    // Share the page's normal release check. Only fetch changed dials.
+    window.addEventListener("forecast-revisions",event=>{
+      const revision=event.detail[root.id];
+      if (revision && revision!==shown?.revision) return load(sourceVersion,revision);
+    });
   }
   window.addEventListener(labor ? "labor-data-updated" : (gdp) ? "activity-data-updated" : "inflation-data-updated",event => load(event.detail.barometerVersion || event.detail.version));
   document.addEventListener("DOMContentLoaded",() => load(sourceVersion),{once:true});

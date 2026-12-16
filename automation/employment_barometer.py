@@ -165,10 +165,12 @@ def inputs(data,as_of,predictor_order=None,live_target=None,*,periods_used=None)
                 live=raw.dropna()
             if len(live) and dates[-1].ordinal-live.index[-1].ordinal<=limit+lag:
                 released.iloc[-1]=live.iloc[-1]
-                if periods_used is not None:
-                    period = str(live.index[-1])
-                    stamp = series.get('source_as_of') or period
-                    periods_used[series['id']] = max(periods_used.get(series['id'],''),stamp if stamp.startswith(period) else period)
+            # A fit can also use older observations in its training or lagged rows.
+            # Date those inputs too, without carrying them into the live value.
+            if periods_used is not None and len(live):
+                period = str(live.index[-1])
+                stamp = series.get('source_as_of') or period
+                periods_used[series['id']] = max(periods_used.get(series['id'],''),stamp if stamp.startswith(period) else period)
             bases.append(released.to_numpy());names.append(series['id']+':'+rate)
         specs.append(dict(id=series['id'],rates=rates,publication_lag_months=lag))
     base=np.column_stack(bases);blocks=[];features=[]
@@ -364,7 +366,7 @@ def run(destination=None):
         position=rows[-1]['position'],scale=scale,history=rows,
         forecast_mode=rows[-1]['mode'],consensus=rows[-1]['consensus'],predicted_surprise=rows[-1]['predicted_surprise'],
         methodology='Consensus plus an XGBoost prediction of the first-release payroll surprise (actual minus consensus), using labor rates, changes and flows (including SF Fed weather-adjusted payroll change) and 12 lags. When consensus is unavailable or fewer than 108 historical survey errors are observable, a labor-indicator-only XGBoost model predicts payroll growth directly. The midpoint uses Murray and Vidangos through 2026 Q1 and a CBO-based estimate from 2026 Q2. Historical predictors are revised data with approximate release lags; historical calendar forecasts are not independently timestamped survey vintages.')
-    public['input_vintages']={k:v for k,v in periods_used.items() if importance.get(k)}
+    public['input_vintages']={k:v for k,v in periods_used.items() if k in importance}
     if residual:
         source_row = next(r for r in consensus['forecasts'] if r['target_period']==str(periods[-1]))
         public['input_vintages']['payroll_consensus'] = source_row['captured_at']

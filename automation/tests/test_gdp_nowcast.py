@@ -57,6 +57,33 @@ class GDPNowcastTests(unittest.TestCase):
             labels.at[covid]=1000.
             self.assertEqual(late_nowcast({},b'',release,now,target,labels,2020),corrected)
 
+    def test_same_gdpnow_and_consensus_do_not_drift_on_a_quiet_day(self):
+        target=pd.Period("2026Q4",freq="Q")
+        now=datetime(2027,1,20,12,tzinfo=EASTERN)
+        release=now.replace(day=28,hour=8,minute=30)
+        rows, surveys, outcomes = [], [], {}
+        for i,q in enumerate([*pd.period_range("2017Q1","2019Q4",freq="Q"),target]):
+            day=q.end_time.normalize()+pd.Timedelta(days=28)
+            for lead in ([8] if q==target else [8,7]):
+                rows.append(dict(target=q,release=day,date=day-pd.Timedelta(days=lead),
+                                 gdpnow=(2. if lead==8 else 1.+i*.15)))
+            surveys.append(dict(target=q,consensus=1.+.2*i,released=q.start_time.date()))
+            outcomes[q]=1.4+.12*i
+        forecasts=pd.DataFrame(rows)
+        with patch("gdp_release_nowcast.atlanta_forecasts",return_value=forecasts), \
+             patch("gdp_release_nowcast.survey_history",return_value=pd.DataFrame(surveys)):
+            first=late_nowcast({},b"",release,now,target,pd.Series(outcomes),2020)
+            self.assertEqual(first,late_nowcast({},b"",release,now.replace(day=21),target,pd.Series(outcomes),2020))
+
+    def test_delayed_gdpnow_does_not_switch_back(self):
+        from gdp_nowcast import check_gdpnow_vintage
+        prior=dict(target_quarter="2026Q4",input_vintage="2026-12-29")
+        with self.assertRaisesRegex(ValueError,"regressed"):
+            check_gdpnow_vintage(prior,None,datetime(2026,12,30))
+        with self.assertRaisesRegex(ValueError,"regressed"):
+            check_gdpnow_vintage(prior,dict(target_period="2026Q4",input_vintage="2026-12-28"),datetime(2027,1,5))
+        check_gdpnow_vintage(prior,None,datetime(2027,2,1))
+
     def test_single_nowcast_starts_using_gdpnow_six_weeks_before_release(self):
         calendar=(
             'BEGIN:VEVENT\nSUMMARY:GDP (Advance Estimate)\\, 4th Quarter and Year 2026\n'

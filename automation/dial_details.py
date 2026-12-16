@@ -37,6 +37,8 @@ def model_versions(root):
     # These exact builds added component reporting without changing any estimator.
     # Keep the Dec 14 series intact. Any subsequent source change gets a new ID.
     reporting_only = {
+        # Payroll uses a two-month minimum even for ECI and weekly earnings.
+        "f10f7fa1d403b4306a60": "5eb6560258ad186203ad",
         "3d3414b486f7d44e5c64": "25cba43b77643988b7ae",
         "02c005cbf04979539cc3": "06dd25ec3d4e8f77311e",
         "965372dc62ca40b6e328": "a98d35db524d0af90500",
@@ -139,11 +141,62 @@ def restored_comparisons(previous=None):
     return result
 
 
+GDP_SOURCES = {"real_gdp":"gdp", "real_pce":"consumption", "payems":"payroll",
+               "industrial_production":"production", "housing_starts":"housing", "unrate":"unemployment",
+               "consensus":"consensus", "gdpnow_atlanta":"gdpnow_atlanta"}
+
+
+def check_model_inputs(record, row):
+    """Every fitted source needs a vintage, independent of its fitted weight."""
+    inputs = set(record["importance"])
+    if record["model"] == "ridge":
+        # Growth, gaps and quarter-to-date terms share their source vintage.
+        expected = {GDP_SOURCES[key] for key in inputs}
+        if "consensus" not in expected:
+            raise ValueError("Missing GDP consensus input")
+    else:
+        expected = inputs - {"month_of_quarter"}
+        if record.get("forecast_mode") == "consensus_plus_surprise":
+            expected.add("payroll_consensus")
+    missing = expected - row["releases"].keys()
+    extra = row["releases"].keys() - expected
+    if missing or extra or not all(row["releases"].values()):
+        raise ValueError(f"Inconsistent forecast inputs: missing {sorted(missing)}, extra {sorted(extra)}")
+
+
+def labor_release_details(row, snapshot, specs):
+    """Pair verified release dates with the input data, including weekly revisions."""
+    series = {item["id"]:item for item in snapshot["series"]}
+    rates = {spec["id"]:spec["rates"] for spec in specs}
+    dates = snapshot["dates"]
+    details = {}
+    for key, stamp in row["releases"].items():
+        if key == "payroll_consensus":
+            continue
+        item = series[key]
+        source = snapshot.get("series_releases", {}).get(key)
+        # A newer observation can be intentionally excluded (weather-adjusted
+        # payrolls, for example). Never borrow its posting date for an older fit.
+        if (not source or stamp[:7] != item["through"]
+                or source["period"] != item.get("source_period", item["through"])):
+            continue
+        digest = sha256()
+        for rate in rates[key]:
+            raw = item["rates"]["reported" if rate == "change" else rate]
+            for month, value in zip(dates, raw, strict=True):
+                if month > stamp[:7]:
+                    break
+                if value is not None:
+                    digest.update(f"{rate}:{month}:{float(value)};".encode())
+        details[key] = [source["date"], digest.hexdigest()[:16]]
+    row["releaseDetails"] = details
+
+
 def record_inputs(row, record):
     """Only date the inputs selected by this fit, never the dashboard build."""
     dates = dict(record.get("input_vintages", {}))
     if record.get("input_vintage"):
-        dates = {"gdpnow_atlanta":record["input_vintage"]}
+        dates["gdpnow_atlanta"] = record["input_vintage"]
     if record.get("consensus_release"):
         dates["consensus"] = record["consensus_release"]
     if "payroll_consensus" in dates:
@@ -152,16 +205,12 @@ def record_inputs(row, record):
     row["modelInputs"] = True
 
 
-def advanced_inputs(row, previous):
-    prior = previous.get("releases", {})
-    if not row.get("modelInputs"):
-        # Registering additional tracked predictors is not itself a release.
-        return prior and any(date > prior.get(key, "") for key,date in row["releases"].items()
-                             if not row.get("forwardInputs") or key in prior)
-    # Introducing metadata for an existing input is not a release. A new
-    # payroll survey or the first GDPNow vintage can enter mid-forecast.
+def model_releases(row, previous):
+    """Require a new observation or a dated revision of an existing input."""
     if not previous.get("modelInputs"):
-        return False
+        return []
+    prior = previous["releases"]
+    advanced = []
     for key, stamp in row["releases"].items():
         if key == "payroll_consensus":
             if row.get("payrollConsensus") == previous.get("payrollConsensus"):
@@ -169,8 +218,22 @@ def advanced_inputs(row, previous):
         elif key != "gdpnow_atlanta" and key not in prior:
             continue
         if stamp > prior.get(key, ""):
-            return True
-    return False
+            advanced.append(key)
+        elif stamp == prior.get(key):
+            before = previous.get("releaseDetails", {}).get(key)
+            after = row.get("releaseDetails", {}).get(key)
+            if before and after and after[0] > before[0] and after[1] != before[1]:
+                advanced.append(key)
+    return advanced
+
+
+def advanced_inputs(row, previous):
+    prior = previous.get("releases", {})
+    if not row.get("modelInputs"):
+        # Registering additional tracked predictors is not itself a release.
+        return prior and any(date > prior.get(key, "") for key,date in row["releases"].items()
+                             if not row.get("forwardInputs") or key in prior)
+    return bool(model_releases(row, previous))
 
 
 def forecast_updates(row, previous, timestamp):
@@ -186,7 +249,9 @@ def forecast_updates(row, previous, timestamp):
                 points.append([date, value])
     if points and "releases" in row:
         baseline = round(previous.get("value", points[-1][1]), 6)
-        if not same_model or not advanced_inputs(row, previous) or baseline == current:
+        # The six-week GDPNow handoff is a change of method, not a release.
+        phase_change = ("gdpnow_atlanta" in row["releases"]) != ("gdpnow_atlanta" in previous.get("releases", {}))
+        if phase_change or not same_model or not advanced_inputs(row, previous) or baseline == current:
             # A correction cannot be plotted as a data release. If no verified
             # replay exists, restart tracking at the actual published value.
             return points if points[-1][1] == current else [[timestamp, current]]
@@ -273,6 +338,7 @@ def build(root, output, nowcasts, forecasts, live_terms):
             result[measure+"/"+h]["releases"] = forward_releases(record, sources, series)
             result[measure+"/"+h]["forwardInputs"] = True
 
+    labor = read("labor-data")
     for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
         last=record["history"][-1]
@@ -282,6 +348,10 @@ def build(root, output, nowcasts, forecasts, live_terms):
         unit={"employment":"k","tightness":"V/U"}.get(kind,"pp")
         row = result[kind+"-barometer"]=details(last,terms,unit)
         record_inputs(row, record)
+        check_model_inputs(record, row)
+        if kind in ("employment", "wage", "tightness"):
+            specs = read("automation/" + kind + "-barometer-state")["predictors"]
+            labor_release_details(row, labor, specs)
     seed_updates(root, result)
     (output/"assets/dial-details.json").write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
 
@@ -367,7 +437,16 @@ def carry_forward(path, previous, labels=None):
             # Preserve the high-water mark across a delayed feed or stale cache.
             prior_dates = old.get("releases", {}) if row.get("modelInputs")==old.get("modelInputs") else {}
             for source, prior in prior_dates.items():
-                row["releases"][source] = max(prior, row["releases"].get(source,""))
+                # Retire inactive inputs (particularly at the GDPNow handoff).
+                if row.get("modelInputs") and source not in row["releases"]:
+                    continue
+                old_detail = old.get("releaseDetails", {}).get(source)
+                current = row["releases"].get(source, "")
+                if old_detail and current <= prior:
+                    updated = row.get("releaseDetails", {}).get(source)
+                    if current < prior or not updated or old_detail[0] > updated[0]:
+                        row.setdefault("releaseDetails", {})[source] = old_detail
+                row["releases"][source] = max(prior, current)
         if "drivers" in row:
             row["drivers"] = []
         if len(points)<2:
@@ -385,6 +464,19 @@ def carry_forward(path, previous, labels=None):
             continue
         # A changed input can move all fitted coefficients. When just one
         # release advanced, attribute the net effect to that release.
+        if row.get("modelInputs"):
+            advanced = model_releases(row, old)
+            if len(advanced) == 1:
+                source = advanced[0]
+                labels_by_source = {"gdpnow_atlanta":"Atlanta Fed GDPNow", "consensus":"Philly Fed consensus",
+                                    "payroll_consensus":"Payroll consensus", "payroll":"Payrolls",
+                                    "gdp":"Real GDP", "production":"Industrial production",
+                                    "housing":"Housing starts", "consumption":"Real consumption",
+                                    "unemployment":"Unemployment rate"}
+                label = labels_by_source.get(source) or (labels or {}).get(source)
+                if label:
+                    row["drivers"] = [[label, round(points[-1][1]-points[-2][1], 6)]]
+                    continue
         if row.get("forwardInputs") and "releases" in row:
             advanced = [key for key, date in row["releases"].items()
                         if key in prior_dates and date > prior_dates[key]]
