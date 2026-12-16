@@ -2048,7 +2048,7 @@ function chartContextNote(text) {
   return repeated.reduce((value,note)=>value.split(note).join(""),text).replace(/\s+/g," ").trim();
 }
 function renderSources() {
-  const sources=chartInputIds();
+  const sources=[...new Set([...chartInputIds(),...(briefingView?.model.referenceIds || [])])];
   const staticCredits=sources.filter(id=>!["published_finance","pce_detail","cpi_detail"].includes(data.series.find(s=>s.id===id)?.measure_type));
   document.querySelectorAll("[data-source-series]").forEach(entry => {
     entry.hidden = !selectedSourceVisible(entry.dataset.sourceSeries, staticCredits);
@@ -3069,7 +3069,7 @@ function drawBriefing() {
   if (!header) return false;
   header.hidden=!briefingView;
   const outlook=briefingView?.model.kind==="spfOutlook";
-  $("spf-outlook-source").hidden=!outlook;
+  $("spf-outlook-source").hidden=!outlook || briefingView.model.sourceKey!=="spf";
   $("chart").parentElement.classList.toggle("spf-outlook",outlook);
   const presets=document.querySelector(".presets");
   if (presets) presets.hidden=Boolean(briefingView);
@@ -3113,7 +3113,9 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
   }
   const snapshot=data;
   try {
-    await DashboardData.ensure(snapshot,engine.seriesIds(command));
+    if (command.error) return {error:command.error,keepChart:true,clarification:true};
+    const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
+    await DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]);
     const source=command.kind==="components"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
     const extra=source ? await DashboardData.download("assets/"+source+".json","no-store") : null;
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
@@ -3126,7 +3128,8 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     briefingView={model,engine,command};
     draw();
     if (command.kind==="spfOutlook") renderSources();
-    return {message:model.title+" · "+model.date+".",keepChart:true};
+    const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
+    return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
 }
 const seriesLabelInteractions=new WeakMap();
@@ -4403,14 +4406,16 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     if(hadSelection && !selected.length) selected=defaultSeries.filter(id=>ids.has(id));
   }
   // A selection can change while the new release is downloading.
+  const required=()=>[...chartInputIds(pendingSelection || selected,next.series),
+    ...(chartGenie && briefingView?.model.referenceIds || [])];
   let selection;
   do {
-    const needed=chartInputIds(pendingSelection || selected,next.series);
+    const needed=required();
     selection=needed.join("\n");
     // Hydrate an open calculator before committing the release version.
     // A transient history download failure then retries at the next poll.
     await DashboardData.ensure(next,chartGenie && calculatorView?.refresh ? [...new Set([...needed,...quarterlyIds])] : needed);
-  } while (selection!==chartInputIds(pendingSelection || selected,next.series).join("\n"));
+  } while (selection!==required().join("\n"));
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through !== m.bea_through)
     throw Error("Incomplete data snapshot");
@@ -11176,8 +11181,15 @@ async function calculatorRequest(input) {
   return request && {action:"openCalculator",request,engine,ids:quarterlyIds};
 }
 let commandChoiceReducer;
+function outlookEdit(text) {
+  if (briefingView?.model.kind!=="spfOutlook" || /\b(?:label|title|axis|colou?r)\b/i.test(text)) return null;
+  const {engine,command}=briefingView;
+  return engine.parse(text) ? null : engine.switchOutlook(text,command);
+}
 async function runChartCommand(input,prepared) {
   if (chartGenie) {
+    const change=outlookEdit(input);
+    if (change) return executeBriefing(change,briefingView.engine);
     const calculator=prepared?.action==="openCalculator" || prepared?.action==="closeCalculator" ?
       prepared : await calculatorRequest(input);
     if (calculator?.request) {
@@ -13226,7 +13238,7 @@ function initChartCommands() {
       scatterEdit?.action==="scatterAxisEdit" && !findCommandSeries(scatterEdit.series,data.series).error ? scatterEdit : null;
     const chartLabel=resolvedScatterAxis ? null : ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
-    const localCommand=resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=(outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);

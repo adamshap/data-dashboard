@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {parse,edit,makeModel,csvRows,configuration,referenceIds} from "../../assets/briefing-charts.mjs";
+
+const read=name=>JSON.parse(readFileSync(new URL("../../"+name,import.meta.url)));
+const data=read("data.json");
+data.spf_inflation=read("automation/spf-inflation.json");
+data.outlook_models={headline:{3:read("barometer-quarter.json"),12:read("barometer-year.json")},
+  cpi:read("barometer-measures.json").measures.cpi};
+const bases=["CPI","PCE","CPI and PCE"].map(s=>parse(s+" with forecasts"));
+const make=c=>makeModel(c,data,null,()=>false);
+const starts=bases.map(make);
+const specs=[
+  ["ny",["1Y","3Y","5Y"],["NY Fed","new york fed expectations","N.Y. Fed","NYFED SCE","survey of consumer expectations"]],
+  ["mich",["1Y","5–10Y"],["Michigan","UMich inflation expectations","U of Michigan","michgan","Michigan survey"]],
+  ["market",["1Y","5Y","10Y","5y5y"],["market pricing","treasury breakevens","TIPS","break evens","market implied expectations"]],
+  ["cleveland",["1Y","5Y","10Y"],["Cleveland Fed","Cleve Fed","Cleveland inflation expectations","Clevland Fed","Cleveland's estimates"]],
+  ["bie",["1Y"],["Atlanta Fed BIE","business inflation expectations","BIE","Atlanta Fed","business unit costs"]],
+  ["model",["3M","12M"],["EconHeatmap","dashboard forecasts","your model","our forecasts","barometer estimates"]],
+  ["spf",["1Y","5Y","10Y"],["SPF","professional forecasters","Philly Fed","Philadelphia Fed","Survey of Professional Forecasters"]],
+  ["market",["5y5y"],["5y5y","5y 5y forward","5 by 5","5 yr 5 yr forward","5year 5year breakeven"]],
+  ["ny",["3Y"],["3yr SCE","3-year NY Fed expectations","New York Fed 3y","NY Fed three years ahead","3 yr ahead NYFED"]],
+  ["mich",["5–10Y"],["long run Michigan","UMich long term","Michigan 5-10 year","5 to 10 yr michigan","Michigan longer term"]]
+];
+const lead=["","use ","show ","switch to ","replace the bars with ","swap SPF for ","put in ","go with ",
+  "what about ","how about ","change the forecasts to ","try ","plot ","make it ","replace that with ",
+  "swtich to ","do ","now use ","same chart but ","give me ","change the source to ","switch the bars to ",
+  "switch from SPF to ","can you use ","let's use "];
+const tail=[""," please"," instead"," for the bars"," for expectations"," for the outlook"," on this chart"," for the forecast"];
+const seen=new Set(),misses=new Map();
+const validated=new Set();
+for (const [source,terms,names] of specs) for (const name of names) for (const start of lead) for (const end of tail) {
+  const text=start+name+end;
+  assert.ok(!seen.has(text),text);
+  const n=seen.size%3;
+  seen.add(text);
+  const base=bases[n],after=edit(text,{...base,source:source==="spf"?"ny":"spf"});
+  if (parse(text) || after?.source!==source || after.measure!==base.measure || String(after.terms)!==String(terms)) {
+    const key=source+" / "+name+" / "+JSON.stringify(after);
+    if(!misses.has(key)) misses.set(key,text);
+    continue;
+  }
+  const model=make(after);
+  assert.deepEqual(model.lines,starts[n].lines,text);
+  assert.deepEqual(model.dates,starts[n].dates,text);
+  assert.deepEqual(model.terms,terms,text);
+  const key=[n,source,terms].join("/");
+  if (validated.has(key)) continue;
+  validated.add(key);
+  const paired=source==="model"||source==="spf";
+  assert.equal(model.bars.length,paired?model.lines.length:1,text);
+  for (const [i,b] of model.bars.entries()) for (const [j,f] of b.forecasts.entries()) {
+    assert.equal(Number.isFinite(f.estimate),true,text);
+    assert.equal(Number.isFinite(f.p25)&&Number.isFinite(f.p75),source==="spf",text);
+    if(!paired) {
+      const s=data.series.find(s=>s.id===referenceIds(after)[j]);
+      assert.equal(f.estimate,s.rates.reported[data.dates.indexOf(s.through)]);
+    } else if(source==="model") {
+      assert.equal(f.estimate,data.outlook_models[model.lines[i].id][parseInt(f.term)].value);
+    }
+  }
+  assert.equal(csvRows(model).length,1+120*model.lines.length+model.bars.length*terms.length);
+  for(const png of [true,false]){
+    const plot=configuration(model,png);
+    const bars=plot.data.datasets.filter(d=>d.type==="bar");
+    assert.equal(bars.length,model.bars.length);
+    for(const [index,bar] of bars.entries())
+      assert.deepEqual(bar.data.filter(Number.isFinite),model.bars[index].forecasts.map(f=>f.estimate));
+  }
+}
+assert.equal(seen.size,10000);
+for (const [key,example] of [...misses].slice(0,15)) console.log(key,example);
+assert.equal(misses.size,0);
+for(const q of ["Michigan sentiment","NY Fed manufacturing","Atlanta Fed GDPNow","10 year treasury yields",
+  "plot 5 year breakevens vs inflation","show real GDP","last 5 years","make this a scatter","change to PCE"])
+  assert.equal(edit(q,bases[0]),null,q);
+assert.ok(edit("use 10 year NY Fed expectations",bases[1]).error);
+console.log(seen.size+" distinct forecast changes passed across CPI, PCE and combined history.");

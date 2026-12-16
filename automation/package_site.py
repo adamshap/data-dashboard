@@ -73,6 +73,16 @@ def package(output):
                                   method=methods[measure],terms=live_terms[measure]) for measure in MEASURES if measure != "headline"}
     estimates["headline"] = add_nowcast(snapshot, weights=weights["headline"], input_dates=input_dates["headline"],
                                         method=methods["headline"],terms=live_terms["headline"])
+    forecasts_by_measure = json.loads((output / 'barometer-measures.json').read_bytes())['measures']
+    forecasts_by_measure['headline'] = {
+        h: json.loads((output / filename).read_bytes())
+        for h, filename in [('3', 'barometer-quarter.json'), ('12', 'barometer-year.json')]
+    }
+    snapshot['outlook_models'] = {
+        key: {h: {field: model[field] for field in ('value', 'target_end')}
+              for h, model in forecasts_by_measure[key].items()}
+        for key in ('cpi', 'headline')
+    }
     inflation_dates = snapshot["dates"]
     inflation.write_text(json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
     manifest_path = output/'manifest.json'
@@ -150,11 +160,6 @@ def package(output):
             targets = first_releases["headline"]
             history = [(month, annualize(targets[month][1]+error)) for month, error, _ in complete]
             # Include the ranking inputs without loading extra forecast histories in the browser.
-            forecasts_by_measure = json.loads((output / 'barometer-measures.json').read_bytes())['measures']
-            forecasts_by_measure['headline'] = {
-                h: json.loads((output / filename).read_bytes())
-                for h, filename in [('3', 'barometer-quarter.json'), ('12', 'barometer-year.json')]
-            }
             nowcasts = {}
             for measure, rows in estimates.items():
                 historical = history if measure == "headline" else evaluate_measure(
@@ -195,6 +200,7 @@ def package(output):
                 digest.update((ROOT/'assets/parser-worker.mjs').read_bytes())
                 digest.update((ROOT/'assets/chart-command-parser.mjs').read_bytes())
                 digest.update((ROOT/'assets/briefing-charts.mjs').read_bytes())
+                digest.update((ROOT/'assets/outlook-sources.mjs').read_bytes())
                 digest.update((ROOT/'assets/quarterly-inflation.mjs').read_bytes())
                 digest.update((ROOT/'assets/okun.mjs').read_bytes())
                 digest.update((ROOT/'assets/series-search.mjs').read_bytes())

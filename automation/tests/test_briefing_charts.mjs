@@ -110,7 +110,7 @@ const chart=makeModel(outlook,{...inflation,spf_inflation:spf},null,()=>false);
 assert.equal(chart.dates.length,120);
 assert.equal(csvRows(chart).length,247);
 for (const [i,key] of ["cpi","pce"].entries()) {
-  const {id,values,forecasts}=chart.lines[i];
+  const {id,values}=chart.lines[i],{forecasts}=chart.bars[i];
   const data=inflation.series.find(s=>s.id===id);
   assert.deepEqual(values,chart.dates.map(date=>data.rates.year[inflation.dates.indexOf(date)]));
   for (const {term,...f} of forecasts) {
@@ -122,7 +122,7 @@ for (const exporting of [true,false]) {
   const config=configuration(chart,exporting);
   assert.deepEqual(config.data.datasets.map(d=>d.type),["line","line","bar","bar"]);
   for (const [i,d] of config.data.datasets.slice(2).entries())
-    assert.deepEqual(d.data.filter(Number.isFinite),chart.lines[i].forecasts.map(f=>f.estimate));
+    assert.deepEqual(d.data.filter(Number.isFinite),chart.bars[i].forecasts.map(f=>f.estimate));
 }
 for (const [label,id,source] of [["CPI","cpi","BLS"],["PCE","headline","BEA"]]) {
   for (const lead of before) for (const join of ["with","plus","including","w/","and","+" ]) {
@@ -150,7 +150,7 @@ for (const [label,id,source] of [["CPI","cpi","BLS"],["PCE","headline","BEA"]]) 
     assert.equal(datasets[0].seriesId,id);
     assert.equal(datasets[0].borderColor,datasets[1].backgroundColor);
     assert.equal(datasets[0].borderColor,configuration(chart).data.datasets.find(d=>d.seriesId===id).borderColor);
-    for (const f of solo.lines[0].forecasts) {
+    for (const f of solo.bars[0].forecasts) {
       const k=config.data.labels.indexOf(f.term+"Y");
       assert.equal(datasets[1].data[k],spf[key][f.term].estimate);
     }

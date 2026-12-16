@@ -43,6 +43,8 @@ SNAPSHOT = """async text => {
         } : null,
         choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
+        outlookSource: briefingView?.model.sourceKey,
+        outlookTerms: briefingView?.model.terms,
         spfOutlook: (() => {
             if (briefingView?.model.kind!=="spfOutlook" || briefingView.model.dates.length!==120 ||
                 !chart.isPluginEnabled('spfIntervals')) return false;
@@ -93,6 +95,8 @@ def check_result(result, expected):
         "series": (sorted(result["selected"]) == sorted(expected.get("series", []))
                    and set(result["rendered"]) == set(expected.get("series", []))),
         "spfOutlook": result.get("spfOutlook") == expected.get("spfOutlook"),
+        "outlookSource": result.get("outlookSource") == expected.get("outlookSource"),
+        "outlookTerms": result.get("outlookTerms") == expected.get("outlookTerms"),
         "selected": sorted(result["selected"]) == sorted(expected.get("selected", [])),
         "rendered": set(result["rendered"]) == set(expected.get("rendered", [])),
         "message": all(part in result["message"] for part in expected.get("message", [])),
@@ -184,7 +188,13 @@ def run_case(page, case, url, *, live=False):
     before_dots = page.evaluate(dot_style) if case.get("checkDotColor") else None
     before = page.evaluate("() => [...selected]")
     plot_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]") if case.get("checkPlotSize") else None
+    if case.get("checkOutlookBars"):
+        before_history = page.evaluate("() => [briefingView.model.dates,briefingView.model.lines]")
     result = page.evaluate(SNAPSHOT, case["request"])
+    if case.get("checkOutlookBars"):
+        after_history = page.evaluate("() => [briefingView?.model.dates,briefingView?.model.lines]")
+        if before_history != after_history:
+            return "miss", "changed inflation history", result
     clarification = case.get("clarification")
     correct = case.get("result")
     if result["clarifies"]:
@@ -801,18 +811,21 @@ def run_case(page, case, url, *, live=False):
             page.get_by_role("dialog", name="Save chart as PNG").get_by_role("button", name="Save PNG").click()
         if pending_download.value.failure():
             return "miss", "polynomial regression", "The chart PNG failed to export."
-    if not problem and case.get("checkSurveyTooltip"):
+    if not problem and (case.get("checkSurveyTooltip") or case.get("checkOutlookBars")):
         canvas = page.locator("#chart")
         canvas.scroll_into_view_if_needed()
         box = canvas.bounding_box()
-        bars = page.evaluate("""() => briefingView.model.lines.flatMap((line,i) => {
+        bars = page.evaluate("""() => briefingView.model.bars.flatMap((line,i) => {
             const points = chart.getDatasetMeta(briefingView.model.lines.length+i).data.filter(p=>Number.isFinite(p.y) && !p.skip);
             return line.forecasts.map((f,j)=>({
                 x: points[j].x / chart.width, y: (points[j].y + points[j].base) / (2*chart.height),
-                expected: [line.label, f.term+"Y", f.estimate.toFixed(2), f.p25.toFixed(2),
-                           f.p75.toFixed(2), "Responses  "+f.n]
+                expected: [line.label, briefingView.model.terms[j], f.estimate.toFixed(2),
+                           ...(f.n ? [f.p25.toFixed(2), f.p75.toFixed(2), "Responses  "+f.n] : [])]
             }));
         })""")
+        count = len(result["selected"]) if result["outlookSource"] in ("spf", "model") else 1
+        if len(bars) != count*len(result["outlookTerms"]):
+            return "miss", "wrong forecast bar count", result
         for bar in bars:
             page.mouse.move(box["x"] + bar["x"]*box["width"], box["y"] + bar["y"]*box["height"])
             page.wait_for_function("""expected => chart.tooltip.opacity > 0 &&
