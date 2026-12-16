@@ -218,6 +218,65 @@ export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
   return optimize("close") || adjusted;
 }
 
+// Balance in unemployment percentage points. A change in the level of
+// potential GDP closes as much of the residual as the change in u*.
+export function balanceFit(path,{beta,history,horizon,edits=[]},baseline) {
+  const closing=history+horizon-1;
+  const locked=[new Set(),new Set()];
+  for (const [t,k] of edits) locked[k].add(history+t-1);
+  locked[1].add(closing);
+  const closeShift=100*beta*Math.log1p(baseline.closing.output/100);
+  if (!Number.isFinite(closeShift)) return null;
+  const shifts=new Float64Array(horizon);
+  const residual=i=>path[i][1]-baseline.fitted[i];
+  // A locked g* joins the preceding and current quarters at the same
+  // potential-level adjustment. Each run can be fitted independently.
+  for (let first=history;first<=closing;) {
+    let last=first;
+    while (last<closing && locked[1].has(last+1)) last++;
+    let min=-Infinity,max=Infinity,sum=0,count=0;
+    const pin=value=>{min=Math.max(min,value);max=Math.min(max,value);};
+    if (first===history && locked[1].has(first)) pin(0);
+    if (last===closing) pin(closeShift);
+    for (let i=first;i<=last && i<closing;i++) {
+      if (path[i][1]===null) continue;
+      const error=residual(i),uStar=baseline.rates[i][0];
+      min=Math.max(min,uStar+error-100);
+      max=Math.min(max,uStar+error);
+      if (locked[0].has(i)) pin(error);
+      sum+=error/2;
+      count++;
+    }
+    if (min-max>1e-8) return null;
+    const desired=count?sum/count:shifts[first-history-1]??0;
+    shifts.fill(Math.min(max,Math.max(min,desired)),first-history,last-history+1);
+    first=last+1;
+  }
+  const rates=baseline.rates.slice(),fitted=baseline.fitted.slice();
+  let previous=0,worst=0,worstIndex=-1,missing=0;
+  for (let i=history;i<path.length;i++) {
+    const shift=shifts[Math.min(i-history,horizon-1)];
+    const [uStar,gStar]=baseline.rates[i];
+    const hasU=path[i][1]!==null;
+    const uChange=i<closing && hasU && !locked[0].has(i)?residual(i)-shift:0;
+    const gChange=gdpGrowthAdjustment(gStar,shift-previous,beta,true);
+    if (gChange===null || !Number.isFinite(gStar+gChange)) return null;
+    const u=uStar+uChange;
+    rates[i]=[u,gStar+gChange];
+    fitted[i]+=uChange+shift;
+    if (!hasU) missing++;
+    else {
+      const error=path[i][1]-fitted[i];
+      if (Math.abs(error)>Math.abs(worst)) {worst=error;worstIndex=i;}
+    }
+    previous=shift;
+  }
+  const sse=fitted.reduce((sum,u,i)=>sum+(path[i][1]===null?0:(u-path[i][1])**2),0);
+  const output=100*Math.expm1((closeShift-shifts.at(-1))/(100*beta));
+  return {...baseline,rates,fitted,trend:[baseline.trend[0],...rates.slice(history,closing+1)],
+    rmse:Math.sqrt(sse/baseline.n),closing:{...baseline.closing,output},worst,worstIndex,missing};
+}
+
 // Undefined means a forecast can be entered. A missing historical quarter
 // is different from a quarter for which monthly releases are still arriving.
 export function publishedQuarters(snapshot) {
@@ -629,7 +688,7 @@ export function mount(container,snapshot,request,onClose) {
             <option value="quarterly">GDP · Q/Q</option>
           </select>
         </div>
-        <p><span id="ok-hint"></span> <button type="button" id="ok-undo" title="Undo the last u* or g* edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
+        <p><span id="ok-hint"></span> <button type="button" id="ok-fit" title="Split the adjustment between u* and the output gap implied by g*">Fit Okun’s law</button> <button type="button" id="ok-undo" title="Undo the last fit or rate edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
         <p id="ok-scroll-hint" hidden>Scroll right to see gaps.</p>
         <div id="ok-table-scroll" role="region" aria-label="Forecast table" tabindex="0">
         <table aria-label="Quarterly GDP growth, unemployment, fitted rates, and gaps">
@@ -685,7 +744,7 @@ export function mount(container,snapshot,request,onClose) {
   get("asof").textContent=quarter(base);
   const drafts=new Map(),overrides=new Map();
   const rateHistory=[];
-  let typingRate=null;
+  let typingRate=null,balanced=false;
   const editKey=(q,k)=>2*q+k;
   const periodOf=row=>Number(row.dataset.period);
   const annualized=()=>get("unit").value==="annualized";
@@ -695,11 +754,11 @@ export function mount(container,snapshot,request,onClose) {
     if (value===undefined) overrides.delete(key);
     else overrides.set(key,value);
   }
-  function saveRateEdit(previous) {
+  function saveRateEdit(previous,wasBalanced=balanced) {
     for (const [key,value] of previous) {
       if (overrides.get(key)===value) previous.delete(key);
     }
-    if (previous.size) rateHistory.push(previous);
+    if (previous.size || wasBalanced!==balanced) rateHistory.push({previous,wasBalanced});
   }
   function finishTypingRate() {
     if (!typingRate) return;
@@ -708,6 +767,7 @@ export function mount(container,snapshot,request,onClose) {
   }
   function resetRateEdits() {
     typingRate=null;
+    balanced=false;
     rateHistory.length=0;
     overrides.clear();
   }
@@ -906,7 +966,7 @@ export function mount(container,snapshot,request,onClose) {
       ...[...rates,...result.rates[i],result.fitted[i],points[i+1]?.okunGap,points[i+1]?.negativeGap].map(cell)]);
     exportTable=[headings,...data].map(row=>row.join("\t")).join("\r\n");
   }
-  function update(pasteError="") {
+  function update(pasteError="",applyBalance=false) {
     const path=Array.from(rows.rows,row=>Array.from(fields(row),(input,j)=>
       input.readOnly?actual(periodOf(row),j):input.dataset.sep!==undefined?Number(input.dataset.sep):input.value.trim()));
     while (path.length && path.at(-1).every(x=>x==="")) path.pop();
@@ -940,12 +1000,21 @@ export function mount(container,snapshot,request,onClose) {
     }
     const params={...anchor,beta,annualized:annualized(),
       longU,longG,half,horizon,history,edits,targetClosure:true};
-    const result=timing && !editError && fit(values,params);
+    const initial=timing && !editError && fit(values,params);
+    const exact=(applyBalance || balanced) && initial && balanceFit(values,params,initial);
+    if (applyBalance && exact) {
+      const wasBalanced=balanced;
+      balanced=true;
+      saveRateEdit(new Map(),wasBalanced);
+    }
+    const result=exact || initial;
+    const balanceBlocked=(applyBalance || balanced) && initial && !exact;
+    get("fit").disabled=!initial || Boolean(exact);
     get("restore").hidden=!overrides.size;
     get("undo").hidden=!rateHistory.length && !typingRate?.size;
     const adjusted=targets.some(v=>v!==undefined);
     get("load-sep").hidden=!baseline || (useSep && !changed && !overrides.size && longG===sep.longG && longU===sep.longU);
-    get("hint").textContent=useSep?(adjusted?"Adjusted SEP":changed?"Edited forecast":sepLabel+
+    get("hint").textContent=exact?"Balanced fit":useSep?(adjusted?"Adjusted SEP":changed?"Edited forecast":sepLabel+
       (Number(start.value)+path.length>baseline.last?" · incl. longer run":" · interpolated")):
       overrides.size?"Edited rates stay fixed.":
       result?"Edit u* or g* to refit the remaining quarters.":
@@ -965,11 +1034,12 @@ export function mount(container,snapshot,request,onClose) {
       const openOutput=Math.abs(output)>=.005;
       const openUR=unemployment!==null && Math.abs(unemployment)>=.005;
       const warnings=[];
-      if (edits.length && Math.abs(result.worst)>=.005) {
+      if ((edits.length || exact) && Math.abs(result.worst)>=.005 &&
+          (!exact || result.worstIndex!==history+horizon-1)) {
         warnings.push("Largest Okun error is "+Math.abs(result.worst).toFixed(2)+" pp in "+
           quarter(Number(start.value)+result.worstIndex+1)+".");
       }
-      if (edits.length && result.missing) warnings.push("Blank unemployment forecasts can’t be checked.");
+      if ((edits.length || exact) && result.missing) warnings.push("Blank unemployment forecasts can’t be checked.");
       if (edits.length<overrides.size) warnings.push("Edits from the closing quarter onward are inactive.");
       const warning=unemployment===null || openOutput || openUR || warnings.length>0;
       get("warning").textContent=warnings.join(" ");
@@ -1022,6 +1092,7 @@ export function mount(container,snapshot,request,onClose) {
     else if (!values.slice(history).some(([,u])=>Number.isFinite(u))) message="Enter an unemployment forecast.";
     else if (values.filter(([,u])=>u!==null).length<2) message="Include at least two quarters with both rates.";
     else if (editError) message=editError;
+    else if (balanceBlocked) message="The locks or closing targets prevent an exact fit.";
     else if (!result) message=edits.length?"Unable to fit these edits. Check the rates or restore the baseline.":"Check the coefficient and forecast rates.";
     else if (!points.length) message="Real GDP levels are unavailable for this period.";
     else if (result.uStar<0 || result.uStar>100 || result.rates.some(([u])=>u<0 || u>100))
@@ -1134,20 +1205,31 @@ export function mount(container,snapshot,request,onClose) {
   root.addEventListener("mousedown",e=>{
     // Blurring a rate can shift the scroll position on narrow screens.
     // Keep it focused until the button receives its click.
-    if (e.button===0 && e.target.matches(".ok-lock,#ok-undo") &&
+    if (e.button===0 && e.target.matches(".ok-lock,#ok-fit,#ok-undo") &&
         document.activeElement.matches(".ok-rate")) e.preventDefault();
   });
+  get("fit").onclick=()=>{
+    if (document.activeElement.matches(".ok-rate")) document.activeElement.blur();
+    finishTypingRate();
+    update("",true);
+    if (!get("undo").hidden) get("undo").focus({preventScroll:true});
+  };
   get("undo").onclick=()=>{
     if (document.activeElement.matches(".ok-rate")) document.activeElement.blur();
     finishTypingRate();
-    const previous=rateHistory.pop();
-    if (!previous) return;
+    const edit=rateHistory.pop();
+    if (!edit) return;
+    const {previous,wasBalanced}=edit;
+    const undoneFit=balanced!==wasBalanced;
+    balanced=wasBalanced;
     for (const [key,value] of previous) {
       if (value===undefined) overrides.delete(key);
       else overrides.set(key,value);
     }
     update();
-    if (!get("undo").hidden) {
+    if (undoneFit && !get("fit").disabled) {
+      get("fit").focus({preventScroll:true});
+    } else if (!get("undo").hidden) {
       get("undo").focus({preventScroll:true});
     } else {
       const key=previous.keys().next().value;

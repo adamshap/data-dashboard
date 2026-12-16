@@ -385,6 +385,35 @@ def run_case(page, case, url):
                 if (shown+" pp"!=chart or not value or
                         abs(float(value)-float(shown.replace("−","-")))>.00500001):
                     return "miss", "Okun gap columns should match the chart and copied values", [shown,chart,value]
+    if not problem and case.get("checkOkunBalance"):
+        box = page.locator("#okun-calibrator")
+        box.locator("#ok-horizon").select_option("6")
+        box.locator("#ok-gap").fill("1.2")
+        box.locator("#ok-long-u").fill("4.2")
+        box.locator("#ok-long-g").fill("2")
+        rows = box.locator("#ok-rows tr")
+        for i, (gdp, unemployment) in enumerate([(2.3, 4.9), (2, 4.3), (1.6, 4.9), (3, 4.4), (1.1, 4.3), (2, 4.2)]):
+            rows.nth(i).locator(".ok-gdp input").fill(str(gdp))
+            field = rows.nth(i).locator(".ok-unemployment input")
+            if field.is_editable():
+                field.fill(str(unemployment))
+        snapshot = """rows => rows.map(row => ({
+            forecast: [...row.querySelectorAll("input:not(.ok-rate)")].map(input => input.value),
+            stars: [...row.querySelectorAll(".ok-rate")].map(input => input.value),
+            gaps: [...row.querySelectorAll(".ok-y-gap,.ok-u-gap")].map(cell => cell.textContent)
+        }))"""
+        unfitted = rows.evaluate_all(snapshot)
+        box.locator("#ok-fit").click()
+        fitted = rows.evaluate_all(snapshot)
+        if (any(row["gaps"][0]!=row["gaps"][1] for row in fitted)
+                or not all(any(after["stars"][k]!=before["stars"][k] for before, after in zip(unfitted, fitted))
+                           for k in range(2))
+                or [row["forecast"] for row in fitted]!=[row["forecast"] for row in unfitted]
+                or box.locator(".ok-lock:visible").count()):
+            return "miss", "Okun should balance both short-run paths without editing forecasts or locking new values", fitted
+        box.locator("#ok-undo").click()
+        if rows.evaluate_all(snapshot)!=unfitted or box.locator("#ok-undo").is_visible():
+            return "miss", "Undo should restore the entire pre-fit Okun path", None
     if not problem and case.get("checkOkunUndo"):
         box=page.locator("#okun-calibrator")
         rates=box.locator("#ok-rows .ok-rate-editor")

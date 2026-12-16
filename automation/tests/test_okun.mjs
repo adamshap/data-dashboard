@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {fit,pastedCells,pastedForecast,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+import {fit,balanceFit,pastedCells,pastedForecast,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
 for (const annualized of [false,true]) for (const beta of [.25,.5,.8]) {
@@ -114,6 +114,38 @@ for (const [half,horizon] of [[8,12],[1,2],[4,12],[11,12],[3,20]]) {
 }
 const constant=Array.from({length:12},()=>[2,4.2]);
 const fixed={...settings,longG:2};
+const balanceParams={...fixed,gap:1.2,beta:.7,history:1,horizon:6,half:3,targetClosure:true};
+const balancePath=[[2,4.4],[2.3,4.9],[2,4.3],[1.6,4.9],[3,4.4],[1.1,4.3],[2,4.2]];
+const beforeBalance=fit(balancePath,balanceParams);
+const afterBalance=balanceFit(balancePath,balanceParams,beforeBalance);
+assert.deepEqual(afterBalance.rates[0],beforeBalance.rates[0]);
+assert.deepEqual(afterBalance.rates.at(-1),[fixed.longU,fixed.longG]);
+close(afterBalance.closing.output,0);
+let potentialAdjustment=0;
+for (let i=1;i<balancePath.length;i++) {
+  const [u,g]=afterBalance.rates[i],[oldU,oldG]=beforeBalance.rates[i];
+  potentialAdjustment+=25*balanceParams.beta*Math.log((100+g)/(100+oldG));
+  const mismatch=balancePath[i][1]-beforeBalance.fitted[i];
+  close(afterBalance.fitted[i],balancePath[i][1]);
+  if (i<balancePath.length-2) {
+    close(u-oldU,mismatch/2);
+    close(potentialAdjustment,mismatch/2);
+  }
+}
+const growthLock={...balanceParams,edits:[[1,1,2.4]]};
+const lockedBaseline=fit(balancePath,growthLock);
+const lockedBalance=balanceFit(balancePath,growthLock,lockedBaseline);
+close(lockedBalance.rates[1][1],2.4);
+close(lockedBalance.fitted[1],balancePath[1][1]);
+const impossible={...fixed,beta:.5,history:0,horizon:3,half:2,edits:[[1,0,4.2],[1,1,2]],targetClosure:true};
+const conflictingPath=[[2,5],[2,4.2],[2,4.2]];
+assert.equal(balanceFit(conflictingPath,impossible,fit(conflictingPath,impossible)),null);
+const terminalConflict=balancePath.map((row,i)=>i===6?[2,4.6]:row);
+const conflictingEnd=balanceFit(terminalConflict,balanceParams,fit(terminalConflict,balanceParams));
+close(conflictingEnd.closing.output,0);
+close(conflictingEnd.closing.unemployment,.4);
+close(conflictingEnd.worst,.4);
+
 const flat=fit(constant,fixed);
 close(flat.uStar,4.2);
 close(flat.potentialGrowth,2);
