@@ -816,7 +816,11 @@ def run(cache=None):
     content=dict(dates=dates.astype(str).tolist(),series=items,groups=groups,latest_month=str(dates[-1]),
         bea_through=gathered['real_pce']['through'],cpi_through='',source_releases=releases,recessions=inflation.get('recessions'),
         deflators=deflators,updated_at=datetime.now(timezone.utc).isoformat())
-    if {k:v for k,v in content.items() if k!='updated_at'}!={k:v for k,v in previous.items() if k!='updated_at'}:publish(content)
+    # Compare what would be written with what is on disk, so a refresh that
+    # changes only the timestamp does not publish. Values built in memory can
+    # differ in type from the same values read back from the file.
+    written=lambda snapshot:json.loads(json.dumps({k:v for k,v in snapshot.items() if k!='updated_at'},separators=(',',':'),allow_nan=False))
+    if written(content)!=written(previous):publish(content)
     print(f'Real activity: {len(ALL_IDS)} series; households through {content["bea_through"]}. '
           f'Chart Genie: {len(items)-len(ALL_IDS)} nominal spending series.')
     for error in release_errors:print('Release-date retry: '+error)
