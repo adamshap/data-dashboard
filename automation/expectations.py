@@ -146,6 +146,8 @@ def treasury_market(previous,year=None,get=None,download=None):
         values=recent.combine_first(history).dropna().sort_index()
         item['source']='U.S. Treasury · Nominal/TIPS spreads'
         item['source_url']='https://home.treasury.gov/resource-center-data-chart-center/interest-rates'
+        # Treasury posts each trading day's rates that same day.
+        item['source_release_date']=item['source_as_of']
         item['definition']=('Market inflation compensation calculated from same-day Treasury nominal par yields less TIPS par yields. '
             'The 5y5y forward compounds the 5- and 10-year spreads. Monthly means of available trading days; the current month can be partial. '
             'Earlier verified FRED history is retained. Includes risk and liquidity premiums; not a pure survey expectation.')

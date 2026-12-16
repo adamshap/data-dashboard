@@ -3977,7 +3977,7 @@ function heatmapRowRate(s,monthly) {
 function heatmapReleaseDate(s,snapshot) {
   const period=s.source_period || s.source_as_of || s.through;
   // CPS transition shares are computed from the corresponding published flow counts.
-  const flow=/^lns17\d+_rate$/.test(s.id) ? s.id.slice(0,-5) : null;
+  const flow=/^lns1[78]\d+_rate$/.test(s.id) ? s.id.slice(0,-5) : null;
   const release=snapshot.series_releases?.[s.id] || (flow && snapshot.series_releases?.[flow]) ||
     matchingRelease(sourceReleaseKey(s),[s],snapshot);
   const date=s.source_release_date || (release?.period===period && release?.date);

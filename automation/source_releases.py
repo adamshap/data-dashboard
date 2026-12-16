@@ -2,9 +2,13 @@
 
 Never substitute HTTP Last-Modified, retrieval time, or a future scheduled date.
 Missing/changed source markup leaves the date unavailable and retries next run.
+The one exception is Zillow, which states no publication date anywhere a script
+can read: its data file's own posting time is shown, labelled "File posted".
 """
 from concurrent.futures import ThreadPoolExecutor
+from csv import reader as csv_rows
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from html import unescape
 from io import BytesIO
 import json
@@ -69,6 +73,13 @@ def download(url):
         return response.read()
 
 
+def file_posting(url):
+    """One data file and the time its host says it was posted."""
+    request = urllib.request.Request(url, headers={'User-Agent': 'Inflation-data-dashboard/1.0', 'Cache-Control': 'no-cache'})
+    with urllib.request.urlopen(request, timeout=25) as response:
+        return response.read(), response.headers.get('Last-Modified')
+
+
 def record(at, period, kind, url, now):
     parsed = date.fromisoformat(at)
     # A publication may follow its reference period, but cannot predate it.
@@ -99,7 +110,7 @@ def apply_ppi_dates(snapshot, history, now=None):
                 snapshot.setdefault('series_releases', {})[series['id']] = release
 
 
-def collect(content, previous=None, fetch=download, now=None, *, ppi_dates=None):
+def collect(content, previous=None, fetch=download, now=None, *, ppi_dates=None, posted=file_posting):
     now = now or datetime.now(timezone.utc)
     previous = previous or {}
     groups = {}
@@ -144,6 +155,9 @@ def collect(content, previous=None, fetch=download, now=None, *, ppi_dates=None)
             url = s['source_url']
             at = s['source_release_date']
             kind = 'Workbook modified'
+        elif k == 'U.S. Treasury · Nominal/TIPS spreads':
+            url = s['source_url']
+            at = s['source_release_date']
         elif k == 'Cleveland Fed expectations':
             url = 'https://www.clevelandfed.org/our-research/indicators-and-data/inflation-expectations'
             body = text(get(url))
@@ -267,6 +281,26 @@ def collect(content, previous=None, fetch=download, now=None, *, ppi_dates=None)
                 raise ValueError('FRED posting is for a different observation date')
             at = day(text(match(r'class="series-meta-updated-date">([^<]+)', raw)))
             kind = 'FRED updated'
+        elif k == 'Zillow':
+            # Zillow's research page refuses scripts and the file states no
+            # publication date. Keep the first posting seen for a data month:
+            # the file is re-uploaded without a new month of rents.
+            old = previous.get(k)
+            if old and old['kind'] == 'File posted' and old['period'] == period:
+                return old
+            url = content['sources'][k]
+            raw, stamp = posted(url)
+            rows = csv_rows(raw.decode('utf-8-sig').splitlines())
+            header = next(rows)
+            national = [row for row in rows if row[header.index('RegionName')] == 'United States']
+            months = [name[:7] for name, value in zip(header, national[0]) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', name) and value] if len(national) == 1 else []
+            if not months or months[-1] != through:
+                raise ValueError('Zillow file is for a different month')
+            if not stamp:
+                raise ValueError('Zillow file has no posting time')
+            from zoneinfo import ZoneInfo
+            at = parsedate_to_datetime(stamp).astimezone(ZoneInfo('America/New_York')).date().isoformat()
+            kind = 'File posted'
         else:
             raise ValueError('No verified release-date source')
         return record(at, period, kind, url, now)

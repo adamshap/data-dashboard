@@ -119,6 +119,7 @@ class DirectSourceTests(unittest.TestCase):
             self.assertEqual(values.loc['2024-01'],1.9)
             self.assertEqual(values.loc['2026-01'],2.)
             self.assertEqual(item['source_as_of'],'2026-01-02')
+            self.assertEqual(item['source_release_date'],'2026-01-02')
 
     def test_cbo_uses_real_potential_and_joins_history_to_projections(self):
         catalog=dict(generated='2026-02-11T00:00:00Z',datasets=[dict(identifier=family,distribution=[dict(vintage='2026-02',file_type='quarterly',downloadURL=family)]) for family in ['historical_economic','economic_projections']])

@@ -75,6 +75,25 @@ class LaborTests(unittest.TestCase):
         self.assertEqual(d['unemployment_gap']['through'],'2024-03')
         self.assertEqual(d['vacancy_unemployment']['_levels'].loc['2024-03'],2)
 
+    def test_unemployment_gap_is_dated_by_the_report_that_completed_its_quarter(self):
+        gap=dict(id='unemployment_gap',through='2026-09',source_period='2026 Q3')
+        cbo=dict(date='2026-02-27',period='2026 Q3',kind='FRED updated',url='https://fred.stlouisfed.org/series/NROU')
+        latest=dict(date='2026-12-04',period='2026-11',kind='FRED updated',url='unrate')
+        calendar={'2026-09':'2026-10-02','2026-11':'2026-12-04'}
+        dated=labor.gap_release(gap,latest,cbo,calendar,'2026-12-16')
+        self.assertEqual(dated,dict(date='2026-10-02',period='2026 Q3',kind='Inputs updated',url='https://www.bls.gov/news.release/empsit.htm'))
+        # The verified report for the quarter's final month needs no calendar.
+        final=dict(date='2026-10-02',period='2026-09',kind='Released',url='unrate')
+        self.assertEqual(labor.gap_release(gap,final,cbo,{},'2026-12-16')['date'],'2026-10-02')
+        # A later CBO posting is the later input.
+        late=labor.gap_release(gap,latest,{**cbo,'date':'2026-11-10'},calendar,'2026-12-16')
+        self.assertEqual((late['date'],late['url']),('2026-11-10',cbo['url']))
+        # Never date the gap from an unconfirmed calendar, another quarter or the future.
+        for unrate,cbo_record,dates,today in ((latest,cbo,{**calendar,'2026-11':'2026-12-05'},'2026-12-16'),(latest,cbo,{'2026-11':'2026-12-04'},'2026-12-16'),
+                (latest,{**cbo,'period':'2026 Q2'},calendar,'2026-12-16'),(None,cbo,calendar,'2026-12-16'),(latest,None,calendar,'2026-12-16'),
+                (latest,cbo,{**calendar,'2026-09':'2026-08-30'},'2026-12-16'),(final,cbo,{},'2026-10-01')):
+            self.assertIsNone(labor.gap_release(gap,unrate,cbo_record,dates,today))
+
     def test_cps_transition_rates_use_the_complete_origin_row(self):
         months = pd.period_range('2024-01', periods=4, freq='M')
         rows = [

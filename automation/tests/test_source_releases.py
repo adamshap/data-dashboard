@@ -120,3 +120,40 @@ class ReleaseDatesTests(unittest.TestCase):
         self.assertTrue(due({},NOW))
         self.assertFalse(due({'release_dates_checked_at':'2026-11-29T10:00:00+00:00'},NOW))
         self.assertTrue(due({'release_dates_checked_at':'2026-11-29T05:00:00+00:00'},NOW))
+
+    def zillow(self, file, stamp, previous=None, period='2026-10'):
+        content = {'series':[series('Zillow','zillow_zori',period)], 'sources':{'Zillow':'https://files.example/zori.csv'}}
+        return collect(content, previous, lambda url:b'', NOW, posted=lambda url:(file.encode(), stamp))
+
+    def test_zillow_shows_its_file_posting_date_for_the_matching_month(self):
+        file = 'RegionID,RegionName,RegionType,2026-09-30,2026-10-31\n1,United States,country,1990.5,1995.1\n2,"New York, NY",msa,3000,3010\n'
+        # Evening Eastern time on 16 November is already 17 November in UTC.
+        records, errors = self.zillow(file, 'Tue, 17 Nov 2026 02:16:43 GMT')
+        self.assertFalse(errors)
+        self.assertEqual(records['Zillow'], {'date':'2026-11-16', 'period':'2026-10', 'kind':'File posted', 'url':'https://files.example/zori.csv'})
+        # A later re-upload of the same month keeps the first posting date.
+        kept, errors = self.zillow(file, 'Mon, 23 Nov 2026 15:00:00 GMT', records)
+        self.assertFalse(errors)
+        self.assertEqual(kept['Zillow']['date'], '2026-11-16')
+
+    def test_zillow_posting_never_dates_another_month_or_a_file_without_a_time(self):
+        ahead = 'RegionID,RegionName,RegionType,2026-10-31,2026-11-30\n1,United States,country,1995.1,1999.9\n'
+        blank = 'RegionID,RegionName,RegionType,2026-10-31,2026-11-30\n1,United States,country,1995.1,\n'
+        old = {'Zillow':{'date':'2026-10-15', 'period':'2026-09', 'kind':'File posted', 'url':'https://files.example/zori.csv'}}
+        for file, stamp, period in ((ahead, 'Tue, 17 Nov 2026 02:16:43 GMT', '2026-10'), (blank, 'Tue, 17 Nov 2026 02:16:43 GMT', '2026-11'),
+                                    (ahead, None, '2026-11'), ('RegionID,RegionName\n', 'Tue, 17 Nov 2026 02:16:43 GMT', '2026-10')):
+            records, errors = self.zillow(file, stamp, old, period)
+            self.assertNotIn('Zillow', records)
+            self.assertEqual(len(errors), 1)
+
+    def test_treasury_spreads_are_dated_by_their_latest_trading_day(self):
+        rows = [series('U.S. Treasury · Nominal/TIPS spreads', key, '2026-11', source_as_of='2026-11-27',
+                       source_release_date='2026-11-27', source_url='https://home.treasury.gov/rates') for key in ('five', 'ten')]
+        records, errors = self.collect(rows, {})
+        self.assertFalse(errors)
+        self.assertEqual(records['U.S. Treasury · Nominal/TIPS spreads'],
+            {'date':'2026-11-27', 'period':'2026-11-27', 'kind':'Updated', 'url':'https://home.treasury.gov/rates'})
+        del rows[0]['source_release_date']
+        records, errors = self.collect(rows[:1], {})
+        self.assertFalse(records)
+        self.assertEqual(len(errors), 1)
