@@ -74,6 +74,23 @@ class DetailTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"history disagrees"):
                 carry_forward(path,{})
 
+    def test_monthly_history_drops_readings_using_future_oil(self):
+        key = "core/now"
+        new = dict(period="2026-11", modelVersion="v2", value=.21,
+                   updates=[["2026-12-15T23:00:00Z",.21]], drivers=[],
+                   releases={"commodity_wti":"2026-11-30"})
+        old = dict(new, releases={"commodity_wti":"2026-12-14"},
+                   updates=[["2026-12-14T12:00:00Z",.23],["2026-12-15T20:00:00Z",.21]],
+                   drivers=[["Oil prices",-.02]])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"details.json"
+            path.write_text(json.dumps({key:new}))
+            carry_forward(path,{key:old})
+            self.assertEqual(json.loads(path.read_bytes())[key],new)
+            path.write_text(json.dumps({key:old}))
+            with self.assertRaisesRegex(ValueError,"later month"):
+                carry_forward(path,{})
+
     def test_six_noninflation_dials_only_record_released_inputs(self):
         from dial_details import record_inputs
         root = Path(__file__).resolve().parents[2]

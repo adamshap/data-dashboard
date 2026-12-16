@@ -60,17 +60,12 @@ class BridgePanel:
         columns = {}
         for key, market in self.oil.items():
             for month in sorted(market, reverse=True):
-                if month > cutoff[:7]:
+                # Prices from a later month cannot affect this month's inflation.
+                if month > min(period, cutoff[:7]):
                     continue
                 quote = oil_signal(market, month, cutoff)
                 if not quote:
                     continue
-                # Keep target-month oil when a newer partial month is already
-                # available for a pending PCE release. Do not count it twice.
-                if month > period:
-                    target = oil_signal(market, period, cutoff)
-                    if target:
-                        columns[key + "_target"] = (period, target[0], None, target[2])
                 columns[key] = (month, quote[0], quote[1] if month == cutoff[:7] else None, quote[2])
                 break
         lagged = {} if {"ppi", "ppi_ex_food_energy"}.intersection(signals) else self.industry
@@ -99,7 +94,7 @@ class BridgeInputs:
         self.panel = panel
         self.values = {name: row[1] for name, row in columns.items()}
         self.dates = {name: row[3] if name.startswith("commodity_") else row[0] for name, row in columns.items()}
-        specs = tuple((name.removesuffix("_target"), distance(period, month), days)
+        specs = tuple((name, distance(period, month), days)
                       for name, (month, _, days, _) in columns.items())
         self.specs = specs
         self.training = panel.training.setdefault(specs, {})

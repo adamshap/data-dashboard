@@ -33,19 +33,21 @@ class InflationInputTests(unittest.TestCase):
         self.assertEqual(row[2:], [20,15])
         self.assertEqual(same_month.training_row("2024-11","2024-12-20"), [40,30,20,15])
 
-    def test_partial_oil_and_next_month_before_release(self):
+    def test_oil_is_capped_at_the_forecast_month(self):
         panel = BridgePanel({"series":[]}, {}, include_oil=False)
         panel.oil = {k: {"2024-10":[("2024-10-31",100)],
                          "2024-11":[("2024-11-29",110)],
                          "2024-12":[("2024-12-02",99),("2024-12-03",220)]} for k in OIL_IDS.values()}
-        inputs = panel.inputs("2024-11","2024-12-02",(),live=True)
-        for key in OIL_IDS.values():
-            self.assertEqual(inputs.dates[key], "2024-12-02")
-            self.assertAlmostEqual(inputs.values[key],-10)
-            self.assertAlmostEqual(inputs.values[key+"_target"],10)
-        np.testing.assert_allclose(inputs.training_row("2024-11","2024-12-20"), [10,-10,10,-10])
-        early = inputs.training_row("2024-11","2024-12-09")
-        self.assertTrue(np.isnan(early[1::2]).all())
+        for live in (False, True):
+            inputs = panel.inputs("2024-11","2024-12-14",(),live=live)
+            self.assertEqual(set(inputs.values), set(OIL_IDS.values()))
+            for key in OIL_IDS.values():
+                self.assertEqual(inputs.dates[key], "2024-11-29")
+                self.assertAlmostEqual(inputs.values[key],10)
+            np.testing.assert_allclose(inputs.training_row("2024-11","2024-12-20"), [10,10])
+        partial = panel.inputs("2024-12","2024-12-02",(),live=True)
+        np.testing.assert_allclose(list(partial.values.values()), [-10,-10])
+        np.testing.assert_allclose(partial.training_row("2024-12","2024-12-20"), [-10,-10])
 
     def test_same_published_oil_inputs_and_both_rates_for_each_model(self):
         data = json.loads((ROOT/"data.json").read_bytes())
@@ -82,7 +84,11 @@ class InflationInputTests(unittest.TestCase):
                         self.assertTrue(expected <= weights.keys())
                     for key in OIL_IDS.values():
                         self.assertIn(key,weights)
-                        self.assertEqual(stamps[key],oil[key]['as_of'])
+                        month = data["dates"][rows[0][0]]
+                        oil_month = min(month, oil[key]["as_of"][:7])
+                        expected_day = oil_signal(markets[key], oil_month, as_of)[2]
+                        self.assertEqual(stamps[key], expected_day)
+                        self.assertLessEqual(stamps[key][:7], month)
 
 
 if __name__ == '__main__':

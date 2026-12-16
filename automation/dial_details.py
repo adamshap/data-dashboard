@@ -239,6 +239,11 @@ def build(root, output, nowcasts, forecasts, live_terms):
     (output/"assets/dial-details.json").write_text(json.dumps(result,allow_nan=False,separators=(",",":")),encoding="utf-8")
 
 
+def has_later_oil(row):
+    return any(key.startswith("commodity_") and stamp[:7] > row["period"]
+               for key, stamp in row.get("releases", {}).items())
+
+
 def carry_forward(path, previous, labels=None):
     """Advance from the last public release, ignoring failed or cancelled builds."""
     rows = json.loads(path.read_bytes())
@@ -251,6 +256,11 @@ def carry_forward(path, previous, labels=None):
                 and anchor["period"] == old.get("period")
                 and anchor["modelVersion"] == old.get("modelVersion")):
             old = {**old, **anchor}
+        # Older monthly forecasts sometimes used next month's oil prices.
+        # Start tracking from the corrected reading instead of carrying those
+        # comparisons or their input dates into the new history.
+        if key.endswith("/now") and has_later_oil(old):
+            continue
         if not old.get("updates"):
             continue
         points = row["updates"] = forecast_updates(row, old, stamp)
@@ -277,6 +287,8 @@ def carry_forward(path, previous, labels=None):
         changes={k:after.get(k,0)-before.get(k,0) for k in before.keys() | after.keys()}
         row["drivers"] = summarize(changes, labels or {}, points[-1][1]-points[-2][1])
     for key, row in rows.items():
+        if key.endswith("/now") and has_later_oil(row):
+            raise ValueError("Monthly forecast used oil prices from a later month for " + key)
         if not row.get("updates") or row["updates"][-1][1] != round(row["value"], 6):
             raise ValueError("Forecast history disagrees with dial for " + key)
         drivers = row.get("drivers", [])
