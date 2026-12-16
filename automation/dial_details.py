@@ -163,17 +163,19 @@ def gdp_history():
     return json.loads(Path(__file__).with_name("gdp-dec16-history.json").read_bytes())
 
 
-def gdp_handoff_news(row, archive):
-    """Report the same-blend data revision separately from the published model switch."""
+def gdp_data_comparison(row, archive):
+    """Extend the comparable series with one estimate from archived releases."""
     prior = archive["readings"]["activity-barometer"]
     news = archive["gdpnowUpdate"]
     segments = row.get("earlierSegments", [])
+    first_date, first_value = row["updates"][0]
     if (row["period"] == prior["period"] and row["modelVersion"] == prior["modelVersion"]
-            and len(row["updates"]) == 1 and segments
+            and segments and first_date[:10] == news["to"]
             and segments[-1]["updates"][-1][1] == prior["value"]
-            and row.get("releases", {}).get("gdpnow_atlanta") == news["to"]
-            and row["updates"][-1][1] == round(news["after"], 6)):
-        return dict(start=news["from"], date=news["to"], releases=news["releases"],
+            and row.get("releases", {}).get("gdpnow_atlanta", "") >= news["to"]
+            and first_value == round(news["after"], 6)):
+        return dict(baseline=[news["from"]+"T12:00:00Z", round(news["before"], 6)],
+                    date=news["to"], releases=news["releases"],
                     change=round(news["after"]-news["before"], 6))
 
 
@@ -287,7 +289,9 @@ def forecast_updates(row, previous, timestamp):
         baseline = round(previous.get("value", points[-1][1]), 6)
         # The GDPNow handoff starts a separate sequence of readings.
         phase_change = ("gdpnow_atlanta" in row["releases"]) != ("gdpnow_atlanta" in previous.get("releases", {}))
-        if phase_change or not same_model or not advanced_inputs(row, previous) or baseline == current:
+        if phase_change or not same_model:
+            return [[timestamp, current]]
+        if not advanced_inputs(row, previous) or baseline == current:
             # A correction cannot be plotted as a data release. If no verified
             # replay exists, restart tracking at the actual published value.
             return points if points[-1][1] == current else [[timestamp, current]]
@@ -418,12 +422,11 @@ def restore_monthly_comparison(key, row, old, replay, before, after):
 def retain_segments(row, old):
     """A technical rebaseline must neither create a movement nor erase releases."""
     row.pop("earlierSegments", None)
-    if (row["period"] != old["period"] or row["modelVersion"] != old.get("modelVersion")
-            or "releases" not in row or "releases" not in old):
+    if row["period"] != old["period"] or "releases" not in row or "releases" not in old:
         return
     segments = list(old.get("earlierSegments", []))
     if len(row["updates"]) == 1 and len(old["updates"]) > 1:
-        # Keep the prior sequence and show the new baseline as its own point.
+        # Preserve publication records without presenting model changes as data news.
         segments.append({k:old[k] for k in ("updates", "drivers", "recalculatedThrough") if k in old})
     if segments:
         row["earlierSegments"] = segments
@@ -536,11 +539,11 @@ def carry_forward(path, previous, labels=None):
     baseline = json.loads((folder / "dial-baseline.json").read_bytes())
     activity = rows.get("activity-barometer")
     if activity:
-        news = gdp_handoff_news(activity, gdp_history())
-        if news:
-            activity["handoffNews"] = news
-        else:
-            activity.pop("handoffNews", None)
+        activity.pop("handoffNews", None)
+        activity.pop("dataComparison", None)
+        comparison = gdp_data_comparison(activity, gdp_history()) if activity.get("updates") else None
+        if comparison:
+            activity["dataComparison"] = comparison
     for key, row in rows.items():
         restore_monthly_comparison(key, row, previous.get(key, {}), replay["recalculated_monthly"],
                                    baseline["observedUTC"], replay["observedUTC"])

@@ -19,3 +19,11 @@ repair code. Review grouped failures when working on Chart Genie.
 The parser source is `adamshap/chart-genie-engine`. Regenerate its public
 bundle and lock together instead of editing the generated parser. Preserve
 concurrent edits by reading the working tree and diffs before modifying files.
+
+# Barometer forecast updates
+
+Keep model and methodology changes out of the public forecast-update charts and
+“What moved the dial?” disclosures. Show changes from incoming data for the same
+target under a comparable model. If the history needs a historical comparison,
+use verified releases available on each date and hold the model fixed. Keep
+those estimates distinct from previously published readings in the data.

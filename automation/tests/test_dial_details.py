@@ -57,7 +57,9 @@ class DetailTests(unittest.TestCase):
                 self.assertEqual(delayed,previous)
                 self.assertEqual(publish(row,delayed),previous)
                 repaired = publish(dict(row,modelVersion="repair"),previous)
-                self.assertEqual(repaired["updates"],previous["updates"])
+                self.assertEqual([v for _,v in repaired["updates"]],[end[1]])
+                self.assertEqual(repaired["earlierSegments"][0]["updates"],previous["updates"])
+                self.assertEqual(repaired["drivers"],[])
                 corrected = dict(row,value=end[1]+.01,terms={"ppi":end[1]+.01})
                 held = publish(corrected,previous)
                 self.assertEqual([v for _,v in held["updates"]],[round(corrected["value"],6)])
@@ -321,6 +323,9 @@ class DetailTests(unittest.TestCase):
                          modelVersion="gdp",modelInputs=True,drivers=[["Payrolls",.1]],
                          releases={"consensus":"2026-11-16","payroll":"2026-11"},
                          updates=[["2026-12-01T00:00:00Z",2],["2026-12-10T00:00:00Z",2.1]])
+            same_reading = publish(17,2.1,"2026-12-16",early)
+            self.assertEqual(same_reading["earlierSegments"][0]["updates"],early["updates"])
+            self.assertEqual(same_reading["updates"],[["2026-12-17T20:00:00Z",2.1]])
             late = publish(17,3,"2026-12-16",early)
             self.assertEqual(late["earlierSegments"][0]["updates"],early["updates"])
             self.assertFalse(late["drivers"])
@@ -332,23 +337,25 @@ class DetailTests(unittest.TestCase):
             self.assertEqual([v for _,v in fresh["updates"]],[3,3.2])
             self.assertEqual(publish(20,3.2,"2026-12-19",fresh),fresh)
 
-    def test_gdpnow_handoff_news_only_matches_the_verified_baseline(self):
-        from dial_details import gdp_handoff_news, gdp_history
+    def test_gdpnow_data_comparison_extends_only_the_verified_history(self):
+        from dial_details import gdp_data_comparison, gdp_history
         archive = gdp_history()
         prior = archive["readings"]["activity-barometer"]
         row = dict(period=prior["period"], modelVersion=prior["modelVersion"],
                    releases={"gdpnow_atlanta":"2026-12-16"},
                    earlierSegments=[dict(updates=[["2026-12-16T17:39:31Z", prior["value"]]])],
                    updates=[["2026-12-16T19:13:00Z", 1.853634]])
-        news = gdp_handoff_news(row, archive)
-        self.assertEqual((news["start"], news["date"], news["change"]),
-                         ("2026-12-09", "2026-12-16", .105297))
+        news = gdp_data_comparison(row, archive)
+        self.assertEqual(news["baseline"], ["2026-12-09T12:00:00Z", 1.748337])
+        self.assertEqual((news["date"], news["change"]), ("2026-12-16", .105297))
         self.assertIn("Retail sales", news["releases"])
-        self.assertIsNone(gdp_handoff_news(dict(row, releases={"gdpnow_atlanta":"2026-12-17"}), archive))
-        self.assertIsNone(gdp_handoff_news(dict(row, modelVersion="later"), archive))
-        self.assertIsNone(gdp_handoff_news(dict(row, earlierSegments=[]), archive))
+        self.assertIsNone(gdp_data_comparison(dict(row, releases={"gdpnow_atlanta":"2026-12-15"}), archive))
+        self.assertIsNone(gdp_data_comparison(dict(row, modelVersion="later"), archive))
+        self.assertIsNone(gdp_data_comparison(dict(row, earlierSegments=[]), archive))
         fresh = [*row["updates"], ["2026-12-17T19:00:00Z", 1.8]]
-        self.assertIsNone(gdp_handoff_news(dict(row, updates=fresh), archive))
+        self.assertEqual(gdp_data_comparison(dict(row, updates=fresh, releases={"gdpnow_atlanta":"2026-12-17"}),
+                                            archive), news)
+        self.assertIsNone(gdp_data_comparison(dict(row, updates=fresh[1:]), archive))
 
     def test_special_forecast_inputs(self):
         from dial_details import advanced_inputs, record_inputs
