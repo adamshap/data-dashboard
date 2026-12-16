@@ -43,6 +43,12 @@ SNAPSHOT = """async text => {
         } : null,
         choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
+        trendFamily: briefingView?.command.kind==="headline" && briefingView.model.kind==="bars" &&
+            chart.config.type==="bar" && briefingView.model.groups.every(g=>g.values.length===5 &&
+            g.values.every(Number.isFinite) && g.label.endsWith(briefingView.command.family.toUpperCase()))
+            ? briefingView.command.family : null,
+        trendDate: briefingView?.model.date,
+        trendBenchmark: briefingView?.model.labels?.at(-1),
         outlookSource: briefingView?.model.sourceKey,
         outlookTerms: briefingView?.model.terms,
         spfOutlook: (() => {
@@ -95,6 +101,9 @@ def check_result(result, expected):
         "series": (sorted(result["selected"]) == sorted(expected.get("series", []))
                    and set(result["rendered"]) == set(expected.get("series", []))),
         "spfOutlook": result.get("spfOutlook") == expected.get("spfOutlook"),
+        "trendFamily": result.get("trendFamily") == expected.get("trendFamily"),
+        "trendDate": result.get("trendDate") == expected.get("trendDate"),
+        "trendBenchmark": result.get("trendBenchmark") == expected.get("trendBenchmark"),
         "outlookSource": result.get("outlookSource") == expected.get("outlookSource"),
         "outlookTerms": result.get("outlookTerms") == expected.get("outlookTerms"),
         "selected": sorted(result["selected"]) == sorted(expected.get("selected", [])),

@@ -95,12 +95,41 @@ export function parse(text, previous) {
     end:snapshotEnd?dateKey(snapshotEnd,true):null,years,only:single?(/\bheadline\b/.test(q)?"headline":/\bcore\b/.test(q)?"core":null):null};
 }
 
+// Only a measure substitution is contextual. Explicit transformations,
+// comparisons with other data and requests for a new plot retain normal routing.
+export function switchMeasure(text,previous) {
+  if (previous.kind!=="headline" && previous.kind!=="spfOutlook") return null;
+  const q=normalizedRequest(text).replace(/[,;:]/g," ").replace(/\s+/g," ").trim()
+    .replace(/\bconsumer price index\b/g,"cpi")
+    .replace(/\bpersonal consumption expenditures?(?: price index)?\b/g,"pce")
+    .replace(/^(?:(?:now|please|pls|ok|but|and|then|can you|could you|would you|let's|i meant|i wanted) )+/,"")
+    .replace(/^(?:show(?: me| us)?|plot|graph|give me|display|run|do|make|use|try|repeat|redo|switch|swap|change|convert|replace|what about|how about) /,"")
+    .replace(/^(?:the exact same|this same|that same|the same|this exact|this|that|it|these|those|one|the|same|my|current)(?: (?:thing|one|chart|graph|plot|bars|snapshot|view|version|format|analysis|measure|series|trend bar chart|forecast chart|inflation chart))?(?: but)? /,"")
+    .replace(/^(?:for|in|with|using|to|on|as|but|instead use|instead of (?:cpi|pce) use|from (?:cpi|pce) to|(?:cpi|pce) (?:with|for|to)) /,"")
+    .replace(/^(?:for|using|the) /,"")
+    .replace(/(?: (?:please|pls|instead|only|now|too|as well|rather|instead of (?:cpi|pce)))+$/,"");
+  const match=/^(?:(?:just|only) )?(?:(core|headline) )?(cpi|pce|both(?: measures)?|cpi (?:and|&|vs) pce|pce (?:and|&|vs) cpi)(?: inflation| price index)?(?: version)?$/.exec(q);
+  if (!match) return null;
+  const [,scope,family]=match;
+  const both=family!=="pce" && family!=="cpi";
+  if (previous.kind==="headline") {
+    if (both) return null;
+    return {...previous,family,only:scope || previous.only};
+  }
+  if (scope==="core") return {error:"These forecast charts support headline CPI and PCE. Which would you like?"};
+  if (family==="cpi" && ["next","nextCore"].includes(previous.source))
+    return {error:"This next-quarter SPF series is specific to PCE. Try “CPI with forecasts” for the CPI outlook."};
+  const result={...previous};
+  if (both) delete result.measure;
+  else result.measure=family==="cpi" ? "cpi" : "headline";
+  return result;
+}
+
 export function edit(text,previous) {
   const q=normalizedRequest(text);
+  const measure=switchMeasure(text,previous);
+  if (measure) return measure;
   if (previous.kind==="spfOutlook") return switchOutlook(q,previous);
-  const family=q.match(/^(?:same(?: (?:chart|bars|snapshot))? (?:for|with|using)|(?:switch|change)(?: (?:this|it|the chart))? to|(?:show|use) the) (cpi|pce)(?: version)?$/)?.[1]
-    || q.match(/^(?:the )?(cpi|pce) version(?: please)?$/)?.[1];
-  if (family && previous.kind==="headline") return {...previous,family};
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (date && previous.kind!=="labor") return {...previous,end:dateKey(date[1],true)};
   const window=q.match(new RegExp("^(since|from|through|as of) ("+dateText+")$"));

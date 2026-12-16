@@ -105,6 +105,28 @@ for (const lead of before) for (const request of ["PCE vs CPI with SPF forecasts
 for (const request of ["CPI vs PCE","CPI and PCE without forecasts","core PCE and core CPI forecasts",
     "CPI and PCE nowcasts","CPI and PCE forecast errors","CPI forecast"])
   assert.notEqual(parse(request)?.kind,"spfOutlook",request);
+// A short measure substitution must not reset the chart template, its
+// benchmark or its forecast settings, even when the measure name is exact.
+const substitutions=new Set();
+for (const target of ["CPI","PCE"]) {
+  const from=target==="CPI"?"PCE":"CPI";
+  const trend=parse(from+" trend bar chart Sep26 vs 2017-19 average");
+  const forecast=edit("use NY Fed 3 year expectations",parse(from+" with forecasts"));
+  for (const prefix of ["","now ","please ","can you ","could you "])
+    for (const action of ["show","show me","plot","graph","do","run","give me","display","try","repeat"])
+      for (const what of ["","this ","that ","the same ","the same chart "])
+        for (const via of ["for ","using ","with ","in "])
+          for (const end of [""," instead"," please"," now"," inflation"]) {
+            const request=prefix+action+" "+what+via+target+end;
+            substitutions.add(request);
+            assert.deepEqual(edit(request,trend),{...trend,family:target.toLowerCase()},request);
+            assert.deepEqual(edit(request,forecast),{...forecast,measure:target==="CPI"?"cpi":"headline"},request);
+          }
+}
+assert.equal(substitutions.size,10000);
+for (const command of ["show CPI y/y","PCE vs unemployment","CPI less used cars","new chart of CPI","label this CPI"])
+  for (const start of [headline,outlook]) assert.equal(edit(command,start),null,command);
+console.log(substitutions.size+" measure substitutions preserved both the trend and forecast charts.");
 const spf=read("automation/spf-inflation.json");
 const chart=makeModel(outlook,{...inflation,spf_inflation:spf},null,()=>false);
 assert.equal(chart.dates.length,120);

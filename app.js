@@ -3122,12 +3122,14 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
     scatterView=undefined;displayedScatter=undefined;
     if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
-    if (newChart && (command.kind==="headline" || command.kind==="spfOutlook")) {
-      if (!await changeSelection(engine.seriesIds(command),{newChart:true})) throw Error("Could not load those series.");
+    if (command.kind==="headline" || command.kind==="spfOutlook") {
+      const ids=engine.seriesIds(command);
+      if ((newChart || ids.join()!==selected.join()) && !await changeSelection(ids,{newChart}))
+        throw Error("Could not load those series.");
     } else if (newChart) clearCustomChartText();
     briefingView={model,engine,command};
     draw();
-    if (command.kind==="spfOutlook") renderSources();
+    if (command.kind==="spfOutlook" || command.kind==="headline") renderSources();
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
@@ -11182,9 +11184,11 @@ async function calculatorRequest(input) {
 }
 let commandChoiceReducer;
 function outlookEdit(text) {
-  if (briefingView?.model.kind!=="spfOutlook" || /\b(?:label|title|axis|colou?r)\b/i.test(text)) return null;
+  if (!briefingView || /\b(?:label|title|axis|colou?r)\b/i.test(text)) return null;
   const {engine,command}=briefingView;
-  return engine.parse(text) ? null : engine.switchOutlook(text,command);
+  const measure=engine.switchMeasure?.(text,command);
+  if (measure) return measure;
+  return command.kind==="spfOutlook" && !engine.parse(text) ? engine.switchOutlook(text,command) : null;
 }
 async function runChartCommand(input,prepared) {
   if (chartGenie) {

@@ -72,7 +72,8 @@ assert.equal(seen.size,10000);
 for (const [key,example] of [...misses].slice(0,15)) console.log(key,example);
 assert.equal(misses.size,0);
 for(const q of ["Michigan sentiment","NY Fed manufacturing","Atlanta Fed GDPNow","10 year treasury yields",
-  "plot 5 year breakevens vs inflation","show real GDP","last 5 years","make this a scatter","change to PCE"])
+  "plot 5 year breakevens vs inflation","show real GDP","last 5 years","make this a scatter","change to PCE y/y"])
   assert.equal(edit(q,bases[0]),null,q);
 assert.ok(edit("use 10 year NY Fed expectations",bases[1]).error);
+assert.deepEqual(edit("change to PCE",bases[0]),bases[1]);
 console.log(seen.size+" distinct forecast changes passed across CPI, PCE and combined history.");
