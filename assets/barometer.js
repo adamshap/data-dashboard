@@ -89,8 +89,15 @@
     for (const [t,anchor] of [[dates[0],"start"],[dates[last],"end"]])
       draw("text",{x:x(t),y:118,"text-anchor":anchor},axis.format(t));
     if (duration>4*86400000) draw("text",{x:170,y:118,"text-anchor":"middle"},day.format(dates[0]+duration/2));
-    for (const segment of segments) {
+    for (const [i,segment] of segments.entries()) {
       // A new baseline is a visible point. Lines join only comparable readings.
+      if (i) {
+        const [stamp,baseline]=segment.updates[0];
+        const prior=segments[i-1].updates.at(-1)[1];
+        const at=x(Date.parse(stamp));
+        draw("line",{class:"dial-baseline-change",x1:at,x2:at,y1:y(prior),y2:y(baseline),
+          stroke:"#6f8897","stroke-width":1.5,"stroke-dasharray":"3 3","aria-hidden":"true"});
+      }
       if (segment.updates.length>1) draw("polyline",{points:segment.updates.map(([t,v])=>x(Date.parse(t))+","+y(v)).join(" "),
         fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round"});
     }
@@ -235,7 +242,7 @@
         const sameDay=day.format(dates[0])===day.format(dates[1]);
         const clock=publicationTime({hour:"numeric",minute:"2-digit"});
         const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
-        const comparisonLabel=newBaseline ? "New forecast" : recalculated ? "Recalculated" : "Published";
+        const comparisonLabel=newBaseline ? "New forecast baseline" : recalculated ? "Recalculated" : "Published";
         line(comparison,comparisonLabel+(sameDay?" (PT)":""),target);
         pair.forEach(([,value],i)=>{
           const prefix=newBaseline ? ["Previous · ","Current · "][i] : "";
@@ -244,6 +251,9 @@
         });
         body.append(comparison);
         if (newBaseline) {
+          // Match the handoff amount to the precision of the two shown readings.
+          const displayedChange=Number(pair[1][1].toFixed(digits))-Number(pair[0][1].toFixed(digits));
+          line(body,"Forecast change",amount(displayedChange,true));
           if (row.releases?.gdpnow_atlanta) line(body,"Current model","GDPNow blend");
           return;
         }

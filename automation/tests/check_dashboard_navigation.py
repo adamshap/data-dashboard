@@ -284,6 +284,16 @@ def check_gdp_handoff(page, details):
         expect(slider.locator('polyline')).to_have_count(1)
         expect(slider.locator('circle')).to_have_count(4)
         assert slider.locator('polyline').evaluate('(line) => line.points.length') == 2
+        reset = slider.locator('.dial-baseline-change')
+        expect(reset).to_have_count(1)
+        expect(reset).to_have_attribute('stroke-dasharray', '3 3')
+        assert reset.evaluate("""line => {
+            const dots = line.ownerSVGElement.querySelectorAll('circle');
+            return line.x1.baseVal.value === dots[2].cx.baseVal.value &&
+                line.x2.baseVal.value === dots[2].cx.baseVal.value &&
+                line.y1.baseVal.value === dots[1].cy.baseVal.value &&
+                line.y2.baseVal.value === dots[2].cy.baseVal.value;
+        }""")
         check_displayed_forecast(plot.locator('strong'), point[1])
         slider.press('Home')
         check_displayed_forecast(plot.locator('strong'), earlier[0][1])
@@ -291,7 +301,8 @@ def check_gdp_handoff(page, details):
         check_displayed_forecast(plot.locator('strong'), point[1])
         card.locator('.dial-movement > summary').click()
         detail = card.locator('.dial-detail')
-        expect(detail).to_contain_text('New forecast')
+        expect(detail).to_contain_text('New forecast baseline')
+        expect(detail.get_by_text('Forecast change', exact=True).locator('..').locator('strong')).to_have_text('−0.30 pp')
         expect(detail).to_contain_text('GDPNow blend')
         expect(detail).not_to_contain_text('No change')
         values = detail.locator('.dial-comparison .dial-stat strong')
