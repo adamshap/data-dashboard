@@ -337,6 +337,33 @@ def run_case(page, case, url):
         if undo.is_visible() or rates.evaluate_all(
                 "cells=>cells.map(c=>Number.parseFloat(c.firstElementChild.value))")!=original:
             return "miss", "Okun Undo should restore the original fitted rates", None
+    if not problem and case.get("checkOkunStarAdvice"):
+        box=page.locator("#okun-calibrator")
+        box.locator("#ok-gap").fill("0")
+        row=box.locator("#ok-rows tr").first
+        gdp=row.locator(".ok-gdp input")
+        unemployment=row.locator(".ok-unemployment input")
+        u_star=row.locator(".ok-rate").first
+        g_star=row.locator(".ok-rate").last
+        gdp.fill("2")
+        unemployment.fill("4.1")
+        g_star.fill("2")
+        for entered,wording,other in [("4.6","Too high","Too low"),("3.6","Too low","Too high")]:
+            u_star.fill(entered)
+            fit_labels=row.locator(".ok-estimate .ok-adjustment-label:visible").all_inner_texts()
+            forecast_labels=row.locator(".ok-forecast-cell .ok-adjustment-label:visible").all_inner_texts()
+            if fit_labels!=[wording,wording] or forecast_labels!=[other,other]:
+                return "miss", "Okun should advise opposite changes to forecasts and fitted rates", [fit_labels,forecast_labels]
+            descriptions=[field.get_attribute("aria-description") for field in (u_star,g_star)]
+            u_expected="Too high by 0.50 pp. Implied value 4.10%." if entered=="4.6" else "Too low by 0.50 pp. Implied value 4.10%."
+            g_expected="Too high by 4.00 pp. Implied value -2.00%." if entered=="4.6" else "Too low by 4.16 pp. Implied value 6.16%."
+            if descriptions!=[u_expected,g_expected]:
+                return "miss", "Okun fitted-rate advice should quantify the adjustment", descriptions
+        u_star.fill("4.1")
+        if row.locator(".ok-adjustment-label:visible").count()!=0:
+            return "miss", "Okun should leave matching rates unmarked", None
+        if box.locator("#ok-rows tr").last.locator(".ok-estimate .ok-adjustment-label:visible").count()!=0:
+            return "miss", "Okun closing-quarter fitted targets should remain unmarked", None
     if not problem and case.get("checkOkunPaths"):
         # A mid-forecast rise in unemployment should bend both paths away
         # from a single interpolation. The final rates still belong to the user.

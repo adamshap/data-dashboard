@@ -312,6 +312,11 @@ def check(browser, root, width, screenshots):
     rate(0,0).fill("4.3")
     expect(rate(0,1)).to_have_value("2.50%")
     expect(panel.locator("#ok-warning")).to_contain_text("0.16 pp in "+quarter(base+1))
+    expect(forecasts.first.locator(".ok-estimate .ok-adjustment-label:visible")).to_have_text(["Too high","Too high"])
+    expect(forecasts.first.locator(".ok-forecast-cell .ok-adjustment-label:visible")).to_have_text(["Too low","Too low"])
+    expect(forecasts.last.locator(".ok-estimate .ok-adjustment-label:visible")).to_have_count(0)
+    if screenshots:
+        panel.screenshot(path=screenshots/f"okun-star-advice-{width}.png")
     expect(panel.locator("#ok-check")).to_have_class("ok-warning")
     rate(0,1).fill("")
     rate(0,1).blur()

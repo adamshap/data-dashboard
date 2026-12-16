@@ -52,8 +52,8 @@ export function convertGap(value,from,beta) {
 }
 
 export function gdpGrowthAdjustment(growth,unemploymentResidual,beta,annualized) {
-  // Hold the previous GDP level and the fitted potential path fixed.
-  // A one-quarter change in log GDP is the unemployment residual / beta.
+  // Convert the one-quarter log-level adjustment into growth-rate units.
+  // Potential GDP moves the output gap with the opposite sign to real GDP.
   const logChange=(annualized?4:1)*unemploymentResidual/(100*beta);
   const change=(100+growth)*Math.expm1(logChange);
   return Number.isFinite(change) && growth+change>-100?change:null;
@@ -400,6 +400,8 @@ const fmt=x=>Number(x.toFixed(2)).toFixed(2)+"%";
 const signed=x=>(Math.abs(x)<.005?"":x<0?"−":"+")+Math.abs(x).toFixed(2);
 const forecastDisplay=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
 const numeric='type="text" inputmode="decimal" autocomplete="off" spellcheck="false"';
+const adjustmentLabel='<span class="ok-adjustment-label" aria-hidden="true" hidden></span>';
+const adjustmentDetail='<span class="ok-adjustment-detail" aria-hidden="true" hidden></span>';
 
 // Three aligned scales keep dollar levels and unemployment rates legible.
 // Only the cursors and readouts move during inspection, never the fitted path.
@@ -763,8 +765,7 @@ export function mount(container,snapshot,request,onClose) {
     const q=Number(start.value)+row.sectionRowIndex+1;
     row.dataset.period=String(q);
     const forecasts=["ok-gdp","ok-unemployment"].map(name=>'<td class="ok-forecast-cell '+name+
-      '"><div class="ok-forecast-input"><input '+numeric+'><span class="ok-adjustment-label" aria-hidden="true" hidden></span></div>'+
-      '<span class="ok-adjustment-detail" aria-hidden="true" hidden></span></td>').join("");
+      '"><div class="ok-forecast-input"><input '+numeric+'>'+adjustmentLabel+'</div>'+adjustmentDetail+'</td>').join("");
     row.innerHTML='<th scope="row"></th>'+forecasts+
       '<td class="ok-estimate">—</td><td class="ok-estimate">—</td>'+
       '<td class="ok-gap-cell ok-y-gap">—</td><td class="ok-gap-cell ok-u-gap">—</td>';
@@ -787,7 +788,8 @@ export function mount(container,snapshot,request,onClose) {
     if (q>base) for (let k=0;k<2;k++) {
       const cell=row.cells[3+k];
       cell.innerHTML='<div class="ok-rate-editor"><input class="ok-rate" '+numeric+
-        ' placeholder="—" disabled><button type="button" class="ok-lock" hidden></button></div>';
+        ' placeholder="—" disabled><button type="button" class="ok-lock" hidden></button>'+
+        adjustmentLabel+'</div>'+adjustmentDetail;
       const input=cell.querySelector("input"),lock=cell.querySelector("button");
       const name=quarter(q)+(k===0?" u*":" g*");
       input.setAttribute("aria-label",name+(k===1?", annualized":"")+", percent");
@@ -817,7 +819,7 @@ export function mount(container,snapshot,request,onClose) {
     const cell=field.closest("td");
     const label=cell.querySelector(".ok-adjustment-label");
     const detail=cell.querySelector(".ok-adjustment-detail");
-    const actionable=!field.readOnly && Number.isFinite(delta) && Math.abs(delta)>=.005;
+    const actionable=!field.readOnly && !field.disabled && Number.isFinite(delta) && Math.abs(delta)>=.005;
     label.hidden=detail.hidden=!actionable;
     if (!actionable) {
       delete cell.dataset.adjustment;
@@ -850,6 +852,17 @@ export function mount(container,snapshot,request,onClose) {
         gdpGrowthAdjustment(growth,delta,beta,isAnnualized):null;
       markAdjustment(gdp,growth,growthDelta);
       const actionable=markAdjustment(unemployment,input,delta);
+      const naturalRate=row.cells[3].querySelector(".ok-rate");
+      if (naturalRate) {
+        const [uStar,gStar]=result?.rates?.[i]??[];
+        // At fixed GDP and unemployment, either lower u* or lower g*
+        // (and thus potential GDP) when fitted unemployment is too high.
+        const impliedUStar=uStar-delta;
+        markAdjustment(naturalRate,uStar,delta!==null && impliedUStar>=0 && impliedUStar<=100?-delta:null);
+        const potentialGrowth=row.cells[4].querySelector(".ok-rate");
+        const gStarDelta=delta!==null && Number.isFinite(gStar)?gdpGrowthAdjustment(gStar,-delta,beta,true):null;
+        markAdjustment(potentialGrowth,gStar,gStarDelta);
+      }
       if (actionable) {
         const entry={q,delta};
         if (!biggest || Math.abs(delta)>Math.abs(biggest.delta)) biggest=entry;
@@ -966,7 +979,6 @@ export function mount(container,snapshot,request,onClose) {
       get("gaps").textContent="Output "+signed(output)+"% · Unemployment "+
         (unemployment===null?"—":signed(unemployment)+" pp");
     }
-    showAdvice(values,result,history,closing,beta);
     prepareExport(values,result,points);
     Array.from(rows.rows).forEach((row,i)=>{
       const rates=result && result.rates[i];
@@ -988,6 +1000,7 @@ export function mount(container,snapshot,request,onClose) {
         if (document.activeElement!==input) input.value=input.dataset.display;
       }
     });
+    showAdvice(values,result,history,closing,beta);
     let message="";
     if (pasteError) message=pasteError;
     else if (!Number.isFinite(beta) || beta<=0) message="The Okun coefficient must be positive.";
