@@ -35,11 +35,11 @@
 .dashboard-related { gap: 4px; }
 .dashboard-related a { min-height: 36px; padding: 4px 12px; font-size: 15px; }
 .dashboard-navigation a:hover { background: #e7edf5; color: var(--dash-ink); }
+/* Change the highlight without moving the text as the selected tab changes. */
 .dashboard-tabs a[aria-current="page"] {
   background: white;
   color: var(--dash-ink);
   box-shadow: var(--dash-selection);
-  font-weight: 650;
 }
 .dashboard-related a[aria-current="page"] { background: #e9f2fc; color: var(--dash-accent); }
 .dashboard-navigation a:focus-visible { outline: 2px solid var(--dash-accent); outline-offset: 2px; }
@@ -95,10 +95,9 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   box-shadow: var(--dash-selection);
 }
 
-/* Keep the outgoing page on screen through same-origin document navigation. */
-@media (prefers-reduced-motion: no-preference) {
-  @view-transition { navigation: auto; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 100ms; }
+/* Keep navigation stationary. Only the needles animate across pages. */
+@media (hover: hover) and (pointer: fine) {
+  html { scrollbar-gutter: stable; }
 }
 
 /* The home link anchors the dashboard tabs without adding another header row. */

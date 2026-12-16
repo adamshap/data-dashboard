@@ -10,6 +10,8 @@ from check_chart_genie_requests import SITE, route_site, wait_for_release
 
 TRACE = """localStorage.setItem('skipgc','t');window.layoutShifts=[];
 window.emptyHeatmapFrames=0;
+window.pageFade=false;
+window.addEventListener('pagereveal', event=>{ window.pageFade=!!event.viewTransition; });
 requestAnimationFrame(function checkHeatmap() {
   const table=document.getElementById('heatmap-body');
   if (table && table.closest('table').getBoundingClientRect().top < innerHeight) {
@@ -27,6 +29,10 @@ SNAPSHOT = """() => ({
   bounds:[...document.querySelectorAll('.barometer-grid,.heatmap-scroll')].map(n=>({top:n.getBoundingClientRect().top,height:n.getBoundingClientRect().height})),
   dials:[...document.querySelectorAll('.barometer-instrument')].map(n=>!n.hidden),
   emptyHeatmapFrames:window.emptyHeatmapFrames,
+  pageFade:window.pageFade,
+  navigation:[...document.querySelectorAll('.dashboard-brand, .dashboard-tabs a, .dashboard-related a, #about-toggle')]
+    .map(n=>{ const r=n.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; }),
+  controls:['heatmap-sort','heatmap-rate'].map(id=>{ const r=document.getElementById(id).getBoundingClientRect(); return [r.x,r.y]; }),
   cls:window.layoutShifts.reduce((a,b)=>a+b,0)
 })"""
 
@@ -46,15 +52,7 @@ def check_needle_motion(browser, root):
     route_site(context, root)
     page = context.new_page()
     errors = []
-    def check_error(error):
-        # Chromium can cancel the native cross-document fade during a routed
-        # navigation, even on the static dashboard. Keep script errors fatal.
-        if (error.name == 'InvalidStateError' and not error.stack and
-                error.message == 'Transition was aborted because of invalid state. ViewTransition opt-in disabled'):
-            return
-        errors.append(str(error))
-
-    page.on('pageerror', check_error)
+    page.on('pageerror', lambda error: errors.append(str(error)))
     page.clock.install(time='2026-12-13T12:00:00Z')
     page.clock.pause_at('2026-12-13T12:01:00Z')
 
@@ -421,10 +419,13 @@ def main():
             static_page=static_context.new_page()
             static_readings={}
             previews={}
+            title_positions={}
             for label,file in [('Inflation','index.html'),('Real activity','spending.html'),('Labor market','labor.html')]:
                 static_page.goto(SITE+file,wait_until='load')
                 static_page.evaluate('document.fonts.ready')
                 previews[label]=first_rows(static_page)
+                copy_positions = 'nodes => nodes.map(n=>n.getBoundingClientRect().top)'
+                title_positions[label]=static_page.locator('.barometer-copy').evaluate_all(copy_positions)
                 columns = 3 if width <= 640 else 15
                 assert len(previews[label]) == 12 and all(len(row) == columns for row in previews[label]), (
                     label, view, 'missing first-screen heat map or incorrect responsive columns')
@@ -433,6 +434,7 @@ def main():
             static_context.close()
             page=context.new_page()
             page.goto(SITE+'index.html'+('?release='+args.release if args.release else ''),wait_until='domcontentloaded')
+            baseline = None
             for label in ['Inflation','Real activity','Labor market','Inflation','Labor market','Real activity']:
                 if label!='Inflation' or results and results[-1]['viewport']==view:
                     with page.expect_navigation(wait_until='domcontentloaded'):
@@ -442,6 +444,21 @@ def main():
                 page.evaluate('document.fonts.ready')
                 page.wait_for_timeout(200)
                 final=page.evaluate(SNAPSHOT)
+                # CLS alone misses jumps between two individually stable documents.
+                assert not final['pageFade'], (label, view, 'whole-page transition')
+                if baseline is None:
+                    baseline = final
+                assert len(final['navigation']) == 8
+                for key in ('navigation', 'controls'):
+                    for a, b in zip(baseline[key], final[key], strict=True):
+                        assert all(abs(x-y)<0.5 for x,y in zip(a,b)), (label, view, key, a, b)
+                # Labor has an extra row of controls on phones.
+                for i in range(2 if view == 'desktop' else 1):
+                    a, b = baseline['bounds'][i]['top'], final['bounds'][i]['top']
+                    assert abs(a-b)<0.5, (label, view, 'panel moved', i, a, b)
+                titles=page.locator('.barometer-copy').evaluate_all(copy_positions)
+                assert all(abs(a-b)<1 for a,b in zip(title_positions[label],titles,strict=True)), (
+                    label, view, 'barometer title moved during loading', title_positions[label], titles)
                 assert final['emptyHeatmapFrames'] == 0, (label, view, 'heat map went blank')
                 assert first_rows(page) == previews[label], (label, view, 'first-screen rows changed during loading')
                 # The compact layout used to cut off the date below the current value.
