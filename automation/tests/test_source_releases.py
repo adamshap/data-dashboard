@@ -145,3 +145,15 @@ class ReleaseDatesTests(unittest.TestCase):
             records, errors = self.zillow(file, stamp, old, period)
             self.assertNotIn('Zillow', records)
             self.assertEqual(len(errors), 1)
+
+    def test_treasury_spreads_are_dated_by_their_latest_trading_day(self):
+        rows = [series('U.S. Treasury · Nominal/TIPS spreads', key, '2026-11', source_as_of='2026-11-27',
+                       source_release_date='2026-11-27', source_url='https://home.treasury.gov/rates') for key in ('five', 'ten')]
+        records, errors = self.collect(rows, {})
+        self.assertFalse(errors)
+        self.assertEqual(records['U.S. Treasury · Nominal/TIPS spreads'],
+            {'date':'2026-11-27', 'period':'2026-11-27', 'kind':'Updated', 'url':'https://home.treasury.gov/rates'})
+        del rows[0]['source_release_date']
+        records, errors = self.collect(rows[:1], {})
+        self.assertFalse(records)
+        self.assertEqual(len(errors), 1)

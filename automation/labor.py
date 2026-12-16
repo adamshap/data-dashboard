@@ -56,6 +56,19 @@ def unchanged_release(previous,dates,s):
     after={d:v for d,v in zip(dates,s['levels']) if v is not None}
     return record if before==after else None
 
+def gap_release(gap,unrate,cbo,calendar,today):
+    """Date the completed-quarter gap by its later input: the jobs report for the
+    quarter's final month, or CBO's posting. A stored report calendar is used only
+    when it agrees with the verified date of the latest report."""
+    period=gap.get('source_period',gap['through'])
+    if not unrate or not cbo or cbo['period']!=period:return None
+    if unrate['period']==gap['through']:report=unrate['date']
+    elif calendar.get(unrate['period'])==unrate['date']:report=calendar.get(gap['through'])
+    else:report=None
+    if not report or not gap['through']<=report[:7] or max(report,cbo['date'])>today:return None
+    url='https://www.bls.gov/news.release/empsit.htm' if report>=cbo['date'] else cbo['url']
+    return dict(date=max(report,cbo['date']),period=period,kind='Inputs updated',url=url)
+
 def validate(values, label):
     if values.index.has_duplicates or not values.index.is_monotonic_increasing:raise ValueError('Duplicate/unordered dates: '+label)
     if not np.isfinite(values.dropna()).all() or values.dropna().empty:raise ValueError('Empty/nonfinite series: '+label)
@@ -701,6 +714,14 @@ def run(cache=None):
         inputs=calculation_inputs(s);available={**input_releases,**series_releases};candidates=[available[key] for key in inputs if key in available]
         if inputs and len(candidates)==len(inputs):
             latest=max(candidates,key=lambda v:v['date']);series_releases[s['id']]={**latest,'kind':'Inputs updated','period':s.get('source_period',s['through'])}
+    gap=next((s for s in items if s['id']=='unemployment_gap' and s['id'] not in series_releases),None)
+    if gap:
+        try:
+            reports=json.loads((ROOT/'automation/payroll-consensus.json').read_text(encoding='utf-8'))['forecasts']
+            dated=gap_release(gap,series_releases.get('unrate'),releases.get('CBO · Noncyclical unemployment'),
+                {row['target_period']:row['release_at'][:10] for row in reports},datetime.now(timezone.utc).date().isoformat())
+            if dated:series_releases[gap['id']]=dated
+        except Exception as error:print('Unemployment gap date unavailable: '+str(error),flush=True)
     # A verified posting date may predate the estimated quarter for CBO's model.
     # It remains a posting date, never a fabricated release for that quarter.
     inflation=json.loads((ROOT/'data.json').read_text())

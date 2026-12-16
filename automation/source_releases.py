@@ -155,6 +155,9 @@ def collect(content, previous=None, fetch=download, now=None, *, ppi_dates=None,
             url = s['source_url']
             at = s['source_release_date']
             kind = 'Workbook modified'
+        elif k == 'U.S. Treasury · Nominal/TIPS spreads':
+            url = s['source_url']
+            at = s['source_release_date']
         elif k == 'Cleveland Fed expectations':
             url = 'https://www.clevelandfed.org/our-research/indicators-and-data/inflation-expectations'
             body = text(get(url))
