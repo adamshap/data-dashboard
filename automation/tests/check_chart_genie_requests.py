@@ -1,7 +1,7 @@
 """Replay reviewed Chart Genie requests against a packaged or deployed site."""
 import argparse
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import mimetypes
 import os
@@ -190,13 +190,14 @@ def run_case(page, case, url):
         if (calculator.locator("#qi-bridge").count()!=0 or "With a flat" in calculator.inner_text()
                 or calculator.locator("#qi-results").inner_text()==result_text):
             return "miss", "Quarterly inflation should recalculate without the flat-month comparison", None
-    if not problem and case.get("checkQuarterlyInflationReferences"):
+    if not problem and case.get("checkQuarterlyInflationForecastPath"):
         calculator=page.locator("#quarterly-inflation")
         references=json.loads(page.locator("#inflation-references").text_content())
         inputs=calculator.locator("#qi-rows input")
         assumptions=inputs.evaluate_all("(fields) => fields.map(field => field.value)")
         for measure in ("headline", "core", "cpi", "core_cpi", "headline"):
             calculator.locator("#qi-measure").select_option(measure)
+            dates={}
             for key, prefix, unit in (("nowcast", "", "m/m"), ("forecast", "Through ", "annualized")):
                 row=calculator.locator(f"#qi-{key}")
                 estimate=references[measure][key]
@@ -204,10 +205,24 @@ def run_case(page, case, url):
                     if row.is_visible():
                         return "miss", "Unavailable inflation reference should be hidden", measure
                     continue
-                month=datetime.strptime(estimate["period"], "%Y-%m").strftime("%b %Y")
+                dates[key]=datetime.strptime(estimate["period"], "%Y-%m")
+                month=dates[key].strftime("%b %Y")
                 expected=f'{prefix}{month} · {estimate["value"]:.2f}% {unit}'
                 if not row.is_visible() or row.locator("dd").inner_text()!=expected:
                     return "miss", "Incorrect inflation reference for the selected measure", (measure, key, expected)
+            first, third=dates.get("nowcast"), dates.get("forecast")
+            nowcast, forecast=(references[measure][key]["value"] for key in ("nowcast", "forecast"))
+            implied=calculator.locator("#qi-implied")
+            if (not first or not third or 12*(third.year-first.year)+third.month-first.month!=2
+                    or min(nowcast, forecast)<=-100):
+                if implied.is_visible():
+                    return "miss", "Implied forecast requires the nowcast for month one", measure
+                continue
+            second=(first+timedelta(days=32)).strftime("%b %Y")
+            monthly=100*(((1+forecast/100)**0.25/(1+nowcast/100))**0.5-1)
+            expected=f'{second} & {third:%b %Y} · {monthly:.2f}% m/m each'
+            if not implied.is_visible() or implied.locator("dd").inner_text()!=expected:
+                return "miss", "Implied monthly rates should compound to the three-month forecast", (measure, expected)
         if inputs.evaluate_all("(fields) => fields.map(field => field.value)")!=assumptions:
             return "miss", "Switching inflation references should preserve monthly assumptions", None
     if not problem and case.get("checkOkunHelp"):

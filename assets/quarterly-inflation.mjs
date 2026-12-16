@@ -97,6 +97,20 @@ function inputValue(value) {
 }
 const options=Object.entries(measures).map(([key,label])=>`<option value="${key}">${label}</option>`).join("");
 const referenceMonth=new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+const referenceDate=estimate=>new Date(estimate?.period+"-01T00:00:00Z");
+
+export function impliedMonthlyRates(nowcast,forecast) {
+  if (![nowcast?.value,forecast?.value].every(value=>Number.isFinite(value) && value>-100)) return null;
+  const second=referenceDate(nowcast),third=referenceDate(forecast);
+  const forecastEnd=new Date(second);
+  forecastEnd.setUTCMonth(forecastEnd.getUTCMonth()+2);
+  if (forecastEnd.getTime()!==third.getTime()) return null;
+  second.setUTCMonth(second.getUTCMonth()+1);
+  // Remove month one from the three-month change, then split the rest equally in log changes.
+  const threeMonthLog=Math.log1p(forecast.value/100)/4;
+  const rate=100*Math.expm1((threeMonthLog-Math.log1p(nowcast.value/100))/2);
+  return {second,third,rate};
+}
 
 // Use unrounded levels for the diagram and for both directions of the calculator.
 export function diagram(period,result) {
@@ -185,6 +199,7 @@ export function mount(container,snapshot,request,onClose) {
         <dl id="qi-references" hidden>
           <div id="qi-nowcast" hidden><dt>Monthly nowcast</dt><dd></dd></div>
           <div id="qi-forecast" hidden><dt>3-month forecast</dt><dd></dd></div>
+          <div id="qi-implied" hidden><dt>Implied monthly rates</dt><dd></dd></div>
         </dl>
         <div class="qi-key"><span id="qi-index"></span><span>Quarterly averages</span></div>
         <div class="qi-grid qi-averages">
@@ -201,6 +216,7 @@ export function mount(container,snapshot,request,onClose) {
       <p id="qi-validation" role="status" hidden></p>
       <details><summary>Calculation &amp; source</summary>
         <p id="qi-methodology"></p>
+        <p>Implied rates are equal in months two and three so that, combined with the nowcast, they match the three-month barometer forecast.</p>
         <p>Monthly assumptions compound from the last published index. Q/Q compares the average price index in each quarter. The annualized rate compounds that change over four quarters. Assumptions are illustrative.</p>
       </details>
     </div>`;
@@ -254,10 +270,14 @@ export function mount(container,snapshot,request,onClose) {
       [nowcast,reference?.nowcast,"","m/m"],
       [forecast,reference?.forecast,"Through ","annualized"]
     ]) {
-      const date=Date.parse(estimate?.period+"-01T00:00:00Z");
-      row.hidden=!Number.isFinite(date) || !Number.isFinite(estimate?.value);
+      const date=referenceDate(estimate);
+      row.hidden=!Number.isFinite(date.getTime()) || !Number.isFinite(estimate?.value);
       row.querySelector("dd").textContent=row.hidden?"":`${prefix}${referenceMonth.format(date)} · ${format(estimate.value)}% ${units}`;
     }
+    const implied=impliedMonthlyRates(reference?.nowcast,reference?.forecast);
+    get("implied").hidden=!implied;
+    get("implied").querySelector("dd").textContent=implied?
+      `${referenceMonth.format(implied.second)} & ${referenceMonth.format(implied.third)} · ${format(implied.rate)}% m/m each`:"";
     get("references").hidden=nowcast.hidden && forecast.hidden;
     scale=null;
     lastResult=null;

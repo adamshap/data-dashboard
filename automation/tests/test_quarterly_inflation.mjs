@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {calculate,quarter,parse,diagram} from "../../assets/quarterly-inflation.mjs";
+import {calculate,quarter,parse,diagram,impliedMonthlyRates} from "../../assets/quarterly-inflation.mjs";
 
 const dates=["2026-07","2026-08","2026-09","2026-10","2026-11","2026-12"];
 const levels=[130.148,130.505,130.929,131.312,131.7,132];
@@ -70,4 +70,16 @@ for (const text of ["pi","inf","plot PI","show personal income","title this pi c
 assert.equal(parse("what would get us to 3% core PCE this quarter?").target,3);
 assert.equal(parse("convert monthly CPI to quarterly").measure,"cpi");
 assert.equal(parse("quarterly CPI calculator 0.5% q/q").annualized,false);
+
+for (const first of [-.5,0,.4]) for (const annualized of [-3,0,4]) {
+  const path=impliedMonthlyRates({period:"2026-11",value:first},{period:"2027-01",value:annualized});
+  assert.equal(path.second.toISOString().slice(0,7),"2026-12");
+  assert.equal(path.third.toISOString().slice(0,7),"2027-01");
+  const rebuilt=100*(((1+first/100)*(1+path.rate/100)**2)**4-1);
+  assert.ok(Math.abs(rebuilt-annualized)<1e-10);
+}
+assert.equal(impliedMonthlyRates({period:"2026-12",value:.2},{period:"2027-01",value:4}),null);
+assert.equal(impliedMonthlyRates({period:"2026-11",value:.2},{period:"2027-02",value:4}),null);
+assert.equal(impliedMonthlyRates({period:"2026-11",value:null},{period:"2027-01",value:4}),null);
+assert.equal(impliedMonthlyRates({period:"2026-11",value:.2},{period:"2027-01",value:-100}),null);
 console.log(checks+" forward/inverse checks passed");
