@@ -91,6 +91,31 @@ class DetailTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"later month"):
                 carry_forward(path,{})
 
+    def test_recalculated_pce_history_keeps_only_the_ppi_move(self):
+        from unittest.mock import patch
+        key = "core/now"
+        base = dict(period="2026-11", modelVersion="e744929150db45ec469d", value=.207635757478,
+                    terms={"ppi":.207635757478}, drivers=[],
+                    updates=[["2026-12-16T01:00:00Z",.207636]],
+                    releases={"commodity_wti":"2026-11-30", "commodity_brent":"2026-11-30", "ppi":"2026-11"})
+        with tempfile.TemporaryDirectory() as folder, patch("dial_details.datetime") as clock:
+            clock.now.return_value = datetime(2026,12,16,2,tzinfo=timezone.utc)
+            path = Path(folder)/"details.json"
+            def publish(row, old):
+                path.write_text(json.dumps({key:row}))
+                carry_forward(path,{key:old})
+                return json.loads(path.read_bytes())[key]
+            restored = publish(base,base)
+            self.assertEqual([v for _,v in restored["updates"]],[.21492,.207636])
+            self.assertEqual(restored["drivers"],[["Producer price release",-.007284]])
+            self.assertEqual(restored["recalculatedThrough"], restored["updates"][-1][0])
+            self.assertEqual(publish(base,restored),restored)
+            new = dict(base, value=.22, terms={"ppi":.22}, releases={**base["releases"],"pce":"2026-11"})
+            updated = publish(new,restored)
+            self.assertEqual([v for _,v in updated["updates"]],[.21492,.207636,.22])
+            self.assertEqual(updated["recalculatedThrough"],restored["recalculatedThrough"])
+            self.assertEqual(len(publish(dict(base,period="2026-12"),restored)["updates"]),1)
+
     def test_six_noninflation_dials_only_record_released_inputs(self):
         from dial_details import record_inputs
         root = Path(__file__).resolve().parents[2]

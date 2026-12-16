@@ -244,6 +244,24 @@ def has_later_oil(row):
                for key, stamp in row.get("releases", {}).items())
 
 
+def restore_monthly_comparison(key, row, old, replay, before, after):
+    # The replay uses each day's archived inputs with the corrected oil cutoff.
+    # Seed it only when the current published value matches the verified endpoint.
+    pair = replay["readings"].get(key)
+    if (pair and row["period"] == replay["period"]
+            and row["modelVersion"] == replay["modelVersion"]
+            and round(row["value"], 6) == pair[-1]
+            and len(row["updates"]) == 1 and row["updates"][-1][0] >= after
+            and row["releases"].get("ppi") == replay["period"]
+            and all(row["releases"].get(k) == replay["oil_through"]
+                    for k in ("commodity_wti", "commodity_brent"))):
+        row["updates"] = [[before, pair[0]], [after, pair[1]]]
+        row["drivers"] = [["Producer price release", round(pair[1] - pair[0], 6)]]
+        row["recalculatedThrough"] = after
+    elif old.get("recalculatedThrough") and row["updates"][:2] == old["updates"][:2]:
+        row["recalculatedThrough"] = old["recalculatedThrough"]
+
+
 def carry_forward(path, previous, labels=None):
     """Advance from the last public release, ignoring failed or cancelled builds."""
     rows = json.loads(path.read_bytes())
@@ -286,7 +304,12 @@ def carry_forward(path, previous, labels=None):
             continue
         changes={k:after.get(k,0)-before.get(k,0) for k in before.keys() | after.keys()}
         row["drivers"] = summarize(changes, labels or {}, points[-1][1]-points[-2][1])
+    folder = Path(__file__).parent
+    replay = json.loads((folder / "dial-dec15.json").read_bytes())
+    baseline = json.loads((folder / "dial-baseline.json").read_bytes())
     for key, row in rows.items():
+        restore_monthly_comparison(key, row, previous.get(key, {}), replay["recalculated_monthly"],
+                                   baseline["observedUTC"], replay["observedUTC"])
         if key.endswith("/now") and has_later_oil(row):
             raise ValueError("Monthly forecast used oil prices from a later month for " + key)
         if not row.get("updates") or row["updates"][-1][1] != round(row["value"], 6):

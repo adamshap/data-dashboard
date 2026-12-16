@@ -86,6 +86,12 @@
     const date=document.createElement("span"),value=document.createElement("strong");
     caption.append(date,value);
     host.replaceChildren(svg,caption);
+    if (row.recalculatedThrough) {
+      const note=document.createElement("p");
+      note.className="note";
+      note.textContent=day.format(dates[0])+"–"+day.format(new Date(row.recalculatedThrough))+" recalculated from archived releases.";
+      host.append(note);
+    }
     let active=last;
     function show(i) {
       active=Math.max(0,Math.min(last,i));
@@ -217,7 +223,9 @@
         const dates=pair.map(([stamp])=>new Date(stamp));
         const sameDay=day.format(dates[0])===day.format(dates[1]);
         const clock=publicationTime({hour:"numeric",minute:"2-digit"});
-        line(comparison,sameDay?"Published (PT)":"Published",target);
+        const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
+        const comparisonLabel=recalculated ? "Recalculated" : "Published";
+        line(comparison,comparisonLabel+(sameDay?" (PT)":""),target);
         pair.forEach(([,value],i)=>{
           const label=day.format(dates[i])+(sameDay?" · "+clock.format(dates[i]):"");
           line(comparison,label,amount(value,false,true));
