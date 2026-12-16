@@ -88,6 +88,8 @@ jobs:
           python automation/companion_dashboards.py --output _site
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Render first-screen heat maps from this release
+        run: python automation/stage_heatmaps.py --channel chrome --site _site
       - name: Check dashboard navigation stability
         run: |
           python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json

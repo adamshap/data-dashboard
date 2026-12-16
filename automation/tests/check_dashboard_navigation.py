@@ -9,6 +9,15 @@ from playwright.sync_api import expect, sync_playwright
 from check_chart_genie_requests import SITE, route_site, wait_for_release
 
 TRACE = """localStorage.setItem('skipgc','t');window.layoutShifts=[];
+window.emptyHeatmapFrames=0;
+requestAnimationFrame(function checkHeatmap() {
+  const table=document.getElementById('heatmap-body');
+  if (table && table.closest('table').getBoundingClientRect().top < innerHeight) {
+    if (!table.querySelector('.heatmap-row')) window.emptyHeatmapFrames++;
+    if (table.querySelector('.heatmap-row:not([inert])')) return;
+  }
+  if (performance.now()<3000) requestAnimationFrame(checkHeatmap);
+});
 new PerformanceObserver(list=>{for(const entry of list.getEntries())
   if(!entry.hadRecentInput)window.layoutShifts.push(entry.value);
 }).observe({type:'layout-shift',buffered:true});"""
@@ -17,8 +26,17 @@ SNAPSHOT = """() => ({
   period:document.querySelector('#heatmap-period').textContent,
   bounds:[...document.querySelectorAll('.barometer-grid,.heatmap-scroll')].map(n=>({top:n.getBoundingClientRect().top,height:n.getBoundingClientRect().height})),
   dials:[...document.querySelectorAll('.barometer-instrument')].map(n=>!n.hidden),
+  emptyHeatmapFrames:window.emptyHeatmapFrames,
   cls:window.layoutShifts.reduce((a,b)=>a+b,0)
 })"""
+
+
+def first_rows(page):
+    """Compare the actual visible labels, numbers, dates and colors across startup."""
+    return page.locator("#heatmap-body .heatmap-row").evaluate_all("""rows =>
+      rows.slice(0,12).map(row => [row.cells[0].textContent,
+        ...[...row.querySelectorAll('.heatmap-cell')].filter(cell=>cell.getClientRects().length)
+          .map(cell => [cell.textContent,cell.style.backgroundColor,cell.style.color])])""")
 
 
 def check_needle_motion(browser, root):
@@ -402,9 +420,14 @@ def main():
             if args.site:static_context.route(SITE+'**',serve)
             static_page=static_context.new_page()
             static_readings={}
+            previews={}
             for label,file in [('Inflation','index.html'),('Real activity','spending.html'),('Labor market','labor.html')]:
                 static_page.goto(SITE+file,wait_until='load')
                 static_page.evaluate('document.fonts.ready')
+                previews[label]=first_rows(static_page)
+                columns = 3 if width <= 640 else 15
+                assert len(previews[label]) == 12 and all(len(row) == columns for row in previews[label]), (
+                    label, view, 'missing first-screen heat map or incorrect responsive columns')
                 static_readings[label]=static_page.locator('.barometer-reading').all_inner_texts()
                 assert static_page.locator('.barometer-instrument:visible').count()==3, label+' must show all dials without JavaScript'
             static_context.close()
@@ -415,10 +438,12 @@ def main():
                     with page.expect_navigation(wait_until='domcontentloaded'):
                         page.get_by_role('link',name=label,exact=True).click()
                 initial=page.evaluate(SNAPSHOT)
-                page.wait_for_function("document.querySelector('#heatmap-body').children.length>0 && [...document.querySelectorAll('.barometer-instrument')].every(n=>!n.hidden)",timeout=30000)
+                page.wait_for_function("document.querySelector('#heatmap-body .heatmap-row:not([inert])') && [...document.querySelectorAll('.barometer-instrument')].every(n=>!n.hidden)",timeout=30000)
                 page.evaluate('document.fonts.ready')
                 page.wait_for_timeout(200)
                 final=page.evaluate(SNAPSHOT)
+                assert final['emptyHeatmapFrames'] == 0, (label, view, 'heat map went blank')
+                assert first_rows(page) == previews[label], (label, view, 'first-screen rows changed during loading')
                 # The compact layout used to cut off the date below the current value.
                 final['datesFit']=page.locator('.heatmap-asof').evaluate_all("""dates =>
                     dates.length > 0 && dates.every(date => {
