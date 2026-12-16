@@ -394,6 +394,26 @@ def run_case(page, case, url):
         if (implied.inner_text()!="+1.49 pp" or
                 charts.locator('[data-legend="okunGap"]').inner_text()!="0.75 × log output gap"):
             return "miss", "Okun gap chart should use the selected coefficient in percentage points", None
+    if not problem and case.get("checkOkunGdpAdjustment"):
+        box=page.locator("#okun-calibrator")
+        closing_row=box.locator("#ok-rows tr").nth(5)
+        growth=closing_row.locator(".ok-gdp input")
+        rate=closing_row.locator(".ok-unemployment input")
+        arrow=closing_row.locator(".ok-gdp .ok-adjustment-arrow")
+        box.locator("#ok-coefficient").fill("0.5")
+        rate.fill("3.8")
+        if (arrow.inner_text()!="↑" or not arrow.is_visible() or
+                growth.get_attribute("aria-description")!="Raise GDP growth 3.32 pp to 5.32%"):
+            return "miss", "Okun should show the implied annualized GDP growth increase", growth.get_attribute("aria-description")
+        box.locator("#ok-unit").select_option("quarterly")
+        if growth.get_attribute("aria-description")!="Raise GDP growth 0.81 pp to 1.30%":
+            return "miss", "Okun GDP advice should use the selected GDP growth units", growth.get_attribute("aria-description")
+        rate.fill("4.6")
+        if arrow.inner_text()!="↓" or not arrow.is_visible():
+            return "miss", "Okun should flag GDP growth that exceeds the implied path", None
+        rate.fill("")
+        if arrow.is_visible():
+            return "miss", "Okun GDP advice requires unemployment for the same quarter", None
     if not problem and case.get("checkLatestBasket"):
         latest_is_visible = page.evaluate("""() => {
             const entry = chartAnalysis.at(-1);

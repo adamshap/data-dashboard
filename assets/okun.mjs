@@ -51,6 +51,14 @@ export function convertGap(value,from,beta) {
   return Number.isFinite(result)?result:null;
 }
 
+export function gdpGrowthAdjustment(growth,unemploymentResidual,beta,annualized) {
+  // Hold the previous GDP level and the fitted potential path fixed.
+  // A one-quarter change in log GDP is the unemployment residual / beta.
+  const logChange=(annualized?4:1)*unemploymentResidual/(100*beta);
+  const change=(100+growth)*Math.expm1(logChange);
+  return Number.isFinite(change) && growth+change>-100?change:null;
+}
+
 export function fit(path,{gap,kind="output",beta=.5,annualized=true,longU,longG,
                          half=8,horizon=12,history=0,edits=[],targetClosure=false}) {
   if (path.length<history+horizon || !Number.isFinite(gap) ||
@@ -620,7 +628,7 @@ export function mount(container,snapshot,request,onClose) {
         </div>
         <p><span id="ok-hint"></span> <button type="button" id="ok-undo" title="Undo the last u* or g* edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
         <table aria-label="Quarterly GDP growth, unemployment, fitted u* and annualized g*">
-          <thead><tr><th scope="col">Quarter</th><th scope="col">Real GDP<br>growth</th>
+          <thead><tr><th scope="col">Quarter</th><th scope="col" title="↑ Raise or ↓ lower GDP growth to match Okun’s law">Real GDP<br>growth</th>
             <th scope="col" title="↑ Raise or ↓ lower unemployment to match Okun’s law">Unemp.<br>rate</th>
             <th scope="col" title="Fitted natural rate of unemployment">u*</th>
             <th scope="col" title="Fitted annualized potential GDP growth">g*<br>annual</th></tr></thead>
@@ -746,8 +754,9 @@ export function mount(container,snapshot,request,onClose) {
     const row=rows.insertRow();
     const q=Number(start.value)+row.sectionRowIndex+1;
     row.dataset.period=String(q);
-    row.innerHTML='<th scope="row"></th><td><input '+numeric+'></td><td class="ok-unemployment"><input '+numeric+
-      '><span class="ok-adjustment-arrow" aria-hidden="true" hidden></span></td>'+
+    const forecasts=["ok-gdp","ok-unemployment"].map(name=>'<td class="ok-forecast-cell '+name+
+      '"><input '+numeric+'><span class="ok-adjustment-arrow" aria-hidden="true" hidden></span></td>').join("");
+    row.innerHTML='<th scope="row"></th>'+forecasts+
       '<td class="ok-estimate">—</td><td class="ok-estimate">—</td>';
     row.cells[0].textContent=quarter(q);
     fields(row).forEach((input,j)=>{
@@ -794,37 +803,47 @@ export function mount(container,snapshot,request,onClose) {
     return Number(value.toFixed(2))===value?fmt(value):value+"%";
   }
   let exportTable="";
-  function showAdvice(values,result,history,closing) {
+  function markAdjustment(field,value,delta,name) {
+    const cell=field.parentElement;
+    const arrow=cell.querySelector(".ok-adjustment-arrow");
+    const actionable=!field.readOnly && Number.isFinite(delta) && Math.abs(delta)>=.005;
+    arrow.hidden=!actionable;
+    if (!actionable) {
+      delete cell.dataset.adjustment;
+      cell.removeAttribute("title");
+      field.removeAttribute("aria-description");
+      return false;
+    }
+    cell.dataset.adjustment=delta>0?"raise":"lower";
+    arrow.textContent=delta>0?"↑":"↓";
+    const label=(delta>0?"Raise ":"Lower ")+name+" "+Math.abs(delta).toFixed(2)+" pp to "+fmt(value+delta);
+    cell.title=label;
+    field.setAttribute("aria-description",label);
+    return true;
+  }
+  function showAdvice(values,result,history,closing,beta) {
     const from=Number(start.value);
     const advice=get("advice");
+    const isAnnualized=annualized();
     let biggest=null;
     let terminal=null;
     get("trend-rows").innerHTML=Array.from(rows.rows,(row,i)=>{
       const q=from+i+1;
-      const input=values[i]?.[1];
+      const [growth,input]=values[i]??[];
       const fitted=result?result.fitted[i]:undefined;
-      // Only forecast unemployment can be changed. Compare u with the
-      // value implied by the current fitted u* and log output gap.
-      const field=fields(row)[1];
-      const delta=i>=history && !field.readOnly && Number.isFinite(input) &&
+      // The same gap between the fitted and input unemployment rates
+      // determines either adjustment at the current fit.
+      const delta=i>=history && Number.isFinite(input) &&
         fitted>=0 && fitted<=100?fitted-input:null;
-      const actionable=delta!==null && Math.abs(delta)>=.005;
-      const cell=field.parentElement;
-      const arrow=cell.querySelector(".ok-adjustment-arrow");
-      arrow.hidden=!actionable;
+      const [gdp,unemployment]=fields(row);
+      const growthDelta=delta!==null && Number.isFinite(growth)?
+        gdpGrowthAdjustment(growth,delta,beta,isAnnualized):null;
+      markAdjustment(gdp,growth,growthDelta,"GDP growth");
+      const actionable=markAdjustment(unemployment,input,delta,"unemployment");
       if (actionable) {
-        cell.dataset.adjustment=delta>0?"raise":"lower";
-        arrow.textContent=delta>0?"↑":"↓";
-        const label=(delta>0?"Raise":"Lower")+" unemployment "+Math.abs(delta).toFixed(2)+" pp to "+fmt(fitted);
-        cell.title=label;
-        field.setAttribute("aria-description",label);
         const entry={q,delta};
         if (!biggest || Math.abs(delta)>Math.abs(biggest.delta)) biggest=entry;
         if (q===closing) terminal=entry;
-      } else {
-        delete cell.dataset.adjustment;
-        cell.removeAttribute("title");
-        field.removeAttribute("aria-description");
       }
       if (!Number.isFinite(fitted)) return "";
       return "<tr><th scope='row'>"+quarter(q)+"</th><td>"+(input===null?"—":fmt(input))+
@@ -933,7 +952,7 @@ export function mount(container,snapshot,request,onClose) {
       get("gaps").textContent="Output "+signed(output)+"% · Unemployment "+
         (unemployment===null?"—":signed(unemployment)+" pp");
     }
-    showAdvice(values,result,history,closing);
+    showAdvice(values,result,history,closing,beta);
     prepareExport(values,result);
     Array.from(rows.rows).forEach((row,i)=>{
       const rates=result && result.rates[i];

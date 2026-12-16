@@ -283,6 +283,7 @@ def check(browser, root, width, screenshots):
     forecasts=panel.locator("#ok-rows tr")
     def rate(i,k):return forecasts.nth(i).locator("input.ok-rate").nth(k)
     last_ur=forecasts.last.locator('input:not(.ok-rate)').last
+    last_gdp=forecasts.last.locator(".ok-gdp input")
     reset=panel.locator("#ok-restore")
     expect(rate(-1,0)).to_be_disabled()
     expect(rate(-1,1)).to_be_disabled()
@@ -309,6 +310,7 @@ def check(browser, root, width, screenshots):
     expect(panel.locator("#ok-advice")).to_contain_text("Lower unemployment 0.40 pp")
     expect(last_ur).to_have_accessible_description("Lower unemployment 0.40 pp to 4.20%")
     expect(last_ur.locator("..").locator(".ok-adjustment-arrow")).to_have_text("↓")
+    expect(last_gdp.locator("..").locator(".ok-adjustment-arrow")).to_have_text("↓")
     expect(last_ur).to_have_value("4.6")
     cursor.press("End")
     expect(reading("negativeGap")).to_have_text("−0.40 pp")
@@ -316,6 +318,7 @@ def check(browser, root, width, screenshots):
     expect(reading("uStar")).to_have_text("4.20%")
     last_ur.fill("4.2")
     expect(last_ur.locator("..").locator(".ok-adjustment-arrow")).to_be_hidden()
+    expect(last_gdp.locator("..").locator(".ok-adjustment-arrow")).to_be_hidden()
     reset.click()
     expect(rate(0,0)).to_have_value("4.20%")
     expect(rate(0,1)).to_have_value("2.00%")
@@ -429,6 +432,8 @@ def check(browser, root, width, screenshots):
     expect(first).to_have_value("2.5")
     expect(trend.last.locator("th")).to_have_text(quarter(base+12))
     expect(trend.first.locator("th")).to_have_text(quarter(current-7))
+    assert panel.locator(".ok-gdp input[readonly]").count()>0
+    assert panel.locator(".ok-gdp:has(input[readonly])[data-adjustment]").count()==0
     panel.locator("#ok-trend summary").click()
     expect(us).to_be_visible()
     expect(growth).to_be_visible()
@@ -483,6 +488,7 @@ def check(browser, root, width, screenshots):
     expect(panel.locator("#ok-advice")).to_contain_text("Raise unemployment")
     expect(last_ur).to_have_accessible_description("Raise unemployment 0.70 pp to 4.20%")
     expect(last_ur.locator("..").locator(".ok-adjustment-arrow")).to_have_text("↑")
+    expect(last_gdp.locator("..").locator(".ok-adjustment-arrow")).to_have_text("↑")
     assert panel.locator(".ok-unemployment:has(input[readonly])[data-adjustment]").count()==0
     panel.locator("#ok-advice").click()
     expect(last_ur).to_be_focused()

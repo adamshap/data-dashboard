@@ -6,7 +6,7 @@
   {"group":"Breadth wording","request":"count of CPI components up at least 4 percent","result":{"series":["cpi_breadth_raw_ge4"]}},
   {"group":"Breadth wording","request":"share of PCE categories above 3%","result":{"series":["pce_breadth_raw_ge3"]}},
   {"group":"Okun calibrator","request":"Okun’s law calibrator","checkOkunSep":true,"checkOkunGapPeriod":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
-  {"group":"Okun calibrator","request":"okun calc","checkOkunPaths":true,"checkOkunCharts":true,"checkOkunGapAlignment":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","request":"okun calc","checkOkunPaths":true,"checkOkunCharts":true,"checkOkunGapAlignment":true,"checkOkunGdpAdjustment":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"Okun calculator","checkOkunHelp":{"exclude":"With GDP 1% above potential"},"checkOkunUndo":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"okun's law","checkOkunFit":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"open the Okun calculator","checkOkunTargets":true,"checkOkunExcel":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},

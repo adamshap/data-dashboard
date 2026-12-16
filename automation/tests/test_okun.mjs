@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
-import {fit,pastedCells,pastedForecast,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap} from "../../assets/okun.mjs";
+import {fit,pastedCells,pastedForecast,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
+for (const annualized of [false,true]) for (const beta of [.25,.5,.8]) {
+  for (const growth of [-2,0,2.4]) for (const residual of [-.4,0,.4]) {
+    const change=gdpGrowthAdjustment(growth,residual,beta,annualized);
+    const implied=100*beta*Math.log((100+growth+change)/(100+growth))/(annualized?4:1);
+    close(implied,residual);
+  }
+}
 for (const beta of [.2,.5,.8]) for (const output of [-6,-.25,0,1.920634,4]) {
   const unemployment=convertGap(output,"output",beta);
   close(unemployment,-beta*100*Math.log(1+output/100));
