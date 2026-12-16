@@ -376,13 +376,13 @@ def run_case(page, case, url):
     if not problem and case.get("checkOkunGapAlignment"):
         box=page.locator("#okun-calibrator")
         rate=box.locator("#ok-rows tr").nth(5).locator(".ok-unemployment input")
-        cell=rate.locator("..")
-        arrow=cell.locator(".ok-adjustment-arrow")
-        for value,direction,symbol in [("3.8","raise","↑"),("4.6","lower","↓"),("4.2",None,"")]:
+        cell=rate.locator("xpath=ancestor::td[1]")
+        label=cell.locator(".ok-adjustment-label")
+        for value,direction,text in [("3.8","raise","Too low"),("4.6","lower","Too high"),("4.2",None,"")]:
             rate.fill(value)
             if (cell.get_attribute("data-adjustment")!=direction or
-                    (direction and (not arrow.is_visible() or arrow.inner_text()!=symbol)) or
-                    (direction is None and arrow.is_visible())):
+                    (direction and (not label.is_visible() or label.inner_text()!=text)) or
+                    (direction is None and label.is_visible())):
                 return "miss", "Okun forecast cell should show the direction of adjustment", value
         box.locator("#ok-gap").fill("2")
         box.locator("#ok-cursor").press("Home")
@@ -399,20 +399,25 @@ def run_case(page, case, url):
         closing_row=box.locator("#ok-rows tr").nth(5)
         growth=closing_row.locator(".ok-gdp input")
         rate=closing_row.locator(".ok-unemployment input")
-        arrow=closing_row.locator(".ok-gdp .ok-adjustment-arrow")
+        label=closing_row.locator(".ok-gdp .ok-adjustment-label")
+        detail=closing_row.locator(".ok-gdp .ok-adjustment-detail")
+        wording=case["checkOkunGdpAdjustment"]
         box.locator("#ok-coefficient").fill("0.5")
         rate.fill("3.8")
-        if (arrow.inner_text()!="↑" or not arrow.is_visible() or
-                growth.get_attribute("aria-description")!="Raise GDP growth 3.32 pp to 5.32%"):
+        if (label.inner_text()!=wording["low"] or not label.is_visible() or
+                growth.get_attribute("aria-description")!="Too low by 3.32 pp. Implied value 5.32%."):
             return "miss", "Okun should show the implied annualized GDP growth increase", growth.get_attribute("aria-description")
         box.locator("#ok-unit").select_option("quarterly")
-        if growth.get_attribute("aria-description")!="Raise GDP growth 0.81 pp to 1.30%":
+        if growth.get_attribute("aria-description")!="Too low by 0.81 pp. Implied value 1.30%.":
             return "miss", "Okun GDP advice should use the selected GDP growth units", growth.get_attribute("aria-description")
         rate.fill("4.6")
-        if arrow.inner_text()!="↓" or not arrow.is_visible():
+        if label.inner_text()!=wording["high"] or not label.is_visible():
             return "miss", "Okun should flag GDP growth that exceeds the implied path", None
+        growth.focus()
+        if not detail.is_visible() or not detail.inner_text().startswith(wording["high"]+" by "):
+            return "miss", "Okun should show adjustment details when focusing GDP growth", None
         rate.fill("")
-        if arrow.is_visible():
+        if label.is_visible():
             return "miss", "Okun GDP advice requires unemployment for the same quarter", None
     if not problem and case.get("checkLatestBasket"):
         latest_is_visible = page.evaluate("""() => {

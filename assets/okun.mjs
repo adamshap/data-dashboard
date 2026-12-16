@@ -628,8 +628,8 @@ export function mount(container,snapshot,request,onClose) {
         </div>
         <p><span id="ok-hint"></span> <button type="button" id="ok-undo" title="Undo the last u* or g* edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
         <table aria-label="Quarterly GDP growth, unemployment, fitted u* and annualized g*">
-          <thead><tr><th scope="col">Quarter</th><th scope="col" title="↑ Raise or ↓ lower GDP growth to match Okun’s law">Real GDP<br>growth</th>
-            <th scope="col" title="↑ Raise or ↓ lower unemployment to match Okun’s law">Unemp.<br>rate</th>
+          <thead><tr><th scope="col">Quarter</th><th scope="col" title="GDP growth relative to the rate implied by Okun’s law">Real GDP<br>growth</th>
+            <th scope="col" title="Unemployment relative to the rate implied by Okun’s law">Unemp.<br>rate</th>
             <th scope="col" title="Fitted natural rate of unemployment">u*</th>
             <th scope="col" title="Fitted annualized potential GDP growth">g*<br>annual</th></tr></thead>
           <tbody id="ok-rows"></tbody>
@@ -755,7 +755,8 @@ export function mount(container,snapshot,request,onClose) {
     const q=Number(start.value)+row.sectionRowIndex+1;
     row.dataset.period=String(q);
     const forecasts=["ok-gdp","ok-unemployment"].map(name=>'<td class="ok-forecast-cell '+name+
-      '"><input '+numeric+'><span class="ok-adjustment-arrow" aria-hidden="true" hidden></span></td>').join("");
+      '"><div class="ok-forecast-input"><input '+numeric+'><span class="ok-adjustment-label" aria-hidden="true" hidden></span></div>'+
+      '<span class="ok-adjustment-detail" aria-hidden="true" hidden></span></td>').join("");
     row.innerHTML='<th scope="row"></th>'+forecasts+
       '<td class="ok-estimate">—</td><td class="ok-estimate">—</td>';
     row.cells[0].textContent=quarter(q);
@@ -803,22 +804,22 @@ export function mount(container,snapshot,request,onClose) {
     return Number(value.toFixed(2))===value?fmt(value):value+"%";
   }
   let exportTable="";
-  function markAdjustment(field,value,delta,name) {
-    const cell=field.parentElement;
-    const arrow=cell.querySelector(".ok-adjustment-arrow");
+  function markAdjustment(field,value,delta) {
+    const cell=field.closest("td");
+    const label=cell.querySelector(".ok-adjustment-label");
+    const detail=cell.querySelector(".ok-adjustment-detail");
     const actionable=!field.readOnly && Number.isFinite(delta) && Math.abs(delta)>=.005;
-    arrow.hidden=!actionable;
+    label.hidden=detail.hidden=!actionable;
     if (!actionable) {
       delete cell.dataset.adjustment;
-      cell.removeAttribute("title");
       field.removeAttribute("aria-description");
       return false;
     }
     cell.dataset.adjustment=delta>0?"raise":"lower";
-    arrow.textContent=delta>0?"↑":"↓";
-    const label=(delta>0?"Raise ":"Lower ")+name+" "+Math.abs(delta).toFixed(2)+" pp to "+fmt(value+delta);
-    cell.title=label;
-    field.setAttribute("aria-description",label);
+    label.textContent=delta>0?"Too low":"Too high";
+    const explanation=label.textContent+" by "+Math.abs(delta).toFixed(2)+" pp. Implied value "+fmt(value+delta)+".";
+    detail.textContent=explanation;
+    field.setAttribute("aria-description",explanation);
     return true;
   }
   function showAdvice(values,result,history,closing,beta) {
@@ -838,8 +839,8 @@ export function mount(container,snapshot,request,onClose) {
       const [gdp,unemployment]=fields(row);
       const growthDelta=delta!==null && Number.isFinite(growth)?
         gdpGrowthAdjustment(growth,delta,beta,isAnnualized):null;
-      markAdjustment(gdp,growth,growthDelta,"GDP growth");
-      const actionable=markAdjustment(unemployment,input,delta,"unemployment");
+      markAdjustment(gdp,growth,growthDelta);
+      const actionable=markAdjustment(unemployment,input,delta);
       if (actionable) {
         const entry={q,delta};
         if (!biggest || Math.abs(delta)>Math.abs(biggest.delta)) biggest=entry;
