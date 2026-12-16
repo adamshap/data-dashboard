@@ -1037,9 +1037,10 @@ function chartHeading() {
 }
 function valueScales(size, datasets = [], preferences = {}, labelSizes = {}) {
   const font={family:"Source Sans",size},items=seriesWithIds(selected,true);
+  const gridColor=chartGenie ? "#dce5eb" : "#edf0f2";
   const scales={
     y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},
-      grid:{color:c=>c.tick.value===0 ? "#b1bdc4" : "#edf0f2",tickWidth:1},ticks:{font}},
+      grid:{color:c=>c.tick.value===0 ? "#b1bdc4" : gridColor,tickWidth:1},ticks:{font}},
     sentiment:{axis:"y",display:items.some(s=>seriesAxis(s)==="sentiment"),position:"right",title:{display:true,text:items.some(s=>s.measure_type === "index") ? "Indexes (std. dev.)" : "Sentiment (std. dev.)",font},grid:{drawOnChartArea:false},ticks:{font}},
     ismi:{axis:"y",display:items.some(s=>seriesAxis(s)==="ismi"),position:"right",title:{display:true,text:"ISMI (share)",font},grid:{drawOnChartArea:false},ticks:{font}}
   };
@@ -1073,6 +1074,11 @@ function valueScales(size, datasets = [], preferences = {}, labelSizes = {}) {
     scale.beginAtZero=barAxes.has(id);
     const labelSize=labelSizes[id];
     if (labelSize) scale.ticks={...scale.ticks,font:{...font,size:Math.round(size*labelSize/12)}};
+  }
+  if (chartGenie && !scales.y.display) {
+    // Draw one grid even when every series uses an auxiliary axis.
+    const gridScale=Object.values(scales).find(scale=>scale.display);
+    if (gridScale) gridScale.grid={...scales.y.grid};
   }
   for (const [id,bounds] of Object.entries(barAxisBounds(datasets.filter(d => barAxes.has(d.yAxisID))))) {
     const ticks={...scales[id].ticks,...bounds.ticks};Object.assign(scales[id],bounds);scales[id].ticks=ticks;
