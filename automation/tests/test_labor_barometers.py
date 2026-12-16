@@ -29,6 +29,24 @@ class LaborBarometerTests(unittest.TestCase):
             series('vacancy_unemployment','Monthly',dict(reported=monthly),'2026-10'),
             series('unrate','Monthly',dict(reported=monthly),'2026-10')])
 
+    def test_quarterly_release_lags_match_the_actual_catalog(self):
+        from labor_barometers import publication_lag
+        data = json.loads((Path(__file__).resolve().parents[2]/'labor-data.json').read_bytes())
+        quarterly = [item for item in data["series"] if item["frequency"]=="Quarterly"]
+        for name, lag in (("Employment cost index",1), ("Usual weekly earnings",1), ("Productivity and costs",2)):
+            items = [item for item in quarterly if item["source"].endswith(name)]
+            self.assertTrue(items)
+            for item in items:
+                self.assertEqual(publication_lag(item), lag, item["id"])
+        fixture = self.fixture()
+        fixture["series"][0].update(id="ecicom",source="BLS \u00b7 Employment cost index")
+        dates, X, names, _ = inputs(fixture, '2026-12-01')
+        ix = dates.get_loc("2026-10")
+        col = names.index("ecicom:three:lag0")
+        september = fixture["series"][0]["rates"]["three"][fixture["dates"].index("2026-09")]
+        self.assertEqual(X[ix,col],september)
+        self.assertNotEqual(X[ix-1,col],september)
+
     def test_productivity_retries_repeated_403_then_recovers(self):
         from labor_barometers import fetch_productivity, PRODUCTIVITY_URL
         denied = HTTPError(PRODUCTIVITY_URL, 403, "Forbidden", {}, BytesIO())
