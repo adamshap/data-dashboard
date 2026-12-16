@@ -63,7 +63,7 @@
       return;
     }
     const lo=Math.min(...values),hi=Math.max(...values);
-    const digits=row.unit==="k"?1:row.unit==="V/U"||monthly||hi-lo<.01?3:2;
+    const digits=row.unit==="k"?1:row.unit==="V/U"||monthly||(hi!==lo && hi-lo<.01)?3:2;
     const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
     const rate=(n,precision=digits)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−")+suffix;
     const duration=dates[last]-dates[0];
@@ -223,7 +223,7 @@
         }
         const {unit}=row;
         const delta=pair[1][1]-pair[0][1];
-        let digits=unit==="k"?1:unit==="V/U" || monthly || Math.abs(delta)<.01?3:2;
+        let digits=unit==="k"?1:unit==="V/U" || monthly || (delta!==0 && Math.abs(delta)<.01)?3:2;
         digits=changeDigits(pair[0][1],pair[1][1],digits);
         if (unit==="pp" && release.drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
           digits=Math.max(3,digits);
@@ -245,7 +245,8 @@
           line(comparison,label,amount(value,false,true));
         });
         body.append(comparison);
-        line(body,"Change",amount(delta,true));
+        line(body,"Change",delta===0?"No change":amount(delta,true));
+        if (delta===0) return;
         for (const [label,change] of release.drivers) {
           if (Number(change.toFixed(digits))) line(body,label,amount(change,true));
         }

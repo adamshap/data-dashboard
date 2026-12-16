@@ -347,6 +347,30 @@ class DetailTests(unittest.TestCase):
         self.assertFalse(advanced_inputs(row(input_vintages={"payroll_consensus":"2026-12-20"},consensus=90),survey))
         self.assertTrue(advanced_inputs(row(input_vintages={"payroll_consensus":"2026-12-20"},consensus=85),survey))
 
+    def test_gdp_week_is_restored_only_from_the_matching_public_baseline(self):
+        archive = json.loads((Path(__file__).resolve().parents[1] / "gdp-dec16-history.json").read_bytes())
+        previous = {}
+        for key, reading in archive["readings"].items():
+            value = reading["value"]
+            previous[key] = dict(reading, drivers=[], modelInputs=True,
+                                 releases={"consensus":"2026-11-16"},
+                                 updates=[[archive["trackedSinceUTC"], value]])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "details.json"
+            path.write_text(json.dumps(previous), encoding="utf-8")
+            carry_forward(path, previous)
+            first = json.loads(path.read_bytes())
+            for key, row in first.items():
+                self.assertEqual(row["updates"], [[p["observedUTC"], row["value"]]
+                                                  for p in archive["publications"]])
+                self.assertEqual(row["drivers"], [])
+            carry_forward(path, first)
+            self.assertEqual(first, json.loads(path.read_bytes()))
+            different_version = {key: dict(row, modelVersion="later") for key, row in previous.items()}
+            path.write_text(json.dumps(different_version), encoding="utf-8")
+            carry_forward(path, different_version)
+            self.assertEqual(different_version, json.loads(path.read_bytes()))
+
     def test_updates(self):
         earlier = "2026-12-14T12:00:00Z"
         later = "2026-12-14T14:00:00Z"

@@ -1,0 +1,12 @@
+{
+  "publications": [
+    {"release": "48413233994-1", "observedUTC": "2026-12-09T22:04:00Z"},
+    {"release": "49860209221-1", "observedUTC": "2026-12-16T17:39:31Z"}
+  ],
+  "trackedSinceUTC": "2026-12-15T05:59:06Z",
+  "readings": {
+    "activity-barometer": {"period": "2026Q4", "modelVersion": "f2273ca0c8f81d216edb", "value": 2.398538},
+    "gdp-forecast-barometer": {"period": "2027Q1", "modelVersion": "b660bd911b1386f1bc7a", "value": 2.143051},
+    "gdp-year-forecast-barometer": {"period": "2027Q4", "modelVersion": "0e317cbca6cf7964d64b", "value": 2.152897}
+  }
+}

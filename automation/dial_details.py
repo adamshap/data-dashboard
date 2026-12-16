@@ -141,6 +141,19 @@ def restored_comparisons(previous=None):
             result[key]["drivers"] = [["Zillow rent update", round(value - end, 6)]]
         if stamp != replay["observedUTC"]:
             result[key]["replayed"] = True
+    # The same forecasts were public throughout Dec 9–16. Restore that
+    # comparison once, while each dial still has its initial tracking point.
+    gdp_week = json.loads((folder / "gdp-dec16-history.json").read_bytes())
+    for key, reading in gdp_week["readings"].items():
+        old = (previous or {}).get(key, {})
+        value = reading["value"]
+        if (old.get("updates") == [[gdp_week["trackedSinceUTC"], value]]
+                and old.get("period") == reading["period"]
+                and old.get("modelVersion") == reading["modelVersion"]
+                and round(old.get("value", 0), 6) == value):
+            result[key] = dict(period=reading["period"], modelVersion=reading["modelVersion"],
+                               updates=[[p["observedUTC"], value] for p in gdp_week["publications"]],
+                               drivers=[], replayed=True)
     return result
 
 
