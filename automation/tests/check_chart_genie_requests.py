@@ -784,6 +784,23 @@ def run_case(page, case, url, *, live=False):
             page.get_by_role("dialog", name="Save chart as PNG").get_by_role("button", name="Save PNG").click()
         if pending_download.value.failure():
             return "miss", "polynomial regression", "The chart PNG failed to export."
+    if not problem and case.get("checkSurveyTooltip"):
+        canvas = page.locator("#chart")
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+        bars = page.evaluate("""() => briefingView.model.lines.flatMap((line,i) => {
+            const points = chart.getDatasetMeta(2+i).data.filter(p=>Number.isFinite(p.y) && !p.skip);
+            return line.forecasts.map((f,j)=>({
+                x: points[j].x / chart.width, y: (points[j].y + points[j].base) / (2*chart.height),
+                expected: [line.label, f.term+"Y", f.estimate.toFixed(2), f.p25.toFixed(2),
+                           f.p75.toFixed(2), "Responses  "+f.n]
+            }));
+        })""")
+        for bar in bars:
+            page.mouse.move(box["x"] + bar["x"]*box["width"], box["y"] + bar["y"]*box["height"])
+            page.wait_for_function("""expected => chart.tooltip.opacity > 0 &&
+                expected.every(token=>JSON.stringify(chart.tooltip.body || []).includes(token))""",
+                arg=bar["expected"], timeout=4_000)
     if not problem and case.get("checkTradeGold"):
         field = page.locator("#chart-command")
         field.fill(case["request"])

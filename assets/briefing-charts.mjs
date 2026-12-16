@@ -362,6 +362,14 @@ function outlookConfig(model,exporting) {
   });
   const distribution={
     id:"spfIntervals",
+    afterDatasetsUpdate(chart) {
+      // Null bars otherwise participate in Chart.js index hit tests, including
+      // over the other measure's bar and over the historical lines.
+      for (const i of [2,3]) {
+        const values=chart.data.datasets[i].data;
+        chart.getDatasetMeta(i).data.forEach((bar,k)=>{bar.skip=!number(values[k]);});
+      }
+    },
     beforeDatasetsDraw({ctx,chartArea:a,scales:{x}}) {
       const split=x.getPixelForValue(boundary+1);
       ctx.save();
@@ -405,7 +413,7 @@ function outlookConfig(model,exporting) {
       plugins:{briefingLabels:{enabled:false},briefingRecessions:{flags:model.showRecessions?model.recessions:null},
         legend:{position:"bottom",onClick:()=>{},labels:{filter:item=>item.datasetIndex<2,
           boxWidth:12*scale,boxHeight:9*scale,padding:13*scale,font:{size:13*scale}}},
-        tooltip:{callbacks:{
+        tooltip:{filter:p=>number(p.raw),callbacks:{
           title:([p])=>p.dataIndex<boundary?monthLabel(model.dates[p.dataIndex]):model.date+" SPF",
           label:p=>{
             if (p.datasetIndex<2) return p.dataset.label+"  "+p.parsed.y.toFixed(2)+"%";
