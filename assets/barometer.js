@@ -38,12 +38,6 @@
     }).catch(error=>{detailsFile=null;throw error;});
   }
   const publicationTime=options=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",...options});
-  // A technical correction starts a separate sequence. Only show sequences
-  // with a confirmed release, and never draw a line across a correction.
-  function releasedSegments(row) {
-    const earlier=row.earlierSegments || [];
-    return row.updates.length>1 || !earlier.length ? [...earlier,row] : earlier;
-  }
   function changeDigits(a,b,digits) {
     if (a===b) return digits;
     while (digits<6 && (Number((b-a).toFixed(digits))===0 || a.toFixed(digits)===b.toFixed(digits))) digits++;
@@ -51,7 +45,7 @@
   }
   // Plot successive releases of one forecast, not the rolling backtest.
   function renderUpdates(host,row,monthly) {
-    const segments=releasedSegments(row);
+    const segments=[...(row.earlierSegments || []),row];
     const points=segments.flatMap(s=>s.updates);
     const dates=points.map(([stamp])=>Date.parse(stamp));
     const values=points.map(([,value])=>value);
@@ -95,8 +89,11 @@
     for (const [t,anchor] of [[dates[0],"start"],[dates[last],"end"]])
       draw("text",{x:x(t),y:118,"text-anchor":anchor},axis.format(t));
     if (duration>4*86400000) draw("text",{x:170,y:118,"text-anchor":"middle"},day.format(dates[0]+duration/2));
-    for (const segment of segments) draw("polyline",{points:segment.updates.map(([t,v])=>x(Date.parse(t))+","+y(v)).join(" "),
-      fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round"});
+    for (const segment of segments) {
+      // A new baseline is a visible point. Lines join only comparable readings.
+      if (segment.updates.length>1) draw("polyline",{points:segment.updates.map(([t,v])=>x(Date.parse(t))+","+y(v)).join(" "),
+        fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round"});
+    }
     for (const [i,t] of dates.entries()) draw("circle",{cx:x(t),cy:y(values[i]),r:2.4,fill:"currentColor"});
     const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
     const caption=document.createElement("div");
@@ -104,7 +101,6 @@
     const date=document.createElement("span"),value=document.createElement("strong");
     caption.append(date,value);
     host.replaceChildren(svg,caption);
-    if (segments.at(-1)!==row) host.append("Earlier data updates only.");
     let active=last;
     function show(i) {
       active=Math.max(0,Math.min(last,i));
@@ -215,8 +211,9 @@
         body.replaceChildren();
         const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
         const target=forward ? forecastPeriod(row.date,row.period,true) : period(row.period);
-        const release=releasedSegments(row).at(-1);
-        const pair=release.updates.slice(-2);
+        const pair=row.updates.slice(-2);
+        const newBaseline=pair.length===1 && Boolean(row.earlierSegments?.length);
+        if (newBaseline) pair.unshift(row.earlierSegments.at(-1).updates.at(-1));
         if (pair.length<2) {
           body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
           return;
@@ -225,7 +222,7 @@
         const delta=pair[1][1]-pair[0][1];
         let digits=unit==="k"?1:unit==="V/U" || monthly || (delta!==0 && Math.abs(delta)<.01)?3:2;
         digits=changeDigits(pair[0][1],pair[1][1],digits);
-        if (unit==="pp" && release.drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
+        if (unit==="pp" && row.drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
           digits=Math.max(3,digits);
         const amount=(n,signed=false,level=false)=>{
           const abs=Math.abs(n).toFixed(digits);
@@ -237,20 +234,25 @@
         const dates=pair.map(([stamp])=>new Date(stamp));
         const sameDay=day.format(dates[0])===day.format(dates[1]);
         const clock=publicationTime({hour:"numeric",minute:"2-digit"});
-        const recalculated=release.recalculatedThrough && pair[1][0]<=release.recalculatedThrough;
-        const comparisonLabel=release!==row ? "Earlier update" : recalculated ? "Recalculated" : "Published";
+        const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
+        const comparisonLabel=newBaseline ? "New forecast" : recalculated ? "Recalculated" : "Published";
         line(comparison,comparisonLabel+(sameDay?" (PT)":""),target);
         pair.forEach(([,value],i)=>{
-          const label=day.format(dates[i])+(sameDay?" · "+clock.format(dates[i]):"");
+          const prefix=newBaseline ? ["Previous · ","Current · "][i] : "";
+          const label=prefix+day.format(dates[i])+(sameDay?" · "+clock.format(dates[i]):"");
           line(comparison,label,amount(value,false,true));
         });
         body.append(comparison);
+        if (newBaseline) {
+          if (row.releases?.gdpnow_atlanta) line(body,"Current model","GDPNow blend");
+          return;
+        }
         line(body,"Change",delta===0?"No change":amount(delta,true));
         if (delta===0) return;
-        for (const [label,change] of release.drivers) {
+        for (const [label,change] of row.drivers) {
           if (Number(change.toFixed(digits))) line(body,label,amount(change,true));
         }
-        if (!release.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
+        if (!row.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
       } catch {
         if (expected===current) body.textContent=updates.textContent="Details unavailable for this reading.";
       }
