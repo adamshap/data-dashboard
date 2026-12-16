@@ -4,7 +4,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from check_chart_genie_requests import SITE, route_site, wait_for_release
+from check_chart_genie_requests import SITE, open_chart, route_site, wait_for_release
 
 
 CASES = (
@@ -38,10 +38,9 @@ def submit(page, command):
     assert outcome is None, (command, outcome)
 
 
-def check(page, case, url, mobile=False):
+def check(page, case, url, mobile=False, *, live=False):
     name, commands, canvas, axis = case
-    page.goto(url, wait_until="domcontentloaded")
-    page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length>=6")
+    open_chart(page, url, live=live)
     for command in commands:
         submit(page, command)
     locator = page.locator(canvas)
@@ -137,7 +136,7 @@ def main():
                 route_site(context, args.site.resolve())
             page = context.new_page()
             for case in (CASES[:1] if mobile else CASES):
-                check(page, case, url, mobile)
+                check(page, case, url, mobile, live=bool(args.release))
             if mobile:
                 check_mobile_horizons(page)
             context.close()
@@ -149,8 +148,7 @@ def main():
         if args.site:
             route_site(context, args.site.resolve())
         page = context.new_page()
-        page.goto(url, wait_until="domcontentloaded")
-        page.wait_for_function("chart?.data.datasets.length && appliedCatalogs.length>=6")
+        open_chart(page, url, live=bool(args.release))
         page.mouse.move(45, 80)
         toggle = page.locator("#series-label-toggle")
         for command, enabled in (

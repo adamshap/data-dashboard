@@ -5,7 +5,7 @@ import mimetypes
 from pathlib import Path
 from urllib.parse import unquote,urlsplit
 from playwright.sync_api import sync_playwright
-from check_chart_genie_requests import SITE,wait_for_release
+from check_chart_genie_requests import open_chart,SITE,wait_for_release
 
 ROOT=Path(__file__).resolve().parents[2]
 SNAPSHOT=r"""() => ({
@@ -102,8 +102,8 @@ def main():
                 if file.is_file() and file.suffix in ['.js','.mjs','.css']:route.fulfill(path=file,content_type=mimetypes.guess_type(file.name)[0] or 'text/javascript')
                 else:route.continue_()
             context.route(SITE+'**',overlay)
-        page=context.new_page();page.goto(SITE+'chart-genie.html'+('?release='+args.release if args.release else '?interaction-candidate=1'),wait_until='domcontentloaded')
-        page.wait_for_function("typeof chart!=='undefined'&&chart?.data.datasets.length&&appliedCatalogs.length>=10",timeout=90000)
+        page=context.new_page()
+        open_chart(page, SITE+'chart-genie.html'+('?release='+args.release if args.release else '?interaction-candidate=1'), live=bool(args.release))
         page.evaluate("reportChartSubmission=(text,status,reason)=>{window.__uiSubmission={text,status,reason};}")
         def submit(text):
             page.evaluate("t=>{window.__uiSubmission=null;const input=document.getElementById('chart-command');input.value=t;input.dispatchEvent(new Event('input',{bubbles:true}));input.form.requestSubmit();}",text)

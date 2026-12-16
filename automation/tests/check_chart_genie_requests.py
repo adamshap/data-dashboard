@@ -10,7 +10,7 @@ import time
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
-from playwright.sync_api import Error, sync_playwright
+from playwright.sync_api import Error, TimeoutError as BrowserTimeout, sync_playwright
 from chart_genie_test_plan import load_cases
 
 
@@ -43,6 +43,10 @@ SNAPSHOT = """async text => {
         } : null,
         choices: reply.choiceLabels || (reply.candidates || []).map(item => item.name),
         clarifies: Boolean(reply.clarification || reply.choiceKey || reply.completion || reply.stylePrompt),
+        spfOutlook: briefingView?.model.kind==="spfOutlook" && briefingView.model.dates.length===120 &&
+            rendered.length===4 && rendered.slice(0,2).every(d=>d.type==="line" && d.data.length===120) &&
+            rendered.slice(2).every(d=>d.type==="bar" && d.data.filter(Number.isFinite).length===3) &&
+            chart.isPluginEnabled('spfIntervals'),
         selected, rendered: rendered.map(line => line.seriesId),
         axes: rendered.map(line => line.yAxisID),
         stackMeans: rendered.filter(line => line.stack === "contributions").map(line => {
@@ -80,6 +84,7 @@ def check_result(result, expected):
     statements = {
         "series": (sorted(result["selected"]) == sorted(expected.get("series", []))
                    and set(result["rendered"]) == set(expected.get("series", []))),
+        "spfOutlook": result.get("spfOutlook") == expected.get("spfOutlook"),
         "selected": sorted(result["selected"]) == sorted(expected.get("selected", [])),
         "rendered": set(result["rendered"]) == set(expected.get("rendered", [])),
         "message": all(part in result["message"] for part in expected.get("message", [])),
@@ -126,7 +131,30 @@ def check_result(result, expected):
     return next((f"wrong {key}" for key in expected if not statements[key]), None)
 
 
-def run_case(page, case, url):
+def open_chart(page, url, *, live=False):
+    """Retry a transient live startup once, never retry a chart command or assertion."""
+    for attempt in range(2):
+        try:
+            response = page.goto(url, wait_until="domcontentloaded")
+            if response and response.status in (408, 429, 500, 502, 503, 504):
+                raise Error(f"Transient page status {response.status}")
+            page.wait_for_function("""async () => {
+                if (typeof initialReleaseCheck === 'undefined') return false;
+                await initialReleaseCheck;
+                return !!chart?.data?.datasets?.length && dashboardSources.every(s =>
+                    s.prefix === dataPrefix || appliedCatalogs.some(c => c.prefix === s.prefix));
+            }""", timeout=60_000)
+            return
+        except Error as error:
+            transient = isinstance(error, BrowserTimeout) or any(code in str(error) for code in (
+                'Transient page status', 'net::ERR_CONNECTION_RESET', 'net::ERR_NETWORK_CHANGED',
+                'net::ERR_TIMED_OUT', 'net::ERR_CONNECTION_TIMED_OUT', 'net::ERR_CONNECTION_CLOSED'))
+            if attempt or not live or not transient:
+                raise
+            print(f"Retrying live Chart Genie startup before submitting: {str(error).splitlines()[0]}", flush=True)
+
+
+def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
     if urlsplit(page.url).path.endswith("/chart-genie.html"):
@@ -135,8 +163,7 @@ def run_case(page, case, url):
                 window.removeEventListener("pagehide", rememberViewPreferences);
             sessionStorage.clear();
         }""")
-    page.goto(url, wait_until="domcontentloaded")
-    page.wait_for_function("typeof chart !== 'undefined' && chart?.data?.datasets?.length && appliedCatalogs.length >= 6", timeout=60_000)
+    open_chart(page, url, live=live)
     for request in case.get("setup", []):
         setup = page.evaluate(SNAPSHOT, request)
         if setup["error"] or setup["clarifies"]:
@@ -857,7 +884,7 @@ def main():
                     page.clock.set_fixed_time(datetime.fromisoformat(case["asOf"])
                                               if anchored else datetime.now(timezone.utc))
                 try:
-                    outcome, problem, detail = run_case(page, case, page_url)
+                    outcome, problem, detail = run_case(page, case, page_url, live=not args.site)
                 except Error as error:
                     outcome, problem, detail = "miss", "browser error", str(error).splitlines()[0]
                 counts[viewport][outcome] += 1

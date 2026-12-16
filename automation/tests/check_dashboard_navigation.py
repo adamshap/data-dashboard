@@ -165,8 +165,18 @@ def check_first_chart(browser, root, width):
     assert page.evaluate("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
     page.route('**/parser-worker.mjs*',lambda route:route.abort())
     page.unroute(SITE+labor)
+    # A gateway error during startup must not silently drop the labor catalog.
+    attempts = []
+    def labor_gateway(route):
+        attempts.append(1)
+        if len(attempts) == 1:
+            route.fulfill(status=502, body='Temporary outage')
+        else:
+            route.fulfill(path=root/labor, content_type='application/json')
+    page.route(SITE+labor, labor_gateway)
     page.reload(wait_until='domcontentloaded')
     page.evaluate('() => startup')
+    assert len(attempts) == 2 and page.evaluate('!missingChartCatalogs().length')
     command.fill('show core PCE')
     command.press('Enter')
     page.wait_for_function("parserUnavailable && selected.join()==='core' && chart.data.datasets[0].seriesId==='core'")

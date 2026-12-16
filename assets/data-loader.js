@@ -2,18 +2,23 @@
 (() => {
   "use strict";
   const pending=new Map();
-  async function download(url) {
-    let response;
-    try {
-      response=await fetch(url,{cache:"force-cache"});
-    } catch (error) {
-      if (error.name!=="TypeError") throw error;
+  async function download(url,cache="force-cache",decode=response=>response.json()) {
+    // A connection can drop during the body read, after a successful HTTP status.
+    for (let attempt=0;attempt<2;attempt++) {
+      try {
+        const response=await fetch(url,{
+          cache:attempt && cache!=="no-store" ? "reload" : cache,
+          signal:globalThis.AbortSignal?.timeout?.(20000)
+        });
+        if (response.ok) return await decode(response);
+        const error=Error("Data unavailable (HTTP "+response.status+")");
+        error.retry=[408,429,500,502,503,504].includes(response.status);
+        throw error;
+      } catch (error) {
+        if (attempt || !(error.retry || ["TypeError","TimeoutError","SyntaxError"].includes(error.name))) throw error;
+        if (typeof setTimeout==="function") await new Promise(resolve=>setTimeout(resolve,300));
+      }
     }
-    if (!response || [408,500,502,503,504].includes(response.status)) {
-      response=await fetch(url,{cache:"reload"});
-    }
-    if (!response.ok) throw Error("Data unavailable (HTTP "+response.status+")");
-    return response.json();
   }
   async function read(url) {
     if (!pending.has(url)) {
@@ -135,5 +140,5 @@
     });
     return {...native,dates,nativeDates:native.dates,series};
   }
-  window.DashboardData={load,ensure,combine};
+  window.DashboardData={load,ensure,combine,download};
 })();

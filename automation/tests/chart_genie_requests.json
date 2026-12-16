@@ -1,4 +1,11 @@
 [
+  {"group":"SPF inflation outlook","request":"cpi and pce inflation with forecasts","result":{"spfOutlook":true}},
+  {"group":"SPF inflation outlook","request":"Plot CPI vs PCE with the Philly Fed's 1, 5 and 10 year projections","result":{"spfOutlook":true}},
+  {"group":"SPF inflation outlook","request":"PCE & CPI incl SPF fcsts","result":{"spfOutlook":true}},
+  {"group":"SPF inflation outlook","request":"show the last 10 years of CPI and PCE plus forecasts","result":{"spfOutlook":true}},
+  {"group":"Release refresh","setup":["show initial jobless claims"],"request":"add continuing claims","result":{"series":["icsa","ccsa"]}},
+  {"group":"Release refresh","request":"labor share versus labor productivity","result":{"series":["prs85006173","productivity_nonfarm"]}},
+  {"group":"Release refresh","setup":["show CPI"],"request":"add real consumer spending","result":{"series":["cpi","real_pce"]}},
   {"group":"Release refresh","setup":["show us inflation pressures metrics"],"request":"quarterly core PCE calculator","result":{"calculator":{"measure":"core","mode":"months"}}},
   {"group":"Release refresh","request":"plot some indicators of financial conditions","result":{"series":["nfci","excess_bond_premium","treasury_10y_2y"]}},
   {"group":"Breadth wording","request":"number of categories increasing more than 3 pct. in PCE","result":{"series":["pce_breadth_raw_ge3"]}},

@@ -101,7 +101,7 @@ def read(source, timeout):
     alternate=api_csv(source,timeout)
     if alternate is not None:return alternate
     host = urlsplit(source.full_url).hostname
-    delays = (5, 15, None) if host in ("fred.stlouisfed.org", "apps.bea.gov") else (None,)
+    delays = (5, 15, None) if host in ("fred.stlouisfed.org", "apps.bea.gov", "oui.doleta.gov", "www.philadelphiafed.org") else (None,)
     for delay in delays:
         try:
             with request.urlopen(source, timeout=timeout) as response:

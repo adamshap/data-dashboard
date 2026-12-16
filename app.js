@@ -3068,6 +3068,9 @@ function drawBriefing() {
   const header=$("briefing-heading");
   if (!header) return false;
   header.hidden=!briefingView;
+  const outlook=briefingView?.model.kind==="spfOutlook";
+  $("spf-outlook-source").hidden=!outlook;
+  $("chart").parentElement.classList.toggle("spf-outlook",outlook);
   const presets=document.querySelector(".presets");
   if (presets) presets.hidden=Boolean(briefingView);
   if (!briefingView) {
@@ -3075,6 +3078,7 @@ function drawBriefing() {
     return false;
   }
   const {model,engine}=briefingView;
+  if (outlook) model.showRecessions=$("recessions").checked;
   $("briefing-title").textContent=chartText.title || model.title;
   $("briefing-subtitle").textContent=model.subtitle;
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
@@ -3087,6 +3091,7 @@ function drawBriefing() {
   $("empty-chart").hidden=true;
   $("chart-tooltip").hidden=true;
   $("chart-note").textContent=model.note+" Source: "+model.source+".";
+  $("chart-context-note").hidden=true;
   updateChartDownloadControls(true,[]);
   const canvas=$("chart");
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+". Values are available in the CSV download.");
@@ -3110,19 +3115,17 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
   try {
     await DashboardData.ensure(snapshot,engine.seriesIds(command));
     const source=command.kind==="components"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
-    const extra=source ? await fetch("assets/"+source+".json",{cache:"no-store"}).then(response=>{
-      if(!response.ok)throw Error("An input for this briefing chart is unavailable.");
-      return response.json();
-    }) : null;
+    const extra=source ? await DashboardData.download("assets/"+source+".json","no-store") : null;
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
     scatterView=undefined;displayedScatter=undefined;
     if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
-    if (newChart && command.kind==="headline") {
+    if (newChart && (command.kind==="headline" || command.kind==="spfOutlook")) {
       if (!await changeSelection(engine.seriesIds(command),{newChart:true})) throw Error("Could not load those series.");
     } else if (newChart) clearCustomChartText();
     briefingView={model,engine,command};
     draw();
+    if (command.kind==="spfOutlook") renderSources();
     return {message:model.title+" · "+model.date+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
 }
@@ -4310,7 +4313,9 @@ function readDashboardManifest(prefix,initial=false) {
       if (manifest) return Promise.resolve(manifest);
     }
   }
-  return fetch(prefix+"manifest.json?t="+Date.now(),{cache:"no-store"}).then(response=>{
+  const url=prefix+"manifest.json?t="+Date.now();
+  if (DashboardData.download) return DashboardData.download(url,"no-store");
+  return fetch(url,{cache:"no-store"}).then(response=>{
     if (!response.ok) throw Error("Manifest unavailable");
     return response.json();
   });
@@ -4324,6 +4329,10 @@ async function loadDashboardSnapshot(manifest,prefix,ids,initial) {
     const latest=await readDashboardManifest(prefix);
     return {manifest:latest,snapshot:await DashboardData.load(latest,prefix,ids)};
   }
+}
+function missingChartCatalogs() {
+  return dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie) &&
+    !appliedCatalogs.some(catalog=>catalog.prefix===source.prefix));
 }
 function refreshCommandCatalogs(initial=false) {
   if (!catalogRequest) {
@@ -4406,6 +4415,11 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   if (!next.series?.length || next.bea_through !== m.bea_through)
     throw Error("Incomplete data snapshot");
   const followLatest = !data || $("end").value === latest();
+  if (chartGenie && briefingView?.command.kind==="spfOutlook") {
+    const {engine,command}=briefingView;
+    briefingView.model=engine.makeModel(command,next,null,date=>Boolean(next.recessions?.periods.some(
+      p=>p.start<=date && date<p.end)));
+  }
   data = next;
   appliedCatalogs=catalogs;
   selected=pendingSelection || selected;
@@ -5141,7 +5155,8 @@ let initialReleaseCheck=startup;
 if (chartGenie) {
   // The HTML (including its embedded manifest) may predate the release.
   const checkRelease=async()=>{
-    if (document.visibilityState==="visible" && version!==(await readDashboardManifest(dataPrefix)).version)
+    if (document.visibilityState==="visible" &&
+        (!data || missingChartCatalogs().length || version!==(await readDashboardManifest(dataPrefix)).version))
       await refreshDashboard();
   };
   initialReleaseCheck=startup.then(checkRelease).catch(()=>{});
@@ -13099,10 +13114,12 @@ function initChartCommands() {
   function prepareCatalogs() {
     if (!catalogWarmup) {
       catalogWarmup=initialReleaseCheck.then(async()=>{
-        if (!data) return;
         includeCommandCatalogs=true;
-        if (appliedCatalogs.length<dashboardSources.filter(source=>source.prefix!==dataPrefix && (!source.genieOnly || chartGenie)).length) await load();
-      }).catch(error=>console.error("Chart series catalog unavailable",error));
+        if (!data || missingChartCatalogs().length) await load();
+      }).catch(error=>console.error("Chart series catalog unavailable",error)).finally(()=>{
+        // Never retain a failed warmup for the rest of the tab's lifetime.
+        if (!data || missingChartCatalogs().length) catalogWarmup=undefined;
+      });
     }
     return catalogWarmup;
   }
@@ -13178,6 +13195,15 @@ function initChartCommands() {
     return null;
   }
   async function handleSubmission(submitted) {
+    if (input.readOnly) return;
+    input.readOnly=true;
+    try {await prepareCatalogs();}
+    finally {input.readOnly=false;}
+    if (submitted!==input.value || input.readOnly) return;
+    if (!data) {
+      result.textContent="The data couldn’t load. Please try again.";
+      return;
+    }
     let calculator;
     try {calculator=await calculatorRequest(submitted);}
     catch (error) {

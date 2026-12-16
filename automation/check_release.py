@@ -58,7 +58,9 @@ barometer_state=root/'automation/barometer-state.json'
 spot_due=heatmap_oil_due(json.loads(HEATMAP_OIL_PATH.read_bytes()),now)
 oil_due=wti_refresh_due(json.loads(barometer_state.read_bytes()) if barometer_state.exists() else {},now)
 expectation_pending=ny_sce_needs_refresh(extra,now) or expectations_due(expectation_state,now) or not state.get('recessions') or release_dates_due(expectation_state,now) or not state.get('source_releases')
-pending=gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or ppi_pending or vintages_pending or cpi_contributions_pending or imports_pending or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or contributions_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
+spf_summary=json.loads((root/'automation/spf-inflation.json').read_bytes())
+spf_pending=spf_summary['survey'] != extra['exp_spf_cpi_1']['source_period']
+pending=spf_pending or gate['run_update'] or state['dallas_through'] < gate.get('expected_month','') or cpi_pending or ppi_pending or vintages_pending or cpi_contributions_pending or imports_pending or rents_need_refresh(extra,previous_month) or median_pending or sf_pending or contributions_pending or sd_pending or ismi_pending or nonhousing_pending or expectation_pending or os.environ.get('FORCE')=='true'
 print(json.dumps({**gate,'bls_expected':bls,'fetch_sources':pending,'check_wti':oil_due,'check_heatmap_oil':spot_due,'fetch_cpi_detail':detail_pending}))
 if os.environ.get('GITHUB_OUTPUT'):
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:

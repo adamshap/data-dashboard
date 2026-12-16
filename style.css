@@ -2132,6 +2132,9 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   font-size:.93rem;
 }
 .canvas-wrap.scatter-active { height:clamp(390px,48vw,545px); margin-top:.45rem; }
+.canvas-wrap.spf-outlook { height: clamp(320px, 34vw, 430px); }
+.canvas-wrap.spf-outlook ~ .range-group { display: none; }
+.range-options .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section.show-quarterly-inflation > :not(.chart-commands):not(#quarterly-inflation) {display:none!important}
 .chart-section.show-okun > :not(.chart-commands):not(#okun-calibrator) {display:none!important}

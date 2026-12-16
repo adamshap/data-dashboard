@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
-from check_chart_genie_requests import SITE,route_site,wait_for_release
+from check_chart_genie_requests import open_chart,SITE,route_site,wait_for_release
 
 
 def main():
@@ -17,8 +17,8 @@ def main():
         context.add_init_script("localStorage.setItem('skipgc','t')")
         context.route('**/*goatcounter*',lambda r:r.abort())
         if args.site:route_site(context,args.site.resolve())
-        page=context.new_page();page.goto(SITE+'chart-genie.html',wait_until='domcontentloaded')
-        page.wait_for_function("typeof chart!=='undefined'&&chart?.data.datasets.length&&appliedCatalogs.length>=10",timeout=90000)
+        page=context.new_page()
+        open_chart(page, SITE+'chart-genie.html', live=bool(args.release))
         page.evaluate("reportChartSubmission=(text,status,reason)=>{window.__uiSubmission={text,status,reason};}")
         field=page.locator('#chart-command')
         def submit(text=None):

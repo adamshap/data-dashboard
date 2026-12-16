@@ -97,6 +97,33 @@ assert.deepEqual(edit("17-19 avg",headline).years,["2017","2019"]);
 assert.equal(edit("through Sep26",parse("real wage bill")).end,"2026-09");
 const read=name=>JSON.parse(readFileSync(new URL("../../"+name,import.meta.url),"utf8"));
 const inflation=read("data.json"), weights=read("automation/cpi-contribution-weights.json");
+const outlook=parse("CPI and PCE inflation with forecasts");
+assert.equal(outlook?.kind,"spfOutlook");
+for (const lead of before) for (const request of ["PCE vs CPI with SPF forecasts","CPI & PCE outlook",
+    "consumer price index and personal consumption expenditures projections","CPI PCE fcsts"])
+  check(lead+request,outlook);
+for (const request of ["CPI vs PCE","CPI and PCE without forecasts","core PCE and core CPI forecasts",
+    "CPI and PCE nowcasts","CPI and PCE forecast errors","CPI forecast"])
+  assert.notEqual(parse(request)?.kind,"spfOutlook",request);
+const spf=read("automation/spf-inflation.json");
+const chart=makeModel(outlook,{...inflation,spf_inflation:spf},null,()=>false);
+assert.equal(chart.dates.length,120);
+assert.equal(csvRows(chart).length,247);
+for (const [i,key] of ["cpi","pce"].entries()) {
+  const {id,values,forecasts}=chart.lines[i];
+  const data=inflation.series.find(s=>s.id===id);
+  assert.deepEqual(values,chart.dates.map(date=>data.rates.year[inflation.dates.indexOf(date)]));
+  for (const {term,...f} of forecasts) {
+    assert.deepEqual(f,spf[key][term]);
+    assert.ok(Number.isFinite(f.estimate) && f.p25<=f.p75 && f.n>=5);
+  }
+}
+for (const exporting of [true,false]) {
+  const config=configuration(chart,exporting);
+  assert.deepEqual(config.data.datasets.map(d=>d.type),["line","line","bar","bar"]);
+  for (const [i,d] of config.data.datasets.slice(2).entries())
+    assert.deepEqual(d.data.filter(Number.isFinite),chart.lines[i].forecasts.map(f=>f.estimate));
+}
 const snapshot=makeModel(headline,inflation,weights);
 assert.equal(snapshot.groups.length,2);
 assert.equal(snapshot.title,"CPI trend bar chart");

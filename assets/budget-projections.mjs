@@ -12,7 +12,13 @@ const releaseLabel = vintage => vintage.startsWith("cbo") ? "CBO " + vintage.sli
 async function readFile(file, version) {
   const url = new URL(file, root);
   if (version) url.searchParams.set("v", version);
-  const response = await fetch(url, {cache:version ? "force-cache" : "no-cache"});
+  const cacheMode=version ? "force-cache" : "no-cache";
+  if (globalThis.DashboardData?.download)
+    return DashboardData.download(url,cacheMode,response=>decodeFile(response,version));
+  return decodeFile(await fetch(url, {cache:cacheMode}),version);
+}
+
+async function decodeFile(response,version) {
   if (!response.ok) throw Error("Projection archive unavailable (HTTP " + response.status + ")");
   if (!version) return response.json();
   const bytes = new Uint8Array(await response.arrayBuffer());

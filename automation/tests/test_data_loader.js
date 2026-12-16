@@ -31,7 +31,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
  const legacy=await loader.load({version:'legacy'},'',['old']);
  assert.equal(legacy.series[0].rates.year[0],2,'Older manifests retain their complete-snapshot fallback');
  assert.ok(calls.every(c=>c.cache==='force-cache'),'Only content/version-addressed payloads reuse the HTTP cache');
- for(const fault of [503,new TypeError('network')]){
+ for(const fault of [503,429,new TypeError('network'),new SyntaxError('truncated JSON'),Object.assign(Error('slow'),{name:'TimeoutError'})]){
   faults.push(fault);
   const start=calls.length;
   await Promise.all([loader.load(m,'',[]),loader.load(m,'',[])]);

@@ -60,6 +60,7 @@ def package(output):
     shutil.copy2(ROOT/'automation/cpi-contribution-weights.json',output/'assets/briefing-cpi-weights.json')
     inflation = output/'data.json'
     snapshot = json.loads(inflation.read_bytes())
+    snapshot['spf_inflation'] = json.loads((ROOT/'automation/spf-inflation.json').read_bytes())
     ensure_pce_month(snapshot)
     first_releases = load_first_releases()
     apply_ppi_dates(snapshot, first_releases)

@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from check_chart_genie_requests import SITE, route_site
+from check_chart_genie_requests import SITE, open_chart, route_site
 
 
 def check(browser, root, width, screenshots):
@@ -18,8 +18,7 @@ def check(browser, root, width, screenshots):
     page.set_default_timeout(10000)
     errors=[]
     page.on("pageerror",lambda error:errors.append(str(error)))
-    page.goto(SITE+"chart-genie.html",wait_until="domcontentloaded")
-    page.wait_for_function("typeof chart!=='undefined' && chart?.data?.datasets?.length && appliedCatalogs.length>=6")
+    open_chart(page, SITE+"chart-genie.html")
     chart_before=page.evaluate("JSON.stringify([selected, chart.data.datasets.map(d=>d.data)])")
     command=page.locator("#chart-command")
     command.fill("okun calc")

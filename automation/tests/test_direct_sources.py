@@ -92,6 +92,49 @@ class DirectSourceTests(unittest.TestCase):
             self.assertAlmostEqual(direct_activity.agency_series('INDPRO').iloc[-1],110)
             self.assertEqual(direct_activity.agency_series('TCU').iloc[-1],88)
 
+    def test_dol_retries_bad_gateway_but_not_missing_release(self):
+        from urllib.error import HTTPError
+        from fred_download import read
+        req=Request('https://oui.doleta.gov/press/2026/121026.pdf')
+        def failure(code):
+            return HTTPError(req.full_url,code,'unavailable',{},BytesIO())
+        with patch('fred_download.sleep') as pause, patch('fred_download.request.urlopen',
+                side_effect=[failure(502),TimeoutError(),BytesIO(b'pdf')]) as download:
+            self.assertEqual(read(req,40),b'pdf')
+            self.assertEqual(download.call_count,3)
+            self.assertEqual([c.args[0] for c in pause.call_args_list],[5,15])
+        with patch('fred_download.request.urlopen',side_effect=failure(404)) as download:
+            with self.assertRaises(HTTPError):
+                read(req,40)
+            download.assert_called_once()
+
+    def test_dol_outage_only_reuses_the_complete_release_due_today(self):
+        from tempfile import TemporaryDirectory
+        from urllib.error import HTTPError
+        from dol_claims import refresh
+        previous={'dates':['2026-10'], 'series':[
+            {'id':key,'levels':[200.],'through':'2026-10'} for key in ('icsa','ccsa')]}
+        state={'published':'2026-12-10','ICSA':{'2026-12-05':193000},
+               'CCSA':{f'2026-11-{day:02}':1661000 for day in (7,14,21,28)}}
+        def outage(url):
+            raise HTTPError(url,502,'bad gateway',{},BytesIO())
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'claims.json'
+            raw=json.dumps(state).encode()
+            path.write_bytes(raw)
+            values,dates=refresh(previous,outage,path,datetime(2026,12,17,8,29))
+            self.assertEqual(values['icsa'].iloc[-1],193000)
+            self.assertEqual(dates['ccsa']['period'],'2026-11')
+            self.assertEqual(dates['icsa']['date'],'2026-12-10')
+            self.assertEqual(path.read_bytes(),raw)
+            with self.assertRaises(HTTPError):
+                refresh(previous,outage,path,datetime(2026,12,17,8,30))
+            self.assertEqual(path.read_bytes(),raw)
+            del state['CCSA']['2026-11-28']
+            path.write_text(json.dumps(state))
+            with self.assertRaises(HTTPError):
+                refresh(previous,outage,path,datetime(2026,12,16))
+
     def test_dol_keeps_current_and_continued_claims_reference_weeks_distinct(self):
         pages=['8:30 A.M. (Eastern) Thursday, December 10, 2026',
             'UNEMPLOYMENT INSURANCE DATA FOR REGULAR STATE PROGRAMS\n'

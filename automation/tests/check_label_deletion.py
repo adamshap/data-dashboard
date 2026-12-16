@@ -3,7 +3,7 @@ import argparse,json,mimetypes
 from pathlib import Path
 from urllib.parse import unquote,urlsplit
 from playwright.sync_api import sync_playwright
-from check_chart_genie_requests import SITE,wait_for_release,route_site
+from check_chart_genie_requests import open_chart,SITE,wait_for_release,route_site
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--candidate-code',action='store_true');p.add_argument('--site',type=Path);p.add_argument('--release');p.add_argument('--channel',default='msedge');args=p.parse_args()
@@ -19,7 +19,8 @@ def main():
                 if f.is_file() and f.suffix in ['.js','.mjs','.css']:route.fulfill(path=f,content_type=mimetypes.guess_type(f.name)[0] or 'text/javascript')
                 else:route.continue_()
             context.route(SITE+'**',overlay)
-        page=context.new_page();page.goto(SITE+'chart-genie.html',wait_until='domcontentloaded');page.wait_for_function("typeof chart!=='undefined'&&chart?.data.datasets.length&&appliedCatalogs.length>=10",timeout=90000)
+        page=context.new_page()
+        open_chart(page, SITE+'chart-genie.html', live=bool(args.release))
         page.evaluate("reportChartSubmission=(text,status,reason)=>window.__submitted={text,status,reason}")
         def submit(text):
             page.evaluate("t=>{window.__submitted=null;const i=document.getElementById('chart-command');i.value=t;i.form.requestSubmit()}",text)

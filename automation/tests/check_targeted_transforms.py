@@ -2,7 +2,7 @@
 import argparse,json,math
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from check_chart_genie_requests import SITE,route_site,wait_for_release
+from check_chart_genie_requests import open_chart,SITE,route_site,wait_for_release
 
 SNAPSHOT="""() => ({start:document.getElementById('start').value,end:document.getElementById('end').value,selected:[...selected], lines:chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(d=>({
     key:d.isAnalysis?'analysis:'+d.label:d.seriesId,source:d.seriesId,analysis:Boolean(d.isAnalysis),
@@ -134,8 +134,8 @@ def main():
         browser=pw.chromium.launch(channel=args.channel);context=browser.new_context(viewport={'width':1280 if args.viewport=='desktop' else 390,'height':900})
         context.add_init_script("localStorage.setItem('skipgc','t')");context.route('**/*goatcounter*',lambda route:route.abort())
         if args.site:route_site(context,args.site.resolve())
-        page=context.new_page();page.goto(SITE+'chart-genie.html',wait_until='domcontentloaded')
-        page.wait_for_function("typeof chart!=='undefined'&&appliedCatalogs.length>=10",timeout=90000)
+        page=context.new_page()
+        open_chart(page, SITE+'chart-genie.html', live=bool(args.release))
         page.evaluate("reportChartSubmission=(text,status,reason)=>{window.__transformOutcome={text,status,reason};}")
         field=page.locator('#chart-command')
         def submit(text,status='worked'):

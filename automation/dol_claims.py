@@ -4,7 +4,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -52,6 +52,7 @@ def refresh(previous,get,state_path=STATE,now=None):
     if thursday==now.date() and now.hour*60+now.minute<510:thursday-=timedelta(days=7)
     state=json.loads(state_path.read_bytes()) if state_path.exists() else {'ICSA':{},'CCSA':{}}
     newest=None
+    cached=False
     # Initial bootstrap needs enough weekly observations for complete month means.
     for week in reversed(range(1 if state.get('published') else 6)):
         expected=thursday-timedelta(days=7*week)
@@ -59,9 +60,25 @@ def refresh(previous,get,state_path=STATE,now=None):
             stamp=expected-timedelta(days=offset)
             url=BASE+f'{stamp.year}/{stamp:%m%d%y}.pdf'
             try:raw=get(url)
-            except HTTPError as error:
-                if error.code==404:continue
-                raise
+            except (URLError, TimeoutError, ConnectionError) as error:
+                if isinstance(error, HTTPError):
+                    if error.code == 404:
+                        error.close()
+                        continue
+                    if error.code not in (429, 500, 502, 503, 504):
+                        raise
+                # Rechecks may reuse this exact release after network retries.
+                # A prior release (even from the same month) cannot fill a new week.
+                if (state.get('published') != stamp.isoformat() or
+                    any(max(state.get(code, {}), default='') != (expected-timedelta(days=lag)).isoformat()
+                        for code, lag in (('ICSA', 5), ('CCSA', 12)))):
+                    raise
+                if isinstance(error, HTTPError):
+                    error.close()
+                cached=True
+                newest=(stamp,url)
+                print(f'DOL unavailable; using verified claims release for {stamp}.', flush=True)
+                break
             pages=[p.extract_text(extraction_mode='layout') for p in PdfReader(BytesIO(raw)).pages[:5]]
             published,points=parse_text(pages)
             if published!=stamp or published>now.date():raise ValueError('DOL publication/vintage mismatch')
@@ -88,5 +105,6 @@ def refresh(previous,get,state_path=STATE,now=None):
         output[code.lower()]=values
         metadata[code.lower()]=dict(date=newest[0].isoformat(),url=newest[1],kind='Released',period=str(values.index[-1]))
     state['published']=newest[0].isoformat()
-    state_path.write_text(json.dumps(state,sort_keys=True)+'\n',encoding='utf-8')
+    if not cached:
+        state_path.write_text(json.dumps(state,sort_keys=True)+'\n',encoding='utf-8')
     return output,metadata
