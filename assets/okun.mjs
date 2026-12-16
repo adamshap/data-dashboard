@@ -372,7 +372,8 @@ export function chartPath(snapshot,from,baseU,path,fitResult,{history,gap,kind,b
   const points=[];
   function add(u,uStar) {
     points.push({q:from+points.length,y,yStar,u:u??null,uStar,
-      output:100*(y/yStar-1),negativeGap:Number.isFinite(u) && Number.isFinite(uStar)?uStar-u:null});
+      output:100*(y/yStar-1),okunGap:100*beta*Math.log(y/yStar),
+      negativeGap:Number.isFinite(u) && Number.isFinite(uStar)?uStar-u:null});
   }
   // A base quarter preceding the estimation sample has no fitted u*.
   add(baseU,history?null:fitResult.uStar);
@@ -401,13 +402,14 @@ function quarterCharts(root,base) {
     ["yStar","Potential GDP (Y*)",v=>"$"+v.toFixed(3)+"T"],
     ["u","Unemployment",fmt],
     ["uStar","Natural rate (u*)",fmt],
-    ["output","Output gap",v=>signed(v)+"%"],
+    ["okunGap","Okun-implied gap",v=>signed(v)+" pp"],
     ["negativeGap","u* − u",v=>signed(v)+" pp"]
   ];
-  const plots=[["y","yStar"],["u","uStar"],["output","negativeGap"]];
+  const plots=[["y","yStar"],["u","uStar"],["okunGap","negativeGap"]];
   const legend=keys=>keys.map(key=>{
     const label=series.find(s=>s[0]===key)[1];
-    return '<span class="ok-key ok-'+key+'"><span>'+label+'</span><strong data-value="'+key+'"></strong></span>';
+    return '<span class="ok-key ok-'+key+'"><span data-legend="'+key+'">'+label+
+      '</span><strong data-value="'+key+'"></strong></span>';
   }).join("");
   function band(keys) {
     return '<div class="ok-keys">'+legend(keys)+'</div><svg data-plot="'+keys[0]+
@@ -424,12 +426,13 @@ function quarterCharts(root,base) {
     <figure id="ok-levels" aria-label="Real and potential GDP, unemployment and the natural rate">
       ${band(plots[0])}${band(plots[1])}
     </figure>
-    <div class="ok-plot-head"><h4>Gaps</h4><span id="ok-gap-date"></span></div>
-    <figure id="ok-gap-plot" aria-label="Output gap and negative unemployment gap">${band(plots[2])}</figure>`;
+    <div class="ok-plot-head"><h4>Gaps (pp)</h4><span id="ok-gap-date"></span></div>
+    <figure id="ok-gap-plot" aria-label="Okun-implied and observed or forecast unemployment gaps">${band(plots[2])}</figure>`;
   const cursor=host.querySelector("#ok-cursor"),gapDate=host.querySelector("#ok-gap-date");
   const [prev,next]=host.querySelectorAll("button");
   const nodes=Array.from(host.querySelectorAll("svg"));
   const labels=Array.from(host.querySelectorAll("[data-value]"));
+  const impliedGapLabel=host.querySelector('[data-legend="okunGap"]');
   let points=[],closing,chosen,geometry=[],lastWidth=0;
   function inspect(q) {
     if (!points.length) return;
@@ -445,7 +448,7 @@ function quarterCharts(root,base) {
     series.forEach(([key,name,format],k)=>{
       const value=Number.isFinite(p[key])?format(p[key]):"—";
       labels[k].textContent=value;
-      descriptions.push(name+" "+value);
+      descriptions.push((key==="okunGap"?impliedGapLabel.textContent:name)+" "+value);
     });
     cursor.setAttribute("aria-valuetext",gapDate.textContent+", "+descriptions.join(", "));
     geometry.forEach(({line,dots,x,y,keys})=>{
@@ -541,12 +544,13 @@ function quarterCharts(root,base) {
   observer.observe(host);
   return {
     inspect,
-    update(data,target) {
+    update(data,target,beta) {
       if (target!==closing || !points.length) chosen=target;
       points=data;
       closing=target;
       host.hidden=!points.length;
       if (!points.length) {geometry=[];return;}
+      impliedGapLabel.textContent=beta+" × log output gap";
       cursor.setAttribute("aria-valuemin",points[0].q);
       cursor.setAttribute("aria-valuemax",points.at(-1).q);
       draw();
@@ -617,7 +621,7 @@ export function mount(container,snapshot,request,onClose) {
         <p><span id="ok-hint"></span> <button type="button" id="ok-undo" title="Undo the last u* or g* edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
         <table aria-label="Quarterly GDP growth, unemployment, fitted u* and annualized g*">
           <thead><tr><th scope="col">Quarter</th><th scope="col">Real GDP<br>growth</th>
-            <th scope="col">Unemp.<br>rate</th>
+            <th scope="col" title="↑ Raise or ↓ lower unemployment to match Okun’s law">Unemp.<br>rate</th>
             <th scope="col" title="Fitted natural rate of unemployment">u*</th>
             <th scope="col" title="Fitted annualized potential GDP growth">g*<br>annual</th></tr></thead>
           <tbody id="ok-rows"></tbody>
@@ -742,7 +746,9 @@ export function mount(container,snapshot,request,onClose) {
     const row=rows.insertRow();
     const q=Number(start.value)+row.sectionRowIndex+1;
     row.dataset.period=String(q);
-    row.innerHTML='<th scope="row"></th><td><input '+numeric+'></td><td><input '+numeric+'></td><td class="ok-estimate">—</td><td class="ok-estimate">—</td>';
+    row.innerHTML='<th scope="row"></th><td><input '+numeric+'></td><td class="ok-unemployment"><input '+numeric+
+      '><span class="ok-adjustment-arrow" aria-hidden="true" hidden></span></td>'+
+      '<td class="ok-estimate">—</td><td class="ok-estimate">—</td>';
     row.cells[0].textContent=quarter(q);
     fields(row).forEach((input,j)=>{
       const value=actual(q,j);
@@ -793,22 +799,37 @@ export function mount(container,snapshot,request,onClose) {
     const advice=get("advice");
     let biggest=null;
     let terminal=null;
-    get("trend-rows").innerHTML=result?result.fitted.map((fitted,i)=>{
+    get("trend-rows").innerHTML=Array.from(rows.rows,(row,i)=>{
       const q=from+i+1;
-      const input=values[i][1];
+      const input=values[i]?.[1];
+      const fitted=result?result.fitted[i]:undefined;
       // Only forecast unemployment can be changed. Compare u with the
       // value implied by the current fitted u* and log output gap.
-      const delta=i>=history && actual(q,1)===undefined && Number.isFinite(input) &&
+      const field=fields(row)[1];
+      const delta=i>=history && !field.readOnly && Number.isFinite(input) &&
         fitted>=0 && fitted<=100?fitted-input:null;
       const actionable=delta!==null && Math.abs(delta)>=.005;
+      const cell=field.parentElement;
+      const arrow=cell.querySelector(".ok-adjustment-arrow");
+      arrow.hidden=!actionable;
       if (actionable) {
+        cell.dataset.adjustment=delta>0?"raise":"lower";
+        arrow.textContent=delta>0?"↑":"↓";
+        const label=(delta>0?"Raise":"Lower")+" unemployment "+Math.abs(delta).toFixed(2)+" pp to "+fmt(fitted);
+        cell.title=label;
+        field.setAttribute("aria-description",label);
         const entry={q,delta};
         if (!biggest || Math.abs(delta)>Math.abs(biggest.delta)) biggest=entry;
         if (q===closing) terminal=entry;
+      } else {
+        delete cell.dataset.adjustment;
+        cell.removeAttribute("title");
+        field.removeAttribute("aria-description");
       }
+      if (!Number.isFinite(fitted)) return "";
       return "<tr><th scope='row'>"+quarter(q)+"</th><td>"+(input===null?"—":fmt(input))+
         "</td><td>"+fmt(fitted)+"</td><td>"+(actionable?signed(delta):"—")+"</td></tr>";
-    }).join(""):"";
+    }).join("");
     const suggestion=terminal??biggest;
     advice.hidden=!suggestion;
     if (!suggestion) return;
@@ -888,7 +909,7 @@ export function mount(container,snapshot,request,onClose) {
     // Keep the input columns still while a forecast is being corrected.
     const workspace=root.querySelector(".ok-workspace");
     if (points.length || path.length<=history) workspace.classList.toggle("ok-has-plots",!!points.length);
-    charts.update(points,closing);
+    charts.update(points,closing,beta);
     get("trend").hidden=!result;
     get("check").hidden=!result;
     if (result) {

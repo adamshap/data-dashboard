@@ -2156,6 +2156,13 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .ok-path :is(th,td):nth-last-child(-n+2) {width:18%;text-align:right}
 .ok-path :is(th,td):last-child {padding-right:0}
 .ok-path .ok-estimate {color:#205a84;font-weight:550}
+.ok-unemployment {position:relative}
+.ok-adjustment-arrow {position:absolute;inset-inline-start:8px;top:50%;transform:translateY(-50%);font-size:14px;font-weight:650;pointer-events:none}
+.ok-unemployment[data-adjustment] input {padding-inline-start:16px}
+.ok-path .ok-unemployment[data-adjustment="raise"] input {background:#edf6ef}
+.ok-path .ok-unemployment[data-adjustment="lower"] input {background:#faeef0}
+.ok-unemployment[data-adjustment="raise"] .ok-adjustment-arrow {color:#216643}
+.ok-unemployment[data-adjustment="lower"] .ok-adjustment-arrow {color:#922f38}
 .ok-rate-editor {display:flex;align-items:center;min-width:0}
 .ok-rate-editor .ok-rate {flex:1;min-width:0}
 .ok-rate-editor .ok-rate:focus-visible {outline-offset:-1px}
@@ -2223,7 +2230,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .ok-key {display:grid;grid-template-columns:17px auto;align-items:center;column-gap:5px}
 .ok-key:before {content:"";border-top:2px solid currentColor}
 .ok-key strong {grid-column:2;font-size:16px;font-weight:550}
-.ok-y,.ok-output {color:#17659c}
+.ok-y,.ok-okunGap {color:#17659c}
 .ok-yStar {color:#486882}
 .ok-u,.ok-negativeGap {color:#a45020}
 .ok-uStar {color:#946626}

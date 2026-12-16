@@ -201,6 +201,7 @@ for (const horizon of [2,4,7,12,16]) for (const annualized of [false,true]) {
   assert.equal(points.length,data.length+1);
   close(points[0].yStar,24.665201/1.012);
   close(points[0].output,1.2);
+  close(points[0].okunGap,100*opts.beta*Math.log1p(.012));
   close(points[horizon].negativeGap,-.4);
   close(points[horizon].output,result.closing.output);
   assert.equal(points[horizon].q,start+horizon);
@@ -210,7 +211,9 @@ for (const horizon of [2,4,7,12,16]) for (const annualized of [false,true]) {
     star*=(1+result.rates[i][1]/100)**.25;
     close(points[i+1].y,y);
     close(points[i+1].yStar,star);
-    close(points[i+1].negativeGap,result.rates[i][0]-u);
+    const point=points[i+1];
+    close(point.negativeGap,result.rates[i][0]-u);
+    close(point.negativeGap-point.okunGap,result.fitted[i]-u);
   }
 }
 const earlier={...fixed,gap:.3,kind:"unemployment",beta:.5,history:1,annualized:true,targetClosure:true};

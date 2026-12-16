@@ -368,11 +368,32 @@ def run_case(page, case, url):
             return charts.getClientRects().length>0 && curves.length===6 &&
                 curves.every(c=>c.getAttribute("d")?.includes("L")) &&
                 charts.querySelector("#ok-cursor").textContent===close.selectedOptions[0].text &&
-                charts.querySelector('[data-value="output"]').textContent==="0.00%" &&
+                charts.querySelector('[data-value="okunGap"]').textContent==="0.00 pp" &&
                 charts.querySelector('[data-value="negativeGap"]').textContent==="−0.60 pp";
         }""")
         if not inspected:
             return "miss", "Okun levels, signed gaps or closing quarter", inspected
+    if not problem and case.get("checkOkunGapAlignment"):
+        box=page.locator("#okun-calibrator")
+        rate=box.locator("#ok-rows tr").nth(5).locator(".ok-unemployment input")
+        cell=rate.locator("..")
+        arrow=cell.locator(".ok-adjustment-arrow")
+        for value,direction,symbol in [("3.8","raise","↑"),("4.6","lower","↓"),("4.2",None,"")]:
+            rate.fill(value)
+            if (cell.get_attribute("data-adjustment")!=direction or
+                    (direction and (not arrow.is_visible() or arrow.inner_text()!=symbol)) or
+                    (direction is None and arrow.is_visible())):
+                return "miss", "Okun forecast cell should show the direction of adjustment", value
+        box.locator("#ok-gap").fill("2")
+        box.locator("#ok-cursor").press("Home")
+        charts=box.locator("#ok-gap-plot")
+        implied=charts.locator('[data-value="okunGap"]')
+        if implied.inner_text()!="+0.99 pp":
+            return "miss", "Okun gap chart should use the default coefficient", implied.inner_text()
+        box.locator("#ok-coefficient").fill("0.75")
+        if (implied.inner_text()!="+1.49 pp" or
+                charts.locator('[data-legend="okunGap"]').inner_text()!="0.75 × log output gap"):
+            return "miss", "Okun gap chart should use the selected coefficient in percentage points", None
     if not problem and case.get("checkLatestBasket"):
         latest_is_visible = page.evaluate("""() => {
             const entry = chartAnalysis.at(-1);
