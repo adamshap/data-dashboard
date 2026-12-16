@@ -469,9 +469,11 @@ function chartInputIds(ids=selected, catalog) {
   const quarterParts=typeof chartRates==="undefined" ? [] : ids.filter(id=>chartRates[id]==="quarter");
   if (!catalog && !hasAnalysis && !quarterParts.length) return ids;
   const dependencies=hasAnalysis ? chartAnalysis.flatMap(item=>item.ids) : [];
-  const referenceIds=(catalog || data?.series || []).flatMap(item=>
+  // With no quarterly-contribution series the scan below cannot find anything.
+  const referenceIds=!quarterParts.length ? [] : (catalog || data?.series || []).flatMap(item=>
     quarterParts.includes(item.id) && contributionScope(item) ? [contributionTotalId(contributionScope(item))] : []);
-  return [...new Set([...ids,...dependencies,...referenceIds])].filter(id=>id && (!catalog || catalog.some(series=>series.id===id)));
+  const listed=id=>catalog===data?.series ? seriesWithIds([id]).length>0 : catalog.some(series=>series.id===id);
+  return [...new Set([...ids,...dependencies,...referenceIds])].filter(id=>id && (!catalog || listed(id)));
 }
 function quarterlyChart(ids=chartInputIds()) {
   if (ids.some(id=>isQuarterGrowthRate(chartRates[id])) ||
@@ -490,17 +492,20 @@ function quarterlyChart(ids=chartInputIds()) {
 }
 // Every series carrying one of the ids. The index belongs to one catalog
 // array, which is replaced rather than edited when data reloads.
-function seriesWithIds(ids) {
+function seriesWithIds(ids, catalogOrder=false) {
   const list=data.series,indexes=seriesWithIds.indexes ||= new WeakMap();
   let entry=indexes.get(list);
   if (!entry || entry.size!==list.length) {
-    const byId=new Map();
-    for (const item of list) {
+    const byId=new Map(),position=new Map();
+    for (const [index,item] of list.entries()) {
       const matches=byId.get(item.id);
       if (matches) matches.push(item); else byId.set(item.id,[item]);
+      position.set(item,index);
     }
-    indexes.set(list,entry={size:list.length,byId});
+    indexes.set(list,entry={size:list.length,byId,position});
   }
+  // In catalog order this returns what data.series.filter(s=>ids.includes(s.id)) returns.
+  if (catalogOrder) return [...new Set(ids)].flatMap(id=>entry.byId.get(id) || []).sort((a,b)=>entry.position.get(a)-entry.position.get(b));
   return ids.flatMap(id=>entry.byId.get(id) || []);
 }
 function asQuarterlySeries(s, dates) {
@@ -544,7 +549,7 @@ function asQuarterlySeries(s, dates) {
     horizon:s.measure_type==="published_finance" ? s.horizon : isIndexMeasure(s) ? "Quarterly average · index" : undefined};
 }
 function chartSeries(ids=selected) {
-  const items = ids.map(id => data.series.find(s => s.id === id));
+  const items = ids.map(id => seriesWithIds([id])[0]);
   return quarterlyChart() ? items.map(s => asQuarterlySeries(s, data.dates)) : items;
 }
 function chartDateLabel(date) {
@@ -609,7 +614,7 @@ function displaySeriesName(s, grouped = false) {
     const threshold={ge3:">=3%",ge4:">=4%",lt0:"<0%"}[s.id.split("_").at(-1)];
     return "Share of "+s.family+" categories with inflation "+threshold+", "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equally weighted");
   }
-  const activity={
+  const activity=displaySeriesName.activity ||= {
     census_idea:"Census index of economic activity (IDEA)",housing_permits:"Housing permits",housing_under_construction:"Units under construction",housing_completions:"Housing completions",housing_starts:"Housing starts",vehicle_assemblies:"U.S. vehicle assemblies",
     real_gdp_per_capita:"Real GDP per capita",real_gdi:"Real GDI",real_gdp_gdi_average:"Real GDP & GDI average",
     real_final_sales:"Real final sales of domestic product",real_income_ex_transfers:"Real personal income ex transfers",
@@ -631,7 +636,7 @@ function displaySeriesName(s, grouped = false) {
     bbscdi:"Beige Book · Supply chain disruptions",scb_sentiment:"Beige Book · Bottleneck sentiment",shortage:"Caldara et al. shortage index",gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
     consumer_sentiment:"Consumer sentiment (Michigan)",consumer_conditions:"Consumer current conditions (Michigan)",consumer_expectations:"Consumer expectations (Michigan)",business_conditions:"Business current activity",business_outlook:"Business activity outlook",business_capex_outlook:"Business capex outlook",news_sentiment:"News sentiment (SF Fed)"
   };
-  const inflation={stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
+  const inflation=displaySeriesName.inflation ||= {stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
   let name=activity[s.id] || inflation[s.id] || s.name;
   if (grouped && ["real_gdp","real_gdi","real_gdp_gdi_average","real_gdp_per_capita","real_final_sales","real_private_final","real_domestic_final","real_pce","real_residential"].includes(s.id)) {
     return (s.id === "real_residential" ? "Residential" : name) + " (NIPA)";
@@ -1031,7 +1036,7 @@ function chartHeading() {
   return {display:Boolean(chartText.title),text:chartText.title || "",font:{family:"Source Sans",size:20,weight:"500"}};
 }
 function valueScales(size, datasets = [], preferences = {}, labelSizes = {}) {
-  const font={family:"Source Sans",size},items=data.series.filter(s=>selected.includes(s.id));
+  const font={family:"Source Sans",size},items=seriesWithIds(selected,true);
   const scales={
     y:{display:items.some(s=>seriesAxis(s)==="y"),position:"left",title:{display:true,text:axisLabel("y"),font},
       grid:{color:c=>c.tick.value===0 ? "#b1bdc4" : "#edf0f2",tickWidth:1},ticks:{font}},
@@ -1211,19 +1216,16 @@ function responsiveTickLimit(width) {
   return width < 380 ? 3 : width < 640 ? 4 : 7;
 }
 function observationLabel(s) {
-  if (s.source_period) return /^\d{4}-\d{2}$/.test(s.source_period) ? new Date(s.source_period+"-15T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}) : s.source_period;
+  const months=observationLabel.months ||= new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+  if (s.source_period) return /^\d{4}-\d{2}$/.test(s.source_period) ? months.format(new Date(s.source_period+"-15T12:00:00Z")) : s.source_period;
   if (s.source_as_of?.length === 10)
-    return new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString("en-US", {
+    return (observationLabel.days ||= new Intl.DateTimeFormat("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
       timeZone: "UTC",
-    });
-  return new Date(s.through + "-15T12:00:00Z").toLocaleDateString("en-US", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+    })).format(new Date(s.source_as_of + "T12:00:00Z"));
+  return months.format(new Date(s.through + "-15T12:00:00Z"));
 }
 function renderSourceDates() {
   const catalogs=[{snapshot:data},...(typeof chartGenie!=="undefined" && chartGenie ? appliedCatalogs : [])];
@@ -1581,11 +1583,11 @@ function axisLabel(axis = "y") {
   const ids=chartInputIds();
   if (isLaborView()) {
     if (laborNormalized($("rate").value,axis)) return "Std. dev. (2016–2019)";
-    const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis),s=items[0];
+    const items=seriesWithIds(ids,true).filter(s=>seriesAxis(s) === axis),s=items[0];
     if (items.some(s=>selectedSeriesRate(s,$("rate").value) !== "level") && items.some(s=>s.measure_type === "labor_level") && items.some(s=>s.measure_type !== "labor_level")) return "Percent / percent change";
     return !s ? "Value" : selectedSeriesRate(s,$("rate").value) === "level" || s.measure_type === "labor_level" ? s.unit === "thousands" ? "Thousands" : s.level_unit : "Percent change";
   }
-  const items=data.series.filter(s=>ids.includes(s.id) && seriesAxis(s) === axis);
+  const items=seriesWithIds(ids,true).filter(s=>seriesAxis(s) === axis);
   if (typeof chartGenie!=="undefined" && chartGenie) {
     const units=[...new Set(items.filter(s=>selected.includes(s.id)).map(plottedUnit))];
     if (units.length) return units.join(" / ");
@@ -1613,9 +1615,7 @@ function axisLabel(axis = "y") {
   if (items.some(s=>s.unit === "billions")) return items.every(s=>s.unit === "billions") ? "Billions of chained 2017 dollars" : "Percent / billions of 2017 dollars";
   if (items.length && items.every(s=>s.measure_type === "utilization")) return "Percent of capacity";
   if (items.length && items.every(s=>s.measure_type === "gap")) return "% of potential GDP";
-  const units = data.series
-    .filter((s) => ids.includes(s.id) && seriesAxis(s) === axis)
-    .map((s) => s.unit === "pp");
+  const units = items.map((s) => s.unit === "pp");
   return units.length && units.every(Boolean)
     ? "Percentage points"
     : units.some(Boolean)
@@ -1626,10 +1626,10 @@ const format = (v) => (v === null || v === undefined ? "—" : v.toFixed(2));
 function visibleDates() {
   const items=chartSeries();
   if (items.length && items.every(s=>s.stock_closes) && !quarterlyChart() && !chartAnalysis.length) {
-    const days=new Map();
+    const days=new Map(),start=$("start").value,end=$("end").value;
     for (const s of items) for (const [day,value] of s.stock_closes) {
       const period=day.slice(0,7);
-      if (period<$("start").value || period>$("end").value) continue;
+      if (period<start || period>end) continue;
       if (!days.has(day)) days.set(day,{d:day,closes:{}});
       days.get(day).closes[s.id]=value;
     }
@@ -1949,7 +1949,7 @@ function renderPicker() {
     fieldset.dataset.family = family || name.split(" · ")[0];
     if (origin) fieldset.dataset.origin=origin;
     fieldset.append(legend);
-    const members=ids.map(id=>data.series.find(s=>s.id === id)).filter(Boolean);
+    const members=ids.map(id=>seriesWithIds([id])[0]).filter(Boolean);
     for (const {series:s,depth,parent} of heatmapHierarchy(members)) {
       const id=s.id;
       const label = document.createElement("label"),
@@ -1958,7 +1958,7 @@ function renderPicker() {
       if (parent) label.dataset.parent=parent;
       label.dataset.definition =
         s.name + " " + seriesLabel(s) + " " + (s.group || "") + " " + s.definition +
-        (parent ? " " + displaySeriesName(data.series.find(item=>item.id===parent)) : "") +
+        (parent ? " " + displaySeriesName(seriesWithIds([parent])[0]) : "") +
         (id === "pce_nonhousing_services" ? " supercore" : "") +
         (id === "cpi_oer" ? " OER" : "");
       input.type = "checkbox";
@@ -3419,28 +3419,26 @@ function draw() {
     $("chart-note").textContent += " Quarterly view; incomplete quarters omitted." +
       (items.some(s => s.aggregation === "BEA published quarterly levels") ? " PCE uses BEA quarterly data." : "") +
       (items.some(s => s.aggregation === "Quarterly average of monthly levels") ? " Other monthly measures use quarterly averages." : "");
-  if (data.series.some(s => selected.includes(s.id) && isIndexMeasure(s)))
+  if (seriesWithIds(selected).some(s => isIndexMeasure(s)))
     $("chart-note").textContent += " Indexes use standard deviations from 2016–2019; the CSV uses published values.";
   if (selected.includes("real_retail") && ["year", "reported"].includes(selectedSeriesRate(items.find(s=>s.id==="real_retail"),rate)))
     $("chart-note").textContent += " Real retail gaps reflect missing October 2025 CPI used in the deflator.";
-  if (data.series.some(s => selected.includes(s.id) && s.price_basis === "Nominal"))
+  if (seriesWithIds(selected).some(s => s.price_basis === "Nominal"))
     $("chart-note").textContent += " Nominal manufacturing series include price changes.";
-  if (data.series.some(s => selected.includes(s.id) && s.price_basis === "PPI-adjusted estimate"))
+  if (seriesWithIds(selected).some(s => s.price_basis === "PPI-adjusted estimate"))
     $("chart-note").textContent += " PPI-adjusted manufacturing series are volume estimates using broad price indexes.";
   if (selected.includes("output_gap")) $("chart-note").textContent += " Output gap: % of CBO potential GDP; not a growth rate.";
   if (items.some(s=>quantityChartDivisor(s) !== 1)) $("chart-note").textContent += " Housing quantities are converted to millions on this chart to match the vehicle-assembly scale.";
   if (items.some(s=>s.measure_type === "real_flow")) $("chart-note").textContent += " Dollar flows are in billions of chained 2017 dollars at annual rates, not percentage growth.";
   if (selected.some(id => ["tfp", "tfp_util"].includes(id))) $("chart-note").textContent += " SF Fed TFP uses log growth rates.";
   if (selected.some(id => id === "epu" || id.startsWith("epu_"))) $("chart-note").textContent += " EPU: latest month may be preliminary; categories are not additive.";
-  if (data.series.some(s=>selected.includes(s.id) && s.observation_schedule === "beige_book"))
+  if (seriesWithIds(selected).some(s=>s.observation_schedule === "beige_book"))
     $("chart-note").textContent += quarterlyChart() ? " Beige Book: averages of releases in completed quarters (at least two releases)." : " Beige Book: eight releases per year; non-release months are blank.";
   if (selected.includes("news_sentiment"))
     $("chart-note").textContent += " News sentiment: monthly averages; latest month may be partial.";
   const cfg = { labels: dates.map((x) => x.d), datasets: [...datasets, ...overlays] };
   if (
-    data.series.some(
-      (s) => selected.includes(s.id) && s.measure_type === "expectation",
-    )
+    seriesWithIds(selected).some((s) => s.measure_type === "expectation")
   )
     $("chart-note").textContent +=
       " Expectations retain their published horizons; observed inflation uses each series’ selected rate.";
@@ -4867,7 +4865,7 @@ async function createChartPNG(title = chartTitle()) {
     "Sources: " +
     [
       ...new Set(
-        data.series.filter((s) => chartInputIds().includes(s.id)).map((s) => s.source),
+        seriesWithIds(chartInputIds(),true).map((s) => s.source),
       ),
       ...($("recessions").checked ? ["NBER dates / FRED USREC"] : []),
     ].join(", ");
@@ -6525,7 +6523,7 @@ function analysisLabel(command, names, period) {
   }
 }
 function analysisInput(command, items, rate) {
-  const series=command.ids.map(id=>command.quarterly===false ? data.series.find(item=>item.id===id) || items.find(item=>item.id===id) : items.find(item=>item.id===id));
+  const series=command.ids.map(id=>command.quarterly===false ? seriesWithIds([id])[0] || items.find(item=>item.id===id) : items.find(item=>item.id===id));
   if (series.some(item=>!item)) return null;
   const quarter=command.quarterly ?? quarterlyChart();
   if ((command.frequency==="month" && quarter) || (command.frequency==="quarter" && !quarter))
@@ -6773,7 +6771,7 @@ async function takePeriodGrowth(command) {
   return {message:["Showing "+description+".",...unavailable].join(" ")};
 }
 function deriveChartValues(command, items, rate) {
-  if(command.quarterly===false) items=items.map(item=>data.series.find(s=>s.id===item.id) || item);
+  if(command.quarterly===false) items=items.map(item=>seriesWithIds([item.id])[0] || item);
   if (command.cumulativeTrend) {
     const item=items.find(s=>s.id===command.ids[0]);
     return item ? cumulativeTrendValues(command,item) : null;
@@ -6784,7 +6782,7 @@ function deriveChartValues(command, items, rate) {
   }
   if (command.kind==="periodGrowth") return periodGrowthValues(command);
   if (isBasketLine(command) && command.quickQuarterly) {
-    const raw=items.map(item=>data.series.find(series=>series.id===item.id) || item);
+    const raw=items.map(item=>seriesWithIds([item.id])[0] || item);
     const result=deriveChartValues({...command,quickQuarterly:false,quarterly:false},raw,rate);
     if (!result) return null;
     const values=result.values.map((value,i)=>{
@@ -6845,7 +6843,7 @@ function deriveChartValues(command, items, rate) {
       return {input:source.input,values:source.values.map(value=>Number.isFinite(value)
         ? 100*(value/base-(command.kind==="cumulativeGrowth" ? 1 : 0)) : null)};
     }
-    const series=data.series.find(s=>s.id===command.ids[0]) || items.find(s=>s.id===command.ids[0]);
+    const series=seriesWithIds([command.ids[0]])[0] || items.find(s=>s.id===command.ids[0]);
     if (!series) return null;
     const values=levelPathFor(series,data.dates.indexOf(command.base),command.kind,command.sourceRates?.[0]);
     return values.length ? {input:{dates:data.dates},values} : null;

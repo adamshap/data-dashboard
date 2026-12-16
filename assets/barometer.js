@@ -537,7 +537,8 @@
     const guide = node("line", {y1:top,y2:bottom,class:"barometer-hover-guide",visibility:"hidden"});
     svg.replaceChildren(...marks,guide);
     let active = history.length - 1;
-    const formatDate = date => new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(date + "-01T00:00:00Z"));
+    const dateFormat = new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+    const formatDate = date => dateFormat.format(new Date(date + "-01T00:00:00Z"));
     function show(index) {
       active = Math.max(0,Math.min(history.length-1,index));
       const row = history[active], px = x(time[active]);
