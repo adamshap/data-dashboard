@@ -5,6 +5,10 @@ permissions:
   contents: read
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        fit: [old2, fixed2, fixed3, old3]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -16,8 +20,8 @@ jobs:
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
-      - run: python automation/labor_barometers.py --rebuild --output-dir scratch/labor-barometers
+      - run: python -u automation/wage_lag_audit.py ${{ matrix.fit }}
       - uses: actions/upload-artifact@v6
         with:
-          name: labor-barometers
+          name: wage-audit-${{ matrix.fit }}
           path: scratch/labor-barometers
