@@ -4,6 +4,15 @@
     {"release": "49860209221-1", "observedUTC": "2026-12-16T17:39:31Z"}
   ],
   "trackedSinceUTC": "2026-12-15T05:59:06Z",
+  "gdpnowUpdate": {
+    "from": "2026-12-09",
+    "to": "2026-12-16",
+    "before": 1.7483368511525994,
+    "after": 1.8536342635460903,
+    "releases": "Retail sales, inventories and industrial production",
+    "source": "https://www.atlantafed.org/research-and-data/data/gdpnow",
+    "commentary": "https://www.atlantafed.org/en/research-and-data/data/gdpnow/current-and-past-gdpnow-commentaries"
+  },
   "readings": {
     "activity-barometer": {"period": "2026Q4", "modelVersion": "f2273ca0c8f81d216edb", "value": 2.398538},
     "gdp-forecast-barometer": {"period": "2027Q1", "modelVersion": "b660bd911b1386f1bc7a", "value": 2.143051},

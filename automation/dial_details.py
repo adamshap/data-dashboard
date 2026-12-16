@@ -145,7 +145,7 @@ def restored_comparisons(previous=None):
             result[key]["replayed"] = True
     # The same forecasts were public throughout Dec 9–16. Restore that
     # comparison once, while each dial still has its initial tracking point.
-    gdp_week = json.loads((folder / "gdp-dec16-history.json").read_bytes())
+    gdp_week = gdp_history()
     for key, reading in gdp_week["readings"].items():
         old = (previous or {}).get(key, {})
         value = reading["value"]
@@ -157,6 +157,24 @@ def restored_comparisons(previous=None):
                                updates=[[p["observedUTC"], value] for p in gdp_week["publications"]],
                                drivers=[], replayed=True)
     return result
+
+
+def gdp_history():
+    return json.loads(Path(__file__).with_name("gdp-dec16-history.json").read_bytes())
+
+
+def gdp_handoff_news(row, archive):
+    """Report the same-blend data revision separately from the published model switch."""
+    prior = archive["readings"]["activity-barometer"]
+    news = archive["gdpnowUpdate"]
+    segments = row.get("earlierSegments", [])
+    if (row["period"] == prior["period"] and row["modelVersion"] == prior["modelVersion"]
+            and len(row["updates"]) == 1 and segments
+            and segments[-1]["updates"][-1][1] == prior["value"]
+            and row.get("releases", {}).get("gdpnow_atlanta") == news["to"]
+            and row["updates"][-1][1] == round(news["after"], 6)):
+        return dict(start=news["from"], date=news["to"], releases=news["releases"],
+                    change=round(news["after"]-news["before"], 6))
 
 
 GDP_SOURCES = {"real_gdp":"gdp", "real_pce":"consumption", "payems":"payroll",
@@ -405,8 +423,7 @@ def retain_segments(row, old):
         return
     segments = list(old.get("earlierSegments", []))
     if len(row["updates"]) == 1 and len(old["updates"]) > 1:
-        # Never connect across a gap. The new baseline is hidden until it
-        # has a second reading from an actual release.
+        # Keep the prior sequence and show the new baseline as its own point.
         segments.append({k:old[k] for k in ("updates", "drivers", "recalculatedThrough") if k in old})
     if segments:
         row["earlierSegments"] = segments
@@ -436,6 +453,7 @@ def carry_forward(path, previous, labels=None):
     previous = dict(previous)
     restored = restored_comparisons(previous)
     for key, row in rows.items():
+        row.pop("driverReleaseDate", None)
         old = previous.get(key, {})
         anchor = restored.get(key)
         if (anchor and (old.get("updates") == anchor["updates"][-1:] or anchor.get("replayed"))
@@ -474,6 +492,8 @@ def carry_forward(path, previous, labels=None):
         if points[-2:] == old["updates"][-2:]:
             if old.get("terms"):
                 row["drivers"] = old.get("drivers", [])
+                if old.get("driverReleaseDate"):
+                    row["driverReleaseDate"] = old["driverReleaseDate"]
                 if round(row["value"],6) == points[-1][1] and old.get("value",points[-1][1]) == row["value"]:
                     row["terms"] = old["terms"]
             continue
@@ -494,6 +514,10 @@ def carry_forward(path, previous, labels=None):
                 label = labels_by_source.get(source) or (labels or {}).get(source)
                 if label:
                     row["drivers"] = [[label, round(points[-1][1]-points[-2][1], 6)]]
+                    detail = row.get("releaseDetails", {}).get(source)
+                    release = detail[0] if detail else row["releases"][source]
+                    if len(release) == 10:
+                        row["driverReleaseDate"] = release
                     continue
         if row.get("forwardInputs") and "releases" in row:
             advanced = [key for key, date in row["releases"].items()
@@ -510,6 +534,13 @@ def carry_forward(path, previous, labels=None):
     folder = Path(__file__).parent
     replay = json.loads((folder / "dial-dec15.json").read_bytes())
     baseline = json.loads((folder / "dial-baseline.json").read_bytes())
+    activity = rows.get("activity-barometer")
+    if activity:
+        news = gdp_handoff_news(activity, gdp_history())
+        if news:
+            activity["handoffNews"] = news
+        else:
+            activity.pop("handoffNews", None)
     for key, row in rows.items():
         restore_monthly_comparison(key, row, previous.get(key, {}), replay["recalculated_monthly"],
                                    baseline["observedUTC"], replay["observedUTC"])

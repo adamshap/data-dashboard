@@ -37,7 +37,8 @@
       return response.json();
     }).catch(error=>{detailsFile=null;throw error;});
   }
-  const publicationTime=options=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",...options});
+  const publicationDay=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric"});
+  const releaseDay=date=>new Date(date+"T12:00:00Z");
   function changeDigits(a,b,digits) {
     if (a===b) return digits;
     while (digits<6 && (Number((b-a).toFixed(digits))===0 || a.toFixed(digits)===b.toFixed(digits))) digits++;
@@ -50,10 +51,8 @@
     const dates=points.map(([stamp])=>Date.parse(stamp));
     const values=points.map(([,value])=>value);
     const last=points.length-1;
-    const day=publicationTime({month:"short",day:"numeric"});
-    const clock=publicationTime({hour:"numeric",minute:"2-digit"});
     if (last<1) {
-      host.textContent=last===0 ? "Tracking since "+day.format(dates[0]) : "No earlier estimates yet.";
+      host.textContent=last===0 ? "Tracking since "+publicationDay.format(dates[0]) : "No earlier estimates yet.";
       return;
     }
     const lo=Math.min(...values),hi=Math.max(...values);
@@ -84,11 +83,14 @@
       draw("line",{x1:54,x2:286,y1:y(value),y2:y(value),stroke:"#d7e1e7"});
       draw("text",{x:47,y:y(value)+4,"text-anchor":"end"},rate(value));
     }
-    const singleDay=day.format(dates[0])===day.format(dates[last]);
-    const axis=singleDay?clock:day;
-    for (const [t,anchor] of [[dates[0],"start"],[dates[last],"end"]])
-      draw("text",{x:x(t),y:118,"text-anchor":anchor},axis.format(t));
-    if (duration>4*86400000) draw("text",{x:170,y:118,"text-anchor":"middle"},day.format(dates[0]+duration/2));
+    const firstDay=publicationDay.format(dates[0]), lastDay=publicationDay.format(dates[last]);
+    if (firstDay===lastDay) draw("text",{x:170,y:118,"text-anchor":"middle"},firstDay);
+    else {
+      draw("text",{x:54,y:118,"text-anchor":"start"},firstDay);
+      draw("text",{x:286,y:118,"text-anchor":"end"},lastDay);
+      if (duration>4*86400000)
+        draw("text",{x:170,y:118,"text-anchor":"middle"},publicationDay.format(dates[0]+duration/2));
+    }
     for (const [i,segment] of segments.entries()) {
       // A new baseline is a visible point. Lines join only comparable readings.
       if (i) {
@@ -112,7 +114,7 @@
     function show(i) {
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
-      date.textContent=day.format(t)+" · "+clock.format(t)+" PT";
+      date.textContent=publicationDay.format(t);
       const precision=changeDigits(values[Math.max(0,active-1)],values[active],digits);
       value.textContent=rate(values[active],precision)+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(t));
@@ -236,31 +238,38 @@
           const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
           return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
         };
-        const comparison=make("div","","dial-comparison");
-        const day=publicationTime({month:"short",day:"numeric"});
-        const dates=pair.map(([stamp])=>new Date(stamp));
-        const sameDay=day.format(dates[0])===day.format(dates[1]);
-        const clock=publicationTime({hour:"numeric",minute:"2-digit"});
+        const news=newBaseline && row.handoffNews;
+        if (news) {
+          const span=publicationDay.formatRange(releaseDay(news.start),releaseDay(news.date));
+          line(body,"GDPNow update · "+span,amount(news.change,true));
+          body.append(make("p",publicationDay.format(releaseDay(news.date))+" · "+news.releases));
+        }
+        const comparison=make("div","",news?"dial-comparison dial-handoff":"dial-comparison");
+        const dates=pair.map(([stamp])=>publicationDay.format(new Date(stamp)));
+        const sameDay=dates[0]===dates[1];
         const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
-        const comparisonLabel=newBaseline ? "New forecast baseline" : recalculated ? "Recalculated" : "Published";
-        line(comparison,comparisonLabel+(sameDay?" (PT)":""),target);
+        const comparisonLabel=newBaseline
+          ? (news ? "Switch to GDPNow blend" : "New forecast baseline")
+          : recalculated ? "Recalculated" : "Published";
+        line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
         pair.forEach(([,value],i)=>{
-          const prefix=newBaseline ? ["Previous · ","Current · "][i] : "";
-          const label=prefix+day.format(dates[i])+(sameDay?" · "+clock.format(dates[i]):"");
+          const reading=i===0?"Previous":"Current";
+          const label=sameDay?reading:newBaseline?reading+" · "+dates[i]:dates[i];
           line(comparison,label,amount(value,false,true));
         });
         body.append(comparison);
         if (newBaseline) {
+          if (news) return;
           // Match the handoff amount to the precision of the two shown readings.
           const displayedChange=Number(pair[1][1].toFixed(digits))-Number(pair[0][1].toFixed(digits));
           line(body,"Forecast change",amount(displayedChange,true));
-          if (row.releases?.gdpnow_atlanta) line(body,"Current model","GDPNow blend");
           return;
         }
         line(body,"Change",delta===0?"No change":amount(delta,true));
         if (delta===0) return;
+        const date=row.driverReleaseDate ? " · "+publicationDay.format(releaseDay(row.driverReleaseDate)) : "";
         for (const [label,change] of row.drivers) {
-          if (Number(change.toFixed(digits))) line(body,label,amount(change,true));
+          if (Number(change.toFixed(digits))) line(body,label+date,amount(change,true));
         }
         if (!row.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
       } catch {

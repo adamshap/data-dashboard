@@ -328,7 +328,27 @@ class DetailTests(unittest.TestCase):
             self.assertEqual(publish(18,3,"2026-12-16",late),late)
             fresh = publish(19,3.2,"2026-12-19",late)
             self.assertEqual(fresh["drivers"],[["Atlanta Fed GDPNow",.2]])
+            self.assertEqual(fresh["driverReleaseDate"],"2026-12-19")
             self.assertEqual([v for _,v in fresh["updates"]],[3,3.2])
+            self.assertEqual(publish(20,3.2,"2026-12-19",fresh),fresh)
+
+    def test_gdpnow_handoff_news_only_matches_the_verified_baseline(self):
+        from dial_details import gdp_handoff_news, gdp_history
+        archive = gdp_history()
+        prior = archive["readings"]["activity-barometer"]
+        row = dict(period=prior["period"], modelVersion=prior["modelVersion"],
+                   releases={"gdpnow_atlanta":"2026-12-16"},
+                   earlierSegments=[dict(updates=[["2026-12-16T17:39:31Z", prior["value"]]])],
+                   updates=[["2026-12-16T19:13:00Z", 1.853634]])
+        news = gdp_handoff_news(row, archive)
+        self.assertEqual((news["start"], news["date"], news["change"]),
+                         ("2026-12-09", "2026-12-16", .105297))
+        self.assertIn("Retail sales", news["releases"])
+        self.assertIsNone(gdp_handoff_news(dict(row, releases={"gdpnow_atlanta":"2026-12-17"}), archive))
+        self.assertIsNone(gdp_handoff_news(dict(row, modelVersion="later"), archive))
+        self.assertIsNone(gdp_handoff_news(dict(row, earlierSegments=[]), archive))
+        fresh = [*row["updates"], ["2026-12-17T19:00:00Z", 1.8]]
+        self.assertIsNone(gdp_handoff_news(dict(row, updates=fresh), archive))
 
     def test_special_forecast_inputs(self):
         from dial_details import advanced_inputs, record_inputs

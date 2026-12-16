@@ -3,7 +3,6 @@ import argparse
 import json
 import mimetypes
 import re
-from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from playwright.sync_api import expect, sync_playwright
@@ -263,13 +262,14 @@ def check_gdp_handoff(page, details):
     """Exercise a fresh baseline even when the release under test has no handoff."""
     key = 'activity-barometer'
     row = details[key]
-    point = row['updates'][-1]
-    current = datetime.fromisoformat(point[0])
-    earlier = [[(current - timedelta(days=days)).isoformat(), point[1] + gap]
-               for days, gap in ((7, .5), (1, .3))]
+    point = ['2026-12-16T19:13:00Z', row['updates'][-1][1]]
+    earlier = [['2026-12-09T22:04:00Z', point[1] + .5],
+               ['2026-12-16T17:39:00Z', point[1] + .3]]
     handoff = dict(row, updates=[point], drivers=[],
                    earlierSegments=[dict(updates=earlier, drivers=[])],
-                   releases={**row.get('releases', {}), 'gdpnow_atlanta': row['date']})
+                   releases={**row.get('releases', {}), 'gdpnow_atlanta': '2026-12-16'},
+                   handoffNews=dict(start='2026-12-09', date='2026-12-16', change=.105297,
+                                    releases='Retail sales, inventories and industrial production'))
     fixture = {**details, key: handoff}
     tab = page.context.new_page()
     try:
@@ -299,16 +299,19 @@ def check_gdp_handoff(page, details):
         check_displayed_forecast(plot.locator('strong'), earlier[0][1])
         slider.press('End')
         check_displayed_forecast(plot.locator('strong'), point[1])
+        expect(plot.locator('.dial-stat span')).to_have_text('Dec 16')
+        expect(slider).to_have_attribute('aria-valuetext', re.compile(r'^Dec 16, [^:]+$'))
         card.locator('.dial-movement > summary').click()
         detail = card.locator('.dial-detail')
-        expect(detail).to_contain_text('New forecast baseline')
-        expect(detail.get_by_text('Forecast change', exact=True).locator('..').locator('strong')).to_have_text('−0.30 pp')
-        expect(detail).to_contain_text('GDPNow blend')
+        expect(detail.locator('.dial-stat').first).to_have_text(re.compile(r'GDPNow update · Dec 9\s*–\s*16\s*\+0\.11 pp'))
+        expect(detail.locator('p')).to_have_text('Dec 16 · Retail sales, inventories and industrial production')
+        expect(detail).to_contain_text('Switch to GDPNow blend · Dec 16')
+        expect(detail).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
         expect(detail).not_to_contain_text('No change')
         values = detail.locator('.dial-comparison .dial-stat strong')
         check_displayed_forecast(values.nth(1), earlier[-1][1])
         check_displayed_forecast(values.nth(2), point[1])
-        print('GDPNow handoff shows the current reading and preserves a visible break.', flush=True)
+        print('GDPNow handoff shows dated data news and preserves a visible break.', flush=True)
     finally:
         tab.close()
 
@@ -344,7 +347,12 @@ def check_update_charts(page, label):
                 expect(slider).to_have_attribute('aria-valuenow', str(count-1))
                 expect(slider.locator('polyline')).to_have_count(sum(n > 1 for n in counts))
                 detail = card.locator('.dial-detail')
-                expect(detail).to_contain_text('Change' if counts[-1] > 1 else 'New forecast')
+                if counts[-1] > 1:
+                    expect(detail).to_contain_text('Change')
+                elif row.get('handoffNews'):
+                    expect(detail).to_contain_text('Switch to GDPNow blend')
+                else:
+                    expect(detail).to_contain_text('New forecast baseline')
                 check_displayed_forecast(plot.locator('strong'), row['updates'][-1][1])
                 check_displayed_forecast(detail.locator('.dial-comparison .dial-stat strong').last,
                                          row['updates'][-1][1])
@@ -353,6 +361,8 @@ def check_update_charts(page, label):
                 expect(plot).to_contain_text('Tracking since', timeout=15_000)
                 expect(card.locator('.dial-detail')).to_contain_text('No revisions yet')
             expect(plot).not_to_contain_text('recalculated from archived releases')
+            expect(plot).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
+            expect(card.locator('.dial-detail')).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
     cards.evaluate_all("""cards => cards.forEach(card => {
         card.querySelector('.barometer-history').open = false;
     })""")
@@ -394,7 +404,8 @@ def check_forecast_periods(page, root):
         card.locator('.barometer-history > summary').click()
         updates = card.locator('.dial-updates')
         expect(updates).to_be_visible()
-        expect(updates).to_contain_text(re.compile(r' PT|Tracking since'))
+        expect(updates).to_contain_text(re.compile(r'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}'))
+        expect(updates).not_to_contain_text(re.compile(r'\d{1,2}:\d{2}|\b(?:AM|PM|PT)\b'))
         expect(card.locator('.barometer-history-chart')).to_be_hidden()
         card.get_by_role('button', name='Longer history').click()
         expect(card.locator('.barometer-history-chart')).to_be_visible()
