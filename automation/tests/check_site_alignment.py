@@ -5,7 +5,7 @@ import mimetypes
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 from check_chart_genie_requests import wait_for_release
 
 SITE = "https://econheatmap.org/"
@@ -29,6 +29,33 @@ def serve_release(context, root):
             return
         route.fulfill(path=path, content_type=mimetypes.guess_type(path)[0])
     context.route(SITE + "**", serve)
+
+
+def open_ready_page(page, slug, release, output, view):
+    """Retry a cold public page load once. Never retry a measurement or assertion."""
+    attempts = 2 if release else 1
+    for attempt in range(attempts):
+        suffix = f"?release={release}&attempt={attempt}" if release else ""
+        try:
+            response = page.goto(SITE + slug + suffix, wait_until="domcontentloaded")
+            if not response.ok:
+                raise ConnectionError(f"{slug or '/'}: HTTP {response.status}")
+            if slug.endswith("analytics-preferences.html"):
+                page.locator("#exclude").wait_for()
+            elif slug in PAGES[:3]:
+                page.locator("#heatmap-body .heatmap-row:not([inert])").first.wait_for()
+            elif slug in ("ismi/", "supply-demand/"):
+                page.wait_for_function("typeof Chart!=='undefined' && Chart.getChart(document.querySelector('.chart-wrapper canvas'))")
+            else:
+                page.locator("#chart-command").wait_for()
+                page.wait_for_function("typeof chart!=='undefined' && chart?.data.datasets.length")
+            return
+        except (PlaywrightTimeout, ConnectionError) as exc:
+            print(f"{view} {slug or '/'} load {attempt + 1}/{attempts}: {exc}", flush=True)
+            label = slug.replace("/", "-") or "inflation"
+            page.screenshot(path=output / f"{view}-{label}-load-{attempt+1}.png")
+            if attempt + 1 == attempts:
+                raise
 
 
 def audit(browser, args, view, results):
@@ -71,18 +98,7 @@ def audit(browser, args, view, results):
         for width in (widths[:2] if utility else widths):
             page.set_viewport_size({"width": width, "height": 1055 if width == 1707 else 844})
             if width == widths[0]:
-                response = page.goto(SITE + slug, wait_until="domcontentloaded")
-                if not response.ok:
-                    raise RuntimeError(f"{slug}: HTTP {response.status}")
-                if utility:
-                    page.locator("#exclude").wait_for()
-                elif overview:
-                    page.locator("#heatmap-body .heatmap-row:not([inert])").first.wait_for()
-                elif companion:
-                    page.wait_for_function("typeof Chart!=='undefined' && Chart.getChart(document.querySelector('.chart-wrapper canvas'))")
-                else:
-                    page.locator("#chart-command").wait_for()
-                    page.wait_for_function("typeof chart!=='undefined' && chart?.data.datasets.length")
+                open_ready_page(page, slug, args.release, args.output, view)
             check("default")
             if utility or width not in (320, 390, 768, 1024, 1366):
                 continue
