@@ -614,7 +614,7 @@ export function mount(container,snapshot,request,onClose) {
             <option value="quarterly">GDP · Q/Q</option>
           </select>
         </div>
-        <p><span id="ok-hint"></span> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
+        <p><span id="ok-hint"></span> <button type="button" id="ok-undo" title="Undo the last u* or g* edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
         <table aria-label="Quarterly GDP growth, unemployment, fitted u* and annualized g*">
           <thead><tr><th scope="col">Quarter</th><th scope="col">Real GDP<br>growth</th>
             <th scope="col">Unemp.<br>rate</th>
@@ -661,9 +661,33 @@ export function mount(container,snapshot,request,onClose) {
   }
   get("asof").textContent=quarter(base);
   const drafts=new Map(),overrides=new Map();
+  const rateHistory=[];
+  let typingRate=null;
   const editKey=(q,k)=>2*q+k;
   const periodOf=row=>Number(row.dataset.period);
   const annualized=()=>get("unit").value==="annualized";
+  function setOverride(key,value,previous) {
+    if (overrides.get(key)===value) return;
+    if (!previous.has(key)) previous.set(key,overrides.get(key));
+    if (value===undefined) overrides.delete(key);
+    else overrides.set(key,value);
+  }
+  function saveRateEdit(previous) {
+    for (const [key,value] of previous) {
+      if (overrides.get(key)===value) previous.delete(key);
+    }
+    if (previous.size) rateHistory.push(previous);
+  }
+  function finishTypingRate() {
+    if (!typingRate) return;
+    saveRateEdit(typingRate);
+    typingRate=null;
+  }
+  function resetRateEdits() {
+    typingRate=null;
+    rateHistory.length=0;
+    overrides.clear();
+  }
   function actual(q,column) {
     const value=published.get(q)?.[column];
     if (column===0 && Number.isFinite(value) && !annualized())
@@ -737,10 +761,24 @@ export function mount(container,snapshot,request,onClose) {
     });
     if (q>base) for (let k=0;k<2;k++) {
       const cell=row.cells[3+k];
-      cell.innerHTML='<input class="ok-rate" '+numeric+' placeholder="—" disabled>';
-      const input=cell.firstChild;
-      input.setAttribute("aria-label",quarter(q)+(k===0?" u*":" annual g*")+", percent");
-      input.title="Edit to hold this rate fixed. Clear to release.";
+      cell.innerHTML='<div class="ok-rate-editor"><input class="ok-rate" '+numeric+
+        ' placeholder="—" disabled><button type="button" class="ok-lock" hidden></button></div>';
+      const input=cell.querySelector("input"),lock=cell.querySelector("button");
+      const name=quarter(q)+(k===0?" u*":" g*");
+      input.setAttribute("aria-label",name+(k===1?", annualized":"")+", percent");
+      input.title="Edit to hold this rate fixed.";
+      lock.setAttribute("aria-label","Release "+name);
+      lock.title="Release "+name;
+      lock.onclick=()=>{
+        if (document.activeElement.matches(".ok-rate")) document.activeElement.blur();
+        finishTypingRate();
+        const previous=new Map();
+        setOverride(editKey(q,k),undefined,previous);
+        saveRateEdit(previous);
+        update();
+        if (!input.disabled) input.focus({preventScroll:true});
+        else get("undo").focus({preventScroll:true});
+      };
     }
     return row;
   }
@@ -835,6 +873,7 @@ export function mount(container,snapshot,request,onClose) {
       longU,longG,half,horizon,history,edits,targetClosure:true};
     const result=timing && !editError && fit(values,params);
     get("restore").hidden=!overrides.size;
+    get("undo").hidden=!rateHistory.length && !typingRate?.size;
     const adjusted=targets.some(v=>v!==undefined);
     get("load-sep").hidden=!baseline || (useSep && !changed && !overrides.size && longG===sep.longG && longU===sep.longU);
     get("hint").textContent=useSep?(adjusted?"Adjusted SEP":changed?"Edited forecast":sepLabel+
@@ -883,9 +922,11 @@ export function mount(container,snapshot,request,onClose) {
         const display=rates?fmt(rates[k]):"—";
         if (!input) {cell.textContent=display;continue;}
         const short=timing && q<closing;
+        const locked=overrides.has(editKey(q,k));
         const own=short?overrides.get(editKey(q,k)):undefined;
         input.disabled=!short || (!rates && own===undefined && document.activeElement!==input);
         input.classList.toggle("ok-fixed",own!==undefined);
+        cell.querySelector(".ok-lock").hidden=!locked;
         input.dataset.display=own===undefined?(rates?display:""):formatEdit(own);
         if (document.activeElement!==input) input.value=input.dataset.display;
       }
@@ -926,6 +967,7 @@ export function mount(container,snapshot,request,onClose) {
     }
   }
   function renderRows() {
+    finishTypingRate();
     rows.replaceChildren();
     const from=Number(start.value);
     const end=Math.max(from,...published.keys());
@@ -973,8 +1015,9 @@ export function mount(container,snapshot,request,onClose) {
     if (e.target.matches(".ok-rate")) {
       const input=e.target,q=periodOf(input.closest("tr"));
       const key=editKey(q,input.closest("td").cellIndex-3);
-      if (input.value.trim()) overrides.set(key,input.value.trim());
-      else overrides.delete(key);
+      if (!typingRate) typingRate=new Map();
+      setOverride(key,input.value.trim()||undefined,typingRate);
+      if (document.activeElement!==input) finishTypingRate();
     }
     if (e.target.matches("input")) update();
   });
@@ -998,7 +1041,7 @@ export function mount(container,snapshot,request,onClose) {
     targets.fill(undefined);
     changed=false;
     drafts.clear();
-    overrides.clear();
+    resetRateEdits();
     get("long-u").value=String(sep.longU);
     get("long-g").value=String(sep.longG);
     renderRows();
@@ -1011,9 +1054,44 @@ export function mount(container,snapshot,request,onClose) {
     }
   });
   rows.addEventListener("focusout",e=>{
-    if (e.target.matches(".ok-rate")) e.target.value=e.target.dataset.display;
+    if (!e.target.matches(".ok-rate")) return;
+    finishTypingRate();
+    get("undo").hidden=!rateHistory.length;
+    e.target.value=e.target.dataset.display;
   });
-  get("restore").onclick=()=>{overrides.clear();update();};
+  root.addEventListener("mousedown",e=>{
+    // Blurring a rate can shift the scroll position on narrow screens.
+    // Keep it focused until the button receives its click.
+    if (e.button===0 && e.target.matches(".ok-lock,#ok-undo") &&
+        document.activeElement.matches(".ok-rate")) e.preventDefault();
+  });
+  get("undo").onclick=()=>{
+    if (document.activeElement.matches(".ok-rate")) document.activeElement.blur();
+    finishTypingRate();
+    const previous=rateHistory.pop();
+    if (!previous) return;
+    for (const [key,value] of previous) {
+      if (value===undefined) overrides.delete(key);
+      else overrides.set(key,value);
+    }
+    update();
+    if (!get("undo").hidden) {
+      get("undo").focus({preventScroll:true});
+    } else {
+      const key=previous.keys().next().value;
+      const row=rows.rows[Math.floor(key/2)-Number(start.value)-1];
+      const input=row?.cells[3+key%2].querySelector(".ok-rate");
+      if (input && !input.disabled) input.focus();
+      else get("add").focus();
+    }
+  };
+  get("restore").onclick=()=>{
+    finishTypingRate();
+    const previous=new Map(overrides);
+    overrides.clear();
+    saveRateEdit(previous);
+    update();
+  };
   function importForecast(forecast) {
     if (!forecast) return "Use unique quarters such as 2027Q1, with GDP growth and unemployment.";
     const upcoming=[...forecast.keys()].filter(q=>q>base);
@@ -1073,8 +1151,11 @@ export function mount(container,snapshot,request,onClose) {
         update("Paste only short-run rates before the closing quarter.");
         return;
       }
+      finishTypingRate();
+      const previous=new Map();
       block.forEach((values,i)=>values.forEach((value,j)=>
-        overrides.set(editKey(q+i,column-2+j),String(value))));
+        setOverride(editKey(q+i,column-2+j),String(value),previous)));
+      saveRateEdit(previous);
       input.value=String(block[0][0]);
       update();
       return;
@@ -1088,7 +1169,7 @@ export function mount(container,snapshot,request,onClose) {
     if (input===rows.querySelector("input:not([readonly])") && block[0].length===2) {
       useSep=false;
       drafts.clear();
-      overrides.clear();
+      resetRateEdits();
       renderRows();
     }
     block.forEach((values,i)=>{
@@ -1108,7 +1189,7 @@ export function mount(container,snapshot,request,onClose) {
   get("add").onclick=()=>fields(addRow())[0].focus();
   get("clear").onclick=()=>{
     useSep=false;
-    overrides.clear();
+    resetRateEdits();
     drafts.clear();
     renderRows();
     rows.querySelector("input:not([readonly])").focus();

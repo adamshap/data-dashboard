@@ -2156,6 +2156,18 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .ok-path :is(th,td):nth-last-child(-n+2) {width:18%;text-align:right}
 .ok-path :is(th,td):last-child {padding-right:0}
 .ok-path .ok-estimate {color:#205a84;font-weight:550}
+.ok-rate-editor {display:flex;align-items:center;min-width:0}
+.ok-rate-editor .ok-rate {flex:1;min-width:0}
+.ok-rate-editor .ok-rate:focus-visible {outline-offset:-1px}
+.ok-lock {
+  order:-1;position:relative;flex:0 0 18px;height:36px;padding:0;border:0;
+  border-radius:4px;background:none;color:#205a84
+}
+.ok-lock[hidden] {display:none}
+.ok-lock:hover {background:#eef5fa}
+.ok-lock::before,.ok-lock::after {content:"";position:absolute;left:50%;transform:translateX(-50%);border:1px solid currentColor}
+.ok-lock::before {width:9px;height:7px;top:17px;border-radius:2px}
+.ok-lock::after {width:5px;height:5px;top:12px;border-bottom:0;border-radius:4px 4px 0 0}
 .ok-path input.ok-rate {
   padding-inline:1px;font-size:inherit;font-weight:inherit;background:transparent;
   color:inherit;border-radius:0;border-bottom:1px dotted #9fb6ca;cursor:text
@@ -2163,10 +2175,9 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .ok-path input.ok-rate:disabled {opacity:1;border-color:transparent;cursor:default}
 .ok-path input.ok-rate:hover:not(:disabled),.ok-path input.ok-rate:focus {background:#f1f6fa}
 .ok-path input.ok-fixed {border-bottom:2px solid #205a84;background:#eef5fa}
-.ok-tools button,#ok-restore,#ok-load-sep {padding:7px 0;border:0;color:#205a84;background:none;font-size:15px}
-#ok-restore,#ok-load-sep {font-size:14px;padding:0 0 0 5px}
-#ok-restore[hidden],#ok-load-sep[hidden] {display:none}
-#ok-restore:hover,#ok-load-sep:hover {text-decoration:underline}
+.ok-tools button,#ok-undo,#ok-restore,#ok-load-sep {padding:7px 0;border:0;color:#205a84;background:none;font-size:15px}
+#ok-undo,#ok-restore,#ok-load-sep {font-size:14px;padding:0 0 0 5px}
+#ok-undo:hover,#ok-restore:hover,#ok-load-sep:hover {text-decoration:underline}
 .ok-tools button:hover {text-decoration:underline}
 .ok-tools button:disabled {opacity:.45;cursor:default;text-decoration:none}
 #ok-clear {color:#536c81}
@@ -2189,6 +2200,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   .ok-path :is(th,td),.ok-path thead th {font-size:13px;padding-inline:2px}
   .ok-path input {padding-inline:2px}
   .ok-path input.ok-rate:focus {font-size:16px}
+  .ok-lock {flex-basis:15px}
   #ok-unit {padding-inline:0}
 }
 @media (min-width:761px) {

@@ -293,6 +293,34 @@ def run_case(page, case, url):
             delete window.okunCopiedTable;return text;}""")
         if not copied or len(copied.splitlines())!=13 or "\tFitted unemployment (%)" not in copied:
             return "miss", "Okun Excel table export", copied
+    if not problem and case.get("checkOkunUndo"):
+        box=page.locator("#okun-calibrator")
+        rates=box.locator("#ok-rows .ok-rate-editor")
+        u_star=rates.nth(0).locator("input")
+        g_star=rates.nth(1).locator("input")
+        u_lock=rates.nth(0).locator("button")
+        g_lock=rates.nth(1).locator("button")
+        undo=box.locator("#ok-undo")
+        original=rates.evaluate_all("cells=>cells.map(c=>Number.parseFloat(c.firstElementChild.value))")
+        if undo.is_visible() or u_lock.is_visible() or g_lock.is_visible():
+            return "miss", "Okun locks and Undo should appear after editing", None
+        u_star.fill("4.75")
+        g_star.fill("3.15")
+        if not u_lock.is_visible() or not g_lock.is_visible():
+            return "miss", "Okun short-run rate locks should be visible", None
+        g_lock.click()
+        if g_lock.is_visible() or not u_lock.is_visible() or u_star.input_value()!="4.75%":
+            return "miss", "Okun should release just the selected lock", None
+        undo.click()
+        if not g_lock.is_visible() or g_star.input_value()!="3.15%":
+            return "miss", "Okun Undo should restore a released lock", None
+        undo.click()
+        if g_lock.is_visible() or not u_lock.is_visible():
+            return "miss", "Okun Undo should revert just the last rate edit", None
+        undo.click()
+        if undo.is_visible() or rates.evaluate_all(
+                "cells=>cells.map(c=>Number.parseFloat(c.firstElementChild.value))")!=original:
+            return "miss", "Okun Undo should restore the original fitted rates", None
     if not problem and case.get("checkOkunPaths"):
         # A mid-forecast rise in unemployment should bend both paths away
         # from a single interpolation. The final rates still belong to the user.

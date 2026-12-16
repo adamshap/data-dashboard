@@ -481,6 +481,43 @@ def check(browser, root, width, screenshots):
     expect(last_ur).to_be_focused()
     if screenshots:
         panel.screenshot(path=screenshots/f"okun-excel-{width}.png")
+    lock=forecasts.first.locator(".ok-lock").last
+    undo=panel.locator("#ok-undo")
+    expect(lock).to_be_hidden()
+    expect(undo).to_be_hidden()
+    original_g=rate(0,1).input_value()
+    rate(0,1).focus()
+    rate(0,1).press_sequentially("3.25")
+    expect(lock).to_have_accessible_name("Release "+quarter(base+1)+" g*")
+    expect(lock).to_be_visible()
+    if screenshots:
+        panel.screenshot(path=screenshots/f"okun-lock-{width}.png")
+    if width==390:
+        lock.press("Enter")
+    else:
+        lock.click()
+    expect(lock).to_be_hidden()
+    assert float(rate(0,1).input_value().strip("%"))==float(original_g.strip("%"))
+    undo.click()
+    expect(rate(0,1)).to_have_value("3.25%")
+    undo.click()
+    expect(undo).to_be_hidden()
+    expect(lock).to_be_hidden()
+    assert float(rate(0,1).input_value().strip("%"))==float(original_g.strip("%"))
+    # A block of pasted short-run rates is one edit.
+    rate(0,0).evaluate(r"""el=>{
+        const data=new DataTransfer();
+        data.setData('text/plain','4.2\t2.15\n4.3\t2.35');
+        el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+    }""")
+    expect(panel.locator(".ok-lock:visible")).to_have_count(4)
+    reset.click()
+    expect(panel.locator(".ok-lock:visible")).to_have_count(0)
+    undo.click()
+    expect(panel.locator(".ok-lock:visible")).to_have_count(4)
+    undo.click()
+    expect(panel.locator(".ok-lock:visible")).to_have_count(0)
+    expect(undo).to_be_hidden()
     assert not posts,posts
     panel.locator("#ok-close").click()
     expect(page.locator("#chart")).to_be_visible()
