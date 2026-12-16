@@ -18,7 +18,7 @@
   {"group":"Quarterly inflation calculator","request":"convert monthly CPI to quarterly","result":{"calculator":{"measure":"cpi","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"what would get us to 3% core PCE this quarter?","result":{"calculator":{"measure":"core","mode":"target","target":3}}},
   {"group":"Quarterly inflation calculator","request":"Quarterly inflation calculator","result":{"calculator":{"measure":"headline","mode":"months"}}},
-  {"group":"Quarterly inflation calculator","request":"inflation calculator","checkQuarterlyInflationCopy":true,"checkQuarterlyInflationForecastPath":true,"result":{"calculator":{"measure":"headline","mode":"months"}}},
+  {"group":"Quarterly inflation calculator","request":"inflation calculator","checkQuarterlyInflationCopy":true,"checkQuarterlyInflationReferenceButtons":true,"result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"inf calc","result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"pi calc","result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Quarterly inflation calculator","request":"quarterly core CPI calculator 0.5% q/q","result":{"calculator":{"measure":"core_cpi","mode":"target","target":0.5}}},

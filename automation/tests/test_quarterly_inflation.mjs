@@ -10,11 +10,14 @@ function sample(n,fromRates=false){
 const q4=quarter(sample(4),"price");
 assert.equal(q4.label,"Q4 2026");
 assert.equal(q4.count,1);
+assert.deepEqual(q4.dates,["2026-10","2026-11","2026-12"]);
 const result=calculate(q4,[null,.2,.2]);
 assert.equal(result.annualized.toFixed(4),"3.2488");
 assert.equal(result.quarterly.toFixed(4),"0.8025");
 assert.equal(calculate(q4,[null,.2],{target:3,lastOnly:true}).rates[2].toFixed(3),"0.019");
-assert.equal(quarter(sample(6),"price").label,"Q1 2027");
+const q1=quarter(sample(6),"price");
+assert.equal(q1.label,"Q1 2027");
+assert.deepEqual(q1.dates,["2027-01","2027-02","2027-03"]);
 const gap=sample(5,true);
 gap.series[0].rates={monthly:monthly.map((v,i)=>i===2?null:v)};
 assert.equal(quarter(gap,"price"),null);

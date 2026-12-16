@@ -2321,6 +2321,12 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 }
 #qi-references {display:flex;flex-wrap:wrap;gap:8px 24px;margin:0 0 18px;font-size:14px;color:#536c81}
 #qi-references dd {margin:2px 0 0;font-weight:550;color:#244861}
+#qi-implied dd {display:flex;flex-wrap:wrap;gap:2px 12px}
+#qi-references button {
+  border:0;background:none;color:#145e8b;font:inherit;margin:0;padding:0;
+  text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;
+}
+#qi-references button:hover {color:#0c456a}
 .qi-key {display:flex;justify-content:space-between;margin-bottom:12px}
 .qi-key span:last-child,.qi-averages {color:#b42330}
 .qi-key span:last-child::before {content:"";display:inline-block;width:24px;border-top:2px dashed #ce303d;vertical-align:middle;margin-right:6px}

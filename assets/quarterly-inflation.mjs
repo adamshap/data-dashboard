@@ -35,10 +35,10 @@ export function quarter(snapshot,id) {
   const count=month%3, start=end+1-count, first=start-3;
   if (first<0) return null;
   const q=Math.floor(month/3)%4;
+  const dateAt=i=>new Date(Date.UTC(year,month-1+i-end,1)).toISOString().slice(0,7);
   const levels=[];
   for (let i=first;i<=end;i++) {
-    const date=new Date(Date.UTC(year,month-1+i-end,1)).toISOString().slice(0,7);
-    if (snapshot.dates[i]!==date) return null;
+    if (snapshot.dates[i]!==dateAt(i)) return null;
     let level=series.levels?.[i];
     if (!series.levels?.length) {
       // The CPI catalog supplies SA monthly rates, but its 12-month
@@ -50,7 +50,8 @@ export function quarter(snapshot,id) {
     if (!Number.isFinite(level) || level<=0) return null;
     levels.push(level);
   }
-  return {label:"Q"+(q+1)+" "+(year+(month===12?1:0)),months:names.slice(3*q,3*q+3),levels,count};
+  return {label:"Q"+(q+1)+" "+(year+(month===12?1:0)),months:names.slice(3*q,3*q+3),
+    dates:[start,start+1,start+2].map(dateAt),levels,count};
 }
 
 // In target mode either solve a common rate from the last published
@@ -199,7 +200,7 @@ export function mount(container,snapshot,request,onClose) {
         <dl id="qi-references" hidden>
           <div id="qi-nowcast" hidden><dt>Monthly nowcast</dt><dd></dd></div>
           <div id="qi-forecast" hidden><dt>3-month forecast</dt><dd></dd></div>
-          <div id="qi-implied" hidden><dt>Implied monthly rates</dt><dd></dd></div>
+          <div id="qi-implied" hidden><dt>Implied rates (m/m)</dt><dd></dd></div>
         </dl>
         <div class="qi-key"><span id="qi-index"></span><span>Quarterly averages</span></div>
         <div class="qi-grid qi-averages">
@@ -262,23 +263,44 @@ export function mount(container,snapshot,request,onClose) {
       Math.abs(diff)>=.005 ? `Annualized inflation is ${format(Math.abs(diff))} percentage points ${diff>0?"higher":"lower"} than with a 0.20% m/m guess for each unpublished month.` :
       `Change the ${months[count]} m/m guess to update ${affected}. Each month counts equally in ${label.slice(0,2)}.`;
   }
+  function monthlyReference(month,value,units) {
+    const rate=format(value);
+    const label=`${referenceMonth.format(month)} · ${rate}${units}`;
+    const field=get("rows").querySelector(`input[data-month="${month.toISOString().slice(0,7)}"]`);
+    const canApply=field && Number(rate)>-100;
+    const entry=document.createElement(canApply?"button":"span");
+    entry.textContent=label;
+    if (canApply) {
+      entry.type="button";
+      entry.setAttribute("aria-label","Use "+label);
+      entry.onclick=()=>{
+        field.value=rate;
+        field.dispatchEvent(new Event("input",{bubbles:true}));
+      };
+    }
+    return entry;
+  }
+  function renderReferences(id) {
+    const reference=references[id];
+    const nowcast=get("nowcast"),forecast=get("forecast"),impliedRow=get("implied");
+    const nowcastMonth=referenceDate(reference?.nowcast),forecastMonth=referenceDate(reference?.forecast);
+    nowcast.hidden=!Number.isFinite(nowcastMonth.getTime()) || !Number.isFinite(reference?.nowcast?.value);
+    forecast.hidden=!Number.isFinite(forecastMonth.getTime()) || !Number.isFinite(reference?.forecast?.value);
+    nowcast.querySelector("dd").replaceChildren(...(nowcast.hidden?[]:[
+      monthlyReference(nowcastMonth,reference.nowcast.value,"% m/m")
+    ]));
+    forecast.querySelector("dd").textContent=forecast.hidden?"":
+      `Through ${referenceMonth.format(forecastMonth)} · ${format(reference.forecast.value)}% annualized`;
+    const implied=impliedMonthlyRates(reference?.nowcast,reference?.forecast);
+    impliedRow.hidden=!implied;
+    impliedRow.querySelector("dd").replaceChildren(...(implied?[
+      monthlyReference(implied.second,implied.rate,"%"),
+      monthlyReference(implied.third,implied.rate,"%")
+    ]:[]));
+    get("references").hidden=nowcast.hidden && forecast.hidden;
+  }
   function render() {
     const id=measure.value;
-    const reference=references[id];
-    const nowcast=get("nowcast"),forecast=get("forecast");
-    for (const [row,estimate,prefix,units] of [
-      [nowcast,reference?.nowcast,"","m/m"],
-      [forecast,reference?.forecast,"Through ","annualized"]
-    ]) {
-      const date=referenceDate(estimate);
-      row.hidden=!Number.isFinite(date.getTime()) || !Number.isFinite(estimate?.value);
-      row.querySelector("dd").textContent=row.hidden?"":`${prefix}${referenceMonth.format(date)} · ${format(estimate.value)}% ${units}`;
-    }
-    const implied=impliedMonthlyRates(reference?.nowcast,reference?.forecast);
-    get("implied").hidden=!implied;
-    get("implied").querySelector("dd").textContent=implied?
-      `${referenceMonth.format(implied.second)} & ${referenceMonth.format(implied.third)} · ${format(implied.rate)}% m/m each`:"";
-    get("references").hidden=nowcast.hidden && forecast.hidden;
     scale=null;
     lastResult=null;
     period=quarter(snapshot,id);
@@ -310,9 +332,10 @@ export function mount(container,snapshot,request,onClose) {
       const label=actual?"Published":required?"Required":"Your guess";
       const value=actual?`<span>${format(100*(period.levels[i+3]/period.levels[i+2]-1),2)}%</span>`:
         required?`<output data-index="${i}" aria-label="Required ${name} change"></output>`:
-        `<label class="qi-field"><input type="number" step="0.01" data-index="${i}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></label>`;
+        `<label class="qi-field"><input type="number" step="0.01" data-index="${i}" data-month="${period.dates[i]}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></label>`;
       return cell(name,label,value);
     }).join("");
+    renderReferences(id);
     update();
   }
   get("rows").addEventListener("input",event=>{

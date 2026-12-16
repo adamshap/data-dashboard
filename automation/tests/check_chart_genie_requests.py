@@ -190,7 +190,7 @@ def run_case(page, case, url):
         if (calculator.locator("#qi-bridge").count()!=0 or "With a flat" in calculator.inner_text()
                 or calculator.locator("#qi-results").inner_text()==result_text):
             return "miss", "Quarterly inflation should recalculate without the flat-month comparison", None
-    if not problem and case.get("checkQuarterlyInflationForecastPath"):
+    if not problem and case.get("checkQuarterlyInflationReferenceButtons"):
         calculator=page.locator("#quarterly-inflation")
         references=json.loads(page.locator("#inflation-references").text_content())
         inputs=calculator.locator("#qi-rows input")
@@ -198,6 +198,7 @@ def run_case(page, case, url):
         for measure in ("headline", "core", "cpi", "core_cpi", "headline"):
             calculator.locator("#qi-measure").select_option(measure)
             dates={}
+            monthly_entries=[]
             for key, prefix, unit in (("nowcast", "", "m/m"), ("forecast", "Through ", "annualized")):
                 row=calculator.locator(f"#qi-{key}")
                 estimate=references[measure][key]
@@ -207,9 +208,12 @@ def run_case(page, case, url):
                     continue
                 dates[key]=datetime.strptime(estimate["period"], "%Y-%m")
                 month=dates[key].strftime("%b %Y")
-                expected=f'{prefix}{month} · {estimate["value"]:.2f}% {unit}'
+                rate=f'{round(estimate["value"], 2) or 0:.2f}'
+                expected=f'{prefix}{month} · {rate}% {unit}'
                 if not row.is_visible() or row.locator("dd").inner_text()!=expected:
                     return "miss", "Incorrect inflation reference for the selected measure", (measure, key, expected)
+                if key=="nowcast":
+                    monthly_entries.append((row.locator("dd > *"), dates[key], rate))
             first, third=dates.get("nowcast"), dates.get("forecast")
             nowcast, forecast=(references[measure][key]["value"] for key in ("nowcast", "forecast"))
             implied=calculator.locator("#qi-implied")
@@ -217,14 +221,41 @@ def run_case(page, case, url):
                     or min(nowcast, forecast)<=-100):
                 if implied.is_visible():
                     return "miss", "Implied forecast requires the nowcast for month one", measure
-                continue
-            second=(first+timedelta(days=32)).strftime("%b %Y")
-            monthly=100*(((1+forecast/100)**0.25/(1+nowcast/100))**0.5-1)
-            expected=f'{second} & {third:%b %Y} · {monthly:.2f}% m/m each'
-            if not implied.is_visible() or implied.locator("dd").inner_text()!=expected:
-                return "miss", "Implied monthly rates should compound to the three-month forecast", (measure, expected)
+            else:
+                second=first+timedelta(days=32)
+                monthly=100*(((1+forecast/100)**0.25/(1+nowcast/100))**0.5-1)
+                rate=f'{round(monthly, 2) or 0:.2f}'
+                expected=[f'{month:%b %Y} · {rate}%' for month in (second, third)]
+                entries=implied.locator("dd > *")
+                if not implied.is_visible() or entries.all_inner_texts()!=expected:
+                    return "miss", "Implied monthly rates should compound to the three-month forecast", (measure, expected)
+                monthly_entries.extend((entries.nth(i), month, rate) for i, month in enumerate((second, third)))
+            for entry, month, rate in monthly_entries:
+                month_key=month.strftime("%Y-%m")
+                field=calculator.locator(f'#qi-rows input[data-month="{month_key}"]')
+                editable=field.count()==1 and float(rate)>-100
+                is_button=entry.evaluate("(node) => node.tagName === 'BUTTON'")
+                if is_button!=editable:
+                    return "miss", "Only references for editable months should be clickable", (measure, month_key)
+                if not editable:
+                    continue
+                original=field.input_value()
+                expected_fields=inputs.evaluate_all(
+                    "(fields, [month, rate]) => fields.map(field => field.dataset.month===month ? rate : field.value)",
+                    [month_key, rate],
+                )
+                field.fill(str(float(rate)+1))
+                before=calculator.locator("#qi-results").inner_text()
+                entry.click()
+                if (inputs.evaluate_all("(fields) => fields.map(field => field.value)")!=expected_fields
+                        or calculator.locator("#qi-results").inner_text()==before):
+                    return "miss", "Applying an inflation reference should fill only its month and recalculate", (measure, month_key)
+                field.fill(original)
         if inputs.evaluate_all("(fields) => fields.map(field => field.value)")!=assumptions:
             return "miss", "Switching inflation references should preserve monthly assumptions", None
+        calculator.locator("#qi-method").select_option("target")
+        if calculator.locator("#qi-references button").count():
+            return "miss", "Rates solved from the quarterly target should stay read-only", None
     if not problem and case.get("checkOkunHelp"):
         help_box = page.locator("#okun-calibrator #ok-help")
         if help_box.count() != 1:
