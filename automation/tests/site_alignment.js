@@ -41,7 +41,12 @@ async () => {
     if (r.x < bounds.x-1 || r.right > bounds.right+1) errors.push('link outside header: '+identify(el));
     return [r.x,r.y,r.width,r.height];
   });
-  for (const el of visible('footer, .barometer-grid, .heatmap-scroll, .header-layout, .stats-container, .chart-container, .chart-section, .canvas-wrap')) {
+  const panel = visible('.barometer-grid, .chart-commands')[0];
+  if (panel) {
+    const r = rect(panel);
+    anchors.primaryPanel = [r.x, r.y, r.width];
+  }
+  for (const el of visible('footer, .barometer-grid, .chart-commands, .heatmap-scroll, .header-layout, .stats-container, .chart-container, .chart-section, .canvas-wrap')) {
     const r = rect(el);
     if (!near(r.left,bounds.left) || !near(r.right,bounds.right))
       errors.push(identify(el)+' edges '+[r.left,r.right]+' vs header '+[bounds.left,bounds.right]);

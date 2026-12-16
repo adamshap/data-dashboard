@@ -38,6 +38,7 @@
   {"group": "Multi-step chart edits", "setup": ["show core PCE", "add CPI", "17m ar"], "request": "3m", "result": {"analysis": {"kind": "periodGrowth", "window": 3, "annualize": true}, "styles": ["line", "line"]}},
   {"group": "Multi-step chart edits", "setup": ["show core PCE", "add CPI", "17m ar", "all bars"], "request": "show as scatter", "result": {"scatterGrowthX": "cpi"}},
   {"group": "Multi-step chart edits", "setup": ["show core PCE", "add CPI", "17m ar", "all bars", "show as scatter"], "request": "put core PCE on the x axis", "result": {"scatterGrowthX": "core"}},
+  {"group":"Dashboard navigation","request":"show unemployment rate vs core PCE","result":{"series":["unrate","core"]}},
   {"group":"Dashboard navigation","request":"show the unemployment rate","result":{"series":["unrate"]}},
   {"group":"Dashboard navigation","setup":["show the unemployment rate"],"request":"add core PCE","result":{"series":["unrate","core"]}},
   {"group":"Avoid unnecessary clarifications","request":"show output relative to CBO potential","checkInput":true,"result":{"series":["output_gap"]}},

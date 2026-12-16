@@ -118,9 +118,29 @@ def check_first_chart(browser, root, width):
         pending.pop().fulfill(path=root/labor, content_type='application/json')
         page.evaluate('() => startup')
 
-    with page.expect_navigation(wait_until='domcontentloaded'):
-        page.locator('a[href="chart-genie.html"]').click()
-    page.wait_for_function("chart?.data.datasets.length === 2")
+    # Hold the application script at the network boundary to exercise the first paint.
+    script = []
+    page.route(SITE+'app.js*', lambda route: script.append(route))
+    with page.expect_navigation(wait_until='commit'):
+        page.locator('a[href="chart-genie.html"]').click(no_wait_after=True)
+    command = page.locator('#chart-command')
+    command.wait_for()
+    page.evaluate("document.fonts.ready")
+    before = command.bounding_box()
+    assert page.locator('.toolbar').is_hidden() and page.locator('.canvas-wrap').is_hidden()
+    assert page.locator('.chart-commands button[type="submit"]').is_disabled()
+    command.fill('show the unemployment rate')
+    assert len(script) == 1
+    script.pop().fulfill(path=root/'app.js', content_type='application/javascript')
+    page.unroute(SITE+'app.js*')
+    page.wait_for_load_state('domcontentloaded')
+    page.wait_for_function("chart?.data?.datasets.length === 2")
+    assert command.input_value() == 'show the unemployment rate'
+    assert page.locator('.chart-commands button[type="submit"]').is_enabled()
+    assert page.locator('.canvas-wrap').is_visible() and page.locator('.toolbar').is_visible()
+    assert page.locator('.chart-pending').is_hidden()
+    after = command.bounding_box()
+    assert all(abs(before[k]-after[k]) < 1 for k in before), (before, after)
     assert page.evaluate("selected.join() === 'headline,core' && !appliedCatalogs.length")
     assert page.evaluate("chart.data.datasets.every(d => d.data.some(Number.isFinite))")
     # Reopening the default view should also draw without the labor catalog.
@@ -128,7 +148,6 @@ def check_first_chart(browser, root, width):
     page.reload(wait_until='domcontentloaded')
     page.wait_for_function("chart?.data?.datasets.length === 2")
     assert page.evaluate("savedView && selected.join() === 'headline,core' && !appliedCatalogs.length")
-    command = page.locator('#chart-command')
     command.fill('show the unemployment rate')
     command.press('Enter')
     page.wait_for_function("document.querySelector('#chart-command').readOnly")
@@ -140,7 +159,9 @@ def check_first_chart(browser, root, width):
     # A saved chart must never be replaced by the default while its catalog loads.
     page.reload(wait_until='domcontentloaded')
     assert page.evaluate("selected.join() === 'unrate' && !chart")
+    assert command.is_visible() and page.locator('.toolbar').is_hidden()
     release()
+    assert page.locator('.toolbar').is_visible() and page.locator('.canvas-wrap').is_visible()
     assert page.evaluate("selected.join() === 'unrate' && chart.data.datasets[0].seriesId === 'unrate'")
     page.route('**/parser-worker.mjs*',lambda route:route.abort())
     page.unroute(SITE+labor)

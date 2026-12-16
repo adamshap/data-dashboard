@@ -44,7 +44,7 @@
     <script src="app.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
-  <body data-dashboard="genie">
+  <body data-dashboard="genie" data-chart-loading>
     <main>
       <div class="dashboard-navigation">
         <a class="dashboard-brand" href="./" aria-label="EconHeatmap home">EconHeatmap</a>
@@ -74,6 +74,37 @@
         </details>
       </div>
       <section aria-label="Economic data chart" class="chart-section">
+        <section class="chart-commands" aria-label="Chart commands">
+          <div class="command-heading">
+            <label class="command-label" for="chart-command">Describe the chart you want</label>
+            <details class="command-guide">
+              <summary>Help</summary>
+              <div class="command-guide-panel">
+                <p>Add or remove series, change the date range or rates, and switch between lines and bars.
+                  Change colors or axes, add labels, shade a date range, or mark an event.
+                  Compare series, add a moving or historical average, calculate a gap, or detrend a series. Type “undo” to reverse a chart command.</p>
+                <div class="command-help-examples" role="group" aria-label="Example chart commands"></div>
+              </div>
+            </details>
+          </div>
+          <form>
+            <div class="command-field">
+              <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Enter a request…" aria-describedby="command-help">
+              <span class="command-followup-hint" aria-hidden="true"></span>
+              <div class="command-ghost" aria-hidden="true" hidden>
+                <span class="command-ghost-text"><span class="command-ghost-prefix"></span><span class="command-ghost-suffix"></span></span>
+              </div>
+            </div>
+            <button type="submit" disabled>Run</button>
+          </form>
+          <div class="command-assist">
+            <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
+            <p id="command-help" class="command-keyboard" hidden>Tab to complete</p>
+          </div>
+          <p class="command-result" role="status"></p>
+          <div class="command-examples" aria-label="Suggested commands"></div>
+        </section>
+        <p class="chart-pending" role="status">Loading chart…</p>
         <div class="toolbar">
           <div class="series-control">
             <details id="series-picker">

@@ -4444,6 +4444,8 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     if (followLatest) $("end").value = latest();
     draw();
   }
+  // Reveal the restored chart as soon as it draws, before optional catalogs finish.
+  if (chartGenie) document.body.removeAttribute("data-chart-loading");
   if (isLaborView()) window.dispatchEvent(new CustomEvent("labor-data-updated", {detail:{version}}));
   if (spendingView) window.dispatchEvent(new CustomEvent("activity-data-updated", {detail:{version}}));
   if (!spendingView && !isLaborView()) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version,barometerVersion:m.barometer_version || version}}));
@@ -5128,6 +5130,7 @@ async function loadOverview(initial) {
 }
 const refreshDashboard=overviewPage ? loadOverview : load;
 const startup=refreshDashboard(true).catch((error) => {
+  if (chartGenie) document.body.removeAttribute("data-chart-loading");
   console.error("Dashboard load failed",error);
   if ($("chart-feedback")) $("chart-feedback").textContent="Unable to load the data. Please refresh to try again.";
   $("status").textContent="Data unavailable";
@@ -12743,38 +12746,8 @@ function initChartCommands() {
       if (data===next && view===calculatorView) view.refresh(next);
     }).catch(()=>{if (view===calculatorView && data===next) closeCalculator();});
   });
-  const panel=document.createElement("section");
-  panel.className="chart-commands";
-  panel.setAttribute("aria-label","Chart commands");
-  panel.innerHTML=`
-    <div class="command-heading">
-      <label class="command-label" for="chart-command">Describe the chart you want</label>
-      <details class="command-guide">
-        <summary>Help</summary>
-        <div class="command-guide-panel">
-          <p>Add or remove series, change the date range or rates, and switch between lines and bars.
-            Change colors or axes, add labels, shade a date range, or mark an event.
-            Compare series, add a moving or historical average, calculate a gap, or detrend a series. Type “undo” to reverse a chart command.</p>
-          <div class="command-help-examples" role="group" aria-label="Example chart commands"></div>
-        </div>
-      </details>
-    </div>
-    <form>
-      <div class="command-field">
-        <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Enter a request…" aria-describedby="command-help">
-        <span class="command-followup-hint" aria-hidden="true"></span>
-        <div class="command-ghost" aria-hidden="true" hidden>
-          <span class="command-ghost-text"><span class="command-ghost-prefix"></span><span class="command-ghost-suffix"></span></span>
-        </div>
-      </div>
-      <button type="submit">Run</button>
-    </form>
-    <div class="command-assist">
-      <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
-      <p id="command-help" class="command-keyboard" hidden>Tab to complete</p>
-    </div>
-    <p class="command-result" role="status"></p>
-    <div class="command-examples" aria-label="Suggested commands"></div>`;
+  // Bind the form already on screen so early typing survives initialization.
+  const panel=document.querySelector(".chart-commands");
   const legend=document.createElement("ul");
   legend.id="chart-analysis-legend";
   legend.setAttribute("aria-label","Analysis overlays");
@@ -13433,7 +13406,7 @@ function initChartCommands() {
     }
     return {status,reason};
   }
-  document.querySelector(".toolbar").before(panel);
+  form.querySelector('button[type="submit"]').disabled=false;
   updateSuggestions();
 }
 if (!overviewPage) initChartCommands();
