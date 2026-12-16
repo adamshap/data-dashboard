@@ -1,9 +1,11 @@
-"""Release-aware XGBoost ECI nowcasts and three-month-ahead V/U forecasts.
+"""Release-aware ridge ECI nowcasts and three-month-ahead V/U forecasts.
 
 Historical readings are expanding-window exercises using revised observations
 and approximate publication lags, not archived real-time forecasts.
 """
 from pathlib import Path
+from itertools import groupby
+import wage_ridge
 from time import sleep
 from urllib.error import HTTPError, URLError
 from datetime import datetime
@@ -163,19 +165,26 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
     for key,limit in [('eciwag',6),('vacancy_unemployment',4),('unrate',3)]:
         if dates[-1].ordinal-pd.Period(lookup[key]['through'],freq='M').ordinal>limit:raise ValueError('Stale labor input: '+key)
     if dates[-1].ordinal-pd.Period(benchmark_source['through'],freq='Q-DEC').asfreq('M','end').ordinal>6:raise ValueError('Stale productivity benchmark')
-    fingerprint=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+productivity_raw+Path(__file__).read_bytes()).hexdigest()
+    shared=hashlib.sha256(json.dumps(data,sort_keys=True).encode()+productivity_raw+Path(__file__).read_bytes())
     reports={}
     for kind in ('wage','tightness'):
+        wage=kind=='wage'
+        method=wage_ridge.METHOD if wage else METHOD
+        fingerprint=shared.copy()
+        if wage:
+            fingerprint.update(Path(wage_ridge.__file__).read_bytes())
+        fingerprint=fingerprint.hexdigest()
         state_path=destination/'automation'/f'{kind}-barometer-state.json'
         output=destination/f'{kind}-barometer.json'
         old=json.loads(output.read_text(encoding='utf-8')) if output.exists() else {}
-        if not rebuild and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:
+        if not rebuild and old.get('version')==version and old.get('source_sha256')==fingerprint and old.get('as_of')==as_of:
             reports[kind]=old;continue
         state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() and not rebuild else {}
         model_data=ordered_snapshot(data,[s['id'] for s in state.get('predictors',[])])
         periods_used = {}
         dates,X,features,specs=inputs(model_data,as_of,periods_used=periods_used)
-        signature=hashlib.sha256(json.dumps(dict(method=METHOD,parameters=PARAMETERS,grid=GRID,features=features,specs=specs),sort_keys=True).encode()).hexdigest()
+        signature=hashlib.sha256(json.dumps(dict(method=method,parameters=wage_ridge.PARAMETERS if wage else PARAMETERS,
+                                                 grid=[] if wage else GRID,features=features,specs=specs),sort_keys=True).encode()).hexdigest()
         # Refit the historical readings after source revisions to older data or
         # changes to the predictor universe, not only the newest observation.
         if state and (state.get('signature')!=signature or stable_digest(model_data,state['stable_cutoff'])!=state['stable_sha256']):
@@ -183,39 +192,58 @@ def build(data,version,as_of,productivity_raw,destination,rebuild=False):
         y,availability,periods=targets(data,dates,kind)
         history={row['date']:row['value'] for row in state.get('history',[])}
         with threadpool_limits(limits=2):
-            if not state:
-                initial=dates.get_loc('2010-01');ix=training_indices(dates,y,availability,initial)
-                if len(ix)<80:raise ValueError('Insufficient initial labor training sample')
-                parameters,validation=tune(X[ix],y[ix],availability[ix],dates[ix],np.array(periods)[ix])
-                state=dict(parameters=parameters,validation=validation)
-            origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2009-12') or i==len(dates)-1]
-            for origin in origins:
-                ix=training_indices(dates,y,availability,origin)
-                model,active=fit(X[ix],y[ix],state['parameters'])
-                value=float(predict(model,active,X[origin:origin+1])[0])
-                if kind=='tightness':value=max(0.,value)
-                if not np.isfinite(value):raise ValueError('Nonfinite labor prediction')
-                history[str(dates[origin])]=value
-                if len(history)%24==0:print(kind+' history: '+str(dates[origin]),flush=True)
+            if kind=='wage':
+                # Recompute prior months with their historical release masks, even
+                # if the last build used the live snapshot for one of those months.
+                state=dict(parameters=wage_ridge.PARAMETERS)
+                history={}
+                origins=range(dates.get_loc('2010-01'),len(dates))
+                def released(i):
+                    return tuple(training_indices(dates,y,availability,i))
+                for released_rows, group in groupby(origins, key=released):
+                    ix=list(released_rows)
+                    test=list(group)
+                    values,active,terms,importance,components=wage_ridge.fit_predict(
+                        X[ix],y[ix],X[test],features)
+                    history.update((str(dates[i]),float(v)) for i,v in zip(test,values,strict=True))
+            else:
+                if not state:
+                    initial=dates.get_loc('2010-01');ix=training_indices(dates,y,availability,initial)
+                    if len(ix)<80:raise ValueError('Insufficient initial labor training sample')
+                    parameters,validation=tune(X[ix],y[ix],availability[ix],dates[ix],np.array(periods)[ix])
+                    state=dict(parameters=parameters,validation=validation)
+                origins=[i for i,d in enumerate(dates) if str(d)>max(history,default='2009-12') or i==len(dates)-1]
+                for origin in origins:
+                    ix=training_indices(dates,y,availability,origin)
+                    model,active=fit(X[ix],y[ix],state['parameters'])
+                    value=float(predict(model,active,X[origin:origin+1])[0])
+                    value=max(0.,value)
+                    if not np.isfinite(value):raise ValueError('Nonfinite labor prediction')
+                    history[str(dates[origin])]=value
+                    if len(history)%24==0:print(kind+' history: '+str(dates[origin]),flush=True)
         rows=[dict(date=k,value=v,benchmark=float(benchmark.loc[k]) if kind=='wage' else 1.,target_period=periods[dates.get_loc(k)]) for k,v in sorted(history.items())]
         gaps=[r['value']-r['benchmark'] for r in rows]
         scale=dict(min_gap=min(gaps),max_gap=max(gaps))
         for r in rows:r['position']=dial_position(r['value'],r['benchmark'],scale)
         valid=[(r,y[dates.get_loc(r['date'])]) for r in rows if np.isfinite(y[dates.get_loc(r['date'])]) and availability[dates.get_loc(r['date'])]<=dates[-1]]
         grouped=pd.DataFrame([dict(period=r['target_period'],pred=r['value'],actual=actual) for r,actual in valid]).groupby('period').mean()
-        importance={}
-        for name,gain in zip(np.array(features)[active],model.feature_importances_):
-            key=name.split(':')[0];importance[key]=importance.get(key,0)+float(gain)
+        if not wage:
+            importance={}
+            for name,gain in zip(np.array(features)[active],model.feature_importances_):
+                key=name.split(':')[0];importance[key]=importance.get(key,0)+float(gain)
         diagnostic=dict(target_periods=len(grouped),rmse=float(np.sqrt(np.mean((grouped.pred-grouped.actual)**2))),
             importance=sorted([dict(id=k,gain=v) for k,v in importance.items()],key=lambda r:-r['gain']),predictor_count=len(specs),active_features=int(active.sum()))
         public=dict(input_vintages={k:v for k,v in periods_used.items() if k in importance},
-                    importance=importance,schema_version=1,version=version,source_sha256=fingerprint,model='xgboost',estimator_method=METHOD,
+                    importance=importance,schema_version=1,version=version,source_sha256=fingerprint,model='ridge' if wage else 'xgboost',estimator_method=method,
             kind=kind,units='percent' if kind=='wage' else 'ratio',target_rate='quarterly_annualized' if kind=='wage' else 'level',
             as_of=as_of,as_of_month=str(dates[-1]),target_period=periods[-1],forecast_horizon_months=None if kind=='wage' else 3,
             benchmark=rows[-1]['benchmark'],benchmark_source=benchmark_source if kind=='wage' else dict(value=1),
             value=rows[-1]['value'],position=rows[-1]['position'],scale=scale,history=rows,
-            methodology='Expanding-window XGBoost with all dashboard labor indicators and 12 monthly lags. Historical readings use revised data and approximate release lags, not real-time vintages.')
-        public['contributions']=labor_terms(model,active,X[-1:],features,value)
+            methodology=wage_ridge.DESCRIPTION if wage else 'Expanding-window XGBoost with all dashboard labor indicators and 12 monthly lags. Historical readings use revised data and approximate release lags, not real-time vintages.')
+        if wage:
+            public.update(contributions=terms,wage_components=components)
+        else:
+            public['contributions']=labor_terms(model,active,X[-1:],features,value)
         cutoff=str(dates[-1]-12)
         state.update(signature=signature,history=[dict(date=k,value=v) for k,v in sorted(history.items())],stable_cutoff=cutoff,stable_sha256=stable_digest(model_data,cutoff),diagnostics=diagnostic,predictors=specs)
         atomic_json(state_path,state);atomic_json(output,public);reports[kind]=public

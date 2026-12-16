@@ -16,7 +16,11 @@ jobs:
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
-      - run: python automation/labor_barometers.py --rebuild --output-dir scratch/labor-barometers
+      - run: |
+          mkdir -p scratch/labor-barometers/automation
+          cp automation/tightness-barometer-state.json scratch/labor-barometers/automation/
+          python -u automation/labor_barometers.py --output-dir scratch/labor-barometers
+          python -c "import json; w=json.load(open('scratch/labor-barometers/wage-barometer.json')); assert w['estimator_method']=='ridge-wage-blend-v1' and abs(sum(w['contributions'].values())-w['value'])<1e-8;print(w['value'],w['wage_components'])"
       - uses: actions/upload-artifact@v6
         with:
           name: labor-barometers
