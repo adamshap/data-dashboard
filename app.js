@@ -614,7 +614,7 @@ function displaySeriesName(s, grouped = false) {
     const threshold={ge3:">=3%",ge4:">=4%",lt0:"<0%"}[s.id.split("_").at(-1)];
     return "Share of "+s.family+" categories with inflation "+threshold+", "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equally weighted");
   }
-  const activity={
+  const activity=displaySeriesName.activity ||= {
     census_idea:"Census index of economic activity (IDEA)",housing_permits:"Housing permits",housing_under_construction:"Units under construction",housing_completions:"Housing completions",housing_starts:"Housing starts",vehicle_assemblies:"U.S. vehicle assemblies",
     real_gdp_per_capita:"Real GDP per capita",real_gdi:"Real GDI",real_gdp_gdi_average:"Real GDP & GDI average",
     real_final_sales:"Real final sales of domestic product",real_income_ex_transfers:"Real personal income ex transfers",
@@ -636,7 +636,7 @@ function displaySeriesName(s, grouped = false) {
     bbscdi:"Beige Book · Supply chain disruptions",scb_sentiment:"Beige Book · Bottleneck sentiment",shortage:"Caldara et al. shortage index",gscpi:"Supply chain pressure (GSCPI)",epu:"Policy uncertainty · News-based",epu_categorical:"Policy uncertainty · Categorical",epu_fiscal:"Fiscal policy",epu_financial:"Financial regulation",epu_debt:"Sovereign debt & currency crises",
     consumer_sentiment:"Consumer sentiment (Michigan)",consumer_conditions:"Consumer current conditions (Michigan)",consumer_expectations:"Consumer expectations (Michigan)",business_conditions:"Business current activity",business_outlook:"Business activity outlook",business_capex_outlook:"Business capex outlook",news_sentiment:"News sentiment (SF Fed)"
   };
-  const inflation={stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
+  const inflation=displaySeriesName.inflation ||= {stl_price_pressures:"Price Pressures Measure (St. Louis Fed)",cyclical_pce:"Cyclical core PCE (SF Fed)",acyclical_pce:"Acyclical core PCE (SF Fed)",zillow_zori:"Zillow rents (ZORI)",pce_nonhousing_services:"PCE services ex energy & housing",cpi_oer:"Owners’ equivalent rent CPI",domestic_purchases_prices:"Domestic purchases prices",mct:"NY Fed core inflation trend",exp_bie:"Atlanta Fed · Business costs"};
   let name=activity[s.id] || inflation[s.id] || s.name;
   if (grouped && ["real_gdp","real_gdi","real_gdp_gdi_average","real_gdp_per_capita","real_final_sales","real_private_final","real_domestic_final","real_pce","real_residential"].includes(s.id)) {
     return (s.id === "real_residential" ? "Residential" : name) + " (NIPA)";
@@ -1216,19 +1216,16 @@ function responsiveTickLimit(width) {
   return width < 380 ? 3 : width < 640 ? 4 : 7;
 }
 function observationLabel(s) {
-  if (s.source_period) return /^\d{4}-\d{2}$/.test(s.source_period) ? new Date(s.source_period+"-15T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}) : s.source_period;
+  const months=observationLabel.months ||= new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+  if (s.source_period) return /^\d{4}-\d{2}$/.test(s.source_period) ? months.format(new Date(s.source_period+"-15T12:00:00Z")) : s.source_period;
   if (s.source_as_of?.length === 10)
-    return new Date(s.source_as_of + "T12:00:00Z").toLocaleDateString("en-US", {
+    return (observationLabel.days ||= new Intl.DateTimeFormat("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
       timeZone: "UTC",
-    });
-  return new Date(s.through + "-15T12:00:00Z").toLocaleDateString("en-US", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+    })).format(new Date(s.source_as_of + "T12:00:00Z"));
+  return months.format(new Date(s.through + "-15T12:00:00Z"));
 }
 function renderSourceDates() {
   const catalogs=[{snapshot:data},...(typeof chartGenie!=="undefined" && chartGenie ? appliedCatalogs : [])];
@@ -1629,10 +1626,10 @@ const format = (v) => (v === null || v === undefined ? "—" : v.toFixed(2));
 function visibleDates() {
   const items=chartSeries();
   if (items.length && items.every(s=>s.stock_closes) && !quarterlyChart() && !chartAnalysis.length) {
-    const days=new Map();
+    const days=new Map(),start=$("start").value,end=$("end").value;
     for (const s of items) for (const [day,value] of s.stock_closes) {
       const period=day.slice(0,7);
-      if (period<$("start").value || period>$("end").value) continue;
+      if (period<start || period>end) continue;
       if (!days.has(day)) days.set(day,{d:day,closes:{}});
       days.get(day).closes[s.id]=value;
     }
