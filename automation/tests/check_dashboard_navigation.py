@@ -274,6 +274,7 @@ def check_update_charts(page, label):
             else:
                 expect(plot).to_contain_text('Tracking since', timeout=15_000)
                 expect(card.locator('.dial-detail')).to_contain_text('No revisions yet')
+            expect(plot).not_to_contain_text('recalculated from archived releases')
     cards.evaluate_all("""cards => cards.forEach(card => {
         card.querySelector('.barometer-history').open = false;
     })""")

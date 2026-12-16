@@ -105,13 +105,6 @@
     caption.append(date,value);
     host.replaceChildren(svg,caption);
     if (segments.at(-1)!==row) host.append("Earlier data updates only.");
-    const recalculatedThrough=segments[0].recalculatedThrough;
-    if (recalculatedThrough) {
-      const note=document.createElement("p");
-      note.className="note";
-      note.textContent=day.format(dates[0])+"–"+day.format(new Date(recalculatedThrough))+" recalculated from archived releases.";
-      host.append(note);
-    }
     let active=last;
     function show(i) {
       active=Math.max(0,Math.min(last,i));
