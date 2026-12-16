@@ -159,16 +159,24 @@ def open_chart(page, url, *, live=False):
             response = page.goto(url, wait_until="domcontentloaded")
             if response and response.status in (408, 429, 500, 502, 503, 504):
                 raise Error(f"Transient page status {response.status}")
-            page.wait_for_function("""async () => {
-                if (typeof initialReleaseCheck === 'undefined') return false;
+            # An async wait_for_function predicate returns a truthy Promise,
+            # even when that Promise resolves to false. Await startup explicitly
+            # and check the actual data before running any commands.
+            page.wait_for_function("typeof initialReleaseCheck !== 'undefined'", timeout=20_000)
+            missing = page.evaluate("""async () => {
                 await initialReleaseCheck;
-                return !!chart?.data?.datasets?.length && dashboardSources.every(s =>
-                    s.prefix === dataPrefix || appliedCatalogs.some(c => c.prefix === s.prefix));
-            }""", timeout=60_000)
+                const pending = dashboardSources.filter(s => s.prefix !== dataPrefix &&
+                    !appliedCatalogs.some(c => c.prefix === s.prefix && c.snapshot?.series?.length))
+                    .map(s => s.origin);
+                if (!data?.series?.length || !chart?.data?.datasets?.length) pending.unshift("primary chart");
+                return pending;
+            }""")
+            if missing:
+                raise Error("Incomplete chart startup: " + ", ".join(missing))
             return
         except Error as error:
             transient = isinstance(error, BrowserTimeout) or any(code in str(error) for code in (
-                'Transient page status', 'net::ERR_CONNECTION_RESET', 'net::ERR_NETWORK_CHANGED',
+                'Transient page status', 'Incomplete chart startup', 'net::ERR_CONNECTION_RESET', 'net::ERR_NETWORK_CHANGED',
                 'net::ERR_TIMED_OUT', 'net::ERR_CONNECTION_TIMED_OUT', 'net::ERR_CONNECTION_CLOSED'))
             if attempt or not live or not transient:
                 raise
@@ -942,7 +950,7 @@ def main():
                 try:
                     outcome, problem, detail = run_case(page, case, page_url, live=not args.site)
                 except Error as error:
-                    outcome, problem, detail = "miss", "browser error", str(error).splitlines()[0]
+                    outcome, problem, detail = "miss", "browser error", "\n".join(str(error).splitlines()[:4])
                 counts[viewport][outcome] += 1
                 completed = sum(counts[viewport].values())
                 if completed % 25 == 0 or outcome == "miss":

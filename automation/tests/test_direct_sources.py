@@ -135,6 +135,74 @@ class DirectSourceTests(unittest.TestCase):
             with self.assertRaises(HTTPError):
                 refresh(previous,outage,path,datetime(2026,12,16))
 
+    def test_completed_claims_release_needs_no_download_until_new_release(self):
+        from tempfile import TemporaryDirectory
+        from dol_claims import refresh
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'claims.json'
+            state={'published':'2026-12-10','ICSA':{'2026-12-05':193000},
+                   'CCSA':{f'2026-11-{d:02}':1661000 for d in (7,14,21,28)}}
+            path.write_text(json.dumps(state))
+            before=path.read_bytes()
+            previous={'dates':['2026-10'],'series':[
+                {'id':key,'levels':[200.],'through':'2026-10'} for key in ('icsa','ccsa')]}
+            values,meta=refresh(previous,lambda url:self.fail('unnecessary request'),path,datetime(2026,12,17,8,29))
+            self.assertEqual(meta['ccsa']['date'],'2026-12-10')
+            self.assertEqual(values['icsa'].iloc[-1],193000)
+            self.assertEqual(path.read_bytes(),before)
+
+    def test_claims_403_falls_back_to_matching_report_then_keyed_weekly_data(self):
+        from tempfile import TemporaryDirectory
+        from urllib.error import HTTPError
+        from dol_claims import refresh, LATEST
+        from datetime import date
+        from os import environ
+        previous={'dates':['2026-10'],'series':[
+            {'id':key,'levels':[200.],'through':'2026-10'} for key in ('icsa','ccsa')]}
+        state={'published':'2026-12-10','ICSA':{'2026-12-05':193000},
+               'CCSA':{f'2026-11-{d:02}':1661000 for d in (7,14,21,28)}}
+        rows=['observation_date,ICSA,CCSA']+[f'{day.date()},190000,1700000'
+            for day in pd.date_range('2026-10-08','2026-12-05',freq='W-SAT')]
+        rows.append('2026-12-12,200000,')
+        def get(url):
+            if 'fredgraph' in url:return '\n'.join(rows).encode()
+            if url==LATEST:return b'%PDF'
+            raise HTTPError(url,403,'blocked',{},BytesIO())
+        def meta(code):
+            return {'observation_end':'2026-12-12' if code=='ICSA' else '2026-12-05',
+                    'seasonal_adjustment_short':'SA','last_updated':'2026-12-17 08:05:00-06'}
+        with TemporaryDirectory() as tmp, patch.dict(environ,FRED_API_KEY='fixture'), \
+                patch('fred_download.series_metadata',side_effect=meta),patch('dol_claims.PdfReader'), \
+                patch('dol_claims.parse_text') as extract:
+            path=Path(tmp)/'claims.json'
+            raw=json.dumps(state).encode();path.write_bytes(raw)
+            now=datetime(2026,12,17,8,30)
+            extract.return_value=(date(2026,12,17),{'ICSA':{'2026-12-12':200000},'CCSA':{'2026-12-05':1700000}})
+            values,record=refresh(previous,get,path,now)
+            self.assertEqual(record['icsa']['url'],LATEST)
+            self.assertEqual(values['icsa'].iloc[-1],196500)
+            # Even a dated PDF cannot fill a hole outside its three weekly observations.
+            missing={'published':'2026-12-17','ICSA':{'2026-12-12':200000},'CCSA':{'2026-12-05':1700000}}
+            path.write_text(json.dumps(missing))
+            values,record=refresh(previous,get,path,now)
+            self.assertEqual(record['icsa']['kind'],'Data updated')
+            self.assertEqual(values['icsa'].iloc[-1],195000)
+            extract.return_value=(date(2026,12,10),state)
+            path.write_bytes(raw)
+            values,record=refresh(previous,get,path,now)
+            self.assertEqual(values['icsa'].iloc[-1],195000)
+            self.assertEqual(values['ccsa'].iloc[-1],1700000)
+            self.assertEqual(record['ccsa']['date'],'2026-12-17')
+            self.assertEqual(record['ccsa']['url'],'https://fred.stlouisfed.org/series/CCSA')
+            self.assertEqual(record['icsa']['kind'],'Data updated')
+            for index in (-1,-2,-4):
+                path.write_bytes(raw)
+                original=rows[index]
+                rows[index]=original.split(',')[0]+',,'
+                with self.assertRaisesRegex(ValueError,'Incomplete or stale'):refresh(previous,get,path,now)
+                self.assertEqual(path.read_bytes(),raw)
+                rows[index]=original
+
     def test_dol_keeps_current_and_continued_claims_reference_weeks_distinct(self):
         pages=['8:30 A.M. (Eastern) Thursday, December 10, 2026',
             'UNEMPLOYMENT INSURANCE DATA FOR REGULAR STATE PROGRAMS\n'

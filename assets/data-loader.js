@@ -4,19 +4,25 @@
   const pending=new Map();
   async function download(url,cache="force-cache",decode=response=>response.json()) {
     // A connection can drop during the body read, after a successful HTTP status.
-    for (let attempt=0;attempt<2;attempt++) {
+    // Pages can briefly serve HTML before its content-addressed JSON reaches
+    // every edge. Retry a missing release asset with a fresh cache key.
+    const versioned=/^assets\/data\/[a-f0-9]{24}\.json$/.test(url);
+    const attempts=versioned || cache==="no-store" ? 3 : 2;
+    let missing=false;
+    for (let attempt=0;attempt<attempts;attempt++) {
       try {
-        const response=await fetch(url,{
+        const response=await fetch(missing ? url+"?retry="+Date.now() : url,{
           cache:attempt && cache!=="no-store" ? "reload" : cache,
           signal:globalThis.AbortSignal?.timeout?.(20000)
         });
         if (response.ok) return await decode(response);
         const error=Error("Data unavailable (HTTP "+response.status+")");
-        error.retry=[408,429,500,502,503,504].includes(response.status);
+        missing=versioned && response.status===404;
+        error.retry=missing || [408,429,500,502,503,504].includes(response.status);
         throw error;
       } catch (error) {
-        if (attempt || !(error.retry || ["TypeError","TimeoutError","SyntaxError"].includes(error.name))) throw error;
-        if (typeof setTimeout==="function") await new Promise(resolve=>setTimeout(resolve,300));
+        if (attempt+1===attempts || !(error.retry || ["TypeError","TimeoutError","SyntaxError"].includes(error.name))) throw error;
+        if (typeof setTimeout==="function") await new Promise(resolve=>setTimeout(resolve,attempt ? 1500 : 300));
       }
     }
   }

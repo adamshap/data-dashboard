@@ -31,6 +31,7 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  window:{matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(event,fn){if(event.endsWith('-data-updated'))versions.push(fn);if(event==='forecast-revisions')polls.push(fn);}},setInterval(){},
  fetch:async url=>({ok:true,json:async()=>payload(url.startsWith('activity')?'activity':url.startsWith('gdp-forecast')?'gdp-forecast':url.startsWith('gdp-year-forecast')?'gdp-year-forecast':url.startsWith('wage')?'wage':url.startsWith('tightness')?'tightness':url.startsWith('employment')?'employment':url.startsWith('barometer-year')?'inflation-12':'inflation-3')})});
 (async()=>{
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader.js'),'utf8'),ctx);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../assets/barometer.js'),'utf8'),ctx);
  await Promise.all(ready.map(fn=>fn()));
  const gradients=[];

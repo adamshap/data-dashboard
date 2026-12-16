@@ -5134,9 +5134,7 @@ async function loadOverview(initial) {
   let nowcasts;
   if (embedded && manifest.nowcasts && manifest.nowcasts!==nowcastAsset &&
       !(initial && manifest.nowcasts===listed.nowcasts)) {
-    const response=await fetch(manifest.nowcasts);
-    if (!response.ok) throw Error("Monthly nowcasts updating");
-    nowcasts=await response.json();
+    nowcasts=await DashboardData.download(manifest.nowcasts);
     if (request!==loadRequest) return;
     if (!nowcasts.headline || !nowcasts.core) throw Error("Incomplete monthly nowcasts");
     embedded.textContent=JSON.stringify(nowcasts);
@@ -5172,7 +5170,15 @@ if (chartGenie) {
         (!data || missingChartCatalogs().length || version!==(await readDashboardManifest(dataPrefix)).version))
       await refreshDashboard();
   };
-  initialReleaseCheck=startup.then(checkRelease).catch(()=>{});
+  initialReleaseCheck=startup.then(async()=>{
+    await checkRelease().catch(()=>{});
+    // A cold page may have reached an edge midway through a deployment.
+    // Retry missing catalogs only, before interpreting the first request.
+    if (!data || missingChartCatalogs().length) {
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      await checkRelease().catch(error=>console.error("Catalog refresh failed",error));
+    }
+  });
   window.addEventListener("pageshow",event=>{if (event.persisted) checkRelease().catch(()=>{});});
 }
 document.addEventListener("visibilitychange", () => {
@@ -11198,6 +11204,10 @@ function outlookEdit(text) {
 }
 async function runChartCommand(input,prepared) {
   if (chartGenie) {
+    if (!data) {
+      await initialReleaseCheck;
+      if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
+    }
     const change=outlookEdit(input);
     if (change) return executeBriefing(change,briefingView.engine);
     const calculator=prepared?.action==="openCalculator" || prepared?.action==="closeCalculator" ?

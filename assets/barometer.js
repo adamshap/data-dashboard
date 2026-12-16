@@ -280,14 +280,14 @@
     const saved = files.get(file);
     if (cache && saved && (!version || saved.version === version)) return saved.work;
     const query = "?v=" + (version || Date.now()) + (refresh ? "&revision="+refresh : "");
-    const work = fetch(file + query, {cache:"no-store"})
-      .then(response => {
-        if (!response.ok) throw Error("Barometer unavailable");
-        return response.json();
-      }).then(result => {
-        if (version && result.version !== version) throw Error("Barometer updating");
-        return result;
-      });
+    const work = window.DashboardData.download(file + query, "no-store", async response => {
+      const result=await response.json();
+      if (version && result.version !== version) {
+        // Manifest and dial files can reach a viewer at different times.
+        throw Object.assign(Error("Barometer updating"),{retry:true});
+      }
+      return result;
+    });
     const entry = {version, work};
     if (cache) files.set(file, entry);
     try {
@@ -592,6 +592,7 @@
       if (available) {
         root.querySelector(".barometer-reading").textContent=displayValue(estimate.monthly);
         setNeedle(root, estimate.position);
+        instrument.setAttribute("data-reading-ready","");
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.monthly) +
           " month over month, " + displayValue(estimate.value) + " annualized, relative to the " + reference + ".");
@@ -615,7 +616,7 @@
   }
   // The dial first loads without a version, then the page's data arrives and
   // names one. When the dial already shows that version, it is not fetched again.
-  let shown = null, inflight = null;
+  let shown = null, inflight = null, retryTimer;
   async function load(expectedVersion, refresh=false) {
     if (expectedVersion) sourceVersion=expectedVersion;
     expectedVersion=expectedVersion || sourceVersion;
@@ -701,9 +702,17 @@
       updateControls(inflation?measure+"/"+horizon:root.id,historyData.at(-1).date,latestValue);
       renderHistory(historyData);
       publishImportance(root, result.importance);
+      root.querySelector(".barometer-instrument").setAttribute("data-reading-ready","");
       shown = result.version ? {version:result.version, measure,revision:result.revision} : null;
     } catch (error) {
       if (current !== request) return;
+      // Recover even when a poll sees an unchanged manifest. A later user
+      // selection or newer request supersedes this delayed attempt.
+      clearTimeout(retryTimer);
+      retryTimer=setTimeout(()=>{
+        if (current===request && measure===selectedMeasure()) void load(sourceVersion);
+      },15000);
+      if (shown && shown.measure===measure && shown.version===expectedVersion) return;
       publishImportance(root, null);
       updateControls(null);
       if (inflation) files.delete(file);

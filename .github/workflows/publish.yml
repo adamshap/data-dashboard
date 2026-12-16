@@ -111,6 +111,8 @@ jobs:
         run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
+      - name: Simulate interrupted dashboard and Chart Genie downloads
+        run: python automation/tests/check_release_resilience.py --channel chrome --site _site
       - name: Check site alignment before publication
         run: python automation/tests/check_site_alignment.py --channel chrome --site _site --output site-alignment
       - name: Check dashboard navigation stability

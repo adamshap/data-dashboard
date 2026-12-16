@@ -44,6 +44,10 @@ def open_ready_page(page, slug, release, output, view):
                 page.locator("#exclude").wait_for()
             elif slug in PAGES[:3]:
                 page.locator("#heatmap-body .heatmap-row:not([inert])").first.wait_for()
+                # Heat maps and forecasts load independently. Never use an
+                # incomplete panel as the reference for all other dashboards.
+                page.locator('[data-reading-ready] .barometer-reading:visible:text-matches("[0-9]")').nth(2).wait_for(timeout=25_000)
+                page.locator(".barometer-dial:visible").nth(2).wait_for(timeout=5_000)
             elif slug in ("ismi/", "supply-demand/"):
                 page.wait_for_function("typeof Chart!=='undefined' && Chart.getChart(document.querySelector('.chart-wrapper canvas'))")
             else:
