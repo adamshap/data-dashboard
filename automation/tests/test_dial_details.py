@@ -148,6 +148,100 @@ class DetailTests(unittest.TestCase):
                     self.assertAlmostEqual(sum(x[1] for x in release["drivers"]),.1)
                     self.assertEqual(publish(2.4,{"input":"2025-12"},release,"repair"),release)
 
+    def test_forward_catalog_and_release_dates(self):
+        from dial_details import forward_releases
+        root = Path(__file__).resolve().parents[2]
+        def read(name):
+            return json.loads((root / (name + ".json")).read_bytes())
+        series = {row["id"]:row for row in read("data")["series"]}
+        sources = {p["id"]:p.get("source_id",p["id"]) for p in read("automation/barometer-config")["predictors"]}
+        forecasts = read("barometer-measures")["measures"]
+        forecasts["headline"] = {"3": read("barometer-quarter"), "12": read("barometer-year")}
+        for measure, records in forecasts.items():
+            for horizon, record in records.items():
+                with self.subTest(measure=measure, horizon=horizon):
+                    releases = forward_releases(record, sources, series)
+                    for key in ("zillow_zori", "import_prices", "exp_ny_1", "exp_market_5", "gdp_prices",
+                                "cpi", "ppi", "pce", "wti", "brent"):
+                        self.assertTrue(releases[key])
+                    self.assertEqual(releases["zillow_zori"],series["zillow_zori"]["through"])
+                    self.assertEqual(releases["exp_market_5"],series["exp_market_5"]["source_as_of"])
+                    self.assertEqual(releases["wti"],record["wti_price_through"])
+                    self.assertEqual(releases["brent"],record["brent_price_through"])
+                    self.assertNotIn("ppi_health", releases)
+        # Preliminary and final surveys are different releases of one month.
+        spec = dict(input_importance={"rent":1,"survey":1},bls_input_months={},breadth_input_months={})
+        def dates(edition):
+            return forward_releases(spec,{"rent":"rent","survey":"survey"},{
+                "rent":dict(through="2026-11"),"survey":dict(through="2026-12",source_edition=edition)})
+        self.assertGreater(dates("final")["survey"],dates("preliminary")["survey"])
+
+    def test_eight_missing_forecasts_and_later_publication(self):
+        from unittest.mock import patch
+        from dial_details import restored_comparisons
+        replay = json.loads((Path(__file__).resolve().parents[1]/"dial-dec15.json").read_bytes())
+        rent = replay["rent_release"]
+        initial = restored_comparisons()
+        missing = {key:dict(period=initial[key]["period"],modelVersion=rent["modelVersion"],
+                            releases={"ppi":"2026-11"},updates=[[rent["observedUTC"],value]],
+                            value=value,terms={"zillow_zori":value},drivers=[])
+                   for key,value in rent["readings"].items()}
+        self.assertEqual(len(missing),8)
+        with tempfile.TemporaryDirectory() as folder, patch("dial_details.datetime") as clock:
+            path = Path(folder)/"details.json"
+            def publish(rows, old):
+                path.write_text(json.dumps(rows))
+                carry_forward(path,old)
+                return json.loads(path.read_bytes())
+            clock.now.return_value = datetime(2026,12,16,5,tzinfo=timezone.utc)
+            fresh = {k:dict(r,forwardInputs=True, releases={"ppi":"2026-11","zillow_zori":"2026-11"}) for k,r in missing.items()}
+            restored = publish(fresh, missing)
+            for key, row in restored.items():
+                self.assertEqual(row["updates"], initial[key]["updates"]+missing[key]["updates"])
+                self.assertEqual(row["drivers"][0][0],"Zillow rent update")
+            self.assertEqual(publish(fresh,restored),restored)
+            unrelated = {k:dict(r,period="2028-02") for k,r in missing.items()}
+            self.assertEqual(publish(unrelated,unrelated),unrelated)
+            later = {k:dict(r,value=r["value"]+.01, terms={"zillow_zori":r["value"]+.01},
+                            releases={"ppi":"2026-11","zillow_zori":"2026-12"}) for k,r in fresh.items()}
+            updated = publish(later,restored)
+            for key,row in updated.items():
+                self.assertEqual(row["updates"][:-1],restored[key]["updates"])
+                self.assertEqual(row["drivers"],[["Zillow rent update",.01]])
+            self.assertEqual(publish(later,updated),updated)
+
+    def test_verified_moves_survive_unexplained_change_without_connecting_across_it(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder, patch("dial_details.datetime") as clock:
+            path = Path(folder)/"details.json"
+            for key in ("headline/12","core/now","employment-barometer","activity-barometer"):
+                def publish(day, value, release, old, period="2027-01"):
+                    clock.now.return_value = datetime(2026,12,day,tzinfo=timezone.utc)
+                    row = dict(period=period, value=value, terms={"rent":value}, modelVersion="v1",
+                               updates=[["2026-12-01T00:00:00Z",value]], drivers=[], releases={"rent":release})
+                    path.write_text(json.dumps({key:row}))
+                    carry_forward(path,{key:old})
+                    return json.loads(path.read_bytes())[key]
+                first = publish(1,1,"2026-10",{})
+                second = publish(2,2,"2026-11",first)
+                correction = publish(3,4,"2026-11",second)
+                self.assertFalse(correction["drivers"])
+                self.assertEqual(correction["earlierSegments"][0]["updates"],second["updates"])
+                self.assertEqual(publish(4,4,"2026-11",correction),correction)
+                new = publish(5,5,"2026-12",correction)
+                self.assertEqual(new["earlierSegments"],correction["earlierSegments"])
+                self.assertEqual([v for _,v in new["updates"]],[4,5])
+                self.assertEqual(new["drivers"],[["rent",1]])
+                self.assertNotIn("earlierSegments",publish(6,6,"2027-01",new,"2027-02"))
+
+    def test_publish_rejects_silent_history_loss(self):
+        from dial_details import verify_continuity
+        previous = dict(period="2027-01",modelVersion="v1",updates=[["2026-11-01",2],["2026-11-02",3]])
+        broken = dict(previous,updates=[["2026-11-03",2.5]])
+        with self.assertRaisesRegex(ValueError, "Lost published"):
+            verify_continuity("core/3", broken, previous)
+        verify_continuity("core/3",dict(broken,period="2027-02"),previous)
+
     def test_special_forecast_inputs(self):
         from dial_details import advanced_inputs, record_inputs
         def row(**record):

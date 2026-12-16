@@ -8,6 +8,7 @@ from hashlib import sha256
 
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS
 from industry_ppi import INDUSTRIES
+from pce_nowcast import CPI, MEASURES
 
 
 def model_versions(root):
@@ -18,7 +19,7 @@ def model_versions(root):
     sources = {
         "monthly": ("pce_nowcast.py", "pce_components.py", "inflation_bridge_inputs.py",
                     "pce_wti.py", "industry_ppi.py", "inflation_breadth_ids.py"),
-        "forward": ("barometer.py", "barometer-config.json", "pce_nowcast.py",
+        "forward": ("barometer.py", "barometer-config.json",
                     "pce_wti.py", "industry_ppi.py", "inflation_breadth_ids.py"),
         "activity-barometer": gdp + ("gdp_nowcast.py", "gdp_release_nowcast.py"),
         "gdp-forecast-barometer": gdp,
@@ -27,17 +28,21 @@ def model_versions(root):
         "wage-barometer": labor,
         "tightness-barometer": labor,
     }
-    def digest(files):
+    def digest(group, files):
         contents = [(root/"automation"/f).read_text(encoding="utf-8") for f in files]
+        if group == "forward":
+            # Only these two constants are imported from the monthly estimator.
+            contents.append(json.dumps([CPI, MEASURES], sort_keys=True))
         return sha256("\0".join(contents).encode()).hexdigest()[:20]
     # These exact builds added component reporting without changing any estimator.
     # Keep the Dec 14 series intact. Any subsequent source change gets a new ID.
     reporting_only = {
+        "3d3414b486f7d44e5c64": "25cba43b77643988b7ae",
         "02c005cbf04979539cc3": "06dd25ec3d4e8f77311e",
         "965372dc62ca40b6e328": "a98d35db524d0af90500",
         "d9e97f2fd7bdc50e6d3e": "5efca2712442db0b1270",
     }
-    versions = {key:digest(files) for key,files in sources.items()}
+    versions = {key:digest(key, files) for key,files in sources.items()}
     return {key:reporting_only.get(version,version) for key,version in versions.items()}
 
 
@@ -62,6 +67,31 @@ def inflation_releases(dates):
             key = 'pce'
         releases[key] = max(date, releases.get(key,''))
     return releases
+
+
+def forward_releases(record, sources, series):
+    """Track releases for all fitted predictors, including revised lagged history."""
+    dates = {}
+    for key in record["input_importance"]:
+        if key in ("MCOILWTICO", "MCOILBRENTEU"):
+            name = "wti" if key == "MCOILWTICO" else "brent"
+            dates[name] = record[name + "_price_through"]
+            continue
+        source = sources[key]
+        item = series[source]
+        stamp = item.get("source_release_date") or item.get("source_as_of") or item["through"]
+        if item.get("source_edition") == "final":
+            stamp += "-final"
+        # Multiple transformations of a source belong to the same release.
+        # The price and breadth overrides use the actual month selected by the fit.
+        if "_breadth_" in source:
+            stamp = record["breadth_input_months"].get(key, item["through"])
+        else:
+            stamp = record["bls_input_months"].get(key, stamp)
+        if not stamp:
+            raise ValueError("Missing forecast input date for " + source)
+        dates[source] = max(stamp, dates.get(source, ""))
+    return inflation_releases(dates)
 
 
 def restored_comparisons(previous=None):
@@ -91,6 +121,19 @@ def restored_comparisons(previous=None):
             updates=[[baseline['observedUTC'],start],[stamp,end]],
             drivers=sorted([['Oil prices',round(oil-start,6)],['Producer prices',round(end-oil,6)]],
                            key=lambda pair:-abs(pair[1])))
+        # The November ZORI release revised earlier rents too. Its eight
+        # published forecasts survived, but only their last points were kept.
+        # Restore only the exact affected publication, never a later forecast.
+        rent = replay["rent_release"]
+        value = rent["readings"].get(key)
+        point = [rent["observedUTC"], value]
+        if (value is not None and old.get("updates") == [point]
+                and old.get("modelVersion") == rent["modelVersion"]
+                and old.get("period") == prior["period"]
+                and round(old.get("value", 0), 6) == value):
+            result[key]["modelVersion"] = rent["modelVersion"]
+            result[key]["updates"].append(point)
+            result[key]["drivers"] = [["Zillow rent update", round(value - end, 6)]]
         if stamp != replay["observedUTC"]:
             result[key]["replayed"] = True
     return result
@@ -112,7 +155,9 @@ def record_inputs(row, record):
 def advanced_inputs(row, previous):
     prior = previous.get("releases", {})
     if not row.get("modelInputs"):
-        return prior and any(date > prior.get(key, "") for key,date in row["releases"].items())
+        # Registering additional tracked predictors is not itself a release.
+        return prior and any(date > prior.get(key, "") for key,date in row["releases"].items()
+                             if not row.get("forwardInputs") or key in prior)
     # Introducing metadata for an existing input is not a release. A new
     # payroll survey or the first GDPNow vintage can enter mid-forecast.
     if not previous.get("modelInputs"):
@@ -214,6 +259,9 @@ def build(root, output, nowcasts, forecasts, live_terms):
     def read(name):
         return json.loads((root/(name+".json")).read_bytes())
     result={}
+    series = {r["id"]:r for r in read("data")["series"]}
+    sources = {p["id"]:p.get("source_id", p["id"])
+               for p in read("automation/barometer-config")["predictors"]}
     for measure, bundle in forecasts.items():
         estimate=nowcasts[measure]
         if estimate.get("period"):
@@ -222,9 +270,8 @@ def build(root, output, nowcasts, forecasts, live_terms):
             result[measure+"/now"]["releases"]=inflation_releases(estimate["input_dates"])
         for h,record in bundle.items():
             result[measure+"/"+h]=details(record["history"][-1],record["contributions"])
-            result[measure+"/"+h]["releases"]=inflation_releases({
-                **record["bls_input_months"], **record["breadth_input_months"],
-                "wti":record.get("wti_price_through"), "brent":record.get("brent_price_through")})
+            result[measure+"/"+h]["releases"] = forward_releases(record, sources, series)
+            result[measure+"/"+h]["forwardInputs"] = True
 
     for kind in ("activity","gdp-forecast","gdp-year-forecast","employment","wage","tightness"):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
@@ -251,7 +298,7 @@ def restore_monthly_comparison(key, row, old, replay, before, after):
     if (pair and row["period"] == replay["period"]
             and row["modelVersion"] == replay["modelVersion"]
             and round(row["value"], 6) == pair[-1]
-            and len(row["updates"]) == 1 and row["updates"][-1][0] >= after
+            and not row.get("earlierSegments") and len(row["updates"]) == 1 and row["updates"][-1][0] >= after
             and row["releases"].get("ppi") == replay["period"]
             and all(row["releases"].get(k) == replay["oil_through"]
                     for k in ("commodity_wti", "commodity_brent"))):
@@ -262,10 +309,43 @@ def restore_monthly_comparison(key, row, old, replay, before, after):
         row["recalculatedThrough"] = old["recalculatedThrough"]
 
 
+def retain_segments(row, old):
+    """A technical rebaseline must neither create a movement nor erase releases."""
+    row.pop("earlierSegments", None)
+    if (row["period"] != old["period"] or row["modelVersion"] != old.get("modelVersion")
+            or "releases" not in row or "releases" not in old):
+        return
+    segments = list(old.get("earlierSegments", []))
+    if len(row["updates"]) == 1 and len(old["updates"]) > 1:
+        # Never connect across a gap. The new baseline is hidden until it
+        # has a second reading from an actual release.
+        segments.append({k:old[k] for k in ("updates", "drivers", "recalculatedThrough") if k in old})
+    if segments:
+        row["earlierSegments"] = segments
+
+
+def verify_continuity(key, row, previous):
+    """Reject dropped or reordered published comparisons before uploading Pages."""
+    def sequences(record):
+        return [s["updates"] for s in [*record.get("earlierSegments", []), record]
+                if len(s["updates"]) > 1]
+    current = sequences(row)
+    stamps = [date for seq in current for date, _ in seq]
+    if stamps != sorted(set(stamps)):
+        raise ValueError("Unordered forecast history for " + key)
+    if (previous.get("period") != row["period"] or previous.get("modelVersion") != row["modelVersion"]
+            or (key.endswith("/now") and has_later_oil(previous))):
+        return
+    for i, seq in enumerate(sequences(previous)):
+        if i >= len(current) or current[i][:len(seq)] != seq:
+            raise ValueError("Lost published forecast history for " + key)
+
+
 def carry_forward(path, previous, labels=None):
     """Advance from the last public release, ignoring failed or cancelled builds."""
     rows = json.loads(path.read_bytes())
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    previous = dict(previous)
     restored = restored_comparisons(previous)
     for key, row in rows.items():
         old = previous.get(key, {})
@@ -273,7 +353,7 @@ def carry_forward(path, previous, labels=None):
         if (anchor and (old.get("updates") == anchor["updates"][-1:] or anchor.get("replayed"))
                 and anchor["period"] == old.get("period")
                 and anchor["modelVersion"] == old.get("modelVersion")):
-            old = {**old, **anchor}
+            old = previous[key] = {**old, **anchor}
         # Older monthly forecasts sometimes used next month's oil prices.
         # Start tracking from the corrected reading instead of carrying those
         # comparisons or their input dates into the new history.
@@ -282,6 +362,7 @@ def carry_forward(path, previous, labels=None):
         if not old.get("updates"):
             continue
         points = row["updates"] = forecast_updates(row, old, stamp)
+        retain_segments(row, old)
         if "releases" in row and old.get("period") == row["period"]:
             # Preserve the high-water mark across a delayed feed or stale cache.
             prior_dates = old.get("releases", {}) if row.get("modelInputs")==old.get("modelInputs") else {}
@@ -302,6 +383,18 @@ def carry_forward(path, previous, labels=None):
         before,after = old.get("terms"),row.get("terms")
         if not before or not after or points[-2][0] != old["updates"][-1][0]:
             continue
+        # A changed input can move all fitted coefficients. When just one
+        # release advanced, attribute the net effect to that release.
+        if row.get("forwardInputs") and "releases" in row:
+            advanced = [key for key, date in row["releases"].items()
+                        if key in prior_dates and date > prior_dates[key]]
+            if len(advanced) == 1:
+                source = advanced[0]
+                name = {"wti":"Oil prices", "brent":"Oil prices", "ppi":"Producer prices",
+                        "cpi":"Consumer prices", "pce":"PCE prices", "zillow_zori":"Zillow rent update"}
+                label = name.get(source) or (labels or {}).get(source, source.replace("_"," "))
+                row["drivers"] = [[label, round(points[-1][1]-points[-2][1], 6)]]
+                continue
         changes={k:after.get(k,0)-before.get(k,0) for k in before.keys() | after.keys()}
         row["drivers"] = summarize(changes, labels or {}, points[-1][1]-points[-2][1])
     folder = Path(__file__).parent
@@ -314,6 +407,7 @@ def carry_forward(path, previous, labels=None):
             raise ValueError("Monthly forecast used oil prices from a later month for " + key)
         if not row.get("updates") or row["updates"][-1][1] != round(row["value"], 6):
             raise ValueError("Forecast history disagrees with dial for " + key)
+        verify_continuity(key, row, previous.get(key, {}))
         drivers = row.get("drivers", [])
         if drivers:
             points = row["updates"]
@@ -325,6 +419,7 @@ def carry_forward(path, previous, labels=None):
 if __name__ == "__main__":
     import sys
     previous = json.loads(Path(sys.argv[2]).read_bytes())
-    if not previous or any(not r.get("updates") for r in previous.values()):
+    expected = json.loads(Path(sys.argv[1]).read_bytes())
+    if not previous or expected.keys() - previous.keys() or any(not r.get("updates") for r in previous.values()):
         raise ValueError("Incomplete public dial history. Retry before publishing.")
     carry_forward(Path(sys.argv[1]), previous, indicator_labels(Path(__file__).resolve().parents[1]))

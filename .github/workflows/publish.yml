@@ -132,9 +132,20 @@ jobs:
           curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
             "https://econheatmap.org/assets/dial-details.json?before=$release" -o "$RUNNER_TEMP/previous-dials.json"
           python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
+          cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
           printf '%s\n' "$release" > _site/chart-genie-release.txt
           printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
           printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Archive the previous public readings and this release candidate
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: forecast-history-${{ steps.release.outputs.id }}
+          path: |
+            ${{ runner.temp }}/previous-dials.json
+            ${{ runner.temp }}/candidate-dials.json
+          retention-days: 60
+          if-no-files-found: error
       - uses: actions/configure-pages@v6
         if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v5

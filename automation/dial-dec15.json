@@ -74,6 +74,22 @@
       "today": 3.376096
     }
   },
+  "rent_release": {
+    "commit": "d3bbdba",
+    "release": "49709206313-1",
+    "observedUTC": "2026-12-16T03:32:14Z",
+    "modelVersion": "25cba43b77643988b7ae",
+    "readings": {
+      "core/3": 3.14757,
+      "core/12": 3.25289,
+      "cpi/3": 3.590468,
+      "cpi/12": 3.415039,
+      "core_cpi/3": 3.178955,
+      "core_cpi/12": 3.376218,
+      "headline/3": 3.058708,
+      "headline/12": 3.179756
+    }
+  },
   "recalculated_monthly": {
     "period": "2026-11",
     "modelVersion": "e744929150db45ec469d",

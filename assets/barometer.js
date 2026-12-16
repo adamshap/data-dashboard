@@ -24,17 +24,35 @@
   // The two headline forecasts and the other measures share a data version.
   // Reuse requests within that release only. Failed loads can always be retried.
   const files = new Map();
-  let detailsFile;
+  let detailsFile, detailsChecked=0;
   function readDetails() {
+    // Republishing may restore history without changing a single dial value.
+    // Share the fetch across the dials, then revalidate on a later opening.
+    if (!detailsFile || Date.now()-detailsChecked>60000) {
+      detailsFile=null;
+      detailsChecked=Date.now();
+    }
     return detailsFile ??= fetch("assets/dial-details.json",{cache:"no-cache"}).then(response=>{
       if (!response.ok) throw Error("Dial details unavailable");
       return response.json();
     }).catch(error=>{detailsFile=null;throw error;});
   }
   const publicationTime=options=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",...options});
+  // A technical correction starts a separate sequence. Only show sequences
+  // with a confirmed release, and never draw a line across a correction.
+  function releasedSegments(row) {
+    const earlier=row.earlierSegments || [];
+    return row.updates.length>1 || !earlier.length ? [...earlier,row] : earlier;
+  }
+  function changeDigits(a,b,digits) {
+    if (a===b) return digits;
+    while (digits<6 && (Number((b-a).toFixed(digits))===0 || a.toFixed(digits)===b.toFixed(digits))) digits++;
+    return digits;
+  }
   // Plot successive releases of one forecast, not the rolling backtest.
   function renderUpdates(host,row,monthly) {
-    const points=row.updates||[];
+    const segments=releasedSegments(row);
+    const points=segments.flatMap(s=>s.updates);
     const dates=points.map(([stamp])=>Date.parse(stamp));
     const values=points.map(([,value])=>value);
     const last=points.length-1;
@@ -47,7 +65,7 @@
     const lo=Math.min(...values),hi=Math.max(...values);
     const digits=row.unit==="k"?1:row.unit==="V/U"||monthly||hi-lo<.01?3:2;
     const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
-    const rate=n=>Number(n.toFixed(digits)).toFixed(digits).replace("-","−")+suffix;
+    const rate=(n,precision=digits)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−")+suffix;
     const duration=dates[last]-dates[0];
     const x=t=>54+232*(t-dates[0])/duration;
     const y=v=>hi===lo?56:96-80*(v-lo)/(hi-lo);
@@ -77,7 +95,7 @@
     for (const [t,anchor] of [[dates[0],"start"],[dates[last],"end"]])
       draw("text",{x:x(t),y:118,"text-anchor":anchor},axis.format(t));
     if (duration>4*86400000) draw("text",{x:170,y:118,"text-anchor":"middle"},day.format(dates[0]+duration/2));
-    draw("polyline",{points:dates.map((t,i)=>x(t)+","+y(values[i])).join(" "),
+    for (const segment of segments) draw("polyline",{points:segment.updates.map(([t,v])=>x(Date.parse(t))+","+y(v)).join(" "),
       fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round"});
     for (const [i,t] of dates.entries()) draw("circle",{cx:x(t),cy:y(values[i]),r:2.4,fill:"currentColor"});
     const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
@@ -86,10 +104,12 @@
     const date=document.createElement("span"),value=document.createElement("strong");
     caption.append(date,value);
     host.replaceChildren(svg,caption);
-    if (row.recalculatedThrough) {
+    if (segments.at(-1)!==row) host.append("Earlier data updates only.");
+    const recalculatedThrough=segments[0].recalculatedThrough;
+    if (recalculatedThrough) {
       const note=document.createElement("p");
       note.className="note";
-      note.textContent=day.format(dates[0])+"–"+day.format(new Date(row.recalculatedThrough))+" recalculated from archived releases.";
+      note.textContent=day.format(dates[0])+"–"+day.format(new Date(recalculatedThrough))+" recalculated from archived releases.";
       host.append(note);
     }
     let active=last;
@@ -97,7 +117,8 @@
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
       date.textContent=day.format(t)+" · "+clock.format(t)+" PT";
-      value.textContent=rate(values[active])+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
+      const precision=changeDigits(values[Math.max(0,active-1)],values[active],digits);
+      value.textContent=rate(values[active],precision)+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(t));
       marker.setAttribute("cy",y(values[active]));
       svg.setAttribute("aria-valuenow",active);
@@ -201,7 +222,8 @@
         body.replaceChildren();
         const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
         const target=forward ? forecastPeriod(row.date,row.period,true) : period(row.period);
-        const pair=row.updates.slice(-2);
+        const release=releasedSegments(row).at(-1);
+        const pair=release.updates.slice(-2);
         if (pair.length<2) {
           body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
           return;
@@ -209,9 +231,8 @@
         const {unit}=row;
         const delta=pair[1][1]-pair[0][1];
         let digits=unit==="k"?1:unit==="V/U" || monthly || Math.abs(delta)<.01?3:2;
-        while (digits<6 && (Number(delta.toFixed(digits))===0 ||
-            pair[0][1].toFixed(digits)===pair[1][1].toFixed(digits))) digits++;
-        if (unit==="pp" && row.drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
+        digits=changeDigits(pair[0][1],pair[1][1],digits);
+        if (unit==="pp" && release.drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
           digits=Math.max(3,digits);
         const amount=(n,signed=false,level=false)=>{
           const abs=Math.abs(n).toFixed(digits);
@@ -223,8 +244,8 @@
         const dates=pair.map(([stamp])=>new Date(stamp));
         const sameDay=day.format(dates[0])===day.format(dates[1]);
         const clock=publicationTime({hour:"numeric",minute:"2-digit"});
-        const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
-        const comparisonLabel=recalculated ? "Recalculated" : "Published";
+        const recalculated=release.recalculatedThrough && pair[1][0]<=release.recalculatedThrough;
+        const comparisonLabel=release!==row ? "Earlier update" : recalculated ? "Recalculated" : "Published";
         line(comparison,comparisonLabel+(sameDay?" (PT)":""),target);
         pair.forEach(([,value],i)=>{
           const label=day.format(dates[i])+(sameDay?" · "+clock.format(dates[i]):"");
@@ -232,10 +253,10 @@
         });
         body.append(comparison);
         line(body,"Change",amount(delta,true));
-        for (const [label,change] of row.drivers) {
+        for (const [label,change] of release.drivers) {
           if (Number(change.toFixed(digits))) line(body,label,amount(change,true));
         }
-        if (!row.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
+        if (!release.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
       } catch {
         if (expected===current) body.textContent=updates.textContent="Details unavailable for this reading.";
       }

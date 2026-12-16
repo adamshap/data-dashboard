@@ -204,6 +204,47 @@ def check_measure_motion(browser, root):
         print(width, 'inflation measure sweep, rapid switching and reduced motion passed.', flush=True)
 
 
+def check_update_charts(page, label):
+    """Exercise each disclosure against the actual release served to this tab."""
+    cards = page.locator('section.inflation-barometer')
+    measures = ['headline', 'core', 'cpi', 'core_cpi'] if label == 'Inflation' else [None]
+    with page.expect_response(lambda response: urlsplit(response.url).path.endswith('/assets/dial-details.json'),
+                              timeout=20_000) as response:
+        cards.evaluate_all("""cards => cards.forEach(card => {
+            card.querySelector('.barometer-history').open = true;
+            card.querySelector('.dial-movement').open = true;
+        })""")
+    details = response.value.json()
+    for measure in measures:
+        if measure:
+            page.select_option('#inflation-measure', measure)
+            expect(page.locator('.barometer-grid')).not_to_have_attribute('aria-busy', 'true', timeout=15_000)
+        for i, horizon in enumerate(('now', '3', '12')):
+            card = cards.nth(i)
+            key = measure + '/' + horizon if measure else card.get_attribute('id')
+            row = details[key]
+            assert row['updates'][-1][1] == round(row['value'], 6), key
+            plot = card.locator('.dial-updates')
+            expect(plot).to_be_visible()
+            segments = [*row.get('earlierSegments', []), row]
+            counts = [len(seg['updates']) for seg in segments if len(seg['updates']) > 1]
+            if counts:
+                slider = plot.locator('svg[role=slider]')
+                expect(slider).to_have_attribute('aria-valuemax', str(sum(counts)-1), timeout=15_000)
+                expect(slider.locator('polyline')).to_have_count(len(counts))
+                expect(card.locator('.dial-detail')).to_contain_text('Change')
+                assert slider.evaluate("(el) => [...el.querySelectorAll('polyline')].every(line => line.getTotalLength()>0)"), key
+            else:
+                expect(plot).to_contain_text('Tracking since', timeout=15_000)
+                expect(card.locator('.dial-detail')).to_contain_text('No revisions yet')
+    cards.evaluate_all("""cards => cards.forEach(card => {
+        card.querySelector('.barometer-history').open = false;
+    })""")
+    if label == 'Inflation':
+        page.select_option('#inflation-measure', 'headline')
+    print(label, len(measures) * 3, 'forecast histories verified.', flush=True)
+
+
 def check_forecast_periods(page, root):
     """Only compare published readings for the displayed window, including across New Year."""
     details=json.loads((root / 'assets/dial-details.json').read_bytes())
@@ -220,8 +261,8 @@ def check_forecast_periods(page, root):
         start_year, start_month = divmod(year * 12 + month - horizon, 12)
         start = months[start_month] + ('–' if start_year == year else f' {start_year} – ')
         window=f'{start}{months[month-1]} {year}'
-        points=details[f'headline/{horizon}']['updates']
-        if len(points)==1:
+        row=details[f'headline/{horizon}']
+        if len(row['updates'])==1 and not row.get('earlierSegments'):
             expect(comparison).to_have_text(f'No revisions yet for {window}.')
             expect(card.locator('.dial-detail .dial-stat')).to_have_count(0)
         else:
@@ -390,7 +431,10 @@ def main():
                 good=final['readings']==[s.strip() for s in static_readings[label]] and all(initial['dials']) and initial['readings']==final['readings'] and initial['period']==final['period'] and final['cls']<.01
                 good=good and final['datesFit'] and all(abs(a['top']-b['top'])<1 for a,b in zip(initial['bounds'],final['bounds']))
                 row={'viewport':view,'dashboard':label,'pass':good,'staticReadings':static_readings[label],'initial':initial,'final':final}
-                if args.site and not any(r['viewport']==view and r['dashboard']==label for r in results):
+                first_visit = not any(r['viewport']==view and r['dashboard']==label for r in results)
+                if first_visit:
+                    check_update_charts(page,label)
+                if args.site and first_visit:
                     if label=='Inflation':
                         check_forecast_periods(page,args.site)
                     check_heatmap_options(page,label)
