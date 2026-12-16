@@ -56,7 +56,15 @@ class ExtraTests(unittest.TestCase):
             def refresh(force):
                 interim={**original,'series':[s for s in original['series'] if s['id'] not in update_all.EXTRA_IDS]}
                 (root/'data.json').write_text(json.dumps(interim),encoding='utf-8')
-            with patch.object(update_all,'ROOT',root),patch.object(update_all.update,'run',side_effect=refresh),patch.object(update_all,'fetch',side_effect=OSError('temporary source outage')),patch.object(update_all,'direct_bls_prices',side_effect=OSError('temporary source outage')):
+            # Zillow's posting date comes from a separate HTTP response header.
+            # Simulate the same outage there so a real timestamp cannot change the fixture.
+            with (
+                patch.object(update_all, 'ROOT', root),
+                patch.object(update_all.update, 'run', side_effect=refresh),
+                patch.object(update_all, 'fetch', side_effect=OSError('temporary source outage')),
+                patch.object(update_all, 'direct_bls_prices', side_effect=OSError('temporary source outage')),
+                patch('urllib.request.urlopen', side_effect=OSError('temporary source outage')),
+            ):
                 # Even if every extra source fails after a PCE refresh, keep
                 # the exact complete snapshot and report the failure for retry.
                 with self.assertRaisesRegex(RuntimeError,'temporary source outage'):
