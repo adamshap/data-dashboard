@@ -18,6 +18,43 @@ class LaborBarometerTests(unittest.TestCase):
                          ["w:lag0","w:lag1","unused","jobs:lag0"],2.35)
         self.assertEqual(terms,{"w":.25,"jobs":.1,"Model baseline":2.})
 
+
+    def test_wage_blend_matches_two_independent_ridge_solves(self):
+        import wage_ridge
+        rng=np.random.default_rng(20261215)
+        names=list(wage_ridge.FOCUS)+["extra:year:lag1","recent:year:lag0"]
+        train=rng.normal(size=(120,len(names)))
+        target=3.+train[:,1]-.5*train[:,5]
+        train[:12,0]=np.nan  # short model requires released trailing ECI
+        train[:100,-1]=np.nan  # too little training history
+        current=rng.normal(size=(3,len(names)))
+        current[-1,1]=100  # clipping must use training moments
+        current[-1,2]=np.nan
+        values,active,terms,importance,parts=wage_ridge.fit_predict(train,target,current,names)
+
+        def solve(sample,outcome,probe,penalty):
+            mu,sd=np.nanmean(sample,axis=0),np.nanstd(sample,axis=0)
+            scale=lambda x: np.nan_to_num((x-mu)/sd).clip(-3,3)
+            z=scale(sample)
+            x=z-z.mean(axis=0)
+            beta=np.linalg.solve(x.T@x+penalty*len(sample)*np.eye(x.shape[1]),
+                                 x.T@(outcome-outcome.mean()))
+            return outcome.mean()+(scale(probe)-z.mean(axis=0))@beta
+
+        direct=solve(train[:,:6],target,current[:,:6],30.)
+        adjusted=current[:,0]+solve(train[12:,:5],target[12:]-train[12:,0],current[:,:5],1.)
+        np.testing.assert_allclose(values,(direct+adjusted)/2,atol=1e-10,rtol=0)
+        self.assertAlmostEqual(parts["direct"],direct[-1])
+        self.assertAlmostEqual(parts["adjusted"],adjusted[-1])
+        self.assertAlmostEqual(sum(terms.values()),values[-1])
+        self.assertAlmostEqual(sum(importance.values()),1.)
+        self.assertFalse(active[-1])
+        self.assertNotIn("recent",importance)
+        self.assertIn("extra",importance)
+        current[-1,0]=np.nan
+        with self.assertRaisesRegex(ValueError,"four-quarter ECI"):
+            wage_ridge.fit_predict(train,target,current,names)
+
     def fixture(self):
         dates=pd.period_range('2000-01','2027-03',freq='M')
         eci=[3.+i/100 if d.month%3==0 else None for i,d in enumerate(dates)]

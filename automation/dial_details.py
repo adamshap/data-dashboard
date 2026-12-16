@@ -25,7 +25,7 @@ def model_versions(root):
         "gdp-forecast-barometer": gdp,
         "gdp-year-forecast-barometer": gdp + ("gdp_year_forecast.py",),
         "employment-barometer": labor + ("employment_barometer.py",),
-        "wage-barometer": labor,
+        "wage-barometer": labor + ("wage_ridge.py",),
         "tightness-barometer": labor,
     }
     def digest(group, files):
@@ -37,6 +37,9 @@ def model_versions(root):
     # These exact builds added component reporting without changing any estimator.
     # Keep the Dec 14 series intact. Any subsequent source change gets a new ID.
     reporting_only = {
+        # Only the wage fit changed in the shared labor builder.
+        "0fac95ae23179fdd67e3": "5eb6560258ad186203ad",
+        "8e1b2fb87331db337ced": "469c69a315a5343163e9",
         # Payroll uses a two-month minimum even for ECI and weekly earnings.
         "f10f7fa1d403b4306a60": "5eb6560258ad186203ad",
         "3d3414b486f7d44e5c64": "25cba43b77643988b7ae",
@@ -149,7 +152,7 @@ GDP_SOURCES = {"real_gdp":"gdp", "real_pce":"consumption", "payems":"payroll",
 def check_model_inputs(record, row):
     """Every fitted source needs a vintage, independent of its fitted weight."""
     inputs = set(record["importance"])
-    if record["model"] == "ridge":
+    if record["model"] == "ridge" and record.get("kind") != "wage":
         # Growth, gaps and quarter-to-date terms share their source vintage.
         expected = {GDP_SOURCES[key] for key in inputs}
         if "consensus" not in expected:

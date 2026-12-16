@@ -11,6 +11,19 @@ from dial_details import carry_forward, details, forecast_updates, seed_updates,
 
 
 class DetailTests(unittest.TestCase):
+    def test_wage_release_matches_both_ridge_components(self):
+        root = Path(__file__).resolve().parents[2]
+        record = json.loads((root / "wage-barometer.json").read_bytes())
+        self.assertEqual(record["model"], "ridge")
+        self.assertEqual(record["estimator_method"], "ridge-wage-blend-v1")
+        parts = record["wage_components"]
+        self.assertAlmostEqual(parts["adjusted"], parts["trailing"] + parts["adjustment"])
+        self.assertAlmostEqual(record["value"], (parts["direct"] + parts["adjusted"]) / 2)
+        self.assertAlmostEqual(record["value"], record["history"][-1]["value"])
+        self.assertAlmostEqual(record["value"], sum(record["contributions"].values()))
+        self.assertAlmostEqual(sum(record["importance"].values()), 1.)
+        self.assertEqual(record["target_period"], record["history"][-1]["target_period"])
+
     def test_data_release_vs_technical_correction(self):
         from dial_details import inflation_releases
         earlier, later = "2026-12-15T14:00:00Z","2026-12-15T17:00:00Z"
@@ -255,7 +268,7 @@ class DetailTests(unittest.TestCase):
                 row = {}
                 record_inputs(row,record)
                 check_model_inputs(record,row)
-                if record["model"] == "xgboost":
+                if name in ("employment-barometer","wage-barometer","tightness-barometer"):
                     specs = read("automation/"+name+"-state")["predictors"]
                     labor_release_details(row,labor,specs)
                     # Include fitted zero-gain sources and every historical lag.
