@@ -99,10 +99,14 @@ export function parse(text, previous) {
 // comparisons with other data and requests for a new plot retain normal routing.
 export function switchMeasure(text,previous) {
   if (previous.kind!=="headline" && previous.kind!=="spfOutlook") return null;
-  const q=normalizedRequest(text).replace(/[,;:]/g," ").replace(/\s+/g," ").trim()
+  const request=normalizedRequest(text).replace(/[,;:]/g," ").replace(/\s+/g," ").trim()
     .replace(/\bconsumer price index\b/g,"cpi")
     .replace(/\bpersonal consumption expenditures?(?: price index)?\b/g,"pce")
-    .replace(/^(?:(?:now|please|pls|ok|but|and|then|can you|could you|would you|let's|i meant|i wanted) )+/,"")
+    .replace(/^(?:(?:now|please|pls|ok|but|and|then|can you|could you|would you|let's|i meant|i wanted) )+/,"");
+  // A complete series request exits the preset. “Show for CPI” and
+  // “show CPI instead” explicitly refer back to it.
+  if (/^(?:show(?: me| us)?|plot|graph|display|give me) (?:the )?(?:(?:core|headline) )?(?:cpi|pce)(?: inflation| price index)?(?: please| pls)?$/.test(request)) return null;
+  const q=request
     .replace(/^(?:show(?: me| us)?|plot|graph|give me|display|run|do|make|use|try|repeat|redo|switch|swap|change|convert|replace|what about|how about) /,"")
     .replace(/^(?:the exact same|this same|that same|the same|this exact|this|that|it|these|those|one|the|same|my|current)(?: (?:thing|one|chart|graph|plot|bars|snapshot|view|version|format|analysis|measure|series|trend bar chart|forecast chart|inflation chart))?(?: but)? /,"")
     .replace(/^(?:for|in|with|using|to|on|as|but|instead use|instead of (?:cpi|pce) use|from (?:cpi|pce) to|(?:cpi|pce) (?:with|for|to)) /,"")
