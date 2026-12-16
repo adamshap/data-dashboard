@@ -688,7 +688,13 @@ export function mount(container,snapshot,request,onClose) {
             <option value="quarterly">GDP · Q/Q</option>
           </select>
         </div>
-        <p><span id="ok-hint"></span> <button type="button" id="ok-fit" title="Split the adjustment between u* and the output gap implied by g*">Fit Okun’s law</button> <button type="button" id="ok-undo" title="Undo the last fit or rate edit" hidden>Undo</button> <button type="button" id="ok-restore" hidden>Clear rate edits</button> <button type="button" id="ok-load-sep" hidden>Reset to SEP</button></p>
+        <div class="ok-path-actions">
+          <button type="button" id="ok-fit" title="Split the adjustment between u* and the output gap implied by g*">Fit Okun’s law</button>
+          <button type="button" id="ok-undo" title="Undo the last fit or rate edit" hidden>Undo</button>
+          <button type="button" id="ok-restore" hidden>Clear rate edits</button>
+          <button type="button" id="ok-load-sep" hidden>Reset to SEP</button>
+          <span id="ok-hint"></span>
+        </div>
         <p id="ok-scroll-hint" hidden>Scroll right to see gaps.</p>
         <div id="ok-table-scroll" role="region" aria-label="Forecast table" tabindex="0">
         <table aria-label="Quarterly GDP growth, unemployment, fitted rates, and gaps">

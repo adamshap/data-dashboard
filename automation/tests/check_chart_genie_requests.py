@@ -420,8 +420,17 @@ def run_case(page, case, url, *, live=False):
                 if (shown+" pp"!=chart or not value or
                         abs(float(value)-float(shown.replace("−","-")))>.00500001):
                     return "miss", "Okun gap columns should match the chart and copied values", [shown,chart,value]
-    if not problem and case.get("checkOkunBalance"):
+    if not problem and case.get("checkOkunPrimaryFit"):
         box = page.locator("#okun-calibrator")
+        fit = box.get_by_role("button", name="Fit Okun’s law")
+        if not fit.is_visible() or not fit.evaluate("""button => {
+            const rect=button.getBoundingClientRect();
+            const background=getComputedStyle(button).backgroundColor;
+            return button===button.parentElement.firstElementChild && rect.height>=44 &&
+                rect.left>=0 && rect.right<=document.documentElement.clientWidth &&
+                !["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"].includes(background);
+        }"""):
+            return "miss", "Okun fit should be a visible primary button with a touch-sized target", None
         box.locator("#ok-horizon").select_option("6")
         box.locator("#ok-gap").fill("1.2")
         box.locator("#ok-long-u").fill("4.2")
@@ -438,7 +447,7 @@ def run_case(page, case, url, *, live=False):
             gaps: [...row.querySelectorAll(".ok-y-gap,.ok-u-gap")].map(cell => cell.textContent)
         }))"""
         unfitted = rows.evaluate_all(snapshot)
-        box.locator("#ok-fit").click()
+        fit.click()
         fitted = rows.evaluate_all(snapshot)
         if (any(row["gaps"][0]!=row["gaps"][1] for row in fitted)
                 or not all(any(after["stars"][k]!=before["stars"][k] for before, after in zip(unfitted, fitted))

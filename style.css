@@ -2239,9 +2239,17 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .ok-path input.ok-rate:disabled {opacity:1;border-color:transparent;cursor:default}
 .ok-path input.ok-rate:hover:not(:disabled),.ok-path input.ok-rate:focus {background:#f1f6fa}
 .ok-path input.ok-fixed {border-bottom:2px solid #205a84;background:#eef5fa}
-.ok-tools button,#ok-fit,#ok-undo,#ok-restore,#ok-load-sep {padding:7px 0;border:0;color:#205a84;background:none;font-size:15px}
-#ok-fit,#ok-undo,#ok-restore,#ok-load-sep {font-size:14px;padding:0 0 0 5px}
-#ok-fit:enabled:hover,#ok-undo:hover,#ok-restore:hover,#ok-load-sep:hover {text-decoration:underline}
+.ok-path-actions {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:8px 0 6px}
+#ok-hint {font-size:14px;color:#536c81}
+#ok-fit {
+  min-height:44px;padding:7px 14px;border:1px solid transparent;border-radius:6px;
+  background:#1c577e;color:white;font-size:15px;font-weight:650;white-space:nowrap
+}
+#ok-fit:enabled:hover {background:#154568}
+#ok-fit:disabled {background:#e9f1f5;color:#536c81;cursor:default;opacity:1}
+.ok-tools button,#ok-undo,#ok-restore,#ok-load-sep {padding:7px 0;border:0;color:#205a84;background:none;font-size:15px}
+#ok-undo,#ok-restore,#ok-load-sep {font-size:14px;padding:6px 0}
+#ok-undo:hover,#ok-restore:hover,#ok-load-sep:hover {text-decoration:underline}
 .ok-tools button:hover {text-decoration:underline}
 .ok-tools button:disabled {opacity:.45;cursor:default;text-decoration:none}
 #ok-clear {color:#536c81}
