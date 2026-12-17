@@ -17,7 +17,7 @@ jobs:
       cancel-in-progress: false
     env:
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     steps:
@@ -32,7 +32,14 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install openpyxl==3.1.5
-      - run: python automation/financial_fiscal.py
+      - name: Refresh financial indicators
+        id: financial
+        continue-on-error: true
+        run: python automation/report_refresh.py "financial indicators" python -u automation/financial_fiscal.py --only financial
+      - name: Refresh fiscal indicators
+        id: fiscal
+        continue-on-error: true
+        run: python automation/report_refresh.py "fiscal indicators" python -u automation/financial_fiscal.py --only fiscal
       - run: python -m unittest discover -s automation/tests -p test_financial_fiscal.py
         env:
           FRED_API_KEY: ""
@@ -49,9 +56,27 @@ jobs:
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Verify financial indicators
+        if: always() && !cancelled() && (steps.financial.outcome == 'success' || steps.financial.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.financial.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::financial indicators failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify fiscal indicators
+        if: always() && !cancelled() && (steps.fiscal.outcome == 'success' || steps.fiscal.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.fiscal.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::fiscal indicators failed. See the run summary for the affected source."
+            exit 1
+          fi
   deploy:
     needs: update
-    if: github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
     permissions:
       actions: read
       contents: read

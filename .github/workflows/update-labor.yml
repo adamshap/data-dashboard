@@ -105,11 +105,33 @@ jobs:
               echo 'changed=true' >> "$GITHUB_OUTPUT"
             fi
           fi
-      - name: Check for failed labor refresh steps
-        if: steps.fetch.outcome == 'failure' || steps.barometers.outcome == 'failure' || steps.employment.outcome == 'failure'
+      - name: Verify labor market sources
+        if: always() && !cancelled() && (steps.fetch.outcome == 'success' || steps.fetch.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.fetch.outcome }}
         run: |
-          echo 'See the failed refresh and its diagnostic in the run summary.'
-          exit 1
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::labor market sources failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify wage and tightness forecasts
+        if: always() && !cancelled() && (steps.barometers.outcome == 'success' || steps.barometers.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.barometers.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::wage and tightness forecasts failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify employment forecast
+        if: always() && !cancelled() && (steps.employment.outcome == 'success' || steps.employment.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.employment.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::employment forecast failed. See the run summary for the affected source."
+            exit 1
+          fi
   deploy:
     needs: update
     if: always() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'

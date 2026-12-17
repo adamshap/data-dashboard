@@ -57,6 +57,32 @@ def check(browser, root, mode, url, failures):
         context.close()
 
 
+def check_auxiliary(browser, root, resource, request, expected, status, failures, attempts_expected):
+    """One user command. Only the failed GET can retry. Permanent errors must stay visible."""
+    context = browser.new_context()
+    try:
+        context.route("https://*.workers.dev/**", lambda route: route.abort())
+        context.add_init_script("localStorage.setItem('skipgc','t')")
+        route_site(context, root)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        attempts = interrupt(page, resource, failures, status)
+        open_chart(page, SITE + "chart-genie.html")
+        previous = page.evaluate("() => [...selected]")
+        result = page.evaluate(SNAPSHOT, request)
+        assert len(attempts) == attempts_expected, (resource, status, attempts)
+        if attempts_expected > failures:
+            assert not result["error"] and not check_result(result, expected), (resource, result)
+        else:
+            assert "load" in result["error"].lower() and not result.get(next(iter(expected))), result
+            assert result["selected"] == previous, "A failed download replaced the chart"
+        assert not errors, errors
+        print(f"{resource} HTTP {status}: {len(attempts)} attempts, checks passed", flush=True)
+    finally:
+        context.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--site", type=Path, required=True)
@@ -75,6 +101,15 @@ def main():
             check(browser, root, "history", history, 2)
             check(browser, root, "dial", "barometer-quarter.json", 2)
             check(browser, root, "outage", primary, 100)
+            cases = json.loads(Path(__file__).with_name("chart_genie_requests.json").read_bytes())
+            for resource, request in (
+                ("assets/chicago-fed-labor-probabilities.json", "chigaco fed unememployment histogarm fianl Nov '26"),
+                ("treasury-curves.json", "show treasury yield curve"),
+            ):
+                expected = next(c["result"] for c in cases if c["request"] == request)
+                check_auxiliary(browser, root, resource, request, expected, 503, 2, 3)
+                check_auxiliary(browser, root, resource, request, expected, 503, 5, 3)
+                check_auxiliary(browser, root, resource, request, expected, 403, 1, 1)
         finally:
             browser.close()
 

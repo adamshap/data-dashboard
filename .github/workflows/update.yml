@@ -140,11 +140,69 @@ jobs:
             python automation/push_updates.py
             echo "changed=$public_changed" >> "$GITHUB_OUTPUT"
           fi
-      - name: Check for failed inflation refresh steps
-        if: steps.spf.outcome == 'failure' || steps.fetch.outcome == 'failure' || steps.heatmap_oil.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.vintages.outcome == 'failure' || steps.pce_components.outcome == 'failure' || steps.cpi_detail.outcome == 'failure'
+      - name: Verify official inflation sources
+        if: always() && !cancelled() && (steps.fetch.outcome == 'success' || steps.fetch.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.fetch.outcome }}
         run: |
-          echo 'See the failed refresh and its diagnostic in the run summary.'
-          exit 1
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::official inflation sources failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify SPF inflation
+        if: always() && !cancelled() && (steps.spf.outcome == 'success' || steps.spf.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.spf.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::SPF inflation failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify PCE vintage history
+        if: always() && !cancelled() && (steps.vintages.outcome == 'success' || steps.vintages.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.vintages.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::PCE vintage history failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify PCE component history
+        if: always() && !cancelled() && (steps.pce_components.outcome == 'success' || steps.pce_components.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.pce_components.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::PCE component history failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify oil prices
+        if: always() && !cancelled() && (steps.heatmap_oil.outcome == 'success' || steps.heatmap_oil.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.heatmap_oil.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::oil prices failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify CPI detail
+        if: always() && !cancelled() && (steps.cpi_detail.outcome == 'success' || steps.cpi_detail.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.cpi_detail.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::CPI detail failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify inflation barometers
+        if: always() && !cancelled() && (steps.barometer.outcome == 'success' || steps.barometer.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.barometer.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::inflation barometers failed. See the run summary for the affected source."
+            exit 1
+          fi
   deploy:
     needs: update
     if: always() && needs.update.outputs.changed == 'true'

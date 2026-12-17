@@ -89,6 +89,11 @@ SNAPSHOT = """async text => {
         csvDisabled: $("csv").disabled,
         directLabels: Boolean(chart.options.plugins.directSeriesLabels?.enabled && $("legend").hidden),
         projectionVintages: selected.map(id=>data.series.find(item=>item.id===id)?.projection_vintage).filter(Boolean),
+        treasuryCurve: treasuryCurveChart?.canvas?.getClientRects().length &&
+            treasuryCurveQuery?.mode === "nominal" && treasuryCurveChart.data.datasets.length === 1 &&
+            treasuryCurveChart.data.datasets[0].data.filter(p => Number.isFinite(p.y)).length >= 10
+                ? (treasuryCurveQuery.dates[0] === "latest" ? "latest" : treasuryCurveChart.data.datasets[0].label)
+                : null,
         histogram: briefingView?.model.kind==="unemploymentHistogram" ? {
             month:briefingView.model.date, edition:briefingView.model.edition, probabilities:rendered[0]?.data
         } : null,
@@ -135,6 +140,7 @@ def check_result(result, expected):
         "directLabels": result["directLabels"] == expected.get("directLabels"),
         "projectionVintages": (result["projectionVintages"] == expected.get("projectionVintages")
                                and len(result["rendered"]) == len(result["projectionVintages"])),
+        "treasuryCurve": result.get("treasuryCurve") == expected.get("treasuryCurve"),
         "histogram": result["histogram"] == expected.get("histogram"),
         "calculator": result.get("calculator") == expected.get("calculator"),
     }

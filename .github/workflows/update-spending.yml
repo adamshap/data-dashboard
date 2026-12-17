@@ -161,11 +161,51 @@ jobs:
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Check for failed spending refresh steps
-        if: steps.fetch.outcome == 'failure' || steps.compensation.outcome == 'failure' || steps.barometer.outcome == 'failure' || steps.quantity.outcome == 'failure' || steps.sep.outcome == 'failure'
+      - name: Verify real activity sources
+        if: always() && !cancelled() && (steps.fetch.outcome == 'success' || steps.fetch.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.fetch.outcome }}
         run: |
-          echo 'See the failed refresh and its diagnostic in the run summary.'
-          exit 1
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::real activity sources failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify FOMC projections
+        if: always() && !cancelled() && (steps.sep.outcome == 'success' || steps.sep.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.sep.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::FOMC projections failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify BEA quantities
+        if: always() && !cancelled() && (steps.quantity.outcome == 'success' || steps.quantity.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.quantity.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::BEA quantities failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify compensation
+        if: always() && !cancelled() && (steps.compensation.outcome == 'success' || steps.compensation.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.compensation.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::compensation failed. See the run summary for the affected source."
+            exit 1
+          fi
+      - name: Verify GDP forecasts
+        if: always() && !cancelled() && (steps.barometer.outcome == 'success' || steps.barometer.outcome == 'failure')
+        env:
+          OUTCOME: ${{ steps.barometer.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::GDP forecasts failed. See the run summary for the affected source."
+            exit 1
+          fi
   deploy:
     needs: update
     if: always() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'

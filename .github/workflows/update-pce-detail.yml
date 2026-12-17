@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install openpyxl==3.1.5
-      - run: python automation/pce_detail.py
+      - run: python automation/report_refresh.py "PCE detail" python automation/pce_detail.py
       - name: Save changed source data
         id: commit
         run: |

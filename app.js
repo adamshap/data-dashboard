@@ -9604,14 +9604,12 @@ function treasuryTenor(value) {
 async function showTreasuryCurve(command) {
   if (!treasuryCurveData || Date.now()-treasuryCurveChecked>120000) {
     treasuryCurveChecked=Date.now();
-    treasuryCurveData=fetch("treasury-curves.json",{cache:"no-cache"}).then(response=>{
-      if (!response.ok) throw Error("Unable to load Treasury curves");
-      return response.json();
-    }).catch(error=>{treasuryCurveData=undefined;throw error;});
+    treasuryCurveData=DashboardData.download("treasury-curves.json","no-store")
+      .catch(error=>{treasuryCurveData=undefined;throw error;});
   }
   let history;
   try {history=await treasuryCurveData;}
-  catch {return {error:"The Treasury curve data could not be loaded. Try again."};}
+  catch {return {error:"The Treasury curve data could not be loaded. Try again.",keepChart:true,downloadFailed:true};}
   const mode=command.mode;
   const keys=mode==="both" || mode==="breakeven" ? ["nominal","real"] : [mode];
   const common=keys.length===2 ? new Set(history.real.rows.map(([day])=>day)) : null;
@@ -11268,7 +11266,7 @@ async function runChartCommand(input,prepared) {
   }
   if (!outcome) {
     outcome=await readChartCommand(input,prepared);
-    if (chartGenie && outcome?.error) {
+    if (chartGenie && outcome?.error && !outcome.downloadFailed) {
       try { outcome=await shortSeriesRequest(input,outcome) || outcome; }
       catch (error) { console.warn("Series lookup unavailable",error); }
     }
@@ -11394,7 +11392,8 @@ async function readChartCommand(input,prepared) {
     const retry=fuller && await runChartCommandOnce(fuller);
     if (retry && !retry.error) return retry;
   }
-  if (!outcome?.error || outcome.stylePrompt || outcome.completion || outcome.referencePrompt ||
+  // We already recognized the chart. A source outage must not trigger a different series.
+  if (!outcome?.error || outcome.downloadFailed || outcome.stylePrompt || outcome.completion || outcome.referencePrompt ||
       outcome.clarification || outcome.tradeGoldPrompt) return outcome;
   // A question about which series is overridden only by a name analysts use for exactly one series.
   const asksWhich=(outcome.candidates?.length || outcome.choiceKey || outcome.missingOperand) && !/^For “/.test(outcome.error);
@@ -11591,9 +11590,7 @@ async function chicagoLaborRequest(input) {
   const period=m?.[0] || (named && (named[2].length===2?"20":"")+named[2]+"-"+String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0"));
   if (histogram) {
     try {
-      const response=await fetch("assets/chicago-fed-labor-probabilities.json",{cache:"no-cache"});
-      if (!response.ok) throw Error("Probabilities unavailable.");
-      const history=await response.json();
+      const history=await DashboardData.download("assets/chicago-fed-labor-probabilities.json","no-store");
       const requestedEdition=explicitEdition || activeHistogram?.edition || chicagoLaborForecastEdition;
       const bareMonth=(!period && input.match(new RegExp("\\b("+monthName+")\\b","i")))?.[1];
       const monthNumber=bareMonth && String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"]
@@ -11618,7 +11615,7 @@ async function chicagoLaborRequest(input) {
       return {message:model.title+" · "+model.subtitle+".",links:[["Chicago Fed release",chicagoLaborSource]],keepChart:true};
     } catch (error) {
       console.error("Chicago Fed forecast probabilities unavailable",error);
-      return {error:"The Chicago Fed forecast probabilities couldn’t be loaded.",keepChart:true};
+      return {error:"The Chicago Fed forecast probabilities couldn’t be loaded.",keepChart:true,downloadFailed:true};
     }
   }
   const editions=["advance","final","revised"];

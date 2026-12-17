@@ -28,6 +28,7 @@ jobs:
           persist-credentials: false
       - name: Check public code and dashboard interactions
         run: |
+          python tools/test_incidents.py
           node --check app.js
           node --check tools/private-build.cjs
           node tools/test-private-build.cjs
@@ -37,13 +38,40 @@ jobs:
           node automation/tests/test_spending.js
           node automation/tests/test_chart_styles.js
           node automation/tests/test_barometer_rendering.js
-  source-checks:
-    # Exercise release and outage handling on code changes, before the next scheduled data run.
-    if: github.event_name == 'push'
+  revision:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - name: Select one current main revision for both validation and packaging
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for delay in 0 2 6; do
+            sleep "$delay"
+            if sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) && [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "sha=$sha" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          exit 1
+  source-checks:
+    needs: revision
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.revision.outputs.sha }}
+          persist-credentials: false
       - name: Restore authenticated dashboard inputs
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
@@ -54,14 +82,18 @@ jobs:
           cache: pip
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
-      - name: Check release metadata, fallback sources and survey data
+      - name: Check every source, snapshot, export and forecast in a clean environment
+        env:
+          FRED_API_KEY: ""
+          BLS_API_KEY: ""
         run: |
-          python -m unittest discover -s automation/tests -p test_extra.py
-          python -m unittest discover -s automation/tests -p test_source_releases.py
-          python -m unittest discover -s automation/tests -p test_direct_sources.py
-          python -m unittest discover -s automation/tests -p test_industry_ppi.py
-          python -m unittest discover -s automation/tests -p test_spf_inflation.py
+          python tools/test_incidents.py
+          python -m unittest discover -s automation/tests
+          python automation/validate_barometers.py --group inflation
+          python automation/validate_barometers.py --group labor
+          python automation/validate_barometers.py --group activity
   build:
+    needs: revision
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     outputs:
@@ -72,7 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+          ref: ${{ needs.revision.outputs.sha }}
           fetch-depth: 2
       - name: Restore authenticated dashboard inputs
         env:
@@ -222,7 +254,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request'
-    needs: build
+    needs: [build, source-checks]
     permissions:
       actions: read
       pages: write
