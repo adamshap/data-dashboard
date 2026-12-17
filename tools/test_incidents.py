@@ -28,6 +28,27 @@ class Alerts(unittest.TestCase):
         issues[1]["user"]["login"] = "other"
         self.assertEqual(check(9, "success", "Check release"), [])
 
+    def test_shared_browser_incident(self):
+        issues = []
+
+        def write(path, data):
+            if path == "issues":
+                issues.append(dict(number=len(issues)+1, user={"login": BOT}, **data))
+
+        def run(*statuses):
+            jobs = [dict(name="deploy / check-live (" + view + ")", conclusion=status,
+                         steps=[dict(name="Verify dials", conclusion=status)])
+                    for view, status in zip(("mobile", "desktop"), statuses)]
+            return reconcile("Publish", jobs, issues, 42, "owner/repo", write)
+
+        self.assertEqual(run("failure", "failure"), ["opened"])
+        self.assertEqual(run("success", "failure"), [])
+        self.assertEqual(run("failure", "success"), [])
+        self.assertEqual(run("success", "skipped"), [])
+        self.assertEqual(run("success"), [])
+        self.assertEqual(run("success", "success"), ["resolved"])
+        self.assertEqual(len(issues), 1)
+
     def test_jobs_without_steps(self):
         result = reconcile("Source", [dict(name="update", conclusion="timed_out")],
                            [], 1, "owner/repo", lambda *args: None)

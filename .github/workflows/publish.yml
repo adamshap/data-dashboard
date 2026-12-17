@@ -178,6 +178,19 @@ jobs:
         run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
+      - name: Prepare the final release and forecast histories before browser tests
+        if: github.event_name != 'pull_request'
+        id: release
+        run: |
+          release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # Carry forward only the readings that made it to the public site.
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
+            "https://econheatmap.org/assets/dial-details.json?before=$release" -o "$RUNNER_TEMP/previous-dials.json"
+          python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
+          cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
+          printf '%s\n' "$release" > _site/chart-genie-release.txt
+          printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
+          printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Simulate interrupted dashboard and Chart Genie downloads
         run: python automation/tests/check_release_resilience.py --channel chrome --site _site
       - name: Check site alignment before publication
@@ -222,19 +235,6 @@ jobs:
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
         run: node tools/private-build.cjs audit
-      - name: Identify the Pages release
-        if: github.event_name != 'pull_request'
-        id: release
-        run: |
-          release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          # Carry forward only the readings that made it to the public site.
-          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
-            "https://econheatmap.org/assets/dial-details.json?before=$release" -o "$RUNNER_TEMP/previous-dials.json"
-          python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
-          cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
-          printf '%s\n' "$release" > _site/chart-genie-release.txt
-          printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
-          printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Archive the previous public readings and this release candidate
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7

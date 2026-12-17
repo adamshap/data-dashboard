@@ -14,6 +14,13 @@ def key(value):
     return hashlib.sha256(value.encode()).hexdigest()[:20]
 
 
+def viewport_groups(workflow):
+    # Also recognize alerts opened before the two viewport checks were combined.
+    for name, scope in (("check-live", "publication"), ("full-live", workflow)):
+        yield name, key(scope + "/" + name), [key(scope + "/" + name + " (" + device + ")")
+                                             for device in ("mobile", "desktop")]
+
+
 def checks(workflow, jobs):
     results = {}
     for job in jobs:
@@ -32,6 +39,15 @@ def checks(workflow, jobs):
             results[identity] = (step["conclusion"] != "success", name, step["name"])
         if not broken or not failures:
             results[group + "-job"] = (broken, name, "runner or timeout")
+    # One regression can break both viewports. Either failure opens one issue.
+    # Require both checks to pass before closing it, even on partial reruns.
+    for name, group, variants in viewport_groups(workflow):
+        steps = {k.split("-", 1)[1] for k in results if k.split("-", 1)[0] in variants}
+        for step in steps:
+            outcomes = [results.pop(k + "-" + step) for k in variants if k + "-" + step in results]
+            failed = any(entry[0] for entry in outcomes)
+            if failed or len(outcomes) == len(variants):
+                results[group + "-" + step] = (failed, name, outcomes[0][2])
     return results
 
 
@@ -42,7 +58,12 @@ def reconcile(workflow, jobs, issues, run, repo, write):
             continue
         match = re.match(re.escape(PREFIX) + r"([0-9a-f]+-(?:[0-9a-f]+|job)) (\d+) -->", issue.get("body") or "")
         if match:
-            opened[match[1]] = (issue["number"], int(match[2]))
+            group, step = match[1].split("-", 1)
+            for _, shared, variants in viewport_groups(workflow):
+                if group in variants:
+                    group = shared
+                    break
+            opened.setdefault(group + "-" + step, []).append((issue["number"], int(match[2])))
     changes = []
     for identity, (failed, name, step) in checks(workflow, jobs).items():
         existing = opened.get(identity)
@@ -56,9 +77,11 @@ def reconcile(workflow, jobs, issues, run, repo, write):
             write("issues", {"title": f"EconHeatmap · {label} · {title}", "body": text,
                              "assignees": [repo.split("/")[0]]})
             changes.append("opened")
-        elif not failed and existing and run >= existing[1]:
-            write("issues/" + str(existing[0]), {"state": "closed", "state_reason": "completed"})
-            changes.append("resolved")
+        elif not failed and existing:
+            for number, first_run in existing:
+                if run >= first_run:
+                    write("issues/" + str(number), {"state": "closed", "state_reason": "completed"})
+                    changes.append("resolved")
     return changes
 
 

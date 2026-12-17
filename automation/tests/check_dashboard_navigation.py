@@ -369,22 +369,45 @@ def check_update_charts(page, label):
             plot = card.locator('.dial-updates')
             expect(plot).to_be_visible()
             archived = row.get('dataComparison')
-            count = len(row['updates']) + bool(archived)
+            replay = (archived or {}).get('points', [])
+            count = len(row['updates']) + (len(replay) or int(bool(archived)))
             if count > 1:
                 slider = plot.locator('svg[role=slider]')
                 expect(slider).to_have_attribute('aria-valuemax', str(count-1), timeout=15_000)
                 expect(slider).to_have_attribute('aria-valuenow', str(count-1))
-                segments = 2 if archived and archived.get('drivers') and len(row['updates'])>1 else 1
+                segments = 2 if (replay or (archived and archived.get('drivers'))) and len(row['updates']) > 1 else 1
                 expect(slider.locator('polyline')).to_have_count(segments)
+                if replay:
+                    # Inspect the dated release estimates as well as the final public reading.
+                    expect(slider.locator('polyline[stroke-dasharray]')).to_have_count(1)
+                    slider.press('Home')
+                    for index, (stamp, value) in enumerate(replay):
+                        expect(slider).to_have_attribute('aria-valuenow', str(index))
+                        date = page.evaluate('''s => new Intl.DateTimeFormat("en-US", {
+                            timeZone:"America/Los_Angeles", month:"short", day:"numeric"
+                        }).format(new Date(s))''', stamp)
+                        expect(plot.locator('.dial-stat span')).to_have_text(date + ' · estimate')
+                        check_displayed_forecast(plot.locator('strong'), value)
+                        slider.press('ArrowRight')
+                    slider.press('End')
+                    expect(slider).to_have_attribute('aria-valuenow', str(count-1))
                 detail = card.locator('.dial-detail')
                 if len(row['updates']) > 1:
                     expect(detail).to_contain_text('Change')
                     check_displayed_forecast(detail.locator('.dial-comparison .dial-stat strong').last,
                                              row['updates'][-1][1])
                 elif archived.get('drivers'):
-                    expect(detail).to_contain_text('Recent releases')
-                    for name,_ in archived['drivers']:
-                        expect(detail).to_contain_text(name)
+                    expect(detail).to_contain_text('Release replay' if replay else 'Recent releases')
+                    for name, amount, *released in archived['drivers']:
+                        date = (released and released[0]) or archived.get('date')
+                        if not date:
+                            # Undated residuals can round to zero at the dial's display precision.
+                            if abs(amount) >= (.05 if row['unit'] == 'k' else .005):
+                                expect(detail).to_contain_text(name)
+                            continue
+                        _, month, day = map(int, date.split('-'))
+                        label_date = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[month-1] + f' {day}'
+                        expect(detail).to_contain_text(f'{name} · {label_date}')
                 else:
                     expect(detail).to_contain_text('GDPNow update')
                 check_displayed_forecast(plot.locator('strong'), row['updates'][-1][1])
