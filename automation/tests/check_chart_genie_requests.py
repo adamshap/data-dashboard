@@ -759,14 +759,16 @@ def run_case(page, case, url, *, live=False):
     if not problem and (preset := case.get("checkSF")):
         state = page.evaluate("""() => ({
             enabled: !!chartText.sfFed,
+            split: !!chart.options.plugins.briefingLabels?.panel,
             layout: chart.config.plugins.some(p=>p.id==="sfFedLayout"),
             first: chart.data.datasets[0].backgroundColor,
             last: chart.data.datasets.at(-1).backgroundColor
         })""")
         if (state["enabled"] != (preset != "reset") or state["layout"] != (preset in ("line","stack"))
                 or (preset == "line" and state["first"] != "#2d5c86")
-                or (preset == "bars" and (state["first"] != ["#2d5c86","#8fad3c"]
-                                         or state["last"] != ["#880000","#880000"]))):
+                or (preset == "bars" and state["split"] and state["first"] != ["#2d5c86"]*4+["#880000"])
+                or (preset == "bars" and not state["split"] and
+                    (state["first"] != ["#2d5c86","#8fad3c"] or state["last"] != ["#880000","#880000"]))):
             return "miss", "SF Fed chart format", state
         if preset != "reset":
             png = page.evaluate("""async () => {
