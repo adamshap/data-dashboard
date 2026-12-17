@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face{font-family:Source;src:url(data:font/woff2;base64,FONT_DATA);font-weight:200 900}
+*{box-sizing:border-box}
+body{margin:0;padding:31px 44px;color:#102c45;font-family:Source,sans-serif}
+header,footer{display:flex;align-items:center;gap:14px}
+svg{width:43px}
+header{font-size:40px;font-weight:700;letter-spacing:-1.4px}
+aside{margin-left:auto;font-size:24px;font-weight:500;letter-spacing:0}
+main{margin:21px 0 14px;display:grid;grid-template-columns:230px repeat(10,1fr);gap:3px}
+main>*{display:grid;place-items:center;height:46px;font-size:23px;font-weight:600}
+main>b{justify-content:start;font-size:24px}
+main>small{height:33px;font-size:20px;color:#486076}
+small:first-child{justify-content:start}
+footer{border-top:1px solid #cbd6df;padding-top:12px;font-size:20px;color:#476077}
+footer i{width:134px;height:13px;background:linear-gradient(to right,#2d6ea3,#f7f8f7,#b14244)}
+footer span{margin-left:auto}
+</style>
+<header>LOGO_SVG EconHeatmap<aside>PCE inflation · Year-over-year change (%)</aside></header>
+<main></main>
+<footer>Adam Hale Shapiro<span>Below average</span><i></i>Above average</footer>
+<template>HEATMAP_TABLE</template>
+<script>
+function drawCard(through) {
+  const table = document.querySelector("template").content.querySelector("table");
+  const grid = document.querySelector("main");
+  function add(tag, text, style) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (style) {
+      el.style.backgroundColor = style.backgroundColor;
+      el.style.color = style.color;
+    }
+    grid.append(el);
+  }
+  const headers = [...table.tHead.querySelectorAll(".heatmap-history-column")];
+  const end = new Date(through.slice(0, 7) + "-01T00:00:00Z");
+  const months = Array.from({length:10}, (_, i) => {
+    const date = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + i - 9, 1));
+    const label = date.toLocaleString("en-US", {month:"short", year:"numeric", timeZone:"UTC"});
+    return {label, index:headers.findIndex(h => h.textContent.trim() === label)};
+  });
+  const available = months.filter(m => m.index >= 0);
+  if (!available.length || months.at(-1).index < 0) throw Error("Missing latest PCE month");
+  grid.style.gridTemplateColumns = "230px repeat(" + available.length + ",1fr)";
+  const years = [...new Set(available.map(m => m.label.slice(-4)))];
+  add("small", years.join("–"));
+  for (const {label} of available) add("small", label.slice(0,3));
+  const labels = ["Headline","Core","Goods","Services","Housing","Health care","Food","Energy"];
+  const rows = [...table.querySelectorAll(".heatmap-row")];
+  for (const label of labels) {
+    const row = rows.find(r => r.querySelector(".measure-name").textContent.trim() === label + " (%)");
+    if (!row) throw Error("Missing PCE row " + label);
+    add("b", label);
+    const cells = row.querySelectorAll(".heatmap-history-column .heatmap-cell");
+    for (const {index} of available) {
+      const cell = cells[index];
+      add("div", cell.textContent, cell.style);
+    }
+  }
+  return labels;
+}
+</script>

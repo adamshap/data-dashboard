@@ -179,6 +179,8 @@ jobs:
         run: pip install -r automation/chart-genie-test-requirements.txt
       - name: Render first-screen heat maps from this release
         run: python automation/stage_heatmaps.py --channel chrome --site _site
+      - name: Render the sharing image from the published PCE heatmap
+        run: python tools/heatmap_card.py _site
       - name: Prepare the final release and forecast histories before browser tests
         if: github.event_name != 'pull_request'
         id: release
