@@ -2538,6 +2538,12 @@ body[data-overview] .inflation-pressure { border: 0; padding-top: 6px; }
   .barometer-reference { margin-bottom: 3px; }
   .barometer-pair { margin-top: 12px; }
 }
+@media (min-width: 641px) {
+  .labor-barometer-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (min-width: 1024px) {
+  .labor-barometer-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
 .inflation-pressure .table-heading h3 { font-size: 21px; }
 select.dashboard-select {
   border-radius: 10px;
