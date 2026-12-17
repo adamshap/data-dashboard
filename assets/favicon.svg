@@ -1,9 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  <title>EconHeatmap</title>
-  <rect width="16" height="16" rx="3" fill="#102c45"/>
-  <path fill="#9adcf3" d="M1 1h4v4H1zM6 6h4v4H6zM11 11h4v4h-4z"/>
-  <path fill="#4298d2" d="M1 6h4v4H1zM6 11h4v4H6z"/>
-  <path fill="#2365aa" d="M1 11h4v4H1z"/>
-  <path fill="#ffbf62" d="M6 1h4v4H6zM11 6h4v4h-4z"/>
-  <path fill="#ff5742" d="M11 1h4v4h-4z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="0" y="0" width="16" height="16" fill="#102c45" rx="0"></rect><rect x="0.8" y="0.8" width="3" height="3" fill="#ffe58b" rx="0"></rect><rect x="4.6" y="0.8" width="3" height="3" fill="#ffac55" rx="0"></rect><rect x="8.4" y="0.8" width="3" height="3" fill="#ff693f" rx="0"></rect><rect x="12.2" y="0.8" width="3" height="3" fill="#dc2734" rx="0"></rect><rect x="0.8" y="4.6" width="3" height="3" fill="#77c4cb" rx="0"></rect><rect x="4.6" y="4.6" width="3" height="3" fill="#ffe58b" rx="0"></rect><rect x="8.4" y="4.6" width="3" height="3" fill="#ffac55" rx="0"></rect><rect x="12.2" y="4.6" width="3" height="3" fill="#ff693f" rx="0"></rect><rect x="0.8" y="8.4" width="3" height="3" fill="#378ed0" rx="0"></rect><rect x="4.6" y="8.4" width="3" height="3" fill="#77c4cb" rx="0"></rect><rect x="8.4" y="8.4" width="3" height="3" fill="#ffe58b" rx="0"></rect><rect x="12.2" y="8.4" width="3" height="3" fill="#ffac55" rx="0"></rect><rect x="0.8" y="12.2" width="3" height="3" fill="#225caa" rx="0"></rect><rect x="4.6" y="12.2" width="3" height="3" fill="#378ed0" rx="0"></rect><rect x="8.4" y="12.2" width="3" height="3" fill="#77c4cb" rx="0"></rect><rect x="12.2" y="12.2" width="3" height="3" fill="#ffe58b" rx="0"></rect></svg>
