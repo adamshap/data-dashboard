@@ -4472,7 +4472,8 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   }
   // A selection can change while the new release is downloading.
   const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),
-    ...(briefingView?.model.referenceIds || []), ...(calculatorView?.refresh ? quarterlyIds : [])])];
+    ...(chartGenie && briefingView?.model.referenceIds || []),
+    ...(chartGenie && calculatorView?.refresh ? quarterlyIds : [])])];
   let selection;
   do {
     const needed=required();
@@ -4531,7 +4532,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   } else {
     if (followLatest) $("end").value = latest();
     draw();
-    calculatorView?.refresh?.(next);
+    if (chartGenie) calculatorView?.refresh?.(next);
   }
   // Reveal the restored chart as soon as it draws, before optional catalogs finish.
   if (chartGenie) document.body.removeAttribute("data-chart-loading");
