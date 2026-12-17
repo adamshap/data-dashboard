@@ -54,19 +54,28 @@
       return;
     }
     const lo=Math.min(...values),hi=Math.max(...values);
+    const {levelDigits}=row;
+    // When the rates round to the same tenth, show the revision in percentage points.
+    const relative=levelDigits!==undefined && lo!==hi && lo.toFixed(levelDigits)===hi.toFixed(levelDigits);
     const middle=(lo+hi)/2;
     let digits=row.unit==="k"?1:row.unit==="V/U"||monthly||(hi!==lo && hi-lo<.01)?3:2;
-    if (row.unit==="V/U") digits=Math.max(changeDigits(lo,middle,digits),changeDigits(middle,hi,digits));
+    if (row.unit==="V/U" || relative)
+      digits=Math.max(changeDigits(lo,middle,digits),changeDigits(middle,hi,digits));
+    if (relative && hi-lo<.01) digits=Math.max(4,digits);
+    const left=relative?70:54;
     const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
     const rate=(n,precision=digits)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−")+suffix;
+    const axis=value=>relative
+      ? (value-values[0]).toFixed(digits).replace("-","−")+" pp"
+      : rate(value,levelDigits ?? digits);
     const duration=dates[last]-dates[0];
-    const x=t=>54+232*(t-dates[0])/duration;
+    const x=t=>left+(286-left)*(t-dates[0])/duration;
     const y=v=>hi===lo?56:96-80*(v-lo)/(hi-lo);
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
     svg.setAttribute("viewBox","0 0 300 124");
     svg.setAttribute("tabindex","0");
     svg.setAttribute("role","slider");
-    svg.setAttribute("aria-label","Forecast by update date");
+    svg.setAttribute("aria-label",relative?"Forecast changes since "+publicationDay.format(dates[0]):"Forecast by update date");
     svg.setAttribute("aria-valuemin","0");
     svg.setAttribute("aria-valuemax",last);
     const draw=(tag,attrs,content)=>{
@@ -78,15 +87,16 @@
     };
     const labels=new Set();
     for (const value of [hi,middle,lo]) {
-      if (labels.has(rate(value))) continue;
-      labels.add(rate(value));
-      draw("line",{x1:54,x2:286,y1:y(value),y2:y(value),stroke:"#d7e1e7"});
-      draw("text",{x:47,y:y(value)+4,"text-anchor":"end"},rate(value));
+      const label=axis(value);
+      if (labels.has(label)) continue;
+      labels.add(label);
+      draw("line",{x1:left,x2:286,y1:y(value),y2:y(value),stroke:"#d7e1e7"});
+      draw("text",{x:left-7,y:y(value)+4,"text-anchor":"end"},label);
     }
     const firstDay=publicationDay.format(dates[0]), lastDay=publicationDay.format(dates[last]);
     if (firstDay===lastDay) draw("text",{x:170,y:118,"text-anchor":"middle"},firstDay);
     else {
-      draw("text",{x:54,y:118,"text-anchor":"start"},firstDay);
+      draw("text",{x:left,y:118,"text-anchor":"start"},firstDay);
       draw("text",{x:286,y:118,"text-anchor":"end"},lastDay);
       if (points.length>2 && duration>4*86400000)
         draw("text",{x:170,y:118,"text-anchor":"middle"},publicationDay.format(dates[0]+duration/2));
@@ -113,7 +123,7 @@
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
       date.textContent=publicationDay.format(t)+(active<replays?" · estimate":"");
-      const precision=changeDigits(values[Math.max(0,active-1)],values[active],digits);
+      const precision=levelDigits ?? changeDigits(values[Math.max(0,active-1)],values[active],digits);
       value.textContent=rate(values[active],precision)+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(t));
       marker.setAttribute("cy",y(values[active]));
@@ -235,14 +245,15 @@
           body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
           return;
         }
-        const {unit}=row;
+        const {unit,levelDigits}=row;
         const delta=pair[1][1]-pair[0][1];
         let digits=unit==="k"?1:unit==="V/U" || monthly || (delta!==0 && Math.abs(delta)<.01)?3:2;
+        if (levelDigits!==undefined && Math.abs(delta)<.01) digits=4;
         digits=changeDigits(pair[0][1],pair[1][1],digits);
         if (unit==="pp" && drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
           digits=Math.max(3,digits);
         const amount=(n,signed=false,level=false,precision=digits)=>{
-          const abs=Math.abs(n).toFixed(precision);
+          const abs=Math.abs(n).toFixed(level ? levelDigits ?? precision : precision);
           const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
           return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
         };
@@ -268,7 +279,7 @@
         for (const [label,change,releaseDate] of drivers) {
           const released=releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
           const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
-          const precision=unit==="V/U" && released ? changeDigits(0,change,digits) : digits;
+          const precision=(unit==="V/U" || levelDigits!==undefined) && released ? changeDigits(0,change,digits) : digits;
           if (Number(change.toFixed(precision))) line(body,label+date,amount(change,true,false,precision));
         }
         if (!drivers.length) body.append(make("p","Breakdown unavailable for this update."));
@@ -513,7 +524,7 @@
   const barometerName = forecast ? forecastName : employment ? "Employment Nowcast" : unemployment ? "Unemployment Rate Nowcast" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
   const inflation = !gdp && !labor;
   const updateControls=document.createElement ? dialControls(root) : ()=>{};
-  const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(2) + (tightness ? " V/U" : "%");
+  const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(unemployment?1:2) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "Last published rate: "+value.toFixed(1)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
