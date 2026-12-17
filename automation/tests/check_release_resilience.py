@@ -35,6 +35,18 @@ def check(browser, root, mode, url, failures):
         if mode == "dial":
             page.goto(SITE + "index.html")
             page.locator('[data-reading-ready] .barometer-reading:visible:text-matches("[0-9]")').nth(2).wait_for(timeout=25_000)
+        elif mode == "details":
+            page.goto(SITE + "index.html")
+            card = page.locator("section.inflation-barometer").first
+            page.locator('[data-reading-ready] .barometer-reading:visible:text-matches("[0-9]")').nth(2).wait_for(timeout=25_000)
+            card.locator(".barometer-history > summary").click()
+            page.wait_for_function("""() => {
+                const text = document.querySelector('.dial-updates')?.textContent;
+                return text && !text.includes('Loading') && !text.includes('unavailable');
+            }""", timeout=20_000)
+            card.locator(".dial-movement > summary").click()
+            card.locator(".dial-detail .dial-comparison").wait_for(timeout=20_000)
+            assert len(attempts)==failures+1
         elif mode == "outage":
             try:
                 open_chart(page, SITE + "chart-genie.html")
@@ -104,6 +116,7 @@ def main():
             check(browser, root, "secondary", labor, 4)
             check(browser, root, "history", history, 2)
             check(browser, root, "dial", "barometer-quarter.json", 2)
+            check(browser, root, "details", "assets/dial-details.json", 2)
             check(browser, root, "outage", primary, 100)
             cases = json.loads(Path(__file__).with_name("chart_genie_requests.json").read_bytes())
             for resource, request, status in (

@@ -32,10 +32,12 @@
       detailsFile=null;
       detailsChecked=Date.now();
     }
-    return detailsFile ??= fetch("assets/dial-details.json",{cache:"no-cache"}).then(response=>{
-      if (!response.ok) throw Error("Dial details unavailable");
-      return response.json();
-    }).catch(error=>{detailsFile=null;throw error;});
+    if (!detailsFile) {
+      const request=window.DashboardData.download("assets/dial-details.json","no-store");
+      detailsFile=request;
+      request.catch(()=>{if (detailsFile===request) detailsFile=null;});
+    }
+    return detailsFile;
   }
   const publicationDay=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric"});
   const releaseDay=date=>new Date(date+"T12:00:00Z");
@@ -206,24 +208,33 @@
       row.append(make("span",name),make("strong",value));
       parent.append(row);
     }
-    let current,renderedHistory;
+    let current,renderedHistory,lastVerified;
     async function populate() {
       const expected=current;
       if (!expected || (!movement.open && (!history.open || updates.hidden))) return;
-      body.textContent="Loading…";
+      if (!lastVerified) body.textContent="Loading…";
       if (!renderedHistory) updates.textContent="Loading…";
       try {
         const matches=r=>r && r.date===expected.date && r.period===expected.period &&
           Math.abs(r.value-expected.value)<=1e-6 && Math.abs(r.updates?.at(-1)?.[1]-r.value)<=1e-6;
-        const request=readDetails();
-        let row=(await request)[expected.key];
-        if (expected!==current) return;
-        if (!matches(row)) {
-          // Open tabs can receive a new reading while the previous detail file is cached.
-          if (detailsFile===request) detailsFile=null;
-          row=(await readDetails())[expected.key];
+        let row;
+        try {
+          const request=readDetails();
+          row=(await request)[expected.key];
           if (expected!==current) return;
-          if (!matches(row)) throw Error("Data changed");
+          if (!matches(row)) {
+            // The reading and the explanation may reach this tab at different times.
+            if (detailsFile===request) detailsFile=null;
+            row=(await readDetails())[expected.key];
+            if (expected!==current) return;
+            if (!matches(row)) throw Error("Data changed");
+          }
+          lastVerified=row;
+        } catch (error) {
+          // A failed revalidation should not erase the last matching chart.
+          if (expected!==current) return;
+          if (!lastVerified) throw error;
+          row=lastVerified;
         }
         const monthly=expected.key.endsWith("/now");
         const archive=row.dataComparison;
@@ -306,6 +317,7 @@
       // Closed disclosures can become visible before the browser dispatches toggle.
       // Discard the previous measure immediately, even while History is collapsed.
       renderedHistory=null;
+      lastVerified=null;
       updates.replaceChildren();
       body.replaceChildren();
       current=Number.isFinite(value)?{key,date,value,period}:null;

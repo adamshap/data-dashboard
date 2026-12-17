@@ -22,7 +22,7 @@
         });
         if (response.ok) return await decode(response);
         const error=Error("Data unavailable (HTTP "+response.status+")");
-        missing=(versioned || projection) && response.status===404;
+        missing=(versioned || projection || url==="assets/dial-details.json") && response.status===404;
         error.retry=missing || [408,429,500,502,503,504].includes(response.status);
         throw error;
       } catch (error) {
