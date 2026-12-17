@@ -115,10 +115,10 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
 }
 .dashboard-navigation > .dashboard-brand::before {
   content: "";
-  flex: 0 0 1em;
-  height: 1em;
+  flex: 0 0 calc(1em - 1px);
+  height: calc(1em - 1px);
   margin-right: .35em;
-  background: url("favicon.svg?v=heatmap4") center / contain no-repeat;
+  background: url("header-heatmap.svg") center / contain no-repeat;
 }
 .dashboard-navigation > .dashboard-brand:hover { background: transparent; color: var(--dash-accent); }
 .dashboard-tabs { margin-right: auto; }
