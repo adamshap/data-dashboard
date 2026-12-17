@@ -35,6 +35,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -76,13 +80,18 @@ jobs:
         id: employment
         continue-on-error: true
         run: python automation/report_refresh.py "Employment barometer" python -u automation/employment_barometer.py
+      - name: Protect updated state before saving
+        if: steps.employment.outcome == 'success' && (inputs.employment_only == true || steps.barometers.outcome == 'success')
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs save dol-claims-weekly.json employment-barometer-state.json murray-vidangos.json payroll-consensus.json tightness-barometer-state.json wage-barometer-state.json
       - name: Save validated source updates
         if: steps.employment.outcome == 'success' && (inputs.employment_only == true || steps.barometers.outcome == 'success')
         id: commit
         run: |
           python automation/validate_barometers.py --group labor
-          git add automation/murray-vidangos.json employment-barometer.json automation/employment-barometer-state.json automation/payroll-consensus.json labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json automation/wage-barometer-state.json automation/tightness-barometer-state.json
-          if [ -f automation/dol-claims-weekly.json ]; then git add automation/dol-claims-weekly.json; fi
+          git add .github/build-inputs/murray-vidangos.json.enc employment-barometer.json .github/build-inputs/employment-barometer-state.json.enc .github/build-inputs/payroll-consensus.json.enc labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json .github/build-inputs/wage-barometer-state.json.enc .github/build-inputs/tightness-barometer-state.json.enc
+          if [ -f .github/build-inputs/dol-claims-weekly.json.enc ]; then git add .github/build-inputs/dol-claims-weekly.json.enc; fi
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -90,7 +99,7 @@ jobs:
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m 'Update labor market data'
             python automation/push_updates.py
-            if git diff HEAD~1 HEAD --quiet -- . ':!automation/payroll-consensus.json'; then
+            if git diff HEAD~1 HEAD --quiet -- . ':!.github/build-inputs/payroll-consensus.json.enc'; then
               echo 'changed=false' >> "$GITHUB_OUTPUT"
             else
               echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -110,3 +119,5 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

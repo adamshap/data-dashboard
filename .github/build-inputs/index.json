@@ -1,0 +1,28 @@
+{
+  "commit": "8e769f1b49d6811cf2b38cfd5f34f6091fe18e79",
+  "state": [
+    "activity-potential.json",
+    "barometer-config.json",
+    "barometer-state.json",
+    "breadth-api-state.json",
+    "cpi-breadth-prices.csv.gz",
+    "cpi-breadth-weights.json",
+    "cpi-detail-release-cache.json",
+    "dol-claims-weekly.json",
+    "employment-barometer-state.json",
+    "expectations-state.json",
+    "gdp-activity-releases.json",
+    "gdp-claims-monthly.json",
+    "heatmap-oil.json",
+    "murray-vidangos.json",
+    "okun-sep.json",
+    "payroll-consensus.json",
+    "pce-brent-daily.csv",
+    "pce-component-releases.json",
+    "pce-first-releases.json",
+    "pce-wti-daily.csv",
+    "spf-inflation.json",
+    "tightness-barometer-state.json",
+    "wage-barometer-state.json"
+  ]
+}

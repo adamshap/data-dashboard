@@ -22,6 +22,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -31,10 +35,14 @@ jobs:
       - run: python automation/education.py
       - run: python automation/demographics.py
       - run: python automation/stock_indexes.py
+      - name: Protect updated state before saving
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs save pce-wti-daily.csv
       - name: Save changed source data
         id: commit
         run: |
-          git add treasury-curves.json.gz stock-closes.json.gz automation/pce-wti-daily.csv education-data.json education-manifest.json demographics-data.json demographics-manifest.json
+          git add treasury-curves.json.gz stock-closes.json.gz .github/build-inputs/pce-wti-daily.csv.enc education-data.json education-manifest.json demographics-data.json demographics-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -53,3 +61,5 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

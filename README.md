@@ -272,3 +272,9 @@ The small manifest is always checked without caching, including on return to an
 open tab and every five minutes, so new releases select new content addresses.
 The original complete JSON, CSV and Excel downloads are retained. Lossless
 history decoding and heat-map equivalence are checked during publication.
+
+## Private dashboard inputs
+
+Keep proprietary source changes in the private EconHeatmap models repository. A fresh checkout contains the public website, UI tests, workflow definitions and authenticated, encrypted build inputs. No private job, new server or running maintainer machine is needed to publish the site.
+
+- Use `node tools/private-build.cjs restore` in a clean, trusted checkout before packaging or running forecast tests. On the owner's Windows profile the maintainer tool uses DPAPI. GitHub supplies the key to individual trusted steps. Never print or commit the key or use it on a pull request.
