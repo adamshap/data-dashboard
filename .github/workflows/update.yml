@@ -107,7 +107,7 @@ jobs:
         id: barometer
         if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.check_wti == 'true' || steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
-        run: python automation/report_refresh.py "Inflation Barometer refresh" python -u automation/barometer.py
+        run: python automation/report_refresh.py "Inflation Barometer refresh" python -u automation/barometer.py > "$RUNNER_TEMP/model-progress.log"
       - name: Refresh CPI detail and category exclusions for the BLS release
         id: cpi_detail
         if: steps.calendar.outputs.fetch_cpi_detail == 'true'

@@ -20,7 +20,7 @@ jobs:
           cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
       - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
-      - run: python automation/labor_barometers.py --rebuild --output-dir scratch/labor-barometers
+      - run: python automation/labor_barometers.py --rebuild --output-dir scratch/labor-barometers > "$RUNNER_TEMP/model-progress.log"
       - name: Protect research output
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

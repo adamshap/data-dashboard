@@ -75,11 +75,11 @@ jobs:
         if: inputs.employment_only != true
         id: barometers
         continue-on-error: true
-        run: python automation/report_refresh.py "Wage and tightness barometers" python -u automation/labor_barometers.py
+        run: python automation/report_refresh.py "Wage and tightness barometers" python -u automation/labor_barometers.py > "$RUNNER_TEMP/model-progress.log"
       - name: Refresh employment barometer
         id: employment
         continue-on-error: true
-        run: python automation/report_refresh.py "Employment barometer" python -u automation/employment_barometer.py
+        run: python automation/report_refresh.py "Employment barometer" python -u automation/employment_barometer.py > "$RUNNER_TEMP/model-progress.log"
       - name: Protect updated state before saving
         if: steps.employment.outcome == 'success' && (inputs.employment_only == true || steps.barometers.outcome == 'success')
         env:
