@@ -10747,18 +10747,33 @@ function analystGap(input) {
   };
   return ChartAnalystRequests.gap(input,lookup);
 }
-function closestSeriesChoices(input,outcome) {
+function closestSeriesChoices(input,outcome,matches) {
   if (!/^(?:Series not found here: |I didn’t recognize that request\.|For “[^”]*”: Series not found here: )/.test(outcome.error || "")) return null;
   const gap=analystGap(input);
   if (!gap) return null;
-  const items=new Map(commandCatalogEntries.map(({item})=>[item.id,item]));
-  const candidates=analystIndex.closest(gap.name).map(id=>items.get(id)).filter(Boolean);
+  const items=matches ? null : new Map(commandCatalogEntries.map(({item})=>[item.id,item]));
+  const candidates=matches || analystIndex.closest(gap.name).map(id=>items.get(id)).filter(Boolean);
   const labels=candidates.map(legendSeriesName);
   return candidates.length ? {error:"I couldn’t find “"+gap.name+"”. Did you mean one of these?",candidates,
     choiceKey:closestChoiceKey(input),choiceLabels:candidates.map((item,index)=>
       labels.filter(label=>label===labels[index]).length>1
-        ? labels[index]+" · "+(item.unit?.replaceAll("_"," ") || item.code || item.id) : labels[index]),keepChart:outcome.keepChart,
+        ? labels[index]+" · "+(item.unit?.replaceAll("_"," ") || item.code || item.id) : labels[index]),keepChart:Boolean(matches) || outcome.keepChart,
     suggestions:outcome.suggestions} : null;
+}
+async function semanticSeriesChoices(input,outcome) {
+  if (!outcome?.error || outcome.choiceKey ||
+      !/^(?:Series not found here: |I didn’t recognize that request\.)/.test(outcome.error) ||
+      /\b(?:ism|forecast|nowcast|projection|target|scatter|trend|compare|minus|versus|vs|add|remove)\b/i.test(input)) return null;
+  const gap=analystGap(input);
+  if (!gap || !/^show \[candidate\](?:$| (?!vs\b))/.test(gap.make("candidate"))) return null;
+  try {
+    const {relatedSeries}=await import("./assets/series-semantic-search.mjs?v="+chartCommandParserVersion);
+    const ranked=await relatedSeries(gap.name,commandCatalogEntries,ChartAnalystRequests.aliases);
+    const cutoff=Math.max(0.73,(ranked[0]?.score || 0)-0.13);
+    const options=ranked.filter(({score})=>score>=cutoff).slice(0,5).map(({item})=>item);
+    const candidates=commandChoiceReducer(options,gap.name).slice(0,3);
+    return closestSeriesChoices(input,outcome,candidates);
+  } catch {return null;}
 }
 // Optional last resort, off while this address is empty: a language model restates a request the rules
 // cannot read. Turning it on sends that request's text to the model-fallback Worker in chart-genie-engine.
@@ -11267,14 +11282,15 @@ function ismDataUnavailable() {
 // Specific everyday descriptions (e.g. a price with more than one basket)
 // can be more informative than a partial alias match. Use the broader keyword
 // search only after the command interpreter could not identify a series.
-async function shortSeriesRequest(input, outcome) {
+async function shortSeriesRequest(input, outcome, prepared) {
   if (!input || input.length>300 || !data?.series ||
       /\b(?:omb|cbo|ism|add|remove|swap|change to|set|rename|compare|versus|vs|scatter|correlation|detrend|average of)\b/i.test(input)) return;
   const search=await import("./assets/series-search.mjs?v="+chartCommandParserVersion);
   const key="description:"+input.toLowerCase();
   const selectedId=commandChoiceOverrides?.get(key);
 
-  const prices=outcome ? null : search.priceChoices(input,data.series);
+  const datedPrice=prepared?.action==="range" && prepared.period && prepared.series;
+  const prices=outcome ? null : search.priceChoices(datedPrice || input,data.series);
   let matches=prices;
   if (outcome) {
     if (outcome.clarification || outcome.stylePrompt || outcome.completion || outcome.tradeGoldPrompt ||
@@ -11317,7 +11333,8 @@ async function shortSeriesRequest(input, outcome) {
   }
   if (!matches?.length) return;
   const match=matches.length===1 ? matches[0] : matches.find(item=>item.id===selectedId);
-  if (match) return runChartCommandOnce("",{action:"range",series:"["+match.id+"]",...(prices ? {rate:"level"} : {})});
+  if (match) return runChartCommandOnce("",{action:"range",series:"["+match.id+"]",
+    ...(prices ? {rate:"level"} : {}),...(prices && datedPrice ? {period:[...prepared.period]} : {})});
   const frequency=matches[0].code && matches.every(item=>item.quantity_index && item.code===matches[0].code) &&
     new Set(matches.map(item=>item.frequency)).size===matches.length;
   if (frequency) return {error:"Which frequency?",choiceKey:key,candidates:matches,choiceLabels:matches.map(s=>s.name),keepChart:true};
@@ -11391,6 +11408,15 @@ async function runChartCommand(input,prepared) {
     if (!data) {
       await initialReleaseCheck;
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
+    }
+    const cutoff=/\b(?:pre[ -]?|before +|prior +to +)((?:18|19|20|21)\d{2})[.!?]*$/i.exec(input?.trim());
+    if (cutoff && !/\b(?:from|between)\b.*\b(?:to|and)\s*$/i.test(input.trim().slice(0,cutoff.index))) {
+      const revised=(input.trim().slice(0,cutoff.index).trim()+" through "+(Number(cutoff[1])-1)).trim();
+      const command=await interpretChartGenie(revised);
+      if (command?.period?.[1]) {
+        input=revised;
+        prepared=command;
+      }
     }
     const format=prepared?.action==="sfFormat" ? prepared :
       typeof SFFedFormat!=="undefined" && typeof input==="string" && SFFedFormat.request(input);
@@ -11478,7 +11504,7 @@ async function runChartCommand(input,prepared) {
   let outcome;
   if (chartGenie && prepared?.action!=="chartText" &&
       /\b(?:prices?|costs?|charges?|bills?|rents?|fees|insuring|airfares?|vacant|unfilled|open positions|how much|nonfarm|payrolls?|unemployed|unemployment|jobless|jobs|adults|spending|hourly|income|permits|bea|preferred|favorite|food|groceries|fuel|gas)\b/i.test(input)) {
-    try { outcome=await shortSeriesRequest(input); }
+    try { outcome=await shortSeriesRequest(input,null,prepared); }
     catch (error) { console.warn("Short description lookup unavailable",error); }
   }
   if (!outcome) {
@@ -11486,6 +11512,7 @@ async function runChartCommand(input,prepared) {
     if (chartGenie && outcome?.error && !outcome.downloadFailed) {
       try { outcome=await shortSeriesRequest(input,outcome) || outcome; }
       catch (error) { console.warn("Series lookup unavailable",error); }
+      outcome=await semanticSeriesChoices(input,outcome) || outcome;
     }
   }
   if (before) {

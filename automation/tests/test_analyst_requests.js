@@ -80,6 +80,7 @@ assert.equal(Analyst.window("show the S&P 500"), null);
 const lookup = (name, relax) => index.find(name, relax);
 const gap = text => { const found = Analyst.gap(text, lookup); return found && [found.name, found.make("ID")]; };
 assert.deepEqual(gap("show widget production since 2015"), ["widget production", "show [ID] since 2015"]);
+assert.deepEqual(gap("show widget production through 1999"), ["widget production", "show [ID] through 1999"]);
 assert.deepEqual(gap("compare unemployment rate with widget production"), ["widget production", "show [unrate] vs [ID]"]);
 assert.deepEqual(gap("add widget production"), ["widget production", "add [ID]"]);
 assert.deepEqual(gap("3-month annualized widget prices"), ["widget prices", "show [ID] 3-month annualized"]);

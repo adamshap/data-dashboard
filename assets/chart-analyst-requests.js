@@ -509,6 +509,7 @@ const ChartAnalystRequests=(()=>{
       }],
     [new RegExp(",? (?:from |between |in |during |over |for |covering )?("+date+") ?(?:-|to|through|thru|until|till|and) ?("+date+")$","i"),
       match=>" from "+match[1]+" to "+match[2]],
+    [new RegExp(",? (?:through|thru|until) ("+date+")$","i"),match=>" through "+match[1]],
     [framePattern(new RegExp(",? (?:since|starting(?: in| from| with)?|beginning(?: in| with)?|from|going back to|back to|dating back to|after|post) (?:the (?:start|beginning) of )?("+date+")(?: (?:onward(?:s)?|on|forward|to (?:now|today|date|present|the present)))?$","i")),
       match=>" since "+match[1]],
   ];
@@ -590,7 +591,8 @@ const ChartAnalystRequests=(()=>{
       if (!match || !match.index) continue;
       const tail=format(match), past=tail.match(/^ for the past (\d+) (years|months)$/), range=tail.match(/^ from (.+) to (.+)$/);
       return past ? {months:Number(past[1])*(past[2]==="years" ? 12 : 1)} :
-        range ? {period:[range[1],range[2]]} : {period:[tail.replace(/^ since /,""),null]};
+        range ? {period:[range[1],range[2]]} : tail.startsWith(" through ") ? {period:[null,tail.slice(9)]} :
+        {period:[tail.replace(/^ since /,""),null]};
     }
     return null;
   }

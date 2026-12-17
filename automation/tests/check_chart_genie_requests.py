@@ -298,12 +298,19 @@ def run_case(page, case, url, *, live=False):
                 field.press("Enter")
                 page.get_by_text(clarification["question"], exact=False).first.wait_for(timeout=15_000)
             if choice := case.get("choose"):
-                page.locator(".command-series-choices").get_by_role("button", name=choice["label"], exact=True).click()
+                choices = page.locator(".command-series-choices")
+                if series_id := choice.get("id"):
+                    choices.locator(f'button[data-series-id="{series_id}"]').click()
+                else:
+                    choices.get_by_role("button", name=choice["label"], exact=True).click()
                 page.wait_for_function(
                     "ids => ids.every(id => selected.includes(id) && chart.data.datasets.some"
                     "(line => line.seriesId === id && line.data.some(Number.isFinite)))",
                     arg=choice["series"], timeout=15_000,
                 )
+                for edge in ("start", "end"):
+                    if edge in choice and page.locator("#" + edge).input_value() != choice[edge]:
+                        return "miss", "choice lost requested date", page.locator("#" + edge).input_value()
             return "clarification", None, None
         return "miss", "unexpected clarification", result["error"]
     if "decline" in case:
