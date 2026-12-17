@@ -30,6 +30,7 @@ jobs:
       - name: Check public code and dashboard interactions
         run: |
           python tools/test_incidents.py
+          python tools/test_refresh_slot.py
           node --check app.js
           node --check tools/private-build.cjs
           node tools/test-private-build.cjs
@@ -89,6 +90,7 @@ jobs:
           BLS_API_KEY: ""
         run: |
           python tools/test_incidents.py
+          python tools/test_refresh_slot.py
           python -m unittest discover -s automation/tests
           python automation/validate_barometers.py --group inflation
           python automation/validate_barometers.py --group labor
@@ -192,6 +194,8 @@ jobs:
           python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
           cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
           printf '%s\n' "$release" > _site/chart-genie-release.txt
+          # Queued publications build current main, which can be newer than the triggering SHA.
+          printf '%s %s\n' "$release" "$(git rev-parse HEAD)" > _site/release-revision.txt
           printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
           printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Check forecast histories against the previous release
@@ -201,6 +205,10 @@ jobs:
           python automation/tests/check_forecast_disclosures.py \
             --previous "$RUNNER_TEMP/previous-dials.json" --candidate "$RUNNER_TEMP/candidate-dials.json"
           echo "sha=$(sha256sum "$RUNNER_TEMP/candidate-dials.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Replay fast safety cases and changed Chart Genie regressions
+        timeout-minutes: 45
+        run: |
+          python automation/tests/check_chart_genie_requests_parallel.py --quick --base '${{ steps.test_base.outputs.sha }}' --channel chrome --site _site --output chart-genie-replay.json
       - name: Simulate interrupted dashboard and Chart Genie downloads
         run: python automation/tests/check_release_resilience.py --channel chrome --site _site
       - name: Check site alignment before publication
@@ -225,10 +233,6 @@ jobs:
           python automation/tests/check_label_deletion.py --channel chrome --site _site
           python automation/tests/check_command_suggestions.py --channel chrome --site _site
           python automation/tests/check_targeted_transforms.py --channel chrome --site _site
-      - name: Replay fast safety cases and changed Chart Genie regressions
-        timeout-minutes: 45
-        run: |
-          python automation/tests/check_chart_genie_requests_parallel.py --quick --base '${{ steps.test_base.outputs.sha }}' --channel chrome --site _site --output chart-genie-replay.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:

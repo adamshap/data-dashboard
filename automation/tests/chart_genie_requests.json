@@ -941,6 +941,7 @@
   {"group":"Breadth requests","request":"m/m unweighted share of PCE categories below zero","result":{"series":["pce_breadth_raw_lt0"],"rates":{"pce_breadth_raw_lt0":"monthly"}}},
   {"group":"Breadth requests","request":"PCE breadth <0% unweighted y/y","result":{"series":["pce_breadth_raw_lt0"],"rates":{"pce_breadth_raw_lt0":"reported"}}},
   {"group":"Inflation measure follow-ups","request":"Is inflation picking up?","clarification":{"question":"Which three-month annualized inflation rate?","choices":["Headline PCE","Core PCE","Headline CPI","Core CPI"]},"choose":{"label":"Core CPI","series":["core_cpi"]}},
+  {"group":"Inflation measure follow-ups","request":"Is inflation accelerating?","clarification":{"question":"Which three-month annualized inflation rate?","choices":["Headline PCE","Core PCE","Headline CPI","Core CPI"]},"choose":{"label":"Core CPI","series":["core_cpi"]}},
   {"group":"Breadth requests","request":"How widespread is inflation?","clarification":{"question":"Which inflation breadth measure?","choices":["CPI","PCE"]},"choose":{"label":"PCE · ≥3% · Equal weight","series":["pce_breadth_raw_ge3"]}},
   {"group":"Breadth requests","request":"How broad is CPI inflation?","clarification":{"question":"Which inflation breadth measure?","choices":["CPI"]},"choose":{"label":"CPI · ≥4% · Spending weight","series":["cpi_breadth_weighted_ge4"]}},
   {"group":"Inflation measure follow-ups","request":"headline CPI 12m change","result":{"series":["cpi"],"rates":{"cpi":"year"}}},

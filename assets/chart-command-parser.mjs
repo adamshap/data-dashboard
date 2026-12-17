@@ -10770,6 +10770,7 @@ function everydayPhrasing(text) {
     return "change to levels";
   const replace = body.match(/^replace (?:it |this |that |them )?with (.+)$/i);
   if (replace) return "swap to " + replace[1];
+  if (/^(?:is|has) (?:(?:core|headline) )?(?:(?:cpi|pce) )?inflation (?:picking up|picked up|accelerating|accelerated|slowing(?: down)?|slowed(?: down)?|cooling|heating up)$/i.test(body)) return body;
   const direction = body.match(/^(?:is|are|has|have|was|were) (?:the )?(.+?) (?:rising|falling|going (?:up|down)|coming down|increasing|decreasing|declining|cooling(?: off| down)?|heating up|slowing(?: down)?|accelerating|picking up|getting (?:better|worse)|improving|worsening|easing|peaking|softening|weakening|strengthening)(?: (?:lately|now|recently|again|yet|this year|anymore))?$/i);
   if (direction) return "show " + direction[1] + " over the last 3 years";
   if (/^how many jobs (?:were |have been |did (?:we|the (?:us |u\.s\. )?economy|employers|the country) |has the (?:us |u\.s\. )?economy |have employers )?(?:add|added|create|created|gain|gained)\b/i.test(body))

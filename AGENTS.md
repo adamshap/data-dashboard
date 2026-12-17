@@ -4,17 +4,27 @@ Use the fast testing process in `automation/tests/CHART_GENIE_TESTING.md`.
 For every Chart Genie fix, add or update a reviewed request in
 `automation/tests/chart_genie_requests.json` before testing. Include setup and
 follow-ups when the bug depends on the current chart. Run the relevant named
-group while editing, then the quick safety/changed-regression suite once.
-Do not repeatedly run millions of generated cases during diagnosis.
+group while editing. Run the relevant unit tests locally. Let publication CI
+run the complete quick safety and changed-regression selection for the push,
+including desktop and mobile live verification. Run it locally too if diagnosing
+a failure, working offline, or the user requests it.
 
-Before declaring the task finished, inspect current relevant GitHub test
-reports, fix actionable failures, and verify the changed requests on the live
-site. Keep appropriate clarifications and expected refusals separate from
-correct charts and misses. Unexpected clarifications are failures. Do not
-weaken expectations or silently discard failures to obtain a passing run.
-If a background run is still pending, state that explicitly; do not claim it
-passed. GitHub executes tests and groups failures; it does not autonomously
-repair code. Review grouped failures when working on Chart Genie.
+## Default background monitoring
+
+After pushing, capture the commit and workflow links once, report what is
+pending, and return to the user. Avoid foreground watch loops. Leave full
+browser and generated suites running on GitHub. Use one bounded background
+follow-up per deployment in Codex, combining related pushes in the same watch.
+Use the live release-revision.txt marker to identify the actual commit and
+run, including when an earlier queued workflow publishes a later commit.
+Confirm ancestry and both live verification jobs before reporting success.
+Report a failure with its run link promptly. Suppress intermediate queue
+messages and duplicate alerts. End the watch after the result or report
+a stalled deployment once after six hours. Only wait in chat when requested.
+
+Keep correct charts, expected clarifications and refusals separate. Never
+weaken expectations. Diagnose actionable failures and verify affected cases
+live. Report pending suites separately from passed checks.
 
 The parser source is `adamshap/chart-genie-parser`. Keep its tests independent of private build inputs. Regenerate its public
 bundle and lock together instead of editing the generated parser. Preserve

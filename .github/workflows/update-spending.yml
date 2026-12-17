@@ -22,6 +22,7 @@ on:
         type: boolean
         default: false
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -88,8 +89,20 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_update_push.py
         env:
           FRED_API_KEY: ""
+      - name: Check for a completed overlapping refresh outside release hours
+        if: github.event_name == 'schedule'
+        id: slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ github.event.schedule }}
+        run: python tools/refresh_slot.py
+      - name: Validate the snapshot when a duplicate refresh is covered
+        if: steps.slot.outputs.covered == 'true'
+        run: |
+          python -m unittest discover -s automation/tests -p test_okun_sep.py
+          python automation/validate_barometers.py --group activity
       - name: Refresh official spending and sentiment sources
-        if: inputs.rebuild_barometer != true
+        if: steps.slot.outputs.covered != 'true' && inputs.rebuild_barometer != true
         id: fetch
         continue-on-error: true
         run: python automation/report_refresh.py "Spending and sentiment sources" python -u automation/spending.py
@@ -97,19 +110,19 @@ jobs:
         if: inputs.rebuild_inflation_barometer == true
         run: python automation/barometer.py --rebuild > "$RUNNER_TEMP/model-progress.log"
       - name: Refresh the FOMC projections for Chart Genie
-        if: inputs.rebuild_barometer != true
+        if: steps.slot.outputs.covered != 'true' && inputs.rebuild_barometer != true
         id: sep
         continue-on-error: true
         run: |
           python -m unittest discover -s automation/tests -p test_okun_sep.py
           python automation/report_refresh.py "FOMC SEP medians" python -u automation/okun_sep.py
       - name: Refresh the Chart Genie compensation series
-        if: inputs.rebuild_barometer != true
+        if: steps.slot.outputs.covered != 'true' && inputs.rebuild_barometer != true
         id: compensation
         continue-on-error: true
         run: python automation/report_refresh.py "BEA compensation for Chart Genie" python -u automation/briefing_compensation.py
       - name: Refresh the Chart Genie BEA quantity indexes
-        if: inputs.rebuild_barometer != true
+        if: steps.slot.outputs.covered != 'true' && inputs.rebuild_barometer != true
         id: quantity
         continue-on-error: true
         run: |
@@ -117,6 +130,7 @@ jobs:
             python automation/report_refresh.py "BEA quantity indexes for Chart Genie" python -u automation/bea_quantity.py
           fi
       - name: Refresh Real Activity Barometer
+        if: steps.slot.outputs.covered != 'true'
         id: barometer
         continue-on-error: true
         env:

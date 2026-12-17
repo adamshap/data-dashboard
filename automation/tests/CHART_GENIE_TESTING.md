@@ -13,7 +13,8 @@
 
    Repeat `--group` to include neighboring features. Group spelling is checked;
    an unknown group or empty selection fails rather than silently running zero cases.
-3. Run the quick safety suite once before publishing:
+3. Push after targeted checks pass. The required quick suite runs on GitHub
+   before publication. For local diagnosis use the same selection with
 
    ```powershell
    python automation/tests/check_chart_genie_requests_parallel.py --quick --base HEAD --site PATH_TO_PACKAGED_SITE --output quick.json

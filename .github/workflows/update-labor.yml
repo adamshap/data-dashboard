@@ -16,6 +16,7 @@ on:
         type: boolean
         default: false
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -65,19 +66,31 @@ jobs:
       - run: python -m unittest discover -s automation/tests -p test_update_push.py
         env:
           FRED_API_KEY: ""
+      - name: Check for a completed overlapping refresh outside release hours
+        if: github.event_name == 'schedule'
+        id: slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ github.event.schedule }}
+        run: python tools/refresh_slot.py
+      - name: Validate the snapshot when a duplicate refresh is covered
+        if: steps.slot.outputs.covered == 'true'
+        run: |
+          python automation/validate_barometers.py --group labor
       - name: Refresh labor market sources
-        if: inputs.employment_only != true
+        if: steps.slot.outputs.covered != 'true' && inputs.employment_only != true
         id: fetch
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: python automation/report_refresh.py "Labor market sources" python -u automation/labor.py
       - name: Refresh wage and tightness barometers
-        if: inputs.employment_only != true
+        if: steps.slot.outputs.covered != 'true' && inputs.employment_only != true
         id: barometers
         continue-on-error: true
         run: python automation/report_refresh.py "Wage and tightness barometers" python -u automation/labor_barometers.py > "$RUNNER_TEMP/model-progress.log"
       - name: Refresh employment barometer
+        if: steps.slot.outputs.covered != 'true'
         id: employment
         continue-on-error: true
         run: python automation/report_refresh.py "Employment barometer" python -u automation/employment_barometer.py > "$RUNNER_TEMP/model-progress.log"
