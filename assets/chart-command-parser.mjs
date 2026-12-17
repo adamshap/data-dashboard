@@ -10346,7 +10346,8 @@ var definitions = [
     ppi: "Producer prices (PPI)",
     gdp_prices: "GDP price index",
     fhfa_house_prices: "House prices (FHFA)",
-    commodity_wti: "WTI crude oil"
+    commodity_wti: "WTI crude oil",
+    commodity_wheat: "U.S. wheat price"
   }],
   ["inflation", "inflation|infl|inflation rates|inflation rate|inflationary pressures|inflation pressures|inflaton|inlfation|inflaiton|inflation and prices|prices and inflation", {
     headline: "Headline PCE",
