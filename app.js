@@ -11409,6 +11409,11 @@ async function runChartCommand(input,prepared) {
       await initialReleaseCheck;
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
+    // Everyday wording ("since covid", "replace with core CPI") is rewritten before any local lookup reads it.
+    if (!prepared && typeof input==="string" && input.trim()) {
+      const rewritten=await parserCall("rewrite",input).catch(()=>input);
+      if (typeof rewritten==="string" && rewritten.trim()) input=rewritten;
+    }
     const cutoff=/\b(?:pre[ -]?|before +|prior +to +)((?:18|19|20|21)\d{2})[.!?]*$/i.exec(input?.trim());
     if (cutoff && !/\b(?:from|between)\b.*\b(?:to|and)\s*$/i.test(input.trim().slice(0,cutoff.index))) {
       const revised=(input.trim().slice(0,cutoff.index).trim()+" through "+(Number(cutoff[1])-1)).trim();
@@ -12856,6 +12861,12 @@ async function executeChartCommand(input,prepared) {
       return takePeriodGrowth({action:"periodGrowth",window,frequency:"month",mode:"edit",
         annualize:["annualized","three","six"].includes(command.rate)});
     }
+  }
+  // Levels of a monthly-change series are its underlying count, e.g. payroll change -> payroll employment.
+  if (command.action==="rateAll" && command.rate==="level" && !command.type && !command.period && !scatterView &&
+      items.length===1 && !chartAnalysis.length && !commandRateChoice(items[0],"level") && items[0].id.endsWith("_change")) {
+    const base=data.series.find(series=>series.id===items[0].id.slice(0,-7) && !series.unavailable);
+    if (base) return runChartCommandOnce("",{action:"range",series:"["+base.id+"]"});
   }
   if (["rateAll","styleAll"].includes(command.action)) return formatPlottedSeries(command,items);
   const namedPlotOnEmptyChart=!chart?.data.datasets.length && command.series &&

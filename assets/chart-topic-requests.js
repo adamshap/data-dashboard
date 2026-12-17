@@ -224,6 +224,8 @@ const ChartTopicRequests=(()=>{
     ["shelter inflation | shelter cost inflation | shelter price inflation","Which shelter measure?",["cpi_shelter","pce_detail_price_153"]],
     ["real income less transfers | real income ex transfers | real personal income less transfers | real personal income less transfer payments | real personal income ex transfers | real personal income excluding transfers","real_income_ex_transfers"],
     ["6-month treasury bill | 6 month t bill | 6 month treasury bill yield","treasury_6m"],
+    ["breakeven inflation | breakeven inflation rates | breakevens | tips breakevens | treasury breakevens | market inflation expectations | market-based inflation expectations","Which breakeven inflation horizon?",["exp_market_10","exp_market_5","exp_market_1","exp_market_5_5"]],
+    ["ny fed inflation expectations | new york fed inflation expectations | nyfed inflation expectations | ny fed consumer inflation expectations | sce inflation expectations | survey of consumer expectations inflation","Which NY Fed inflation expectations horizon?",["exp_ny_1","exp_ny_3","exp_ny_5"]],
   ];
   // END generated subjects
   const key=value=>value.toLowerCase().replace(/[’‘]/g,"'").replace(/'/g,"")

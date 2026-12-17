@@ -6685,7 +6685,11 @@ var require_engine_names = __commonJS({
           "federal revenues",
           "federal tax receipts",
           "federal tax revenue",
-          "government revenue"
+          "government revenue",
+          "tax revenue",
+          "tax revenues",
+          "tax receipts",
+          "tax collections"
         ],
         "federal_outlays": [
           "federal outlays",
@@ -10755,6 +10759,39 @@ function everydayPhrasing(text) {
   if (/["“”']|\b(?:label|lable|title|rename|annotat\w*|note|caption|call)\b/i.test(text)) return text;
   const tail2 = /[\s,]*(?:please|pls|plz)?[.!?]*$/i;
   const body = text.trim().replace(tail2, "").replace(/\s+/g, " ").replace(/^(?:(?:now|then|ok|okay|and|but|please|pls|plz|(?:can|could|would) (?:you|u))[,]? )+/i, "");
+  const dated = namedPeriods(body);
+  if (dated !== body) return everydayPhrasing(dated);
+  if (/^(?:(?:show|plot|give) (?:me )?)?(?:the )?changes?$/i.test(body)) return "change it";
+  if (/^(?:(?:show|add|take|use|plot|give) (?:me )?)?(?:the |a )?(?:yoy|y\/y|year[- ]over[- ]year|year[- ]on[- ]year|annual|12[- ]month|one[- ]year) changes?$|^(?:(?:show|plot) )?(?:the )?changes? (?:from|over|since|vs\.?|versus|relative to|compared (?:to|with)) (?:a|one|the (?:past|last|previous|prior)|last) year(?: ago| earlier)?$/i.test(body))
+    return "12 month change";
+  if (/^(?:(?:show|add|take|use|plot) )?(?:the )?(?:monthly|month[- ]over[- ]month|month[- ]on[- ]month|m\/m|1[- ]month|one[- ]month) changes?$/i.test(body))
+    return "1 month change";
+  if (/^(?:(?:show|change|switch|convert|go|put|make|plot|use)(?: (?:it|this|them|the chart|the series|back))?(?: (?:to|in|into|as))? )?(?:the )?levels?(?: instead)?$|^(?:in|as) levels?$/i.test(body))
+    return "change to levels";
+  const replace = body.match(/^replace (?:it |this |that |them )?with (.+)$/i);
+  if (replace) return "swap to " + replace[1];
+  const direction = body.match(/^(?:is|are|has|have|was|were) (?:the )?(.+?) (?:rising|falling|going (?:up|down)|coming down|increasing|decreasing|declining|cooling(?: off| down)?|heating up|slowing(?: down)?|accelerating|picking up|getting (?:better|worse)|improving|worsening|easing|peaking|softening|weakening|strengthening)(?: (?:lately|now|recently|again|yet|this year|anymore))?$/i);
+  if (direction) return "show " + direction[1] + " over the last 3 years";
+  if (/^how many jobs (?:were |have been |did (?:we|the (?:us |u\.s\. )?economy|employers|the country) |has the (?:us |u\.s\. )?economy |have employers )?(?:add|added|create|created|gain|gained)\b/i.test(body))
+    return "show payroll growth over the last 2 years";
+  const groups = body.match(/^(?:(?:show|plot|compare) )?(black|white|hispanic|latino|asian)(?: workers?)? (?:vs\.?|versus|and|compared (?:to|with)) (black|white|hispanic|latino|asian)(?: workers?)? (?:unemployment|jobless)(?: rates?)?(.*)$/i);
+  if (groups) return groups[1] + " unemployment rate vs " + groups[2] + " unemployment rate" + groups[3];
+  const spread = !/\b(?:vs\.?|versus|against|compared|relative|with)\b|,/i.test(body) && body.match(/^(?:(?:show|plot|chart|graph) )?(?:the )?(?:(?:spread|gap|difference) between (?:the )?([^ ]+(?: [^ ]+){0,3}?) and (?:the )?([^ ]+(?: [^ ]+){0,3}?)|([^ ]+(?: [^ ]+){0,3}?) (?:minus|less) (?:the )?([^ ]+(?: [^ ]+){0,3}?))( (?:since|from|over|in|during|for) .+)?$/i);
+  if (spread) {
+    const [left, right] = spread[1] ? [spread[1], spread[2]] : [spread[3], spread[4]];
+    const maturity = (side) => {
+      const year = side.match(/^(\d{1,2})\s*-?\s*(?:y|yr|yrs|years?)(?: (?:treasury|treasuries|yield|note|bond))*$/i);
+      if (year) return year[1] + " year treasury yield";
+      const month = side.match(/^(\d{1,2})\s*-?\s*(?:m|mo|mos|months?)(?: (?:treasury|yield|bill|t-bill))*$/i);
+      if (month) return month[1] + " month treasury yield";
+      return /^(?:fed funds|ffr|the funds rate|funds rate)$/i.test(side) ? "fed funds rate" : null;
+    };
+    const named = [maturity(left), maturity(right)];
+    if (named.every((name) => name && name !== "fed funds rate"))
+      return spread[1] ? left + " minus " + right + (spread[5] || "") : text;
+    if (named.every(Boolean)) return named[0] + " minus " + named[1] + (spread[5] || "");
+    if (spread[1]) return left + " minus " + right + (spread[5] || "");
+  }
   if (/^(?:make|turn|change|switch|convert|put|show|set) (?:it|this|that|them|these|those|the chart|the series|everything|all(?: (?:the )?series)?)(?: (?:in ?to|to|as|in|on))? (?:an? |the )?(?:year[- ]over[- ]year|yoy|y\/y|y-o-y|12[- ]month(?: change| growth| rate)?|annual (?:change|growth))(?: (?:change|growth|rates?|basis|terms))?$/i.test(body))
     return "year over year";
   const zoom = body.match(/^zoom(?: in)?(?: (?:on|to|into|in on))? (?:the )?(?:period |years? )?(?:from |between )?(.+)$/i);
@@ -10780,6 +10817,11 @@ function everydayPhrasing(text) {
     return (rest ? rest + span : "show" + span).replace(/^show show /i, "show ");
   }
   return text;
+}
+function namedPeriods(body) {
+  const covid = "(?:the )?(?:covid(?:-19)?|corona(?:virus)?|pandemic)(?: (?:pandemic|era|period|hit|began|started|recession|shock))?";
+  const crisis = "(?:the great recession|(?:the )?(?:2008 |2007-08 |2008-09 |global )?financial crisis)";
+  return body.replace(new RegExp("(?<![\\w-])(?:only )?(?:since|after|post) " + covid + "\\b", "gi"), "since 2020").replace(new RegExp("\\b(?:during|in|through(?:out)?|over) " + covid + "\\b", "gi"), "from 2020 to 2021").replace(new RegExp("(?<![\\w-])(?:only )?(?:since|after) " + crisis + "\\b", "gi"), "since 2007").replace(new RegExp("\\b(?:during|in|through(?:out)?|over) " + crisis + "\\b", "gi"), "from 2007 to 2009").replace(/(?<![\w-])only since\b/gi, "since");
 }
 var indexedSuffix = /^(.+?\S),? (?:indexed|normali[sz]ed|rebased) (?:to )?(?:100 )?(?:(?:in|at|to|as of) )?((?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? )?\d{4})[.!?]*$/i;
 function hasResolvedOperands(command) {
@@ -10889,16 +10931,20 @@ var browser_parser_default = {
   discover,
   axisRequest,
   correctRelationSpelling,
+  // Exposed so the app's own text lookups see the same everyday rewrites as the parser.
+  rewrite(text) {
+    return typeof text === "string" ? everydayPhrasing(text) : text;
+  },
   demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
     const indexed = !/["“”]/.test(text) && text.trim().match(indexedSuffix);
     if (indexed && !/^(?:it|this|that|them|these|both|all|everything|(?:the )?(?:chart|series|lines?))$/i.test(indexed[1].trim()) && !/\b(?:then|and then)\b|;/i.test(indexed[1]))
       return [...this.split(indexed[1]), "index to 100 in " + indexed[2]];
     const parts = import_chart_commands2.default.split(text);
-    if (parts.length === 2 && /\b(?:pre[- ]?(?:trend|trnd)|trend)\b/i.test(parts[0]) && /\d{4}/.test(parts[0]) && /^(?:extend|project|extrapolate|carry|continue)\b.*\b(?:forward|today|present|now|latest)\b/i.test(parts[1])) return [text];
+    if (parts.length === 2 && /\b(?:pre[- ]?(?:trend|trnd)|trend)\b/i.test(parts[0]) && /\d{4}/.test(parts[0]) && /^(?:extend|project|extrapolate|carry|continue)\b.*\b(?:forward|today|present|now|latest)\b/i.test(parts[1])) return [everydayPhrasing(text)];
     return parts.flatMap((part) => {
       const requests = import_inflation_exclusions.default.splitBasketComparison(correctRelationSpelling(part));
-      return requests.length > 1 ? requests : [part];
+      return requests.length > 1 ? requests : [everydayPhrasing(part)];
     });
   },
   parse(text) {
