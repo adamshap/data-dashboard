@@ -311,6 +311,41 @@ def check_gdp_data_comparison(page, details):
         tab.close()
 
 
+def check_forward_release_comparison(page, details):
+    """Recent releases can explain the first reading before any public revisions."""
+    fixture = dict(details)
+    keys = ('gdp-forecast-barometer', 'gdp-year-forecast-barometer')
+    for key in keys:
+        row = details[key]
+        reading = round(row['value'], 6)
+        baseline = ['2026-12-09T12:00:00Z', round(reading-.02, 6)]
+        first = ['2026-12-17T01:29:17Z', reading]
+        fixture[key] = dict(row, updates=[first], drivers=[],
+                            dataComparison=dict(baseline=baseline, date='2026-12-16',
+                                                drivers=[['Industrial production report', .03],
+                                                         ['Real retail sales', -.01]]))
+    tab = page.context.new_page()
+    try:
+        tab.route('**/assets/dial-details.json*', lambda route: route.fulfill(json=fixture))
+        tab.goto(page.url, wait_until='domcontentloaded')
+        for key in keys:
+            card = tab.locator('#' + key)
+            card.locator('.barometer-history > summary').click()
+            slider = card.locator('.dial-updates').get_by_role('slider')
+            expect(slider).to_have_attribute('aria-valuemax', '1', timeout=15_000)
+            expect(slider.locator('polyline[stroke-dasharray]')).to_have_count(1)
+            expect(slider).to_have_attribute('aria-valuetext', re.compile(r'^Dec 16, '))
+            slider.press('Home')
+            expect(slider).to_have_attribute('aria-valuetext', re.compile(r'^Dec 9 · estimate, '))
+            card.locator('.dial-movement > summary').click()
+            detail = card.locator('.dial-detail')
+            expect(detail).to_contain_text('Recent releases')
+            expect(detail).to_contain_text('Industrial production report · Dec 16')
+            expect(detail).to_contain_text('Real retail sales · Dec 16')
+    finally:
+        tab.close()
+
+
 def check_update_charts(page, label):
     """Exercise each disclosure against the actual release served to this tab."""
     cards = page.locator('section.inflation-barometer')
@@ -339,12 +374,17 @@ def check_update_charts(page, label):
                 slider = plot.locator('svg[role=slider]')
                 expect(slider).to_have_attribute('aria-valuemax', str(count-1), timeout=15_000)
                 expect(slider).to_have_attribute('aria-valuenow', str(count-1))
-                expect(slider.locator('polyline')).to_have_count(1)
+                segments = 2 if archived and archived.get('drivers') and len(row['updates'])>1 else 1
+                expect(slider.locator('polyline')).to_have_count(segments)
                 detail = card.locator('.dial-detail')
                 if len(row['updates']) > 1:
                     expect(detail).to_contain_text('Change')
                     check_displayed_forecast(detail.locator('.dial-comparison .dial-stat strong').last,
                                              row['updates'][-1][1])
+                elif archived.get('drivers'):
+                    expect(detail).to_contain_text('Recent releases')
+                    for name,_ in archived['drivers']:
+                        expect(detail).to_contain_text(name)
                 else:
                     expect(detail).to_contain_text('GDPNow update')
                 check_displayed_forecast(plot.locator('strong'), row['updates'][-1][1])
@@ -362,6 +402,7 @@ def check_update_charts(page, label):
         page.select_option('#inflation-measure', 'headline')
     if label == 'Real activity':
         check_gdp_data_comparison(page, details)
+        check_forward_release_comparison(page, details)
     print(label, len(measures) * 3, 'forecast histories verified.', flush=True)
 
 

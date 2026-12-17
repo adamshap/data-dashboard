@@ -182,6 +182,19 @@ def gdp_data_comparison(row, archive):
                     change=round(news["after"]-news["before"], 6))
 
 
+def forward_data_comparison(row, replay):
+    """Attach a dated release comparison to its verified publication only."""
+    if (row.get("gdpBlend") and row["period"] == replay["period"]
+            and row["modelVersion"] == replay["modelVersion"]
+            and row["updates"][0] == replay["published"]):
+        baseline, ending = replay["baseline"], replay["published"]
+        if (baseline[0] >= ending[0] or not replay["drivers"]
+                or not math.isclose(sum(value for _, value in replay["drivers"]),
+                                    ending[1]-baseline[1], abs_tol=1e-6)):
+            raise ValueError("Forward GDP release comparison disagrees with the published reading")
+        return {k:replay[k] for k in ("baseline","date","drivers")}
+
+
 GDP_SOURCES = {"real_gdp":"gdp", "real_pce":"consumption", "payems":"payroll",
                "industrial_production":"production", "housing_starts":"housing", "unrate":"unemployment",
                "consensus":"consensus", "gdpnow_atlanta":"gdpnow_atlanta"}
@@ -570,14 +583,21 @@ def carry_forward(path, previous, labels=None):
     folder = Path(__file__).parent
     replay = json.loads((folder / "dial-dec15.json").read_bytes())
     baseline = json.loads((folder / "dial-baseline.json").read_bytes())
+    history = gdp_history()
     activity = rows.get("activity-barometer")
     if activity:
         activity.pop("handoffNews", None)
         activity.pop("dataComparison", None)
-        comparison = gdp_data_comparison(activity, gdp_history()) if activity.get("updates") else None
+        comparison = gdp_data_comparison(activity, history) if activity.get("updates") else None
         if comparison:
             activity["dataComparison"] = comparison
     for key, row in rows.items():
+        forward_replay = history["forwardReleaseReplay"].get(key)
+        if forward_replay and row.get("updates"):
+            row.pop("dataComparison", None)
+            comparison = forward_data_comparison(row, forward_replay)
+            if comparison:
+                row["dataComparison"] = comparison
         restore_monthly_comparison(key, row, previous.get(key, {}), replay["recalculated_monthly"],
                                    baseline["observedUTC"], replay["observedUTC"])
         if key.endswith("/now") and has_later_oil(row):

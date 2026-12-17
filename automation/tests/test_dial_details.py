@@ -11,6 +11,47 @@ from dial_details import carry_forward, details, forecast_updates, seed_updates,
 
 
 class DetailTests(unittest.TestCase):
+    def test_forward_release_replay_stays_separate_from_published_updates(self):
+        from unittest.mock import patch
+        from dial_details import gdp_history
+        history = gdp_history()["forwardReleaseReplay"]
+        self.assertEqual(len(history), 2)
+        with tempfile.TemporaryDirectory() as folder, patch("dial_details.datetime") as clock:
+            path = Path(folder)/"details.json"
+            clock.now.return_value = datetime(2026,12,17,20,tzinfo=timezone.utc)
+            for key, replay in history.items():
+                public = replay["published"]
+                start = public[1]
+                old = dict(period=replay["period"], modelVersion=replay["modelVersion"],
+                           value=start, terms={"real_retail":start}, releases={"real_retail":"2026-12-16"},
+                           updates=[public], drivers=[], gdpBlend=True, modelInputs=True)
+
+                def publish(row, previous):
+                    path.write_text(json.dumps({key:row}), encoding="utf-8")
+                    carry_forward(path,{key:previous})
+                    return json.loads(path.read_bytes())[key]
+
+                seeded = publish(old,old)
+                self.assertEqual(seeded["updates"],[public])
+                self.assertEqual(seeded["drivers"],[])
+                archived = seeded["dataComparison"]
+                self.assertEqual(archived["baseline"],replay["baseline"])
+                self.assertAlmostEqual(sum(value for _,value in archived["drivers"]),
+                                       public[1]-archived["baseline"][1], delta=1e-6)
+                self.assertEqual(publish(old,seeded),seeded)
+
+                following = dict(old,value=start+.015,terms={"real_retail":start+.015},
+                                 releases={"real_retail":"2026-12-17"})
+                fresh = publish(following,seeded)
+                self.assertEqual(fresh["updates"],[public,["2026-12-17T20:00:00Z", round(start+.015,6)]])
+                self.assertEqual(fresh["dataComparison"],archived)
+                self.assertAlmostEqual(dict(fresh["drivers"])["Real retail sales"],.015)
+                self.assertEqual(fresh["driverReleaseDates"],{"Real retail sales":"2026-12-17"})
+                self.assertNotIn("dataComparison",publish(dict(old,modelVersion="new-model"),seeded))
+                self.assertNotIn("dataComparison",publish(dict(old,period="2028Q1"),seeded))
+                off = dict(old,updates=[[public[0],start+.02]],value=start+.02)
+                self.assertNotIn("dataComparison",publish(off,off))
+
     def test_wage_release_matches_both_ridge_components(self):
         root = Path(__file__).resolve().parents[2]
         record = json.loads((root / "wage-barometer.json").read_bytes())

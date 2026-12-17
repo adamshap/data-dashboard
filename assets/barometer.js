@@ -89,8 +89,16 @@
       if (points.length>2 && duration>4*86400000)
         draw("text",{x:170,y:118,"text-anchor":"middle"},publicationDay.format(dates[0]+duration/2));
     }
-    draw("polyline",{points:dates.map((t,i)=>x(t)+","+y(values[i])).join(" "),
-      fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round"});
+    const releaseEstimate=Boolean(row.dataComparison?.drivers);
+    const plotLine=(start,end,estimate=false)=>draw("polyline",{
+      points:dates.slice(start,end).map((t,i)=>x(t)+","+y(values[start+i])).join(" "),
+      fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round",
+      ...(estimate?{"stroke-dasharray":"4 3"}:{})
+    });
+    if (releaseEstimate) {
+      plotLine(0,2,true);
+      if (last>1) plotLine(1,points.length);
+    } else plotLine(0,points.length);
     for (const [i,t] of dates.entries()) draw("circle",{cx:x(t),cy:y(values[i]),r:2.4,fill:"currentColor"});
     const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
     const caption=document.createElement("div");
@@ -102,7 +110,7 @@
     function show(i) {
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
-      date.textContent=publicationDay.format(t);
+      date.textContent=publicationDay.format(t)+(releaseEstimate && active===0?" · estimate":"");
       const precision=changeDigits(values[Math.max(0,active-1)],values[active],digits);
       value.textContent=rate(values[active],precision)+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(t));
@@ -211,6 +219,8 @@
         const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
         const target=forward ? forecastPeriod(row.date,row.period,true) : period(row.period);
         const pair=points.slice(-2);
+        const releaseComparison=row.updates.length===1 && archive?.drivers;
+        const drivers=releaseComparison || row.drivers;
         if (pair.length<2) {
           body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
           return;
@@ -219,14 +229,14 @@
         const delta=pair[1][1]-pair[0][1];
         let digits=unit==="k"?1:unit==="V/U" || monthly || (delta!==0 && Math.abs(delta)<.01)?3:2;
         digits=changeDigits(pair[0][1],pair[1][1],digits);
-        if (unit==="pp" && row.drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
+        if (unit==="pp" && drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
           digits=Math.max(3,digits);
         const amount=(n,signed=false,level=false)=>{
           const abs=Math.abs(n).toFixed(digits);
           const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
           return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
         };
-        if (archive && row.updates.length===1) {
+        if (archive && row.updates.length===1 && !releaseComparison) {
           const date=releaseDay(archive.date);
           const span=publicationDay.formatRange(new Date(archive.baseline[0]),date);
           line(body,"GDPNow update · "+span,amount(archive.change,true));
@@ -237,7 +247,7 @@
         const dates=pair.map(([stamp])=>publicationDay.format(new Date(stamp)));
         const sameDay=dates[0]===dates[1];
         const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
-        const comparisonLabel=recalculated ? "Recalculated" : "Published";
+        const comparisonLabel=releaseComparison ? "Recent releases" : recalculated ? "Recalculated" : "Published";
         line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
         pair.forEach(([,value],i)=>{
           line(comparison,sameDay?(i===0?"Previous":"Current"):dates[i],amount(value,false,true));
@@ -245,12 +255,12 @@
         body.append(comparison);
         line(body,"Change",delta===0?"No change":amount(delta,true));
         if (delta===0) return;
-        for (const [label,change] of row.drivers) {
-          const released=row.driverReleaseDates?.[label] || row.driverReleaseDate;
+        for (const [label,change] of drivers) {
+          const released=releaseComparison ? archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
           const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
           if (Number(change.toFixed(digits))) line(body,label+date,amount(change,true));
         }
-        if (!row.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
+        if (!drivers.length) body.append(make("p","Breakdown unavailable for this update."));
       } catch {
         if (expected===current) body.textContent=updates.textContent="Details unavailable for this reading.";
       }
