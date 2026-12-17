@@ -525,7 +525,7 @@
   const inflation = !gdp && !labor;
   const updateControls=document.createElement ? dialControls(root) : ()=>{};
   const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(unemployment?1:2) + (tightness ? " V/U" : "%");
-  const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "Last published rate: "+value.toFixed(1)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
+  const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "SEP longer-run median: "+value.toFixed(1)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
   const desktop = window.matchMedia("(min-width: 1024px)");
@@ -715,7 +715,7 @@
       setNeedle(root, result.position);
       if (gdp || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
-        root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(unemployment ? "% last reading" : wage ? "% nominal wage target" : "% potential growth");
+        root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(unemployment ? "% SEP median" : wage ? "% nominal wage target" : "% potential growth");
         const period = gdp ? result.target_quarter : result.target_period;
         const label = employment || unemployment || tightness
           ? new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(period+"-01T00:00:00Z"))

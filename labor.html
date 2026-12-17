@@ -89,7 +89,7 @@
             <div class="barometer-visual">
               <p class="note barometer-status" role="status">Loading barometer…</p>
               <div class="barometer-instrument" hidden>
-                <p class="barometer-reference">Last published rate</p>
+                <p class="barometer-reference">SEP longer-run median</p>
                 <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Unemployment Rate Nowcast">
                   <defs><linearGradient id="unemployment-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
                   <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#unemployment-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
@@ -102,7 +102,7 @@
               </div>
             </div>
             <details class="barometer-history" hidden><summary>History</summary>
-              <p class="note">Hover or tap for values · line: last published rate.</p>
+              <p class="note">Hover or tap for values · line: SEP longer-run median.</p>
               <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Unemployment Rate Nowcast readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="unemployment-history-tooltip"></svg>
               <div id="unemployment-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
             </details>
@@ -166,7 +166,7 @@
         </div>
         <details class="barometer-method">
           <summary>How it works</summary>
-          <p class="note">The payroll nowcast combines XGBoost with a broad labor-data adjustment and recent ADP hiring. When enough survey history is available, it adds the predicted surprise to consensus. The unemployment-rate nowcast starts from the survey consensus when available and from the last published rate otherwise. It uses recent labor data to estimate an adjustment. The tightness forecast also combines XGBoost with a broad labor-data adjustment that includes recent ADP hiring. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
+          <p class="note">The payroll nowcast combines XGBoost with a broad labor-data adjustment and recent ADP hiring. When enough survey history is available, it adds the predicted surprise to consensus. The unemployment-rate nowcast starts from the survey consensus when available and from the last published rate otherwise. It uses recent labor data to estimate an adjustment. Its midpoint is the SEP median projection for the longer-run unemployment rate. The tightness forecast also combines XGBoost with a broad labor-data adjustment that includes recent ADP hiring. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
           <p class="note">Breakeven is the monthly payroll gain needed to keep unemployment steady. The dashboard estimates it from CBO projections of the potential labor force and noncyclical unemployment, adjusted to payroll jobs. History through early 2026 uses published Fed staff estimates. <a href="https://www.cbo.gov/data/budget-economic-data">CBO projections</a> · <a href="https://www.federalreserve.gov/econres/notes/feds-notes/labor-force-growth-breakeven-employment-and-potential-gdp-growth-20260402.html">Murray and Vidangos (2026)</a>.</p>
           <p class="note">The wage nowcast averages two ridge models for annualized quarterly growth in private-sector wages and salaries (ECI). One uses the full labor data set. The other adjusts year-over-year wage growth using wage and labor market tightness indicators. <a href="https://doi.org/10.1080/00401706.1970.10488634">Hoerl and Kennard (1970)</a>.</p>
           <p class="note">The dashboard sets its nominal wage growth target by adding 2 percentage points for inflation to the compound annual growth rate of <a href="https://fred.stlouisfed.org/series/OPHNFB">output per hour in the nonfarm business sector</a> over the past 10 years.</p>
