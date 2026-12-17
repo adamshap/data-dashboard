@@ -77,7 +77,7 @@ async () => {
     }
     for (const key of ['.barometer-grid','.barometer-dial','.barometer-reading','#heatmap-heading','.heatmap-toolbar','#heatmap-sort','#heatmap-rate','.heatmap-key','.heatmap-scroll']) {
       const elements = visible(key);
-      const count = ['.barometer-dial','.barometer-reading'].includes(key) ? (labor ? 4 : 3) : 1;
+      const count = ['.barometer-dial','.barometer-reading'].includes(key) ? 3 : 1;
       if (elements.length !== count) errors.push(key+' expected '+count+', found '+elements.length);
       anchors[key] = elements.flatMap(el => {
         const r = rect(el);

@@ -57,8 +57,7 @@ def check_needle_motion(browser, root):
     page.clock.pause_at('2026-12-13T12:01:00Z')
 
     def snapshot():
-        expected = 4 if urlsplit(page.url).path.endswith('labor.html') else 3
-        expect(page.locator('.barometer-dial:visible')).to_have_count(expected, timeout=20_000)
+        expect(page.locator('.barometer-dial:visible')).to_have_count(3, timeout=20_000)
         return page.locator('.inflation-barometer').evaluate_all("""roots => roots.map(root => {
             const line = root.querySelector('.barometer-needle');
             return [line.x2.baseVal.value, line.y2.baseVal.value, root.querySelector('.barometer-reading').textContent];
@@ -82,8 +81,7 @@ def check_needle_motion(browser, root):
     page.goto(SITE + 'index.html', wait_until='domcontentloaded')
     inflation = snapshot()
     first = switch('labor.html')
-    assert first[3][2] == labor[3][2] and abs(first[3][0] - 240) < .005, first[3]
-    for old, initial, target in zip(inflation, first[:3], labor[:3], strict=True):
+    for old, initial, target in zip(inflation, first, labor, strict=True):
         assert all(abs(old[i] - initial[i]) < .005 for i in (0, 1)), (old, initial)
         assert initial[2] == target[2]
     page.clock.run_for(360)
@@ -364,11 +362,10 @@ def check_update_charts(page, label):
             page.select_option('#inflation-measure', measure)
             expect(page.locator('.barometer-grid')).not_to_have_attribute('aria-busy', 'true', timeout=15_000)
         horizons = ('now', '3', '12')
-        expected = 4 if label == 'Labor market' else len(horizons)
-        expect(cards).to_have_count(expected)
-        for i in range(expected):
+        expect(cards).to_have_count(len(horizons))
+        for i, horizon in enumerate(horizons):
             card = cards.nth(i)
-            key = measure + '/' + horizons[i] if measure else card.get_attribute('id')
+            key = measure + '/' + horizon if measure else card.get_attribute('id')
             row = details[key]
             assert row['updates'][-1][1] == round(row['value'], 6), key
             plot = card.locator('.dial-updates')
@@ -609,12 +606,11 @@ def main():
                 assert len(previews[label]) == 12 and all(len(row) == columns for row in previews[label]), (
                     label, view, 'missing first-screen heat map or incorrect responsive columns')
                 static_readings[label]=static_page.locator('.barometer-reading').all_inner_texts()
-                assert static_page.locator('.barometer-instrument:visible').count()==(4 if label == 'Labor market' else 3), label+' must show all dials without JavaScript'
+                assert static_page.locator('.barometer-instrument:visible').count()==3, label+' must show all dials without JavaScript'
             static_context.close()
             page=context.new_page()
             page.goto(SITE+'index.html'+('?release='+args.release if args.release else ''),wait_until='domcontentloaded')
             baseline = None
-            labor_baseline = None
             for label in ['Inflation','Real activity','Labor market','Inflation','Labor market','Real activity']:
                 if label!='Inflation' or results and results[-1]['viewport']==view:
                     with page.expect_navigation(wait_until='domcontentloaded'):
@@ -631,18 +627,10 @@ def main():
                 assert len(final['navigation']) == 8
                 for a, b in zip(baseline['navigation'], final['navigation'], strict=True):
                     assert all(abs(x-y)<0.5 for x,y in zip(a,b)), (label, view, 'navigation', a, b)
-                if label == 'Labor market':
-                    # The fourth dial adds a row at narrow widths. It must not
-                    # move the page between the packaged and interactive views.
-                    if labor_baseline is None:
-                        labor_baseline = initial
-                    reference = labor_baseline
-                else:
-                    reference = baseline
-                for a, b in zip(reference['controls'], final['controls'], strict=True):
+                for a, b in zip(baseline['controls'], final['controls'], strict=True):
                     assert all(abs(x-y)<0.5 for x,y in zip(a,b)), (label, view, 'controls', a, b)
                 for i in range(2):
-                    a, b = reference['bounds'][i]['top'], final['bounds'][i]['top']
+                    a, b = baseline['bounds'][i]['top'], final['bounds'][i]['top']
                     assert abs(a-b)<0.5, (label, view, 'panel moved', i, a, b)
                 titles=page.locator('.barometer-copy').evaluate_all(copy_positions)
                 assert all(abs(a-b)<1 for a,b in zip(title_positions[label],titles,strict=True)), (

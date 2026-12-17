@@ -53,7 +53,7 @@
       <h1 class="sr-only">Labor Market</h1>
       <section class="heatmap-section inflation-pressure labor-pressure" aria-labelledby="labor-pressure-heading">
         <h2 id="labor-pressure-heading">Current Labor Market Pressure</h2>
-        <div class="barometer-grid labor-barometer-grid">
+        <div class="barometer-grid">
         <section id="employment-barometer" class="inflation-barometer" aria-labelledby="employment-barometer-heading">
           <div class="barometer-copy">
             <div class="barometer-title"><h3 id="employment-barometer-heading">Employment Nowcast</h3><span class="barometer-period"></span></div>
@@ -135,38 +135,11 @@
             </details>
           </div>
         </section>
-        <section id="tightness-barometer" class="inflation-barometer" aria-labelledby="tightness-barometer-heading">
-          <div class="barometer-copy">
-            <div class="barometer-title"><h3 id="tightness-barometer-heading">Labor Market Tightness Barometer</h3><span class="barometer-period"></span></div>
-          </div>
-          <div class="barometer-pair">
-            <div class="barometer-visual">
-              <p class="note barometer-status" role="status">Loading barometer…</p>
-              <div class="barometer-instrument" hidden>
-                <p class="barometer-reference">V/U = 1</p>
-                <svg class="barometer-dial" viewBox="0 12 480 201" role="img" aria-label="Labor Market Tightness Barometer">
-                  <defs><linearGradient id="tightness-barometer-temperature"><stop stop-color="#8fb6cc"/><stop offset=".35" stop-color="#c9dce3"/><stop offset=".5" stop-color="#e5e9e9"/><stop offset=".68" stop-color="#e1c5c0"/><stop offset="1" stop-color="#ca8d86"/></linearGradient></defs>
-                  <path d="M58 207 A182 182 0 0 1 422 207" fill="none" stroke="url(#tightness-barometer-temperature)" stroke-width="12" stroke-linecap="round"/>
-                  <line x1="240" y1="14" x2="240" y2="36" class="barometer-target-mark"/>
-                  <line class="barometer-needle" x1="240" y1="207" x2="240" y2="45"/>
-                  <circle cx="240" cy="207" r="5" class="barometer-pivot"/>
-                </svg>
-                <div class="barometer-scale"><strong class="barometer-reading"></strong></div>
-
-              </div>
-            </div>
-            <details class="barometer-history" hidden><summary>History</summary>
-              <p class="note">Hover or tap for values · line: V/U = 1.</p>
-              <svg class="barometer-history-chart" viewBox="0 0 600 110" role="img" tabindex="0" aria-label="Historical Labor Market Tightness Barometer readings. Use left and right arrow keys to inspect months; Home and End select the first and current readings." aria-describedby="tightness-history-tooltip"></svg>
-              <div id="tightness-history-tooltip" class="barometer-history-tooltip" role="tooltip" aria-live="polite" hidden><span class="barometer-tooltip-date"></span><strong class="barometer-tooltip-value"></strong><span class="barometer-tooltip-reference"></span></div>
-            </details>
-          </div>
-        </section>
 
         </div>
         <details class="barometer-method">
           <summary>How it works</summary>
-          <p class="note">The payroll nowcast combines XGBoost with a broad labor-data adjustment and recent ADP hiring. When enough survey history is available, it adds the predicted surprise to consensus. The unemployment-rate nowcast starts from the survey consensus when available and from the last published rate otherwise. It uses recent labor data to estimate an adjustment. Its midpoint is the SEP median projection for the longer-run unemployment rate. The tightness forecast also combines XGBoost with a broad labor-data adjustment that includes recent ADP hiring. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
+          <p class="note">The payroll nowcast combines XGBoost with a broad labor-data adjustment and recent ADP hiring. When enough survey history is available, it adds the predicted surprise to consensus. The unemployment-rate nowcast starts from the survey consensus when available and from the last published rate otherwise. It uses recent labor data to estimate an adjustment. Its midpoint is the SEP median projection for the longer-run unemployment rate. <a href="https://arxiv.org/abs/1603.02754">Chen and Guestrin (2016)</a>.</p>
           <p class="note">Breakeven is the monthly payroll gain needed to keep unemployment steady. The dashboard estimates it from CBO projections of the potential labor force and noncyclical unemployment, adjusted to payroll jobs. History through early 2026 uses published Fed staff estimates. <a href="https://www.cbo.gov/data/budget-economic-data">CBO projections</a> · <a href="https://www.federalreserve.gov/econres/notes/feds-notes/labor-force-growth-breakeven-employment-and-potential-gdp-growth-20260402.html">Murray and Vidangos (2026)</a>.</p>
           <p class="note">The wage nowcast averages two ridge models for annualized quarterly growth in private-sector wages and salaries (ECI). One uses the full labor data set. The other adjusts year-over-year wage growth using wage and labor market tightness indicators. <a href="https://doi.org/10.1080/00401706.1970.10488634">Hoerl and Kennard (1970)</a>.</p>
           <p class="note">The dashboard sets its nominal wage growth target by adding 2 percentage points for inflation to the compound annual growth rate of <a href="https://fred.stlouisfed.org/series/OPHNFB">output per hour in the nonfarm business sector</a> over the past 10 years.</p>
@@ -175,7 +148,7 @@
         <div class="table-heading"><h3 id="heatmap-heading">Labor market heat map</h3><span id="heatmap-period"></span></div>
         <div class="heatmap-toolbar">
         <label>Sort by<select class="dashboard-select" id="heatmap-sort"><option value="category">Category</option><option value="distance">Above to below (SD)</option><option value="release">Latest release</option><option value="importance">Barometer importance</option></select></label>
-        <label hidden>Barometer<select class="dashboard-select" id="heatmap-importance"><option value="average">Average</option><option value="0">Employment</option><option value="1">Unemployment rate</option><option value="2">Wages</option><option value="3">Tightness</option></select></label>
+        <label hidden>Barometer<select class="dashboard-select" id="heatmap-importance"><option value="average">Average</option><option value="0">Employment</option><option value="1">Unemployment rate</option><option value="2">Wages</option></select></label>
           <label>Growth<select class="dashboard-select" id="heatmap-rate"><option value="year">Year over year</option><option value="monthly">Month over month</option></select></label>
           <label>Measures<select class="dashboard-select" id="labor-heatmap-family"><option value="Overview">Overview</option><option value="All">All measures</option><option value="Wages">Wages</option><option value="Compensation & unit labor costs">Labor costs</option><option value="Employment">Employment</option><option value="Unemployment">Unemployment</option><option value="Vacancies">Vacancies</option><option value="Flows">Flows</option><option value="Shortages">Shortages</option></select></label>
           <p class="note" id="heatmap-rate-note">Year-over-year growth where applicable. Rates, shares and ratios keep their published units.</p>
