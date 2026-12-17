@@ -320,7 +320,7 @@ def check_forward_release_comparison(page, details):
         reading = round(row['value'], 6)
         baseline = ['2026-12-09T12:00:00Z', round(reading-.02, 6)]
         first = ['2026-12-17T01:29:17Z', reading]
-        fixture[key] = dict(row, updates=[first], drivers=[],
+        fixture[key] = dict(row, updates=[first], drivers=[], movements=[],
                             dataComparison=dict(baseline=baseline, date='2026-12-16',
                                                 drivers=[['Industrial production report', .03],
                                                          ['Real retail sales', -.01]]))
@@ -339,6 +339,8 @@ def check_forward_release_comparison(page, details):
             expect(slider).to_have_attribute('aria-valuetext', re.compile(r'^Dec 9 · estimate, '))
             card.locator('.dial-movement > summary').click()
             detail = card.locator('.dial-detail')
+            expect(detail).to_contain_text('Starting estimate')
+            slider.press('End')
             expect(detail).to_contain_text('Recent releases')
             expect(detail).to_contain_text('Industrial production report · Dec 16')
             expect(detail).to_contain_text('Real retail sales · Dec 16')

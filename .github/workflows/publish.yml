@@ -325,7 +325,7 @@ jobs:
           python-version: '3.13'
       - name: Install the browser test client
         run: pip install -r automation/chart-genie-test-requirements.txt
-      - name: Verify Forecast updates and What moved the dial on all dashboards
+      - name: Verify Forecast updates and What moved the needle on all dashboards
         timeout-minutes: 8
         run: >-
           python automation/tests/check_forecast_disclosures.py

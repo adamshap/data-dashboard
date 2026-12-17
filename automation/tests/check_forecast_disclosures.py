@@ -42,8 +42,25 @@ def comparison(row):
     return a, b, row
 
 
-def check_model_transition(row, before):
+def has_news(row, previous):
+    # A newly tracked series alone is not a release. Allow dated revisions
+    # when both the source's release date and reported value have changed.
+    prior = previous.get("releases", {})
+    for key, date in row.get("releases", {}).items():
+        if key not in prior:
+            continue
+        if date > prior[key]:
+            return True
+        old = previous.get("releaseDetails", {}).get(key)
+        new = row.get("releaseDetails", {}).get(key)
+        if old and new and date == prior[key] and new[0] > old[0] and new[1] != old[1]:
+            return True
+    return False
+
+
+def check_model_transition(row, previous):
     """A same-target refit needs comparable estimates for prior release dates."""
+    before = visible(previous)
     if len(visible(row)) == 1 and len(before) == 1:
         return  # Neither version has a revision to compare.
     archive = row.get("dataComparison")
@@ -62,6 +79,10 @@ def check_model_transition(row, before):
     covered = {stamp for stamp, _ in replay}
     require(all(stamp in covered for stamp, _ in before),
             "new model replay omits prior release dates")
+    added = covered.difference(stamp for stamp, _ in before)
+    if added:
+        require(added == {replay[-1][0]} and replay[-1][0] > before[-1][0] and has_news(row, previous),
+                "model change introduced a revision without a new data release")
 
 
 def validate_row(key, row, previous):
@@ -81,7 +102,7 @@ def validate_row(key, row, previous):
             if same or len(before) > 1:
                 require(len(points) > 1 or points == before, "same-target forecast tracking restarted")
             if not same:
-                check_model_transition(row, before)
+                check_model_transition(row, previous)
             elif len(before) > 1:
                 # New evidence may extend the beginning of the chart.
                 require(all(point in points for point in before), "lost or rewrote a visible observation")
@@ -106,12 +127,33 @@ def validate_row(key, row, previous):
         require(abs(math.fsum(d[1] for d in drivers) - delta) <= 5e-6, "drivers do not sum to the change")
 
 
-def validate(rows, previous):
+def validate_intervals(row, previous):
+    points = visible(row)
+    moves = row.get("movements")
+    require(isinstance(moves, list) and len(moves) == len(points)-1, "missing point explanations")
+    retained = {}
+    if previous and previous["period"] == row["period"] and previous["modelVersion"] == row["modelVersion"]:
+        retained = {(tuple(m["before"]), tuple(m["after"])): m["drivers"] for m in previous.get("movements", [])}
+    for before, after, move in zip(points, points[1:], moves):
+        require(move["before"] == before and move["after"] == after, "wrong interval for selected point")
+        delta = after[1] - before[1]
+        drivers = move["drivers"]
+        require((not delta or drivers) and all(d[0].strip() and math.isfinite(d[1]) for d in drivers),
+                "missing interval driver")
+        require(abs(math.fsum(d[1] for d in drivers) - delta) <= 5e-6, "interval drivers do not sum to change")
+        key = tuple(before), tuple(after)
+        if key in retained:
+            require(retained[key] == drivers, "changed attribution of a previous release")
+
+
+def validate(rows, previous, require_intervals=False):
     failures = []
     for _, _, keys in groups():
         for key in keys:
             try:
                 validate_row(key, rows[key], previous.get(key))
+                if require_intervals or "movements" in rows[key] or "movements" in previous.get(key, {}):
+                    validate_intervals(rows[key], previous.get(key))
             except (KeyError, IndexError, TypeError, ValueError) as exc:
                 failures.append(f"{key}: {exc}")
     if failures:
@@ -127,10 +169,17 @@ def number(text, expected):
     return precision
 
 
-def check_breakdown(stats, row):
-    a, b, source = comparison(row)
+def check_breakdown(stats, row, index=-1):
+    points = visible(row)
+    if index == -1:
+        index = len(points)-1
+    if index == 0:
+        require(len(stats) == 1 and stats[0][0] == "Starting estimate", "spurious change on first dot")
+        return
+    a, b = points[index-1:index+1]
+    source = row["movements"][index-1] if "movements" in row else row
     delta = b[1] - a[1]
-    if source is not row and "drivers" not in source:
+    if index == 1 and row.get("dataComparison", {}).get("releases") and "drivers" not in row["dataComparison"]:
         require(stats and stats[0][0].startswith("GDPNow update"), "GDPNow explanation missing")
         number(stats[0][1], delta)
         return
@@ -156,7 +205,7 @@ def check_breakdown(stats, row):
     require(all(abs(d[1]) <= .5 * 10**-digits for d in remaining), "missing visible driver")
 
 
-def exercise(card, row, expect):
+def exercise(card, row, expect, mobile):
     number(card.locator(".barometer-reading").inner_text(), row["value"])
     points = visible(row)
     plot = card.locator(".dial-updates")
@@ -174,7 +223,9 @@ def exercise(card, row, expect):
             slider.press(key)
             expect(slider).to_have_attribute("aria-valuenow", str(index))
             number(plot.locator("strong").inner_text(), points[index][1])
-    card.locator(".dial-movement > summary").click()
+    title = card.locator(".dial-movement > summary")
+    expect(title).to_have_text("What moved the needle?")
+    title.click()
     expect(detail).to_be_visible()
     if len(points) == 1:
         expect(detail).to_contain_text("No revisions yet")
@@ -183,6 +234,32 @@ def exercise(card, row, expect):
         stats = detail.locator(".dial-stat").evaluate_all(
             "rows => rows.map(r => [r.querySelector('span').textContent, r.querySelector('strong').textContent])")
         check_breakdown(stats, row)
+        # Select every actual dot, including the oldest, in nondefault order.
+        # A selection must survive pointer exit and reopen a closed disclosure.
+        title.click()
+        expect(detail).to_be_hidden()
+        dots = slider.locator("circle[data-update-index]")
+        expect(dots).to_have_count(len(points))
+        for index in [*reversed(range(len(points)-1)), len(points)-1]:
+            slider.scroll_into_view_if_needed()
+            rect = dots.nth(index).bounding_box()
+            x = rect["x"] + rect["width"]/2
+            y = rect["y"] + rect["height"]/2
+            if mobile:
+                card.page.touchscreen.tap(x, y)
+            else:
+                card.page.mouse.click(x, y)
+                card.page.mouse.move(1, 1)
+            expect(slider).to_have_attribute("aria-valuenow", str(index), timeout=3000)
+            number(plot.locator("strong").inner_text(), points[index][1])
+            expect(detail).to_be_visible()
+            stats = detail.locator(".dial-stat").evaluate_all(
+                "rows => rows.map(r => [r.querySelector('span').textContent, r.querySelector('strong').textContent])")
+            check_breakdown(stats, row, index)
+        slider.press("Home")
+        expect(detail).to_contain_text("Starting estimate")
+        slider.press("End")
+        expect(detail).to_contain_text(re.compile("GDPNow update|Change"))
     first = detail.inner_text()
     card.get_by_role("button", name="Longer history", exact=True).click()
     expect(plot).to_be_hidden()
@@ -198,7 +275,7 @@ def exercise(card, row, expect):
     expect(detail).to_be_hidden()
 
 
-def check_group(context, page_name, measure, keys, release, digest):
+def check_group(context, page_name, measure, keys, release, digest, mobile):
     from playwright.sync_api import expect
 
     page = context.new_page()
@@ -227,7 +304,7 @@ def check_group(context, page_name, measure, keys, release, digest):
                 rows = json.loads(raw)
             else:
                 history.click()
-            exercise(card, rows[key], expect)
+            exercise(card, rows[key], expect, mobile)
             print(f"PASS {key} ({len(visible(rows[key]))} readings)", flush=True)
     except Exception as exc:
         raise RuntimeError(f"{key}: {str(exc)[:320]}") from exc
@@ -251,7 +328,7 @@ def check_live(args):
                 context.add_init_script("localStorage.setItem('skipgc','t')")
                 context.route("**/*goatcounter*", lambda route: route.abort())
                 try:
-                    check_group(context, page, measure, keys, args.release, args.digest)
+                    check_group(context, page, measure, keys, args.release, args.digest, mobile)
                     break
                 except RuntimeError as exc:
                     if attempt:
@@ -275,7 +352,7 @@ if __name__ == "__main__":
     parser.add_argument("--viewport", choices=("desktop", "mobile"))
     args = parser.parse_args()
     if args.previous and args.candidate:
-        validate(json.loads(args.candidate.read_bytes()), json.loads(args.previous.read_bytes()))
+        validate(json.loads(args.candidate.read_bytes()), json.loads(args.previous.read_bytes()), require_intervals=True)
         print("All 18 forecast histories checked against the previous public release.")
     elif args.release and args.digest and args.viewport:
         check_live(args)

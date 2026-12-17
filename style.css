@@ -1237,7 +1237,9 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 .dial-views button {appearance:none;cursor:pointer;border:0;border-bottom:1px solid transparent;border-radius:0;background:none;box-shadow:none;padding:5px 0;color:#566d7b;font:inherit;font-size:12px}
 .dial-views button[aria-pressed=true] {color:var(--dash-accent);border-bottom-color:currentColor;font-weight:600}
 .dial-updates {max-width:330px;margin:8px auto;font-size:12px;text-align:center;line-height:1.5;font-variant-numeric:tabular-nums}
-.dial-updates svg {display:block;width:100%;height:auto;color:#24766d;cursor:crosshair;touch-action:pan-y}
+.dial-updates svg {display:block;width:100%;height:auto;color:#24766d;cursor:pointer;touch-action:pan-y;-webkit-tap-highlight-color:transparent}
+.dial-updates svg:focus:not(:focus-visible) {outline:none}
+.dial-updates svg:focus-visible {outline:2px solid currentColor;outline-offset:2px;border-radius:4px}
 .dial-updates svg text {font-size:12px;fill:#516979}
 .dial-updates .dial-stat {margin:6px 6px 0}
 .dial-updates .dial-stat strong {color:#206e65}

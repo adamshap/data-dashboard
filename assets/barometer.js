@@ -47,7 +47,7 @@
     return digits;
   }
   // Plot comparable data updates for the same forecast period.
-  function renderUpdates(host,row,points,monthly) {
+  function renderUpdates(host,row,points,monthly,selectedStamp,onSelect) {
     const dates=points.map(([stamp])=>Date.parse(stamp));
     const values=points.map(([,value])=>value);
     const last=points.length-1;
@@ -78,6 +78,7 @@
     svg.setAttribute("tabindex","0");
     svg.setAttribute("role","slider");
     svg.setAttribute("aria-label",relative?"Forecast changes since "+publicationDay.format(dates[0]):"Forecast by update date");
+    svg.setAttribute("aria-description","Select a point to see what changed since the previous update. Use the arrow keys and Enter to open the explanation.");
     svg.setAttribute("aria-valuemin","0");
     svg.setAttribute("aria-valuemax",last);
     const draw=(tag,attrs,content)=>{
@@ -113,7 +114,9 @@
       plotLine(0,replays+1,true);
       if (last>replays) plotLine(replays,points.length);
     } else plotLine(0,points.length);
-    for (const [i,t] of dates.entries()) draw("circle",{cx:x(t),cy:y(values[i]),r:2.4,fill:"currentColor"});
+    for (const [i,t] of dates.entries()) draw("circle",{
+      cx:x(t),cy:y(values[i]),r:2.8,fill:"currentColor","data-update-index":i
+    });
     const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
     const caption=document.createElement("div");
     caption.className="dial-stat";
@@ -132,10 +135,14 @@
       svg.setAttribute("aria-valuenow",active);
       svg.setAttribute("aria-valuetext",date.textContent+", "+value.textContent);
     }
+    let pinned=points.findIndex(([stamp])=>stamp===selectedStamp);
+    function select(index,open) {
+      show(index);
+      pinned=active;
+      onSelect(points[active][0],open);
+    }
     function inspect(event) {
-      const rect=svg.getBoundingClientRect();
-      const px=(event.clientX-rect.left)*300/rect.width;
-      const py=(event.clientY-rect.top)*124/rect.height;
+      const {x:px,y:py}=new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());
       // Intraday releases may be less than a pixel apart on the time axis.
       // Favor a nearby dot, then fall back to the closest date.
       let nearest=0,distance=Infinity,dot=-1,radius=12;
@@ -144,17 +151,17 @@
         if (dx<distance) {nearest=i;distance=dx;}
         if (d<radius) {dot=i;radius=d;}
       });
-      show(dot<0?nearest:dot);
+      return dot<0?nearest:dot;
     }
-    svg.onpointerdown=inspect;
-    svg.onpointermove=e=>{if (e.pointerType==="mouse" || e.buttons) inspect(e);};
-    svg.onpointerleave=e=>{if (e.pointerType==="mouse") show(last);};
-    svg.onblur=()=>show(last);
+    svg.onclick=e=>select(inspect(e),true);
+    svg.onpointermove=e=>{if (pinned<0 && e.pointerType==="mouse") show(inspect(e));};
+    svg.onpointerleave=svg.onblur=()=>show(pinned<0?last:pinned);
     svg.onkeydown=e=>{
       const index={ArrowLeft:active-1,ArrowDown:active-1,ArrowRight:active+1,ArrowUp:active+1,Home:0,End:last,Escape:last}[e.key];
-      if (Number.isInteger(index)) {e.preventDefault();show(index);}
+      if (Number.isInteger(index)) {e.preventDefault();select(index,false);}
+      if (e.key==="Enter" || e.key===" ") {e.preventDefault();select(active,true);}
     };
-    show(last);
+    show(pinned<0?last:pinned);
   }
   function dialControls(root) {
     const history=root.querySelector(".barometer-history");
@@ -172,8 +179,9 @@
     recent.type=long.type="button";
     views.append(recent,long);
     const updates=make("div","","dial-updates");
+    body.setAttribute("aria-live","polite");
     movement.id=root.id+"-movement";
-    movement.append(make("summary","What moved the dial?"),body);
+    movement.append(make("summary","What moved the needle?"),body);
     history.querySelector("summary").after(views,updates);
     history.append(movement);
     function chooseView(showRecent) {
@@ -189,7 +197,7 @@
     dial.setAttribute("tabindex","0");
     dial.setAttribute("aria-controls",movement.id);
     dial.setAttribute("aria-expanded","false");
-    dial.setAttribute("aria-description","What moved the dial? Activate for details.");
+    dial.setAttribute("aria-description","What moved the needle? Activate for details.");
     function toggleMovement() {
       // A click on the needle bypasses the history plot. Keep the same
       // disclosure inside History at all other times.
@@ -208,7 +216,12 @@
       row.append(make("span",name),make("strong",value));
       parent.append(row);
     }
-    let current,renderedHistory,lastVerified;
+    let current,renderedHistory,lastVerified,selectedStamp=null;
+    function selectUpdate(stamp,open) {
+      selectedStamp=stamp;
+      if (open) movement.open=true;
+      if (lastVerified) display(lastVerified,current);
+    }
     async function populate() {
       const expected=current;
       if (!expected || (!movement.open && (!history.open || updates.hidden))) return;
@@ -236,64 +249,7 @@
           if (!lastVerified) throw error;
           row=lastVerified;
         }
-        const monthly=expected.key.endsWith("/now");
-        const archive=row.dataComparison;
-        const points=archive?[...(archive.points || [archive.baseline]),...row.updates]:row.updates;
-        if (history.open && !updates.hidden) {
-          const chart=JSON.stringify([points,archive?.points?.length,Boolean(archive?.drivers)]);
-          if (chart!==renderedHistory) {
-            renderUpdates(updates,row,points,monthly);
-            renderedHistory=chart;
-          }
-        }
-        body.replaceChildren();
-        const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
-        const target=forward ? forecastPeriod(row.date,row.period,true) : period(row.period);
-        const releaseComparison=row.updates.length===1 && archive?.drivers;
-        const pair=releaseComparison?[archive.baseline,archive.ending || row.updates[0]]:points.slice(-2);
-        const drivers=releaseComparison || row.drivers;
-        if (pair.length<2) {
-          body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
-          return;
-        }
-        const {unit,levelDigits}=row;
-        const delta=pair[1][1]-pair[0][1];
-        let digits=unit==="k"?1:unit==="V/U" || monthly || (delta!==0 && Math.abs(delta)<.01)?3:2;
-        if (levelDigits!==undefined && Math.abs(delta)<.01) digits=4;
-        digits=changeDigits(pair[0][1],pair[1][1],digits);
-        if (unit==="pp" && drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
-          digits=Math.max(3,digits);
-        const amount=(n,signed=false,level=false,precision=digits)=>{
-          const abs=Math.abs(n).toFixed(level ? levelDigits ?? precision : precision);
-          const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
-          return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
-        };
-        if (archive && row.updates.length===1 && !releaseComparison) {
-          const date=releaseDay(archive.date);
-          const span=publicationDay.formatRange(new Date(archive.baseline[0]),date);
-          line(body,"GDPNow update · "+span,amount(archive.change,true));
-          body.append(make("p",publicationDay.format(date)+" · "+archive.releases));
-          return;
-        }
-        const comparison=make("div","","dial-comparison");
-        const dates=pair.map(([stamp])=>publicationDay.format(new Date(stamp)));
-        const sameDay=dates[0]===dates[1];
-        const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
-        const comparisonLabel=releaseComparison ? (archive.points?"Release replay":"Recent releases") : recalculated ? "Recalculated" : "Published";
-        line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
-        pair.forEach(([,value],i)=>{
-          line(comparison,sameDay?(i===0?"Previous":"Current"):dates[i],amount(value,false,true));
-        });
-        body.append(comparison);
-        line(body,"Change",delta===0?"No change":amount(delta,true));
-        if (delta===0) return;
-        for (const [label,change,releaseDate] of drivers) {
-          const released=releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
-          const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
-          const precision=(unit==="V/U" || levelDigits!==undefined) && released ? changeDigits(0,change,digits) : digits;
-          if (Number(change.toFixed(precision))) line(body,label+date,amount(change,true,false,precision));
-        }
-        if (!drivers.length) body.append(make("p","Breakdown unavailable for this update."));
+        display(row,expected);
       } catch {
         if (expected===current) {
           renderedHistory=null;
@@ -301,11 +257,92 @@
         }
       }
     }
+    function display(row,expected) {
+      const monthly=expected.key.endsWith("/now");
+      const archive=row.dataComparison;
+      const points=archive?[...(archive.points || [archive.baseline]),...row.updates]:row.updates;
+      if (history.open && !updates.hidden) {
+        const chart=JSON.stringify([points,archive?.points?.length,Boolean(archive?.drivers)]);
+        if (chart!==renderedHistory) {
+          renderUpdates(updates,row,points,monthly,selectedStamp,selectUpdate);
+          renderedHistory=chart;
+        }
+      }
+      body.replaceChildren();
+      const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
+      const target=forward ? forecastPeriod(row.date,row.period,true) : period(row.period);
+      const index=points.findIndex(([stamp])=>stamp===selectedStamp);
+      const at=index<0?points.length-1:index;
+      if (points.length<2) {
+        body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
+        return;
+      }
+      const {unit,levelDigits}=row;
+      if (at===0) {
+        line(body,"Starting estimate",publicationDay.format(new Date(points[0][0])));
+        body.append(make("p","There is no earlier estimate to compare."));
+        return;
+      }
+      const pair=points.slice(at-1,at+1);
+      const entry=row.movements?.[at-1];
+      const matches=(saved,point)=>saved?.[0]===point[0] && saved[1]===point[1];
+      const interval=matches(entry?.before,pair[0]) && matches(entry?.after,pair[1]) ? entry : null;
+      const replay=archive && at<=points.length-row.updates.length;
+      const releaseComparison=replay && archive.drivers;
+      const latest=at===points.length-1;
+      // Legacy details can describe a whole replay. Never apply that total to just its last step.
+      const fallback=latest && !entry && !(replay && archive.points?.length>1);
+      const drivers=interval?.drivers ?? (fallback ? releaseComparison || row.drivers : []);
+      const delta=pair[1][1]-pair[0][1];
+      let digits=unit==="k"?1:unit==="V/U" || monthly || (delta!==0 && Math.abs(delta)<.01)?3:2;
+      if (levelDigits!==undefined && Math.abs(delta)<.01) digits=4;
+      digits=changeDigits(pair[0][1],pair[1][1],digits);
+      if (unit==="pp" && drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
+        digits=Math.max(3,digits);
+      while (digits<6 && delta && drivers.length && !drivers.some(([,v])=>Number(v.toFixed(digits)))) digits++;
+      const amount=(n,signed=false,level=false,precision=digits)=>{
+        const abs=Math.abs(n).toFixed(level ? levelDigits ?? precision : precision);
+        const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
+        return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
+      };
+      if (replay && !releaseComparison) {
+        const date=releaseDay(archive.date);
+        const span=publicationDay.formatRange(new Date(pair[0][0]),date);
+        line(body,"GDPNow update · "+span,amount(delta,true));
+        body.append(make("p",publicationDay.format(date)+" · "+archive.releases));
+        return;
+      }
+      const comparison=make("div","","dial-comparison");
+      const dates=pair.map(([stamp])=>publicationDay.format(new Date(stamp)));
+      const sameDay=dates[0]===dates[1];
+      const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
+      const comparisonLabel=releaseComparison ? (archive.points?"Release replay":"Recent releases") : recalculated ? "Recalculated" : "Published";
+      line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
+      pair.forEach(([,value],i)=>{
+        line(comparison,sameDay?(i===0?"Previous":latest?"Current":"Selected"):dates[i],amount(value,false,true));
+      });
+      body.append(comparison);
+      line(body,"Change",delta===0?"No change":amount(delta,true));
+      if (delta===0) return;
+      for (const [label,change,releaseDate] of drivers) {
+        const released=interval ? releaseDate : releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
+        const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
+        const precision=(unit==="V/U" || levelDigits!==undefined) && released ? changeDigits(0,change,digits) : digits;
+        if (Number(change.toFixed(precision))) line(body,label+date,amount(change,true,false,precision));
+      }
+      if (!drivers.length) body.append(make("p","Breakdown unavailable for this update."));
+    }
     history.addEventListener("toggle",()=>{
       if (history.open) {
         if (!history.contains(movement)) history.append(movement);
         populate();
-      } else movement.open=false;
+      } else {
+        movement.open=false;
+        if (selectedStamp!==null) {
+          selectedStamp=null;
+          renderedHistory=null;
+        }
+      }
     });
     movement.addEventListener("toggle",()=>{
       dial.setAttribute("aria-expanded",String(movement.open));
@@ -316,6 +353,7 @@
       if (current?.key===key && current.date===date && current.value===value && current.period===period) return;
       // Closed disclosures can become visible before the browser dispatches toggle.
       // Discard the previous measure immediately, even while History is collapsed.
+      selectedStamp=null;
       renderedHistory=null;
       lastVerified=null;
       updates.replaceChildren();

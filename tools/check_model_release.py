@@ -55,9 +55,16 @@ def preview(folder, inputs):
     run("automation/package_site.py", "--output", "_site")
     previous = folder / "previous-dials.json"
     previous.write_bytes(live_history())
-    candidate = "_site/assets/dial-details.json"
-    run("automation/dial_details.py", candidate, str(previous))
-    run("automation/tests/check_forecast_disclosures.py", "--previous", str(previous), "--candidate", candidate)
+    candidate = folder / "_site/assets/dial-details.json"
+    original = candidate.read_bytes()
+    for prior in (previous, folder / "verified-dials.json"):
+        candidate.write_bytes(original)
+        run("automation/dial_details.py", str(candidate), str(prior))
+        run("automation/tests/check_forecast_disclosures.py", "--previous", str(prior), "--candidate", str(candidate))
+        if prior == previous:
+            (folder / "verified-dials.json").write_bytes(candidate.read_bytes())
+        elif json.loads(candidate.read_bytes()) != json.loads(prior.read_bytes()):
+            raise RuntimeError("Repeated publication changed a forecast or its history without new inputs.")
 
 
 if __name__ == "__main__":

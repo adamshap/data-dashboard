@@ -54,6 +54,11 @@ class ForecastChecks(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "omits prior release dates"):
                     validate(self.current, self.prior)
                 row["updates"].insert(0, ["2026-12-14T12:00:00Z", 2.05])
+                self.prior[key]["releases"] = {"series": "2026-10"}
+                row["releases"] = {"series": "2026-10", "new_feature": "2026-11"}
+                with self.assertRaisesRegex(ValueError, "without a new data release"):
+                    validate(self.current, self.prior)
+                row["releases"]["series"] = "2026-11"
                 validate(self.current, self.prior)
                 self.current[key] = copy.deepcopy(self.prior[key])
 
@@ -97,6 +102,28 @@ class ForecastChecks(unittest.TestCase):
         validate(self.current, baseline)
         with self.assertRaisesRegex(ValueError, key):
             validate(baseline, self.current)
+
+    def test_all_point_pairs_need_their_own_reconciled_explanation(self):
+        for row in self.current.values():
+            a, b = row["updates"]
+            c = ["2026-12-16T12:00:00Z", 2.08]
+            row.update(value=2.08, updates=[a, b, c], drivers=[["Rents", -.02]],
+                       movements=[dict(before=a, after=b, drivers=row["drivers"]),
+                                  dict(before=b, after=c, drivers=[["Rents", -.02]])])
+        validate(self.current, self.prior, require_intervals=True)
+        for key in self.keys:
+            for wrong in ([], [self.current[key]["movements"][1]]*2,
+                          [dict(self.current[key]["movements"][0], drivers=[["Rents", -.02]]),
+                           self.current[key]["movements"][1]]):
+                modified = dict(self.current)
+                modified[key] = dict(self.current[key], movements=wrong)
+                with self.assertRaisesRegex(ValueError, key):
+                    validate(modified, self.current)
+        key = "headline/3"
+        modified = copy.deepcopy(self.current)
+        modified[key]["movements"][0]["drivers"][0][0] = "Rents"
+        with self.assertRaisesRegex(ValueError, "changed attribution"):
+            validate(modified, self.current)
 
     def test_explanation_must_show_source_and_amount(self):
         stats = [["Published", "Dec"], ["Dec 14", "2.00%"], ["Dec 15", "2.10%"], ["Change", "+0.10 pp"]]

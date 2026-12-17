@@ -20,13 +20,31 @@ The parser source is `adamshap/chart-genie-engine`. Regenerate its public
 bundle and lock together instead of editing the generated parser. Preserve
 concurrent edits by reading the working tree and diffs before modifying files.
 
-# Barometer forecast updates
+# Forecast model changes
 
-Keep model and methodology changes out of the public forecast-update charts and
-“What moved the dial?” disclosures. Show changes from incoming data for the same
-target under a comparable model. If the history needs a historical comparison,
-use verified releases available on each date and hold the model fixed. Keep
-those estimates distinct from previously published readings in the data.
+Whenever Adam changes a forecast model, automatically backfill Forecast updates
+and “What moved the needle?” for every affected inflation, labor market and real
+activity forecast. Include this work in the same release without waiting for a
+separate request.
+
+- For each active target, recover the verified publication history and the data
+  vintages available immediately before and after each release. Use the new
+  specification on both sides, including the same training rules and cutoffs.
+  Prevent look-ahead. Keep published records separate from recalculated estimates.
+- Attribute only changes from newly released observations or dated source
+  revisions. Check that the drivers reconcile with each change. A change of
+  method, a code repair, a delayed download of old data or a deployment is
+  never a news item. Never connect an old-model value to a new-model value.
+- Keep the reviewed history ID for a verified equivalent change. For a real
+  model change, supply a labeled, comparable replay for the prior release dates.
+  Do not reuse old-model values or explanations to fill a gap. A new target
+  starts its own history.
+- Verify the release twice with identical inputs. Require the second build to
+  preserve the visible readings and explanations. If an input vintage is
+  missing, recover it or keep the last verified release live and report the gap.
+- Run the protected release check before publishing. Verify all 18 forecasts
+  and their explanations on the live site on desktop and mobile after deployment.
+  Keep model inputs, replay code and diagnostics in the private repository.
 
 ## Private dashboard inputs
 
