@@ -363,9 +363,12 @@ def check_update_charts(page, label):
         if measure:
             page.select_option('#inflation-measure', measure)
             expect(page.locator('.barometer-grid')).not_to_have_attribute('aria-busy', 'true', timeout=15_000)
-        for i, horizon in enumerate(('now', '3', '12')):
+        horizons = ('now', '3', '12')
+        expected = 4 if label == 'Labor market' else len(horizons)
+        expect(cards).to_have_count(expected)
+        for i in range(expected):
             card = cards.nth(i)
-            key = measure + '/' + horizon if measure else card.get_attribute('id')
+            key = measure + '/' + horizons[i] if measure else card.get_attribute('id')
             row = details[key]
             assert row['updates'][-1][1] == round(row['value'], 6), key
             plot = card.locator('.dial-updates')
