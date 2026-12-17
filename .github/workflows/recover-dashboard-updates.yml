@@ -29,6 +29,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
       - name: Check for missed refreshes and unpublished data
         env:
           GH_TOKEN: ${{ github.token }}

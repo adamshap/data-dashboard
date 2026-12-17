@@ -1,2 +1,6 @@
 assets/chart-command-parser.mjs text eol=lf
 automation/chart-genie-parser.lock.json text eol=lf
+
+.github/build-inputs/*.enc binary
+.github/build-inputs/index.json text eol=lf
+tools/private-build.cjs text eol=lf

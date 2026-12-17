@@ -2,3 +2,14 @@ scratch/
 __pycache__/
 _site/
 update-artifacts/
+
+# Materialized only during trusted site builds. Never stage private source or training state.
+/automation/*
+!/automation/tests/
+!/automation/*requirements.txt
+!/automation/chart_genie_parser.py
+!/automation/chart-genie-parser.lock.json
+/automation/tests/test_*.py
+!/automation/tests/test_live_parser.py
+!/automation/tests/test_chart_genie_test_plan.py
+/.github/build-inputs/*.tmp
