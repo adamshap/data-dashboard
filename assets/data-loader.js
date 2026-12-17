@@ -16,14 +16,26 @@
       try {
         const refresh=missing || (projection && attempt>0);
         const request=refresh ? url+(String(url).includes("?") ? "&" : "?")+"retry="+Date.now() : url;
+        // A compressed 404 can be cached even across query strings. A full
+        // byte range lets Chrome request the same release without compression.
+        // Keep the last retry ordinary for servers that reject ranges.
+        const fullRange=versioned && missing && attempt===1;
         const response=await fetch(request,{
+          headers:fullRange ? {Range:"bytes=0-"} : undefined,
           cache:attempt && cache!=="no-store" ? "reload" : cache,
           signal:globalThis.AbortSignal?.timeout?.(20000)
         });
+        if (response.status===206) {
+          const range=/^bytes 0-(\d+)\/(\d+)$/i.exec(response.headers.get("Content-Range") || "");
+          if (!fullRange || !range || Number(range[1])+1!==Number(range[2]) ||
+              (await response.clone().arrayBuffer()).byteLength!==Number(range[2])) {
+            throw new TypeError("Incomplete data response");
+          }
+        }
         if (response.ok) return await decode(response);
         const error=Error("Data unavailable (HTTP "+response.status+")");
         missing=(versioned || projection || url==="assets/dial-details.json") && response.status===404;
-        error.retry=missing || [408,429,500,502,503,504].includes(response.status);
+        error.retry=missing || (fullRange && response.status===416) || [408,429,500,502,503,504].includes(response.status);
         throw error;
       } catch (error) {
         if (attempt+1===attempts || !(error.retry || ["TypeError","TimeoutError","SyntaxError"].includes(error.name))) throw error;

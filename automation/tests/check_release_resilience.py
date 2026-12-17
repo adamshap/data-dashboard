@@ -69,6 +69,36 @@ def check(browser, root, mode, url, failures):
         context.close()
 
 
+def check_catalog_recovery(browser, root):
+    """An edge serves a cached 404 for every ordinary copy of the current spending catalog."""
+    catalog = json.loads((root / "spending-manifest.json").read_bytes())["browser_data"]
+    payload = (root / catalog).read_bytes()
+    attempts = []
+
+    def serve(route):
+        requested = route.request.headers.get("range")
+        attempts.append(requested)
+        if requested != "bytes=0-":
+            route.fulfill(status=404, body="Cached error")
+            return
+        route.fulfill(status=206, body=payload, content_type="application/json",
+                      headers={"Content-Range": f"bytes 0-{len(payload)-1}/{len(payload)}"})
+
+    context = browser.new_context()
+    try:
+        route_site(context, root)
+        page = context.new_page()
+        page.route(SITE + catalog + "*", serve)
+        open_chart(page, SITE + "chart-genie.html")
+        result = page.evaluate(SNAPSHOT, "show real GDP")
+        issue = check_result(result, {"series": ["real_gdp"]})
+        assert not result["error"] and not issue, (issue, result["error"])
+        assert attempts == [None, "bytes=0-"], attempts
+        print("Recovered the real activity catalog from a cached 404 and plotted GDP", flush=True)
+    finally:
+        context.close()
+
+
 def check_auxiliary(browser, root, resource, request, expected, status, failures, attempts_expected):
     """One user command. Only the failed GET can retry. Permanent errors must stay visible."""
     context = browser.new_context()
@@ -114,6 +144,7 @@ def main():
         try:
             check(browser, root, "primary", primary, 4)
             check(browser, root, "secondary", labor, 4)
+            check_catalog_recovery(browser, root)
             check(browser, root, "history", history, 2)
             check(browser, root, "dial", "barometer-quarter.json", 2)
             check(browser, root, "details", "assets/dial-details.json", 2)

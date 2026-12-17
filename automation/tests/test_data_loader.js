@@ -6,9 +6,10 @@ const snapshot=(version,value)=>({browser_schema:1,version,dates:['a','b','c','d
 const files={'first.json':snapshot('v1',2),'second.json':snapshot('v2',7),'extra.json':packed('extra',5)};
 const staging=process.argv[2],calls=[],window={},faults=[];let fail=false;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader.js'),'utf8'),{window,fetch:async(url,options)=>{
- calls.push({url,cache:options.cache});if(fail)throw Error('offline');
+ calls.push({url,cache:options.cache,range:options.headers?.Range});if(fail)throw Error('offline');
  const fault=faults.shift();
  if(fault instanceof Error)throw fault;
+ if(fault instanceof Response)return fault;
  if(fault)return {ok:false,status:fault};
  const payload=files[url] || (staging && fs.existsSync(path.join(staging,url)) ? JSON.parse(fs.readFileSync(path.join(staging,url),'utf8')) : null);
  return {ok:!!payload,json:async()=>structuredClone(payload)};
@@ -42,6 +43,22 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
   const start=calls.length;
   await assert.rejects(()=>loader.load(m,'',[]),new RegExp('HTTP '+statuses.at(-1)));
   assert.equal(calls.length-start,statuses.length);
+ }
+ // Some Pages edges cache the compressed 404 across query strings. Recover
+ // the same immutable catalog using its full uncompressed representation.
+ const catalog='assets/data/1234567890abcdef12345678.json';
+ const body=JSON.stringify(files['first.json']);
+ const part=(last,total)=>new Response(body,{status:206,headers:{'Content-Range':'bytes 0-'+last+'/'+total}});
+ const start=calls.length;
+ faults.push(404,part(body.length-1,body.length));
+ const restored=await loader.load({...m,browser_data:catalog},'spending-',[]);
+ assert.equal(restored.version,'v1');
+ assert.deepEqual(calls.slice(start).map(c=>c.range),[undefined,'bytes=0-']);
+ for(const fault of [416,part(body.length-1,body.length+1),part(body.length,body.length+1)]){
+  const index=calls.length;
+  faults.push(404,fault,new Response(body));
+  await loader.load({...m,browser_data:catalog},'spending-',[]);
+  assert.deepEqual(calls.slice(index).map(c=>c.range),[undefined,'bytes=0-',undefined]);
  }
  files['foreign.json']={browser_schema:1,version:'f1',dates:['c','d','e','f'],
    series:[{...series('borrowed'),history_url:'borrowed.json'}]};
