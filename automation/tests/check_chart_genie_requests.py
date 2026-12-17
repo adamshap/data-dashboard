@@ -415,14 +415,12 @@ def run_case(page, case, url, *, live=False):
             const data=new DataTransfer();
             data.setData('text/plain','Quarter\tGDP growth\tUnemployment\n'+lines.reverse().join('\n'));
             el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
-            const advice=document.querySelector('#ok-advice');
-            return [document.querySelector('#ok-rows input').value,advice.textContent,advice.hidden];
+            return [document.querySelector('#ok-rows input').value,document.querySelector('#ok-rows tr:last-child').querySelectorAll('input')[1].value];
         }""")
-        if imported[0]!="2.2" or "Raise unemployment" not in imported[1] or imported[2]:
-            return "miss", "Okun dated paste and unemployment advice", imported
-        box.locator("#ok-advice").click()
-        if not box.locator("#ok-rows tr").last.locator("input").nth(1).evaluate("el=>el===document.activeElement"):
-            return "miss", "Okun advice should focus the affected forecast", None
+        if imported!=["2.2","2"]:
+            return "miss", "Okun dated paste", imported
+        if case.get("checkNoOkunAdvice") and box.locator("#ok-advice").count():
+            return "miss", "Unexpected standalone unemployment advice", None
         page.evaluate("""()=>Object.defineProperty(navigator.clipboard,'writeText',{
             configurable:true,value:async text=>{window.okunCopiedTable=text;}
         })""")

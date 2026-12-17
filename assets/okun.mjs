@@ -664,7 +664,6 @@ export function mount(container,snapshot,request,onClose) {
           <strong id="ok-check-title"></strong>
           <div id="ok-gaps"></div>
           <div id="ok-warning"></div>
-          <button type="button" id="ok-advice" hidden></button>
         </div>
         <details id="ok-trend" hidden>
           <summary>Unemployment fit</summary>
@@ -900,12 +899,9 @@ export function mount(container,snapshot,request,onClose) {
     field.setAttribute("aria-description",explanation);
     return true;
   }
-  function showAdvice(values,result,history,closing,beta) {
+  function showAdvice(values,result,history,beta) {
     const from=Number(start.value);
-    const advice=get("advice");
     const isAnnualized=annualized();
-    let biggest=null;
-    let terminal=null;
     get("trend-rows").innerHTML=Array.from(rows.rows,(row,i)=>{
       const q=from+i+1;
       const [growth,input]=values[i]??[];
@@ -931,28 +927,10 @@ export function mount(container,snapshot,request,onClose) {
         const gStarDelta=delta!==null && Number.isFinite(gStar)?gdpGrowthAdjustment(gStar,-delta,beta,true):null;
         markAdjustment(potentialGrowth,gStar,gStarDelta);
       }
-      if (actionable) {
-        const entry={q,delta};
-        if (!biggest || Math.abs(delta)>Math.abs(biggest.delta)) biggest=entry;
-        if (q===closing) terminal=entry;
-      }
       if (!Number.isFinite(fitted)) return "";
       return "<tr><th scope='row'>"+quarter(q)+"</th><td>"+(input===null?"—":fmt(input))+
         "</td><td>"+fmt(fitted)+"</td><td>"+(actionable?signed(delta):"—")+"</td></tr>";
     }).join("");
-    const suggestion=terminal??biggest;
-    advice.hidden=!suggestion;
-    if (!suggestion) return;
-    const {q,delta}=suggestion;
-    advice.textContent=quarter(q)+" · "+(delta>0?"Raise":"Lower")+" unemployment "+
-      Math.abs(delta).toFixed(2)+" pp to match the fit";
-    advice.onclick=()=>{
-      const row=rows.rows[q-from-1];
-      if (!row) return;
-      const input=fields(row)[1];
-      input.focus();
-      input.select();
-    };
   }
   function prepareExport(values,result,points) {
     get("copy").disabled=!result;
@@ -1078,7 +1056,7 @@ export function mount(container,snapshot,request,onClose) {
         if (document.activeElement!==input) input.value=input.dataset.display;
       }
     });
-    showAdvice(values,result,history,closing,beta);
+    showAdvice(values,result,history,beta);
     let message="";
     if (pasteError) message=pasteError;
     else if (!Number.isFinite(beta) || beta<=0) message="The Okun coefficient must be positive.";

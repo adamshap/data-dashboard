@@ -325,7 +325,7 @@ def check(browser, root, width, screenshots):
     last_ur.fill("4.6")
     expect(panel.locator("#ok-check-title")).to_contain_text("Unemployment gap remains open")
     expect(panel.locator("#ok-gaps")).to_contain_text("+0.40 pp")
-    expect(panel.locator("#ok-advice")).to_contain_text("Lower unemployment 0.40 pp")
+    expect(panel.locator("#ok-advice")).to_have_count(0)
     expect(last_ur).to_have_accessible_description("Too high by 0.40 pp. Implied value 4.20%.")
     expect(last_ur.locator("xpath=ancestor::td[1]").locator(".ok-adjustment-label")).to_have_text("Too high")
     expect(last_gdp.locator("xpath=ancestor::td[1]").locator(".ok-adjustment-label")).to_have_text("Too high")
@@ -505,12 +505,12 @@ def check(browser, root, width, screenshots):
     paste("Quarter\tGDP growth\tUnemployment\n"+"\n".join(reversed(dated)))
     expect(first).to_have_value("2.13")
     expect(last_ur).to_have_value("3.5")
-    expect(panel.locator("#ok-advice")).to_contain_text("Raise unemployment")
+    expect(panel.locator("#ok-advice")).to_have_count(0)
     expect(last_ur).to_have_accessible_description("Too low by 0.70 pp. Implied value 4.20%.")
     expect(last_ur.locator("xpath=ancestor::td[1]").locator(".ok-adjustment-label")).to_have_text("Too low")
     expect(last_gdp.locator("xpath=ancestor::td[1]").locator(".ok-adjustment-label")).to_have_text("Too low")
     assert panel.locator(".ok-unemployment:has(input[readonly])[data-adjustment]").count()==0
-    panel.locator("#ok-advice").click()
+    last_ur.focus()
     expect(last_ur).to_be_focused()
     expect(last_ur.locator("xpath=ancestor::td[1]").locator(".ok-adjustment-detail")).to_be_visible()
     if screenshots:
