@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <title>EconHeatmap</title>
+  <rect width="16" height="16" rx="3" fill="#102c45"/>
+  <path fill="#9adcf3" d="M1 1h4v4H1zM6 6h4v4H6zM11 11h4v4h-4z"/>
+  <path fill="#4298d2" d="M1 6h4v4H1zM6 11h4v4H6z"/>
+  <path fill="#2365aa" d="M1 11h4v4H1z"/>
+  <path fill="#ffbf62" d="M6 1h4v4H6zM11 6h4v4h-4z"/>
+  <path fill="#ff5742" d="M11 1h4v4h-4z"/>
+</svg>
