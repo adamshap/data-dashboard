@@ -25,6 +25,19 @@ def validate_industry_inputs(root):
                     raise ValueError(f'{measure} {horizon}-month forecast missing {key} for {month}')
 
 
+def validate_gdp_target_alignment(root):
+    from datetime import date
+    from gdp_targets import gdp_targets
+
+    data = json.loads((root/"spending-data.json").read_bytes())
+    _, names = GROUPS["activity"]
+    forecasts = [json.loads((root/name).read_bytes()) for name in names]
+    as_of = max(date.fromisoformat(forecast["as_of"]) for forecast in forecasts)
+    for name, forecast, target in zip(names,forecasts,gdp_targets(data,as_of),strict=True):
+        if forecast["target_quarter"] != target:
+            raise ValueError(f"{name} must target {target} after the latest BEA GDP release")
+
+
 def validate(root,group=None):
     root=Path(root)
     for name in ([group] if group else GROUPS):
@@ -41,5 +54,7 @@ if __name__=='__main__':
     args=parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     validate(root,args.group)
+    if args.group in (None, 'activity'):
+        validate_gdp_target_alignment(root)
     if args.group in (None, 'inflation'):
         validate_industry_inputs(root)

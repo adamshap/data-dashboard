@@ -65,6 +65,38 @@ class DetailTests(unittest.TestCase):
         self.assertAlmostEqual(sum(record["importance"].values()), 1.)
         self.assertEqual(record["target_period"], record["history"][-1]["target_period"])
 
+    def test_every_dial_restarts_when_its_own_forecast_target_rolls(self):
+        from dial_details import family, gdp_history, model_versions
+        root = Path(__file__).resolve().parents[2]
+        baseline = json.loads((root/"automation/dial-baseline.json").read_bytes())
+        versions = model_versions(root)
+        week = gdp_history()
+        self.assertEqual(versions["activity-barometer"],week["readings"]["activity-barometer"]["modelVersion"])
+        for key,replay in week["forwardReleaseReplay"].items():
+            self.assertEqual(versions[key],replay["modelVersion"])
+        self.assertEqual(len(baseline["readings"]),18)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"details.json"
+            for key,record in baseline["readings"].items():
+                with self.subTest(key=key):
+                    target = record["period"]
+                    late_year = target[:4]+"Q4" if "Q" in target else target[:4]+"-12"
+                    new_year = str(int(target[:4])+1)+("Q1" if "Q" in target else "-01")
+                    seed = dict(date=target,period=late_year,value=2.3,modelVersion=versions[family(key)],
+                                drivers=[],terms={},releases={"input":"2026-12-12"})
+                    pubs = [["2026-12-13T12:00:00Z",2.3],["2026-12-16T12:00:00Z",2.3]]
+                    archived = dict(seed,updates=pubs)
+                    rolled = dict(seed,updates=[],period=new_year,releases={"input":"2026-12-17"})
+                    path.write_text(json.dumps({key:rolled}),encoding="utf-8")
+                    carry_forward(path,{key:archived})
+                    latest = json.loads(path.read_bytes())[key]
+                    self.assertEqual(latest["period"],new_year)
+                    self.assertEqual(len(latest["updates"]),1)
+                    self.assertEqual(latest["updates"][0][1],2.3)
+                    self.assertFalse(latest.get("earlierSegments"))
+                    self.assertFalse(latest["drivers"])
+                    self.assertFalse(latest.get("dataComparison"))
+
     def test_data_release_vs_technical_correction(self):
         from dial_details import inflation_releases
         earlier, later = "2026-12-15T14:00:00Z","2026-12-15T17:00:00Z"

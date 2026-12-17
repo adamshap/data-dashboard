@@ -110,14 +110,14 @@ class GDPNowcastTests(unittest.TestCase):
         with patch('gdp_nowcast.archive'), patch('gdp_nowcast.first_releases',return_value=(labels,available)), \
              patch('gdp_release_nowcast.atlanta_forecasts',return_value=pd.DataFrame(rows)), \
              patch('gdp_release_nowcast.survey_history',return_value=pd.DataFrame(surveys)):
-            self.assertIsNone(pending_release_forecast({},first.replace(day=28),lambda:calendar,lambda _:b'GDPNow'))
-            forecast=pending_release_forecast({},first,lambda:calendar,lambda _:b'GDPNow')
+            self.assertIsNone(pending_release_forecast({},first.replace(day=28),str(target),lambda:calendar,lambda _:b'GDPNow'))
+            forecast=pending_release_forecast({},first,str(target),lambda:calendar,lambda _:b'GDPNow')
         self.assertEqual(forecast['target_period'],'2026Q4')
         self.assertEqual(forecast['target_period'],str(target))
         self.assertEqual(forecast['input_vintage'],'2026-10-29')
         self.assertEqual(forecast['value'],3.)
 
-    def test_keeps_prior_quarter_until_the_scheduled_advance_release(self):
+    def test_keeps_prior_quarter_until_the_advance_estimate_arrives(self):
         vintage_calendar=(
             'BEGIN:VEVENT\nSUMMARY:GDP (Advance Estimate)\\, 4th Quarter and Year 2026\n'
             'DTSTART;TZID=America/New_York:20270128T083000\nEND:VEVENT\n'
@@ -129,11 +129,13 @@ class GDPNowcastTests(unittest.TestCase):
         available=pd.Series({target:pd.Period('2027-02',freq='M')})
         with patch('gdp_nowcast.archive'), patch('gdp_nowcast.first_releases',return_value=(labels,available)), \
              patch('gdp_nowcast.late_nowcast',return_value={'target_period':str(target)}) as late:
-            forecast=pending_release_forecast({},before,lambda:vintage_calendar,lambda _:b'GDPNow')
+            forecast=pending_release_forecast({},before,str(target),lambda:vintage_calendar,lambda _:b'GDPNow')
             self.assertEqual(forecast['target_period'],str(target))
             self.assertEqual(late.call_args.args[3:],(before,target,labels,2020))
-            self.assertIsNone(pending_release_forecast({},after,lambda:vintage_calendar))
-            late.assert_called_once()
+            held = pending_release_forecast({},after,str(target),lambda:vintage_calendar,lambda _:b'GDPNow')
+            self.assertEqual(held['target_period'],str(target))
+            self.assertIsNone(pending_release_forecast({},after,str(target+1),lambda:vintage_calendar))
+            self.assertEqual(late.call_count,2)
 
     def test_training_uses_completed_release_months_and_excludes_2020(self):
         periods=['2019-12','2020-12','2021-09','2022-12','2022-11']

@@ -16,7 +16,7 @@ import spending as sp
 class SpendingTests(unittest.TestCase):
     def test_signed_bea_flows_and_data_center_history(self):
         dates=pd.period_range('2020Q1','2023Q4',freq='Q').asfreq('M','end')
-        def table(raw,sheet,codes):
+        def table(raw,sheet,codes,**kwargs):
             if sheet=='T10102-Q':
                 values={'A191RL':2.3,'DPCERY':2.0,'A006RY':0.5,'A822RY':0.2,'A019RY':-0.4}
                 return {code:pd.Series(values[code],index=dates) for code in codes},'2024-01-25'
@@ -39,6 +39,28 @@ class SpendingTests(unittest.TestCase):
         self.assertTrue(centers['benchmark_unavailable'])
         self.assertEqual(str(centers['_levels'].index[0]),'2020-03')
         self.assertEqual(centers['code'],'LB001282')
+
+    def test_advance_gdp_can_publish_with_the_previous_quarter_gdi(self):
+        dates=pd.period_range("2023Q1","2026Q4",freq="Q")
+        frame=pd.DataFrame(None,index=range(9),columns=range(len(dates)+3),dtype=object)
+        frame.iloc[4,0]="Data published January 28, 2027"
+        frame.iloc[7,3:]=list(map(str,dates))
+        frame.iloc[8,2]="A261RX"
+        frame.iloc[8,3:]=[*range(100,100+len(dates)-1),None]
+        with patch.object(pd,"read_excel",return_value=frame):
+            with self.assertRaisesRegex(ValueError,"Missing recent BEA"):
+                sp.bea_table(b"fixture","T10706-Q",["A261RX"])
+            table, stamp=sp.bea_table(b"fixture","T10706-Q",["A261RX"],allow_pending_last=True)
+        self.assertEqual(str(table["A261RX"].index[-1]),"2026-09")
+        self.assertEqual(stamp,"2027-01-28")
+        items=[dict(id="real_gdp",source="BEA · Real GDP",source_period="2026 Q4",source_release_date=stamp),
+               dict(id="real_gdi",source="BEA · Real GDP",source_period="2026 Q3",source_release_date=stamp)]
+        with patch.object(sp,"datetime") as clock:
+            clock.now.return_value=datetime(2027,1,28,14,tzinfo=timezone.utc)
+            releases,errors=sp.release_dates(items,{})
+        self.assertFalse(errors)
+        self.assertEqual(releases["BEA · Real GDP"]["period"],"2026 Q4")
+        self.assertEqual(releases["BEA · Real GDP"]["date"],stamp)
 
     def test_production_and_utilization_have_distinct_units_and_no_interpolation(self):
         frame=pd.DataFrame({'observation_date':['2016-01-01','2016-02-01','2016-03-01']})

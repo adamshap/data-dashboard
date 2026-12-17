@@ -16,6 +16,7 @@ from barometer import atomic_json
 from gdp_consensus import indicator_weights, FILES, FEATURES, archive, download, features, first_releases
 from gdp_release_nowcast import EASTERN, GDPNOW_URL, advance_releases, late_nowcast
 from gdp_survey import survey_history
+from gdp_targets import gdp_targets
 from release_calendar import download_calendar
 from spending import fetch
 
@@ -127,25 +128,18 @@ def build(raw, version, cbo, as_of, late=None):
     return result
 
 
-def pending_release_forecast(raw, now, calendar=download_calendar, fetch_gdpnow=fetch):
-    origin=pd.Period(now.date(),freq='M')
-    current=origin.asfreq('Q')
-    previous=current-1
-    labels, available=first_releases(raw,archive(raw,FILES['gdp']))
-    schedule=advance_releases(calendar())
-    prior_release=schedule.get(previous)
-    confirmed_prior=previous in available.index and available.at[previous]<origin
-    if not confirmed_prior and prior_release is None:
-        raise ValueError(f'No BEA advance GDP release is scheduled for {previous}')
-    if not confirmed_prior and now<prior_release:
-        target,release=previous,prior_release
-    else:
-        target,release=current,schedule.get(current)
-        if release is None or now>=release:
-            return None
-    forecast=late_nowcast(raw,fetch_gdpnow(GDPNOW_URL),release,now,target,labels,EXCLUDED_YEAR)
-    if forecast is None and target==previous:
-        raise ValueError(f'The late GDP nowcast needs published consensus and GDPNow for {target}')
+def pending_release_forecast(raw, now, target_quarter, calendar=download_calendar, fetch_gdpnow=fetch):
+    current = pd.Period(now.date(),freq="Q")
+    target = pd.Period(target_quarter,freq="Q")
+    release = advance_releases(calendar()).get(target)
+    if release is None:
+        if target < current:
+            raise ValueError(f"No BEA advance GDP release is scheduled for {target}")
+        return None
+    labels,_ = first_releases(raw,archive(raw,FILES["gdp"]))
+    forecast = late_nowcast(raw,fetch_gdpnow(GDPNOW_URL),release,now,target,labels,EXCLUDED_YEAR)
+    if forecast is None and target != current:
+        raise ValueError(f"The late GDP nowcast needs published consensus and GDPNow for {target}")
     return forecast
 
 
@@ -162,13 +156,15 @@ def run(destination,cache=None,as_of=None,rebuild=False):
     as_of = now.date()
     version = json.loads((ROOT/'spending-manifest.json').read_bytes())['version']
     raw = download(cache)
-    late = pending_release_forecast(raw,now)
+    spending = json.loads((ROOT/"spending-data.json").read_bytes())
+    target, _, _ = gdp_targets(spending,as_of)
+    late = pending_release_forecast(raw,now,target)
     from activity_barometer import load_potential
     cbo = load_potential()
     source = hashlib.sha256(b''.join(raw.values())+as_of.isoformat().encode()+version.encode()+
                             json.dumps(cbo,sort_keys=True).encode()+json.dumps(late,sort_keys=True).encode()+
                             Path(__file__).read_bytes())
-    for filename in ('gdp_consensus.py','gdp_survey.py','gdp_release_nowcast.py','release_calendar.py'):
+    for filename in ('gdp_consensus.py','gdp_survey.py','gdp_release_nowcast.py','release_calendar.py','gdp_targets.py'):
         source.update(Path(__file__).with_name(filename).read_bytes())
     fingerprint = source.hexdigest()
     path = destination/'activity-barometer.json'
@@ -177,6 +173,8 @@ def run(destination,cache=None,as_of=None,rebuild=False):
     if not rebuild and prior.get('source_sha256')==fingerprint:
         return
     results = build(raw,version,cbo,as_of,late)
+    if results["target_quarter"] != target:
+        raise ValueError(f"GDP nowcast target must match the confirmed release calendar for {target}")
     results['source_sha256'] = fingerprint
     (destination/'automation').mkdir(parents=True,exist_ok=True)
     atomic_json(destination/'automation/activity-potential.json',cbo)

@@ -291,7 +291,7 @@ def sentiment(key,name,source,values,definition,horizon='Sentiment index'):
         through=str(last),definition=definition,frequency='Monthly',_rates={**{h:missing for h in ('monthly','annualized','three','six','year')},'reported':values})
 
 
-def bea_table(raw,sheet,codes):
+def bea_table(raw,sheet,codes, *, allow_pending_last=False):
     frame=pd.read_excel(BytesIO(raw),sheet_name=sheet,header=None)
     header=frame.iloc[7]
     quarterly=sheet.endswith('-Q')
@@ -314,9 +314,13 @@ def bea_table(raw,sheet,codes):
         parsed=[pd.Series(pd.to_numeric(row[columns],errors='coerce').to_numpy(),index=dates,dtype=float) for _,row in rows.iterrows()]
         if any(not s.equals(parsed[0]) for s in parsed[1:]):raise ValueError('Conflicting BEA aggregate: '+code)
         values=parsed[0].dropna()
-        if values.empty or values.index[-1]!=dates[-1] or parsed[0].iloc[-12:].isna().any():raise ValueError('Missing recent BEA real values: '+code)
-        # Trimming leading unavailable years does not fill interior gaps.
-        panel[code]=parsed[0].loc[values.index[0]:]
+        if values.empty:raise ValueError('Missing recent BEA real values: '+code)
+        last=values.index[-1]
+        pending = allow_pending_last and quarterly and last == dates[-2]
+        if (last != dates[-1] and not pending) or parsed[0].loc[:last].iloc[-12:].isna().any():
+            raise ValueError('Missing recent BEA real values: '+code)
+        # Some income-side tables have no entry for the advance GDP quarter.
+        panel[code]=parsed[0].loc[values.index[0]:last]
     return panel,published
 
 
@@ -430,7 +434,7 @@ def parse_gdp_contributions(raw):
 def parse_gdp(raw):
     result=[]
     for sheet,specs in [('T10106-Q',GDP_SPECS),('T10406-Q',OVERVIEW_SPECS),('T10706-Q',INCOME_OUTPUT_SPECS)]:
-        panel,published=bea_table(raw,sheet,[s[2] for s in specs])
+        panel,published=bea_table(raw,sheet,[s[2] for s in specs],allow_pending_last=sheet=="T10706-Q")
         for key,name,code,family in specs:
             extra=''
             if key.startswith('real_import'):extra=' Imports measure domestic purchases from abroad, not foreign demand for U.S. output; imports are subtracted in GDP accounting.'
@@ -610,6 +614,10 @@ def release_dates(items,previous,downloader=fetch):
         return at,url
     for s in items:groups.setdefault(s['source'],[]).append(s)
     for source,members in groups.items():
+        if source=="BEA · Real GDP":
+            headline=next((m for m in members if m["id"]=="real_gdp"),None)
+            if headline:
+                members=[m for m in members if m["source_period"]==headline["source_period"]]
         periods={s.get('source_period') or s.get('source_as_of') or s['through'] for s in members}
         try:
             if len(periods)!=1:raise ValueError('Source series vintages disagree')

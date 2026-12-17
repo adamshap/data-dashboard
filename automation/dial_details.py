@@ -17,14 +17,14 @@ def model_versions(root):
     # or fitted weights. Scheduled data updates should not restart the chart.
     gdp = ("gdp_consensus.py", "gdp_survey.py")
     forward_gdp = gdp + ("gdp_forward.py", "gdp_monthly_claims.py", "gdp_activity_releases.py",
-                         GDP_ACTIVITY_PARAMETERS)
+                         GDP_ACTIVITY_PARAMETERS, "gdp_targets.py")
     labor = ("labor_barometers.py", "model_input_order.py", "activity_barometer.py")
     sources = {
         "monthly": ("pce_nowcast.py", "pce_components.py", "inflation_bridge_inputs.py",
                     "pce_wti.py", "industry_ppi.py", "inflation_breadth_ids.py"),
         "forward": ("barometer.py", "barometer-config.json",
                     "pce_wti.py", "industry_ppi.py", "inflation_breadth_ids.py"),
-        "activity-barometer": gdp + ("gdp_nowcast.py", "gdp_release_nowcast.py"),
+        "activity-barometer": gdp + ("gdp_nowcast.py", "gdp_release_nowcast.py", "gdp_targets.py"),
         "gdp-forecast-barometer": forward_gdp,
         "gdp-year-forecast-barometer": forward_gdp + ("gdp_year_forecast.py",),
         "employment-barometer": labor + ("employment_barometer.py",),
@@ -51,6 +51,11 @@ def model_versions(root):
         # The current-quarter GDP blend starts earlier with the same estimator.
         # The GDPNow input change starts its own segment in forecast_updates.
         "0a5dacdad09f15831a62": "f2273ca0c8f81d216edb",
+        # The BEA-confirmed rollover changes the target clock, not the
+        # coefficients or the comparability of the active forecast window.
+        "a1eaaf0c1fed64c57747": "f2273ca0c8f81d216edb",
+        "a8170c4b4eda2983c23c": "a165e395b3039984566f",
+        "225905ea44aea05d1a41": "761a4041a7671e1247b9",
     }
     versions = {key:digest(key, files) for key,files in sources.items()}
     return {key:compatible_builds.get(version,version) for key,version in versions.items()}

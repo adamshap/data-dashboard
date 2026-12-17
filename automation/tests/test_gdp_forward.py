@@ -12,12 +12,67 @@ import pandas as pd
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from dial_details import carry_forward
-from gdp_forward import CALIBRATION, inputs_at
+from gdp_forward import CALIBRATION, inputs_at, live_consensus
 from gdp_activity_releases import QUARTERLY, REPORTED, SERIES, archived_signal, load_activity, momentum, released_signals
 from gdp_monthly_claims import api_observations, checked_month, claims_measure, load_months
+from gdp_targets import gdp_targets
+from gdp_year_forecast import four_quarter_growth
+from validate_barometers import validate_gdp_target_alignment
 
 
 class ForwardGDP(unittest.TestCase):
+    def test_gdp_release_rolls_all_horizons_only_after_the_new_quarter_is_confirmed(self):
+        def snapshot(month, period, stamp):
+            return dict(dates=[month],series=[dict(id="real_gdp",frequency="Quarterly",
+                        source="BEA",through=month,levels=[100.])],
+                        source_releases={"BEA":dict(period=period,date=stamp)})
+        late_january = date(2027,1,28)
+        before = snapshot("2026-09","2026 Q3","2026-12-22")
+        after = snapshot("2026-12","2026 Q4","2027-01-28")
+        self.assertEqual(gdp_targets(before,date(2026,12,31)),("2026Q4","2027Q1","2027Q4"))
+        self.assertEqual(gdp_targets(before,late_january),("2026Q4","2027Q1","2027Q4"))
+        self.assertEqual(gdp_targets(after,late_january),("2027Q1","2027Q2","2028Q1"))
+        revised = snapshot("2026-12","2026 Q4","2027-02-25")
+        self.assertEqual(gdp_targets(revised,date(2027,2,25)),("2027Q1","2027Q2","2028Q1"))
+        with self.assertRaisesRegex(ValueError,"verified BEA"):
+            gdp_targets(snapshot("2026-12","2026 Q3","2026-12-22"),late_january)
+        with self.assertRaisesRegex(ValueError,"verified BEA"):
+            gdp_targets(after,date(2027,1,27))
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root/"spending-data.json").write_text(json.dumps(after),encoding="utf-8")
+            models = ("activity-barometer.json","gdp-forecast.json","gdp-year-forecast.json")
+            for name,target in zip(models,gdp_targets(after,late_january),strict=True):
+                (root/name).write_text(json.dumps(dict(as_of=str(late_january),target_quarter=target)),encoding="utf-8")
+            validate_gdp_target_alignment(root)
+            (root/models[-1]).write_text(json.dumps(dict(as_of=str(late_january),target_quarter="2027Q4")),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"gdp-year-forecast.*2028Q1"):
+                validate_gdp_target_alignment(root)
+
+    def test_live_survey_uses_the_new_fixed_four_quarter_window(self):
+        rows = []
+        for edition,released,rates in (
+            ("2026Q4",date(2026,11,13),[1.,2.,3.,4.,5.]),
+            ("2027Q1",date(2027,2,12),[2.,4.,6.,8.,10.]),
+        ):
+            survey = pd.Period(edition,freq="Q")
+            rows.extend(dict(survey=survey,released=released,target=survey+i,consensus=number)
+                        for i,number in enumerate(rates))
+        surveys = pd.DataFrame(rows)
+        rollover_day = date(2027,1,28)
+        first = live_consensus(surveys,rollover_day,pd.Period("2027Q2","Q"),False)
+        self.assertEqual(first.consensus,3.)
+        new_year_target = pd.Period("2028Q1","Q")
+        extended = live_consensus(surveys,rollover_day,new_year_target,True)
+        self.assertEqual(extended.consensus,four_quarter_growth([3.,4.,5.,5.]))
+        self.assertTrue(extended.consensus_extended)
+        self.assertEqual(extended.released,date(2026,11,13))
+        refreshed = live_consensus(surveys,date(2027,2,12),new_year_target,True)
+        self.assertEqual(refreshed.consensus,four_quarter_growth([4.,6.,8.,10.]))
+        self.assertFalse(refreshed.consensus_extended)
+        self.assertEqual(refreshed.target,extended.target)
+
     def test_activity_inputs_require_matching_dated_releases_and_drop_stale_values(self):
         months = pd.period_range("2025-06","2026-12",freq="M")
         dates = [str(month) for month in months]

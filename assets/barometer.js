@@ -200,7 +200,8 @@
       if (!expected || (!movement.open && (!history.open || updates.hidden))) return;
       body.textContent=updates.textContent="Loading…";
       try {
-        const matches=r=>r && r.date===expected.date && Math.abs(r.value-expected.value)<=1e-6 && Math.abs(r.updates?.at(-1)?.[1]-r.value)<=1e-6;
+        const matches=r=>r && r.date===expected.date && r.period===expected.period &&
+          Math.abs(r.value-expected.value)<=1e-6 && Math.abs(r.updates?.at(-1)?.[1]-r.value)<=1e-6;
         const request=readDetails();
         let row=(await request)[expected.key];
         if (expected!==current) return;
@@ -276,13 +277,13 @@
       if (movement.open) populate();
       else if (!history.contains(movement)) history.append(movement);
     });
-    return (key,date,value)=>{
-      if (current?.key===key && current.date===date && current.value===value) return;
+    return (key,date,value,period)=>{
+      if (current?.key===key && current.date===date && current.value===value && current.period===period) return;
       // Closed disclosures can become visible before the browser dispatches toggle.
       // Discard the previous measure immediately, even while History is collapsed.
       updates.replaceChildren();
       body.replaceChildren();
-      current=Number.isFinite(value)?{key,date,value}:null;
+      current=Number.isFinite(value)?{key,date,value,period}:null;
       if (current) populate();
       else movement.open=false;
     };
@@ -611,7 +612,7 @@
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
         measureName() + " · monthly annualized";
       historyData = estimate?.history || [];
-      updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly);
+      updateControls(selectedMeasure()+"/now",estimate?.period,estimate?.monthly,estimate?.period);
       root.querySelector(".barometer-history").hidden = !historyData.length;
       if (historyData.length) renderHistory(historyData);
     }
@@ -708,7 +709,8 @@
       }
       root.querySelector(".barometer-instrument").removeAttribute("hidden");
       if (gdp) {
-        const detail = "Survey consensus "+displayValue(result.consensus)+
+        const reference = result.consensus_extended ? "Survey-based projection" : "Survey consensus";
+        const detail = reference+" "+displayValue(result.consensus)+
           (result.input_vintage ? ". Atlanta Fed GDPNow update "+result.input_vintage : "");
         root.querySelector(".barometer-reading").setAttribute("title",detail);
         const dial = root.querySelector(".barometer-dial");
@@ -717,7 +719,9 @@
       root.querySelector(".barometer-status").hidden = true;
       root.querySelector(".barometer-history").hidden = false;
       historyData = result.history;
-      updateControls(inflation?measure+"/"+horizon:root.id,historyData.at(-1).date,latestValue);
+      const latest = historyData.at(-1);
+      updateControls(inflation?measure+"/"+horizon:root.id,latest.date,latestValue,
+                     latest.target_period ?? latest.target_end ?? latest.date);
       renderHistory(historyData);
       publishImportance(root, result.importance);
       root.querySelector(".barometer-instrument").setAttribute("data-reading-ready","");
