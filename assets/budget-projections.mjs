@@ -20,23 +20,37 @@ async function readFile(file, version) {
 
 async function decodeFile(response,version) {
   if (!response.ok) throw Error("Projection archive unavailable (HTTP " + response.status + ")");
-  if (!version) return response.json();
+  if (!version) {
+    const index = await response.json();
+    if (!index || !Object.keys(index).length || Object.values(index).some(r=>!r?.file || !r.version))
+      throw new TypeError("Incomplete budget projection index");
+    return index;
+  }
   const bytes = new Uint8Array(await response.arrayBuffer());
   const body = bytes[0]===31 && bytes[1]===139
     ? new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))
     : new Blob([bytes]).stream();
-  return new Response(body).json();
+  const decoded = await new Response(body).arrayBuffer();
+  if (globalThis.crypto?.subtle) {
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",decoded));
+    const revision = Array.from(hash.slice(0,8),b=>b.toString(16).padStart(2,"0")).join("");
+    if (revision !== version) throw new TypeError("Budget projection release mismatch");
+  }
+  const rows = JSON.parse(new TextDecoder().decode(decoded));
+  if (!Array.isArray(rows) || !rows.length) throw new TypeError("Incomplete budget projection archive");
+  return rows;
 }
 
 async function archive(index, vintage) {
   const info = index[vintage];
   if (!info) return [];
-  if (!cache.has(vintage)) {
-    const request = readFile(info.file, info.version).catch(error=>{cache.delete(vintage);throw error;});
-    cache.set(vintage, request);
+  const key = vintage + ":" + info.version;
+  if (!cache.has(key)) {
+    const request = readFile(info.file, info.version).catch(error=>{cache.delete(key);throw error;});
+    cache.set(key, request);
     if (cache.size > 8) cache.delete(cache.keys().next().value);
   }
-  return cache.get(vintage);
+  return cache.get(key);
 }
 
 function vintageRequests(text, agency) {

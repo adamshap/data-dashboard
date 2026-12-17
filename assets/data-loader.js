@@ -7,17 +7,22 @@
     // Pages can briefly serve HTML before its content-addressed JSON reaches
     // every edge. Retry a missing release asset with a fresh cache key.
     const versioned=/^assets\/data\/[a-f0-9]{24}\.json$/.test(url);
-    const attempts=versioned || cache==="no-store" ? 3 : 2;
+    // The CBO/OMB index and its versioned archives may arrive at different
+    // times. Preserve the requested vintage when bypassing an edge cache.
+    const projection=/(?:^|\/)projection-data\/(?:index\.json|(?:cbo|omb)-[\d-]+\.json\.gz)(?:\?|$)/.test(String(url));
+    const attempts=versioned || projection || cache==="no-store" ? 3 : 2;
     let missing=false;
     for (let attempt=0;attempt<attempts;attempt++) {
       try {
-        const response=await fetch(missing ? url+"?retry="+Date.now() : url,{
+        const refresh=missing || (projection && attempt>0);
+        const request=refresh ? url+(String(url).includes("?") ? "&" : "?")+"retry="+Date.now() : url;
+        const response=await fetch(request,{
           cache:attempt && cache!=="no-store" ? "reload" : cache,
           signal:globalThis.AbortSignal?.timeout?.(20000)
         });
         if (response.ok) return await decode(response);
         const error=Error("Data unavailable (HTTP "+response.status+")");
-        missing=versioned && response.status===404;
+        missing=(versioned || projection) && response.status===404;
         error.retry=missing || [408,429,500,502,503,504].includes(response.status);
         throw error;
       } catch (error) {

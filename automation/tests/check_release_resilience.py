@@ -14,7 +14,7 @@ def interrupt(page, url, count, status=404):
     def respond(route):
         attempts.append(route.request.url)
         if len(attempts) <= count:
-            route.fulfill(status=status, body="Waiting for release")
+            route.fulfill(status=status, body=b"[]" if status == 200 else b"Waiting for release")
         else:
             route.fallback()
 
@@ -72,6 +72,10 @@ def check_auxiliary(browser, root, resource, request, expected, status, failures
         previous = page.evaluate("() => [...selected]")
         result = page.evaluate(SNAPSHOT, request)
         assert len(attempts) == attempts_expected, (resource, status, attempts)
+        if resource.startswith("projection-data/") and len(attempts) > 1:
+            assert all("retry=" in url for url in attempts[1:]), attempts
+            if resource.endswith(".gz"):
+                assert "?v=" in attempts[0] and all(url.startswith(attempts[0]+"&") for url in attempts[1:])
         if attempts_expected > failures:
             assert not result["error"] and not check_result(result, expected), (resource, result)
         else:
@@ -102,7 +106,14 @@ def main():
             check(browser, root, "dial", "barometer-quarter.json", 2)
             check(browser, root, "outage", primary, 100)
             cases = json.loads(Path(__file__).with_name("chart_genie_requests.json").read_bytes())
+            for resource, request, status in (
+                ("projection-data/cbo-2026-02.json.gz", "compare CBO and OMB GDP growth projections", 404),
+                ("projection-data/omb-2025.json.gz", "show OMB GDP projections from FY2025", 200),
+            ):
+                expected = next(c["result"] for c in cases if c["request"] == request)
+                check_auxiliary(browser, root, resource, request, expected, status, 2, 3)
             for resource, request in (
+                ("projection-data/index.json", "what is the CBO debt to GDP forecast?"),
                 ("assets/chicago-fed-labor-probabilities.json", "chigaco fed unememployment histogarm fianl Nov '26"),
                 ("treasury-curves.json", "show treasury yield curve"),
             ):
