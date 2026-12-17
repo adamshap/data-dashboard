@@ -1,1 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="0" y="0" width="16" height="16" fill="#102c45" rx="0"></rect><rect x="0.8" y="0.8" width="3" height="3" fill="#f7f8f7" rx="0"></rect><rect x="4.6" y="0.8" width="3" height="3" fill="#f4d6c7" rx="0"></rect><rect x="8.4" y="0.8" width="3" height="3" fill="#e29784" rx="0"></rect><rect x="12.2" y="0.8" width="3" height="3" fill="#b14244" rx="0"></rect><rect x="0.8" y="4.6" width="3" height="3" fill="#c7dce8" rx="0"></rect><rect x="4.6" y="4.6" width="3" height="3" fill="#f7f8f7" rx="0"></rect><rect x="8.4" y="4.6" width="3" height="3" fill="#f4d6c7" rx="0"></rect><rect x="12.2" y="4.6" width="3" height="3" fill="#e29784" rx="0"></rect><rect x="0.8" y="8.4" width="3" height="3" fill="#7eabc9" rx="0"></rect><rect x="4.6" y="8.4" width="3" height="3" fill="#c7dce8" rx="0"></rect><rect x="8.4" y="8.4" width="3" height="3" fill="#f7f8f7" rx="0"></rect><rect x="12.2" y="8.4" width="3" height="3" fill="#f4d6c7" rx="0"></rect><rect x="0.8" y="12.2" width="3" height="3" fill="#2d6ea3" rx="0"></rect><rect x="4.6" y="12.2" width="3" height="3" fill="#7eabc9" rx="0"></rect><rect x="8.4" y="12.2" width="3" height="3" fill="#c7dce8" rx="0"></rect><rect x="12.2" y="12.2" width="3" height="3" fill="#f7f8f7" rx="0"></rect></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33">
+  <rect width="33" height="33" fill="#102c45"/>
+  <rect x="1" y="1" width="7" height="7" fill="#f7f8f7"/>
+  <rect x="9" y="1" width="7" height="7" fill="#f4d6c7"/>
+  <rect x="17" y="1" width="7" height="7" fill="#e29784"/>
+  <rect x="25" y="1" width="7" height="7" fill="#b14244"/>
+  <rect x="1" y="9" width="7" height="7" fill="#c7dce8"/>
+  <rect x="9" y="9" width="7" height="7" fill="#f7f8f7"/>
+  <rect x="17" y="9" width="7" height="7" fill="#f4d6c7"/>
+  <rect x="25" y="9" width="7" height="7" fill="#e29784"/>
+  <rect x="1" y="17" width="7" height="7" fill="#7eabc9"/>
+  <rect x="9" y="17" width="7" height="7" fill="#c7dce8"/>
+  <rect x="17" y="17" width="7" height="7" fill="#f7f8f7"/>
+  <rect x="25" y="17" width="7" height="7" fill="#f4d6c7"/>
+  <rect x="1" y="25" width="7" height="7" fill="#2d6ea3"/>
+  <rect x="9" y="25" width="7" height="7" fill="#7eabc9"/>
+  <rect x="17" y="25" width="7" height="7" fill="#c7dce8"/>
+  <rect x="25" y="25" width="7" height="7" fill="#f7f8f7"/>
+</svg>
