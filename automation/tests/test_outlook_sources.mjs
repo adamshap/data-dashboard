@@ -34,8 +34,13 @@ for (const [source,terms,names] of specs) for (const name of names) for (const s
   assert.ok(!seen.has(text),text);
   const n=seen.size%3;
   seen.add(text);
-  const base=bases[n],after=edit(text,{...base,source:source==="spf"?"ny":"spf"});
-  if (parse(text) || after?.source!==source || after.measure!==base.measure || String(after.terms)!==String(terms)) {
+  const base=bases[n],standalone=parse(text);
+  if (text==="SPF") {
+    assert.deepEqual(standalone,{kind:"spfOutlook",source:"spf",terms:["1Y","5Y","10Y","5y5y"]});
+    continue;
+  }
+  const after=edit(text,{...base,source:source==="spf"?"ny":"spf"});
+  if (standalone || after?.source!==source || after.measure!==base.measure || String(after.terms)!==String(terms)) {
     const key=source+" / "+name+" / "+JSON.stringify(after);
     if(!misses.has(key)) misses.set(key,text);
     continue;
@@ -95,4 +100,13 @@ for (const [text,ids,terms] of [
 const forward=make(parse("SPF 5y5y"));
 assert.deepEqual(forward.bars.map(bar=>bar.forecasts[0].estimate),
   [data.spf_inflation.cpi["5y5y"].estimate,data.spf_inflation.pce["5y5y"].estimate]);
+for (const previous of [undefined,bases[1],parse("quarterly SPF core CPI forecasts")]) {
+  const shortcut=make(parse(" spf ",previous));
+  assert.equal(shortcut.date,data.spf_inflation.survey);
+  assert.deepEqual(shortcut.lines.map(line=>line.id),["cpi","headline"]);
+  assert.deepEqual(shortcut.terms,["1Y","5Y","10Y","5y5y"]);
+  const bars=configuration(shortcut).data.datasets.filter(dataset=>dataset.type==="bar");
+  assert.deepEqual(bars.map(bar=>bar.data.filter(Number.isFinite)),
+    ["cpi","pce"].map(measure=>[1,5,10,"5y5y"].map(term=>data.spf_inflation[measure][term].estimate)));
+}
 console.log(seen.size+" distinct forecast changes passed across CPI, PCE and combined history.");

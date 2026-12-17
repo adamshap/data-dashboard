@@ -93,7 +93,9 @@ function spfTerms(text,core) {
 }
 
 export function spfInflationRequest(text,previous) {
-  const q=sourceTarget(normalize(text));
+  const normalized=normalize(text);
+  if (normalized==="spf") return {kind:"spfOutlook",source:"spf",terms:[...spfLongTerms,"5y5y"]};
+  const q=sourceTarget(normalized);
   if (!aliases.at(-1)[1].test(q) ||
       !/\b(?:cpi|pce|inflation|quarterly|annual|forward|5y5y|3y2y|3y7y)\b/.test(q) ||
       /\b(?:since|from \d{4}|between \d{4}|historical|history|over time|scatter|recession|add|versus|vs|against|compare|accuracy|revisions?|disagreement|uncertainty|dispersion|probabilit(?:y|ies)|error|breakevens?|market|treasury|nowcast|gdp|unemployment|payrolls?|rates? of interest|interest rates?)\b/.test(q))
