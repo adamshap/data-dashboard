@@ -22,10 +22,63 @@ const SFFedFormat = (() => {
   }
   function axes(scales, size) {
     for (const axis of Object.values(scales)) {
-      axis.border={...axis.border,display:true,color:"#555",width:size};
+      axis.border={...axis.border,display:true,color:ink,width:size};
       axis.ticks={...axis.ticks,color:ink};
-      axis.grid={...axis.grid,color:c=>c.tick?.value===0?"#666":"transparent",tickColor:"#777",tickLength:3*size};
+      axis.grid={...axis.grid,color:c=>c.scale.axis==="y" && c.tick?.value===0?ink:"transparent",tickColor:"#777",tickLength:3*size};
     }
+  }
+  function reading(d,v) {
+    const unit=d.unit || "";
+    const n=v.toLocaleString("en-US",{maximumFractionDigits:2});
+    if (unit==="percent") return n+"%";
+    if (unit==="pp") return n+" pp";
+    if (unit==="thousands") return n+"K";
+    if (unit==="millions") return n+"M";
+    if (/^(?:dollars?(?: per barrel)?|usd|usd_per_barrel)$/i.test(unit)) return "$"+n;
+    return n;
+  }
+  function seriesKey(entries,k,top) {
+    return {id:"sfSeriesKey",afterDraw(c) {
+      const {ctx,chartArea:a}=c;
+      ctx.save();
+      ctx.font=12*k+'px "Source Sans",sans-serif';
+      ctx.textBaseline="middle";
+      const ends=[];
+      entries.forEach((d,i)=>{
+        const x=a.left,y=top+(i+.5)*16*k;
+        const bar=d.type==="bar",color=bar?d.backgroundColor:d.borderColor;
+        ctx.fillStyle=ctx.strokeStyle=color;
+        ctx.setLineDash(d.borderDash || []);
+        ctx.lineWidth=2*k;
+        if (bar) ctx.fillRect(x,y-4*k,23*k,8*k);
+        else {ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+23*k,y);ctx.stroke();}
+        ctx.fillStyle=ink;
+        ctx.fillText(d.chartLabel || d.sfLegend || d.label,x+30*k,y,a.width-30*k);
+        const j=d.data.findLastIndex(Number.isFinite);
+        const scale=c.scales[d.yAxisID || "y"];
+        if (j<0 || !scale || d.segment || d.referenceLabel) return;
+        const pos=scale.getPixelForValue(d.data[j]);
+        if (pos<a.top || pos>a.bottom) return;
+        const date=c.data.labels[j];
+        const stamp=/^\d{4}-\d{2}$/.test(date) ? new Date(date+"-01T00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}) : date;
+        ends.push({pos,color,stamp,value:reading(d,d.data[j])});
+      });
+      ends.sort((a,b)=>a.pos-b.pos);
+      const gap=28*k;
+      if (ends.length*gap<=a.height) {
+        ctx.textAlign="center";
+        ctx.font='600 '+11*k+'px "Source Sans",sans-serif';
+        let floor=a.top+gap/2;
+        ends.forEach(({pos,color,stamp,value},i)=>{
+          const y=Math.max(floor,Math.min(pos,a.bottom-(ends.length-i-.5)*gap));
+          floor=y+gap;
+          ctx.fillStyle=color;
+          ctx.fillText(stamp,a.right+37*k,y-6*k,68*k);
+          ctx.fillText(value,a.right+37*k,y+6*k,68*k);
+        });
+      }
+      ctx.restore();
+    }};
   }
   function summary(datasets,labels) {
     const series=datasets.filter(d=>!d.isAnalysis && d.data.some(Number.isFinite));
@@ -60,7 +113,15 @@ const SFFedFormat = (() => {
     const bars=briefing?.kind==="bars";
     const panel=o.plugins.briefingLabels?.panel;
     const stacked=datasets.some(d=>d.stack==="contributions");
+    let projections=0;
     datasets.forEach((d,i)=>{
+      if (d.segment?.borderDash && !d.isAnalysis && !briefing) {
+        if (projections++===1 && d.borderColor===green) d.backgroundColor=d.borderColor=palette[3];
+        if (exporting) {
+          const dash=d.segment.borderDash;
+          d.segment={...d.segment,borderDash:ctx=>dash(ctx)?.map(n=>n*k)};
+        }
+      }
       if (bars) {
         if (panel) {
           const n=briefing.groups.findIndex(g=>[g.label].flat().join(" ")===d.label);
@@ -68,6 +129,7 @@ const SFFedFormat = (() => {
         } else d.backgroundColor=d.data.map((_,j)=>i===datasets.length-1?red:palette[j%palette.length]);
         d.borderColor="#171717";d.borderWidth=k;d.borderSkipped=false;
       } else if ((d.type || config.type)==="bar") {
+        if (d.sfCombo) {d.borderWidth=0;return;}
         d.borderColor=stacked?"#fff":"#171717";d.borderWidth=k*(stacked ? .4 : 1);d.borderSkipped=false;
       } else if (!d.isAnalysis) {
         if (stacked) d.borderColor="#171717";
@@ -93,10 +155,14 @@ const SFFedFormat = (() => {
       }
       return config;
     }
-    const table=summary(datasets,labels);
+    const entries=datasets.filter(d=>d.data.some(Number.isFinite));
+    const key=!stacked && !inflation(datasets) && !guide && entries.length>0 && entries.length<=4 &&
+      entries.every(d=>d.yAxisID==="y" && !Array.isArray(d.backgroundColor)) && !o.plugins.directSeriesLabels?.enabled;
+    const table=key?null:summary(datasets,labels);
+    if (key) config.plugins.push(seriesKey(entries,k,(exporting?0:25)+(unit?18*k:0)));
     const tableHeight=table?(table.rows.length+1)*14+5:0;
     if (!exporting) o.plugins.title={display:false};
-    if (exporting && table) config.plugins=config.plugins.filter(p=>p.id!=="exportInsetLegend");
+    if (exporting && (table || key)) config.plugins=config.plugins.filter(p=>p.id!=="exportInsetLegend");
     if (labels.length>=48 && labels.every(d=>/^\d{4}-\d{2}$/.test(d))) {
       o.scales.x.afterBuildTicks=axis=>{
         const january=axis.ticks.filter(t=>labels[t.value].endsWith("-01"));
@@ -117,7 +183,7 @@ const SFFedFormat = (() => {
     }});
     const axis=o.scales.y;
     if (axis?.title?.display && unit) axis.title={...axis.title,display:false};
-    o.layout={padding:{top:Math.round(k*((exporting?0:25)+Math.max(19,tableHeight))),bottom:source?19:0}};
+    o.layout={padding:{top:Math.round(k*((exporting?0:25)+(key?entries.length*16+(unit?18:0):Math.max(19,tableHeight)))),right:key?74*k:0,bottom:source?19:0}};
     config.plugins.push({id:"sfFedLayout",afterDraw(c){
       const {ctx,chartArea:a}=c;
       ctx.save();ctx.textBaseline="top";ctx.fillStyle=heading;

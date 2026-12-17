@@ -831,10 +831,14 @@ def run_case(page, case, url, *, live=False):
             enabled: !!chartText.sfFed,
             split: !!chart.options.plugins.briefingLabels?.panel,
             layout: chart.config.plugins.some(p=>p.id==="sfFedLayout"),
+            endpoints: chart.config.plugins.some(p=>p.id==="sfSeriesKey"),
+            dash: chart.data.datasets.at(-1).borderDash, types: chart.data.datasets.map(d=>d.type),
             first: chart.data.datasets[0].backgroundColor,
             last: chart.data.datasets.at(-1).backgroundColor
         })""")
-        if (state["enabled"] != (preset != "reset") or state["layout"] != (preset in ("line","stack"))
+        if (state["enabled"] != (preset != "reset") or state["layout"] != (preset in ("line","stack","endpoints","mixed"))
+                or (preset in ("endpoints","mixed") and not state["endpoints"])
+                or (preset == "mixed" and (state["first"] != "#8fad3c" or state["last"] != "#2d5c86" or state["dash"] or state["types"] != ["bar","line"]))
                 or (preset == "line" and state["first"] != "#2d5c86")
                 or (preset == "bars" and state["split"] and state["first"] != ["#2d5c86"]*4+["#880000"])
                 or (preset == "bars" and not state["split"] and

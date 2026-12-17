@@ -1,4 +1,6 @@
 [
+  {"group":"SF Fed format","request":"show unemployment rate in SF Fed format","result":{"series":["unrate"]},"checkSF":"endpoints"},
+  {"group":"SF Fed format","setup":["show unemployment rate","as bars","add a 5 month centered moving avg"],"request":"FRBSF","result":{"series":["unrate"],"analysis":{"kind":"centered","window":5}},"checkSF":"mixed"},
   {"group":"Health care inflation","request":"I want to see a year over year growth rate for all healthcare inflation combined","result":{"series":["health"],"rates":{"health":"year"}}},
   {"group":"Health care inflation","request":"show me year-over-year growth in total health care prices","result":{"series":["health"],"rates":{"health":"year"}},"setup":["show headline CPI"]},
   {"group":"Health care inflation","request":"PCE healthcare inflation YoY","result":{"series":["health"],"rates":{"health":"year"}}},

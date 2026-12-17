@@ -3359,6 +3359,21 @@ function draw() {
     }
   }
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
+  if (chartText.sfFed) {
+    for (const d of [...datasets,...overlays]) d.sfLegend=d.label;
+    const bar=datasets[0],avg=overlays[0];
+    if (datasets.length===1 && overlays.length===1 && bar.type==="bar" && avg.sfAverage && !chartText.signColors) {
+      const [blue,green]=SFFedFormat.palette;
+      const style=chartAnalysis[avg.analysisIndex]?.style;
+      bar.sfCombo=true;
+      if (bar.borderColor===colors[0] || bar.borderColor===blue) bar.backgroundColor=bar.borderColor=green;
+      avg.type="line";
+      avg.order=-1;
+      avg.borderWidth=style?.width || 2;
+      if (!style?.line || style.type==="bar") avg.borderDash=[];
+      if (!style?.color || style.color===colors[0]) avg.backgroundColor=avg.borderColor=blue;
+    }
+  }
   if (chartText.signColors) {
     for (const d of [...datasets,...overlays]) {
       if ((d.type || chartType)!=="bar") continue;
@@ -7170,7 +7185,9 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const spanGaps=command.kind==="periodGrowth" && command.window!==undefined && (primary.frequency==="Annual" || command.sourceQuarterly && !quarterlyChart());
     const pointRadius=type==="line" ? linePointRadii(values,spanGaps) : 0;
     return [{
-      ...original,label,type,order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
+      ...original,label,type,
+      sfAverage:["rolling","centered","ema","rollingMedian"].includes(command.kind),
+      order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       ...(command.kind==="residualized" ? {directLabel:label} : {}),
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
       yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : /^(?:unit[3-9]|analysis|ismi|sentiment(?:Left)?)$/.test(command.axis) ? command.axis : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,
