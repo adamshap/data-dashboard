@@ -15,6 +15,7 @@ def model_versions(root):
     # Pin the forecasting code and model specifications, not the input snapshots
     # or fitted weights. Scheduled data updates should not restart the chart.
     gdp = ("gdp_consensus.py", "gdp_survey.py")
+    forward_gdp = gdp + ("gdp_forward.py", "gdp_monthly_claims.py")
     labor = ("labor_barometers.py", "model_input_order.py", "activity_barometer.py")
     sources = {
         "monthly": ("pce_nowcast.py", "pce_components.py", "inflation_bridge_inputs.py",
@@ -22,8 +23,8 @@ def model_versions(root):
         "forward": ("barometer.py", "barometer-config.json",
                     "pce_wti.py", "industry_ppi.py", "inflation_breadth_ids.py"),
         "activity-barometer": gdp + ("gdp_nowcast.py", "gdp_release_nowcast.py"),
-        "gdp-forecast-barometer": gdp,
-        "gdp-year-forecast-barometer": gdp + ("gdp_year_forecast.py",),
+        "gdp-forecast-barometer": forward_gdp,
+        "gdp-year-forecast-barometer": forward_gdp + ("gdp_year_forecast.py",),
         "employment-barometer": labor + ("employment_barometer.py",),
         "wage-barometer": labor + ("wage_ridge.py",),
         "tightness-barometer": labor,
@@ -182,18 +183,23 @@ def gdp_data_comparison(row, archive):
 GDP_SOURCES = {"real_gdp":"gdp", "real_pce":"consumption", "payems":"payroll",
                "industrial_production":"production", "housing_starts":"housing", "unrate":"unemployment",
                "consensus":"consensus", "gdpnow_atlanta":"gdpnow_atlanta"}
+GDP_BLEND_LABELS = {"consensus":"Philly Fed consensus", "gdp":"Long-run GDP growth",
+                    "initial_claims":"Initial jobless claims"}
 
 
 def check_model_inputs(record, row):
     """Every fitted source needs a vintage, independent of its fitted weight."""
-    inputs = set(record["importance"])
-    if record["model"] == "ridge" and record.get("kind") != "wage":
+    if record.get("forecast_mode") == "survey_trend_claims":
+        expected = set(GDP_BLEND_LABELS)
+        if expected != record["contributions"].keys():
+            raise ValueError("Incomplete GDP blend contributions")
+    elif record["model"] == "ridge" and record.get("kind") != "wage":
         # Growth, gaps and quarter-to-date terms share their source vintage.
-        expected = {GDP_SOURCES[key] for key in inputs}
+        expected = {GDP_SOURCES[key] for key in record["importance"]}
         if "consensus" not in expected:
             raise ValueError("Missing GDP consensus input")
     else:
-        expected = inputs - {"month_of_quarter"}
+        expected = record["importance"].keys() - {"month_of_quarter"}
         if record.get("forecast_mode") == "consensus_plus_surprise":
             expected.add("payroll_consensus")
     missing = expected - row["releases"].keys()
@@ -383,10 +389,13 @@ def build(root, output, nowcasts, forecasts, live_terms):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
         last=record["history"][-1]
         terms=record.get("contributions")
-        if kind=="activity" or kind.startswith("gdp"):
+        blend = record.get("forecast_mode") == "survey_trend_claims"
+        if kind=="activity" or (kind.startswith("gdp") and not blend):
             terms={"Survey consensus":last["consensus"],"Model adjustment":last["predicted_surprise"]}
         unit={"employment":"k","tightness":"V/U"}.get(kind,"pp")
         row = result[kind+"-barometer"]=details(last,terms,unit)
+        if blend:
+            row["gdpBlend"] = True
         record_inputs(row, record)
         check_model_inputs(record, row)
         if kind in ("employment", "wage", "tightness"):
@@ -457,6 +466,7 @@ def carry_forward(path, previous, labels=None):
     restored = restored_comparisons(previous)
     for key, row in rows.items():
         row.pop("driverReleaseDate", None)
+        row.pop("driverReleaseDates", None)
         old = previous.get(key, {})
         anchor = restored.get(key)
         if (anchor and (old.get("updates") == anchor["updates"][-1:] or anchor.get("replayed"))
@@ -497,11 +507,28 @@ def carry_forward(path, previous, labels=None):
                 row["drivers"] = old.get("drivers", [])
                 if old.get("driverReleaseDate"):
                     row["driverReleaseDate"] = old["driverReleaseDate"]
+                if old.get("driverReleaseDates"):
+                    row["driverReleaseDates"] = old["driverReleaseDates"]
                 if round(row["value"],6) == points[-1][1] and old.get("value",points[-1][1]) == row["value"]:
                     row["terms"] = old["terms"]
             continue
         before,after = old.get("terms"),row.get("terms")
         if not before or not after or points[-2][0] != old["updates"][-1][0]:
+            continue
+        if row.get("gdpBlend"):
+            advanced = set(model_releases(row,old))
+            dates = {}
+            for source, label in GDP_BLEND_LABELS.items():
+                change = after[source]-before[source]
+                if abs(change) > 1e-9:
+                    if source not in advanced:
+                        raise ValueError(f"GDP forecast input changed without a release: {key}/{source}")
+                    row["drivers"].append([label,change])
+                    release = row["releases"][source]
+                    if len(release) == 10:
+                        dates[label] = release
+            if dates:
+                row["driverReleaseDates"] = dates
             continue
         # A changed input can move all fitted coefficients. When just one
         # release advanced, attribute the net effect to that release.

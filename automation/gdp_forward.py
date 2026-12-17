@@ -1,0 +1,131 @@
+"""Forward GDP forecasts from survey consensus, a growth trend and monthly claims."""
+
+from argparse import ArgumentParser
+from datetime import date, datetime
+import json
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from activity_barometer import ROOT, dial_position
+from barometer import atomic_json
+from gdp_consensus import FILES, archive, download
+from gdp_monthly_claims import FIRST_MONTH, load_months
+from gdp_survey import survey_history
+from gdp_year_forecast import annual_surveys, four_quarter_growth
+
+
+CLAIMS_ARCHIVE = "automation/gdp-claims-monthly.json"
+MODE = "survey_trend_claims"
+METHODS = {False:"survey-trend-claims-next-quarter-v1", True:"survey-trend-claims-one-year-v1"}
+FILENAMES = {False:"gdp-forecast.json", True:"gdp-year-forecast.json"}
+# Trend weights and the quarter-strength ridge adjustments estimated from
+# real-time observations with GDP outcomes available before January 2020.
+CALIBRATION = {
+    False:dict(trend_weight=.10570850233127026, low=-20.239272554380122,
+               high=6.091453882230299, center=-8.384315377977236, slope=.012138058068675413),
+    True:dict(trend_weight=.32233046856993275, low=-21.71109200343938,
+              high=8.92156862745097, center=-8.784772801385849, slope=.00699606570910591),
+}
+
+
+def inputs_at(when, gdp, surveys, claims, year):
+    origin = pd.Period(when,freq="M")
+    available = surveys[surveys.released <= when]
+    if not year:
+        available = available[available.target == origin.asfreq("Q")+1]
+    if available.empty:
+        return None
+    survey = available.iloc[-1]
+    cutoff = origin-1
+    vintage = gdp.columns[gdp.columns <= cutoff][-1]
+    output = gdp[vintage].loc[:cutoff.asfreq("Q")].dropna()
+    lag, power = (4,1) if year else (1,4)
+    rates = 100*((output/output.shift(lag))**power-1)
+    trailing = float(rates.dropna().tail(40).mean())
+    claim = claims[str(cutoff)]
+    settings = CALIBRATION[year]
+    bounded = min(settings["high"],max(settings["low"],claim["growth"]))
+    trend_weight = settings["trend_weight"]
+    terms = {"consensus":(1-trend_weight)*float(survey.consensus),
+             "gdp":trend_weight*trailing,
+             "initial_claims":settings["slope"]*(bounded-settings["center"])}
+    value = sum(terms.values())
+    row = dict(date=str(origin), target_period=str(survey.target),
+               value=value, consensus=float(survey.consensus),
+               predicted_surprise=value-float(survey.consensus), consensus_release=survey.released.isoformat())
+    return row, terms, dict(gdp=str(vintage), initial_claims=claim["vintage"])
+
+
+def build(raw, version, benchmark, claims, as_of):
+    gdp = archive(raw,FILES["gdp"])
+    survey = {False:survey_history(raw), True:annual_surveys(raw)}
+    months = pd.period_range(FIRST_MONTH+1,pd.Period(as_of,freq="M")-1,freq="M")
+    dates = [month.end_time.date() for month in months]
+    records = {}
+    for year in (False,True):
+        history = []
+        for when in dates:
+            point = inputs_at(when,gdp,survey[year],claims,year)
+            if point is not None:
+                history.append(point[0])
+        current = inputs_at(as_of,gdp,survey[year],claims,year)
+        if current is None:
+            raise ValueError(f"No published survey covers the GDP forecast at {as_of}")
+        last, terms, vintages = current
+        history.append(last)
+        for row in history:
+            target = pd.Period(row["target_period"],freq="Q")
+            growth = benchmark["growth"]
+            row["benchmark"] = (four_quarter_growth([growth[str(q)] for q in pd.period_range(target-3,target,freq="Q")])
+                                if year else growth[str(target)])
+        gaps = [row["value"]-row["benchmark"] for row in history]
+        scale = dict(min_gap=min(min(gaps),-1.),max_gap=max(max(gaps),1.))
+        for row in history:
+            row["position"] = dial_position(row["value"],row["benchmark"],scale)
+        settings = CALIBRATION[year]
+        records[FILENAMES[year]] = dict(
+            version=version, schema_version=1, model="blend", estimator_method=METHODS[year],
+            kind="one_year_gdp" if year else "next_quarter_gdp", units="percent",
+            target_rate="four_quarter_growth" if year else "quarterly_annualized",
+            as_of=as_of.isoformat(), as_of_month=last["date"], target_quarter=last["target_period"],
+            value=last["value"], position=last["position"], benchmark=last["benchmark"],
+            benchmark_source=benchmark["url"], scale=scale, history=history,
+            consensus=last["consensus"], consensus_release=last["consensus_release"],
+            predicted_surprise=last["predicted_surprise"], forecast_mode=MODE,
+            contributions=terms, input_vintages=vintages,
+            importance={"real_gdp":settings["trend_weight"], "icsa":abs(settings["slope"])},
+            methodology="Blend of Philly Fed survey consensus and 10-year real GDP growth, "
+                        "adjusted for the year-over-year change in four-week average initial claims. "
+                        "Claims use the latest vintage from the previous completed month and are capped "
+                        "at pre-2020 training percentiles. Historical estimates use data available at the time.",
+        )
+    return records
+
+
+def run(destination, cache=None, as_of=None):
+    as_of = as_of or datetime.now(ZoneInfo("America/New_York")).date()
+    version = json.loads((ROOT/"spending-manifest.json").read_bytes())["version"]
+    benchmark = json.loads((ROOT/"automation/activity-potential.json").read_bytes())
+    path = ROOT / CLAIMS_ARCHIVE
+    claims = load_months(path,as_of)
+    # Build and validate both horizons before replacing either output.
+    results = build(download(cache),version,benchmark,claims,as_of)
+    for filename,record in results.items():
+        atomic_json(destination/filename,record)
+        print(json.dumps({key:record[key] for key in ("target_quarter","value","input_vintages","contributions")}),
+              flush=True)
+    output_archive = destination / CLAIMS_ARCHIVE
+    if not output_archive.is_file() or claims != json.loads(output_archive.read_bytes()):
+        output_archive.parent.mkdir(parents=True,exist_ok=True)
+        atomic_json(output_archive,claims)
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir",type=Path,default=ROOT)
+    parser.add_argument("--cache-dir",type=Path)
+    parser.add_argument("--as-of",type=date.fromisoformat)
+    args = parser.parse_args()
+    run(args.output_dir,args.cache_dir,args.as_of)

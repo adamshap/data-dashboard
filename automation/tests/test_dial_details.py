@@ -279,6 +279,8 @@ class DetailTests(unittest.TestCase):
                         self.assertIn(key,row["releases"])
                         if key in labor["series_releases"]:
                             self.assertEqual(row["releaseDetails"][key][0],labor["series_releases"][key]["date"])
+                elif name in ("gdp-forecast","gdp-year-forecast"):
+                    self.assertEqual(set(row["releases"]),{"consensus","gdp","initial_claims"})
                 elif record.get("input_vintage"):
                     self.assertEqual(set(row["releases"]),{"gdpnow_atlanta","consensus"})
                 else:

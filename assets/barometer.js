@@ -245,8 +245,9 @@
         body.append(comparison);
         line(body,"Change",delta===0?"No change":amount(delta,true));
         if (delta===0) return;
-        const date=row.driverReleaseDate ? " · "+publicationDay.format(releaseDay(row.driverReleaseDate)) : "";
         for (const [label,change] of row.drivers) {
+          const released=row.driverReleaseDates?.[label] || row.driverReleaseDate;
+          const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
           if (Number(change.toFixed(digits))) line(body,label+date,amount(change,true));
         }
         if (!row.drivers.length) body.append(make("p","Breakdown unavailable for this update."));
@@ -647,7 +648,8 @@
       if (!result || (inflation && measure !== "headline" && result.measure !== measure)) throw Error("Barometer unavailable");
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
       if (employment ? result.target_rate !== "monthly_change" : yearForecast ? result.target_rate !== "four_quarter_growth" : wage || gdp ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== horizon) throw Error("Barometer horizon unavailable");
-      const expectedModel = labor && !wage ? "xgboost" : "ridge";
+      const forwardBlend=forecast && result.forecast_mode==="survey_trend_claims";
+      const expectedModel = forwardBlend ? "blend" : labor && !wage ? "xgboost" : "ridge";
       if (result.model !== expectedModel) throw Error("Barometer model updating");
       if (!gdp && !labor && result.target_rate !== (horizon === 12 ? "forward_twelve_month" : "forward_three_month_annualized")) throw Error("Forecast rate unavailable");
       if (labor && result.units !== (employment ? "thousands" : wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
@@ -659,8 +661,11 @@
         Math.abs(result.value - result.consensus - result.predicted_surprise)>1e-8)) throw Error("GDP model updating");
       if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(gdp || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
+      const forwardMethod=forwardBlend
+        ? (yearForecast ? "survey-trend-claims-one-year-v1" : "survey-trend-claims-next-quarter-v1")
+        : (yearForecast ? "ridge-one-year-gdp-consensus-surprise-v1" : "ridge-next-quarter-gdp-consensus-surprise-v1");
       if (forecast && (result.kind !== (yearForecast ? "one_year_gdp" : "next_quarter_gdp") ||
-        result.estimator_method !== (yearForecast ? "ridge-one-year-gdp-consensus-surprise-v1" : "ridge-next-quarter-gdp-consensus-surprise-v1") ||
+        result.estimator_method !== forwardMethod ||
         !/^\d{4}Q[1-4]$/.test(result.target_quarter) || result.history.some(row=>!/^\d{4}Q[1-4]$/.test(row.target_period))))
         throw Error(forecastName + " unavailable");
       const latestValue = result.history.at(-1).value;
