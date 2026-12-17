@@ -10817,6 +10817,20 @@ function customGrowthRequest(text) {
     mode
   };
 }
+function healthCarePriceRequest(text) {
+  let q = text.toLowerCase().replace(/[-‐‑–—()]/g, " ").replace(/[?.!]+$/, "").replace(/\s+/g, " ").trim();
+  if (!/\b(?:health|medical) ?care\b/.test(q)) return;
+  q = q.replace(/^(?:please )?(?:i (?:want|would like) to |can you |could you )?(?:(?:see|show|plot|chart|graph|give)(?: me)? )?/, "");
+  const annual = /\b(?:year (?:over|on) year|yoy|y\/y|12 months?)\b/;
+  const monthly = /\b(?:month over month|mom|m\/m|1 month)\b/;
+  if (annual.test(q) && monthly.test(q)) return;
+  const rate = monthly.test(q) ? "monthly" : "year";
+  if (!annual.test(q) && !monthly.test(q) && !/\binflation\b/.test(q)) return;
+  if (/\bcpi\b/.test(q) && /\bpce\b/.test(q)) return;
+  const series = /\bcpi\b/.test(q) ? "[cpi_detail_sam]" : "[health]";
+  q = q.replace(rate === "year" ? annual : monthly, " ").replace(/\b(?:a|the|for|of|in|all|total|overall|combined|cpi|pce|percent|percentage|growth|rate|change|inflation|prices?|index)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(?:health|medical) ?care$/.test(q)) return { action: "range", series, rate };
+}
 var browser_parser_default = {
   discover,
   axisRequest: import_axis_requests.default.request,
@@ -10832,6 +10846,8 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
+      const healthCare = healthCarePriceRequest(text);
+      if (healthCare) return healthCare;
       const menu = discover(text);
       if (menu) return menu;
       if (/\bism\b/i.test(text) && !/^(?:(?:please|pls|now) )*(?:label|lable|title|rename|name|call|set .*?(?:label|title)|change .*?(?:label|title))\b/i.test(text.trim()))

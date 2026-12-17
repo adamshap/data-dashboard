@@ -1,4 +1,10 @@
 [
+  {"group":"Health care inflation","request":"I want to see a year over year growth rate for all healthcare inflation combined","result":{"series":["health"],"rates":{"health":"year"}}},
+  {"group":"Health care inflation","request":"show me year-over-year growth in total health care prices","result":{"series":["health"],"rates":{"health":"year"}},"setup":["show headline CPI"]},
+  {"group":"Health care inflation","request":"PCE healthcare inflation YoY","result":{"series":["health"],"rates":{"health":"year"}}},
+  {"group":"Health care inflation","request":"12-month change in CPI medical care prices","result":{"series":["cpi_detail_sam"],"rates":{"cpi_detail_sam":"year"}}},
+  {"group":"Health care inflation","request":"all healthcare inflation combined (CPI)","result":{"series":["cpi_detail_sam"],"rates":{"cpi_detail_sam":"year"}}},
+  {"group":"Health care inflation","request":"month over month growth rate for overall health care prices","result":{"series":["health"],"rates":{"health":"monthly"}}},
   {"group":"SF Fed format","setup":["show headline CPI"],"request":"make in SF Fed format","result":{"series":["cpi"],"message":["Applied SF Fed format"]},"checkSF":"line"},
   {"group":"SF Fed format","setup":["show core CPI"],"request":"FRBSF","result":{"series":["core_cpi"]},"checkSF":"line"},
   {"group":"SF Fed format","setup":["CPI trend bar chart"],"request":"SF Fed","result":{"trendFamily":"cpi","selected":["cpi","core_cpi"]},"checkSF":"bars"},
