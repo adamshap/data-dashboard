@@ -113,6 +113,13 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   font-weight: 600;
   letter-spacing: -.04em;
 }
+.dashboard-navigation > .dashboard-brand::before {
+  content: "";
+  flex: 0 0 1.2em;
+  height: 1.2em;
+  margin-right: .35em;
+  background: url("favicon.svg?v=heatmap4") center / contain no-repeat;
+}
 .dashboard-navigation > .dashboard-brand:hover { background: transparent; color: var(--dash-accent); }
 .dashboard-tabs { margin-right: auto; }
 @media (max-width: 850px) {
@@ -122,10 +129,17 @@ body.dashboard-companion :is(.preset-chips, .chart-type-toggle) button.active {
   .dashboard-tabs { grid-column: 1 / -1; grid-row: 2; width: 100%; margin-right: 0; }
 }
 
+@media (max-width: 395px) {
+  .dashboard-navigation > .dashboard-related :is(a, #about-toggle) { padding-inline: 4px; font-size: 13px; }
+}
+@media (max-width: 350px) {
+  .dashboard-navigation > .dashboard-brand { font-size: 14px; }
+  .dashboard-navigation > .dashboard-related :is(a, #about-toggle) { padding-inline: 3px; font-size: 12px; }
+}
 @media screen and (min-width: 1100px) and (hover: hover) and (pointer: fine) {
   /* Keep positions stable even when browser zoom crosses the compact breakpoint. */
   html { scrollbar-gutter: stable both-edges; }
-  .dashboard-navigation > .dashboard-brand { width: 5.6em; justify-content: flex-start; }
+  .dashboard-navigation > .dashboard-brand { width: 7.15em; justify-content: flex-start; }
   .dashboard-tabs { display: grid; grid-template-columns: 109px 136px 145px 135px; }
   .dashboard-related { display: grid; grid-template-columns: 52px 135px 62px; }
   .dashboard-navigation :is(.dashboard-tabs,.dashboard-related) a { padding-inline: 0; }
