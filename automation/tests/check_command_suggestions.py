@@ -28,6 +28,31 @@ def main():
             page.wait_for_function('window.__uiSubmission!==null',timeout=30000)
             result=page.evaluate('window.__uiSubmission')
             assert result['status']=='worked',result
+        # A transient exception during idle indexing leaves a closed generator.
+        # The first actual request must rebuild it, including the quantity index.
+        page.evaluate("""() => {
+          commandCatalogSource=quantityCommandCodes=undefined;
+          commandBuild={source:data.series,steps:(function*(){throw Error("Interrupted catalog warmup");})()};
+          commandCatalog(()=>true);
+        }""")
+        submit("plot not in LF to Unemployed")
+        assert page.evaluate("selected.join()==='lns17600000' && quantityCommandCodes instanceof Set")
+        # Job changes belong ahead of individual pay cohorts in the short list.
+        choices=page.locator('.chart-commands > .command-examples button')
+        for lead in ('', 'show ', 'add '):
+            if lead=='add ':submit('show unemployment rate')
+            field.fill(lead+'adp')
+            first=lead+'ADP Weekly Employment Change (NER Pulse)'
+            page.wait_for_function("""label=>document.querySelector('.chart-commands > .command-examples button')?.textContent===label""",arg=first)
+            assert any('ADP Pay Insights: All workers' in value for value in choices.all_text_contents())
+            if not lead:
+                field.press('Tab')
+            else:
+                choices.first.click()
+            assert field.input_value().strip().lower()==first.lower()
+            submit()
+            assert page.evaluate("""adding=>selected.join()===(adding?'unrate,ner_pulse':'ner_pulse') &&
+                chart.data.datasets.some(d=>d.seriesId==='ner_pulse' && d.data.some(Number.isFinite))""",lead=='add ')
         example='CPI and PCE with forecasts'
         page.locator('.command-guide summary').click()
         page.locator('.command-help-examples').get_by_role('button',name=example,exact=True).click()

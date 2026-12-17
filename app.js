@@ -5564,6 +5564,70 @@ const preferredCommandSeries=new Map([
   ...Object.entries(priceCommandAliases).flatMap(([id,names])=>names.map(name=>[name,id])),
   ...dallasCommandNames.map(name=>[normalizeCommandName(name),"trimmed"]),
   // BEGIN generated defaults
+  ["adp","ner_pulse"],
+  ["adp jobs","ner_pulse"],
+  ["adp employment","ner_pulse"],
+  ["adp payrolls","ner_pulse"],
+  ["adp private payrolls","ner_pulse"],
+  ["adp payroll","ner_pulse"],
+  ["adp private sector jobs","ner_pulse"],
+  ["adp hiring","ner_pulse"],
+  ["adp jobs report","ner_pulse"],
+  ["adp employment report","ner_pulse"],
+  ["adp national employment report","ner_pulse"],
+  ["adp weekly","ner_pulse"],
+  ["adp weekly jobs","ner_pulse"],
+  ["adp weekly payrolls","ner_pulse"],
+  ["adp weekly employment","ner_pulse"],
+  ["adp ner","ner_pulse"],
+  ["adp ner pulse","ner_pulse"],
+  ["ner pulse","ner_pulse"],
+  ["adp job change","ner_pulse"],
+  ["adp job changes","ner_pulse"],
+  ["adp job gains","ner_pulse"],
+  ["adp job growth","ner_pulse"],
+  ["adp jobs change","ner_pulse"],
+  ["adp jobs changes","ner_pulse"],
+  ["adp jobs gains","ner_pulse"],
+  ["adp jobs growth","ner_pulse"],
+  ["adp payroll change","ner_pulse"],
+  ["adp payroll changes","ner_pulse"],
+  ["adp payroll gains","ner_pulse"],
+  ["adp payroll growth","ner_pulse"],
+  ["adp payrolls change","ner_pulse"],
+  ["adp payrolls changes","ner_pulse"],
+  ["adp payrolls gains","ner_pulse"],
+  ["adp payrolls growth","ner_pulse"],
+  ["adp employment change","ner_pulse"],
+  ["adp employment changes","ner_pulse"],
+  ["adp employment gains","ner_pulse"],
+  ["adp employment growth","ner_pulse"],
+  ["adp private payroll change","ner_pulse"],
+  ["adp private payroll changes","ner_pulse"],
+  ["adp private payroll gains","ner_pulse"],
+  ["adp private payroll growth","ner_pulse"],
+  ["adp private employment change","ner_pulse"],
+  ["adp private employment changes","ner_pulse"],
+  ["adp private employment gains","ner_pulse"],
+  ["adp private employment growth","ner_pulse"],
+  ["adp weekly job change","ner_pulse"],
+  ["adp weekly job changes","ner_pulse"],
+  ["adp weekly job gains","ner_pulse"],
+  ["adp weekly job growth","ner_pulse"],
+  ["adp weekly payroll change","ner_pulse"],
+  ["adp weekly payroll changes","ner_pulse"],
+  ["adp weekly payroll gains","ner_pulse"],
+  ["adp weekly payroll growth","ner_pulse"],
+  ["adp weekly employment change","ner_pulse"],
+  ["adp weekly employment changes","ner_pulse"],
+  ["adp weekly employment gains","ner_pulse"],
+  ["adp weekly employment growth","ner_pulse"],
+  ["adp wages","adp_worker_type_all_workers_gross"],
+  ["adp wage growth","adp_worker_type_all_workers_gross"],
+  ["adp pay","adp_worker_type_all_workers_gross"],
+  ["adp pay growth","adp_worker_type_all_workers_gross"],
+  ["adp pay insights","adp_worker_type_all_workers_gross"],
+  ["adp earnings","adp_worker_type_all_workers_gross"],
   ["job seekers","unemploy"],
   ["number of job seekers","unemploy"],
   ["unemployed workers","unemploy"],
@@ -5830,6 +5894,8 @@ function detailedIndicatorNames(series) {
 }
 const sourceAwareAliases={
   // BEGIN generated sourceAwareAliases
+  "ner_pulse":["adp","adp jobs","adp employment","adp payrolls","adp private payrolls","adp payroll","adp private sector jobs","adp hiring","adp jobs report","adp employment report","adp national employment report","adp weekly","adp weekly jobs","adp weekly payrolls","adp weekly employment","adp ner","adp ner pulse","ner pulse","adp job change","adp job changes","adp job gains","adp job growth","adp jobs change","adp jobs changes","adp jobs gains","adp jobs growth","adp payroll change","adp payroll changes","adp payroll gains","adp payroll growth","adp payrolls change","adp payrolls changes","adp payrolls gains","adp payrolls growth","adp employment change","adp employment changes","adp employment gains","adp employment growth","adp private payroll change","adp private payroll changes","adp private payroll gains","adp private payroll growth","adp private employment change","adp private employment changes","adp private employment gains","adp private employment growth","adp weekly job change","adp weekly job changes","adp weekly job gains","adp weekly job growth","adp weekly payroll change","adp weekly payroll changes","adp weekly payroll gains","adp weekly payroll growth","adp weekly employment change","adp weekly employment changes","adp weekly employment gains","adp weekly employment growth"],
+  "adp_worker_type_all_workers_gross":["adp wages","adp wage growth","adp pay","adp pay growth","adp pay insights","adp earnings"],
   "exp_mich_1":["Michigan expected inflation next year","Michigan households inflation next year"],
   "unemploy":["people who are out of work","number of people with no job","number of people unemployed"],
   "icsa":["first time claims","first time jobless claims","new unemployment filings","DOL new jobless claims"],
@@ -6324,8 +6390,19 @@ function commandCatalog(keepGoing) {
   if (commandCatalogSource!==data.series) {
     if (commandBuild?.source!==data.series)
       commandBuild={source:data.series,steps:buildCommandCatalog(data.series)};
-    while (!commandBuild.steps.next().done) if (keepGoing && !keepGoing()) return null;
-    commandBuild=undefined;
+    try {
+      while (!commandBuild.steps.next().done) if (keepGoing && !keepGoing()) return null;
+      commandBuild=undefined;
+    } catch (error) {
+      // A generator that threw during idle warmup is closed. Its next step
+      // would otherwise look complete even though no index was published.
+      commandBuild=undefined;
+      if (keepGoing) {
+        console.warn("Search index warmup deferred until the next request",error);
+        return null;
+      }
+      throw error;
+    }
   }
   return commandCatalogEntries;
 }
@@ -10695,7 +10772,8 @@ function warmChartRequests() {
     // Idle deadlines may be long on a still page. Bound each slice independently.
     const end=performance.now()+Math.min(6,Math.max(1,(deadline?.timeRemaining() ?? 7)-1));
     const more=()=>performance.now()<end;
-    if (commandCatalog(more) && more() && analystSeriesIndex(more) && more() &&
+    if (!commandCatalog(more) && !commandBuild) return;
+    if (commandCatalogSource===data.series && more() && analystSeriesIndex(more) && more() &&
         buildQualifiedNames(more)) return;
     schedule();
   }
@@ -11213,6 +11291,23 @@ async function runChartCommand(input,prepared) {
     if (!data) {
       await initialReleaseCheck;
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
+    }
+    // Browsing leaves the chart intact until the user chooses a measure.
+    const menu=prepared?.discovery ? prepared : prepared===undefined && input && /\s/.test(input)
+      ? await parserCall("discover",input) : null;
+    if (menu) {
+      if (menu.action==="chartHelp") return {message:"Chart examples and edit commands.",showHelp:true,keepChart:true};
+      const choiceKey="available:"+input.toLowerCase();
+      const candidates=menu.candidates.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
+      const id=commandChoiceOverrides?.get(choiceKey);
+      if (candidates.some(s=>s.id===id)) {
+        const next=["SP500","NASDAQCOM","RUT"].includes(id)
+          ? {action:"stockIndex",indexes:[id],add:menu.addToChart}
+          : {action:menu.addToChart?"select":"range",series:"["+id+"]"};
+        return runChartCommandOnce("",next);
+      }
+      if (candidates.length) return {error:menu.reason,keepChart:true,discovery:true,choiceKey,candidates,
+        choiceLabels:candidates.map(s=>menu.choiceLabels[s.id])};
     }
     const change=outlookEdit(input);
     if (change) return executeBriefing(change,briefingView.engine);
@@ -12841,6 +12936,7 @@ function initChartCommands() {
     pendingSeries=prompt;
     const list=document.createElement("div");
     list.className="command-series-choices";
+    if (outcome.discovery) list.classList.add("command-topic-options");
     if (prompt.compactLabels) list.classList.add("command-series-choices-grid");
     list.setAttribute("role","group");
     list.setAttribute("aria-label",outcome.error);
