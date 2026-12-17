@@ -1,123 +1,41 @@
-name: Update labor market data
+name: Verify employment release replay
 on:
-  schedule:
-    - cron: '15 * * * *'
-      timezone: America/New_York
-    - cron: '31,41,51 8 * * *'
-      timezone: America/New_York
-    - cron: '1,11 9 * * *'
-      timezone: America/New_York
-    - cron: '1,11 10 * * *'
-      timezone: America/New_York
   workflow_dispatch:
-    inputs:
-      employment_only:
-        description: Build the employment barometer from the validated labor snapshot
-        type: boolean
-        default: false
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 jobs:
-  update:
+  replay:
     runs-on: ubuntu-latest
-    concurrency:
-      group: inflation-data-update
-      queue: max
-      cancel-in-progress: false
-    env:
-      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-    timeout-minutes: 45
-    outputs:
-      changed: ${{ steps.commit.outputs.changed }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.ref_name }}
-      - name: Restore authenticated dashboard inputs
+          persist-credentials: false
+      - name: Restore the validated production inputs and encrypted replay
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
-        run: node tools/private-build.cjs restore
+        run: |
+          node tools/private-build.cjs restore
+          node tools/private-build.cjs report labor .github/employment-replay-check.enc
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-          cache: pip
-          cache-dependency-path: automation/requirements.txt
       - run: pip install -r automation/requirements.txt
-      - run: python -m unittest discover -s automation/tests -p test_labor.py
-        env:
-          FRED_API_KEY: ""
-      - run: node automation/tests/test_labor.js
-      - run: python -m unittest discover -s automation/tests -p test_labor_barometers.py
-        env:
-          FRED_API_KEY: ""
-      - run: python -m unittest discover -s automation/tests -p test_employment_barometer.py
-        env:
-          FRED_API_KEY: ""
-      - run: python -m unittest discover -s automation/tests -p test_payroll_consensus.py
-        env:
-          FRED_API_KEY: ""
-      - run: python -m unittest discover -s automation/tests -p test_update_integrity.py
-        env:
-          FRED_API_KEY: ""
-      - run: python -m unittest discover -s automation/tests -p test_update_push.py
-        env:
-          FRED_API_KEY: ""
-      - name: Refresh labor market sources
-        if: inputs.employment_only != true
-        id: fetch
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python automation/report_refresh.py "Labor market sources" python -u automation/labor.py
-      - name: Refresh wage and tightness barometers
-        if: inputs.employment_only != true
-        id: barometers
-        continue-on-error: true
-        run: python automation/report_refresh.py "Wage and tightness barometers" python -u automation/labor_barometers.py > "$RUNNER_TEMP/model-progress.log"
-      - name: Refresh employment barometer
-        id: employment
-        continue-on-error: true
-        run: python automation/report_refresh.py "Employment barometer" python -u automation/employment_barometer.py > "$RUNNER_TEMP/model-progress.log"
-      - name: Protect updated state before saving
-        if: steps.employment.outcome == 'success' && (inputs.employment_only == true || steps.barometers.outcome == 'success')
+      - name: Replay the dated labor snapshots using the verified production fit
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          directory = Path('scratch/opened-labor')
+          payload = json.loads((directory/'employment-payload.json').read_bytes())
+          (directory/'verify.py').write_text(payload['script'],encoding='utf-8-sig')
+          PY
+          python -u scratch/opened-labor/verify.py scratch/opened-labor/employment-payload.json scratch/labor-barometers
+      - name: Seal the replay outputs
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
-        run: node tools/private-build.cjs save dol-claims-weekly.json employment-barometer-state.json murray-vidangos.json payroll-consensus.json tightness-barometer-state.json wage-barometer-state.json
-      - name: Save validated source updates
-        if: steps.employment.outcome == 'success' && (inputs.employment_only == true || steps.barometers.outcome == 'success')
-        id: commit
-        run: |
-          python automation/validate_barometers.py --group labor
-          git add .github/build-inputs/murray-vidangos.json.enc employment-barometer.json .github/build-inputs/employment-barometer-state.json.enc .github/build-inputs/payroll-consensus.json.enc labor-data.json labor-manifest.json labor.csv labor.xlsx wage-barometer.json tightness-barometer.json .github/build-inputs/wage-barometer-state.json.enc .github/build-inputs/tightness-barometer-state.json.enc
-          if [ -f .github/build-inputs/dol-claims-weekly.json.enc ]; then git add .github/build-inputs/dol-claims-weekly.json.enc; fi
-          if git diff --cached --quiet; then
-            echo 'changed=false' >> "$GITHUB_OUTPUT"
-          else
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Update labor market data'
-            python automation/push_updates.py
-            if git diff HEAD~1 HEAD --quiet -- . ':!.github/build-inputs/payroll-consensus.json.enc'; then
-              echo 'changed=false' >> "$GITHUB_OUTPUT"
-            else
-              echo 'changed=true' >> "$GITHUB_OUTPUT"
-            fi
-          fi
-      - name: Check for failed labor refresh steps
-        if: steps.fetch.outcome == 'failure' || steps.barometers.outcome == 'failure' || steps.employment.outcome == 'failure'
-        run: |
-          echo 'See the failed refresh and its diagnostic in the run summary.'
-          exit 1
-  deploy:
-    needs: update
-    if: always() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
-    permissions:
-      actions: read
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/publish.yml
-    secrets:
-      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs report labor
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-employment-replay
+          path: scratch/labor.enc
