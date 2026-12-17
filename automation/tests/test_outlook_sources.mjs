@@ -100,6 +100,18 @@ for (const [text,ids,terms] of [
 const forward=make(parse("SPF 5y5y"));
 assert.deepEqual(forward.bars.map(bar=>bar.forecasts[0].estimate),
   [data.spf_inflation.cpi["5y5y"].estimate,data.spf_inflation.pce["5y5y"].estimate]);
+const spread=make(parse("show spf 5yr minus 1yr"));
+assert.deepEqual(parse("spf 5 yr minus 1yr"),parse("show spf 5yr minus 1yr"));
+assert.equal(spread.date,data.spf_inflation.survey);
+assert.deepEqual(spread.terms,["5Y − 1Y"]);
+const differences=["cpi","pce"].map(measure=>{
+  const forecasts=data.spf_inflation[measure];
+  return Number((forecasts[5].estimate-forecasts[1].estimate).toFixed(4));
+});
+assert.deepEqual(configuration(spread).data.datasets[0].data,differences);
+assert.deepEqual(csvRows(spread).slice(1).map(row=>row.at(-1)),differences);
+const pceSpread=make(parse("show PCE SPF 1-year - 5-year"));
+assert.deepEqual(configuration(pceSpread).data.datasets[0].data,[-differences[1]]);
 for (const previous of [undefined,bases[1],parse("quarterly SPF core CPI forecasts")]) {
   const shortcut=make(parse(" spf ",previous));
   assert.equal(shortcut.date,data.spf_inflation.survey);

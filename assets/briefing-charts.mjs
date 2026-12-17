@@ -1,4 +1,4 @@
-import {switchOutlook,forecastBars,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
+import {switchOutlook,forecastBars,forecastDifference,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
 export {switchOutlook,referenceIds};
 
 const palette=["#29567c","#53802c","#a66813"];
@@ -265,12 +265,13 @@ const briefingLabels={
       const value=dataset.data[j];
       if(!number(value))return;
       const sign=value<0?1:-1;
+      const label=value.toFixed(opts.decimals??1)+(opts.unit??"%");
       if (opts.panel) {
-        ctx.fillText(value.toFixed(1)+"%",bar.x,bar.y+sign*10,bar.width+6);
+        ctx.fillText(label,bar.x,bar.y+sign*10,bar.width+6);
         return;
       }
       ctx.fillText(dataset.shortLabel,bar.x,bar.y+sign*(size+6),bar.width+8);
-      ctx.fillText(value.toFixed(1)+"%",bar.x,bar.y+sign*5+(value<0?size*2:0));
+      ctx.fillText(label,bar.x,bar.y+sign*5+(value<0?size*2:0));
     }));
     ctx.restore();
   }
@@ -374,13 +375,17 @@ export function horizonPanel(model,index) {
 // Leave the full monthly history intact. The trailing category slots are
 // discrete survey horizons, separated from the time axis by a divider.
 function inflationOutlook(snapshot,series,recessions,ids,command) {
-  const measures=ids.map(id=>outlookMeasures[id].label).join(" and ");
+  const lines=ids.map(id=>({label:outlookMeasures[id].label,id}));
+  if (command.difference) {
+    const spread=forecastDifference(snapshot.spf_inflation,lines,command.difference);
+    return {kind:"spfOutlook",title:"SPF "+spread.terms[0]+" inflation forecast spread",
+      dates:[],lines:[],recessions:[],...spread};
+  }
+  const measures=lines.map(line=>line.label).join(" and ");
   const last=Math.max(...ids.map(id=>snapshot.dates.indexOf(series(id).through)));
   if (last<119) throw Error("Ten years of "+measures+" history are required.");
   const dates=snapshot.dates.slice(last-119,last+1);
-  const lines=ids.map(id=>{
-    return {label:outlookMeasures[id].label,id,values:series(id).rates.year.slice(last-119,last+1)};
-  });
+  for (const line of lines) line.values=series(line.id).rates.year.slice(last-119,last+1);
   const outlook=forecastBars(command,snapshot,lines,series);
   return {kind:"spfOutlook",title:measures+" inflation",...outlook,
     source:ids.map(id=>outlookMeasures[id].source).join(", ")+" and "+outlook.sourceName,
@@ -388,6 +393,14 @@ function inflationOutlook(snapshot,series,recessions,ids,command) {
 }
 
 function outlookCSV(model) {
+  if (model.difference) {
+    const [first,second]=model.difference;
+    return [["SPF survey","Measure",first+"-year forecast (%)",second+"-year forecast (%)","Difference (pp)"],
+      ...model.bars.map(bar=>{
+        const {components,estimate}=bar.forecasts[0];
+        return [model.date,bar.label,...components,estimate];
+      })];
+  }
   if (model.sourceKey!=="spf") {
     const rows=[["Period","Measure","Year-over-year (%)","Source","Horizon","Forecast or expectation (%)","Period type"]];
     for (const line of model.lines)
@@ -513,8 +526,29 @@ function outlookConfig(model,exporting) {
           grid:{color:tick=>tick.tick.value===0?"#8197a6":"#e1e9ef"}}}}};
 }
 
+function spfDifferenceConfig(model,exporting) {
+  const [first,second]=model.difference;
+  const font={size:exporting?28:12};
+  return {type:"bar",plugins:[briefingLabels],data:{
+    labels:model.bars.map(bar=>bar.label),datasets:[{label:model.terms[0],
+      data:model.bars.map(bar=>bar.forecasts[0].estimate),
+      backgroundColor:model.bars.map(bar=>outlookMeasures[bar.id].color),
+      maxBarThickness:exporting?300:100,borderRadius:3}]},
+    options:{responsive:!exporting,maintainAspectRatio:false,animation:false,devicePixelRatio:exporting?1:undefined,
+      layout:{padding:{top:exporting?24:12,bottom:5,left:8,right:12}},
+      plugins:{legend:{display:false},briefingLabels:{enabled:true,exporting,panel:true,decimals:2,unit:" pp"},
+        tooltip:{callbacks:{label:({parsed,dataIndex})=>{
+          const [a,b]=model.bars[dataIndex].forecasts[0].components;
+          return [parsed.y.toFixed(2)+" pp",first+"Y "+a.toFixed(2)+"% · "+second+"Y "+b.toFixed(2)+"%"];
+        }}}},
+      scales:{x:{grid:{display:false},ticks:{font}},y:{beginAtZero:true,grace:"22%",
+        ticks:{callback:value=>value+" pp",font},
+        grid:{color:tick=>tick.tick.value===0?"#8197ae":"#e4eaef"}}}}
+  };
+}
+
 export function configuration(model,exporting=false) {
-  if (model.kind==="spfOutlook") return outlookConfig(model,exporting);
+  if (model.kind==="spfOutlook") return model.difference ? spfDifferenceConfig(model,exporting) : outlookConfig(model,exporting);
   if(model.kind==="unemploymentHistogram") {
     return {type:"bar",plugins:[briefingLabels],data:{
       labels:model.bins.map(([label])=>label.replace(/ pp/g,"").replace("No change","0.0").replace(/-/g,"−")),

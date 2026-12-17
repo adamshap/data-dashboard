@@ -3092,7 +3092,9 @@ function drawBriefing() {
   if (!header) return false;
   header.hidden=!briefingView;
   const outlook=briefingView?.model.kind==="spfOutlook";
-  $("spf-outlook-source").hidden=!outlook || briefingView.model.sourceKey!=="spf";
+  const difference=Boolean(briefingView?.model.difference);
+  $("spf-outlook-source").hidden=!outlook || briefingView.model.sourceKey!=="spf" || difference;
+  $("recessions").closest("label").hidden=difference;
   $("chart").parentElement.classList.toggle("spf-outlook",outlook);
   const presets=document.querySelector(".presets");
   if (presets) presets.hidden=Boolean(briefingView);
@@ -13375,6 +13377,12 @@ function initChartCommands() {
     syncPrediction();
     suggestions.replaceChildren();
     if (!current.trim()) return;
+    const spfShortcut=chartGenie && /^spf[.!?]*$/i.test(current.trim());
+    if (spfShortcut) {
+      const summary=buttonFor("spf","","SPF · CPI and PCE forecasts");
+      summary.onclick=()=>form.requestSubmit();
+      suggestions.append(summary);
+    }
     const request=new AbortController();
     suggestionRequest=request;
     suggestionTimer=setTimeout(async()=>{
@@ -13387,12 +13395,13 @@ function initChartCommands() {
           canAddSeries:selected.length<chartOverlayLimit(stack.length),
           shades:chartEvents.filter(event=>event.shaded).map(event=>event.label).filter(Boolean)});
         if (request.signal.aborted || input.readOnly || input.value!==current) return;
-        prediction=failed ? "" : reply.suffix;
+        prediction=failed || spfShortcut ? "" : reply.suffix;
         syncPrediction();
         const choices=[...new Set([...(alternatives || []),...reply.choices])];
-        suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,reply.prefix)));
+        if (spfShortcut) suggestions.append(...choices.slice(0,7).map(choice=>buttonFor(choice,reply.prefix)));
+        else suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,reply.prefix)));
       } catch {
-        if (!request.signal.aborted) suggestions.replaceChildren();
+        if (!request.signal.aborted && !spfShortcut) suggestions.replaceChildren();
       }
     },150);
   }

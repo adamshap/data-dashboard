@@ -271,6 +271,21 @@ def run_case(page, case, url, *, live=False):
         if setup["error"] or setup["clarifies"]:
             return "miss", "setup did not complete", setup["error"] or request
 
+    if case.get("checkSpfSuggestion"):
+        field = page.locator("#chart-command")
+        field.fill(case["request"])
+        choices = page.locator(".chart-commands > .command-examples")
+        choices.get_by_role("button", name="SPF · CPI, 1-year ahead", exact=True).wait_for()
+        first = choices.locator("button").first
+        if first.inner_text() != "SPF · CPI and PCE forecasts" or page.locator(".command-ghost").is_visible():
+            return "miss", "wrong SPF autocomplete", choices.inner_text()
+        field.press("Tab")
+        if field.input_value() != case["request"]:
+            return "miss", "Tab replaced the SPF shortcut", field.input_value()
+        first.click()
+        page.wait_for_function("""() => briefingView?.model.terms.includes("5y5y") &&
+            selected.join()==="cpi,headline" """)
+
     dot_style = """() => ({
         dots: chart.data.datasets.filter(set=>set.scatterIndex!==undefined).map(set=>set.pointHoverBackgroundColor),
         fits: chart.data.datasets.filter(set=>set.type==="line").map(set=>set.borderColor)
@@ -319,6 +334,19 @@ def run_case(page, case, url, *, live=False):
         return "miss", "expected a decline without changing the chart", result
     if result["error"]:
         return "miss", "request error", result["error"]
+    if case.get("checkSpfDifference"):
+        matches = page.evaluate("""([first,second]) => {
+            const model=briefingView?.model, survey=data.spf_inflation;
+            return model?.date===survey.survey && model.difference?.join()===[first,second].join() &&
+                chart.config.type==="bar" && model.bars.length===selected.length &&
+                model.bars.every(({id,forecasts},i)=>{
+                    const family=survey[id==="cpi"?"cpi":"pce"];
+                    const expected=Number((family[first].estimate-family[second].estimate).toFixed(4));
+                    return forecasts[0].estimate===expected && chart.data.datasets[0].data[i]===expected;
+                });
+        }""", case["checkSpfDifference"])
+        if not matches:
+            return "miss", "incorrect SPF spread", result
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)

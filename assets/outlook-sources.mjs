@@ -96,12 +96,19 @@ export function spfInflationRequest(text,previous) {
   const normalized=normalize(text);
   if (normalized==="spf") return {kind:"spfOutlook",source:"spf",terms:[...spfLongTerms,"5y5y"]};
   const q=sourceTarget(normalized);
+  const pair=/\b([15])[\s-]*(?:years?|yrs?|y)\s*(?:minus\b|[-−–—])\s*([15])[\s-]*(?:years?|yrs?|y)\b/i.exec(text);
   if (!aliases.at(-1)[1].test(q) ||
-      !/\b(?:cpi|pce|inflation|quarterly|annual|forward|5y5y|3y2y|3y7y)\b/.test(q) ||
+      (!pair && !/\b(?:cpi|pce|inflation|quarterly|annual|forward|5y5y|3y2y|3y7y)\b/.test(q)) ||
       /\b(?:since|from \d{4}|between \d{4}|historical|history|over time|scatter|recession|add|versus|vs|against|compare|accuracy|revisions?|disagreement|uncertainty|dispersion|probabilit(?:y|ies)|error|breakevens?|market|treasury|nowcast|gdp|unemployment|payrolls?|rates? of interest|interest rates?)\b/.test(q))
     return null;
   const cpi=/\b(?:cpi|consumer price index)\b/.test(q);
   const pce=/\b(?:pce|personal consumption expenditures?)\b/.test(q);
+  if (pair && pair[1]!==pair[2]) {
+    if (/\bcore\b/.test(q))
+      return {kind:"spfOutlook",error:"The 5-year SPF forecasts are available for headline CPI and PCE."};
+    const measure=cpi===pce ? undefined : (cpi?"cpi":"headline");
+    return {kind:"spfOutlook",source:"spf",difference:pair.slice(1).map(Number),...(measure?{measure}:{})};
+  }
   const core=/\bcore\b/.test(q) || (!cpi && !pce && Boolean(previous?.core || ["core","core_cpi"].includes(previous?.measure)));
   if (pce && !cpi && /\bnext q(?:uarter|tr)?\b/.test(q)) return null;
   const terms=spfTerms(q,core);
@@ -150,13 +157,29 @@ export function switchOutlook(text,previous) {
     : requestedTerms(target,source);
   if (terms?.error) return terms;
   if (!terms) return {error:sources[source].label+" offers "+Object.keys(sources[source].terms).join(", ")+". Which horizon would you like?"};
-  return {...previous,source,terms};
+  const {difference,...outlook}=previous;
+  return {...outlook,source,terms};
 }
 
 export function referenceIds(command) {
   if (!command.source || command.source==="spf") return [];
   const spec=sources[command.source || "spf"];
   return (command.terms || Object.keys(spec.terms)).map(t=>spec.terms[t]).filter(id=>typeof id==="string");
+}
+
+export function forecastDifference(spf,lines,[first,second]) {
+  if (!spf) throw Error("The SPF survey is temporarily unavailable.");
+  const terms=[first+"Y − "+second+"Y"];
+  const bars=lines.map(({id,label})=>{
+    const a=spf[spfFamily[id]]?.[first]?.estimate;
+    const b=spf[spfFamily[id]]?.[second]?.estimate;
+    if (!Number.isFinite(a) || !Number.isFinite(b)) throw Error("The SPF forecasts for "+label+" are unavailable.");
+    return {id,label,forecasts:[{estimate:Number((a-b).toFixed(4)),components:[a,b]}]};
+  });
+  return {sourceKey:"spf",referenceIds:[],date:spf.survey,terms,bars,difference:[first,second],
+    subtitle:spf.survey+" SPF · Percentage points",
+    note:"Difference between the "+first+"-year and "+second+"-year forecasts from the same survey. The one-year rate compounds the next four quarterly medians.",
+    source:"Philadelphia Fed Survey of Professional Forecasters"};
 }
 
 export function forecastBars(command,snapshot,lines,series) {
