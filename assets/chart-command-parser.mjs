@@ -2262,7 +2262,7 @@ var require_chart_commands = __commonJS({
       }
       const axisDescription = "(?:(?:(?:right|left)(?:[- ]hand(?:[- ]side)?|[- ]side)?|primary|secondary|first|second)(?:[- ](?:(?:y[- ]?)?axis|scale))?|[rl]hs|[rl]ha|y[12]|(?:y[- ]?)?axis [12])";
       const axisMove = "(?:put|place|move|shift|send|switch|change|set|assign|map|plot|draw|display|show|add|use|keep|have|make)";
-      function axisRequest(text) {
+      function axisRequest2(text) {
         const phrase = text.replace(/ (?:on|in) (?:the |this |my )?(?:chart|plot|graph)$/i, "");
         const generic = phrase.match(new RegExp("^(?:" + axisMove + " )?(?:(?:it |this |that )?(?:on|onto|to) )?(?:the )?(" + axisDescription + ")$", "i"));
         const after = !generic && phrase.match(new RegExp("^(?:" + axisMove + " )?(.+?) (?:on|onto|to|over to|over on|on to|against|using|with|over onto|on the side of|\u2192) (?:the |a |its )?(" + axisDescription + ")$", "i"));
@@ -3377,7 +3377,7 @@ var require_chart_commands = __commonJS({
         if (unstackPlotted.test(candidate)) return { action: "stackPlotted", enabled: false };
         const addToStack = stackContributionAdd(candidate);
         if (addToStack) return addToStack;
-        const axis = axisRequest(candidate);
+        const axis = axisRequest2(candidate);
         if (axis) return axis;
         const referenceInput = candidate.replace(/^(?:add(?: in)?|include|put(?: in)?|show|draw|plot|insert|overlay|place|mark|display|superimpose|keep|create|set|give|i want|i'd like)(?: me)? /i, "").replace(/ (?:(?:on|onto|in|over|for|on top of) (?:(?:the|this|my) )?(?:(?:existing|current) )?(?:chart|plot|graph)|on top)$/i, "");
         const targetEdit = changeReference.exec(candidate);
@@ -3615,7 +3615,7 @@ var require_chart_commands = __commonJS({
         if (/^clear (?:all )?(?:analysis|overlays)$/i.test(text)) return { action: "clear" };
         if (/^show (?:all|full) (?:history|data)$/i.test(text)) return { action: "range", years: "all" };
         if (period && /^show(?: me)?(?: (?:the |selected )?(?:dates|data|history|series|chart))?$/i.test(text)) return { action: "range", period };
-        const datedAxis = period && axisRequest(text);
+        const datedAxis = period && axisRequest2(text);
         if (datedAxis) return { ...datedAxis, period };
         const recolorLine = styleAdjustment(text) || colorRequest(text);
         if (recolorLine) return recolorLine;
@@ -10876,9 +10876,18 @@ function healthCarePriceRequest(text) {
   q = q.replace(rate === "year" ? annual : monthly, " ").replace(/\b(?:a|the|for|of|in|all|total|overall|combined|cpi|pce|percent|percentage|growth|rate|change|inflation|prices?|index)\b/g, " ").replace(/\s+/g, " ").trim();
   if (/^(?:health|medical) ?care$/.test(q)) return { action: "range", series, rate };
 }
+function axisRequest(text, options, resolveAll = false) {
+  const axis = import_axis_requests.default.request(text, options);
+  if (!["axis", "scatterAxisEdit"].includes(axis?.action)) return axis;
+  const raw = import_axis_requests.default.normalize(text);
+  const placement = raw.replace(/\b(core|headline) pec\b/gi, "$1 PCE").replace(/\b(c\.p\.i|p\.c\.e|p\.p\.i)\b\.?/gi, (_, letters) => letters.replace(/\./g, "").toUpperCase());
+  if (!resolveAll && raw === placement) return axis;
+  const resolved = import_financial_interpret2.default.interpret(placement);
+  return ["axis", "scatterXAxis", "scatterAxisEdit"].includes(resolved?.action) ? resolved : axis;
+}
 var browser_parser_default = {
   discover,
-  axisRequest: import_axis_requests.default.request,
+  axisRequest,
   correctRelationSpelling,
   demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
@@ -10901,14 +10910,8 @@ var browser_parser_default = {
       if (menu) return menu;
       if (/\bism\b/i.test(text) && !/^(?:(?:please|pls|now) )*(?:label|lable|title|rename|name|call|set .*?(?:label|title)|change .*?(?:label|title))\b/i.test(text.trim()))
         return { action: "licensedSeriesUnavailable", provider: "ISM" };
-      const axis = import_axis_requests.default.request(text);
-      if (axis) {
-        if (["axis", "scatterAxisEdit"].includes(axis.action)) {
-          const resolved = import_financial_interpret2.default.interpret(import_axis_requests.default.normalize(text));
-          if (["axis", "scatterXAxis", "scatterAxisEdit"].includes(resolved?.action)) return resolved;
-        }
-        return axis;
-      }
+      const axis = axisRequest(text, {}, true);
+      if (axis) return axis;
       let phrased = normalizeRequestPhrasing(text);
       if (/^(?:make|compare) .*(?:\bcontributions?\b|\bCPI (?:by category|as a stacked bar chart)\b)/i.test(phrased))
         phrased = phrased.replace(/^(?:make|compare) /i, "show ");

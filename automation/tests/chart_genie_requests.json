@@ -1,4 +1,9 @@
 [
+  {"group":"Axis abbreviations","setup":["compare CPI and unemployment rate"],"request":"move C.P.I. to the right axis","result":{"series":["cpi","unrate"],"seriesAxes":{"cpi":"right"}}},
+  {"group":"Axis abbreviations","setup":["compare PPI and unemployment rate"],"request":"move P.P.I. to the right axis","result":{"series":["ppi","unrate"],"seriesAxes":{"ppi":"right"}}},
+  {"group":"Axis abbreviations","setup":["compare CPI energy and unemployment rate"],"request":"move energy C.P.I. to the right axis","result":{"series":["cpi_energy","unrate"],"seriesAxes":{"cpi_energy":"right"}}},
+  {"group":"Axis abbreviations","setup":["compare core PCE and unemployment rate"],"request":"move core PEC to the right axis","result":{"series":["core","unrate"],"seriesAxes":{"core":"right"}}},
+  {"group":"Axis abbreviations","setup":["compare headline PCE and unemployment rate"],"request":"move headline PEC to the right axis","result":{"series":["headline","unrate"],"seriesAxes":{"headline":"right"}}},
   {"group":"SF Fed format","request":"show unemployment rate in SF Fed format","result":{"series":["unrate"]},"checkSF":"endpoints"},
   {"group":"SF Fed format","setup":["show unemployment rate","as bars","add a 5 month centered moving avg"],"request":"FRBSF","result":{"series":["unrate"],"analysis":{"kind":"centered","window":5}},"checkSF":"mixed"},
   {"group":"Health care inflation","request":"I want to see a year over year growth rate for all healthcare inflation combined","result":{"series":["health"],"rates":{"health":"year"}}},
