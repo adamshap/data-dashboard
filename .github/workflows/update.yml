@@ -35,6 +35,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
       - name: Check official calendar before installing dependencies
         id: calendar
         env:
@@ -103,7 +107,7 @@ jobs:
         id: barometer
         if: steps.calendar.outputs.fetch_sources == 'true' || steps.calendar.outputs.check_wti == 'true' || steps.calendar.outputs.check_heatmap_oil == 'true' || github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
-        run: python automation/report_refresh.py "Inflation Barometer refresh" python -u automation/barometer.py
+        run: python automation/report_refresh.py "Inflation Barometer refresh" python -u automation/barometer.py > "$RUNNER_TEMP/model-progress.log"
       - name: Refresh CPI detail and category exclusions for the BLS release
         id: cpi_detail
         if: steps.calendar.outputs.fetch_cpi_detail == 'true'
@@ -112,16 +116,21 @@ jobs:
           CPI_EXPECTED: ${{ steps.calendar.outputs.cpi_expected }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
         run: python automation/report_refresh.py "CPI detail and exclusions" python -u automation/cpi_detail.py --expected "$CPI_EXPECTED"
+      - name: Protect updated state before saving
+        if: steps.barometer.outcome == 'success' || steps.barometer.outcome == 'skipped'
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs save barometer-state.json breadth-api-state.json cpi-breadth-prices.csv.gz cpi-breadth-weights.json cpi-detail-release-cache.json expectations-state.json heatmap-oil.json pce-brent-daily.csv pce-component-releases.json pce-first-releases.json pce-wti-daily.csv spf-inflation.json
       - name: Save validated data, including BEA if Dallas is pending
         if: steps.barometer.outcome == 'success' || steps.barometer.outcome == 'skipped'
         id: commit
         run: |
           python automation/validate_barometers.py --group inflation
-          git add automation/spf-inflation.json automation/pce-first-releases.json automation/pce-component-releases.json automation/pce-wti-daily.csv automation/pce-brent-daily.csv automation/heatmap-oil.json data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json barometer-measures.json cpi-detail-data.json.gz cpi-detail-manifest.json
+          git add .github/build-inputs/spf-inflation.json.enc .github/build-inputs/pce-first-releases.json.enc .github/build-inputs/pce-component-releases.json.enc .github/build-inputs/pce-wti-daily.csv.enc .github/build-inputs/pce-brent-daily.csv.enc .github/build-inputs/heatmap-oil.json.enc data.json manifest.json inflation.csv inflation.xlsx barometer.json barometer-quarter.json barometer-year.json barometer-measures.json cpi-detail-data.json.gz cpi-detail-manifest.json
           public_changed=false
           if ! git diff --cached --quiet; then public_changed=true; fi
-          git add automation/barometer-state.json automation/expectations-state.json automation/cpi-breadth-weights.json automation/cpi-breadth-prices.csv.gz automation/breadth-api-state.json
-          if [ -f automation/cpi-detail-release-cache.json ]; then git add automation/cpi-detail-release-cache.json; fi
+          git add .github/build-inputs/barometer-state.json.enc .github/build-inputs/expectations-state.json.enc .github/build-inputs/cpi-breadth-weights.json.enc .github/build-inputs/cpi-breadth-prices.csv.gz.enc .github/build-inputs/breadth-api-state.json.enc
+          if [ -f .github/build-inputs/cpi-detail-release-cache.json.enc ]; then git add .github/build-inputs/cpi-detail-release-cache.json.enc; fi
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
@@ -145,3 +154,5 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

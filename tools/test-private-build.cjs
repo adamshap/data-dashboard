@@ -1,0 +1,64 @@
+// Use a disposable synthetic release, never the site's actual key.
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const crypto=require('node:crypto');
+const zlib=require('node:zlib');
+const {spawnSync}=require('node:child_process');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'dashboard-private-test-'));
+const key=crypto.randomBytes(32);
+const env={...process.env,CI:'true',ECONHEATMAP_BUILD_KEY:key.toString('base64')};
+const input=path.join(dir,'.github','build-inputs');
+const run=(args,ok=true,vars=env)=>{
+  const r=spawnSync(process.execPath,['tools/private-build.cjs',...args],{cwd:dir,env:vars,encoding:'utf8'});
+  assert.equal(r.status===0,ok,r.stderr);
+  assert(!((r.stdout+r.stderr).includes(env.ECONHEATMAP_BUILD_KEY)));
+};
+try {
+  fs.mkdirSync(input,{recursive:true});
+  fs.mkdirSync(path.join(dir,'tools'));
+  fs.copyFileSync(path.join(__dirname,'private-build.cjs'),path.join(dir,'tools','private-build.cjs'));
+  const commit='a'.repeat(40);
+  fs.writeFileSync(path.join(input,'index.json'),JSON.stringify({state:['sample.json'],commit}));
+  const iv=crypto.randomBytes(12);
+  const source=Buffer.from(JSON.stringify({commit,files:{'automation/example.py':Buffer.from('sample').toString('base64')}}));
+  const c=crypto.createCipheriv('aes-256-gcm',key,iv);
+  c.setAAD(Buffer.from('econheatmap/v1/source'));
+  const ciphertext=Buffer.concat([c.update(zlib.gzipSync(source)),c.final()]);
+  fs.writeFileSync(path.join(input,'source.enc'),Buffer.concat([iv,c.getAuthTag(),ciphertext]));
+  const state=path.join(dir,'automation','sample.json');
+  fs.mkdirSync(path.dirname(state));
+  fs.writeFileSync(state,'{"value":123}');
+  run(['save','sample.json']);
+  const saved=path.join(input,'sample.json.enc');
+  const original=fs.readFileSync(saved);
+  run(['save','sample.json']);
+  assert.deepEqual(fs.readFileSync(saved),original);
+  fs.unlinkSync(state);
+  run(['restore'],false,{...env,ECONHEATMAP_BUILD_KEY:''});
+  run(['restore'],false,{...env,ECONHEATMAP_BUILD_KEY:crypto.randomBytes(32).toString('base64')});
+  const bad=Buffer.from(original);bad[bad.length-1]^=1;
+  fs.writeFileSync(saved,bad);
+  run(['restore'],false);
+  assert(!fs.existsSync(state) && !fs.existsSync(path.join(dir,'automation','example.py')));
+  fs.writeFileSync(saved,original);
+  run(['restore']);run(['verify']);
+  fs.writeFileSync(state,'{"value":456}');
+  run(['restore'],false);
+  assert.equal(JSON.parse(fs.readFileSync(state)).value,456);
+  run(['save','sample.json']);fs.unlinkSync(state);
+  run(['restore']);run(['verify']);
+  assert.equal(JSON.parse(fs.readFileSync(state)).value,456);
+  run(['save','other.json'],false);
+  const report=path.join(dir,'scratch','labor-barometers','automation');
+  fs.mkdirSync(report,{recursive:true});
+  fs.writeFileSync(path.join(report,'model.json'),'{"value":789}');
+  run(['report','labor']);
+  run(['report','labor','scratch/labor.enc']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'scratch','opened-labor','automation','model.json'))).value,789);
+  console.log('Protected releases, simulated state changes, diagnostic reports, and tamper rejection passed.');
+} finally {
+  fs.rmSync(dir,{recursive:true,force:true});
+}

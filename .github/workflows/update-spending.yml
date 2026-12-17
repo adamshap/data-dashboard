@@ -41,6 +41,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -91,7 +95,7 @@ jobs:
         run: python automation/report_refresh.py "Spending and sentiment sources" python -u automation/spending.py
       - name: Rebuild Inflation Barometer with newly validated predictors
         if: inputs.rebuild_inflation_barometer == true
-        run: python automation/barometer.py --rebuild
+        run: python automation/barometer.py --rebuild > "$RUNNER_TEMP/model-progress.log"
       - name: Refresh the FOMC projections for Chart Genie
         if: inputs.rebuild_barometer != true
         id: sep
@@ -122,22 +126,32 @@ jobs:
           if [ "$REBUILD" = "true" ]; then
             flags+=(--rebuild)
           fi
-          python automation/report_refresh.py "GDP Nowcast" python -u automation/gdp_nowcast.py --cache-dir "$RUNNER_TEMP/gdp-realtime" "${flags[@]}"
-          python automation/report_refresh.py "Forward GDP forecasts" python -u automation/gdp_forward.py --cache-dir "$RUNNER_TEMP/gdp-realtime"
+          python automation/report_refresh.py "GDP Nowcast" python -u automation/gdp_nowcast.py --cache-dir "$RUNNER_TEMP/gdp-realtime" "${flags[@]}" > "$RUNNER_TEMP/model-progress.log"
+          python automation/report_refresh.py "Forward GDP forecasts" python -u automation/gdp_forward.py --cache-dir "$RUNNER_TEMP/gdp-realtime" > "$RUNNER_TEMP/model-progress.log"
       - name: Audit inflation model in its production environment
         if: inputs.audit_inflation_model == true
-        run: python automation/audit_inflation.py
+        run: python automation/audit_inflation.py > "$RUNNER_TEMP/inflation-audit.log"
+      - name: Protect the inflation research report
+        if: inputs.audit_inflation_model == true
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs report inflation
       - uses: actions/upload-artifact@v6
         if: inputs.audit_inflation_model == true
         with:
           name: inflation-model-audit
-          path: scratch/inflation-model-audit/production-report.json
+          path: scratch/inflation.enc
+      - name: Protect updated state before saving
+        if: steps.barometer.outcome == 'success'
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs save activity-potential.json barometer-config.json barometer-state.json gdp-activity-releases.json gdp-claims-monthly.json okun-sep.json
       - name: Save validated source updates
         if: steps.barometer.outcome == 'success'
         id: commit
         run: |
           python automation/validate_barometers.py --group activity
-          git add automation/barometer-config.json automation/barometer-state.json barometer.json barometer-quarter.json barometer-year.json barometer-measures.json spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json gdp-year-forecast.json automation/gdp-claims-monthly.json automation/gdp-activity-releases.json activity-barometer.json automation/activity-potential.json automation/okun-sep.json assets/briefing-compensation.json bea-quantity-data.json.gz bea-quantity-manifest.json
+          git add .github/build-inputs/barometer-config.json.enc .github/build-inputs/barometer-state.json.enc barometer.json barometer-quarter.json barometer-year.json barometer-measures.json spending-data.json spending-manifest.json spending.csv spending.xlsx gdp-forecast.json gdp-year-forecast.json .github/build-inputs/gdp-claims-monthly.json.enc .github/build-inputs/gdp-activity-releases.json.enc activity-barometer.json .github/build-inputs/activity-potential.json.enc .github/build-inputs/okun-sep.json.enc assets/briefing-compensation.json bea-quantity-data.json.gz bea-quantity-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -161,3 +175,5 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
