@@ -76,4 +76,23 @@ for(const q of ["Michigan sentiment","NY Fed manufacturing","Atlanta Fed GDPNow"
   assert.equal(edit(q,bases[0]),null,q);
 assert.ok(edit("use 10 year NY Fed expectations",bases[1]).error);
 assert.deepEqual(edit("change to PCE",bases[0]),bases[1]);
+
+for (const [text,ids,terms] of [
+  ["SPF 5yr5yr forward",["cpi","headline"],["5y5y"]],
+  ["SPF 5 year and 5y5y PCE forecasts",["headline"],["5Y","5y5y"]],
+  ["quarterly SPF core CPI forecasts",["core_cpi"],["q0","q1","q2","q3","q4"]],
+  ["annual SPF core inflation forecasts",["core_cpi","core"],["y0","y1","y2"]],
+  ["SPF 3-year forward 2-year CPI forecast",["cpi"],["3y2y"]]
+]) {
+  const outlook=make(parse(text));
+  assert.deepEqual(outlook.lines.map(line=>line.id),ids,text);
+  assert.deepEqual(outlook.terms,terms,text);
+  assert.equal(outlook.sourceKey,"spf",text);
+  for (const bar of outlook.bars) for (const forecast of bar.forecasts)
+    assert.ok([forecast.estimate,forecast.p25,forecast.p75].every(Number.isFinite),text);
+  assert.equal(csvRows(outlook).length,1+120*ids.length+ids.length*terms.length,text);
+}
+const forward=make(parse("SPF 5y5y"));
+assert.deepEqual(forward.bars.map(bar=>bar.forecasts[0].estimate),
+  [data.spf_inflation.cpi["5y5y"].estimate,data.spf_inflation.pce["5y5y"].estimate]);
 console.log(seen.size+" distinct forecast changes passed across CPI, PCE and combined history.");

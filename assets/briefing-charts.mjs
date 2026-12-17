@@ -1,4 +1,4 @@
-import {switchOutlook,forecastBars,referenceIds} from "./outlook-sources.mjs";
+import {switchOutlook,forecastBars,referenceIds,spfInflationRequest} from "./outlook-sources.mjs";
 export {switchOutlook,referenceIds};
 
 const palette=["#29567c","#53802c","#a66813"];
@@ -44,6 +44,8 @@ function benchmarkYears(q) {
 
 export function parse(text, previous) {
   const q=normalizedRequest(text);
+  const spf=spfInflationRequest(q,previous);
+  if (spf) return spf;
   const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
   const mentionsPce=/\b(?:pce|personal consumption expenditures?)\b/.test(q);
   if ((ownsCpi || mentionsPce) &&
@@ -120,12 +122,19 @@ export function switchMeasure(text,previous) {
     if (both) return null;
     return {...previous,family,only:scope || previous.only};
   }
-  if (scope==="core") return {error:"These forecast charts support headline CPI and PCE. Which would you like?"};
   if (family==="cpi" && ["next","nextCore"].includes(previous.source))
     return {error:"This next-quarter SPF series is specific to PCE. Try “CPI with forecasts” for the CPI outlook."};
   const result={...previous};
+  const core=scope ? scope==="core" : Boolean(previous.core || ["core_cpi","core"].includes(previous.measure));
+  if (core) {
+    result.core=true;
+    if (scope==="core" && (!previous.source || previous.source==="spf")) {
+      result.terms=previous.terms?.filter(term=>/^[qy]\d$/.test(term));
+      if (!result.terms?.length) result.terms=["q0","q1","q2","q3","q4"];
+    }
+  } else delete result.core;
   if (both) delete result.measure;
-  else result.measure=family==="cpi" ? "cpi" : "headline";
+  else result.measure=family==="cpi" ? (core?"core_cpi":"cpi") : (core?"core":"headline");
   return result;
 }
 
@@ -151,10 +160,13 @@ const componentIds=["cpi_services_ex_energy","cpi_shelter","cpi_core_goods"];
 const laborIds=["awhaetp","ces0500000011","ecicom","headline"];
 const outlookMeasures={
   cpi:{label:"CPI",source:"BLS",color:"#195c91"},
-  headline:{label:"PCE",source:"BEA",color:"#c05a34"}
+  headline:{label:"PCE",source:"BEA",color:"#c05a34"},
+  core_cpi:{label:"Core CPI",source:"BLS",color:"#195c91"},
+  core:{label:"Core PCE",source:"BEA",color:"#c05a34"}
 };
 export function seriesIds(command) {
-  if (command.kind==="spfOutlook") return command.measure ? [command.measure] : Object.keys(outlookMeasures);
+  if (command.kind==="spfOutlook") return command.measure ? [command.measure] :
+    command.core ? ["core_cpi","core"] : ["cpi","headline"];
   return command.kind==="components" ? componentIds : command.kind==="labor" ? laborIds :
     command.family==="pce" ? ["headline","core"] : ["cpi","core_cpi"];
 }
@@ -384,10 +396,13 @@ function outlookCSV(model) {
       rows.push([f.period,bar.label,"",model.sourceName,f.term,f.estimate,model.sourceKey==="model"?"Target end":"Reading"]);
     return rows;
   }
-  const rows=[["Period","Measure","Year-over-year (%)","SPF survey","Horizon (years)","Forecast (%)","25th percentile (%)","75th percentile (%)","Responses"]];
+  const rows=[["Period","Measure","Year-over-year (%)","SPF survey","Horizon","Forecast (%)","25th percentile (%)","75th percentile (%)","Responses"]];
   for (const [index,line] of model.lines.entries()) {
     model.dates.forEach((date,i)=>rows.push([date,line.label,line.values[i]??"","","","","","",""]));
-    for (const f of model.bars[index].forecasts) rows.push(["",line.label,"",model.date,f.term,f.estimate,f.p25,f.p75,f.n]);
+    for (const f of model.bars[index].forecasts) {
+      const horizon=f.period ? (f.term.startsWith("q") ? "Quarterly, annualized" : "Calendar year, Q4/Q4") : f.term;
+      rows.push([f.period??"",line.label,"",model.date,horizon,f.estimate,f.p25,f.p75,f.n]);
+    }
   }
   return rows;
 }
@@ -400,8 +415,10 @@ function outlookConfig(model,exporting) {
   const boundary=model.dates.length;
   const centers=model.terms.map((_,i)=>boundary+Math.round(100*(i+.5)/model.terms.length));
   const length=boundary+101,labels=[...model.dates,...Array(length-boundary).fill("")];
-  centers.forEach((x,i)=>labels[x]=model.terms[i]);
-  const slot=(i,j)=>centers[j]+(!paired ? 0 : i?6:-6);
+  centers.forEach((x,i)=>labels[x]=model.sourceKey==="spf" && model.bars[0].forecasts[i].period ||
+    model.terms[i]);
+  const pairOffset=Math.min(6,Math.floor(25/model.terms.length));
+  const slot=(i,j)=>centers[j]+(!paired ? 0 : i?pairOffset:-pairOffset);
   const lines=model.lines.map(({label,id,values},i)=>({
     label,seriesId:id,type:"line",data:values,borderColor:colors[i],backgroundColor:colors[i],
     borderWidth:2*scale,pointRadius:({dataIndex:k})=>number(values[k]) &&
@@ -412,7 +429,8 @@ function outlookConfig(model,exporting) {
     const values=Array(length).fill(null);
     forecasts.forEach((f,j)=>values[slot(i,j)]=f.estimate);
     return {type:"bar",label,data:values,backgroundColor:barColors[i],
-      grouped:false,barThickness:ctx=>Math.max(5,Math.floor((ctx.chart.chartArea?.width || ctx.chart.width)*(paired ? .042 : model.terms.length>3 ? .058 : .072))),
+      grouped:false,barThickness:ctx=>Math.max(2,Math.floor((ctx.chart.chartArea?.width || ctx.chart.width)*
+        Math.min(paired ? .042 : .072,(paired ? .12 : .27)/model.terms.length))),
       borderRadius:2*scale};
   });
   const distribution={
@@ -437,7 +455,7 @@ function outlookConfig(model,exporting) {
     afterDatasetsDraw(chart) {
       const {ctx,scales:{x,y},chartArea:a}=chart;
       const split=x.getPixelForValue(boundary+1);
-      const compact=!exporting && (paired && chart.width<560 || model.terms.length>3 && chart.width<365);
+      const compact=model.terms.length>6 || !exporting && (paired && chart.width<560 || model.terms.length>3 && chart.width<365);
       ctx.save();
       ctx.textAlign="center";ctx.fillStyle="#405e73";
       ctx.font='600 '+(compact?11:13*scale)+'px "Source Sans", sans-serif';
@@ -476,7 +494,7 @@ function outlookConfig(model,exporting) {
             if (p.datasetIndex<count) return p.dataset.label+"  "+p.parsed.y.toFixed(2)+"%";
             const n=p.datasetIndex-count,bar=model.bars[n],j=model.terms.findIndex((_,j)=>slot(n,j)===p.dataIndex);
             const f=bar.forecasts[j];
-            const value=bar.label+" · "+model.terms[j]+"  "+f.estimate.toFixed(2)+"%";
+            const value=bar.label+" · "+(model.sourceKey==="spf" && f.period || model.terms[j])+"  "+f.estimate.toFixed(2)+"%";
             if (model.sourceKey!=="spf") return [value,(model.sourceKey==="model"?"Through ":"")+monthLabel(f.period)];
             return [value,
               "25th–75th  "+f.p25.toFixed(2)+"–"+f.p75.toFixed(2)+"%","Responses  "+f.n];
@@ -484,7 +502,9 @@ function outlookConfig(model,exporting) {
         }}},
       scales:{x:{offset:true,grid:{display:false},afterBuildTicks(s) {
         const stride=s.chart.width<500?4:s.chart.width<950?2:1;
-        s.ticks=s.ticks.filter(({value:v})=>centers.includes(v) || v<boundary-6 && v>3 &&
+        const horizonStride=model.terms.length>6 ? Math.ceil(model.terms.length/Math.max(3,Math.floor(s.chart.width/125))) : 1;
+        const shown=centers.filter((_,i)=>i%horizonStride===0);
+        s.ticks=s.ticks.filter(({value:v})=>shown.includes(v) || v<boundary-6 && v>3 &&
           labels[v].endsWith("-01") && Number(labels[v].slice(0,4))%stride===0);
       },ticks:{autoSkip:false,maxRotation:0,font:{size:11*scale},
         callback(v){return v<boundary?labels[v].slice(0,4):labels[v];}}},

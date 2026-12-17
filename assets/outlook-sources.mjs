@@ -18,12 +18,22 @@ const sources={
     note:"Annualized 3-month or 12-month growth after each series’ latest release."},
   spf:{label:"SPF",title:"SPF forecasts",terms:{"1Y":1,"5Y":5,"10Y":10}}
 };
+const forwardTerms = {
+  "3y2y":/\b3\s*(?:y|yrs?|years?)?\s*(?:forward\s*)?2\s*(?:y|yrs?|years?)\b/,
+  "3y7y":/\b3\s*(?:y|yrs?|years?)?\s*(?:forward\s*)?7\s*(?:y|yrs?|years?)\b/,
+  "5y5y":/\b(?:5\s*(?:y|yrs?|years?)?\s*(?:forward\s*)?5\s*(?:y|yrs?|years?)|5\s*(?:by|forward)\s*5)\b/
+};
+const spfQuarterTerms=["q0","q1","q2","q3","q4"];
+const spfAnnualTerms=["y0","y1","y2"];
+const spfLongTerms=Object.keys(sources.spf.terms);
+const spfAllTerms=[...spfQuarterTerms,...spfAnnualTerms,...spfLongTerms,...Object.keys(forwardTerms)];
+const spfFamily={cpi:"cpi",headline:"pce",core_cpi:"core_cpi",core:"core_pce"};
 
 const aliases=[
   ["mich",/\b(?:mich(?:igan)?|u ?(?:of )?mich(?:igan)?|u of m|umich|michgen|michgan|michig[a-z]n|michgian|umsc)\b/],
   ["ny",/\b(?:n ?y(?: ?fed)?|new york(?: fed)?|newyorkfed|nyfrb|frbny|sce|survey of consumer expectations)\b/],
   ["cleveland",/\b(?:clevel?and|clev(?:e)?(?: ?fed)?|clevelandfed|clevland|clevleand|frbc|frb cleveland)\b/],
-  ["market",/\b(?:break ?evens?|beis?|bei rates?|tips|treasur(?:y|ies)|market(?: based| implied)?|inflation compensation|5y ?5y|5 ?yr ?5 ?yr|5 ?year 5 ?year|5 ?by ?5|5 ?forward ?5)\b/],
+  ["market",/\b(?:break ?evens?|beis?|bei rates?|tips|treasur(?:y|ies)|market(?: based| implied)?|inflation compensation)\b/],
   ["bie",/\b(?:bie|atlanta(?: ?fed)?|atl ?fed|business inflation expectations|business unit costs?|firm unit costs?|frba)\b/],
   ["model",/\b(?:econ ?heat ?map|dashboard|barometer|your (?:model|forecasts?|own)|our (?:model|forecasts?|own)|in house|site(?:'s)? forecasts?)\b/],
   ["spf",/\b(?:spf|s p f|phil(?:ly|adelphia) ?fed|professional forecasters?|pros|philly survey|survey of professional forecasters|forecasters survey)\b/]
@@ -33,7 +43,7 @@ function requestedTerms(text,source) {
   const available=Object.keys(sources[source].terms);
   if (/\b(?:all|every|both) (?:the )?(?:terms?|horizons?|maturities|years?|periods?|bars?)\b/.test(text)) return available;
   const terms=new Set();
-  let q=text.replace(/\b(?:5y ?5y|5 ?yr ?5 ?yr|5 ?year 5 ?year|5 ?by ?5|5 ?forward ?5)\b/g,()=>{terms.add("5y5y");return " ";});
+  let q=text.replace(forwardTerms["5y5y"],()=>{terms.add("5y5y");return " ";});
   if (source==="mich") q=q.replace(/\b5(?:y| year)? (?:to )?10 ?(?:y|yr|year)s?\b/g,()=>{terms.add("5–10Y");return " ";});
   if (/\b(?:short (?:run|term)|near term|(?<!\d )year ahead|next year)\b/.test(q)) terms.add(available[0]);
   if (/\b(?:long (?:run|term)|longer (?:run|term)|long horizon)\b/.test(q)) terms.add(source==="market"?"10Y":available.at(-1));
@@ -48,22 +58,74 @@ function requestedTerms(text,source) {
   return available.filter(term=>terms.has(term));
 }
 
-export function switchOutlook(text,previous) {
-  const q=text.toLowerCase().trim().replace(/['’]s\b/g,"").replace(/[-–—_,./?!:]/g," ")
+function normalize(text) {
+  return text.toLowerCase().trim().replace(/['’]s\b/g,"").replace(/[-–—_,./?!:]/g," ")
     .replace(/\bone\b/g,"1").replace(/\bthree\b/g,"3").replace(/\bfive\b/g,"5").replace(/\bten\b/g,"10")
     .replace(/\btwelve\b/g,"12").replace(/\s+/g," ").trim();
+}
+
+function sourceTarget(q) {
+  return q.replace(/ for (?:the )?(?:forecast|bars|outlook|expectations)$/,"").split(/\b(?:instead of|rather than|in place of)\b/)[0]
+    .replace(/^(?:please )?(?:swap|replace|substitute) .+? (?:with|for|by) /,"")
+    .replace(/^.*\bfrom .+? to /,"").replace(/^(?:change|switch|move) (?!to ).+? to /,"");
+}
+
+function spfTerms(text,core) {
+  const forward=Object.entries(forwardTerms).filter(([,pattern])=>pattern.test(text)).map(([term])=>term);
+  const plain=Object.values(forwardTerms).reduce((value,pattern)=>value.replace(pattern," "),text);
+  const next=/\b(?:next q(?:uarter|tr)?|quarter ahead)\b/.test(plain);
+  const current=/\b(?:current|this) q(?:uarter|tr)?\b/.test(plain);
+  const quarterPath=/\b(?:quarterly|quarter by quarter)\b/.test(plain);
+  const annualPath=/\b(?:annual|calendar year|q4 q4)\b/.test(plain);
+  const explicitLong=/\b(?:1|5|10) ?(?:y|yrs?|years?)\b/.test(plain);
+  const long=requestedTerms(plain,"spf");
+  if (core && (forward.length || explicitLong || /\blong (?:run|term)\b/.test(plain)))
+    return {error:"The SPF publishes long-horizon and forward rates for headline CPI and PCE."};
+  if (forward.length) return [...(explicitLong && long || []),...forward];
+  if (/\bforward (?:rates?|forecasts?|inflation)\b/.test(plain)) return Object.keys(forwardTerms);
+  if (explicitLong) return long;
+  if (quarterPath) return spfQuarterTerms;
+  if (annualPath) return spfAnnualTerms;
+  if (next || current) return next?["q1"]:["q0"];
+  if (/\b(?:all|every)\b/.test(plain)) return core?[...spfQuarterTerms,...spfAnnualTerms]:spfAllTerms;
+  if (core) return spfQuarterTerms;
+  return long;
+}
+
+export function spfInflationRequest(text,previous) {
+  const q=sourceTarget(normalize(text));
+  if (!aliases.at(-1)[1].test(q) ||
+      !/\b(?:cpi|pce|inflation|quarterly|annual|forward|5y5y|3y2y|3y7y)\b/.test(q) ||
+      /\b(?:since|from \d{4}|between \d{4}|historical|history|over time|scatter|recession|add|versus|vs|against|compare|accuracy|revisions?|disagreement|uncertainty|dispersion|probabilit(?:y|ies)|error|breakevens?|market|treasury|nowcast|gdp|unemployment|payrolls?|rates? of interest|interest rates?)\b/.test(q))
+    return null;
+  const cpi=/\b(?:cpi|consumer price index)\b/.test(q);
+  const pce=/\b(?:pce|personal consumption expenditures?)\b/.test(q);
+  const core=/\bcore\b/.test(q) || (!cpi && !pce && Boolean(previous?.core || ["core","core_cpi"].includes(previous?.measure)));
+  if (pce && !cpi && /\bnext q(?:uarter|tr)?\b/.test(q)) return null;
+  const terms=spfTerms(q,core);
+  if (!terms || terms.error) return terms?.error ? {kind:"spfOutlook",...terms} : null;
+  if (!core && cpi!==pce && terms.length===1 &&
+      (terms[0]==="10Y" || cpi && terms[0]==="1Y")) return null;
+  // Keep the existing headline chart command when no additional horizon was named.
+  if (!core && !/\b(?:all|every|quarterly|annual|forward|current quarter|this quarter|next quarter)\b/.test(q) &&
+      !Object.values(forwardTerms).some(pattern=>pattern.test(q)) &&
+      terms.join()===spfLongTerms.join()) return null;
+  const measure=cpi===pce ? (cpi ? undefined : previous?.measure)
+    : cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
+  return {kind:"spfOutlook",source:"spf",terms,...(measure?{measure}:{}),...(core?{core:true}:{})};
+}
+
+export function switchOutlook(text,previous) {
+  const q=normalize(text);
   if (!q || /\b(?:sentiment|confidence|manufacturing|wages?|unemployment|gdp(?:now)?|mortgages?|sales|bond yields?|treasury yields?|recessions?|volatility|detrend|scatter|color|labels?|axis|yields?|spreads?|real rates?|debt|payrolls?|oil|historical series|history of|trade|stock|equities|housing|labor|money market|bond market|oil|financial conditions|market cap|pay|retail|economic activity)\b/.test(q)) return null;
   // Only treat a short source name or a request about the forecast bars as an edit.
   const intent=/\b(?:expectations?|expecations?|expectatons?|on this chart|exps?|expctns?|fore?ca?sts?|forcasts?|fcsts?|outlook|projections?|predictions?|estimates?|bars?|survey|instead|use|using|replace|switch|change|swap|substitute|try|same chart|back to|what about|how about|go with|same with|show|plot|put|give me|make|lets do|only|just|horizons?|swtich|swith)\b/;
-  const target=q.replace(/ for (?:the )?(?:forecast|bars|outlook|expectations)$/,"").split(/\b(?:instead of|rather than|in place of)\b/)[0]
-    .replace(/^(?:please )?(?:swap|replace|substitute) .+? (?:with|for|by) /,"")
-    .replace(/^.*\bfrom .+? to /,"").replace(/^(?:change|switch|move) (?!to ).+? to /,"");
+  const target=sourceTarget(q);
   const specific=/\b(?:next q(?:tr|uarter)?|quarter ahead)\b/.test(target);
   const matches=aliases.filter(([,pattern])=>pattern.test(target)).map(([key])=>key);
   if (matches.length>1) return {error:"Choose one forecast source at a time."};
   let source=matches[0];
-  if (source==="spf" && /\bcore\b/.test(target) && !specific)
-    return {error:"Core PCE has a next-quarter SPF forecast here. Try “next quarter core PCE SPF”."};
+  if (!source && forwardTerms["5y5y"].test(target)) source="market";
   if (specific && (source==="spf" || (!source && /\bpce\b/.test(target)))) {
     if (/\bcpi\b/.test(target) || (!/\bpce\b/.test(target) && previous.measure!=="headline"))
       return {error:"The next-quarter SPF series here covers PCE or core PCE. Which would you like?"};
@@ -82,12 +144,15 @@ export function switchOutlook(text,previous) {
     source=previous.source || "spf";
   } else if (!intent.test(q) && q.split(" ").length>7) return null;
   if (/\b(?:add|compare|versus|vs|against|subtract|remove)\b/.test(q) && !/\b(?:instead|replace|switch)\b/.test(q)) return null;
-  const terms=requestedTerms(target,source);
+  const terms=source==="spf" ? spfTerms(target,Boolean(previous.core || ["core","core_cpi"].includes(previous.measure)))
+    : requestedTerms(target,source);
+  if (terms?.error) return terms;
   if (!terms) return {error:sources[source].label+" offers "+Object.keys(sources[source].terms).join(", ")+". Which horizon would you like?"};
   return {...previous,source,terms};
 }
 
 export function referenceIds(command) {
+  if (!command.source || command.source==="spf") return [];
   const spec=sources[command.source || "spf"];
   return (command.terms || Object.keys(spec.terms)).map(t=>spec.terms[t]).filter(id=>typeof id==="string");
 }
@@ -100,13 +165,21 @@ export function forecastBars(command,snapshot,lines,series) {
     const spf=snapshot.spf_inflation;
     if (!spf) throw Error("The SPF survey is temporarily unavailable.");
     const year=Number(spf.survey.slice(0,4));
+    const quarter=Number(spf.survey.at(-1));
     const bars=lines.map(l=>({label:l.label+" SPF",id:l.id,forecasts:terms.map(t=>{
-      const term=spec.terms[t];
-      return {term,...spf[l.id==="cpi"?"cpi":"pce"][term]};
+      const term=spec.terms[t] ?? t;
+      const point=spf[spfFamily[l.id]]?.[term];
+      if (!Number.isFinite(point?.estimate)) throw Error("The SPF "+l.label+" "+t+" forecast is unavailable.");
+      const offset=Number(t.slice(1));
+      const period=t.startsWith("q") ? (year+Math.floor((quarter-1+offset)/4))+" Q"+((quarter-1+offset)%4+1)
+        : t.startsWith("y") ? String(year+offset) : "";
+      return {term,...(period?{period}:{}),...point};
     })}));
     return {...info,bars,date:spf.survey,subtitle:spf.survey+" SPF · Whiskers show the 25th–75th percentiles of forecasts.",
-      note:"1Y compounds the next four quarterly medians. 5Y and 10Y are median annual averages for "+
-        year+"–"+(year+4)+" and "+year+"–"+(year+9)+". Ranges use individual responses.",
+      note:terms.some(t=>t.startsWith("q") || t.startsWith("y"))?
+        "Quarterly forecasts are annualized. Calendar-year forecasts are Q4/Q4.":
+        "1Y compounds the next four quarterly medians. 5Y and 10Y start in "+year+
+        ". Forward rates are the Philadelphia Fed’s published medians.",
       sourceName:"Philadelphia Fed Survey of Professional Forecasters"};
   }
   if (key==="model") {
