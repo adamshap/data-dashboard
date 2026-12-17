@@ -53,30 +53,38 @@ def api_snapshot(cutoff):
     return claims_measure(pd.to_numeric(values, errors="coerce"), vintage)
 
 
-def public_snapshot(cutoff):
+def public_observations(code, cutoff, lookback):
+    """Read the exact public ALFRED vintage available by a calendar date."""
     with requests.Session() as session:
-        page = session.get(FORM, params={"seid":SERIES}, timeout=25)
+        page = session.get(FORM, params={"seid":code}, timeout=25)
         page.raise_for_status()
         menu = re.search(r'<select id="form_selected_vintage_dates".*?</select>', page.text, re.S)
         if not menu:
-            raise ValueError("ALFRED claims vintage catalog unavailable")
+            raise ValueError(f"ALFRED vintage catalog unavailable for {code}")
         stamps = re.findall(r'value="(\d{4}-\d{2}-\d{2})"', menu[0])
         eligible = [date.fromisoformat(stamp) for stamp in stamps if stamp <= cutoff.isoformat()]
         vintage = max(eligible)
-        if (cutoff-vintage).days > 40:
-            raise ValueError("No recent claims vintage by month-end")
-        params = {"form[units]":"lin", "form[obs_start_date]":str(vintage-timedelta(weeks=60)),
-                  "form[obs_end_date]":str(vintage), "form[file_type]":"2", "form[file_format]":"csv",
+        end = re.search(r'id="form_obs_end_date"[^>]*value="([^"]+)"',page.text)
+        obs_end = min(vintage,date.fromisoformat(end[1])) if end else vintage
+        params = {"form[units]":"lin", "form[obs_start_date]":str(vintage-lookback),
+                  "form[obs_end_date]":str(obs_end), "form[file_type]":"2", "form[file_format]":"csv",
                   "form[download_data]":"", "form[selected_vintage_dates][]":str(vintage)}
-        result = session.post(FORM, params={"seid":SERIES}, data=params, timeout=35)
+        result = session.post(FORM, params={"seid":code}, data=params, timeout=35)
         result.raise_for_status()
     with ZipFile(BytesIO(result.content)) as bundle:
         name, = [name for name in bundle.namelist() if re.fullmatch(r"vintages_starting_\d{4}-\d{2}-\d{2}\.csv",name)]
         data = pd.read_csv(bundle.open(name),index_col=0,parse_dates=True)
-    expected = SERIES + "_" + vintage.strftime("%Y%m%d")
+    expected = code + "_" + vintage.strftime("%Y%m%d")
     if list(data) != [expected]:
-        raise ValueError("ALFRED returned the wrong claims vintage")
-    return claims_measure(pd.to_numeric(data[expected],errors="coerce"),vintage)
+        raise ValueError(f"ALFRED returned the wrong vintage for {code}")
+    return pd.to_numeric(data[expected],errors="coerce"),vintage
+
+
+def public_snapshot(cutoff):
+    observations,vintage = public_observations(SERIES,cutoff,timedelta(weeks=60))
+    if (cutoff-vintage).days > 40:
+        raise ValueError("No recent claims vintage by month-end")
+    return claims_measure(observations,vintage)
 
 
 def month_end_snapshot(cutoff):

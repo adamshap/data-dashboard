@@ -9,13 +9,15 @@ from hashlib import sha256
 from pce_components import CPI_COMPONENTS, PPI_COMPONENTS
 from industry_ppi import INDUSTRIES
 from pce_nowcast import CPI, MEASURES
+from gdp_activity_releases import SERIES as GDP_ACTIVITY_SERIES, PARAMETERS as GDP_ACTIVITY_PARAMETERS
 
 
 def model_versions(root):
     # Pin the forecasting code and model specifications, not the input snapshots
     # or fitted weights. Scheduled data updates should not restart the chart.
     gdp = ("gdp_consensus.py", "gdp_survey.py")
-    forward_gdp = gdp + ("gdp_forward.py", "gdp_monthly_claims.py")
+    forward_gdp = gdp + ("gdp_forward.py", "gdp_monthly_claims.py", "gdp_activity_releases.py",
+                         GDP_ACTIVITY_PARAMETERS)
     labor = ("labor_barometers.py", "model_input_order.py", "activity_barometer.py")
     sources = {
         "monthly": ("pce_nowcast.py", "pce_components.py", "inflation_bridge_inputs.py",
@@ -183,14 +185,17 @@ def gdp_data_comparison(row, archive):
 GDP_SOURCES = {"real_gdp":"gdp", "real_pce":"consumption", "payems":"payroll",
                "industrial_production":"production", "housing_starts":"housing", "unrate":"unemployment",
                "consensus":"consensus", "gdpnow_atlanta":"gdpnow_atlanta"}
-GDP_BLEND_LABELS = {"consensus":"Philly Fed consensus", "gdp":"Long-run GDP growth",
-                    "initial_claims":"Initial jobless claims"}
+GDP_BASE_LABELS = {"consensus":"Philly Fed consensus", "gdp":"Long-run GDP growth",
+                   "initial_claims":"Initial jobless claims"}
+GDP_BLEND_LABELS = {**GDP_BASE_LABELS,**{key:spec[1] for key,spec in GDP_ACTIVITY_SERIES.items()}}
+GDP_BLEND_MODES = {"survey_trend_claims", "survey_trend_claims_activity"}
 
 
 def check_model_inputs(record, row):
     """Every fitted source needs a vintage, independent of its fitted weight."""
-    if record.get("forecast_mode") == "survey_trend_claims":
-        expected = set(GDP_BLEND_LABELS)
+    if record.get("forecast_mode") in GDP_BLEND_MODES:
+        expected = set(GDP_BLEND_LABELS if record["forecast_mode"] == "survey_trend_claims_activity"
+                       else GDP_BASE_LABELS)
         if expected != record["contributions"].keys():
             raise ValueError("Incomplete GDP blend contributions")
     elif record["model"] == "ridge" and record.get("kind") != "wage":
@@ -389,7 +394,7 @@ def build(root, output, nowcasts, forecasts, live_terms):
         record=read(kind if kind.startswith("gdp") else kind+"-barometer")
         last=record["history"][-1]
         terms=record.get("contributions")
-        blend = record.get("forecast_mode") == "survey_trend_claims"
+        blend = record.get("forecast_mode") in GDP_BLEND_MODES
         if kind=="activity" or (kind.startswith("gdp") and not blend):
             terms={"Survey consensus":last["consensus"],"Model adjustment":last["predicted_surprise"]}
         unit={"employment":"k","tightness":"V/U"}.get(kind,"pp")
@@ -518,7 +523,8 @@ def carry_forward(path, previous, labels=None):
         if row.get("gdpBlend"):
             advanced = set(model_releases(row,old))
             dates = {}
-            for source, label in GDP_BLEND_LABELS.items():
+            for source in after:
+                label = GDP_BLEND_LABELS[source]
                 change = after[source]-before[source]
                 if abs(change) > 1e-9:
                     if source not in advanced:

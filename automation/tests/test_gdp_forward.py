@@ -13,10 +13,40 @@ import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from dial_details import carry_forward
 from gdp_forward import CALIBRATION, inputs_at
+from gdp_activity_releases import SERIES, load_activity, momentum, released_signals
 from gdp_monthly_claims import checked_month, claims_measure, load_months
 
 
 class ForwardGDP(unittest.TestCase):
+    def test_activity_inputs_require_matching_dated_releases_and_drop_stale_values(self):
+        months = pd.period_range("2025-09","2026-12",freq="M")
+        dates = [str(month) for month in months]
+        snapshot = dict(dates=dates,source_releases={},series=[])
+        cached = {}
+        for key in SERIES:
+            snapshot["series"].append(dict(id=key,source=key,through="2026-12",levels=[100.]*15+[110.]))
+            snapshot["source_releases"][key] = dict(date="2026-12-16",period="2026-12")
+            cached[key] = dict(vintage="2026-11-25",period="2026-11",momentum=0.)
+        as_of = date(2026,12,16)
+        snapshot["source_releases"]["housing_starts"]["period"] = "2026-11"
+        snapshot["source_releases"]["real_pce"]["date"] = "2026-12-17"
+        signals = released_signals(snapshot,as_of)
+        self.assertEqual(len(signals),len(SERIES)-2)
+        self.assertAlmostEqual(signals["real_retail"]["momentum"],momentum(110.,100.,100.))
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"activity.json"
+            history = {str(month):{key:dict(vintage=str(month)+"-25",period=str(month),momentum=0.)
+                                   for key in SERIES}
+                       for month in pd.period_range("2020-01","2026-11",freq="M")}
+            path.write_text(json.dumps(dict(month_end=history,latest=cached)),encoding="utf-8")
+            state = load_activity(path,snapshot,as_of)
+            self.assertEqual(state["latest"]["housing_starts"],cached["housing_starts"])
+            self.assertEqual(state["latest"]["real_pce"],cached["real_pce"])
+            self.assertEqual(state["latest"]["real_retail"],signals["real_retail"])
+            path.write_text(json.dumps(state),encoding="utf-8")
+            snapshot["series"][0]["levels"][-1] = 118.
+            self.assertEqual(load_activity(path,snapshot,as_of),state)
+
     def test_claims_window_uses_only_points_in_the_published_vintage(self):
         weeks = pd.date_range("2018-01-06",periods=56,freq="7D")
         values = pd.Series([200.]*52+[220.]*4,index=weeks)
@@ -96,6 +126,33 @@ class ForwardGDP(unittest.TestCase):
             self.assertAlmostEqual(dict(second["drivers"])["Long-run GDP growth"],.01)
             self.assertEqual(second["driverReleaseDates"],{"Initial jobless claims":"2026-12-31"})
             self.assertEqual(publish(next_row,second,3),second)
+
+    def test_activity_release_moves_are_dated_and_quiet_republishes_preserve_history(self):
+        with TemporaryDirectory() as base, patch("dial_details.datetime") as clock:
+            path = Path(base)/"history.json"
+            key = "gdp-forecast-barometer"
+            terms = {name:0. for name in SERIES}
+            terms.update(consensus=1.8,gdp=.3,initial_claims=-.05)
+            releases = {name:"2026-12-08" for name in SERIES}
+            releases.update(consensus="2026-11-16",gdp="2026-11",initial_claims="2026-11-25")
+            earlier = dict(period="2027Q1",modelVersion="broad-blend",modelInputs=True,gdpBlend=True,
+                           releases=releases,terms=terms,value=2.05,drivers=[],
+                           updates=[["2026-12-15T20:00:00Z",2.05]])
+            now = dict(earlier,terms={**terms,"real_retail":.008125,"industrial_production":-.00075},
+                       releases={**releases,"real_retail":"2026-12-16","industrial_production":"2026-12-16"},
+                       value=2.057375)
+            clock.now.return_value=datetime(2026,12,16,20,tzinfo=timezone.utc)
+            path.write_text(json.dumps({key:now}),encoding="utf-8")
+            carry_forward(path,{key:earlier})
+            moved = json.loads(path.read_bytes())[key]
+            self.assertEqual(moved["updates"],[*earlier["updates"],["2026-12-16T20:00:00Z",2.057375]])
+            self.assertEqual(moved["driverReleaseDates"],
+                             {"Real retail sales":"2026-12-16","Industrial production":"2026-12-16"})
+            self.assertAlmostEqual(sum(v for _,v in moved["drivers"]),.007375)
+            clock.now.return_value=datetime(2026,12,17,20,tzinfo=timezone.utc)
+            path.write_text(json.dumps({key:now}),encoding="utf-8")
+            carry_forward(path,{key:moved})
+            self.assertEqual(json.loads(path.read_bytes())[key],moved)
 
 
 if __name__ == "__main__":

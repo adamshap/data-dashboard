@@ -648,7 +648,8 @@
       if (!result || (inflation && measure !== "headline" && result.measure !== measure)) throw Error("Barometer unavailable");
       if (expectedVersion && result.version !== expectedVersion) throw Error("Barometer updating");
       if (employment ? result.target_rate !== "monthly_change" : yearForecast ? result.target_rate !== "four_quarter_growth" : wage || gdp ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== horizon) throw Error("Barometer horizon unavailable");
-      const forwardBlend=forecast && result.forecast_mode==="survey_trend_claims";
+      const forwardActivity=forecast && result.forecast_mode==="survey_trend_claims_activity";
+      const forwardBlend=forwardActivity || (forecast && result.forecast_mode==="survey_trend_claims");
       const expectedModel = forwardBlend ? "blend" : labor && !wage ? "xgboost" : "ridge";
       if (result.model !== expectedModel) throw Error("Barometer model updating");
       if (!gdp && !labor && result.target_rate !== (horizon === 12 ? "forward_twelve_month" : "forward_three_month_annualized")) throw Error("Forecast rate unavailable");
@@ -661,9 +662,11 @@
         Math.abs(result.value - result.consensus - result.predicted_surprise)>1e-8)) throw Error("GDP model updating");
       if (!["percent","ratio","thousands","standard_deviations_from_2_percent_target"].includes(result.units)) throw Error("Barometer units unavailable");
       if (!Number.isFinite(result.position) || result.position < 0 || result.position > 1 || !/^\d{4}-\d{2}$/.test(gdp || labor ? result.as_of_month : result.as_of) || !result.history?.length || result.history.some(row => !/^\d{4}-\d{2}$/.test(row.date) || !Number.isFinite(row.position) || !Number.isFinite(row.value) || row.position<0 || row.position>1)) throw Error("Invalid barometer data");
-      const forwardMethod=forwardBlend
-        ? (yearForecast ? "survey-trend-claims-one-year-v1" : "survey-trend-claims-next-quarter-v1")
-        : (yearForecast ? "ridge-one-year-gdp-consensus-surprise-v1" : "ridge-next-quarter-gdp-consensus-surprise-v1");
+      const forwardMethod=forwardActivity
+        ? (yearForecast ? "survey-trend-claims-activity-one-year-v2" : "survey-trend-claims-activity-next-quarter-v2")
+        : forwardBlend
+          ? (yearForecast ? "survey-trend-claims-one-year-v1" : "survey-trend-claims-next-quarter-v1")
+          : (yearForecast ? "ridge-one-year-gdp-consensus-surprise-v1" : "ridge-next-quarter-gdp-consensus-surprise-v1");
       if (forecast && (result.kind !== (yearForecast ? "one_year_gdp" : "next_quarter_gdp") ||
         result.estimator_method !== forwardMethod ||
         !/^\d{4}Q[1-4]$/.test(result.target_quarter) || result.history.some(row=>!/^\d{4}Q[1-4]$/.test(row.target_period))))
