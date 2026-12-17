@@ -54,7 +54,9 @@
       return;
     }
     const lo=Math.min(...values),hi=Math.max(...values);
-    const digits=row.unit==="k"?1:row.unit==="V/U"||monthly||(hi!==lo && hi-lo<.01)?3:2;
+    const middle=(lo+hi)/2;
+    let digits=row.unit==="k"?1:row.unit==="V/U"||monthly||(hi!==lo && hi-lo<.01)?3:2;
+    if (row.unit==="V/U") digits=Math.max(changeDigits(lo,middle,digits),changeDigits(middle,hi,digits));
     const suffix=row.unit==="pp"?"%":row.unit==="k"?"k":"";
     const rate=(n,precision=digits)=>Number(n.toFixed(precision)).toFixed(precision).replace("-","−")+suffix;
     const duration=dates[last]-dates[0];
@@ -75,7 +77,7 @@
       return el;
     };
     const labels=new Set();
-    for (const value of [hi,(lo+hi)/2,lo]) {
+    for (const value of [hi,middle,lo]) {
       if (labels.has(rate(value))) continue;
       labels.add(rate(value));
       draw("line",{x1:54,x2:286,y1:y(value),y2:y(value),stroke:"#d7e1e7"});
@@ -89,15 +91,15 @@
       if (points.length>2 && duration>4*86400000)
         draw("text",{x:170,y:118,"text-anchor":"middle"},publicationDay.format(dates[0]+duration/2));
     }
-    const releaseEstimate=Boolean(row.dataComparison?.drivers);
+    const replays=row.dataComparison?.points?.length || (row.dataComparison?.drivers?1:0);
     const plotLine=(start,end,estimate=false)=>draw("polyline",{
       points:dates.slice(start,end).map((t,i)=>x(t)+","+y(values[start+i])).join(" "),
       fill:"none",stroke:"currentColor","stroke-width":2.2,"stroke-linejoin":"round","stroke-linecap":"round",
       ...(estimate?{"stroke-dasharray":"4 3"}:{})
     });
-    if (releaseEstimate) {
-      plotLine(0,2,true);
-      if (last>1) plotLine(1,points.length);
+    if (replays) {
+      plotLine(0,replays+1,true);
+      if (last>replays) plotLine(replays,points.length);
     } else plotLine(0,points.length);
     for (const [i,t] of dates.entries()) draw("circle",{cx:x(t),cy:y(values[i]),r:2.4,fill:"currentColor"});
     const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
@@ -110,7 +112,7 @@
     function show(i) {
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
-      date.textContent=publicationDay.format(t)+(releaseEstimate && active===0?" · estimate":"");
+      date.textContent=publicationDay.format(t)+(active<replays?" · estimate":"");
       const precision=changeDigits(values[Math.max(0,active-1)],values[active],digits);
       value.textContent=rate(values[active],precision)+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(t));
@@ -194,11 +196,12 @@
       row.append(make("span",name),make("strong",value));
       parent.append(row);
     }
-    let current;
+    let current,renderedHistory;
     async function populate() {
       const expected=current;
       if (!expected || (!movement.open && (!history.open || updates.hidden))) return;
-      body.textContent=updates.textContent="Loading…";
+      body.textContent="Loading…";
+      if (!renderedHistory) updates.textContent="Loading…";
       try {
         const matches=r=>r && r.date===expected.date && r.period===expected.period &&
           Math.abs(r.value-expected.value)<=1e-6 && Math.abs(r.updates?.at(-1)?.[1]-r.value)<=1e-6;
@@ -214,13 +217,19 @@
         }
         const monthly=expected.key.endsWith("/now");
         const archive=row.dataComparison;
-        const points=archive?[archive.baseline,...row.updates]:row.updates;
-        if (history.open && !updates.hidden) renderUpdates(updates,row,points,monthly);
+        const points=archive?[...(archive.points || [archive.baseline]),...row.updates]:row.updates;
+        if (history.open && !updates.hidden) {
+          const chart=JSON.stringify([points,archive?.points?.length,Boolean(archive?.drivers)]);
+          if (chart!==renderedHistory) {
+            renderUpdates(updates,row,points,monthly);
+            renderedHistory=chart;
+          }
+        }
         body.replaceChildren();
         const forward=expected.key.endsWith("/3") || expected.key.endsWith("/12");
         const target=forward ? forecastPeriod(row.date,row.period,true) : period(row.period);
-        const pair=points.slice(-2);
         const releaseComparison=row.updates.length===1 && archive?.drivers;
+        const pair=releaseComparison?[archive.baseline,archive.ending || row.updates[0]]:points.slice(-2);
         const drivers=releaseComparison || row.drivers;
         if (pair.length<2) {
           body.append(make("p","No revisions yet for "+target+".","dial-comparison"));
@@ -232,8 +241,8 @@
         digits=changeDigits(pair[0][1],pair[1][1],digits);
         if (unit==="pp" && drivers.some(([,v])=>Math.abs(v)>=.0005 && Math.abs(v)<.005))
           digits=Math.max(3,digits);
-        const amount=(n,signed=false,level=false)=>{
-          const abs=Math.abs(n).toFixed(digits);
+        const amount=(n,signed=false,level=false,precision=digits)=>{
+          const abs=Math.abs(n).toFixed(precision);
           const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
           return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
         };
@@ -248,7 +257,7 @@
         const dates=pair.map(([stamp])=>publicationDay.format(new Date(stamp)));
         const sameDay=dates[0]===dates[1];
         const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
-        const comparisonLabel=releaseComparison ? "Recent releases" : recalculated ? "Recalculated" : "Published";
+        const comparisonLabel=releaseComparison ? (archive.points?"Release replay":"Recent releases") : recalculated ? "Recalculated" : "Published";
         line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
         pair.forEach(([,value],i)=>{
           line(comparison,sameDay?(i===0?"Previous":"Current"):dates[i],amount(value,false,true));
@@ -256,14 +265,18 @@
         body.append(comparison);
         line(body,"Change",delta===0?"No change":amount(delta,true));
         if (delta===0) return;
-        for (const [label,change] of drivers) {
-          const released=releaseComparison ? archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
+        for (const [label,change,releaseDate] of drivers) {
+          const released=releaseComparison ? releaseDate || archive.date : row.driverReleaseDates?.[label] || row.driverReleaseDate;
           const date=released ? " · "+publicationDay.format(releaseDay(released)) : "";
-          if (Number(change.toFixed(digits))) line(body,label+date,amount(change,true));
+          const precision=unit==="V/U" && released ? changeDigits(0,change,digits) : digits;
+          if (Number(change.toFixed(precision))) line(body,label+date,amount(change,true,false,precision));
         }
         if (!drivers.length) body.append(make("p","Breakdown unavailable for this update."));
       } catch {
-        if (expected===current) body.textContent=updates.textContent="Details unavailable for this reading.";
+        if (expected===current) {
+          renderedHistory=null;
+          body.textContent=updates.textContent="Details unavailable for this reading.";
+        }
       }
     }
     history.addEventListener("toggle",()=>{
@@ -281,6 +294,7 @@
       if (current?.key===key && current.date===date && current.value===value && current.period===period) return;
       // Closed disclosures can become visible before the browser dispatches toggle.
       // Discard the previous measure immediately, even while History is collapsed.
+      renderedHistory=null;
       updates.replaceChildren();
       body.replaceChildren();
       current=Number.isFinite(value)?{key,date,value,period}:null;
@@ -662,13 +676,14 @@
       const forwardActivity=forecast && result.forecast_mode==="survey_trend_claims_activity";
       const forwardBlend=forwardActivity || (forecast && result.forecast_mode==="survey_trend_claims");
       const panelEmployment=employment && result.estimator_method==="payroll-consensus-tree-and-labor-panel-v3";
-      const expectedModel = forwardBlend || panelEmployment ? "blend" : labor && !wage ? "xgboost" : "ridge";
+      const panelTightness=tightness && result.estimator_method==="xgboost-tightness-panel-v2";
+      const expectedModel = forwardBlend || panelEmployment || panelTightness ? "blend" : labor && !wage ? "xgboost" : "ridge";
       if (result.model !== expectedModel) throw Error("Barometer model updating");
       if (!gdp && !labor && result.target_rate !== (horizon === 12 ? "forward_twelve_month" : "forward_three_month_annualized")) throw Error("Forecast rate unavailable");
       if (labor && result.units !== (employment ? "thousands" : wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
       if (employment && ((!panelEmployment && result.estimator_method !== "xgboost-payroll-consensus-residual-v2") || result.kind !== "employment")) throw Error("Employment model updating");
       if (wage && (result.estimator_method !== "ridge-wage-blend-v1" || result.kind !== "wage")) throw Error("Wage model updating");
-      if (tightness && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== "tightness")) throw Error("Tightness model updating");
+      if (tightness && ((!panelTightness && result.estimator_method !== "xgboost-labor-v1") || result.kind !== "tightness")) throw Error("Tightness model updating");
       if (activity && result.estimator_method !== "ridge-gdp-consensus-surprise-v1") throw Error("Activity model updating");
       if (gdp && (![result.value,result.consensus,result.predicted_surprise].every(Number.isFinite) ||
         Math.abs(result.value - result.consensus - result.predicted_surprise)>1e-8)) throw Error("GDP model updating");
