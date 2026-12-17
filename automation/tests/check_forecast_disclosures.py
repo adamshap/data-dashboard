@@ -1,0 +1,253 @@
+"""Block lost forecast comparisons and exercise the published controls as a visitor."""
+import argparse
+import hashlib
+import json
+import math
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+SITE = "https://econheatmap.org/"
+PAGES = {
+    "index.html": ("now", "3", "12"),
+    "labor.html": ("employment-barometer", "unemployment-barometer", "wage-barometer"),
+    "spending.html": ("activity-barometer", "gdp-forecast-barometer", "gdp-year-forecast-barometer"),
+}
+MEASURES = ("headline", "core", "cpi", "core_cpi")
+
+
+def groups():
+    for page, ids in PAGES.items():
+        for measure in (MEASURES if page == "index.html" else (None,)):
+            yield page, measure, [f"{measure}/{i}" if measure else i for i in ids]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def visible(row):
+    archive = row.get("dataComparison")
+    history = (archive.get("points") or [archive["baseline"]]) if archive else []
+    return history + row["updates"]
+
+
+def comparison(row):
+    archive = row.get("dataComparison")
+    if len(row["updates"]) == 1 and archive:
+        return archive["baseline"], archive.get("ending", row["updates"][0]), archive
+    a, b = row["updates"][-2:]
+    return a, b, row
+
+
+def validate_row(key, row, previous):
+    points = visible(row)
+    stamps = [datetime.fromisoformat(t) for t, _ in points]
+    require(stamps == sorted(set(stamps)), "unordered or duplicate dates")
+    require(all(math.isfinite(v) for _, v in points), "nonfinite history")
+    require(row["updates"][-1][1] == round(row["value"], 6), "endpoint disagrees with forecast")
+    if previous and previous["period"] == row["period"]:
+        before = visible(previous)
+        # The GDPNow handoff starts a separate sequence. A changed code
+        # fingerprint alone must never silently clear a visible comparison.
+        handoff = (key == "activity-barometer" and "gdpnow_atlanta" in row.get("releases", {})
+                   and "gdpnow_atlanta" not in previous.get("releases", {}))
+        if not handoff:
+            same = previous["modelVersion"] == row["modelVersion"]
+            if same or len(before) > 1:
+                require(len(points) > 1 or points == before, "same-target forecast tracking restarted")
+            if same and len(before) > 1:
+                # New evidence may extend the beginning of the chart.
+                require(all(point in points for point in before), "lost or rewrote a visible observation")
+    if len(points) == 1:
+        require(not row.get("drivers"), "baseline has a spurious explanation")
+        return
+    a, b, source = comparison(row)
+    delta = b[1] - a[1]
+    if source is not row and "drivers" not in source:
+        require(key == "activity-barometer" and source.get("releases")
+                and abs(source["change"] - delta) < 5e-6, "missing or inconsistent GDPNow explanation")
+    elif delta:
+        drivers = source.get("drivers")
+        require(drivers and all(d[0].strip() and math.isfinite(d[1]) for d in drivers),
+                "missing driver for a changed forecast")
+        require(abs(math.fsum(d[1] for d in drivers) - delta) <= 5e-6, "drivers do not sum to the change")
+
+
+def validate(rows, previous):
+    failures = []
+    for _, _, keys in groups():
+        for key in keys:
+            try:
+                validate_row(key, rows[key], previous.get(key))
+            except (KeyError, IndexError, TypeError, ValueError) as exc:
+                failures.append(f"{key}: {exc}")
+    if failures:
+        raise ValueError("\n".join(failures))
+
+
+def number(text, expected):
+    match = re.fullmatch(r"([+−-]?[\d,]+(?:\.(\d+))?)(?:%(?: m/m)?|k| pp| V/U)?", text)
+    require(match, f"invalid displayed number {text!r}")
+    value = float(match[1].replace("−", "-").replace(",", ""))
+    precision = len(match[2] or "")
+    require(abs(value - expected) <= .5 * 10**-precision + 1e-9, f"{text} disagrees with {expected}")
+    return precision
+
+
+def check_breakdown(stats, row):
+    a, b, source = comparison(row)
+    delta = b[1] - a[1]
+    if source is not row and "drivers" not in source:
+        require(stats and stats[0][0].startswith("GDPNow update"), "GDPNow explanation missing")
+        number(stats[0][1], delta)
+        return
+    require(len(stats) >= 4 and stats[3][0] == "Change", "missing change table")
+    number(stats[1][1], a[1])
+    number(stats[2][1], b[1])
+    if not delta:
+        require(stats[3][1] == "No change", "unexpected movement on flat reading")
+        return
+    digits = number(stats[3][1], delta)
+    # Some effects round to zero. Every effect visible at this precision must
+    # be rendered and every displayed amount must correspond to a real driver.
+    remaining = list(source["drivers"])
+    require(stats[4:], "change displayed without any drivers")
+    for label, amount in stats[4:]:
+        for i, (name, effect, *_) in enumerate(remaining):
+            if label == name or label.startswith(name + " · "):
+                number(amount, effect)
+                remaining.pop(i)
+                break
+        else:
+            raise ValueError(f"unexpected driver {label}")
+    require(all(abs(d[1]) <= .5 * 10**-digits for d in remaining), "missing visible driver")
+
+
+def exercise(card, row, expect):
+    number(card.locator(".barometer-reading").inner_text(), row["value"])
+    points = visible(row)
+    plot = card.locator(".dial-updates")
+    detail = card.locator(".dial-detail")
+    recent = card.get_by_role("button", name="Forecast updates", exact=True)
+    expect(recent).to_have_attribute("aria-pressed", "true")
+    expect(plot).to_be_visible()
+    if len(points) == 1:
+        expect(plot).to_contain_text("Tracking since")
+    else:
+        slider = plot.locator("svg[role=slider]")
+        expect(slider).to_be_visible()
+        expect(slider).to_have_attribute("aria-valuemax", str(len(points)-1))
+        for key, index in [("Home", 0), ("End", len(points)-1)]:
+            slider.press(key)
+            expect(slider).to_have_attribute("aria-valuenow", str(index))
+            number(plot.locator("strong").inner_text(), points[index][1])
+    card.locator(".dial-movement > summary").click()
+    expect(detail).to_be_visible()
+    if len(points) == 1:
+        expect(detail).to_contain_text("No revisions yet")
+    else:
+        expect(detail).to_contain_text(re.compile("GDPNow update|Change"))
+        stats = detail.locator(".dial-stat").evaluate_all(
+            "rows => rows.map(r => [r.querySelector('span').textContent, r.querySelector('strong').textContent])")
+        check_breakdown(stats, row)
+    first = detail.inner_text()
+    card.get_by_role("button", name="Longer history", exact=True).click()
+    expect(plot).to_be_hidden()
+    recent.click()
+    expect(plot).to_be_visible()
+    expect(detail).to_have_text(first, use_inner_text=True)
+    card.locator(".barometer-history > summary").click()
+    expect(detail).to_be_hidden()
+    card.locator(".barometer-dial").click()
+    expect(detail).to_be_visible()
+    expect(detail).to_have_text(first, use_inner_text=True)
+    card.locator(".barometer-dial").click()
+    expect(detail).to_be_hidden()
+
+
+def check_group(context, page_name, measure, keys, release, digest):
+    from playwright.sync_api import expect
+
+    page = context.new_page()
+    page.set_default_timeout(12_000)
+    key = measure or page_name
+    try:
+        page.goto(SITE + page_name + "?release=" + release, wait_until="domcontentloaded", timeout=30_000)
+        ready = page.locator('[data-reading-ready] .barometer-reading:visible:text-matches("[0-9]")')
+        ready.nth(2).wait_for(timeout=30_000)
+        if measure:
+            page.select_option("#inflation-measure", measure)
+            expect(page.locator(".barometer-grid")).not_to_have_attribute("aria-busy", "true", timeout=15_000)
+        cards = page.locator("section.inflation-barometer")
+        expect(cards).to_have_count(len(keys))
+        for i, key in enumerate(keys):
+            card = cards.nth(i)
+            if not measure:
+                expect(card).to_have_attribute("id", key)
+            history = card.locator(".barometer-history > summary")
+            if i == 0:
+                with page.expect_response(lambda r: "/assets/dial-details.json" in r.url and r.ok,
+                                          timeout=20_000) as response:
+                    history.click()
+                raw = response.value.body()
+                require(hashlib.sha256(raw).hexdigest() == digest, "browser received stale forecast data")
+                rows = json.loads(raw)
+            else:
+                history.click()
+            exercise(card, rows[key], expect)
+            print(f"PASS {key} ({len(visible(rows[key]))} readings)", flush=True)
+    except Exception as exc:
+        raise RuntimeError(f"{key}: {str(exc)[:320]}") from exc
+    finally:
+        page.close()
+
+
+def check_live(args):
+    from playwright.sync_api import sync_playwright
+    from check_chart_genie_requests import wait_for_release
+
+    wait_for_release(args.release)
+    mobile = args.viewport == "mobile"
+    failures = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        for page, measure, keys in groups():
+            for attempt in range(2):
+                context = browser.new_context(viewport={"width": 390 if mobile else 1366, "height": 900},
+                                              is_mobile=mobile, has_touch=mobile)
+                context.add_init_script("localStorage.setItem('skipgc','t')")
+                context.route("**/*goatcounter*", lambda route: route.abort())
+                try:
+                    check_group(context, page, measure, keys, args.release, args.digest)
+                    break
+                except RuntimeError as exc:
+                    if attempt:
+                        failures.append(str(exc))
+                    else:
+                        print(f"Retrying {measure or page} in a fresh browser context: {exc}", flush=True)
+                        time.sleep(5)
+                finally:
+                    context.close()
+        browser.close()
+    require(not failures, "\n".join(failures))
+    print(f"All 18 live forecast histories and explanations passed on {args.viewport}.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--previous", type=Path)
+    parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--release")
+    parser.add_argument("--digest")
+    parser.add_argument("--viewport", choices=("desktop", "mobile"))
+    args = parser.parse_args()
+    if args.previous and args.candidate:
+        validate(json.loads(args.candidate.read_bytes()), json.loads(args.previous.read_bytes()))
+        print("All 18 forecast histories checked against the previous public release.")
+    elif args.release and args.digest and args.viewport:
+        check_live(args)
+    else:
+        parser.error("provide --previous and --candidate, or --release, --digest and --viewport")
