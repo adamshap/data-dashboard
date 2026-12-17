@@ -661,11 +661,12 @@
       if (employment ? result.target_rate !== "monthly_change" : yearForecast ? result.target_rate !== "four_quarter_growth" : wage || gdp ? result.target_rate !== "quarterly_annualized" : result.forecast_horizon_months !== horizon) throw Error("Barometer horizon unavailable");
       const forwardActivity=forecast && result.forecast_mode==="survey_trend_claims_activity";
       const forwardBlend=forwardActivity || (forecast && result.forecast_mode==="survey_trend_claims");
-      const expectedModel = forwardBlend ? "blend" : labor && !wage ? "xgboost" : "ridge";
+      const panelEmployment=employment && result.estimator_method==="payroll-consensus-tree-and-labor-panel-v3";
+      const expectedModel = forwardBlend || panelEmployment ? "blend" : labor && !wage ? "xgboost" : "ridge";
       if (result.model !== expectedModel) throw Error("Barometer model updating");
       if (!gdp && !labor && result.target_rate !== (horizon === 12 ? "forward_twelve_month" : "forward_three_month_annualized")) throw Error("Forecast rate unavailable");
       if (labor && result.units !== (employment ? "thousands" : wage ? "percent" : "ratio")) throw Error("Labor units unavailable");
-      if (employment && (result.estimator_method !== "xgboost-payroll-consensus-residual-v2" || result.kind !== "employment")) throw Error("Employment model updating");
+      if (employment && ((!panelEmployment && result.estimator_method !== "xgboost-payroll-consensus-residual-v2") || result.kind !== "employment")) throw Error("Employment model updating");
       if (wage && (result.estimator_method !== "ridge-wage-blend-v1" || result.kind !== "wage")) throw Error("Wage model updating");
       if (tightness && (result.estimator_method !== "xgboost-labor-v1" || result.kind !== "tightness")) throw Error("Tightness model updating");
       if (activity && result.estimator_method !== "ridge-gdp-consensus-surprise-v1") throw Error("Activity model updating");
