@@ -3819,7 +3819,7 @@ if (!overviewPage) initDateRangeControls();
 document.addEventListener("click",dismissDefinitions);
 document.addEventListener("keydown",dismissDefinitions);
 function heatmapEligible(s) {
-  if (s.unit==="commodity_price") return true;
+  if (s.unit==="commodity_price" || s.observation_schedule==="weekly") return true;
   if (!s.rates.reported) return Boolean(s.rates[selectedSeriesRate(s, "heatmap")]);
   return ["percent","pp","ratio","share","per_1000"].includes(s.unit)
     || ["expectation","trend"].includes(s.measure_type)
@@ -4163,7 +4163,8 @@ function renderHeatmap() {
       indices.forEach((index, column) => {
         const average = column === 1, current = column === 0,
           value = average ? stats.mean : current ? heatmapCurrent(stats) : stats.values[index],
-          date = data.dates[index], period = current && oil ? observationLabel(s) : date ? month(date) : "no observation",
+          date = data.dates[index],
+          period = current && (oil || s.observation_schedule === "weekly") ? observationLabel(s) : date ? month(date) : "no observation",
           cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = isLaborView() ? laborDisplay(s,value,rate) : displayValue(s, value),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${isLaborView() ? laborDisplay(s,stats.mean,rate) : displayValue(s, stats.mean)} (${stats.n} observations)`,

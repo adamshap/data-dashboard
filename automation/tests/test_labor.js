@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
 const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../../labor-data.json'),'utf8'));
 const label={hidden:false}, rate={value:'reported',closest:()=>label,replaceChildren(...v){this.options=v}};
 const ctx=vm.createContext({laborView:true,spendingView:false,data,selected:['unrate','jtsjor'],activityChartStyle:'line',previousRate:'year',chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?'—':v.toFixed(2)});
-vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function heatmapSeries('),source.indexOf('function renderHeatmap('))+source.slice(source.indexOf('function chartValuesFor('),source.indexOf('function draw(')),ctx);
+vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function heatmapEligible('),source.indexOf('function renderHeatmap('))+source.slice(source.indexOf('function chartValuesFor('),source.indexOf('function draw(')),ctx);
 const get=id=>data.series.find(s=>s.id===id);
 assert.equal(ctx.selectedChartType(),'line');ctx.syncRateMode();assert.equal(rate.value,'series');
 assert.equal(label.hidden,true,'Shared rate control is hidden; transformations belong to individual series');
@@ -28,6 +28,7 @@ ctx.heatmapRates.ces0500000003='three';
 assert.deepEqual(ctx.heatmapSeries(get('ces0500000003'),data.dates,'heatmap').values,get('ces0500000003').rates.year);
 assert.deepEqual(ctx.valuesFor(get('unrate'),'series'),get('unrate').rates.reported);
 assert.equal(ctx.laborDisplay(get('icsa'),198.345,'reported'),'198.3 thousand');
+assert.equal(ctx.heatmapEligible(get('ner_pulse') || {id:'ner_pulse',unit:'thousands',observation_schedule:'weekly',rates:{reported:[1.25]}}),true,'Weekly employment changes belong in the heat map');
 const quarterlyWage=ctx.asQuarterlySeries(get('ces0500000003'),data.dates);assert.deepEqual(ctx.valuesFor(quarterlyWage,'series'),quarterlyWage.rates.three,'Monthly choices become quarterly growth in a quarterly chart');
 const transformed=ctx.asQuarterlySeries(get('unrate'),data.dates);assert.ok(transformed.rates.reported,'Quarterly averaging of a monthly rate stays a rate');assert.ok(transformed.rates.year.every(v=>v===null));
 for(const s of data.series){const stats=ctx.heatmapSeries(s,data.dates,'year');if(s.benchmark_unavailable)assert.equal(stats.mean,null,s.id);}
