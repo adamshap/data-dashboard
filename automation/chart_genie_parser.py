@@ -1,4 +1,4 @@
-"""Verify the Chart Genie bundle generated in the private engine repository."""
+"""Verify the Chart Genie bundle generated in the public parser repository."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -19,7 +19,7 @@ def verify_parser(root, bundle=None):
     digest = sha256(bundle).hexdigest()
     if lock.get("schema") != 1 or digest != lock.get("sha256"):
         raise ValueError("Chart Genie parser differs from its build lock. "
-                         "Regenerate the bundle and lock from chart-genie-engine.")
+                         "Regenerate the bundle and lock from chart-genie-parser.")
     return digest
 
 

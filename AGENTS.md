@@ -16,7 +16,7 @@ If a background run is still pending, state that explicitly; do not claim it
 passed. GitHub executes tests and groups failures; it does not autonomously
 repair code. Review grouped failures when working on Chart Genie.
 
-The parser source is `adamshap/chart-genie-engine`. Regenerate its public
+The parser source is `adamshap/chart-genie-parser`. Keep its tests independent of private build inputs. Regenerate its public
 bundle and lock together instead of editing the generated parser. Preserve
 concurrent edits by reading the working tree and diffs before modifying files.
 

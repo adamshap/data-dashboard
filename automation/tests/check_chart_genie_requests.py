@@ -980,10 +980,42 @@ def wait_for_release(release):
     raise RuntimeError(f"Pages did not serve Chart Genie release {release}.")
 
 
+def public_fixture(relative, file):
+    """Cache only published JSON for parser CI, with no dashboard build credentials."""
+    import re
+    from tempfile import NamedTemporaryFile
+    if not re.fullmatch(r"(?:[a-z0-9-]+|assets/(?:data/[0-9a-f]{24}|[a-z0-9-]+)|projection-data/[a-z0-9-]+)\.json(?:\.gz)?", relative):
+        return
+    for attempt in range(3):
+        try:
+            with urlopen("https://econheatmap.org/" + relative, timeout=20) as response:
+                payload = response.read()
+            if relative.endswith(".json"):
+                json.loads(payload)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=file.parent, delete=False) as temp:
+                temp.write(payload)
+            try:
+                os.link(temp.name, file)
+            except FileExistsError:
+                pass  # Another browser shard already populated this immutable fixture.
+            finally:
+                Path(temp.name).unlink()
+            return
+        except (OSError, ValueError) as error:
+            if getattr(error, "code", None) == 404 or attempt == 2:
+                print("Public fixture unavailable", relative, type(error).__name__)
+                return
+            time.sleep(1 + attempt)
+
+
 def route_site(context, root):
     def respond(route):
         relative = unquote(urlsplit(route.request.url).path).removeprefix("/data-dashboard/")
         file = (root / relative).resolve()
+        if (os.environ.get("CHART_GENIE_PUBLIC_DATA") == "1" and route.request.method == "GET"
+                and file.is_relative_to(root) and not file.exists()):
+            public_fixture(relative, file)
         if not file.is_relative_to(root) or not file.is_file():
             route.fulfill(status=404)
             return
