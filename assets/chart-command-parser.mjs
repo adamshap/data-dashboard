@@ -6527,7 +6527,8 @@ var require_engine_names = __commonJS({
         "fl152090005": [
           "household net worth",
           "household and nonprofit net worth",
-          "household wealth"
+          "household wealth",
+          "net worth of households"
         ],
         "dfa_top1_share": [
           "top 1% wealth share",
@@ -6713,7 +6714,12 @@ var require_engine_names = __commonJS({
           "net interest spending",
           "net interest",
           "interest costs",
-          "federal interest payments"
+          "federal interest payments",
+          "interest payments on the debt",
+          "interest on the debt",
+          "interest on the national debt",
+          "interest payments on the national debt",
+          "interest payments on the federal debt"
         ],
         "federal_individual_tax": [
           "individual income tax receipts",
@@ -6783,6 +6789,12 @@ var require_engine_names = __commonJS({
           "interest costs as a percent of GDP",
           "net interest to GDP",
           "net interest as a percent of GDP"
+        ],
+        "household_income_gini": [
+          "gini coefficient",
+          "gini index",
+          "income gini",
+          "gini"
         ],
         "nonrevsl": [
           "nonrevolving consumer credit",
@@ -10737,6 +10749,39 @@ function normalizeRequestPhrasing(text) {
     (match, left, right) => /^(?:show|plot|chart|graph|display|scatter|add)$/i.test(left) ? match : left + " versus " + right
   ).replace(/\b(?:nom\.? gdp|gdp nominal)\b/gi, "nominal GDP").replace(/\b(core|headline) pec\b/gi, "$1 PCE").replace(/\b((?:right|left) )axs\b/gi, "$1axis").replace(/\baginst\b/gi, "against").replace(/\b(?:gpd|g\.d\.p)(?:\.(?=\s|$))?(?=\b|\s|$)/gi, "GDP").replace(/\b(c\.p\.i|p\.c\.e|p\.p\.i)\b\.?/gi, (_match, letters) => letters.replace(/\./g, "").toUpperCase()).replace(/\b(?:unemp|unempl)\b/gi, "unemployment").replace(/\bmtg rates?\b/gi, "mortgage rates").replace(/\bind\.? prod\.?\b/gi, "industrial production").replace(/\bcons\.? sent\.?\b/gi, "consumer sentiment").replace(/^(?:mthly|mnthly) /i, "show monthly ").replace(/\b(?:mthly|mnthly)\b/gi, "monthly").replace(/\b(?:mv|mov|moving) (?:avg|avge)\b/gi, "moving average").replace(/\bcenterd (?=moving average\b)/gi, "centered ").replace(/\b(\d+)\s*(?:mo|mth)(?= (?:(?:centered|centred) )?moving average\b)/gi, "$1-month").replace(/^(.+?) ((?:(?:centered|centred) )?moving average)[?.!]*$/i, (match, series, filter) => /\d|\b(?:add|show|plot|filter|smooth|smth|using|with|include|overlay|append|insert|put|graph|chart|take|apply|draw|give)\b/i.test(series) || /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(series) || /^(?:centered|centred|centerd|centerred|cenetered|cntrd|ctr|trailing|simple|exponential)$/i.test(series) ? match : "filter " + series + " with " + filter).replace(/^(?:(?:show|plot|graph|chart|add|overlay|include) )?ur(?=$|[?.!]+$)/i, (match) => match.replace(/ur$/i, "unemployment rate")).replace(/\b(vs\.?|versus|against) ur\b(?=$|[?.!]| (?:since|from|with)\b)/gi, "$1 unemployment rate").replace(/^(shwo)(?= )/i, "show").replace(/^((?:(?:please|pls|plz) )*)shwo(?= )/i, "$1show").replace(/,? (?:please|pls|plz)(?=[.!?]*$)/i, "").replace(/^((?:(?:please|pls|plz) )*)also (?:show|plot|graph) (.+)$/i, "$1add $2").replace(/^keep (?=(?:just )?(?:the )?last \d+ (?:years?|months?|quarters?)[.!?]*$)/i, "show ").replace(/^cum (?=(?:growth|change)\b)/i, "cumulative ").replace(/^linear detrend (.+?)[?.!]*$/i, "detrend $1 using a linear trend").replace(/^strip (?:the )?linear trend from (.+?)[?.!]*$/i, "detrend $1 using a linear trend").replace(/^(include|overlay) (.+?) (?:too|as well|to (?:this|the current) (?:chart|plot|graph))[?.!]*$/i, "$1 $2");
 }
+var wordNumbers = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+var periodStart = /^(?:\d{4}\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{4}\b|(?:the )?(?:last|past) \d+ (?:years?|months?|quarters?)\b)/i;
+function everydayPhrasing(text) {
+  if (/["“”']|\b(?:label|lable|title|rename|annotat\w*|note|caption|call)\b/i.test(text)) return text;
+  const tail2 = /[\s,]*(?:please|pls|plz)?[.!?]*$/i;
+  const body = text.trim().replace(tail2, "").replace(/\s+/g, " ").replace(/^(?:(?:now|then|ok|okay|and|but|please|pls|plz|(?:can|could|would) (?:you|u))[,]? )+/i, "");
+  if (/^(?:make|turn|change|switch|convert|put|show|set) (?:it|this|that|them|these|those|the chart|the series|everything|all(?: (?:the )?series)?)(?: (?:in ?to|to|as|in|on))? (?:an? |the )?(?:year[- ]over[- ]year|yoy|y\/y|y-o-y|12[- ]month(?: change| growth| rate)?|annual (?:change|growth))(?: (?:change|growth|rates?|basis|terms))?$/i.test(body))
+    return "year over year";
+  const zoom = body.match(/^zoom(?: in)?(?: (?:on|to|into|in on))? (?:the )?(?:period |years? )?(?:from |between )?(.+)$/i);
+  if (zoom && !/^out\b/i.test(zoom[1]) && periodStart.test(zoom[1])) return "show " + zoom[1].replace(/^(?:the )?(?=last|past)/i, "");
+  const average = body.match(/^(?:(?:add|show|take|use|apply|plot|do|give (?:me )?) (?:an? |the )?)?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[- ]?(months?|mos?|quarters?|qtrs?) (?:average|avg|mean)$/i);
+  if (average) {
+    const count = wordNumbers[average[1].toLowerCase()] ?? Number(average[1]);
+    if (count > 1) return count + (/^q/i.test(average[2]) ? " quarter" : " month") + " moving average";
+  }
+  if (/^(?:(?:use|show|put|switch to|change to|make (?:it|this)|plot (?:it|this)|show (?:it|this))(?: (?:on|in|with))? )?(?:an? |the )?(?:log(?:arithmic)?|ln) (?:scale|axis|y[- ]axis|plot|chart)$|^(?:(?:show|plot|put) (?:it|this) )?in logs?$|^take (?:the )?(?:natural )?logs?(?: of (?:it|this))?$/i.test(body))
+    return "log";
+  const curve = body.match(/^(?:(?:show|plot|chart|graph|draw|display|give)(?: me)? )?(?:the |a )?(?:u\.?s\.? )?(beveridge|wage phillips|price phillips|phillips) curves?(.*)$/i);
+  if (curve && (!curve[2] || /^ (?:since|from|between|over|for|in|during) /i.test(curve[2]))) {
+    const kind = curve[1].toLowerCase();
+    return (kind === "beveridge" ? "scatter job openings rate vs unemployment rate" : kind === "wage phillips" ? "scatter average hourly earnings vs unemployment rate" : "scatter core PCE vs unemployment rate") + curve[2];
+  }
+  const decade = /(?:,? (?:in|during|over|for|through(?:out)?|across) )?(?:the )?\b((?:19|20)\d)0'?s\b/i;
+  const found = body.match(decade);
+  if (found && !/\b(?:since|from|between|through|to|until|before|after)\b/i.test(body.replace(found[0], ""))) {
+    const start = Number(found[1] + "0"), year = (/* @__PURE__ */ new Date()).getFullYear();
+    const span = start + 9 >= year ? " since " + start : " from " + start + " to " + (start + 9);
+    const rest = body.replace(found[0], "").trim();
+    return (rest ? rest + span : "show" + span).replace(/^show show /i, "show ");
+  }
+  return text;
+}
+var indexedSuffix = /^(.+?\S),? (?:indexed|normali[sz]ed|rebased) (?:to )?(?:100 )?(?:(?:in|at|to|as of) )?((?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? )?\d{4})[.!?]*$/i;
 function hasResolvedOperands(command) {
   if (!command) return false;
   if (command.categoryId || command.categoryChoices?.length || command.candidates?.length || command.broadTopics?.length || command.indexes?.length || freeTextActions.has(command.action)) return true;
@@ -10837,6 +10882,9 @@ var browser_parser_default = {
   correctRelationSpelling,
   demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
+    const indexed = !/["“”]/.test(text) && text.trim().match(indexedSuffix);
+    if (indexed && !/^(?:it|this|that|them|these|both|all|everything|(?:the )?(?:chart|series|lines?))$/i.test(indexed[1].trim()) && !/\b(?:then|and then)\b|;/i.test(indexed[1]))
+      return [...this.split(indexed[1]), "index to 100 in " + indexed[2]];
     const parts = import_chart_commands2.default.split(text);
     if (parts.length === 2 && /\b(?:pre[- ]?(?:trend|trnd)|trend)\b/i.test(parts[0]) && /\d{4}/.test(parts[0]) && /^(?:extend|project|extrapolate|carry|continue)\b.*\b(?:forward|today|present|now|latest)\b/i.test(parts[1])) return [text];
     return parts.flatMap((part) => {
@@ -10846,6 +10894,7 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
+      text = everydayPhrasing(text);
       const healthCare = healthCarePriceRequest(text);
       if (healthCare) return healthCare;
       const menu = discover(text);

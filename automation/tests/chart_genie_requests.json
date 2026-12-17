@@ -938,5 +938,18 @@
   {"group":"Detail series distinctions","request":"trend in cpi prices for energy commodities","result":{"series":["cpi_detail_sace"]}},
   {"group":"Detail series distinctions","request":"show real spending on insurance PCE","result":{"series":["pce_detail_real_270"]}},
   {"group":"Detail series distinctions","request":"show real net household insurance spending PCE","result":{"series":["pce_detail_real_272"]}},
-  {"group":"Detail series distinctions","request":"display monthly foundations pce inflation","clarification":{"question":"Which series did you mean?","choices":["services to households","gross output"]},"choose":{"label":"Foundations and grantmaking and giving services to households prices (PCE) · Monthly · Index (2017 = 100)","series":["pce_detail_price_326"]}}
+  {"group":"Detail series distinctions","request":"display monthly foundations pce inflation","clarification":{"question":"Which series did you mean?","choices":["services to households","gross output"]},"choose":{"label":"Foundations and grantmaking and giving services to households prices (PCE) · Monthly · Index (2017 = 100)","series":["pce_detail_price_326"]}},
+  {"group":"Everyday chart wording","setup":["show core PCE","take m/m"],"request":"make it year over year","result":{"series":["core"],"rates":{"core":"year"}}},
+  {"group":"Everyday chart wording","setup":["show headline CPI"],"request":"zoom in on 2021 to 2023","result":{"series":["cpi"],"start":"2021-01","end":"2023-12"}},
+  {"group":"Everyday chart wording","setup":["show payrolls"],"request":"3 month average","result":{"series":["payems_change"],"analysis":{"kind":"rolling","window":3,"frequency":"month"}}},
+  {"group":"Everyday chart wording","setup":["show the S&P 500"],"request":"log scale","result":{"analysis":{"kind":"log","ids":["SP500"]}}},
+  {"group":"Everyday chart wording","request":"beveridge curve","result":{"selected":["jtsjor","unrate"],"scatterX":"unrate"}},
+  {"group":"Everyday chart wording","request":"phillips curve","result":{"selected":["core","unrate"],"scatterX":"unrate"}},
+  {"group":"Everyday chart wording","request":"inflation in the 1970s","result":{"series":["headline"],"start":"1970-01","end":"1979-12"}},
+  {"group":"Everyday chart wording","request":"headline cpi 1970s","result":{"series":["cpi"],"start":"1970-01","end":"1979-12"}},
+  {"group":"Alternative series names","request":"gini coefficient","result":{"series":["household_income_gini"]}},
+  {"group":"Alternative series names","request":"interest payments on the debt","result":{"series":["federal_net_interest"]}},
+  {"group":"Alternative series names","request":"net worth of households","result":{"series":["fl152090005"]}},
+  {"group":"Alternative series names","request":"labor productivity vs real compensation","result":{"series":["productivity_nonfarm","comprnfb"]}},
+  {"group":"Alternative series names","request":"job openings vs unemployed","result":{"series":["jtsjol","unemploy"]}}
 ]
