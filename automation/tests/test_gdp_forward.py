@@ -13,19 +13,23 @@ import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from dial_details import carry_forward
 from gdp_forward import CALIBRATION, inputs_at
-from gdp_activity_releases import SERIES, load_activity, momentum, released_signals
+from gdp_activity_releases import QUARTERLY, REPORTED, SERIES, load_activity, momentum, released_signals
 from gdp_monthly_claims import checked_month, claims_measure, load_months
 
 
 class ForwardGDP(unittest.TestCase):
     def test_activity_inputs_require_matching_dated_releases_and_drop_stale_values(self):
-        months = pd.period_range("2025-09","2026-12",freq="M")
+        months = pd.period_range("2025-06","2026-12",freq="M")
         dates = [str(month) for month in months]
         snapshot = dict(dates=dates,source_releases={},series=[])
         cached = {}
         for key in SERIES:
-            snapshot["series"].append(dict(id=key,source=key,through="2026-12",levels=[100.]*15+[110.]))
-            snapshot["source_releases"][key] = dict(date="2026-12-16",period="2026-12")
+            quarterly = key in QUARTERLY
+            period = "2026-09" if quarterly else "2026-12"
+            release_period = "2026 Q3" if quarterly else period
+            snapshot["series"].append(dict(id=key,source=key,through=period,
+                levels=[100.]*18+[110.],rates={"reported":[2.]*19}))
+            snapshot["source_releases"][key] = dict(date="2026-12-16",period=release_period)
             cached[key] = dict(vintage="2026-11-25",period="2026-11",momentum=0.)
         as_of = date(2026,12,16)
         snapshot["source_releases"]["housing_starts"]["period"] = "2026-11"
@@ -33,6 +37,8 @@ class ForwardGDP(unittest.TestCase):
         signals = released_signals(snapshot,as_of)
         self.assertEqual(len(signals),len(SERIES)-2)
         self.assertAlmostEqual(signals["real_retail"]["momentum"],momentum(110.,100.,100.))
+        self.assertEqual(signals["real_exports"]["period"],"2026-09")
+        self.assertEqual(set(REPORTED),{key for key,entry in signals.items() if entry["momentum"]==2.})
         with TemporaryDirectory() as folder:
             path = Path(folder)/"activity.json"
             history = {str(month):{key:dict(vintage=str(month)+"-25",period=str(month),momentum=0.)

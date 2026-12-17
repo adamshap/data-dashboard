@@ -106,6 +106,32 @@ for(const z of [-Infinity,-13,-9,-6,-3,0,3,6,9,13,Infinity]){
     b=luminance(fg.slice(1).match(/../g).map(v=>parseInt(v,16)));
   assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,"Readable text at score "+z);
 }
+const controls = {
+  "inflation-measure":{value:"core"},
+  "heatmap-importance":{value:"1"},
+  "inflation-nowcast-measures":{textContent:JSON.stringify({
+    headline:{forecast_importance:{"3":{headline:10}}},
+    core:{forecast_importance:{"3":{core:10}}},
+  })},
+};
+ctx.$=id=>controls[id];
+const importanceRows=(...ids)=>ids.map(id=>({series:{id}}));
+assert.equal(ctx.heatmapImportance(importanceRows("headline","core")).totals.get("core"),1);
+controls["inflation-measure"].value="headline";
+assert.equal(ctx.heatmapImportance(importanceRows("headline","core")).totals.get("headline"),1);
+delete controls["inflation-nowcast-measures"];
+ctx.document={querySelectorAll:()=>[
+  {indicatorWeights:{hidden:99,a:1}},
+  {indicatorWeights:{b:1}},
+]};
+controls["heatmap-importance"].value="average";
+assert.deepEqual(Array.from(ctx.heatmapImportance(importanceRows("a","b")).totals,entry=>Array.from(entry)),[["a",.5],["b",.5]]);
+ctx.manufacturingBasis="real";
+ctx.manufacturingVariant=()=>"nominal_manufacturing_orders";
+ctx.data={series:[]};
+ctx.document={querySelectorAll:()=>[{indicatorWeights:{nominal_manufacturing_orders:1}}]};
+assert.equal(ctx.heatmapImportance([{series:{id:"real_manufacturing_orders",price_basis:"real"}}])
+  .totals.get("real_manufacturing_orders"),1);
 const data=JSON.parse(fs.readFileSync(path.join(__dirname,"../../data.json"),"utf8"));
 assert.equal(data.dates.slice(-12).length,12);
 for(const series of data.series){
@@ -161,7 +187,7 @@ assert.ok(grouped.some(g=>g[0]==='Businesses · Labor productivity (BLS)'));
 assert.ok(grouped.some(g=>g[0]==='Businesses · Total factor productivity (SF Fed)'));
 
 // Each fitted model contributes equally, regardless of its raw units.
-const weights=ctx.averageImportance([{x:3,y:1},{y:100,z:0},null,{}]);
+const weights=ctx.averageImportance([{x:3,y:1},{y:100,z:0},null,{}],new Map([["x","x"],["y","y"],["z","z"]]));
 assert.equal(weights.count,2);
 assert.equal(weights.totals.get("x"),.375);
 assert.equal(weights.totals.get("y"),.625);

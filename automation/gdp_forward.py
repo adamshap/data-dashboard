@@ -4,13 +4,14 @@ from argparse import ArgumentParser
 from datetime import date, datetime
 import json
 from pathlib import Path
+from statistics import pstdev
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from activity_barometer import ROOT, dial_position
 from barometer import atomic_json
-from gdp_activity_releases import STATE, SERIES, CALIBRATION as ACTIVITY, contribution, load_activity
+from gdp_activity_releases import STATE, SERIES, contribution, load_activity
 from gdp_consensus import FILES, archive, download
 from gdp_monthly_claims import FIRST_MONTH, load_months
 from gdp_survey import survey_history
@@ -75,15 +76,19 @@ def build(raw, version, benchmark, claims, as_of, activity):
     records = {}
     for year in (False,True):
         history = []
+        components = []
         for when in dates:
             point = inputs_at(when,gdp,survey[year],claims,year,activity["month_end"][when.isoformat()[:7]])
             if point is not None:
-                history.append(point[0])
+                row, terms, _ = point
+                history.append(row)
+                components.append(terms)
         current = inputs_at(as_of,gdp,survey[year],claims,year,activity["latest"])
         if current is None:
             raise ValueError(f"No published survey covers the GDP forecast at {as_of}")
         last, terms, vintages = current
         history.append(last)
+        components.append(terms)
         for row in history:
             target = pd.Period(row["target_period"],freq="Q")
             growth = benchmark["growth"]
@@ -93,7 +98,11 @@ def build(raw, version, benchmark, claims, as_of, activity):
         scale = dict(min_gap=min(min(gaps),-1.),max_gap=max(max(gaps),1.))
         for row in history:
             row["position"] = dial_position(row["value"],row["benchmark"],scale)
-        settings = CALIBRATION[year]
+        # Compare how much each input's contribution typically varies, in
+        # forecast percentage points on a common point-in-time sample.
+        row_ids = {"gdp":"real_gdp", "initial_claims":"icsa"}
+        importance = {row_ids.get(key,key):pstdev(row[key] for row in components)
+                      for key in terms if key != "consensus"}
         records[FILENAMES[year]] = dict(
             version=version, schema_version=1, model="blend", estimator_method=METHODS[year],
             kind="one_year_gdp" if year else "next_quarter_gdp", units="percent",
@@ -104,10 +113,9 @@ def build(raw, version, benchmark, claims, as_of, activity):
             consensus=last["consensus"], consensus_release=last["consensus_release"],
             predicted_surprise=last["predicted_surprise"], forecast_mode=MODE,
             contributions=terms, input_vintages=vintages,
-            importance={"real_gdp":settings["trend_weight"], "icsa":abs(settings["slope"]),
-                        **{key:abs(params[3]) for key,params in ACTIVITY[year].items()}},
+            importance=importance,
             methodology="Blend of Philly Fed survey consensus and 10-year real GDP growth, "
-                        "with monthly initial claims and a small adjustment for 12 Real Activity indicators "
+                        f"with monthly initial claims and an adjustment for {len(SERIES)} Real Activity indicators "
                         "as their releases arrive. "
                         "Historical estimates use data available at the time.",
         )

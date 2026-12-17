@@ -4025,11 +4025,15 @@ function rankHeatmapRows(rows) {
     return b.score - a.score;
   });
 }
-function averageImportance(models) {
+function averageImportance(models, inputs) {
   const totals = new Map();
   let count = 0;
   for (const weights of models) {
-    const scores = Object.entries(weights || {}).filter(([,v])=>Number.isFinite(v) && v>0);
+    const scores = [];
+    for (const [id, alternate] of inputs) {
+      const value = weights?.[id] ?? weights?.[alternate];
+      if (Number.isFinite(value) && value>0) scores.push([id,value]);
+    }
     const sum = scores.reduce((total,[,v])=>total+v,0);
     if (!sum) continue;
     count++;
@@ -4039,20 +4043,24 @@ function averageImportance(models) {
   return {totals,count};
 }
 
-function heatmapImportance() {
+function heatmapImportance(rows) {
   const choice = $("heatmap-importance")?.value || "average";
   const embedded = $("inflation-nowcast-measures");
   let models;
   if (embedded) {
-    const measures = Object.values(JSON.parse(embedded.textContent));
-    // Give each available measure equal weight within each horizon, then average horizons.
-    models = ["now", "3", "12"].map(h => Object.fromEntries(averageImportance(
-      measures.map(m => h==="now" ? m.importance : m.forecast_importance?.[h])
-    ).totals));
+    const measure = $("inflation-measure")?.value || "headline";
+    const selected = JSON.parse(embedded.textContent)[measure];
+    models = [selected?.importance, selected?.forecast_importance?.["3"], selected?.forecast_importance?.["12"]];
   } else {
     models = Array.from(document.querySelectorAll(".inflation-barometer"), root=>root.indicatorWeights);
   }
-  return averageImportance(choice==="average" ? models : [models[Number(choice)]]);
+  // Both manufacturing views represent the same release. Prefer the model's
+  // score for the displayed basis if it uses that series directly.
+  const inputs = new Map(rows.map(({series}) => [
+    series.id,
+    series.price_basis ? manufacturingVariant(series.id, manufacturingBasis==="real" ? "nominal" : "real", data.series) : series.id,
+  ]));
+  return averageImportance(choice==="average" ? models : [models[Number(choice)]],inputs);
 }
 
 function renderHeatmap() {
@@ -4063,16 +4071,7 @@ function renderHeatmap() {
   const sort=$("heatmap-sort")?.value || "category", ranked=sort!=="category";
   const choice=$("heatmap-importance");
   if (choice) choice.parentElement.hidden=sort!=="importance";
-  const importance=sort==="importance" ? heatmapImportance() : null;
   const monthly=$("heatmap-rate")?.value==="monthly";
-  $("heatmap-rate-note").textContent =
-    (monthly ? (data.series.some(s=>s.measure_type==="breadth") ? "Only breadth uses annualized monthly changes. Quarterly growth stays y/y." : "Monthly changes are not annualized. Quarterly growth stays y/y.") : "Year-over-year growth where applicable.") +
-    (importance ? (importance.count ? " Highest model weight first."+
-      ($("inflation-nowcast-measures") ? " Averaged across headline and core PCE and CPI." : "")+
-      " Unweighted indicators follow." :
-      " Barometer weights are currently unavailable.") :
-      sort==="release" ? " Newest releases first. Cell dates show observation periods." :
-      sort==="distance" ? " Sorted by standard deviations from the 2016–2019 average." : " Rates, shares and ratios keep their published units.");
   for (const label of ["Measure", "Current", "2016–2019 pre-pandemic average", ...months.map(month)]) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -4106,10 +4105,18 @@ function renderHeatmap() {
     if (!rankedManufacturing.hidden)
       rankedManufacturing.append(manufacturingBasisSelect("Heat map manufacturing values"));
   }
-  const displayed = importance ? [{rows:groups.flatMap(group=>group.rows).map(row=>({...row,depth:0,parent:null})).sort((a,b)=>
+  const visibleRows = groups.flatMap(group=>group.rows);
+  const importance = sort==="importance" ? heatmapImportance(visibleRows) : null;
+  $("heatmap-rate-note").textContent =
+    (monthly ? (data.series.some(s=>s.measure_type==="breadth") ? "Only breadth uses annualized monthly changes. Quarterly growth stays y/y." : "Monthly changes are not annualized. Quarterly growth stays y/y.") : "Year-over-year growth where applicable.") +
+    (importance ? (importance.count ? " Most influential model inputs first." :
+      " Barometer weights are currently unavailable.") :
+      sort==="release" ? " Newest releases first. Cell dates show observation periods." :
+      sort==="distance" ? " Sorted by standard deviations from the 2016–2019 average." : " Rates, shares and ratios keep their published units.");
+  const displayed = importance ? [{rows:visibleRows.map(row=>({...row,depth:0,parent:null})).sort((a,b)=>
     (importance.totals.get(b.series.id)||0)-(importance.totals.get(a.series.id)||0))}] :
-    sort==="release" ? heatmapByRelease(groups.flatMap(group=>group.rows),data) :
-    ranked ? [{rows:rankHeatmapRows(groups.flatMap(group=>group.rows))}] : groups;
+    sort==="release" ? heatmapByRelease(visibleRows,data) :
+    ranked ? [{rows:rankHeatmapRows(visibleRows)}] : groups;
   for (const {group, manufacturing, rows} of displayed) {
     if (group) {
       const headings=heatmapGroupLabels(group,grouped);
