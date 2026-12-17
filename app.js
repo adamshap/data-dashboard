@@ -81,7 +81,9 @@ const chartText = {};
 const chartEvents = [];
 let lastChartPlot, recentEventLine, contributionStack, spendingRankingContext;
 let scatterView, displayedScatter;
-let briefingView;
+let briefingView, calculatorView;
+const quarterlyIds=["headline","core","cpi","core_cpi"];
+const quarterlyInflationModule=()=>import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
 const briefingModule=()=>import("./assets/briefing-charts.mjs?v="+chartCommandParserVersion);
 let recessionChart, recessionQuery;
 let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData;
@@ -107,8 +109,6 @@ function readViewPreferences() {
 }
 const savedView=readViewPreferences();
 if(savedView) {
-  if (typeof savedView.recessionQuery==="string" && savedView.recessionQuery.length<=600)
-    recessionQuery=savedView.recessionQuery;
   lastChartPlot=savedView.lastChartPlot;
   if (savedView.scatterView && scatterAxes(savedView.scatterView).every(axis=>
     axis && (typeof axis.id==="string" || typeof axis.analysis==="string")))
@@ -186,23 +186,31 @@ function chartViewSnapshot() {
 }
 function rememberViewPreferences() {
   if(restoringView || !data) return;
-  try {sessionStorage.setItem(viewStorageKey,JSON.stringify(chartViewSnapshot()));}
-  catch {} // Private browsing or full storage must never prevent the data from loading.
+  try {
+    sessionStorage.setItem(viewStorageKey,JSON.stringify({...chartViewSnapshot(),
+      briefing:briefingView?.command, calculator:calculatorView?.snapshot?.()}));
+  } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
 function restoreViewRange(saved) {
   $("recessions").checked=Boolean(saved?.recessions) && !$("recessions").disabled;
   const range=saved?.range,quick=range?.years;
-  if(["1","2","3","5","10","15","20","all"].includes(quick)) return setRange(quick);
+  const hasPreset=["1","2","3","5","10","15","20","all"].includes(quick);
   const valid=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value || "");
-  if(range && valid(range.start) && valid(range.end)) {
-    const min=$("start").min || data.dates[12],max=latest(),end=range.followLatest ? max : range.end<min ? min : range.end>max ? max : range.end;
+  const max=latest();
+  if (range && valid(range.start) && valid(range.end) &&
+      !(hasPreset && range.followLatest && range.end!==max)) {
+    const min=$("start").min || data.dates[12],end=range.followLatest ? max : range.end<min ? min : range.end>max ? max : range.end;
     $("end").value=end;$("start").value=range.start<min ? min : range.start>end ? end : range.start;
-    document.querySelectorAll('[data-years]').forEach(b=>b.setAttribute('aria-pressed','false'));
+    document.querySelectorAll('[data-years]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.years===quick)));
     draw();return;
   }
-  setRange(spendingView || isLaborView() ? "5" : "10");
+  setRange(hasPreset ? quick : spendingView || isLaborView() ? "5" : "10");
 }
 window.addEventListener("pagehide",rememberViewPreferences);
+function saveHiddenChartView() {
+  if (document.visibilityState==="hidden") rememberViewPreferences();
+}
+if (chartGenie) document.addEventListener("visibilitychange",saveHiddenChartView);
 function hasReportedMeasures() {
   return data?.series.some(
     (s) =>
@@ -2731,7 +2739,6 @@ function drawScatter() {
     chart?.destroy();
     chart=new Chart(canvas,config);
   }
-  rememberViewPreferences();
   return true;
 }
 async function showScatter(command) {
@@ -3320,6 +3327,7 @@ const directSeriesLabelsPlugin={
 function draw() {
   const labelToggle=$("series-label-toggle");
   if (chartGenie && (drawBriefing() || drawScatter())) {
+    rememberViewPreferences();
     if (labelToggle) {
       labelToggle.hidden=!desktopChartStyling();
       labelToggle.disabled=true;
@@ -4401,7 +4409,8 @@ async function load(initial = false) {
   const request=++loadRequest;
   // A returning default chart can paint before unrelated catalogs arrive too.
   const defaultChart=initial && chartGenie && (!savedView ||
-    (!chartAnalysis.length && !scatterView && !treasuryCurveQuery && !recessionQuery &&
+    (!chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
+     !savedView.briefing &&
      selected.length && selected.every(id=>defaultSeries.includes(id))));
   const manifest=readDashboardManifest(dataPrefix,initial);
   // Start the primary snapshot first, including when restoring a saved cross-catalog chart.
@@ -4447,15 +4456,15 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     if(hadSelection && !selected.length) selected=defaultSeries.filter(id=>ids.has(id));
   }
   // A selection can change while the new release is downloading.
-  const required=()=>[...chartInputIds(pendingSelection || selected,next.series),
-    ...(chartGenie && briefingView?.model.referenceIds || [])];
+  const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),
+    ...(briefingView?.model.referenceIds || []), ...(calculatorView?.refresh ? quarterlyIds : [])])];
   let selection;
   do {
     const needed=required();
     selection=needed.join("\n");
     // Hydrate an open calculator before committing the release version.
     // A transient history download failure then retries at the next poll.
-    await DashboardData.ensure(next,chartGenie && calculatorView?.refresh ? [...new Set([...needed,...quarterlyIds])] : needed);
+    await DashboardData.ensure(next,needed);
   } while (selection!==required().join("\n"));
   if (request!==loadRequest) return;
   if (!next.series?.length || next.bea_through !== m.bea_through)
@@ -4499,10 +4508,15 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   pickerVersion=null;
   syncPicker();
   renderSources();
-  if (initial) {restoreViewRange(savedView);restoringView=false;rememberViewPreferences();}
-  else {
+  if (initial) {
+    restoreViewRange(savedView);
+    if (chartGenie && savedView) await restoreOpenChartGenieView(savedView);
+    restoringView=false;
+    rememberViewPreferences();
+  } else {
     if (followLatest) $("end").value = latest();
     draw();
+    calculatorView?.refresh?.(next);
   }
   // Reveal the restored chart as soon as it draws, before optional catalogs finish.
   if (chartGenie) document.body.removeAttribute("data-chart-loading");
@@ -5227,12 +5241,12 @@ if (chartGenie) {
   });
   window.addEventListener("pageshow",event=>{if (event.persisted) checkRelease().catch(()=>{});});
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshDashboard().catch(() => {});
-});
-setInterval(() => {
-  if (document.visibilityState === "visible") refreshDashboard().catch(() => {});
-}, 300000);
+function refreshVisibleDashboard() {
+  if (document.visibilityState === "visible")
+    void startup.then(()=>refreshDashboard()).catch(()=>{});
+}
+document.addEventListener("visibilitychange",refreshVisibleDashboard);
+setInterval(refreshVisibleDashboard,300000);
 
 
 let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu, axisEditMenu;
@@ -11293,13 +11307,43 @@ async function shortSeriesRequest(input, outcome) {
     choiceLabels:search.choiceLabels(matches),filterChoices:search.matchingIndexes,keepChart:true};
 }
 
-// Keep the chart and its editing history intact behind the temporary calculator.
-let calculatorView;
-const quarterlyIds=["headline","core","cpi","core_cpi"];
+// Keep the chart and its editing history intact behind the calculator.
+async function mountCalculator({engine,ids,request},saved) {
+  const snapshot=data;
+  await DashboardData.ensure(snapshot,ids);
+  if (snapshot!==data) throw Error("Data just refreshed.");
+  closeCalculator();
+  calculatorView=engine.mount(document.querySelector(".chart-section"),snapshot,request,closeCalculator,
+    {saved,onChange:rememberViewPreferences});
+  rememberViewPreferences();
+}
+async function restoreOpenChartGenieView(saved) {
+  try {
+    const {briefing,treasuryCurveQuery:curve,recessionQuery:recession}=saved;
+    if (briefing?.kind==="unemploymentHistogram") {
+      await chicagoLaborRequest("Chicago Fed unemployment histogram "+briefing.edition+" "+briefing.date,
+        {restoreStyle:true});
+    } else if (["headline","components","labor","spfOutlook"].includes(briefing?.kind)) {
+      await executeBriefing(briefing,await briefingModule());
+    } else if (["nominal","real","both","breakeven"].includes(curve?.mode) && Array.isArray(curve.dates)) {
+      await showTreasuryCurve(curve);
+    } else if (typeof recession==="string" && recession.length<=600) {
+      const command=await interpretChartGenie(recession);
+      if (command?.action==="recessionCompare") await showRecessionComparison(command,recession);
+    }
+  } catch (error) {console.error("Unable to restore the open chart",error);}
+  if (saved.calculator?.measure) {
+    try {
+      await mountCalculator({engine:await quarterlyInflationModule(),ids:quarterlyIds,
+        request:{measure:"headline",target:null,annualized:true}},saved.calculator);
+    } catch (error) {console.error("Unable to restore the inflation calculator",error);}
+  }
+}
 function closeCalculator(focus=false) {
   if (!calculatorView) return;
   calculatorView.close();
   calculatorView=undefined;
+  rememberViewPreferences();
   chart?.resize();
   if (focus) $("chart-command")?.focus({preventScroll:true});
 }
@@ -11312,7 +11356,7 @@ async function calculatorRequest(input) {
     return {action:"openCalculator",request:{},engine,ids:["real_gdp","unrate","output_gap"]};
   }
   if (!/\b(?:calc(?:ulator)?|quarter(?:ly)?|qtr|qoq|q\/q)\b/i.test(input)) return null;
-  const engine=await import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
+  const engine=await quarterlyInflationModule();
   const request=engine.parse(input);
   return request && {action:"openCalculator",request,engine,ids:quarterlyIds};
 }
@@ -11378,12 +11422,8 @@ async function runChartCommand(input,prepared) {
     const calculator=prepared?.action==="openCalculator" || prepared?.action==="closeCalculator" ?
       prepared : await calculatorRequest(input);
     if (calculator?.request) {
-      const snapshot=data;
       try {
-        await DashboardData.ensure(snapshot,calculator.ids);
-        if (snapshot!==data) return {error:"Data just refreshed. Please retry the calculator.",keepChart:true};
-        closeCalculator();
-        calculatorView=calculator.engine.mount(document.querySelector(".chart-section"),snapshot,calculator.request,closeCalculator);
+        await mountCalculator(calculator);
         return {message:"",keepChart:true};
       } catch (error) {
         console.error("Calculator unavailable",error);
@@ -11721,7 +11761,7 @@ function resolvePriceBasisComparison(command) {
   const [first,second]=command.nominalFirst ? [nominal,real] : [real,nominal];
   return {...command,action:"compare",series:"["+first.id+"]",other:"["+second.id+"]"};
 }
-async function chicagoLaborRequest(input) {
+async function chicagoLaborRequest(input,{restoreStyle=false}={}) {
   input=input.replace(/\b(?:chi|chigaco|chicgao|chcago)[ .-]+fed\b/gi,"Chicago Fed")
     .replace(/\b(?:unememployment|unemployement|unemplyment|unemploymnt|unemp)\b/gi,"unemployment")
     .replace(/\b(?:hist|histgram|histogarm|histogra[mn]m|historgam)\b/gi,"histogram")
@@ -11770,7 +11810,7 @@ async function chicagoLaborRequest(input) {
         source:"Federal Reserve Bank of Chicago · Labor Market Indicators"};
       const engine=await briefingModule();
       chicagoLaborForecastEdition=edition;
-      displayBriefingHistogram(model,engine);
+      displayBriefingHistogram(model,engine,restoreStyle);
       return {message:model.title+" · "+model.subtitle+".",links:[["Chicago Fed release",chicagoLaborSource]],keepChart:true};
     } catch (error) {
       console.error("Chicago Fed forecast probabilities unavailable",error);
@@ -11805,10 +11845,10 @@ async function chicagoLaborRequest(input) {
   return {message:"Showing the Chicago Fed "+edition+" unemployment forecast"+(one?".":" at the 16th, 25th, 50th, 75th, and 84th percentiles.")};
 }
 
-function displayBriefingHistogram(model,engine) {
+function displayBriefingHistogram(model,engine,restoreStyle) {
   scatterView=undefined;displayedScatter=undefined;
   if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
-  clearCustomChartText();
+  if (!restoreStyle) clearCustomChartText();
   briefingView={model,engine,command:{kind:"unemploymentHistogram",edition:model.edition,date:model.date}};
   draw();
 }
@@ -12949,14 +12989,6 @@ function reportChartSubmission(text,outcome,reason) {
   }).catch(()=>{});
 }
 function initChartCommands() {
-  if (chartGenie) window.addEventListener("inflation-data-updated",()=>{
-    // A forward scenario keeps its chosen dates even when new GDP data arrive.
-    if (!calculatorView?.refresh) return;
-    const view=calculatorView,next=data;
-    void DashboardData.ensure(next,quarterlyIds).then(()=>{
-      if (data===next && view===calculatorView) view.refresh(next);
-    }).catch(()=>{if (view===calculatorView && data===next) closeCalculator();});
-  });
   // Bind the form already on screen so early typing survives initialization.
   const panel=document.querySelector(".chart-commands");
   const legend=document.createElement("ul");

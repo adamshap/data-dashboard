@@ -167,7 +167,7 @@ function drawLevels(svg,values,scale) {
   return scale;
 }
 
-export function mount(container,snapshot,request,onClose) {
+export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   const root=document.createElement("section");
   root.id="quarterly-inflation";
   root.setAttribute("aria-labelledby","qi-title");
@@ -224,11 +224,15 @@ export function mount(container,snapshot,request,onClose) {
   const get=id=>root.querySelector("#qi-"+id);
   const measure=get("measure"),method=get("method"),target=get("target"),unit=get("unit"),solve=get("solve");
   const references=JSON.parse(document.getElementById("inflation-references")?.textContent || "{}");
-  measure.value=request.measure;
-  method.value=request.target===null?"months":"target";
-  unit.value=request.annualized?"annualized":"quarterly";
-  target.value=request.target===null?"":String(request.target);
-  const scenarios=new Map();
+  measure.value=Object.hasOwn(measures,saved?.measure)?saved.measure:request.measure;
+  method.value=saved?.method==="target" || (!saved && request.target!==null)?"target":"months";
+  unit.value=(saved ? saved.unit!=="quarterly" : request.annualized)?"annualized":"quarterly";
+  target.value=saved ? (Number.isFinite(saved.target)?String(saved.target):"") :
+    (request.target===null?"":String(request.target));
+  solve.value=saved?.solve==="final"?"final":"equal";
+  const scenarios=new Map(Object.entries(saved?.scenarios || {}).filter(([key,rates])=>
+    /^(?:headline|core|cpi|core_cpi)Q[1-4] \d{4}$/.test(key) && Array.isArray(rates) &&
+    rates.length===3 && rates.every(rate=>rate===null || Number.isFinite(rate))));
   let period,assumptions,lastResult,scale;
   function update() {
     if (!period) return;
@@ -260,8 +264,8 @@ export function mount(container,snapshot,request,onClose) {
     const diff=result.annualized-calculate(period,[.2,.2,.2]).annualized;
     const affected=count===0 ? months.join(", ").replace(", "+months[2],", and "+months[2]) : months.slice(count).join(" and ");
     get("note").textContent=reverse ? "Required monthly rates are calculated from your quarterly target." :
-      Math.abs(diff)>=.005 ? `Annualized inflation is ${format(Math.abs(diff))} percentage points ${diff>0?"higher":"lower"} than with a 0.20% m/m guess for each unpublished month.` :
-      `Change the ${months[count]} m/m guess to update ${affected}. Each month counts equally in ${label.slice(0,2)}.`;
+      Math.abs(diff)>=.005 ? `Annualized inflation is ${format(Math.abs(diff))} percentage points ${diff>0?"higher":"lower"} than with a 0.20% m/m forecast for each unpublished month.` :
+      `Change the ${months[count]} m/m forecast to update ${affected}. Each month counts equally in ${label.slice(0,2)}.`;
   }
   function monthlyReference(month,value,units) {
     const rate=format(value);
@@ -329,7 +333,7 @@ export function mount(container,snapshot,request,onClose) {
     get("rows").innerHTML=cell(priorMonth,"Published","<span>"+format(priorRate)+"%</span>")+period.months.map((name,i)=>{
       const actual=i<period.count;
       const required=!actual && reverse && (solve.value==="equal" || i===2);
-      const label=actual?"Published":required?"Required":"Your guess";
+      const label=actual?"Published":required?"Required":"Your forecast (m/m)";
       const value=actual?`<span>${format(100*(period.levels[i+3]/period.levels[i+2]-1),2)}%</span>`:
         required?`<output data-index="${i}" aria-label="Required ${name} change"></output>`:
         `<label class="qi-field"><input type="number" step="0.01" data-index="${i}" data-month="${period.dates[i]}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></label>`;
@@ -355,6 +359,9 @@ export function mount(container,snapshot,request,onClose) {
     update();
   });
   for (const field of [measure,solve]) field.addEventListener("change",render);
+  function save() {onChange?.();}
+  root.addEventListener("input",save);
+  root.addEventListener("change",save);
   get("reset").onclick=()=>{
     if (!period) return;
     scenarios.delete(measure.value+period.label);
@@ -362,6 +369,7 @@ export function mount(container,snapshot,request,onClose) {
     solve.value="equal";
     unit.value="annualized";
     render();
+    save();
   };
   get("close").onclick=()=>onClose(true);
   root.addEventListener("keydown",event=>{
@@ -375,6 +383,8 @@ export function mount(container,snapshot,request,onClose) {
   observer.observe(get("levels"));
   container.classList.add("show-quarterly-inflation");
   return {
+    snapshot() {return {measure:measure.value,method:method.value,unit:unit.value,
+      target:target.valueAsNumber,solve:solve.value,scenarios:Object.fromEntries([...scenarios].slice(-16))};},
     refresh(next) {snapshot=next;render();},
     close() {observer.disconnect();root.remove();container.classList.remove("show-quarterly-inflation");}
   };

@@ -2418,7 +2418,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   .qi-averages>div:last-child::before,.qi-averages>div:last-child::after {width:17%}
   #qi-levels {height:193px}
   #qi-rows::before {font-size:11px}
-  .qi-row {font-size:14px;padding-inline:1px}
+  .qi-row {display:grid;grid-template-rows:auto 1fr auto;font-size:14px;padding-inline:1px}
   .qi-field {padding-inline:1px}
   .qi-field input {font-size:16px;width:49px}
   #qi-target-row {order:3;width:100%;justify-content:space-between}

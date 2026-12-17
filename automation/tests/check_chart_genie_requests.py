@@ -189,6 +189,71 @@ def open_chart(page, url, *, live=False):
             print(f"Retrying live Chart Genie startup before submitting: {str(error).splitlines()[0]}", flush=True)
 
 
+def check_view_resume(page, kind):
+    calculator=page.locator("#quarterly-inflation")
+    if kind=="monthly":
+        field=calculator.locator("#qi-rows input").last
+        field.fill("0.37")
+        if field.locator("xpath=../preceding-sibling::span").inner_text()!="Your forecast (m/m)":
+            return "incorrect monthly forecast label"
+    elif kind=="target":
+        calculator.locator("#qi-target").fill("1.23")
+    capture="""() => {
+        const active=treasuryCurveChart || recessionChart || chart;
+        const calculator=document.querySelector("#quarterly-inflation");
+        return {
+            canvas:active?.canvas?.id,
+            series:[...selected],
+            type:active?.config.type,
+            labels:active?.data.datasets.map(line=>line.label),
+            title:chartTitle(),
+            start:$("start").value,end:$("end").value,
+            gridlines:!chartText.hideGridlines,
+            scatter:scatterView?.x?.id,
+            briefing:briefingView?.command,
+            inflation:calculator && ["measure","method","unit","target","solve","results"].map(id=>{
+                const el=document.querySelector("#qi-"+id);
+                return el.value ?? el.textContent;
+            }),
+            monthly:calculator && Array.from(calculator.querySelectorAll("#qi-rows input"),input=>input.value)
+        };
+    }"""
+    before=page.evaluate(capture)
+    saved=page.evaluate("""async () => {
+        // Mobile can discard the page without ever sending pagehide.
+        window.removeEventListener("pagehide",rememberViewPreferences);
+        sessionStorage.removeItem(viewStorageKey);
+        Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});
+        document.dispatchEvent(new Event("visibilitychange"));
+        const saved=Boolean(sessionStorage.getItem(viewStorageKey));
+        delete document.visibilityState;
+        // Return to the app and use the refresh path even on the same release.
+        version="";
+        document.dispatchEvent(new Event("visibilitychange"));
+        return saved;
+    }""")
+    if not saved:
+        return "view was not saved when backgrounded"
+    page.wait_for_function("Boolean(version)")
+    after=page.evaluate(capture)
+    if after!=before:
+        return f"view changed on return to the tab: {before!r} → {after!r}"
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("body:not([data-chart-loading])", timeout=20_000)
+    after=page.evaluate(capture)
+    if after!=before:
+        differences={key:(before.get(key), after.get(key)) for key in before.keys() | after.keys()
+                     if before.get(key)!=after.get(key)}
+        return f"view changed after tab reload: {differences!r}"
+    if kind in ("monthly","target"):
+        calculator.locator("#qi-close").click()
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])", timeout=20_000)
+        if calculator.count() or page.evaluate("selected")!=before["series"]:
+            return "Back to chart did not clear the calculator and keep its chart"
+    return None
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -196,6 +261,8 @@ def run_case(page, case, url, *, live=False):
         page.evaluate("""() => {
             if (typeof rememberViewPreferences === "function")
                 window.removeEventListener("pagehide", rememberViewPreferences);
+            if (typeof saveHiddenChartView === "function")
+                document.removeEventListener("visibilitychange", saveHiddenChartView);
             sessionStorage.clear();
         }""")
     open_chart(page, url, live=live)
@@ -248,6 +315,9 @@ def run_case(page, case, url, *, live=False):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkViewResume"):
+        if resume_problem := check_view_resume(page, case["checkViewResume"]):
+            return "miss", resume_problem, None
     if not problem and case.get("checkQuarterlyInflationCopy"):
         calculator=page.locator("#quarterly-inflation")
         result_text=calculator.locator("#qi-results").inner_text()
