@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 import json
 import math
+import os
 from pathlib import Path
 
 STATE = "automation/gdp-activity-releases.json"
@@ -165,9 +166,16 @@ def released_signals(snapshot, as_of):
 
 def archived_signal(key, code, cutoff):
     import pandas as pd
-    from gdp_monthly_claims import public_observations
+    from gdp_monthly_claims import api_observations, public_observations
 
-    observations,vintage = public_observations(code,cutoff,timedelta(days=640))
+    lookback = timedelta(days=640)
+    if os.environ.get("FRED_API_KEY"):
+        try:
+            observations,vintage = api_observations(code,cutoff,lookback,timedelta(days=370))
+        except (OSError, ValueError, KeyError):
+            observations,vintage = public_observations(code,cutoff,lookback)
+    else:
+        observations,vintage = public_observations(code,cutoff,lookback)
     months = observations.index.to_period("M")
     observations.index = months.asfreq("Q").asfreq("M","end") if key in QUARTERLY else months
     latest = observations.last_valid_index()

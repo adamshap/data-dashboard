@@ -13,8 +13,8 @@ import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from dial_details import carry_forward
 from gdp_forward import CALIBRATION, inputs_at
-from gdp_activity_releases import QUARTERLY, REPORTED, SERIES, load_activity, momentum, released_signals
-from gdp_monthly_claims import checked_month, claims_measure, load_months
+from gdp_activity_releases import QUARTERLY, REPORTED, SERIES, archived_signal, load_activity, momentum, released_signals
+from gdp_monthly_claims import api_observations, checked_month, claims_measure, load_months
 
 
 class ForwardGDP(unittest.TestCase):
@@ -52,6 +52,30 @@ class ForwardGDP(unittest.TestCase):
             path.write_text(json.dumps(state),encoding="utf-8")
             snapshot["series"][0]["levels"][-1] = 118.
             self.assertEqual(load_activity(path,snapshot,as_of),state)
+
+    def test_month_end_activity_prefers_the_exact_api_vintage_and_can_fall_back(self):
+        from datetime import timedelta
+
+        cutoff = date(2026,11,30)
+        vintage = date(2026,11,25)
+        points = pd.Series([100.,104.,106.],index=pd.to_datetime(["2025-04-01","2026-04-01","2026-07-01"]))
+        stub = {"count":3,"observations":[{"date":str(d.date()),"value":str(v)} for d,v in points.items()]}
+        with patch("gdp_monthly_claims.api_result",side_effect=[{"vintage_dates":[vintage.isoformat()]},stub]) as api:
+            observations,observed = api_observations("GCEC1",cutoff,timedelta(days=640),timedelta(days=370))
+            self.assertEqual(observed,vintage)
+            self.assertEqual(api.call_args.kwargs["realtime_start"],vintage.isoformat())
+            self.assertEqual(api.call_args.kwargs["realtime_end"],vintage.isoformat())
+            self.assertEqual(list(observations),list(points))
+        with (patch.dict("os.environ",{"FRED_API_KEY":"mock"}),
+              patch("gdp_monthly_claims.api_observations",return_value=(points.copy(),vintage)) as api,
+              patch("gdp_monthly_claims.public_observations",return_value=(points,vintage)) as public):
+            first = archived_signal("real_government","GCEC1",cutoff)
+            public.assert_not_called()
+            self.assertEqual(first,dict(vintage=vintage.isoformat(),period="2026-09",
+                                        momentum=momentum(106.,104.,100.)))
+            api.side_effect = OSError("FRED API unavailable")
+            self.assertEqual(archived_signal("real_government","GCEC1",cutoff),first)
+            public.assert_called_once()
 
     def test_claims_window_uses_only_points_in_the_published_vintage(self):
         weeks = pd.date_range("2018-01-06",periods=56,freq="7D")

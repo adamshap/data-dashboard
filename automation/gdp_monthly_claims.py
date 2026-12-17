@@ -36,21 +36,27 @@ def claims_measure(observations, vintage):
     return dict(vintage=vintage.isoformat(), week=last.date().isoformat(), growth=100*(current/earlier-1))
 
 
-def api_snapshot(cutoff):
-    candidates = api_result("series/vintagedates", SERIES, 25, limit=1, sort_order="desc",
-                            realtime_start=str(cutoff-timedelta(days=40)), realtime_end=str(cutoff))
-    vintage, = map(date.fromisoformat, candidates["vintage_dates"])
-    if not cutoff-timedelta(days=40) <= vintage <= cutoff:
-        raise ValueError("FRED returned an incompatible claims vintage")
-    result = api_result("series/observations", SERIES, 25, sort_order="asc",
-                        observation_start=str(vintage-timedelta(weeks=60)), observation_end=str(vintage),
-                        realtime_start=str(vintage), realtime_end=str(vintage))
+def api_observations(code, cutoff, lookback, max_age):
+    """Read a single validated point-in-time snapshot from the official API."""
+    candidates = api_result("series/vintagedates",code,25,limit=1,sort_order="desc",
+                            realtime_start=str(cutoff-max_age),realtime_end=str(cutoff))
+    vintage, = map(date.fromisoformat,candidates["vintage_dates"])
+    if not cutoff-max_age <= vintage <= cutoff:
+        raise ValueError(f"FRED returned an incompatible vintage for {code}")
+    result = api_result("series/observations",code,25,sort_order="asc",
+                        observation_start=str(vintage-lookback),observation_end=str(vintage),
+                        realtime_start=str(vintage),realtime_end=str(vintage))
     points = result["observations"]
-    values = pd.Series({row["date"]: row["value"] for row in points})
-    if len(values) != result["count"]:
-        raise ValueError("Incomplete archived FRED claims observations")
+    values = pd.Series({row["date"]:row["value"] for row in points})
+    if not len(values) or len(values) != result["count"]:
+        raise ValueError(f"Incomplete archived FRED observations for {code}")
     values.index = pd.to_datetime(values.index)
-    return claims_measure(pd.to_numeric(values, errors="coerce"), vintage)
+    return pd.to_numeric(values,errors="coerce"),vintage
+
+
+def api_snapshot(cutoff):
+    observations,vintage = api_observations(SERIES,cutoff,timedelta(weeks=60),timedelta(days=40))
+    return claims_measure(observations,vintage)
 
 
 def public_observations(code, cutoff, lookback):
