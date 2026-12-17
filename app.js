@@ -141,6 +141,10 @@ if(savedView) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
   if (savedView.chartText?.signColors===true) chartText.signColors=true;
+  if (chartGenie && savedView.chartText?.sfFed===true && typeof SFFedFormat!=="undefined") {
+    chartText.sfFed=true;
+    if (typeof savedView.chartText.sfPreviousShading==="boolean") chartText.sfPreviousShading=savedView.chartText.sfPreviousShading;
+  }
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
@@ -437,6 +441,11 @@ function selectedChartType() {
 function seriesColor(s, index) {
   const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
   if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
+  if (typeof chartText!=="undefined" && chartText.sfFed) {
+    const category=s.id.match(/_contrib_.*_(food|energy|core_goods|housing|supercore)$/)?.[1];
+    const color={food:"#79c8e3",energy:"#505050",core_goods:"#ffc428",housing:"#8fad3c",supercore:"#2d5c86"}[category];
+    return color || SFFedFormat.palette[index%SFFedFormat.palette.length];
+  }
   if (spendingView && s.id === "real_gdp") return "#174f7c";
   if (spendingView && s.id === "real_pce") return "#b56f4d";
   return colors[index];
@@ -1369,7 +1378,7 @@ const recessionPlugin = {
       scales: { x },
     } = c;
     ctx.save();
-    ctx.fillStyle = "rgba(111,125,137,0.14)";
+    ctx.fillStyle = options.sfFed ? "rgba(0,0,0,0.19)" : "rgba(111,125,137,0.14)";
     for (const [start, end] of recessionBands(
       c.data.labels,
       options.periods || [],
@@ -1482,6 +1491,7 @@ function chartEventOptions(fontSize) {
 function recessionOptions() {
   return {
     enabled: $("recessions").checked,
+    sfFed:typeof chartText!=="undefined" && chartText.sfFed,
     periods: data.recessions?.periods || [],
     quarterly: quarterlyChart(),
   };
@@ -3085,7 +3095,8 @@ function drawBriefing() {
   }
   const {model,engine}=briefingView;
   if (outlook) model.showRecessions=$("recessions").checked;
-  $("briefing-title").textContent=chartText.title || model.title;
+  $("briefing-title").style.color=chartText.sfFed?SFFedFormat.heading:"";
+  $("briefing-title").textContent=chartText.sfFed ? chartTitle() : chartText.title || model.title;
   $("briefing-subtitle").textContent=model.subtitle;
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
   $("scatter-heading").hidden=true;
@@ -3107,6 +3118,7 @@ function drawBriefing() {
     applyAxisTickSizes(config.options.scales,"briefing");
     config.plugins.unshift(chartAxisEditPlugin);
     config.options.plugins.chartAxisEdit={view:"briefing"};
+    if (chartText.sfFed) SFFedFormat.apply(config,{briefing:model});
     return new Chart(target,config);
   });
   return true;
@@ -3333,6 +3345,10 @@ function draw() {
   for (const dataset of datasets) {
     const series=items.find(item=>item.id===dataset.seriesId);
     if (series) dataset.directLabel=legendSeriesName(series);
+    if (series && chartText.sfFed && datasets.some(d=>d.stack==="contributions")) {
+      const history=chartValuesFor(series,rate).filter((v,i)=>data.dates[i]>="2016-01" && data.dates[i]<="2019-12" && Number.isFinite(v));
+      if (history.length) dataset.sfBenchmark=history.reduce((sum,v)=>sum+v,0)/history.length;
+    }
   }
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
   if (chartText.signColors) {
@@ -3498,6 +3514,9 @@ function draw() {
     // Keep overlays at their own values when the contribution scale stacks bars.
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
+  if (chart && (chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
+    chart.destroy();chart=undefined;
+  }
   if (chart) {
     const scales = valueScales(12,cfg.datasets,chartYBounds,chartText.valueLabelSizes);
     for (const [id,scale] of Object.entries(scales)) chart.options.scales[id]=scale;
@@ -3518,7 +3537,7 @@ function draw() {
     chart.update("none");
     return;
   }
-  chart = new Chart($("chart"), {
+  const plotConfig = {
     plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : [])],
     type: chartType,
     data: cfg,
@@ -3575,7 +3594,13 @@ function draw() {
         ...valueScales(12,cfg.datasets,chartYBounds,chartText.valueLabelSizes),
       },12),
     },
-  });
+  };
+  if (chartText.sfFed) {
+    const sources=[...new Set(seriesWithIds(chartInputIds(),true).map(s=>s.source).filter(Boolean))];
+    const unit=plotConfig.options.scales.y?.title?.display ? plotConfig.options.scales.y.title.text : "";
+    SFFedFormat.apply(plotConfig,{title:chartTitle(),unit,source:sources.length?"Source: "+sources.join(", "):""});
+  }
+  chart = new Chart($("chart"),plotConfig);
 }
 function chartHistoryStart() {
   const ids=chartInputIds();
@@ -4688,6 +4713,13 @@ if (!overviewPage) $("csv").onclick = () => {
 };
 function chartTitle() {
   if (chartText.title) return chartText.title;
+  if (chartText.sfFed && briefingView?.model.kind==="bars") return briefingView.model.title.replace("trend bar chart","inflation trends");
+  if (chartText.sfFed && !briefingView && !chartAnalysis.length && selected.length &&
+      selected.every(id=>["cpi","core_cpi","headline","core"].includes(id) &&
+        selectedSeriesRate(data.series.find(s=>s.id===id),$("rate").value)==="year")) {
+    const family=selected.every(id=>id.includes("cpi"))?"CPI":selected.every(id=>!id.includes("cpi"))?"PCE":"CPI and PCE";
+    return "12-month "+(selected.every(id=>id.startsWith("core"))?"core ":"")+family+" inflation";
+  }
   if (typeof briefingView!=="undefined" && briefingView) return briefingView.model.title;
   if (displayedScatter) return displayedScatter.title;
   const items=selected.map(id=>data.series.find(s=>s.id===id));
@@ -4894,6 +4926,7 @@ async function createChartPNG(title = chartTitle()) {
   ctx.fillRect(0, 0, 2400, 1400);
   ctx.fillStyle = "#243640";
   ctx.font = '500 44px "Source Sans"';
+  if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 48px "Source Sans"';}
   const titleLines = canvasLines(ctx, title, 2200);
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52, 2200));
   ctx.font = '22px "Source Sans"';
@@ -4923,7 +4956,7 @@ async function createChartPNG(title = chartTitle()) {
       scale.title.text=units.size===2 ? "Percent / percentage points" : units.has("pp") ? "Percentage points" : "Percent";
     else if (units.size===1 && /^(?:Percent|Derived values|Value)$/.test(scale.title.text)) scale.title.text=[...units][0];
   }
-  const c = new Chart(plot, {
+  const plotConfig = {
     plugins: [recessionPlugin,...(chartText.seriesLabels==="direct" ? [directSeriesLabelsPlugin] : [exportInsetLegend]),chartEventPlugin,chartReferencePlugin],
     type: selectedChartType(),
     data: {
@@ -4959,7 +4992,9 @@ async function createChartPNG(title = chartTitle()) {
         ...scales,
       },40),
     },
-  });
+  };
+  if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:scales.y?.title?.text,guide:SFFedFormat.inflation(chart.data.datasets)});
+  const c = new Chart(plot,plotConfig);
   ctx.drawImage(plot, 90, plotTop, 2200, plotHeight);
   c.destroy();
   ctx.font = '24px "Source Sans"';
@@ -4981,8 +5016,10 @@ async function createBriefingPNG({engine,model},title) {
   const ctx=canvas.getContext("2d");
   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle="#243640";ctx.font='600 48px "Source Sans"';
+  if (chartText.sfFed) {ctx.fillStyle=SFFedFormat.heading;ctx.font='700 48px "Source Sans"';}
   const headings=canvasLines(ctx,title,2220);
   headings.forEach((line,i)=>ctx.fillText(line,90,80+i*54));
+  if (chartText.sfFed) ctx.fillStyle="#222222";
   const subtitleY=82+headings.length*54;
   ctx.font='30px "Source Sans"';ctx.fillText(model.subtitle,90,subtitleY);
   ctx.font='26px "Source Sans"';
@@ -4994,6 +5031,7 @@ async function createBriefingPNG({engine,model},title) {
   const config=engine.configuration(model,true);
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
+  if (chartText.sfFed) SFFedFormat.apply(config,{briefing:model,exporting:true});
   const renderer=new Chart(plot,config);
   ctx.drawImage(plot,90,subtitleY+24);
   renderer.destroy();
@@ -11292,6 +11330,32 @@ async function runChartCommand(input,prepared) {
       await initialReleaseCheck;
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
+    const format=prepared?.action==="sfFormat" ? prepared :
+      typeof SFFedFormat!=="undefined" && typeof input==="string" && SFFedFormat.request(input);
+    if (format) {
+      if (format.subject) {
+        const base=await runChartCommand(format.subject);
+        if (base?.error || base?.clarification || base?.candidates || base?.choiceKey) return base;
+      }
+      if (scatterView || calculatorView || recessionQuery || treasuryCurveQuery || !chart?.data.datasets.length)
+        return {error:"Open a line or bar chart to apply this format.",keepChart:true};
+      const before=captureChartEdit();
+      if (format.enabled) {
+        if (!chartText.sfFed && !briefingView && !$("recessions").disabled) {
+          chartText.sfPreviousShading=$("recessions").checked;
+          $("recessions").checked=true;
+        }
+        chartText.sfFed=true;
+      } else {
+        if (typeof chartText.sfPreviousShading==="boolean") $("recessions").checked=chartText.sfPreviousShading;
+        delete chartText.sfPreviousShading;
+        delete chartText.sfFed;
+      }
+      draw();
+      rememberViewPreferences();
+      rememberChartEdit(before);
+      return {message:format.enabled?"Applied SF Fed format.":"Restored default chart format.",keepChart:true};
+    }
     // Browsing leaves the chart intact until the user chooses a measure.
     const menu=prepared?.discovery ? prepared : prepared===undefined && input && /\s/.test(input)
       ? await parserCall("discover",input) : null;
@@ -13359,7 +13423,7 @@ function initChartCommands() {
       scatterEdit?.action==="scatterAxisEdit" && !findCommandSeries(scatterEdit.series,data.series).error ? scatterEdit : null;
     const chartLabel=resolvedScatterAxis ? null : ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
-    const localCommand=(outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=(chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);

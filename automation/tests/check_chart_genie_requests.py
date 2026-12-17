@@ -756,6 +756,35 @@ def run_case(page, case, url, *, live=False):
         if page.evaluate("chart.scales.x.getLabelItems()[0].font.size") != tick["size"] + 2:
             return "miss", "horizontal tick size", "The axis tick labels did not resize."
         page.keyboard.press("Escape")
+    if not problem and (preset := case.get("checkSF")):
+        state = page.evaluate("""() => ({
+            enabled: !!chartText.sfFed,
+            layout: chart.config.plugins.some(p=>p.id==="sfFedLayout"),
+            first: chart.data.datasets[0].backgroundColor,
+            last: chart.data.datasets.at(-1).backgroundColor
+        })""")
+        if (state["enabled"] != (preset != "reset") or state["layout"] != (preset in ("line","stack"))
+                or (preset == "line" and state["first"] != "#2d5c86")
+                or (preset == "bars" and (state["first"] != ["#2d5c86","#8fad3c"]
+                                         or state["last"] != ["#880000","#880000"]))):
+            return "miss", "SF Fed chart format", state
+        if preset != "reset":
+            png = page.evaluate("""async () => {
+                const bitmap=await createImageBitmap(await createChartPNG());
+                const canvas=document.createElement("canvas");
+                canvas.width=bitmap.width;canvas.height=140;
+                const ctx=canvas.getContext("2d");
+                ctx.drawImage(bitmap,0,0);
+                const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+                let blue=0;
+                for(let i=0;i<pixels.length;i+=4)
+                    if(pixels[i]===0 && pixels[i+1]===126 && pixels[i+2]===181) blue++;
+                const ok=bitmap.width===2400 && bitmap.height===1400 && blue>10;
+                bitmap.close();
+                return ok;
+            }""")
+            if not png:
+                return "miss", "SF Fed PNG heading or dimensions", state
     if not problem and (grid_state := case.get("checkGridlines")):
         widths = page.evaluate("""() => Object.values(chart.scales).filter(scale=>
             scale.options.display!==false && scale.options.grid.display && scale.options.grid.drawOnChartArea
