@@ -282,9 +282,27 @@ def run_case(page, case, url, *, live=False):
         field.press("Tab")
         if field.input_value() != case["request"]:
             return "miss", "Tab replaced the SPF shortcut", field.input_value()
+        choices.get_by_role("button", name="SPF · 5-year CPI and PCE", exact=True).click()
+        page.wait_for_function("""() => briefingView?.model.terms.join()==="5Y" &&
+            selected.join()==="cpi,headline" """)
+        field.fill(case["request"])
         first.click()
         page.wait_for_function("""() => briefingView?.model.terms.includes("5y5y") &&
             selected.join()==="cpi,headline" """)
+    if case.get("checkSpfFiveYear"):
+        field = page.locator("#chart-command")
+        field.fill(case["request"])
+        page.locator(".chart-commands > .command-examples").get_by_role(
+            "button", name="SPF · 5-year CPI and PCE", exact=True
+        ).wait_for()
+        field.press("Enter")
+        page.wait_for_function("""() => {
+            const survey=data.spf_inflation;
+            const expected=["5-year median","CPI "+survey.cpi[5].estimate.toFixed(2)+"%",
+                "PCE "+survey.pce[5].estimate.toFixed(2)+"%"];
+            return !document.querySelector("#chart-command").readOnly &&
+                expected.every(text=>document.querySelector("#briefing-subtitle").textContent.includes(text));
+        }""")
 
     dot_style = """() => ({
         dots: chart.data.datasets.filter(set=>set.scatterIndex!==undefined).map(set=>set.pointHoverBackgroundColor),

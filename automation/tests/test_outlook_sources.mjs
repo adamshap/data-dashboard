@@ -120,5 +120,12 @@ for (const previous of [undefined,bases[1],parse("quarterly SPF core CPI forecas
   const bars=configuration(shortcut).data.datasets.filter(dataset=>dataset.type==="bar");
   assert.deepEqual(bars.map(bar=>bar.data.filter(Number.isFinite)),
     ["cpi","pce"].map(measure=>[1,5,10,"5y5y"].map(term=>data.spf_inflation[measure][term].estimate)));
+  for (const request of ["spf 5 year","spf 5yr","spf five-year","show SPF 5-year forecast"]) {
+    const fiveYear=make(parse(request,previous));
+    assert.deepEqual(fiveYear.terms,["5Y"],request);
+    assert.deepEqual(fiveYear.lines.map(line=>line.id),["cpi","headline"],request);
+    assert.deepEqual(fiveYear.bars.map(bar=>bar.forecasts[0].estimate),
+      ["cpi","pce"].map(measure=>data.spf_inflation[measure][5].estimate),request);
+  }
 }
 console.log(seen.size+" distinct forecast changes passed across CPI, PCE and combined history.");

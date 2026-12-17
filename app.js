@@ -13377,11 +13377,21 @@ function initChartCommands() {
     syncPrediction();
     suggestions.replaceChildren();
     if (!current.trim()) return;
-    const spfShortcut=chartGenie && /^spf[.!?]*$/i.test(current.trim());
+    const spfShortcut=chartGenie && /^spf(?:\s+(1|5|10)(?:[ -]*(?:years?|yrs?|y))?)?[.!?]*$/i.exec(current.trim());
     if (spfShortcut) {
-      const summary=buttonFor("spf","","SPF · CPI and PCE forecasts");
-      summary.onclick=()=>form.requestSubmit();
-      suggestions.append(summary);
+      const years=spfShortcut[1];
+      const options=years ? [[years,"SPF · "+years+"-year CPI and PCE"]] :
+        [["","SPF · CPI and PCE forecasts"],["5","SPF · 5-year CPI and PCE"]];
+      for (const [term,label] of options) {
+        const value=term ? "spf "+term+" year" : "spf";
+        const button=buttonFor(value,"",label);
+        button.onclick=()=>{
+          input.value=value;
+          form.requestSubmit();
+        };
+        suggestions.append(button);
+      }
+      if (years) return;
     }
     const request=new AbortController();
     suggestionRequest=request;
@@ -13398,7 +13408,7 @@ function initChartCommands() {
         prediction=failed || spfShortcut ? "" : reply.suffix;
         syncPrediction();
         const choices=[...new Set([...(alternatives || []),...reply.choices])];
-        if (spfShortcut) suggestions.append(...choices.slice(0,7).map(choice=>buttonFor(choice,reply.prefix)));
+        if (spfShortcut) suggestions.append(...choices.slice(0,6).map(choice=>buttonFor(choice,reply.prefix)));
         else suggestions.replaceChildren(...choices.map(choice=>buttonFor(choice,reply.prefix)));
       } catch {
         if (!request.signal.aborted && !spfShortcut) suggestions.replaceChildren();

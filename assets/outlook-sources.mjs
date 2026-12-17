@@ -95,6 +95,8 @@ function spfTerms(text,core) {
 export function spfInflationRequest(text,previous) {
   const normalized=normalize(text);
   if (normalized==="spf") return {kind:"spfOutlook",source:"spf",terms:[...spfLongTerms,"5y5y"]};
+  const shortcut=/^(?:(?:show(?: me)?|plot|chart|give me) )?spf (1|5|10)(?: ?(?:years?|yrs?|y))?(?: (?:average|ahead))?(?: forecasts?)?$/.exec(normalized);
+  if (shortcut) return {kind:"spfOutlook",source:"spf",terms:[shortcut[1]+"Y"]};
   const q=sourceTarget(normalized);
   const pair=/\b([15])[\s-]*(?:years?|yrs?|y)\s*(?:minus\b|[-−–—])\s*([15])[\s-]*(?:years?|yrs?|y)\b/i.exec(text);
   if (!aliases.at(-1)[1].test(q) ||
@@ -200,8 +202,13 @@ export function forecastBars(command,snapshot,lines,series) {
         : t.startsWith("y") ? String(year+offset) : "";
       return {term,...(period?{period}:{}),...point};
     })}));
-    return {...info,bars,date:spf.survey,subtitle:spf.survey+" SPF · Whiskers show the 25th–75th percentiles of forecasts.",
-      note:terms.some(t=>t.startsWith("q") || t.startsWith("y"))?
+    const fiveYear=terms.length===1 && terms[0]==="5Y";
+    const subtitle=fiveYear
+      ? [spf.survey+" SPF 5-year median",...lines.map((line,index)=>line.label+" "+bars[index].forecasts[0].estimate.toFixed(2)+"%")].join(" · ")
+      : spf.survey+" SPF · Whiskers show the 25th–75th percentiles of forecasts.";
+    return {...info,bars,date:spf.survey,subtitle,
+      note:fiveYear ? "The five-year average starts in "+year+". Whiskers show the 25th–75th percentiles of forecasts." :
+        terms.some(t=>t.startsWith("q") || t.startsWith("y"))?
         "Quarterly forecasts are annualized. Calendar-year forecasts are Q4/Q4.":
         "1Y compounds the next four quarterly medians. 5Y and 10Y start in "+year+
         ". Forward rates are the Philadelphia Fed’s published medians.",

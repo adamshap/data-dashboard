@@ -58,6 +58,8 @@
   {"group":"SPF inflation outlook","request":"PCE & CPI incl SPF fcsts","result":{"spfOutlook":true}},
   {"group":"SPF forecast coverage","request":"spf","result":{"outlookSource":"spf","outlookTerms":["1Y","5Y","10Y","5y5y"],"selected":["cpi","headline"]},"checkSurveyTooltip":true,"checkSpfSuggestion":true},
   {"group":"SPF forecast coverage","setup":["quarterly SPF core CPI forecasts"],"request":"SPF","result":{"outlookSource":"spf","outlookTerms":["1Y","5Y","10Y","5y5y"],"selected":["cpi","headline"]}},
+  {"group":"SPF forecast coverage","request":"spf 5 year","result":{"outlookSource":"spf","outlookTerms":["5Y"],"selected":["cpi","headline"]},"checkSpfFiveYear":true,"checkSurveyTooltip":true},
+  {"group":"SPF forecast coverage","setup":["quarterly SPF core CPI forecasts"],"request":"spf 5yr","result":{"outlookSource":"spf","outlookTerms":["5Y"],"selected":["cpi","headline"]}},
   {"group":"SPF forecast coverage","request":"show spf 5yr minus 1yr","result":{"outlookSource":"spf","outlookTerms":["5Y − 1Y"],"selected":["cpi","headline"]},"checkSpfDifference":[5,1]},
   {"group":"SPF forecast coverage","request":"spf 5 yr minus 1yr","result":{"outlookSource":"spf","outlookTerms":["5Y − 1Y"],"selected":["cpi","headline"]},"checkSpfDifference":[5,1]},
   {"group":"SPF forecast coverage","setup":["spf"],"request":"show PCE SPF 1-year - 5-year","result":{"outlookSource":"spf","outlookTerms":["1Y − 5Y"],"selected":["headline"]},"checkSpfDifference":[1,5]},
