@@ -442,19 +442,24 @@ def check_heatmap_options(page, label):
     for value in ('average', '0', '1', '2'):
         choice.select_option(value)
         expect(rows).to_have_count(original)
-        expect(page.locator('#heatmap-rate-note')).to_contain_text('Highest model weight')
+        expect(page.locator('#heatmap-rate-note')).to_contain_text('Most influential model inputs first')
         assert page.evaluate("""value => {
             const embedded = document.querySelector('#inflation-nowcast-measures');
-            const measures = embedded && Object.values(JSON.parse(embedded.textContent));
-            const groups = embedded ? ['now','3','12'].map(h=>measures.map(m=>
-                h==='now' ? m.importance : m.forecast_importance[h])) :
-                [...document.querySelectorAll('.inflation-barometer')].map(el=>[el.indicatorWeights]);
-            const models = (value==='average' ? groups : [groups[Number(value)]]).flat();
-            const sums = models.map(m=>Object.values(m).reduce((a,b)=>a+b,0));
-            const values = [...document.querySelectorAll('.heatmap-row')].map(row=>{
-                const id = row.querySelector('[aria-controls]').getAttribute('aria-controls').replace('definition-heatmap-', '');
-                return models.reduce((sum,m,i)=>sum+(m[id]||0)/sums[i],0);
-            });
+            const selection = document.querySelector('#inflation-measure')?.value;
+            const measure = embedded && JSON.parse(embedded.textContent)[selection];
+            const models = embedded ? [measure.importance, measure.forecast_importance['3'], measure.forecast_importance['12']] :
+                [...document.querySelectorAll('.inflation-barometer')].map(el=>el.indicatorWeights);
+            const rowIds = [...document.querySelectorAll('.heatmap-row [aria-controls^="definition-heatmap-"]')]
+                .map(button=>button.getAttribute('aria-controls').replace('definition-heatmap-', ''));
+            const scores = (value==='average' ? models : [models[Number(value)]]).map(model=>rowIds.map(id=>{
+                const row = data.series.find(s=>s.id===id);
+                const counterpart = row?.price_basis && (id.startsWith('real_')
+                    ? id.replace(/^real_/, 'nominal_') : id.replace(/^nominal_/, 'real_'));
+                return model[id] ?? (counterpart ? model[counterpart] : undefined) ?? 0;
+            }));
+            const sums = scores.map(weights=>weights.reduce((total,weight)=>total+weight,0));
+            const values = rowIds.map((_,i)=>scores.reduce((sum,weights,j)=>
+                sum+(sums[j] ? weights[i]/sums[j] : 0),0));
             return values[0]>0 && values.every((v,i)=>!i || v<=values[i-1]+1e-12);
         }""",value), (label,value)
     page.select_option('#heatmap-sort', 'release')
