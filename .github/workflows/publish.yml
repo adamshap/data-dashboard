@@ -15,6 +15,7 @@ permissions:
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
   cancel-in-progress: false
+  queue: max
 jobs:
   public-review:
     # Never materialize private sources in a pull request's checkout.
