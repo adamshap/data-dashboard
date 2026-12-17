@@ -348,7 +348,7 @@
 
   function setupDashboardSwitch() {
     const needles = Array.from(document.querySelectorAll(".barometer-grid .barometer-needle"));
-    if (needles.length !== 3) return;
+    if (needles.length < 3) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const key = "dashboard:needle-switch";
     let entry;
@@ -376,11 +376,11 @@
     });
 
     if (entry?.path !== location.pathname || !Number.isFinite(entry.time) || Date.now() - entry.time > 10000 ||
-        !Array.isArray(entry.from) || entry.from.length !== needles.length ||
+        !Array.isArray(entry.from) || entry.from.length < 3 ||
         reduced.matches || document.hidden) return;
 
     const moving = new Map();
-    const lags = [0, .023, .011], speeds = [1, 1.035, .982];
+    const lags = [0, .023, .011, .029], speeds = [1, 1.035, .982, 1.014];
     const controller = new AbortController();
     const {signal} = controller;
     let frame, deadline, start;
@@ -414,7 +414,7 @@
     selector?.addEventListener("change", finish, {signal});
     function schedule(needle, to) {
       if (signal.aborted) return;
-      // The first paint already has all three readings. When the network
+      // The first paint already has the readings. When the network
       // confirms them, refine the rounded coordinates without restarting.
       const current = moving.get(needle);
       if (current) {
@@ -423,7 +423,7 @@
         return true;
       }
       if (start !== undefined) return;
-      const i = needles.indexOf(needle), from = entry.from[i];
+      const i = needles.indexOf(needle), from = i < entry.from.length ? entry.from[i] : .5;
       if (!Number.isFinite(from) || from < 0 || from > 1) return;
       moving.set(needle, {i, from, to});
       drawNeedle(needle, from);

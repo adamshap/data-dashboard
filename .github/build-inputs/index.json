@@ -23,6 +23,7 @@
     "pce-wti-daily.csv",
     "spf-inflation.json",
     "tightness-barometer-state.json",
+    "unemployment-barometer-state.json",
     "wage-barometer-state.json"
   ]
 }
