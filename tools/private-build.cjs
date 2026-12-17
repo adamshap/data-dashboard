@@ -84,7 +84,7 @@ function restore(checkOnly) {
   }
   console.log((checkOnly?'Verified ':'Restored ')+files.size+' protected dashboard inputs');
 }
-function release(repo) {
+function release(repo, previewOnly=false) {
   requireSafe(!process.env.CI && repo,'Source releases must be created by a maintainer');
   const git=(...args)=>execFileSync('git',['-C',repo,...args],{maxBuffer:32*1024*1024});
   const commit=git('rev-parse','HEAD').toString().trim();
@@ -99,6 +99,16 @@ function release(repo) {
     files[name]=git('show',commit+':'+name).toString('base64');
   }
   requireSafe(files['automation/package_site.py'],'Missing site builder');
+  // Run the same forecast checks as Pages before changing either pinned file.
+  // Keep mutable state out of the source bundle. Nothing private goes on argv.
+  const inputs={...files};
+  for (const name of index.state) inputs['automation/'+name]=open(name).toString('base64');
+  const env={...process.env};
+  delete env.ECONHEATMAP_BUILD_KEY;
+  execFileSync('python',['-I','tools/check_model_release.py'],{
+    cwd:root,env,windowsHide:true,stdio:['pipe','inherit','inherit'],input:JSON.stringify(inputs)
+  });
+  if (previewOnly) return;
   seal('source',Buffer.from(JSON.stringify({commit,files})));
   index.commit=commit;
   fs.writeFileSync(path.join(dir,'index.json'),JSON.stringify(index,null,2)+'\n');
@@ -160,7 +170,8 @@ switch(cmd) {
   case 'verify': restore(true);break;
   case 'report': report(args[0],args[1]);break;
   case 'audit': audit();break;
+  case 'check-release': release(args[0],true);break;
   case 'release': release(args[0]);break;
   case 'save': saveState(args);break;
-  default: throw new Error('Use restore, verify, audit, release or save');
+  default: throw new Error('Use restore, verify, audit, check-release, release, report or save');
 }

@@ -42,6 +42,28 @@ def comparison(row):
     return a, b, row
 
 
+def check_model_transition(row, before):
+    """A same-target refit needs comparable estimates for prior release dates."""
+    if len(visible(row)) == 1 and len(before) == 1:
+        return  # Neither version has a revision to compare.
+    archive = row.get("dataComparison")
+    if archive:
+        require(len(row["updates"]) == 1, "old and new model readings mixed as published updates")
+        replay = archive.get("points") or [archive["baseline"]]
+        end = archive.get("ending", row["updates"][0])
+        require(replay[0] == archive["baseline"] and end[1] == row["updates"][0][1]
+                and end[0] <= row["updates"][0][0], "model replay does not meet the first published reading")
+        replay = [*replay, end]
+    else:
+        through = row.get("recalculatedThrough")
+        require(through == row["updates"][-1][0],
+                "model changed without a labeled release replay through the current reading")
+        replay = row["updates"]
+    covered = {stamp for stamp, _ in replay}
+    require(all(stamp in covered for stamp, _ in before),
+            "new model replay omits prior release dates")
+
+
 def validate_row(key, row, previous):
     points = visible(row)
     stamps = [datetime.fromisoformat(t) for t, _ in points]
@@ -52,15 +74,23 @@ def validate_row(key, row, previous):
         before = visible(previous)
         # The GDPNow handoff starts a separate sequence. A changed code
         # fingerprint alone must never silently clear a visible comparison.
-        handoff = (key == "activity-barometer" and "gdpnow_atlanta" in row.get("releases", {})
+        same = previous["modelVersion"] == row["modelVersion"]
+        handoff = (same and key == "activity-barometer" and "gdpnow_atlanta" in row.get("releases", {})
                    and "gdpnow_atlanta" not in previous.get("releases", {}))
         if not handoff:
-            same = previous["modelVersion"] == row["modelVersion"]
             if same or len(before) > 1:
                 require(len(points) > 1 or points == before, "same-target forecast tracking restarted")
-            if same and len(before) > 1:
+            if not same:
+                check_model_transition(row, before)
+            elif len(before) > 1:
                 # New evidence may extend the beginning of the chart.
                 require(all(point in points for point in before), "lost or rewrote a visible observation")
+                if previous.get("recalculatedThrough"):
+                    require(row.get("recalculatedThrough") == previous["recalculatedThrough"],
+                            "lost the recalculated-history label")
+                if previous.get("dataComparison"):
+                    require(row.get("dataComparison") == previous["dataComparison"],
+                            "lost or changed the archived release comparison")
     if len(points) == 1:
         require(not row.get("drivers"), "baseline has a spurious explanation")
         return

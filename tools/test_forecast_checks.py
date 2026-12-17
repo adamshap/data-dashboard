@@ -38,6 +38,47 @@ class ForecastChecks(unittest.TestCase):
                     validate(self.current, self.prior)
                 self.current[key] = copy.deepcopy(self.prior[key])
 
+    def test_refit_cannot_mix_models_or_replace_history_with_two_points(self):
+        for key in self.keys:
+            with self.subTest(key=key):
+                row = self.current[key]
+                row.update(modelVersion="B", value=2.4, drivers=[["New data", .3]])
+                row["updates"].append(["2026-12-16T12:00:00Z", 2.4])
+                with self.assertRaisesRegex(ValueError, "labeled release replay"):
+                    validate(self.current, self.prior)
+                row["recalculatedThrough"] = row["updates"][-2][0]
+                with self.assertRaisesRegex(ValueError, "through the current reading"):
+                    validate(self.current, self.prior)
+                row["updates"].pop(0)
+                row["recalculatedThrough"] = row["updates"][-1][0]
+                with self.assertRaisesRegex(ValueError, "omits prior release dates"):
+                    validate(self.current, self.prior)
+                row["updates"].insert(0, ["2026-12-14T12:00:00Z", 2.05])
+                validate(self.current, self.prior)
+                self.current[key] = copy.deepcopy(self.prior[key])
+
+    def test_refit_with_archived_inputs_and_later_republication(self):
+        key = "employment-barometer"
+        row = self.current[key]
+        start = ["2026-12-14T12:00:00Z", 2.4]
+        end = ["2026-12-15T12:00:00Z", 2.5]
+        row.update(modelVersion="B", value=2.5, updates=[["2026-12-16T12:00:00Z", 2.5]],
+                   drivers=[], dataComparison=dict(points=[start], baseline=start, ending=end,
+                                                   drivers=[["Claims", .1]]))
+        validate(self.current, self.prior)
+        republish = copy.deepcopy(self.current)
+        republish[key]["updates"] = [start, end, *row["updates"]]
+        del republish[key]["dataComparison"]
+        with self.assertRaisesRegex(ValueError, "archived release comparison"):
+            validate(republish, self.current)
+        mixed = copy.deepcopy(self.current)
+        mixed[key]["updates"].append(["2026-12-17T12:00:00Z", 2.5])
+        with self.assertRaisesRegex(ValueError, "mixed as published"):
+            validate(mixed, self.prior)
+        row["dataComparison"]["ending"][1] = 2.6
+        with self.assertRaisesRegex(ValueError, "first published reading"):
+            validate(self.current, self.prior)
+
     def test_lost_explanation_wrong_endpoint_and_partial_loss(self):
         for wrong in ({"drivers": []}, {"drivers": [["Prices", -.1]]}, {"value": 2.3},
                       {"updates": [["2026-12-13T12:00:00Z", 2], ["2026-12-15T12:00:00Z", 2.1]]}):
