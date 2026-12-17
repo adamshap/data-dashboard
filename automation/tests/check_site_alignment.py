@@ -46,8 +46,9 @@ def open_ready_page(page, slug, release, output, view):
                 page.locator("#heatmap-body .heatmap-row:not([inert])").first.wait_for()
                 # Heat maps and forecasts load independently. Never use an
                 # incomplete panel as the reference for all other dashboards.
-                page.locator('[data-reading-ready] .barometer-reading:visible:text-matches("[0-9]")').nth(2).wait_for(timeout=25_000)
-                page.locator(".barometer-dial:visible").nth(2).wait_for(timeout=5_000)
+                last_dial = 3 if slug == "labor.html" else 2
+                page.locator('[data-reading-ready] .barometer-reading:visible:text-matches("[0-9]")').nth(last_dial).wait_for(timeout=25_000)
+                page.locator(".barometer-dial:visible").nth(last_dial).wait_for(timeout=5_000)
             elif slug in ("ismi/", "supply-demand/"):
                 page.wait_for_function("typeof Chart!=='undefined' && Chart.getChart(document.querySelector('.chart-wrapper canvas'))")
             else:
@@ -83,9 +84,18 @@ def audit(browser, args, view, results):
             # The extra controls and explanatory text in expanded views can add rows.
             if state not in ("default", "restored") and key != "navigation":
                 continue
-            expected = reference.setdefault((width, key), actual)
+            # The fourth labor dial changes the grid and downstream vertical
+            # positions. The shared header, panel and horizontal heat map
+            # anchors still align across dashboards.
+            heatmap_anchor = key.startswith(("#heatmap-", ".heatmap-"))
+            labor_layout = slug == "labor.html" and (heatmap_anchor or key in (".barometer-dial", ".barometer-reading"))
+            expected = reference.setdefault((width, slug if labor_layout else "", key), actual)
             if len(actual) != len(expected) or any(abs(a-b) >= 1 for a,b in zip(actual,expected)):
                 errors.append(f"{key} moved from {expected} to {actual}")
+            if labor_layout and heatmap_anchor:
+                shared = reference[(width, "", key)]
+                if len(actual) != len(shared) or any(abs(a-b) >= 1 for i,(a,b) in enumerate(zip(actual,shared)) if i != 1):
+                    errors.append(f"{key} horizontally misaligned: {shared} vs {actual}")
         name = f"{view}-{width}-{slug.rstrip('/') or 'inflation'}-{state}".replace("/", "-")
         results[name] = sample
         if errors:

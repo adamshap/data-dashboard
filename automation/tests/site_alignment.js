@@ -62,9 +62,22 @@ async () => {
   group('.presets button, .chart-display-options label, .series-label-toggle', 'chart controls');
   group('.heatmap-toolbar label, .heatmap-toolbar .note', 'heat map controls');
   if (document.body.hasAttribute('data-overview')) {
+    const labor = document.body.dataset.dashboard==='labor';
+    group('.barometer-dial', 'barometer dials');
+    if (labor) {
+      const employment = document.querySelector('#employment-barometer');
+      const unemployment = document.querySelector('#unemployment-barometer');
+      if (!unemployment || employment?.nextElementSibling !== unemployment) {
+        errors.push('unemployment dial does not follow employment');
+      } else {
+        const a = rect(employment), b = rect(unemployment);
+        if (innerWidth>=641 ? !near(a.top,b.top)||b.left<=a.left : !near(a.left,b.left)||b.top<=a.top)
+          errors.push('unemployment dial is misaligned with employment');
+      }
+    }
     for (const key of ['.barometer-grid','.barometer-dial','.barometer-reading','#heatmap-heading','.heatmap-toolbar','#heatmap-sort','#heatmap-rate','.heatmap-key','.heatmap-scroll']) {
       const elements = visible(key);
-      const count = ['.barometer-dial','.barometer-reading'].includes(key) ? 3 : 1;
+      const count = ['.barometer-dial','.barometer-reading'].includes(key) ? (labor ? 4 : 3) : 1;
       if (elements.length !== count) errors.push(key+' expected '+count+', found '+elements.length);
       anchors[key] = elements.flatMap(el => {
         const r = rect(el);
