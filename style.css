@@ -2157,10 +2157,10 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint) {
   display: none !important;
 }
-#treasury-curve:not(.implied-path) .path-controls, .path-style .style-chart-types {display:none}
+#treasury-curve:not(.implied-path) .path-controls, .path-style .style-chart-types, .path-controls label[hidden] {display:none}
 .path-controls {display:flex; align-items:center; flex-wrap:wrap; gap:4px 16px; margin-bottom:6px}
 .path-controls label {font-size:12px; white-space:nowrap}
-#path-date {font:inherit; color:inherit; background:white; padding:4px 6px; border:1px solid #c7d5dc; border-radius:6px}
+#path-date {display:inline-block; margin:0; font:inherit; color:inherit; background:white; padding:4px 6px; border:1px solid #c7d5dc; border-radius:6px}
 #path-styles {display:flex; flex-wrap:wrap; gap:4px 12px; margin:4px 0}
 #path-styles button {background:transparent; border:0; color:inherit; padding:5px 0; font-size:12px; cursor:pointer}
 #path-styles button::before {content:""; display:inline-block; width:16px; border-top:3px solid var(--path-color); margin:0 5px 3px 0}

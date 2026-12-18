@@ -114,7 +114,7 @@ SNAPSHOT = """async text => {
             const source=await DashboardData.download("assets/implied-path.json","no-store");
             const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
             const latest=source.daily.at(-1);
-            if (treasuryCurveQuery.history) return treasuryCurveChart.data.labels[0].startsWith("1961") &&
+            if (treasuryCurveQuery.history) return !$("path-date").getClientRects().length && treasuryCurveChart.data.labels[0].startsWith("1961") &&
                 treasuryCurveChart.data.datasets.length===2 &&
                 treasuryCurveChart.data.datasets.every((line,i)=>line.data.length===source.monthly.length &&
                     line.data.every((value,j)=>value===source.monthly[j][i+1])) ? "history" : null;
