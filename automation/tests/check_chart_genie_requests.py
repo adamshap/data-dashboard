@@ -149,6 +149,8 @@ def check_result(result, expected):
         statements["stackByAverage"] = len(means) == expected["stackByAverage"] and means == sorted(means, reverse=True)
     if "yRange" in expected:
         statements["yRange"] = result["yRange"] == expected["yRange"]
+    if "yearToDate" in expected:
+        statements["yearToDate"] = result["start"] == f"{datetime.now().year}-01"
     if "months" in expected:
         start, end = (item.split("-")[:2] for item in (result["start"], result["end"]))
         duration = 12 * (int(end[0]) - int(start[0])) + int(end[1]) - int(start[1])
@@ -348,6 +350,18 @@ def run_case(page, case, url, *, live=False):
         return "miss", "unexpected clarification", result["error"]
     if "decline" in case:
         if result["error"] == case["decline"] and result["selected"] == before:
+            if case.get("checkInput"):
+                field = page.locator("#chart-command")
+                field.fill(case["request"])
+                field.press("Enter")
+                page.wait_for_function(
+                    """expected => document.querySelector('.command-result').textContent === expected
+                       && !document.querySelector('#chart-command').readOnly""",
+                    arg=case["decline"], timeout=15_000,
+                )
+                if (page.locator(".chart-commands > .command-examples button").count()
+                        or page.evaluate("() => [...selected]") != before):
+                    return "miss", "decline offered suggestions or changed the chart", result
             return "declined", None, None
         return "miss", "expected a decline without changing the chart", result
     if result["error"]:
@@ -368,6 +382,31 @@ def run_case(page, case, url, *, live=False):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkObservation"):
+        matches = page.evaluate("""kind => {
+            const line=chart.data.datasets[0], dates=visibleDates();
+            const source=data.series.find(s=>s.id===line.seriesId);
+            if (!source || line.data.length!==dates.length) return false;
+            if (kind==="points" && line.unit!=="pp") return false;
+            if (kind==="base") {
+                const i=dates.findIndex(({d})=>d===chartAnalysis[0].base);
+                return Math.abs(line.data[i]-100)<1e-6;
+            }
+            const rate=id=>data.series.find(s=>s.id===id).rates.year;
+            const core=kind==="gap" && rate("core"), headline=kind==="gap" && rate("headline");
+            let checked=0;
+            for (const [j,{i}] of dates.entries()) {
+                if (!Number.isFinite(line.data[j])) continue;
+                const expected=kind==="points" ? source.rates.reported[i]-source.rates.reported[i-(chartAnalysis[0].window || 1)] :
+                    kind==="gap" ? headline[i]-core[i] : kind==="index" ? source.normalizationLevels[i] :
+                    source.rates[kind][i];
+                if (!Number.isFinite(expected) || Math.abs(line.data[j]-expected)>1e-5) return false;
+                checked++;
+            }
+            return checked>0;
+        }""", case["checkObservation"])
+        if not matches:
+            return "miss", "wrong plotted values or units", result
     if not problem and case.get("checkViewResume"):
         if resume_problem := check_view_resume(page, case["checkViewResume"]):
             return "miss", resume_problem, None

@@ -8033,7 +8033,7 @@ var require_labor_flows = __commonJS({
       UN: "lns17900000",
       NN: "lns18000000"
     };
-    var states = {
+    var states2 = {
       E: ["e", "emp", "employed", "employment", "working", "work", "a job", "jobs"],
       U: ["u", "unemp", "unemployed", "unemployment", "jobless", "joblessness"],
       N: [
@@ -8064,7 +8064,7 @@ var require_labor_flows = __commonJS({
         "non-participant"
       ]
     };
-    var status = new Map(Object.entries(states).flatMap(([state, names]) => names.map((name) => [name, state])));
+    var status = new Map(Object.entries(states2).flatMap(([state, names]) => names.map((name) => [name, state])));
     var operand = [...status.keys()].sort((a, b) => b.length - a.length).join("|");
     var transition = new RegExp(
       "^(?:from )?(" + operand + ")(?: +(?:to|into) +|\\s*(?:[-\u2013\u2014]>?|\u2192|\u21D2|=>|>|2)\\s*)(" + operand + ")$",
@@ -10755,6 +10755,74 @@ function normalizeRequestPhrasing(text) {
 }
 var wordNumbers = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 var periodStart = /^(?:\d{4}\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{4}\b|(?:the )?(?:last|past) \d+ (?:years?|months?|quarters?)\b)/i;
+var states = new Set("alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|district of columbia".split("|"));
+function chartIntent(text) {
+  if (!text || /["“”]/.test(text)) return;
+  const q = text.trim().toLowerCase().replace(/[’']/g, "").replace(/[‐‑–—-]/g, " ").replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^(?:please |(?:can|could|would) (?:you|u) )+/, "").replace(/^(?:show|plot|graph|chart|display)(?: me)? /, "").replace(/^the /, "").replace(/ please$/, "");
+  const plan = (operation, options = {}) => ({ action: "guidedChart", operation, ...options });
+  const decline = (reason) => plan("decline", { reason });
+  const plot = (id, rate, options) => plan("plot", { id, rate, ...options });
+  if (/^(?:in )?real terms$/.test(q)) return plan("real");
+  if (/^consumer price index for all urban consumers(?: \(cpi u\))?$/.test(q)) return plot("cpi", "year");
+  const level = q.match(/^(?:headline )?cpi(?: price)?(?: index)? (?:level|in levels|not percent change)(?: since ((?:19|20)\d{2}))?$/);
+  if (level) return plot("cpi", "level", level[1] ? { period: [level[1], null] } : void 0);
+  if (/\bcase ?shiller\b/.test(q) && !/^(?:rename|title|label|annotate|call)\b/.test(q))
+    return decline("Case-Shiller is unavailable. Try FHFA house prices.");
+  if (/^(?:(?:whats|what is) (?:the )?)?(?:us )?(?:fed|feds|federal reserve|federal reserves|fomc|fomcs) (?:longer run )?inflation (?:target|goal|objective)$/.test(q))
+    return plot("headline", "year", { analysis: { kind: "reference", level: 2, target: true } });
+  if (/^(?:(?:us|cbo|real) )*potential (?:real )?(?:gdp|gross domestic product)(?: level)?$/.test(q))
+    return decline("Potential GDP is unavailable. Try the CBO output gap.");
+  if (/^(?:(?:monthly|month over month|one month|1 month) change in (?:the )?(?:unemployment|jobless) rate|(?:unemployment|jobless) rate (?:monthly|month over month|one month|1 month) change)$/.test(q))
+    return plan("points", { id: "unrate", window: 1 });
+  if (/^(?:unemployment|jobless) rate (?:yoy|annual|12 month|year over year) change$/.test(q))
+    return plan("points", { id: "unrate", window: 12 });
+  const ten = q.match(/^(?:(add|include|overlay) (?:the )?)?10 ?(?:yr|year)s?$/);
+  if (ten) return ten[1] ? plan("addTen") : plot("treasury_10y");
+  if (/^(?:gap|spread)(?: instead)?$/.test(q) && /\b(?:show|plot|instead|their|the)\b/i.test(text)) return plan("gap");
+  if (/^(?:(?:uk|u\.?k\.?|united kingdom|british|euro ?(?:zone|area)|european|eu|china|chinese|canada|canadian|japan|japanese|german|germany|france|french) (?:real |core |headline )?(?:inflation|consumer prices|cpi|gdp|unemployment)(?: rate| growth)?|(?:inflation|gdp|cpi|unemployment)(?: rate| growth)? (?:in|for) (?:the )?(?:uk|united kingdom|euro ?(?:zone|area)|china|canada|japan|germany|france))(?: since \d{4})?$/.test(q))
+    return decline("Only U.S. data are available for this measure.");
+  if (/^(?:it |this |them )?(?:as |in )(?:a )?levels?$/.test(q)) return plan("levels");
+  if (/^(?:it |these |them )?as (?:a )?rates?$/.test(q)) return plan("rates");
+  if (/^(?:whats |what is |what are )?(?:the )?latest (?:values?|readings?|numbers?)$/.test(q)) return plan("latest");
+  const indexed = q.match(/^((?:nonfarm )?payrolls?|(?:real )?gdp|(?:headline |core )?(?:pce|cpi)(?: price)?(?: index)?(?: level)?) (?:indexed|rebased|normalized) to (?:100 (?:in |at )?)?([a-z]+ )?((?:19|20)\d{2})(?:\s*=\s*100)?$/);
+  if (indexed) {
+    const name = indexed[1];
+    const id = name.includes("payroll") ? "payems" : name.includes("gdp") ? "real_gdp" : name.includes("cpi") ? name.startsWith("core") ? "core_cpi" : "cpi" : name.startsWith("core") ? "core" : "headline";
+    return plan("index", { id, base: (indexed[2] || "") + indexed[3] });
+  }
+  const gdp = q.match(/^(?:real )?gdp since ((?:19|20)\d\d) in levels?$/);
+  if (gdp) return plot("real_gdp", "level", { period: [gdp[1], null] });
+  const starts = q.match(/^housing starts (\d{1,2}) month (?:moving )?(?:average|avg)$/);
+  if (starts) return plot("housing_starts", "level", { analysis: { kind: "rolling", frequency: "month", window: Number(starts[1]) } });
+  if (/^(?:(?:initial |jobless |initial jobless )?claims (?:four|4) week (?:moving )?average|(?:four|4) week (?:moving )?average(?: of)? (?:initial |jobless |initial jobless )?claims)$/.test(q))
+    return decline("Only monthly claims data are available. I can't calculate a four-week average.");
+  if (/^10 ?(?:year|yr|y)(?: treasury)? yield (?:ytd|year to date)$/.test(q)) return plot("treasury_10y", void 0, { yearToDate: true });
+  const peak = q.match(/^when did (?:the )?((?:headline |core )?(?:pce|cpi)(?: inflation)?|inflation) peak$/);
+  const value = q.match(/^what was (?:the )?((?:headline |core )?(?:pce|cpi)(?: inflation)?|inflation) in ([a-z]+ \d{4})$/);
+  if (peak || value) {
+    const name = (peak || value)[1];
+    const id = name.includes("cpi") ? name.startsWith("core") ? "core_cpi" : "cpi" : name.startsWith("core") ? "core" : "headline";
+    return plan("reading", { id, date: value?.[2] });
+  }
+  if (/^5y5y forward inflation expectations?$/.test(q)) return plot("exp_market_5_5");
+  if (/^(?:federal |government )?debt held by the public$/.test(q)) return plot("federal_debt_public");
+  if (/^(?:prime age (?:labor force )?participation(?: rate)? (?:for |of )?women|prime age women(?:s)? (?:labor force )?participation(?: rate)?)$/.test(q))
+    return plan("choice", { reason: "Show participation for all adults aged 25\u201354 instead?", ids: ["lns11300060"] });
+  if (/^of (?:payroll )?jobs$/.test(q) && /\bchart of\b/i.test(text)) return plot("payems_change");
+  if (/^is (?:the )?(?:labor|jobs?) market (?:cooling|slowing)(?: down)?$/.test(q))
+    return plan("choice", { reason: "Which labor market measure?", ids: ["unrate", "jtsqur", "jtsjor"] });
+  if (/^atlanta fed wage (?:growth )?tracker$/.test(q)) return plot("wgt_data_overall_overall");
+  if (/^monthly (?:headline |core )?cpi$/.test(q)) return plot(q.includes("core") ? "core_cpi" : "cpi", "monthly");
+  if (/^(?:state (?:level )?unemployment rates?|unemployment(?: rates?)? by state)$/.test(q))
+    return decline("State unemployment data are unavailable.");
+  if (/^(?:(?:auto|student) loans?|population growth|high yield (?:credit )?spreads?)(?: since \d{4})?$/.test(q))
+    return decline("That measure is unavailable.");
+  const region = q.replace(/(?: since| from) \d{4}.*$/, "").match(/^(?:unemployment|jobless)(?: rate)? (?:in |for )?(.+)$|^(.+?) (?:unemployment|jobless)(?: rate)?$/);
+  if (region && states.has(region[1] || region[2])) return decline("State unemployment data are unavailable.");
+  if (/^who (?:is|was)(?: the)? (?:current )?(?:fed|federal reserve) chair(?:man|person)?$/.test(q))
+    return decline("I can chart economic data, but I can't identify officeholders.");
+  if (/^(?:total )?non ?farm payroll employment(?: level)?$/.test(q)) return plot("payems", "level");
+}
 function everydayPhrasing(text) {
   if (/["“”']|\b(?:label|lable|title|rename|annotat\w*|note|caption|call)\b/i.test(text)) return text;
   const tail2 = /[\s,]*(?:please|pls|plz)?[.!?]*$/i;
@@ -10772,7 +10840,7 @@ function everydayPhrasing(text) {
   if (replace) return "swap to " + replace[1];
   if (/^(?:is|has) (?:(?:core|headline) )?(?:(?:cpi|pce) )?inflation (?:picking up|picked up|accelerating|accelerated|slowing(?: down)?|slowed(?: down)?|cooling|heating up)$/i.test(body)) return body;
   const direction = body.match(/^(?:is|are|has|have|was|were) (?:the )?(.+?) (?:rising|falling|going (?:up|down)|coming down|increasing|decreasing|declining|cooling(?: off| down)?|heating up|slowing(?: down)?|accelerating|picking up|getting (?:better|worse)|improving|worsening|easing|peaking|softening|weakening|strengthening)(?: (?:lately|now|recently|again|yet|this year|anymore))?$/i);
-  if (direction) return "show " + direction[1] + " over the last 3 years";
+  if (direction && !/^(?:labor|jobs?) market$/i.test(direction[1])) return "show " + direction[1] + " over the last 3 years";
   if (/^how many jobs (?:were |have been |did (?:we|the (?:us |u\.s\. )?economy|employers|the country) |has the (?:us |u\.s\. )?economy |have employers )?(?:add|added|create|created|gain|gained)\b/i.test(body))
     return "show payroll growth over the last 2 years";
   const groups = body.match(/^(?:(?:show|plot|compare) )?(black|white|hispanic|latino|asian)(?: workers?)? (?:vs\.?|versus|and|compared (?:to|with)) (black|white|hispanic|latino|asian)(?: workers?)? (?:unemployment|jobless)(?: rates?)?(.*)$/i);
@@ -10933,11 +11001,15 @@ var browser_parser_default = {
   axisRequest,
   correctRelationSpelling,
   // Exposed so the app's own text lookups see the same everyday rewrites as the parser.
+  resolveWording(text) {
+    return chartIntent(text) || everydayPhrasing(text);
+  },
   rewrite(text) {
     return typeof text === "string" ? everydayPhrasing(text) : text;
   },
   demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
+    if (/\b(?:payrolls?|level|gdp)\b/i.test(text) && indexedSuffix.test(text) && chartIntent(text)?.operation === "index") return [text];
     const indexed = !/["“”]/.test(text) && text.trim().match(indexedSuffix);
     if (indexed && !/^(?:it|this|that|them|these|both|all|everything|(?:the )?(?:chart|series|lines?))$/i.test(indexed[1].trim()) && !/\b(?:then|and then)\b|;/i.test(indexed[1]))
       return [...this.split(indexed[1]), "index to 100 in " + indexed[2]];
@@ -10950,6 +11022,8 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
+      const intent = chartIntent(text);
+      if (intent) return intent;
       text = everydayPhrasing(text);
       const healthCare = healthCarePriceRequest(text);
       if (healthCare) return healthCare;
