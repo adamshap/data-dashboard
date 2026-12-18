@@ -92,6 +92,7 @@ jobs:
         run: |
           python tools/test_incidents.py
           python tools/test_refresh_slot.py
+          python tools/test_monitor_release.py
           python -m unittest discover -s automation/tests
           python automation/validate_barometers.py --group inflation
           python automation/validate_barometers.py --group labor

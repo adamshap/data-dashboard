@@ -71,20 +71,34 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: main
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Resolve the deployed revision, including superseding releases
+        id: live
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python tools/monitor_release.py --resolve
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.live.outputs.sha }}
+          persist-credentials: false
+          path: published
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -r automation/chart-genie-test-requirements.txt
+      - run: pip install -r published/automation/chart-genie-test-requirements.txt
       - name: Full reviewed suite on the deployed release
         env:
-          RELEASE: ${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          RELEASE: ${{ steps.live.outputs.release }}
           VIEWPORT: ${{ matrix.viewport }}
         run: |
+          cd published
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$RELEASE" \
             --viewport "$VIEWPORT" --output chart-genie-full-live.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: chart-genie-full-live-${{ matrix.viewport }}
-          path: chart-genie-full-live.json
+          path: published/chart-genie-full-live.json

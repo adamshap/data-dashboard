@@ -37,3 +37,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python automation/recover_dashboard_updates.py
+      - name: Check live revision, publication lag and both browser checks
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/monitor_release.py

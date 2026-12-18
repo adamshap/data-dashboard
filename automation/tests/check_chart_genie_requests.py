@@ -163,8 +163,10 @@ def check_result(result, expected):
         "analysis": any(all(item.get(key) == value for key, value in expected.get("analysis", {}).items())
                         for item in result["analyses"]),
         "rates": all(result["rates"].get(key) == value and
-                     result.get("plottedRates", {}).get(key, value) == value
+                     result.get("plottedRates", {}).get(key, value) == expected.get("plottedRates", {}).get(key, value)
                      for key, value in expected.get("rates", {}).items()),
+        "plottedRates": all(result.get("plottedRates", {}).get(key) == value
+                            for key, value in expected.get("plottedRates", {}).items()),
         "styles": result["styles"] == expected.get("styles"),
         "gridHidden": result["gridHidden"] == expected.get("gridHidden"),
         "scatterGrowthX": result.get("scatterGrowthX") == expected.get("scatterGrowthX"),

@@ -13,14 +13,10 @@ a failure, working offline, or the user requests it.
 
 After pushing, capture the commit and workflow links once, report what is
 pending, and return to the user. Avoid foreground watch loops. Leave full
-browser and generated suites running on GitHub. Use one bounded background
-follow-up per deployment in Codex, combining related pushes in the same watch.
-Use the live release-revision.txt marker to identify the actual commit and
-run, including when an earlier queued workflow publishes a later commit.
-Confirm ancestry and both live verification jobs before reporting success.
-Report a failure with its run link promptly. Suppress intermediate queue
-messages and duplicate alerts. End the watch after the result or report
-a stalled deployment once after six hours. Only wait in chat when requested.
+browser and generated suites running on GitHub. Use GitHub Actions for
+monitoring and failure reporting. Do not create local or chat-based scheduled
+follow-ups. Verify the actual release marker and both live browser checks
+before reporting success. Only wait in chat when requested.
 
 Keep correct charts, expected clarifications and refusals separate. Never
 weaken expectations. Diagnose actionable failures and verify affected cases
