@@ -11347,9 +11347,10 @@ async function shortSeriesRequest(input, outcome, prepared) {
   const prices=outcome ? null : search.priceChoices(datedPrice || input,data.series);
   let matches=prices;
   if (outcome) {
-    if (outcome.clarification || outcome.stylePrompt || outcome.completion || outcome.tradeGoldPrompt ||
-        (outcome.choiceKey && !/couldn.t find|not found|did you mean/i.test(outcome.error))) return;
-    matches=search.lookup(input,data.series);
+    if (outcome.clarification || outcome.stylePrompt || outcome.completion || outcome.tradeGoldPrompt) return;
+    matches=search.lookupDescription(input,data.series);
+    if (!matches && outcome.choiceKey && !/couldn.t find|not found|did you mean/i.test(outcome.error)) return;
+    matches ||= search.lookup(input,data.series);
   } else if (!matches && /\bbea\b/i.test(input) && /\b(?:qty|volume)\b/i.test(input)) {
     // An explicit BEA quantity search must not be reinterpreted as a
     // similarly spelled financial series.
@@ -11459,9 +11460,18 @@ function economicChartRequest(input) {
   if (typeof input==="string" && /unemployment rate/i.test(input) &&
       /^(?:(?:show|plot|chart|graph) (?:me )?)?(?:the )?(?:us |national |civilian )?unemployment rate[?.!]?$/i.test(input.trim()))
     return {action:"briefingChart",broadTopics:["unrate"],type:"line"};
-  if (typeof input!=="string" || !/\b(?:cpi|pce|healthcare|health care|medical care)\b/i.test(input)) return;
+  if (typeof input!=="string") return;
   let q=input.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/[().,?!]/g," ").replace(/\s+/g," ").trim()
     .replace(/^(?:please )?(?:i want to see|show|plot|graph|chart|compare|give)(?: me)? /,"");
+  if (!/^\s*compare\b/i.test(input)) {
+    if (/^(?:real )?gdp relative to (?:its )?potential(?: gdp| output)?$/.test(q))
+      return {action:"briefingChart",broadTopics:["output_gap"],type:"line"};
+    if (/^(?:federal )?tax (?:revenue|receipts) from (?:businesses|corporations)(?: at the federal level)?$/.test(q))
+      return {action:"briefingChart",broadTopics:["federal_corporate_tax"],type:"line"};
+    if (/^housing occupancy prices in (?:the )?bls price index$/.test(q))
+      return {action:"briefingChart",broadTopics:["cpi_shelter"],rate:"year",type:"line"};
+  }
+  if (!/\b(?:cpi|pce|healthcare|health care|medical care)\b/.test(q)) return;
   const since=q.match(/ since ((?:19|20)\d\d)$/);
   if (since) q=q.slice(0,since.index);
   const transformations=[
@@ -11479,7 +11489,7 @@ function economicChartRequest(input) {
   }
   const prices=/\b(?:inflation|prices|growth|change)\b/.test(q);
   if (!prices && !rate) return;
-  q=q.replace(/\b(?:excluding|excluding both|ex|less|without) food and energy\b/g,"core")
+  q=q.replace(/\b(?:excluding|excluding both|ex|less|without|net of) food and energy\b/g,"core")
     .replace(/\b(?:health care|healthcare|medical care)\b/g,"health")
     .replace(/\b(?:the|a|of|in|for|overall|all|total|combined|aggregate|inflation|prices|growth|rate|rates|change)\b/g," ")
     .replace(/\s+/g," ").trim();
@@ -11564,6 +11574,10 @@ function spfHistoryRequest(input) {
   if (code) q=(q.startsWith("add ")?"add ":"")+"spf "+code[1]+(code[2]==="5yr"?" 5y":" 5y5y");
   if (!/\bspf\b/.test(q) || !/5y/.test(q)) return null;
   const history=/\b(?:history|historical|historically|time series|over time|since|from|chart|plot|graph|line|trend)\b/.test(q);
+  // A bare five-year request uses the latest survey. An explicit
+  // history, series code or expectations request opens the time series.
+  if (!code && !history &&
+      /^(?:show(?: me)? )?(?:spf (?:5y (?:cpi|pce)|(?:cpi|pce) 5y)|(?:cpi|pce) spf 5y)(?: inflation)?$/.test(q)) return null;
   if (/\b(?:latest|current|outlook|bars?|whiskers?|spread|minus|difference|core|today)\b/.test(q) ||
       (!history && /\bforecasts?\b/.test(q))) return null;
   const cpi=/\bcpi\b/.test(q),pce=/\bpce\b/.test(q);

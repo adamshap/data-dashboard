@@ -1,6 +1,6 @@
 // Run directly with node automation/tests/test_series_search.mjs
 import assert from "node:assert/strict";
-import {lookup, everyday, subject, choiceLabels, matchingIndexes, priceChoices, release, collapseSeriesChoices, describedLevel}
+import {lookup, everyday, subject, choiceLabels, matchingIndexes, priceChoices, release, collapseSeriesChoices, describedLevel, lookupDescription}
   from "../../assets/series-search.mjs";
 
 const rows=[
@@ -176,6 +176,24 @@ for (const [id,request] of plainDescriptions) {
 assert.equal(describedLevel("national output measured in constant prices","real_gdp"),true);
 assert.equal(describedLevel("groundbreakings for new homes","housing_starts"),true);
 assert.equal(describedLevel("sales rung up at retail stores after inflation","real_retail"),false);
+const nearby=[
+  ["ccsa","how many people keep collecting unemployment benefits"],
+  ["icsa","workers newly applying for jobless benefits"],
+  ["uemp27ov","workers unemployed for six months or more"],
+  ["cpi_detail_sa0","index level of the entire CPI basket"],
+  ["core","household consumption prices excluding energy and food"],
+  ["real_exports","total exports measured in constant prices"],
+  ["real_imports","imports after removing inflation"],
+  ["treasury_debt_total_marketable_public","marketable treasury debt held outside government accounts"],
+  ["treasury_real_10y","after inflation rate on a ten year federal bond"]
+];
+const nearbyRows=[...nearby.map(([id])=>({id,name:id})),{id:"median_cpi",name:"Median CPI"},{id:"median_pce",name:"Median PCE"}];
+for (const [expected,request] of nearby) {
+  assert.deepEqual(lookupDescription(request,nearbyRows)?.map(item=>item.id),[expected],request);
+}
+assert.deepEqual(lookupDescription("Cleveland Fed gauge of the middle observation",nearbyRows).map(item=>item.id),["median_cpi","median_pce"]);
+assert.equal(lookupDescription("imports against exports after inflation",nearbyRows),undefined);
+assert.equal(lookupDescription("show imports after inflation since 2019",nearbyRows),undefined);
 for (const request of [
   "unfilled roles per unemployed worker","people looking for work in the manufacturing sector",
   "US crude production","two year corporate borrowing rates","mortgage rates over the last two years",
