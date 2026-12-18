@@ -2334,7 +2334,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     yAxisID: seriesAxis(s),
     isBls: s.source === "BLS via FRED",
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit : isIndexMeasure(s) ? "zscore" : s.measure_type==="cpi_detail" && hasSeriesRates(s) ? "percent" : s.unit || "percent",
-    seriesId:s.id,
+    seriesId:s.id,economicRate:chartGenie ? selectedSeriesRate(s,rate) : undefined,
     chartLabel:typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.chartLabel,
     type,
     ...(stacked ? {stack:"contributions"} : {}),
@@ -11399,6 +11399,108 @@ async function calculatorRequest(input) {
 }
 let commandChoiceReducer;
 // Separate the quarterly series from the latest survey's forecast bars.
+// Bounded economic vocabulary. Use official aggregates, never average component rates.
+function economicChartRequest(input) {
+  if (typeof input==="string" && /unemployment rate/i.test(input) &&
+      /^(?:(?:show|plot|chart|graph) (?:me )?)?(?:the )?(?:us |national |civilian )?unemployment rate[?.!]?$/i.test(input.trim()))
+    return {action:"briefingChart",broadTopics:["unrate"],type:"line"};
+  if (typeof input!=="string" || !/\b(?:cpi|pce|healthcare|health care|medical care)\b/i.test(input)) return;
+  let q=input.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/[().,?!]/g," ").replace(/\s+/g," ").trim()
+    .replace(/^(?:please )?(?:i want to see|show|plot|graph|chart|compare|give)(?: me)? /,"");
+  const since=q.match(/ since ((?:19|20)\d\d)$/);
+  if (since) q=q.slice(0,since.index);
+  const transformations=[
+    ["year",/\b(?:year over year|yoy|12 month|year on year)\b/g],
+    ["monthly",/\b(?:month over month|mom|one month|1 month)\b/g],
+    ["three",/\b3 month annualized\b/g],["six",/\b6 month annualized\b/g]
+  ];
+  let rate;
+  for (const [name,pattern] of transformations) {
+    const rest=q.replace(pattern," ");
+    if (rest!==q) {
+      if (rate) return;
+      rate=name;q=rest;
+    }
+  }
+  const prices=/\b(?:inflation|prices|growth|change)\b/.test(q);
+  if (!prices && !rate) return;
+  q=q.replace(/\b(?:excluding|excluding both|ex|less|without) food and energy\b/g,"core")
+    .replace(/\b(?:health care|healthcare|medical care)\b/g,"health")
+    .replace(/\b(?:the|a|of|in|for|overall|all|total|combined|aggregate|inflation|prices|growth|rate|rates|change)\b/g," ")
+    .replace(/\s+/g," ").trim();
+  const parts=q.split(/ (?:and|vs|versus|with) /);
+  if (parts.length>3 || /^(?:cpi|pce) (?:and|vs|versus|with) (?:cpi|pce) ./i.test(q)) return;
+  const families=[...new Set(q.match(/\b(?:cpi|pce)\b/g))];
+  const topics={headline:["headline","cpi"],core:["core","core_cpi"],health:["health","cpi_detail_sam"],
+    food:["food","cpi_food"],energy:["energy","cpi_energy"],"ex shelter":[null,"cpi_ex_shelter"],
+    "excluding shelter":[null,"cpi_ex_shelter"],shelter:[null,"cpi_shelter"],rent:[null,"cpi_rent"],
+    housing:["housing",null],"core goods":["core_goods","cpi_core_goods"]};
+  const ids=[];
+  for (const part of parts) {
+    const basket=part.match(/\b(?:cpi|pce)\b/g) || [];
+    if (!part || basket.length>1) return;
+    const topic=part.replace(/\b(?:pce|cpi)\b/,"").trim() || "headline";
+    const family=basket[0] || (families.length===1 ? families[0] : !families.length && topic==="health" ? "pce" : null);
+    if (!family || !Object.hasOwn(topics,topic)) return;
+    const id=topics[topic][Number(family==="cpi")];
+    if (!id || ids.includes(id)) return;
+    ids.push(id);
+  }
+  return {action:"briefingChart",broadTopics:ids,rate:rate||"year",type:"line",
+    ...(since?{period:[since[1],null]}:{})};
+}
+
+// Verify the rendered datasets separately from the parser's success message.
+function chartMismatch(plan,datasets,start) {
+  const ids=plan.broadTopics;
+  if (!ids) return;
+  if (datasets.length!==ids.length) return "series";
+  for (const id of ids) {
+    const line=datasets.find(d=>d.seriesId===id);
+    if (!line) return "series";
+    if (plan.rate && line.economicRate!==plan.rate) return "rate";
+    if (!line.data.some(Number.isFinite)) return "observations";
+  }
+  if (plan.period?.[0] && start?.slice(0,4)!==String(plan.period[0]).slice(0,4)) return "dates";
+}
+
+const genieMissKey="genie-regressions-v1";
+function regressionExample(input) {
+  // Only retain requests made entirely of known economic terms; discard names, numbers and free text.
+  const request=input.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/[().,?!]/g," ").replace(/\s+/g," ").trim();
+  if (request.length>160 || !request.split(" ").every(word=>
+    /^(?:unemployment|us|national|civilian|show|plot|graph|chart|compare|me|please|a|the|i|want|to|see|all|overall|total|combined|aggregate|cpi|pce|health|care|healthcare|medical|core|headline|food|energy|goods|rent|shelter|housing|ex|excluding|without|less|inflation|expectations|rates?|growth|change|prices|year|years|annualized|over|on|month|yoy|mom|and|vs|versus|with|both|of|in|for|spf|ahead|forward|historical|history|5y5y|5y|5|1|3|6|12)$/.test(word))) return;
+  const plan=economicChartRequest(request)||spfHistoryRequest(request);
+  if (!plan?.broadTopics) return;
+  const series=plan.broadTopics;
+  const result={series};
+  if (plan.rate) result.rates=Object.fromEntries(series.map(id=>[id,plan.rate]));
+  return {group:"Local economic regressions",request,result};
+}
+function localRegressions() {
+  try {
+    const rows=JSON.parse(localStorage.getItem(genieMissKey)||"[]");
+    return rows.slice(0,50).flatMap(({request,count})=>{
+      const test=typeof request==="string" && regressionExample(request);
+      return test && Number.isSafeInteger(count) && count>0 ? [{...test,count}] : [];
+    });
+  } catch {return [];}
+}
+function queueRegression(text) {
+  const record=()=>{
+    try {
+      const test=regressionExample(text);
+      if (!test) return;
+      const rows=localRegressions(),prior=rows.find(row=>row.request===test.request);
+      if (prior) prior.count++;
+      else rows.unshift({...test,count:1});
+      localStorage.setItem(genieMissKey,JSON.stringify(rows.sort((a,b)=>b.count-a.count).slice(0,50)));
+    } catch {} // Storage is optional.
+  };
+  if (window.requestIdleCallback) window.requestIdleCallback(record,{timeout:2000});
+  else setTimeout(record,0);
+}
+
 function spfHistoryRequest(input) {
   let q=input.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/[,.?!()]/g," ").replace(/\s+/g," ").trim()
     .replace(/\bsurvey of professional forecasters\b/g,"spf")
@@ -11429,6 +11531,20 @@ function outlookEdit(text) {
   return command.kind==="spfOutlook" && !engine.parse(text) ? engine.switchOutlook(text,command) : null;
 }
 async function runChartCommand(input,prepared) {
+  if (chartGenie && data && typeof input==="string" && input && !prepared?.analysis && !prepared?.addToChart) {
+    const plan=economicChartRequest(input) || (/spf|professional forecasters|05yf05|5yr/i.test(input) && spfHistoryRequest(input));
+    if (plan?.broadTopics) {
+      const expected={...plan,broadTopics:[...plan.broadTopics],period:plan.period?.slice(),rate:plan.rate||"reported"};
+      const outcome=await runChartCommandOnce("",plan);
+      if (outcome.error || outcome.clarification || outcome.candidates?.length) return outcome;
+      const mismatch=chartMismatch(expected,chart?.data.datasets||[],$("start").value);
+      if (mismatch) {
+        const issue={series:"series",rate:"growth rate",dates:"start date",observations:"available observations"}[mismatch];
+        return {error:"I couldn't verify the "+issue+" for this chart. Please check the measure or date range."};
+      }
+      return outcome;
+    }
+  }
   if (chartGenie) {
     if (!data) {
       await initialReleaseCheck;
@@ -13063,6 +13179,7 @@ async function executeChartCommand(input,prepared) {
 function reportChartSubmission(text,outcome,reason) {
   if (!chartGenie || !text.trim() || navigator.globalPrivacyControl || navigator.doNotTrack==="1") return;
   try {if (localStorage.getItem("skipgc")==="t") return;} catch {}
+  if (outcome==="failed") queueRegression(text);
   const type=chart?.config.type;
   const row={text:text.slice(0,600),outcome,reason:reason.slice(0,600),chart:["scatter","bar","line"].includes(type)?type:"other",
     series:selected.filter(id=>/^[a-z0-9_-]{1,90}$/i.test(id)).slice(0,8)};
@@ -13096,6 +13213,22 @@ function initChartCommands() {
   unanswered?.querySelector("button").addEventListener("click",()=>markUnanswered(false));
   const suggestions=panel.querySelector(".command-examples");
   const guide=panel.querySelector(".command-guide");
+  const exportCases=$("genie-export-cases");
+  if (exportCases) {
+    guide.addEventListener("toggle",()=>{
+      if (!guide.open) return;
+      const rows=localRegressions();
+      exportCases.hidden=!rows.length;
+      exportCases.textContent="Download local regression cases ("+rows.length+")";
+    });
+    exportCases.onclick=()=>{
+      const link=document.createElement("a");
+      link.href=URL.createObjectURL(new Blob([JSON.stringify(localRegressions(),null,2)],{type:"application/json"}));
+      link.download="chart-genie-cases.json";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    };
+  }
   const guideToggle=guide.querySelector("summary");
   const completeButton=panel.querySelector(".command-complete");
   const keyboardHint=panel.querySelector("#command-help");
@@ -13555,7 +13688,7 @@ function initChartCommands() {
       scatterEdit?.action==="scatterAxisEdit" && !findCommandSeries(scatterEdit.series,data.series).error ? scatterEdit : null;
     const chartLabel=resolvedScatterAxis ? null : ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
-    const localCommand=(chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=(chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);

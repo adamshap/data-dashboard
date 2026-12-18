@@ -1,4 +1,13 @@
 [
+  {"group":"Economic chart verification","request":"show national unemployment rate","result":{"series":["unrate"]}},
+  {"group":"Economic chart verification","request":"compare headline and core CPI inflation","result":{"series":["cpi","core_cpi"],"rates":{"cpi":"year","core_cpi":"year"}}},
+  {"group":"Economic chart verification","request":"show PCE excluding food and energy inflation","result":{"series":["core"],"rates":{"core":"year"}}},
+  {"group":"Economic chart verification","request":"compare CPI food and energy inflation year over year","result":{"series":["cpi_food","cpi_energy"],"rates":{"cpi_food":"year","cpi_energy":"year"}}},
+  {"group":"Economic chart verification","request":"compare PCE health care and CPI medical care inflation","result":{"series":["health","cpi_detail_sam"],"rates":{"health":"year","cpi_detail_sam":"year"}}},
+  {"group":"Economic chart verification","request":"show month over month change in PCE health care prices","result":{"series":["health"],"rates":{"health":"monthly"}}},
+  {"group":"Economic chart verification","request":"show CPI excluding shelter inflation since 2015","result":{"series":["cpi_ex_shelter"],"rates":{"cpi_ex_shelter":"year"}}},
+  {"group":"Economic chart verification","request":"show 3 month annualized core PCE inflation","result":{"series":["core"],"rates":{"core":"three"}}},
+  {"group":"Economic chart verification","request":"show 6 month annualized core CPI inflation","result":{"series":["core_cpi"],"rates":{"core_cpi":"six"}}},
   {"group":"Axis abbreviations","setup":["compare CPI and unemployment rate"],"request":"move C.P.I. to the right axis","result":{"series":["cpi","unrate"],"seriesAxes":{"cpi":"right"}}},
   {"group":"Axis abbreviations","setup":["compare PPI and unemployment rate"],"request":"move P.P.I. to the right axis","result":{"series":["ppi","unrate"],"seriesAxes":{"ppi":"right"}}},
   {"group":"Axis abbreviations","setup":["compare CPI energy and unemployment rate"],"request":"move energy C.P.I. to the right axis","result":{"series":["cpi_energy","unrate"],"seriesAxes":{"cpi_energy":"right"}}},
