@@ -19,6 +19,12 @@ assert.throws(()=>makeModel(oil,null,{...oilData,points:oilData.points.slice(1)}
 assert.equal(edit("September 2025",oil),null);
 
 const archive=JSON.parse(readFileSync(new URL("../../assets/wti-futures.json",import.meta.url)));
+const archivedWorkbook=makeModel({...oil,oilDates:["2025-03-06","2026-11-05"]},null,archive);
+const workbookLines=configuration(archivedWorkbook).data.datasets;
+assert.deepEqual(workbookLines[0].data.slice(0,2),[null,67.402]);
+assert.equal(workbookLines[1].data[0],95.062);
+assert.ok(workbookLines.every(line=>!line.label.includes("≈")));
+assert.ok(csvRows(archivedWorkbook).slice(1).every(row=>row[3]==="Published workbook"));
 const allDates=[archive.asOf,...archive.history.map(r=>r.asOf)];
 assert.equal(new Set(allDates.map(day=>day.slice(0,7))).size,allDates.length);
 for (const day of allDates.slice(1)) {

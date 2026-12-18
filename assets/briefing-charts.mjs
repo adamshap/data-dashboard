@@ -210,7 +210,7 @@ export function makeModel(command,snapshot,extra,recessions) {
       if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()) ||
           !Array.isArray(row.points) || row.points.length<6)
         throw Error("The EIA oil futures curve is unavailable for that month.");
-      const offset=row.estimated && row.points[0][0]===delivery(2)?2:1;
+      const offset=(row.estimated || row.workbook) && row.points[0][0]===delivery(2)?2:1;
       if (row.points.some(([month,value],j)=>!Number.isFinite(value) || month!==delivery(j+offset)))
         throw Error("The EIA delivery months are incomplete.");
       const through=date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});

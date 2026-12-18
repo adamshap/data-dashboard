@@ -3184,8 +3184,9 @@ function drawBriefing() {
     const c=model.curves[0],latest=model.curves.length===1 && c.asOf===model.available[0];
     const archive="https://www.eia.gov/outlooks/steo/";
     link.href=latest?archive+"xls/Fig1.xlsx":model.curves.length>1?archive+"outlook.php":
+      c.capture?"https://web.archive.org/web/"+c.capture+"id_/"+archive+"xls/"+c.workbook+".xlsx":
       archive+"archives/"+c.through.slice(0,3).toLowerCase()+c.asOf.slice(2,4)+".pdf"+(c.page?"#page="+c.page:"");
-    link.textContent=latest?"EIA · NYMEX settlements (XLSX)":"EIA archive";
+    link.textContent=latest?"EIA · NYMEX settlements (XLSX)":model.curves.length===1 && c.capture?"EIA archive (XLSX)":"EIA archive";
     $("briefing-subtitle").append(" · ",link,oilMonthControls(model));
   }
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};

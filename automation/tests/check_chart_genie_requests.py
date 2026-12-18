@@ -536,6 +536,15 @@ def run_case(page, case, url, *, live=False):
         page.locator("#briefing-exit").click()
         if not control.is_visible():
             return "miss", "Recessions missing after returning to time series", case["request"]
+    if day := case.get("oilWorkbookDate"):
+        menu = page.locator("#oil-months select").first
+        latest = menu.input_value()
+        menu.select_option(day)
+        page.wait_for_function("""day=>briefingView.model.date===day &&
+            !chart.data.datasets[0].label.includes("≈") && chart.data.datasets[0].data[0]===67.402 &&
+            !!document.querySelector('#briefing-subtitle a[href*="web.archive.org"]')""",arg=day,timeout=6000)
+        menu.select_option(latest)
+        page.wait_for_function("day=>briefingView.model.date===day",arg=latest,timeout=6000)
     if case.get("checkOilMonths"):
         controls = page.locator("#oil-months")
         for count in (2, 3):
