@@ -1680,5 +1680,12 @@
   {"group":"Wording equivalence","request":"now show the spread instead","setup":["10 year treasury","add the 2 year"],"result":{"series":["treasury_10y_2y"]}},
   {"group":"Wording equivalence","request":"PCE food and energy prices (PCE)","result":{"series":["pce_detail_price_370"]}},
   {"group":"Wording equivalence","request":"Data centers · BEA quantity index · annual","result":{"series":["bea_qty_ib001282_a"]}},
-  {"group":"Wording equivalence","request":"Nonresidential · Structures · BEA quantity index · annual","result":{"series":["bea_qty_b009ra_a"]}}
+  {"group":"Wording equivalence","request":"Nonresidential · Structures · BEA quantity index · annual","result":{"series":["bea_qty_b009ra_a"]}},
+  {"group":"Wording equivalence","request":"core cpi since covid","result":{"series":["core_cpi"],"start":"2020-01"}},
+  {"group":"Wording equivalence","request":"indexed to 2019","setup":["core pce"],"result":{"analysis":{"kind":"normalizedIndex","ids":["core"],"base":"2019-01"}}},
+  {"group":"Wording equivalence","request":"indexed to 2019","setup":["payrolls"],"result":{"analysis":{"kind":"normalizedIndex","ids":["payems"],"base":"2019-01"}}},
+  {"group":"Wording equivalence","request":"monthly change","setup":["payrolls"],"result":{"series":["payems_change"],"message":["Already showing the 1-month change"]}},
+  {"group":"Wording equivalence","request":"unemployment rate 12 month moving average","result":{"analysis":{"kind":"rolling","ids":["unrate"]}}},
+  {"group":"Wording equivalence","request":"unemployment rate as a bar chart","result":{"series":["unrate"],"styles":["bar"]}},
+  {"group":"Wording equivalence","request":"job openings indexed to 2019","result":{"analysis":{"kind":"normalizedIndex","ids":["jtsjol"],"base":"2019-01"}}}
 ]

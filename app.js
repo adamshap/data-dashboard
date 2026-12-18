@@ -6853,6 +6853,7 @@ function plotRequestForTopic(text) {
   return {action:"range",series:text};
 }
 function findCommandSeries(text,items,unchecked) {
+  if (typeof text!=="string" || !text.trim()) return {error:"Series not found here."};
   if (!unchecked && typeof sameConceptSeries==="function") return sameConceptSeries(text,items,findCommandSeries(text,items,true));
   const exactId=text.match(/^\[([\w-]+)\]$/)?.[1];
   if (exactId) {
@@ -12354,6 +12355,7 @@ function requestWording(text) {
     .replace(/[?!]+$/,"").replace(/(?:(?:,\s*|\s+)(?:please|pls|plz))+[.]?$/i,"").trim()
     .replace(/^(?:would you mind|(?:could|can|would|will) you(?: please)?|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
     .replace(/^show (?:me )?(?:the )?available /i,"list available ")
+    .replace(/^(?:index(?:ed)?|normali[sz]ed?|rebased?) (?:it |this |them )?to (?!100\b)((?:[a-z]+ )?(?:19|20)\d\d)$/i,"index to 100 in $1")
     .replace(/^(?:showing|pulling up|plotting|graphing|bring up|draw me|let me see|give me a graph of)\s+/i,"show ")
     .replace(/^(?:compair|comapre|comparre|comparing)\s+/i,"compare ")
     .replace(/^(?:plto|plt|polt|chrat|shwo)\s+/i,"plot ")
@@ -12703,6 +12705,11 @@ async function guidedChart(plan,input) {
 // series. Only specific names qualify (three or more words, or a qualifier
 // such as "·" or parentheses), so short topic words keep their usual handling.
 let exactNameIndex;
+// Chart edits that also work as a follow-up on their own.
+const chartEditSuffix=["as (?:a )?(?:bar chart|bar graph|bars|line chart|line|levels?)","in levels?",
+  "(?:a )?\\d+[- ](?:month|week|quarter|year)s? (?:moving |rolling )?average",
+  "index(?:ed)? to (?:100 in )?(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) )?(?:19|20)\\d\\d",
+  "(?:year over year|12[- ]month) (?:change|growth|percent change)","(?:\\d+[- ]month|monthly|quarterly) annualized"].join("|");
 function exactSeriesName(text) {
   if (!data?.series || !text) return;
   const fold=s=>String(s).toLowerCase().replace(/[’']/g,"'").replace(/\s+/g," ").trim();
@@ -12729,6 +12736,20 @@ async function runChartRequest(input,prepared) {
   if (subtraction && data) return subtractPlottedLines(subtraction.operands);
   const choice=text && economicChoice(text);
   if (choice && data) return runChartCommandOnce("",{...choice,choiceInput:text});
+  // A job-change series is already the monthly change; never take a percent
+  // change of it.
+  if (!prepared && /^(?:the )?(?:monthly|one[- ]month|1[- ]month|month[- ]over[- ]month) change$/i.test(text) &&
+      selected.length && selected.every(id=>/_change$/.test(id)) && !chartAnalysis.length && !scatterView && !briefingView)
+    return {message:"Already showing the 1-month change.",keepChart:true};
+  // Indexing a job-change series is meaningless; index its level instead,
+  // as "payrolls indexed to 2019" does.
+  const level=!prepared && /^index to 100 in /i.test(text) && selected.length===1 && !chartAnalysis.length &&
+    /_change$/.test(selected[0]) && data?.series.find(s=>s.id===selected[0].replace(/_change$/,""));
+  if (level) {
+    const shown=await runChartRequest("show ["+level.id+"]");
+    if (shown?.error || shown?.clarification) return shown;
+    return runChartRequest(text);
+  }
   const reply=checkChartResult(await dispatchChartRequest(text,prepared),prepared);
   // "show me X" must mean the same as "X". When only the display verb stops
   // a request from resolving, use the bare request; otherwise restore the
@@ -12742,6 +12763,16 @@ async function runChartRequest(input,prepared) {
     const retry=await runChartRequest(bare);
     if (!failed(retry)) return retry;
     return checkChartResult(await dispatchChartRequest(text,prepared),prepared);
+  }
+  // "X <edit>" must mean the same as "X" followed by "<edit>". When the
+  // combined request misses, chart X first and then apply the edit.
+  const split=!prepared && missed(reply) && text.match(new RegExp("^(.+?)\\s+("+chartEditSuffix+")$","i"));
+  if (split && !/^(?:show|plot|chart|graph|display)$/i.test(split[1])) {
+    const first=await runChartRequest(split[1]);
+    if (failed(first)) return checkChartResult(await dispatchChartRequest(text,prepared),prepared);
+    const second=await runChartRequest(split[2]);
+    if (failed(second)) return second;
+    return {...second,message:second.message||first.message};
   }
   return reply;
 }
@@ -13817,6 +13848,9 @@ function editTrendStart(command,input) {
 }
 async function executeChartCommand(input,prepared,proof={}) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
+  // A rewritten request ("core CPI since covid") can arrive here as a guided
+  // plan; run it as one instead of looking up a missing series name.
+  if (prepared?.action==="guidedChart") return guidedChart(prepared,input);
   const explicitSeries=(prepared?.action==="range" && /^\[[\w-]+\]$/.test(prepared.series)) || prepared?.action==="compare";
   const dimension=!explicitSeries && ChartCommands.plottedBreakdownDimension(input);
   const breakdown=dimension && plottedBreakdown(dimension);
