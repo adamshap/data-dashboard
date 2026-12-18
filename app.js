@@ -3354,13 +3354,15 @@ const directSeriesLabelsPlugin={
 function updateContributionMenu(menu) {
   const parts=chartSeries().filter(s=>s.contribution_scope);
   const scope=parts[0]?.contribution_scope;
-  const scopes=contributionBreakdowns[scope]?.family==="CPI"
+  const family=contributionBreakdowns[scope]?.family || "PCE";
+  const scopes=family==="CPI"
     ? ["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"]
     : ["headline","core","supercore","goods","coreGoods","services","coreServices"];
   const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===scope)
     && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery;
   menu.parentElement.hidden=!visible;
   if (!visible) return;
+  $("basket-label").textContent=family+" measure";
   menu.selectedIndex=scopes.indexOf(scope);
   menu.onchange=async ()=>{
     const before=captureChartEdit();

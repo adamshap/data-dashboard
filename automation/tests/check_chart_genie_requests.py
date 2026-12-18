@@ -451,7 +451,10 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Missing chart before Tools preset", ""
         field = page.locator("#chart-command")
         field.fill("unfinished request")
-        page.locator(".command-tools summary").click()
+        summary = page.locator(".command-tools summary")
+        if summary.inner_text().strip() != "Charts & Tools":
+            return "miss", "Unexpected preset menu label", summary.inner_text()
+        summary.click()
         page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
@@ -462,7 +465,7 @@ def run_case(page, case, url, *, live=False):
     prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, None if case.get("toolButton") else case["request"])
     if family := case.get("checkContributionMenu"):
-        menu = page.locator("#contribution-basket")
+        menu = page.get_by_role("combobox", name=case["measureLabel"], exact=True)
         scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
                   if family == "CPI" else ["core", "supercore", "goods", "coreGoods", "headline"])
         scopes[-1:-1] = case["serviceScopes"]
