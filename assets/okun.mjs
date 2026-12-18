@@ -668,9 +668,9 @@ export function mount(container,snapshot,request,onClose) {
         <details id="ok-trend" hidden>
           <summary>Unemployment fit</summary>
           <p id="ok-fit-summary"></p>
-          <p>Δ is the unemployment change needed to match the current fit.</p>
+          <p>Δ is the change in your unemployment forecast needed to match the current u* and g* paths, holding GDP growth fixed.</p>
           <table aria-label="Unemployment and the adjustment needed to match Okun’s law">
-            <thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th><th title="Change in unemployment to match the current fit">Δ (pp)</th></tr></thead>
+            <thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th><th title="Δ is the change in your unemployment forecast needed to match the current u* and g* paths, holding GDP growth fixed.">Δ (pp)</th></tr></thead>
             <tbody id="ok-trend-rows"></tbody>
           </table>
           <p id="ok-results" aria-live="polite" aria-atomic="true">

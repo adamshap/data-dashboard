@@ -759,6 +759,11 @@ def run_case(page, case, url, *, live=False):
                 or not all(term in explanation for term in
                            ("g*", "u* is unemployment at potential GDP", "unemployment forecast", closing))):
             return "miss", "concise Okun explanation without the numerical example", explanation
+    if not problem and case.get("okunDelta"):
+        trend = page.locator("#ok-trend")
+        if (trend.locator("#ok-fit-summary + p").text_content() != case["okunDelta"] or
+                trend.locator("th:last-child").get_attribute("title") != case["okunDelta"]):
+            return "miss", "Incorrect Okun adjustment explanation", ""
     if not problem and case.get("checkOkunSep"):
         baseline=page.evaluate("""() => {
             const box=document.querySelector("#okun-calibrator");
