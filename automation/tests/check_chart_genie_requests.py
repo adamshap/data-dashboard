@@ -19,7 +19,8 @@ ENGINE = "https://chart-genie-engine.chart-genie-engine.workers.dev"
 CASES = Path(__file__).with_name("chart_genie_requests.json")
 
 SNAPSHOT = """async text => {
-    const reply = await runChartCommand(text);
+    // A Tools click already ran the request. Inspect that result without running it twice.
+    const reply = text===null ? {message:document.querySelector(".command-result").textContent} : await runChartCommand(text);
     const calculator = document.querySelector("#quarterly-inflation");
     const okun = document.querySelector("#okun-calibrator");
     function matchesBaseGap() {
@@ -213,7 +214,9 @@ def check_result(result, expected):
         "firstPoint": result.get("firstPoint") == expected.get("firstPoint"),
         "impliedPath": result.get("impliedPath") == expected.get("impliedPath"),
         "treasuryCurve": result.get("treasuryCurve") == expected.get("treasuryCurve"),
-        "histogram": result["histogram"] == expected.get("histogram"),
+        "histogram": (bool(result["histogram"]) and result["histogram"]["edition"] == "final"
+                      and bool(result["histogram"].get("probabilities"))
+                      if expected.get("histogram") == "final" else result["histogram"] == expected.get("histogram")),
         "calculator": result.get("calculator") == expected.get("calculator"),
     }
     if "stackByAverage" in expected:
@@ -432,22 +435,30 @@ def run_case(page, case, url, *, live=False):
         if not valid:
             return "miss", "incorrect plotted difference", page.locator(".command-result").text_content()
         return "correct", None, None
-    if case.get("checkHelpPreset"):
-        if not page.locator(".canvas-wrap canvas").first.is_visible():
-            return "miss", "Missing chart before Help preset", ""
+    if case.get("helpButton"):
         page.locator(".command-guide summary").click()
-        page.locator(".command-help-examples").get_by_role("button", name=case["request"], exact=True).click()
+        button = page.locator(".command-help-examples").get_by_role("button", name=case["helpButton"], exact=True)
+        section = button.evaluate("b => b.closest('section')?.querySelector('h3')?.textContent")
+        if section != case["helpSection"]:
+            return "miss", "wrong Help section", section
+        button.click()
+        if page.locator("#chart-command").input_value() != case["request"] or page.locator(".command-guide[open]").count():
+            return "miss", "Help did not insert the expected command", case["request"]
+    if case.get("toolButton"):
+        if not page.locator(".canvas-wrap canvas").first.is_visible():
+            return "miss", "Missing chart before Tools preset", ""
         field = page.locator("#chart-command")
-        if field.input_value() != case["request"] or page.locator(".command-guide[open]").count():
-            return "miss", "Help preset did not fill the request and close Help", field.input_value()
-        field.press("Enter")
-        page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly &&
-            treasuryCurveQuery?.mode==='impliedPath' && treasuryCurveChart?.canvas.getClientRects().length""",
-            timeout=15_000)
+        field.fill("unfinished request")
+        page.locator(".command-tools summary").click()
+        page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True).click()
+        # Calculators deliberately leave the reply empty. Check the actual view below.
+        page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
+            return "miss", "Tools did not close or lost the draft", field.input_value()
     state = """() => JSON.stringify([selected, chartRates, chartStyles, chartAnalysis,
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
-    result = page.evaluate(SNAPSHOT, case["request"])
+    result = page.evaluate(SNAPSHOT, None if case.get("toolButton") else case["request"])
     if case.get("checkMultiplePaths"):
         links = page.locator("#treasury-curve-source a").evaluate_all("items=>items.map(item=>item.href)")
         if "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" not in links:

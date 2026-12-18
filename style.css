@@ -1842,7 +1842,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   font-size: 15px;
   font-weight: 600;
 }
-.command-guide summary {
+.command-heading summary {
   display: list-item;
   padding-block: 4px;
   color: #174f7c;
@@ -1850,7 +1850,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   white-space: nowrap;
   cursor: pointer;
 }
-.command-guide-panel {
+.command-guide-panel, .command-tools-panel {
   position: absolute;
   z-index: 5;
   top: 100%;
@@ -1868,6 +1868,20 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   font-size: 13px;
   line-height: 1.3;
 }
+.command-tools-panel { width: min(100%, 19rem); padding: 6px; }
+.command-tools-panel h3 { margin: 0; padding: 8px 10px 4px; font-size: 13px; color: #526b79; }
+.command-tools-panel button + h3 { margin-top: 4px; border-top: 1px solid #d6e1e7; }
+.command-tools-panel button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: #174f7c;
+  font-size: 14px;
+}
+.command-tools-panel button:is(:hover,:focus-visible) { background: #edf5fc; }
 .command-guide-panel p { margin: 0; }
 .chart-feedback { margin: 4px 0; color: #526b79; font-size: 14px; }
 .chart-feedback:empty { display:none; }
@@ -2014,11 +2028,13 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 }
 .command-topic-options .command-choice:hover { background: #edf5fa; }
 :is(.command-examples, .command-help-examples):empty { display:none; }
-.command-help-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 4px 12px; }
+.command-help-examples { display: grid; gap: 4px; }
+.command-help-section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 4px 12px; }
 .command-help-examples h3 { grid-column: 1 / -1; margin: 4px 0 0; padding-top: 4px; border-top: 1px solid #d6e1e7; color: #243640; font-size: 1rem; font-weight: 700; }
 .command-help-examples h4 { margin: 0; font-size: .9rem; font-weight: 600; }
 .command-help-examples .command-examples { margin-top: 0; }
-.command-help-examples > .command-examples { grid-column: 1 / -1; }
+.command-help-section > .command-examples { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
+.command-help-section button { text-align: left; }
 :is(.command-examples, .command-help-examples) button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .command-guide-panel .command-examples button { min-height: 26px; }
 
@@ -2037,7 +2053,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 :is(#chart-analysis-legend, #chart-event-legend) button { min-width: 26px; min-height: 28px; padding: 0; border: 0; background: transparent; }
 @media (max-width: 640px) {
   .command-examples { gap: 0 10px; }
-  .command-help-examples { grid-template-columns: 1fr; }
+  .command-help-section { grid-template-columns: 1fr; }
   :is(.command-examples, .command-help-examples) button { font-size: 13px; text-align: left; }
   .command-series-choices-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .command-series-choice-group { gap: 1px 6px; padding-bottom: 1px; }
@@ -2711,7 +2727,7 @@ select.dashboard-select {
   .genie-downloads summary { padding-inline: 8px; font-size: 12px; }
   .chart-commands { padding: 8px 14px 12px; margin-bottom: 11px; font-size: 12px; }
   .command-label { font-size: 13px; }
-  .command-guide summary { font-size: 11px; }
+  .command-heading summary { font-size: 11px; }
   .command-field input { height: 36px; padding-inline: 10px; font-size: 13px; }
   .command-field input[data-followup]:placeholder-shown { min-height: 36px; }
   .command-followup-hint { font-size: 12px; padding: 6px 10px; }

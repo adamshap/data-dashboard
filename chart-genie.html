@@ -82,11 +82,25 @@
             <details class="command-guide">
               <summary>Help</summary>
               <div class="command-guide-panel">
-                <p>Add or remove series, change the date range or rates, and switch between lines and bars.
-                  Change colors or axes, add labels, shade a date range, or mark an event.
-                  Compare series, add a moving or historical average, calculate a gap, or detrend a series. Type “undo” to reverse a chart command.</p>
+                <p>Choose a request, edit it if you like, then press Run. Type “undo” to reverse a change.</p>
                 <button type="button" id="genie-export-cases" hidden></button>
-                <div class="command-help-examples" role="group" aria-label="Example chart commands"></div>
+                <div class="command-help-examples" role="group" aria-label="Chart requests and edits"></div>
+              </div>
+            </details>
+            <details class="command-tools">
+              <summary>Tools</summary>
+              <div class="command-tools-panel">
+                <h3>Calculators</h3>
+                <button type="button">Quarterly inflation calculator</button>
+                <button type="button">Okun’s law calibrator</button>
+                <h3>Preset charts</h3>
+                <button type="button" data-request="Show me the CPI trend bar chart">CPI trend bar chart</button>
+                <button type="button" data-request="Show me the PCE trend bar chart">PCE trend bar chart</button>
+                <button type="button">CPI and PCE with forecasts</button>
+                <button type="button" data-request="Chicago Fed final unemployment histogram">Unemployment forecast histogram</button>
+                <button type="button">Market-implied policy path</button>
+                <button type="button" data-request="Compare CBO and OMB GDP growth projections">CBO vs. OMB GDP</button>
+                <button type="button">AI-sensitive imports</button>
               </div>
             </details>
           </div>

@@ -54,10 +54,9 @@ def main():
             assert page.evaluate("""adding=>selected.join()===(adding?'unrate,ner_pulse':'ner_pulse') &&
                 chart.data.datasets.some(d=>d.seriesId==='ner_pulse' && d.data.some(Number.isFinite))""",lead=='add ')
         example='CPI and PCE with forecasts'
-        page.locator('.command-guide summary').click()
-        page.locator('.command-help-examples').get_by_role('button',name=example,exact=True).click()
-        assert field.input_value()==example
-        submit()
+        page.locator('.command-tools summary').click()
+        page.locator('.command-tools').get_by_role('button',name=example,exact=True).click()
+        page.wait_for_function("briefingView?.model.kind==='spfOutlook' && !document.querySelector('#chart-command').readOnly")
         assert page.evaluate("briefingView?.model.kind==='spfOutlook' && selected.join()==='cpi,headline' && chart.data.datasets.length===4")
         page.locator('#briefing-exit').click()
         for lead in ['show','plot','display']:

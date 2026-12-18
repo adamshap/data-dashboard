@@ -14487,8 +14487,45 @@ function initChartCommands() {
     return button;
   }
   const helpExamples=guide.querySelector(".command-help-examples");
+  function helpSection(title,buttons) {
+    const heading=document.createElement("h3");
+    heading.textContent=title;
+    const section=document.createElement("section");
+    section.className="command-help-section";
+    section.append(heading);
+    if (buttons) {
+      const list=document.createElement("div");
+      list.className="command-examples";
+      list.append(...buttons);
+      section.append(list);
+    }
+    helpExamples.append(section);
+    return section;
+  }
+  helpSection("Example chart requests",[
+    buttonFor("PCE less used cars",""),
+    buttonFor("CPI vs unemployment since 2019",""),
+    buttonFor("Real GDP since 2000",""),
+    buttonFor("Payrolls indexed to February 2020",""),
+    buttonFor("Show gas prices",""),
+    buttonFor("Texas vs California unemployment",""),
+  ]);
+  const tools=panel.querySelector(".command-tools");
+  tools?.addEventListener("click",async event=>{
+    const button=event.target.closest("button");
+    if (!button || input.readOnly) return;
+    const request=button.dataset.request || button.textContent;
+    tools.open=false;
+    tools.querySelector("summary").focus({preventScroll:true});
+    pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
+    correctableEdit=undefined;
+    const draft=input.value;
+    await submitCommands([request]);
+    input.value=draft;
+    syncPrediction();
+  });
+  const edits=helpSection("Edit the current chart");
   for (const [topic,buttons] of [
-    ["Example edit commands"],
     ["Dates and annotations",[
       buttonFor("Show the last 5 years","","Last 5 years"),
       buttonFor("Go back to January 2020","","Start"),
@@ -14506,6 +14543,7 @@ function initChartCommands() {
       buttonFor("Normalize Core PCE to 100 in January 2020","","Normalize"),
       buttonFor("Add a 4-period moving average of this series","","Moving average"),
       ...(chartGenie ? [buttonFor("36m ar","","36-month annualized change")] : []),
+      ...(chartGenie ? [buttonFor("Show blue minus red","","Blue minus red")] : []),
       buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
       ...(chartGenie ? [buttonFor("Add the 2005–2010 pre-trend","","Pre-trend")] : []),
       buttonFor("Detrend this series using a linear trend","","Detrend"),
@@ -14513,39 +14551,15 @@ function initChartCommands() {
       ...(chartGenie ? [buttonFor("Residualize CPI inflation on unemployment and the federal funds rate","","Residualize")] : []),
       buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
     ]],
-    ["Example chart requests"],
-    [null,[
-      buttonFor("PCE less used cars",""),
-      ...(chartGenie ? [buttonFor("Show me the CPI trend bar chart","","CPI trend bar chart")] : []),
-      ...(chartGenie ? [buttonFor("Show me the PCE trend bar chart","","PCE trend bar chart")] : []),
-      ...(chartGenie ? [buttonFor("CPI and PCE with forecasts","")] : []),
-      ...(chartGenie ? [buttonFor("Quarterly inflation calculator","")] : []),
-      ...(chartGenie ? [buttonFor("Okun’s law calibrator","")] : []),
-      ...(chartGenie ? [buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")] : []),
-      ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
-      ...(chartGenie ? [buttonFor("Market-implied policy path","")] : []),
-      ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
-    ]],
   ]) {
-    if (!buttons) {
-      const title=document.createElement("h3");
-      title.textContent=topic;
-      helpExamples.append(title);
-      continue;
-    }
-    if (!buttons.length) continue;
     const examples=document.createElement("div");
     examples.className="command-examples";
     examples.append(...buttons);
-    if (!topic) {
-      helpExamples.append(examples);
-      continue;
-    }
     const group=document.createElement("section");
     const heading=document.createElement("h4");
     heading.textContent=topic;
     group.append(heading,examples);
-    helpExamples.append(group);
+    edits.append(group);
   }
 
   let suggestionTimer, suggestionRequest;
@@ -14614,15 +14628,17 @@ function initChartCommands() {
     updateSuggestions();
     if (!catalogWarmup) void prepareCatalogs().then(()=>{if (!input.readOnly) updateSuggestions();});
   }
-  for (const event of ["pointerdown","focusin"]) document.addEventListener(event,({target})=>{
-    if (guide.open && !guide.contains(target)) guide.open=false;
-  });
-  guide.addEventListener("keydown",event=>{
-    if (!guide.open || event.key!=="Escape") return;
-    event.preventDefault();
-    guide.open=false;
-    guideToggle.focus();
-  });
+  for (const menu of [guide,tools].filter(Boolean)) {
+    for (const event of ["pointerdown","focusin"]) document.addEventListener(event,({target})=>{
+      if (menu.open && !menu.contains(target)) menu.open=false;
+    });
+    menu.addEventListener("keydown",event=>{
+      if (!menu.open || event.key!=="Escape") return;
+      event.preventDefault();
+      menu.open=false;
+      menu.querySelector("summary").focus();
+    });
+  }
   input.addEventListener("input",()=>{declinedInput=undefined;});
   input.addEventListener("input",suggestWithCatalogs);
   input.addEventListener("focus",suggestWithCatalogs);
