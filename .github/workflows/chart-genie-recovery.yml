@@ -111,7 +111,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 175
+    timeout-minutes: 235
     outputs:
       digest: ${{ steps.fixed.outputs.digest }}
     env:
@@ -149,12 +149,20 @@ jobs:
         run: |
           node --check app.js
           node automation/tests/test_economic_charts.js
+          node automation/tests/test_chart_styles.js
+          node automation/tests/test_chart_axes.js
+          node automation/tests/test_chart_renderer.js
+          node automation/tests/test_date_range_picker.js
           python automation/package_site.py --output _site
           python automation/tests/check_chart_genie_requests.py --site _site --channel chrome --viewport both --cases reproduce.json --output fixed.json
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --viewport both --output after.json
           python .github/approved_spelling.py complete
       - name: Verify all five million generated requests
         run: node automation/tests/stress_chart_genie.mjs 5000000 generated.json
+      - name: Verify both complete conversation suites
+        run: |
+          node --max-old-space-size=6144 automation/tests/check_interactions.mjs 2500000 interactions.json
+          node --max-old-space-size=6144 automation/tests/check_interactions_round2.mjs 2500000 interactions-round2.json
   promote:
     needs: [propose, verify]
     if: needs.verify.outputs.digest != '' && github.repository == 'adamshap/data-dashboard' && github.event.repository.private == false
@@ -190,7 +198,7 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Restore verified Chart Genie command spelling" -- app.js
+          git commit -m "Restore verified Chart Genie request wording" -- app.js
           gh auth setup-git
           git push origin HEAD:refs/heads/main
           # Bot pushes do not start push workflows. Dispatch both explicitly.

@@ -83,7 +83,7 @@ def context():
 
 def prepare():
     steps, locations, cases = context()
-    from approved_spelling import eligible, key, patch, ANCHOR
+    from approved_spelling import eligible, key, patch, anchor, family
     from owner_choice import alternatives, CASES
     reviewed = json.loads(CASES.read_bytes())
     for case in cases:
@@ -92,7 +92,7 @@ def prepare():
                 print("choice_key=" + key(case), file=out)
             print("Conflicting reviewed choices require an owner decision.")
             return
-    if len(cases) == 1 and eligible(cases[0]):
+    if cases and all(eligible(case) for case in cases) and len({family(case) for case in cases}) == 1:
         row = cases[0]
         original = source("app.js")
         try:
@@ -100,9 +100,10 @@ def prepare():
         except ValueError:
             print("Existing correction or changed handler. Manual review only.")
         else:
-            start = original.index(ANCHOR)
-            end = start + len(ANCHOR) + len(revised) - len(original)
-            candidate = dict(file="app.js", old=ANCHOR, new=revised[start:end])
+            location = anchor(row)
+            start = original.index(location)
+            end = start + len(location) + len(revised) - len(original)
+            candidate = dict(file="app.js", old=location, new=revised[start:end])
             (TMP / "approved.json").write_text(json.dumps([key(row), candidate]))
     base = git("rev-parse", "HEAD").strip()
     keywords = set(re.findall(r"[a-z]{4,}", " ".join(steps + [str(c) for c in cases]).lower()))
@@ -125,7 +126,7 @@ def prepare():
             if score:
                 sections.append((score, name, start, body))
     if (TMP / "approved.json").exists():
-        sections.insert(0, (500, "app.js", 0, original[original.index("function correctChartCommand("):][:1600]))
+        sections.insert(0, (500, "app.js", 0, original[original.index(location):][:1600]))
     if not sections or not steps:
         print("No relevant source found. Leave for human review.")
         return
@@ -141,7 +142,7 @@ data provenance, and security. Never change economic models or tests. If the evi
 does not establish a specific fix return {}. No prose or markdown.
 """ + json.dumps([steps, cases])[:4500] + excerpt
     if (TMP / "approved.json").exists():
-        prompt += "\nIf this exact command spelling correction fixes the case, return this JSON. Otherwise return {}.\n" + json.dumps(candidate)
+        prompt += "\nIf this exact request wording correction fixes the case, return this JSON. Otherwise return {}.\n" + json.dumps(candidate)
     (TMP / "prompt").write_text(prompt, encoding="utf8")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("ready=true", file=out)
@@ -167,7 +168,7 @@ def validate(answer):
                                         "a/"+name, "b/"+name))
     if len(diff) > 12000 or chr(96)*3 in diff:
         raise ValueError("Unsafe or oversized diff")
-    subprocess.run(["git", "apply", "--check", "-"], input=diff, cwd=ROOT, text=True,
+    subprocess.run(["git", "apply", "--check", "-"], input=diff, cwd=ROOT, text=True, encoding="utf8",
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     fence = chr(96)*3
     return ("Untrusted proposal only. Exact application and syntax checked. Review and run "
@@ -186,7 +187,7 @@ if __name__ == "__main__":
             if (TMP / "approved.json").exists():
                 case_key, approved = json.loads((TMP / "approved.json").read_text())
                 if answer == approved:
-                    report = "Exact spelling candidate. Reproduction and full regression checks required.\n\n" + report[report.index(chr(96)*3 + "diff"):]
+                    report = "Exact request wording candidate. Reproduction and full regression checks required.\n\n" + report[report.index(chr(96)*3 + "diff"):]
                     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                         print("case_key=" + case_key, file=out)
         except Exception:

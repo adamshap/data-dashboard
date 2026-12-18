@@ -30,6 +30,55 @@ class RecoveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rules.patch(original, dict(self.row, request=request))
 
+    def test_equivalent_commands(self):
+        import subprocess
+        examples = [
+            ("please plot CPI", "plot CPI", {}),
+            ("show me CPI", "show CPI", {}),
+            ("CPI vs PCE", "CPI versus PCE", {"series": ["cpi", "pce"]}),
+            ("plot ALUR between 2001 and 2002", "plot ALUR from 2001 to 2002",
+             {"start":"2001-01", "end":"2002-12"}),
+            ("plot ALUR from 2001 until 2002", "plot ALUR from 2001 to 2002",
+             {"start":"2001-01", "end":"2002-12"}),
+            ("chart ALUR for 2001 to 2002", "chart ALUR from 2001 to 2002",
+             {"start":"2001-01", "end":"2002-12"}),
+            ("as bars", "make it a bar chart", {"styles":["bar"]}),
+            ("remove all gridlines", "hide grid lines", {}),
+            ("turn the gridlines on", "show gridlines", {}),
+            ("restore the legend", "show the legend", {"directLabels":False}),
+        ]
+        # Run only repository-defined templates. Never evaluate model output.
+        clean = self.original
+        for line in clean.splitlines(True):
+            if line.startswith("  text=text.replace(/") and rules.WORD_MARK + line in clean:
+                clean = clean.replace(rules.WORD_MARK + line, "")
+        cases = []
+        for request, control, extra in examples:
+            row = dict(request=request, result=dict({"series":["cpi"]}, **extra), setup=["show CPI"])
+            if "gridlines" in request:
+                row["checkGridlines"] = "restored" if " on" in request else "zeroOnly"
+            self.assertEqual(rules.control_request(row), control)
+            fixed = rules.patch(clean, row)
+            with self.assertRaises(ValueError):
+                rules.patch(fixed, row)
+            body = fixed.split(rules.WORD_MARK, 1)[1].splitlines()[0]
+            cases.append([body, request, control])
+        script = """const assert=require('node:assert/strict');
+        for (const [body, request, expected] of JSON.parse(require('fs').readFileSync(0, 'utf8'))) {
+          const apply=new Function('text', body + 'return text;');
+          assert.equal(apply(request),expected);
+          assert.equal(apply(expected),expected);
+          assert.equal(apply('title this chart GDP'), 'title this chart GDP');
+        }"""
+        subprocess.run(["node","-e",script], input=json.dumps(cases), text=True, check=True)
+
+    def test_protected_inputs(self):
+        for request in ('show me "CPI"', 'please show CPI; remove PCE', 'show me title changes',
+                        'graph GDP between 2010 and 2001', 'plot GDP for 1990 to 2010', 'as bars',
+                        'CPI vs PCE vs jobs', 'change price index weights', 'remove all gridlines'):
+            self.assertFalse(rules.eligible(dict(self.row, request=request)))
+        self.assertFalse(rules.eligible(dict(self.row, request="please show CPI", clarification={"question":"Which?"})))
+
     def test_full_counts_required(self):
         success = {"correct": 17, "clarification": 2, "declined": 1}
         report = dict(counts=dict(desktop=success, mobile=success))

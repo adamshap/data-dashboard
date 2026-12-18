@@ -22,6 +22,74 @@ ANCHOR = '    const token=word.toLowerCase();\n'
 MARK = '    // Reviewed command spelling\n'
 
 
+# Patterns and replacement tokens are constants shared by Python and JavaScript.
+# Capture groups only preserve the original words, operands and year boundaries.
+WORD_ANCHOR = "  // Remove conversational wrappers before matching dates, frequencies and local chart commands.\n"
+WORD_MARK = "  // Verified request wording\n"
+RULES = (
+    ("courtesy", r"^(?:please |can you |could you |would you mind )(show|plot|graph|chart|compare|add|remove|hide|move) ", "$1 "),
+    ("show", r"^(?:show me|let me see|give me a graph of|give me a chart of) ", "show "),
+    ("comparison", r"^([a-z0-9 ._-]+) vs[.]? ([a-z0-9 ._-]+)$", "$1 versus $2"),
+    ("between", r"^((?:show|plot|graph|chart) [a-z0-9 ._-]+) between ([0-9]{4}) and ([0-9]{4})$", "$1 from $2 to $3"),
+    ("until", r"^((?:show|plot|graph|chart) [a-z0-9 ._-]+) from ([0-9]{4}) until ([0-9]{4})$", "$1 from $2 to $3"),
+    ("years", r"^((?:show|plot|graph|chart) [a-z0-9 ._-]+) for ([0-9]{4}) to ([0-9]{4})$", "$1 from $2 to $3"),
+    ("bars", r"^(?:as bars|now make it bars)$", "make it a bar chart"),
+    ("grid-off", r"^(?:remove all gridlines|switch off horizontal and vertical gridlines)$", "hide grid lines"),
+    ("grid-on", r"^(?:turn the gridlines on|add gridlines)$", "show gridlines"),
+    ("legend", r"^restore the legend$", "show the legend"),
+)
+
+
+def wording(row):
+    request = row.get("request", "")
+    result = row.get("result", {})
+    legend = request.lower() == "restore the legend" and result.get("directLabels") is False
+    if ((not result.get("series") and not legend) or row.get("clarification") or row.get("declined")
+            or len(request) > 600 or re.search(r'["“”=;]|\b(?:title|label|rename|called|caption|annotate|named)\b', request, re.I)):
+        return None
+    for name, pattern, target in RULES:
+        match = re.search(pattern, request, re.I | re.ASCII)
+        if not match:
+            continue
+        if name == "comparison" and (len(result["series"]) != 2 or request.lower().count(" vs") != 1):
+            continue
+        if name in ("between", "until", "years"):
+            if not (match[2] <= match[3] and str(result.get("start", ""))[:4] == match[2]
+                    and str(result.get("end", ""))[:4] == match[3]):
+                continue
+        if name in ("bars", "grid-off", "grid-on", "legend"):
+            if not row.get("setup"):
+                continue
+            if name == "bars" and set(result.get("styles", [])) != {"bar"}:
+                continue
+            if name.startswith("grid-") and not row.get("checkGridlines"):
+                continue
+            if name == "legend" and not (row.get("checkLegend") or "directLabels" in result):
+                continue
+        control = target
+        for i, part in enumerate(match.groups(), 1):
+            control = control.replace("$" + str(i), part)
+        return name, pattern, target, control + request[match.end():]
+    return None
+
+
+def control_request(row):
+    rule = wording(row)
+    if rule:
+        return rule[-1]
+    word, rest = row["request"].split(" ", 1)
+    return SPELLINGS[word] + " " + rest
+
+
+def anchor(row):
+    return WORD_ANCHOR if wording(row) else ANCHOR
+
+
+def family(row):
+    rule = wording(row)
+    return rule[0] if rule else "spell:" + row["request"].split(" ", 1)[0]
+
+
 def key(row):
     return hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
 
@@ -29,7 +97,7 @@ def key(row):
 def eligible(row):
     request = row.get("request", "")
     word = request.split(" ", 1)[0]
-    return (word in SPELLINGS and row.get("group") == "Command typos"
+    return bool(wording(row)) or (word in SPELLINGS and row.get("group") == "Command typos"
             and row.get("result", {}).get("series") and " " in request
             and not row.get("clarification") and not row.get("declined"))
 
@@ -37,6 +105,17 @@ def eligible(row):
 def patch(text, row):
     if not eligible(row):
         raise ValueError("No preapproved correction")
+    rule = wording(row)
+    if rule:
+        _, pattern, target, _ = rule
+        start = text.index("function requestWording(text) {")
+        end = text.index("  const normalized=text.trim()", start)
+        block = text[start:end]
+        insert = WORD_MARK + f'  text=text.replace(/{pattern}/i,"{target}");\n'
+        if (text.count(WORD_ANCHOR) != 1 or WORD_ANCHOR not in block or insert in text
+                or block.count(WORD_MARK) >= 6 or "return text;" not in block):
+            raise ValueError("Unknown or previously repaired normalization")
+        return text[:start] + block.replace(WORD_ANCHOR, WORD_ANCHOR + insert) + text[end:]
     word = row["request"].split(" ", 1)[0]
     start = text.index("function correctChartCommand(text) {")
     stop = text.index("    for (const verb of [", start)
@@ -69,18 +148,19 @@ def main(action):
     row = reviewed()
     if action == "fixture":
         Path("reproduce.json").write_text(json.dumps([row]))
-        word, rest = row["request"].split(" ", 1)
-        control = dict(row, request=SPELLINGS[word] + " " + rest)
+        control = dict(row, request=control_request(row))
         Path("control.json").write_text(json.dumps([control]))
     elif action == "baseline":
+        check_report(json.loads(Path("control-result.json").read_bytes()), 1, 0)
         report = json.loads(Path("before.json").read_bytes())
         check_report(report, 1, 1)
         failures = report["failures"]
         if (len(failures) != 2 or any(f["request"] != row["request"] for f in failures)
-                or any(not re.match(r"wrong |unexpected clarification|unexpected decline|unexpected refusal",
+                or any(not re.match(r"wrong |unexpected clarification|unexpected decline|unexpected refusal|gridlines$",
                                     f["problem"], re.I) for f in failures)):
             raise ValueError("Unconfirmed defect or infrastructure failure")
     elif action == "complete":
+        check_report(json.loads(Path("fixed.json").read_bytes()), 1, 0)
         check_report(json.loads(Path("after.json").read_bytes()), len(json.loads(CASES.read_bytes())), 0)
     elif action == "apply":
         body = APP.read_bytes()
