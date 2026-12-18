@@ -119,7 +119,7 @@
   {"group":"Tools menu","request":"Show me the CPI trend bar chart","toolButton":"CPI & PCE trends","checkTrendMenu":true,"pceCategories":["Supercore","Housing","Core goods"],"result":{"trendFamily":"cpi","selected":["cpi","core_cpi"]}},
   {"group":"Tools menu","request":"Show me the PCE trend bar chart","result":{"trendFamily":"pce","selected":["headline","core"]}},
   {"group":"Tools menu","request":"CPI and PCE with forecasts","toolButton":"CPI and PCE with forecasts","result":{"spfOutlook":true,"selected":["cpi","headline"]}},
-  {"group":"Tools menu","request":"Chicago Fed final unemployment histogram","toolButton":"Unemployment forecast histogram","result":{"histogram":"final"}},
+  {"group":"Tools menu","request":"Chicago Fed final unemployment histogram","toolButton":"Unemployment forecast histogram","checkHistogramRecessions":true,"result":{"histogram":"final"}},
   {"group":"Tools menu","request":"AI-sensitive imports","toolButton":"AI-sensitive imports","result":{"series":["ai_sensitive_imports"]}},
   {"group":"Tools menu","request":"Compare CBO and OMB GDP growth projections","toolButton":"CBO vs. OMB GDP","result":{"projectionVintages":["CBO 2026-02","OMB FY2027"]}},
   {"group":"Market implied path","setup":["show unemployment rate"],"request":"Treasury-implied rate path","toolButton":"Treasury-implied rate path","result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},

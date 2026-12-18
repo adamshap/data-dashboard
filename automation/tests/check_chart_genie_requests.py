@@ -475,6 +475,13 @@ def run_case(page, case, url, *, live=False):
         source = page.evaluate("() => briefingView?.model.source")
         if source != case["oilSource"]:
             return "miss", "Unexpected WTI source", source
+    if case.get("checkHistogramRecessions"):
+        control = page.locator("label.recession-option")
+        if control.is_visible():
+            return "miss", "Recessions shown on unemployment histogram", case["request"]
+        page.locator("#briefing-exit").click()
+        if not control.is_visible():
+            return "miss", "Recessions missing after returning to time series", case["request"]
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
         for value, labels in [

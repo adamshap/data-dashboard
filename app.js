@@ -3144,7 +3144,7 @@ function drawBriefing() {
   $("scatter-heading").hidden=true;
   $("chart").parentElement.classList.remove("scatter-active");
   $("chart-style-hint").hidden=true;
-  $("recessions").closest("label").hidden=false;
+  $("recessions").closest("label").hidden=model.kind==="unemploymentHistogram";
   $("legend").hidden=true;
   $("date-slider").hidden=true;
   $("empty-chart").hidden=true;
