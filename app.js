@@ -12130,7 +12130,7 @@ const genieMissKey="genie-regressions-v1";
 function requestWording(text) {
   if (typeof text!=="string" || text.length>600 || /["“”=]|\b(?:title|label|rename|called|caption|annotate|named)\b/i.test(text)) return text;
   // Remove conversational wrappers before matching dates, frequencies and local chart commands.
-  return text.trim().replace(/^(?:please[,\s]+)+/i,"")
+  const normalized=text.trim().replace(/^(?:please[,\s]+)+/i,"")
     .replace(/[?!]+$/,"").replace(/(?:(?:,\s*|\s+)please)+[.]?$/i,"").trim()
     .replace(/^(?:would you mind|could you please|can you please|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
     .replace(/^(?:showing|pulling up|plotting|graphing|bring up|draw me|let me see|give me a graph of)\s+/i,"show ")
@@ -12145,6 +12145,36 @@ function requestWording(text) {
     .replace(/\b(?:net of|stripping out|excluding both) food (?:and|&) energy\b/gi,"excluding food and energy")
     .replace(/\b(CPI|PCE) (?:price increases|price growth)\b/gi,"$1 inflation")
     .replace(/(?:,\s*|\s+)(?:and (?:after that|next)|after that|followed by|and finally|next up),?\s+(?=(?:add|plot|show|hide|remove|make|move|set|change|switch|shade|start|end|zoom)\b)/gi,"; ");
+  return correctChartCommand(normalized);
+}
+
+// Only correct the command position. Never fuzzy-match a chart operand here.
+function correctChartCommand(text) {
+  const lead=/^((?:can you |could you |could you please )?)([a-z]+)(?=\s)/i;
+  text=text.replace(lead,(whole,prefix,word)=>{
+    const token=word.toLowerCase();
+    for (const verb of ["show","plot","graph","chart","compare","remove","change","divide","multiply","normalize","detrend"]) {
+      if (token===verb) return whole;
+      if (token.replace(/(.)\1/,"$1")===verb) return prefix+verb;
+      for (let i=1;i<verb.length;i++)
+        if (token===verb.slice(0,i-1)+verb[i]+verb[i-1]+verb.slice(i+1)) return prefix+verb;
+    }
+    return whole;
+  });
+  // "from" fixes the order and makes a single missing, extra, swapped or wrong letter safe.
+  text=text.replace(/^((?:(?:can|could) you (?:please )?)?(?:(?:show|plot|graph|chart)(?: me)? )?)([a-z]{7,9})\s+(.+?)\s+(?:from|form|frm|frmo|fom)\s+(.+)$/i,
+    (whole,prefix,word,right,left)=>{
+      const token=word.toLowerCase(),verb="subtract";
+      let i=0;
+      while (i<verb.length && token[i]===verb[i]) i++;
+      const matches=token.length<verb.length ? token.slice(i)===verb.slice(i+1) :
+        token.length>verb.length ? token.slice(i+1)===verb.slice(i) :
+        token.slice(i+1)===verb.slice(i+1) ||
+          (i+1<verb.length && token.slice(i)===verb[i+1]+verb[i]+verb.slice(i+2));
+      return matches ? prefix+"subtract "+right+" from "+left : whole;
+    });
+  return text.replace(/(\S+)\s+(miuns|minsu|mnius|minuss|minnus|mins|minu|mnus|mimus)\s+/i,
+    (whole,previous,word)=>/^mins$/i.test(word) && /\d$/.test(previous) ? whole : previous+" minus ");
 }
 // Refuse to guess between incompatible instructions before changing the active chart.
 function chartConflict(text) {

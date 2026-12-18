@@ -100,6 +100,25 @@ for (const {request} of reviewed) {
 assert.equal(rewrite("Please November 2026 CPI m/m?"),"November 2026 CPI month over month");
 assert.equal(rewrite("GDP relative to potential, please?"),"GDP relative to potential");
 assert.equal(rewrite('set title to "Prices, please?"'),'set title to "Prices, please?"');
+// Every single-letter insertion, deletion, substitution and adjacent swap.
+const verb="subtract";
+for (let i=0;i<=verb.length;i++) {
+  const prefix=verb.slice(0,i),suffix=verb.slice(i);
+  const typos=new Set();
+  for (const letter of "abcdefghijklmnopqrstuvwxyz") {
+    typos.add(prefix+letter+suffix);
+    if (suffix) typos.add(prefix+letter+suffix.slice(1));
+  }
+  if (suffix) typos.add(prefix+suffix.slice(1));
+  if (suffix.length>1) typos.add(prefix+suffix[1]+suffix[0]+suffix.slice(2));
+  for (const typo of typos) for (const operands of ["red from blue","blue from red","E to U from U to E"])
+    assert.equal(rewrite(typo+" "+operands),"subtract "+operands,typo);
+}
+assert.equal(rewrite("please substract blue form red"),"subtract blue from red");
+assert.equal(rewrite("shwo red miuns blue"),"plot red minus blue");
+for (const text of ["gold mines","30 mins","30 mins of data","show 5 mins ago","interest rate swaps","extract data from CPI","compare costs",
+    "show jobs in mines","set title to substract red from blue",'rename "miuns" to "minus"'])
+  assert.equal(rewrite(text),text);
 assert.equal(rewrite("plto core CPI infaltion"),"plot core CPI inflation");
 assert.equal(rewrite('set title to "plto my infaltion"'),'set title to "plto my infaltion"');
 assert.equal(rewrite("show CPI followed by hide gridlines and finally add PCE"),"show CPI; hide gridlines; add PCE");
