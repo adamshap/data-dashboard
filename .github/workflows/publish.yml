@@ -15,7 +15,8 @@ permissions:
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
   cancel-in-progress: false
-  queue: max
+  # Each release pins current main, including all superseded pushes.
+  queue: single
 jobs:
   public-review:
     # Never materialize private sources in a pull request's checkout.
@@ -120,11 +121,12 @@ jobs:
         run: node tools/private-build.cjs restore
       - name: Identify the full change range for targeted tests
         id: test_base
-        env:
-          REQUESTED_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          base="$REQUESTED_BASE"
-          if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then base=HEAD^; fi
+          # A pending run can replace several pushes. Cover every change since
+          # the deployed revision, including those from skipped deployments.
+          marker=$(curl -fsSL --retry 3 --max-time 20 "https://econheatmap.org/release-revision.txt?run=$GITHUB_RUN_ID")
+          read -r release base extra <<< "$marker"
+          [[ "$release" =~ ^[0-9]+-[0-9]+$ && "$base" =~ ^[0-9a-f]{40}$ && -z "$extra" ]]
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             git fetch --depth=1 origin "$base"
           fi
