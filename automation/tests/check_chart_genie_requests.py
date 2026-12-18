@@ -185,10 +185,17 @@ def check_result(result, expected):
 
 
 def open_chart(page, url, *, live=False):
-    """Retry a transient live startup once, never retry a chart command or assertion."""
-    for attempt in range(2):
+    """Back off on transient live startup failures before submitting any request."""
+    # Parallel shards can hit the same interrupted edge response twice in a row.
+    # Keep the release parameter, but fetch fresh HTML on recovery navigations.
+    delays = (0, 2, 6) if live else (0,)
+    for attempt, delay in enumerate(delays):
+        target = url
+        if delay:
+            time.sleep(delay)
+            target += ("&" if "?" in url else "?") + f"startupRetry={time.time_ns()}"
         try:
-            response = page.goto(url, wait_until="domcontentloaded")
+            response = page.goto(target, wait_until="domcontentloaded")
             if response and response.status in (408, 429, 500, 502, 503, 504):
                 raise Error(f"Transient page status {response.status}")
             # An async wait_for_function predicate returns a truthy Promise,
@@ -210,7 +217,7 @@ def open_chart(page, url, *, live=False):
             transient = isinstance(error, BrowserTimeout) or any(code in str(error) for code in (
                 'Transient page status', 'Incomplete chart startup', 'net::ERR_CONNECTION_RESET', 'net::ERR_NETWORK_CHANGED',
                 'net::ERR_TIMED_OUT', 'net::ERR_CONNECTION_TIMED_OUT', 'net::ERR_CONNECTION_CLOSED'))
-            if attempt or not live or not transient:
+            if attempt + 1 == len(delays) or not transient:
                 raise
             print(f"Retrying live Chart Genie startup before submitting: {str(error).splitlines()[0]}", flush=True)
 
