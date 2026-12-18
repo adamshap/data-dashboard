@@ -11497,9 +11497,14 @@ function economicChartRequest(input) {
   if (!/\b(?:cpi|pce|healthcare|health care|medical care)\b/.test(q)) return;
   const since=q.match(/ since ((?:19|20)\d\d)$/);
   if (since) q=q.slice(0,since.index);
+  const leading=!since && q.match(/^([a-z]+ (?:19|20)\d{2}) /);
+  const trailing=!since && !leading && q.match(/ (?:for|in) ([a-z]+ (?:19|20)\d{2})$/);
+  const date=leading?.[1] || trailing?.[1];
+  const monthPeriod=date && ChartCommands.bounds([date,date]);
+  if (monthPeriod) q=leading ? q.slice(leading[0].length) : q.slice(0,trailing.index);
   const transformations=[
     ["year",/\b(?:year over year|yoy|12 month|year on year)\b/g],
-    ["monthly",/\b(?:month over month|mom|one month|1 month)\b/g],
+    ["monthly",/\b(?:month over month|m\/m|mom|one month|1 month)\b/g],
     ["three",/\b3 month annualized\b/g],["six",/\b6 month annualized\b/g]
   ];
   let rate;
@@ -11535,9 +11540,9 @@ function economicChartRequest(input) {
     ids.push(id);
   }
   // Let the explicit growth-window command keep its analysis and follow-up controls.
-  if (!since && ids.length===1 && ids[0]==="cpi_shelter" && rate==="six") return;
+  if (!since && !monthPeriod && ids.length===1 && ids[0]==="cpi_shelter" && rate==="six") return;
   return {action:"briefingChart",broadTopics:ids,rate:rate||"year",type:"line",
-    ...(since?{period:[since[1],null]}:{})};
+    ...(monthPeriod?{period:monthPeriod}:since?{period:[since[1],null]}:{})};
 }
 
 // Verify the rendered datasets separately from the parser's success message.

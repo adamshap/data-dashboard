@@ -698,6 +698,7 @@
   {"group": "Job openings and postings", "request": "vacancies versus job seekers", "result": {"series": ["jtsjol", "unemploy"]}},
   {"group": "Job openings and postings", "request": "compare job openings and job postings", "result": {"series": ["jtsjol", "job_postings_indeed"]}},
   {"group": "WSJ December coverage", "request": "November 2026 CPI m/m", "result": {"series": ["cpi"], "rates": {"cpi": "monthly"}, "start": "2026-11", "end": "2026-11"}},
+  {"group":"WSJ December coverage","request":"core CPI month over month for November 2026","result":{"series":["core_cpi"],"rates":{"core_cpi":"monthly"},"start":"2026-11","end":"2026-11"}},
   {"group": "WSJ December coverage", "request": "November 2025 payroll gains", "result": {"series": ["payems_change"], "start": "2025-11", "end": "2025-11"}},
   {"group": "WSJ December coverage", "request": "latest unemployment rate", "result": {"series": ["unrate"]}},
   {"group": "WSJ December coverage", "request": "fed funds upper bound", "result": {"series": ["fed_funds_upper"]}},
