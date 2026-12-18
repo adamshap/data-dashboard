@@ -381,6 +381,30 @@ def run_case(page, case, url, *, live=False):
     plot_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]") if case.get("checkPlotSize") else None
     if case.get("checkOutlookBars"):
         before_history = page.evaluate("() => [briefingView.model.dates,briefingView.model.lines]")
+    if case.get("checkPlottedDifference"):
+        operands = case["result"]["analysis"]["ids"]
+        original = page.evaluate("""ids => ({
+            dates:visibleDates().map(d=>d.d),
+            lines:ids.map(id=>chart.data.datasets.find(d=>d.seriesId===id)?.data)
+        })""", operands)
+        field = page.locator("#chart-command")
+        field.fill(case["request"])
+        field.press("Enter")
+        page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly &&
+            document.querySelector('.command-result').textContent.length>0""", timeout=15_000)
+        valid = page.evaluate("""({original,operands}) => {
+            const [a,b]=original.lines, lines=chart.data.datasets;
+            if (!a || !b || lines.length!==1 || selected.length || chartAnalysis[0]?.kind!=="subtract" ||
+                chartAnalysis[0].ids.join()!==operands.join() ||
+                original.dates.join()!==visibleDates().map(d=>d.d).join()) return false;
+            const values=lines[0].data;
+            return values.length===a.length && values.some(Number.isFinite) && values.every((v,i)=>
+                Number.isFinite(a[i]) && Number.isFinite(b[i]) ?
+                    Number.isFinite(v) && Math.abs(v-(a[i]-b[i]))<1e-5 : !Number.isFinite(v));
+        }""", dict(original=original, operands=operands))
+        if not valid:
+            return "miss", "incorrect plotted difference", page.locator(".command-result").text_content()
+        return "correct", None, None
     if case.get("checkHelpPreset"):
         page.locator(".command-guide summary").click()
         page.locator(".command-help-examples").get_by_role("button", name=case["request"], exact=True).click()

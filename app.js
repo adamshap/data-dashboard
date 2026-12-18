@@ -9137,6 +9137,82 @@ async function switchInflationBasket(target) {
   return {message:"Switched the plotted price series to "+label+"."+(removedOverlay ? " Cleared overlays that used the original series." : "")};
 }
 
+// The legend uses muted shades. Keep everyday names alongside the palette names.
+function plottedColorNames(color) {
+  const hex=String(color).toLowerCase();
+  const palette={
+    "#174f7c":"blue navy", "#8b4857":"red burgundy maroon", "#669c99":"teal green turquoise",
+    "#a88340":"ochre gold orange brown yellow", "#6974a0":"violet purple", "#536b85":"slate blue gray",
+    "#9c6259":"clay brown red", "#647783":"gray slate", "#243640":"black", "#173861":"navy blue",
+    "#855c4a":"brown", "#b56f4d":"orange", "#b65b83":"pink"
+  };
+  if (palette[hex]) return palette[hex].split(" ");
+  if (!/^#[0-9a-f]{6}$/.test(hex)) return [];
+  // Custom picker colors use hue, except for near-neutral shades.
+  const [r,g,b]=hex.slice(1).match(/../g).map(n=>parseInt(n,16));
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),span=max-min;
+  if (max<32 || span<20) return [max<55?"black":min>225?"white":"gray"];
+  const hue=(360+60*(max===r?(g-b)/span:max===g?2+(b-r)/span:4+(r-g)/span))%360;
+  if (hue<14 || hue>=345) return min>140?["pink"]:["red"];
+  if (hue<45) return max<170?["brown"]:["orange"];
+  if (hue<70) return ["yellow","gold"];
+  if (hue<160) return ["green"];
+  if (hue<193) return ["teal","turquoise","cyan"];
+  if (hue<255) return ["blue"];
+  return hue<300?["purple","violet"]:["pink","magenta"];
+}
+
+function plottedSubtraction(text) {
+  const q=text.toLowerCase().trim().replace(/[.!?]+$/,"").replace(/\s+/g," ")
+    .replace(/^(?:can you |could you )?(?:(?:show|plot|graph|chart)(?: me)? )?/,"");
+  const sub=q.match(/^subtract (.+?) from (.+)$/);
+  const parts=sub ? [sub[2],sub[1]] : q.match(/^(.+?) (?:minus|[-−]) (.+)$/)?.slice(1);
+  if (!parts) return;
+  const operands=parts.map(part=>{
+    const name=part.replace(/^the /,"").replace(/ (?:line|series|curve|bars?)$/,"").replace(/^grey$/,"gray");
+    const flow=name.match(/^(u|e|n|nilf|employed|unemployed) *(?:\bto\b|->|→) *(u|e|n|nilf|employed|unemployed)(?: (rates?|counts?))?$/);
+    if (flow) {
+      const state=s=>({u:"unemployed",e:"employed",n:"not in labor force",nilf:"not in labor force"}[s]||s);
+      return {name,flow:"labor force flows "+state(flow[1])+" to "+state(flow[2]),unit:flow[3]};
+    }
+    if (/^(?:(?:light|dark|deep|pale|bright) )?(?:blue|navy|red|burgundy|maroon|teal|green|turquoise|cyan|ochre|gold|orange|yellow|brown|violet|purple|slate|gray|clay|black|white|pink|magenta)$/.test(name))
+      return {name,color:name.split(" ").at(-1)};
+  });
+  if (operands.every(Boolean)) return {action:"plottedSubtraction",operands};
+}
+
+async function subtractPlottedLines(operands) {
+  const ask=error=>({error,clarification:true,keepChart:true,noSuggestions:true});
+  if (scatterView || briefingView || treasuryCurveQuery || recessionQuery || calculatorView)
+    return ask("Which two time series should I subtract?");
+  const lines=chart.data.datasets.filter((d,i)=>chart.isDatasetVisible(i) && d.data.some(Number.isFinite));
+  const pair=[];
+  for (const {name,color,flow,unit} of operands) {
+    const count=flow && data.series.find(s=>s.name?.toLowerCase()===flow);
+    const matches=lines.filter(d=>{
+      if (color) return plottedColorNames(d.borderColor).includes(color);
+      if (!count || d.isAnalysis) return false;
+      return (!unit?.startsWith("rate") && d.seriesId===count.id) ||
+        (!unit?.startsWith("count") && d.seriesId===count.id+"_rate");
+    });
+    if (!matches.length) return ask("Which line do you mean by "+name+"?");
+    if (matches.length>1) return ask("Which "+name+" line do you mean?");
+    pair.push(matches[0]);
+  }
+  const [left,right]=pair;
+  if (pair.some(d=>d.isAnalysis || !selected.includes(d.seriesId)) || left.seriesId===right.seriesId)
+    return ask("Which two different original series should I subtract?");
+  if (left.unit!==right.unit)
+    return ask("These lines have different units. Which two comparable lines should I subtract?");
+  if (!left.data.some((v,i)=>Number.isFinite(v) && Number.isFinite(right.data[i])))
+    return ask("The lines have no overlapping values in this date range.");
+  const before=captureChartEdit();
+  const reply=await showGap({action:"namedGap",series:"["+left.seriesId+"]",other:"["+right.seriesId+"]"});
+  if (reply.error) return {...reply,keepChart:true,noSuggestions:true};
+  rememberChartEdit(before);
+  return reply;
+}
+
 async function showGap(command) {
   const snapshot=data;
   const named=command.action==="namedGap";
@@ -12027,6 +12103,8 @@ async function runChartRequest(input,prepared) {
   const text=requestWording(input);
   const conflict=chartConflict(text);
   if (conflict) return {error:conflict,clarification:true,keepChart:true,noSuggestions:true};
+  const subtraction=prepared?.action==="plottedSubtraction" ? prepared : plottedSubtraction(text);
+  if (subtraction && data) return subtractPlottedLines(subtraction.operands);
   const choice=text && economicChoice(text);
   if (choice && data) return runChartCommandOnce("",{...choice,choiceInput:text});
   const reply=await dispatchChartRequest(text,prepared);
@@ -14251,7 +14329,7 @@ function initChartCommands() {
     const chartLabel=resolvedScatterAxis ? null : ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
     const normalized=requestWording(submitted);
-    const localCommand=economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=(chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
