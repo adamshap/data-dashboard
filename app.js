@@ -3116,6 +3116,8 @@ function drawBriefing() {
   const header=$("briefing-heading");
   if (!header) return false;
   header.hidden=!briefingView;
+  const trend=$("trend-category");
+  if (trend) updateTrendMenu(trend);
   const outlook=briefingView?.model.kind==="spfOutlook";
   const difference=Boolean(briefingView?.model.difference);
   $("spf-outlook-source").hidden=!outlook || briefingView.model.sourceKey!=="spf" || difference;
@@ -3351,6 +3353,29 @@ const directSeriesLabelsPlugin={
     ctx.restore();
   }
 };
+function updateTrendMenu(menu) {
+  const command=briefingView?.command;
+  const visible=command?.kind==="headline" || command?.kind==="components";
+  menu.parentElement.hidden=!visible;
+  if (!visible) return;
+  menu.value=command.kind==="components" ? "components" :
+    command.family+(command.only ? "-"+command.only : "");
+  menu.onchange=async ()=>{
+    const before=captureChartEdit();
+    const [category,only=null]=menu.value.split("-");
+    const next=category==="components" ? {kind:"components",family:"cpi",only:null} :
+      {kind:"headline",family:category,only};
+    menu.disabled=true;
+    try {
+      const reply=await executeBriefing({...command,...next},briefingView.engine);
+      if (!reply.error) rememberChartEdit(before);
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    } finally {
+      menu.disabled=false;
+      updateTrendMenu(menu);
+    }
+  };
+}
 function updateContributionMenu(menu) {
   const parts=chartSeries().filter(s=>s.contribution_scope);
   const scope=parts[0]?.contribution_scope;

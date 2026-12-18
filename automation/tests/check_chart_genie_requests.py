@@ -3,6 +3,7 @@ import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 import json
+import re
 import mimetypes
 import os
 from pathlib import Path
@@ -464,6 +465,21 @@ def run_case(page, case, url, *, live=False):
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, None if case.get("toolButton") else case["request"])
+    if case.get("checkTrendMenu"):
+        menu = page.locator("#trend-category")
+        for value, labels in [
+            ("pce", ["Headline PCE", "Core PCE"]), ("pce-core", ["Core PCE"]),
+            ("pce-headline", ["Headline PCE"]), ("components", ["Supercore", "Housing (shelter)", "Core goods"]),
+            ("cpi-core", ["Core CPI"]), ("cpi-headline", ["Headline CPI"]), ("cpi", ["Headline CPI", "Core CPI"])
+        ]:
+            menu.select_option(value, timeout=4000)
+            page.wait_for_function("""([value, labels]) => {
+                const menu = document.querySelector('#trend-category');
+                const groups = briefingView.model.groups;
+                return !menu.disabled && menu.value === value && groups.length === labels.length &&
+                    groups.every((g,i) => (Array.isArray(g.label) ? g.label[0] : g.label) === labels[i]
+                        && g.values.every(Number.isFinite));
+            }""", arg=[value, labels], timeout=5000)
     if family := case.get("checkContributionMenu"):
         menu = page.get_by_role("combobox", name=case["measureLabel"], exact=True)
         scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
@@ -1387,7 +1403,7 @@ def main():
             counts[viewport] = Counter(correct=0, clarification=0, miss=0)
             context = browser.new_context(viewport={"width": width, "height": 850})
             context.add_init_script("try { localStorage.setItem('skipgc', 't'); } catch {}")
-            context.route("**/*goatcounter*", lambda route: route.abort())
+            context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)"), lambda route: route.abort())
             # Verify that a browser with Cloudflare blocked can still interpret and render requests.
             context.route("https://*.workers.dev/**", lambda route: route.abort())
             if args.site:

@@ -97,8 +97,7 @@
                 <button type="button" data-request="Show all contributions to GDP">GDP contributions</button>
                 <button type="button" data-request="Contributions to headline PCE">PCE contributions</button>
                 <button type="button" data-request="Contributions to headline CPI">CPI contributions</button>
-                <button type="button" data-request="Show me the CPI trend bar chart">CPI trend bar chart</button>
-                <button type="button" data-request="Show me the PCE trend bar chart">PCE trend bar chart</button>
+                <button type="button" data-request="Show me the CPI trend bar chart">CPI &amp; PCE trends</button>
                 <button type="button">CPI and PCE with forecasts</button>
                 <button type="button" data-request="Chicago Fed final unemployment histogram">Unemployment forecast histogram</button>
                 <button type="button">Treasury-implied rate path</button>
@@ -181,6 +180,21 @@
             </select></label
           >
           <div class="range-options">
+            <label id="trend-control" hidden>Trend
+              <select id="trend-category">
+                <optgroup label="CPI">
+                  <option value="cpi">Headline &amp; core CPI</option>
+                  <option value="cpi-headline">Headline CPI</option>
+                  <option value="cpi-core">Core CPI</option>
+                  <option value="components">Core CPI by category</option>
+                </optgroup>
+                <optgroup label="PCE">
+                  <option value="pce">Headline &amp; core PCE</option>
+                  <option value="pce-headline">Headline PCE</option>
+                  <option value="pce-core">Core PCE</option>
+                </optgroup>
+              </select>
+            </label>
             <label id="basket-control" hidden><span id="basket-label"></span>
               <select id="contribution-basket">
                 <option>Headline</option><option>Core</option><option>Supercore</option>
