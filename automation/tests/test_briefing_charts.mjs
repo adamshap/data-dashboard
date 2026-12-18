@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from "../../assets/briefing-charts.mjs";
 
+const oil=parse("Show the WTI crude oil futures curve");
+assert.deepEqual(oil,{kind:"oilCurve"});
+for (const text of ["oil futures","oil future yield curve","WTI futures prices","crude oil forward curve"])
+  assert.deepEqual(parse(text),oil);
+for (const text of ["WTI crude oil","oil prices","Brent futures","oil futures in 2020","oil futures vs CPI"])
+  assert.notEqual(parse(text)?.kind,"oilCurve");
+const oilData={asOf:"2026-12-03",points:[84.648,83.544,82.39,81.192,80.004,78.838,77.718,76.652,75.646,74.696,73.836,73.05]
+  .map((p,i)=>["2027-"+String(i+1).padStart(2,"0"),p])};
+const curve=makeModel(oil,null,oilData);
+assert.deepEqual(configuration(curve).data.datasets[0].data,oilData.points.map(p=>p[1]));
+assert.deepEqual(csvRows(curve).slice(1).map(row=>row.slice(0,2)),oilData.points);
+assert.throws(()=>makeModel(oil,null,{...oilData,points:oilData.points.slice(1)}));
+assert.equal(edit("September 2025",oil),null);
+
 const before=["","plot ","show ","graph ","chart ","could you show ","for the briefing show "];
 const dates=[" for September 2026"," as of 2026-09"," in Sep 2026"," September 2026"];
 const benchmarks=[""," vs 2016-19 average"," with 2016–2019 benchmark"];

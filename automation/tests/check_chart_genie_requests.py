@@ -161,6 +161,11 @@ SNAPSHOT = """async text => {
             treasuryCurveChart.data.datasets[0].data.filter(p => Number.isFinite(p.y)).length >= 10
                 ? (treasuryCurveQuery.dates[0] === "latest" ? "latest" : treasuryCurveChart.data.datasets[0].label)
                 : null,
+        oilCurve: briefingView?.model.kind==="oilCurve" ? chart.config.type==="line" &&
+            chart.canvas.getClientRects().length>0 && chart.data.datasets.length===1 &&
+            briefingView.model.points.length>=6 && chart.data.labels.length===briefingView.model.points.length &&
+            briefingView.model.points.every(([,p],i)=>Number.isFinite(p) && chart.data.datasets[0].data[i]===p) &&
+            !!document.querySelector('#briefing-subtitle a[href$="Fig1.xlsx"]') : null,
         histogram: briefingView?.model.kind==="unemploymentHistogram" ? {
             month:briefingView.model.date, edition:briefingView.model.edition, probabilities:rendered[0]?.data
         } : null,
@@ -215,6 +220,7 @@ def check_result(result, expected):
                                and len(result["rendered"]) == len(result["projectionVintages"])),
         "firstPoint": result.get("firstPoint") == expected.get("firstPoint"),
         "pathTitle": "pathTitle" not in expected or result.get("pathTitle") == expected["pathTitle"],
+        "oilCurve": result.get("oilCurve") == expected.get("oilCurve"),
         "impliedPath": result.get("impliedPath") == expected.get("impliedPath"),
         "treasuryCurve": result.get("treasuryCurve") == expected.get("treasuryCurve"),
         "histogram": (bool(result["histogram"]) and result["histogram"]["edition"] == "final"

@@ -3134,6 +3134,12 @@ function drawBriefing() {
   $("briefing-title").style.color=chartText.sfFed?SFFedFormat.heading:"";
   $("briefing-title").textContent=chartText.sfFed ? chartTitle() : chartText.title || model.title;
   $("briefing-subtitle").textContent=model.subtitle;
+  if (model.kind==="oilCurve") {
+    const link=document.createElement("a");
+    link.href="https://www.eia.gov/outlooks/steo/xls/Fig1.xlsx";
+    link.textContent="EIA · NYMEX settlements (XLSX)";
+    $("briefing-subtitle").append(" · ",link);
+  }
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
   $("scatter-heading").hidden=true;
   $("chart").parentElement.classList.remove("scatter-active");
@@ -3170,7 +3176,7 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
     await DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]);
-    const source=command.kind==="components"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
+    const source=command.kind==="oilCurve"?"wti-futures":command.kind==="components"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
     const extra=source ? await DashboardData.download("assets/"+source+".json","no-store") : null;
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
@@ -3184,6 +3190,8 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     briefingView={model,engine,command};
     draw();
     if (command.kind==="spfOutlook" || command.kind==="headline") renderSources();
+    if (command.kind==="oilCurve")
+      return {message:"WTI futures by delivery month, averaged over five trading days through "+model.date+".",keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}

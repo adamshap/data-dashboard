@@ -44,6 +44,9 @@ function benchmarkYears(q) {
 
 export function parse(text, previous) {
   const q=normalizedRequest(text);
+  const oil=q.replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the |a |latest )+/,"");
+  if (/^(?:wti(?: (?:crude )?oil)?|(?:crude )?oil) (?:futures?(?: prices?)?(?: (?:yield )?curve| chart)?|forward curve)$/.test(oil))
+    return {kind:"oilCurve"};
   const spf=spfInflationRequest(q);
   if (spf) return spf;
   const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
@@ -143,6 +146,7 @@ export function edit(text,previous) {
   const q=normalizedRequest(text);
   const measure=switchMeasure(text,previous);
   if (measure) return measure;
+  if (previous.kind==="oilCurve") return null;
   if (previous.kind==="spfOutlook") return switchOutlook(q,previous);
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
   if (date && previous.kind!=="labor") return {...previous,end:dateKey(date[1],true)};
@@ -166,6 +170,7 @@ const outlookMeasures={
   core:{label:"Core PCE",source:"BEA",color:"#c05a34"}
 };
 export function seriesIds(command) {
+  if (command.kind==="oilCurve") return [];
   if (command.kind==="spfOutlook") return command.measure ? [command.measure] :
     command.core ? ["core_cpi","core"] : ["cpi","headline"];
   return command.kind==="components" ? componentIds : command.kind==="labor" ? laborIds :
@@ -188,6 +193,19 @@ function supercoreRows(snapshot,weights,series) {
 }
 
 export function makeModel(command,snapshot,extra,recessions) {
+  if (command.kind==="oilCurve") {
+    const {asOf,points}=extra || {};
+    const date=new Date(asOf+"T00:00:00Z");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(date.getTime()) ||
+        !Array.isArray(points) || points.length<6 || points.some(([month,value],i)=>
+          !Number.isFinite(value) || month!==new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+i+1,1)).toISOString().slice(0,7)))
+      throw Error("The EIA oil futures curve is unavailable.");
+    const through=date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+    return {kind:"oilCurve",title:"WTI crude oil futures curve",date:asOf,points,
+      subtitle:"USD per barrel · Five trading days ending "+through,
+      note:"Average NYMEX settlement prices by delivery month.",
+      source:"EIA Short-Term Energy Outlook, Bloomberg and LSEG Data"};
+  }
   const series=id=>snapshot.series.find(item=>item.id===id);
   const ids=seriesIds(command);
   if (!ids.every(id=>series(id))) throw Error("Some inputs for this chart are unavailable.");
@@ -242,6 +260,8 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
 }
 
 export function csvRows(model) {
+  if (model.kind==="oilCurve") return [["Delivery month","WTI five-day average (USD/barrel)","Period ending","Source"],
+    ...model.points.map(([month,price])=>[month,price,model.date,model.source])];
   if (model.kind==="spfOutlook") return outlookCSV(model);
   if(model.kind==="unemploymentHistogram")
     return [["Forecast month","Release","Change in unemployment rate","Probability (%)"],
@@ -549,6 +569,20 @@ function spfDifferenceConfig(model,exporting) {
 }
 
 export function configuration(model,exporting=false) {
+  if (model.kind==="oilCurve") {
+    const size=exporting?28:12;
+    return {type:"line",plugins:[briefingLabels],data:{labels:model.points.map(([m])=>monthLabel(m)),datasets:[{
+      label:"WTI futures",data:model.points.map(([,price])=>price),borderColor:"#115c92",
+      backgroundColor:"#115c92",borderWidth:exporting?5:2.5,pointRadius:exporting?7:3,pointHoverRadius:5
+    }]},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
+      interaction:{mode:"index",intersect:false},
+      plugins:{briefingLabels:{enabled:false},legend:{display:false},tooltip:{callbacks:{label:p=>"WTI: $"+p.parsed.y.toFixed(2)+" per barrel"}}},
+      scales:{x:{grid:{display:false},ticks:{font:{size},maxRotation:45,callback(i){
+        const month=model.points[i][0];
+        return monthLabel(month).slice(0,3)+" ’"+month.slice(2,4);
+      }},title:{display:true,text:"Delivery month",font:{size}}},
+        y:{grace:"5%",ticks:{font:{size},callback:value=>"$"+value}}}}};
+  }
   if (model.kind==="spfOutlook") return model.difference ? spfDifferenceConfig(model,exporting) : outlookConfig(model,exporting);
   if(model.kind==="unemploymentHistogram") {
     return {type:"bar",plugins:[briefingLabels],data:{

@@ -32,6 +32,10 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install openpyxl==3.1.5
+      - name: Refresh EIA WTI futures curve
+        id: oil
+        continue-on-error: true
+        run: python automation/wti_futures.py
       - name: Refresh financial indicators
         id: financial
         continue-on-error: true
@@ -46,7 +50,7 @@ jobs:
       - name: Save changed source data
         id: commit
         run: |
-          git add financial-data.json financial-manifest.json fiscal-data.json fiscal-manifest.json assets/chicago-fed-labor-probabilities.json
+          git add assets/wti-futures.json financial-data.json financial-manifest.json fiscal-data.json fiscal-manifest.json assets/chicago-fed-labor-probabilities.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -56,6 +60,11 @@ jobs:
             python automation/push_updates.py
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Check EIA curve refresh
+        if: always() && steps.oil.outcome == 'failure'
+        run: |
+          echo "::error::WTI futures refresh failed. Retained the previous EIA curve."
+          exit 1
       - name: Verify financial indicators
         if: always() && !cancelled() && (steps.financial.outcome == 'success' || steps.financial.outcome == 'failure')
         env:
