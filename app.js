@@ -11088,6 +11088,14 @@ function qualifiedCatalogCommand(input) {
   // can mistake an RA quantity index for the similarly named RX dollar series.
   if (!/\b(?:label|title|rename|name|call)\b/i.test(input)) {
     commandCatalog();
+    // A BEA hierarchy separator can distinguish two otherwise identical catalog keys.
+    // Only accept a unique, complete label before punctuation is stripped.
+    if (/\bBEA quantity index\s*·\s*(?:annual|quarterly|monthly)[.!?]?$/i.test(input)) {
+      const label=input.trim().replace(/^(?:show|chart|plot|graph)(?: me)?\s+/i,"")
+        .replace(/[.!?]$/,"").toLowerCase();
+      const matches=quantityCommandEntries.filter(({item})=>item.name.toLowerCase()===label);
+      if (matches.length===1) return {action:"range",series:"["+matches[0].item.id+"]",catalogExact:true};
+    }
     const edits=[];
     const frequencies={monthly:"monthly",mthly:"monthly",quarterly:"quarterly",qtrly:"quarterly",annual:"annual",yearly:"annual"};
     for(const match of input.matchAll(/\b[a-z][a-z0-9]{3,}\b/gi)) {
@@ -11695,7 +11703,10 @@ const genieMissKey="genie-regressions-v1";
 // Only rewrite command language. Labels, formulas and quoted strings must survive verbatim.
 function requestWording(text) {
   if (typeof text!=="string" || text.length>600 || /["“”=]|\b(?:title|label|rename|called|caption|annotate|named)\b/i.test(text)) return text;
-  return text.replace(/^\s*(?:would you mind|could you please|can you please|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
+  // Remove conversational wrappers before matching dates, frequencies and local chart commands.
+  return text.trim().replace(/^(?:please[,\s]+)+/i,"")
+    .replace(/[?!]+$/,"").replace(/(?:(?:,\s*|\s+)please)+[.]?$/i,"").trim()
+    .replace(/^(?:would you mind|could you please|can you please|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
     .replace(/^(?:showing|pulling up|plotting|graphing|bring up|draw me|let me see|give me a graph of)\s+/i,"show ")
     .replace(/^(?:compair|comapre|comparre|comparing)\s+/i,"compare ")
     .replace(/^(?:plto|plt|polt|chrat|shwo)\s+/i,"plot ")

@@ -71,6 +71,17 @@ assert(verify({action:"overlay",kind:"rolling"}).verificationFailed);
 const clarification={clarification:true,error:"Which one?"};
 assert.equal(state.checkChartResult(clarification,{action:"scatterPlot"}),clarification);
 const {requestWording:rewrite,regressionExample:fixture,economicChoice:choice}=context;
+// Check normalization across the current corpus without changing literal chart text.
+const reviewed=JSON.parse(fs.readFileSync(path.join(__dirname,"chart_genie_requests.json"),"utf8"));
+for (const {request} of reviewed) {
+  if (request.length>580 || /["“”=]|\b(?:title|label|rename|called|caption|annotate|named)\b/i.test(request)) continue;
+  const original=rewrite(request);
+  assert.equal(rewrite("Please "+request),original,request);
+  assert.equal(rewrite(request.replace(/[?!]$/,"")+", please?"),original,request);
+}
+assert.equal(rewrite("Please November 2026 CPI m/m?"),"November 2026 CPI month over month");
+assert.equal(rewrite("GDP relative to potential, please?"),"GDP relative to potential");
+assert.equal(rewrite('set title to "Prices, please?"'),'set title to "Prices, please?"');
 assert.equal(rewrite("plto core CPI infaltion"),"plot core CPI inflation");
 assert.equal(rewrite('set title to "plto my infaltion"'),'set title to "plto my infaltion"');
 assert.equal(rewrite("show CPI followed by hide gridlines and finally add PCE"),"show CPI; hide gridlines; add PCE");
@@ -83,4 +94,29 @@ assert.equal(fixture("remove unemployment rate").setup[0],"compare CPI and unemp
 assert.equal(fixture("scatter CPI vs unemployment").result.scatterX,"unrate");
 assert.equal(fixture("show real GDP").result.series[0],"real_gdp");
 assert.equal(fixture("hide gridlines").checkGridlines,"zeroOnly");
+// Compare compounded rates with a known index. A missing return must invalidate
+// every window containing it and leave subsequent windows usable.
+{
+  const start=source.indexOf("function compoundPublishedGrowth(");
+  const end=source.indexOf("function standardInflationRate(",start);
+  assert(start>=0 && end>start);
+  const compound=vm.runInNewContext(source.slice(start,end)+"\ncompoundPublishedGrowth");
+  const levels=Array.from({length:240},(_,i)=>100+Math.cos(i/2)+i/10);
+  for (const [key,step,power] of [["monthly",1,1],["annualized",1,12],["three",3,4],["six",6,2],["year",12,1]]) {
+    const rates=levels.map((value,i)=>i<step || i===104 ? null : 100*((value/levels[i-step])**power-1));
+    for (let lag=step;lag<=60;lag+=step) for (const annualize of [true,false]) {
+      const actual=compound({[key]:rates},lag,annualize,false);
+      assert.equal(actual.length,levels.length);
+      for (let i=0;i<levels.length;i++) {
+        const missing=i<lag || (i>=104 && i<104+lag && (i-104)%step===0);
+        if (missing) assert.equal(actual[i],null);
+        else {
+          const expected=100*((levels[i]/levels[i-lag])**(annualize?12/lag:1)-1);
+          assert(Number.isFinite(actual[i]) && Math.abs(actual[i]-expected)<1e-8,
+            key+" lag="+lag+" annualize="+annualize+" index="+i);
+        }
+      }
+    }
+  }
+}
 console.log("Command wording, step boundaries, clarification, plot verification and local test generation passed.");
