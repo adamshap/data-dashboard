@@ -475,6 +475,11 @@ def run_case(page, case, url, *, live=False):
         source = page.evaluate("() => briefingView?.model.source")
         if source != case["oilSource"]:
             return "miss", "Unexpected WTI source", source
+    if case.get("checkChartDownloads"):
+        if page.locator(".genie-downloads, #excel, #spending-excel, #labor-excel").count():
+            return "miss", "All-data Excel menu still present", case["request"]
+        if not all(page.locator(selector).is_visible() for selector in ("#csv", "#png")):
+            return "miss", "Individual chart downloads missing", case["request"]
     if case.get("checkHistogramRecessions"):
         control = page.locator("label.recession-option")
         if control.is_visible():

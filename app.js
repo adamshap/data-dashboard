@@ -4606,11 +4606,8 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     "PCE through " +
     month(data.bea_through) +
     (data.cpi_through ? " · CPI through " + month(data.cpi_through) : "");
-  $("excel").href = (isLaborView() ? "labor.xlsx?v=" : spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
-  if (typeof chartGenie!=="undefined" && chartGenie) {
-    for (const {prefix,version:released} of catalogs)
-      if ($(prefix+"excel")) $(prefix+"excel").href=prefix.slice(0,-1)+".xlsx?v="+released;
-  }
+  const excel=$("excel");
+  if (excel) excel.href = (isLaborView() ? "labor.xlsx?v=" : spendingView ? "spending.xlsx?v=" : "inflation.xlsx?v=") + version;
   $("recessions").disabled = !data.recessions;
   for (const id of ["start", "end"]) {
     $(id).min = chartHistoryStart();
