@@ -93,6 +93,7 @@ jobs:
           python tools/test_incidents.py
           python tools/test_refresh_slot.py
           python tools/test_monitor_release.py
+          python tools/test_recover_genie_data.py
           python -m unittest discover -s automation/tests
           python automation/validate_barometers.py --group inflation
           python automation/validate_barometers.py --group labor
@@ -112,6 +113,7 @@ jobs:
         with:
           ref: ${{ needs.revision.outputs.sha }}
           fetch-depth: 2
+      - run: python automation/chart_genie_parser.py --restore-locked
       - name: Restore authenticated dashboard inputs
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
@@ -327,6 +329,7 @@ jobs:
         with:
           ref: ${{ needs.build.outputs.source_sha }}
           fetch-depth: 2
+      - run: python automation/chart_genie_parser.py --restore-locked
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'

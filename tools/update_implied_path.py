@@ -8,6 +8,9 @@ from urllib.request import urlopen
 
 import xlrd
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "automation"))
+from source_download import retry_read
+
 ACM = "https://www.newyorkfed.org/medialibrary/media/research/data_indicators/ACMTermPremium.xls"
 EFFR = "https://markets.newyorkfed.org/api/rates/unsecured/effr/last/30.json"
 OUT = Path(__file__).resolve().parents[1]/"assets/implied-path.json"
@@ -18,6 +21,25 @@ def annual_forwards(yields):
     return [b-a for a, b in zip(cumulative, cumulative[1:])]
 
 
+def verified_forwards(values):
+    rates = tuple(map(float, values))
+    if len(rates) != 10 or not all(map(math.isfinite, rates)):
+        raise ValueError("Incomplete ACM yield curve")
+    result = annual_forwards(rates)
+    # Each n-year yield must equal the mean of the first n annual forwards.
+    def consistent(row):
+        return len(row) == len(rates) and all(
+            math.isclose(math.fsum(row[:n]) / n, y, rel_tol=1e-12, abs_tol=1e-12)
+            for n, y in enumerate(rates, 1))
+    if consistent(result):
+        return result
+    # Equivalent first-difference formula, solely from the same source vintage.
+    rebuilt = [rates[0]] + [y + i * (y - rates[i-1]) for i, y in enumerate(rates) if i]
+    if not consistent(rebuilt):
+        raise ValueError("Inconsistent ACM forwards")
+    return rebuilt
+
+
 def rows(sheet):
     headers = sheet.row_values(0)
     indices = [headers.index(f"ACMRNY{n:02}") for n in range(1, 11)]
@@ -25,7 +47,7 @@ def rows(sheet):
     for i in range(1, sheet.nrows):
         row = sheet.row_values(i)
         day = datetime.strptime(row[0], "%d-%b-%Y").date().isoformat()
-        forward = annual_forwards(row[j] for j in indices)
+        forward = verified_forwards(row[j] for j in indices)
         if not all(math.isfinite(v) for v in forward) or result and day <= result[-1][0]:
             raise ValueError(day)
         result.append([day, *forward])
@@ -47,6 +69,7 @@ def build(read):
 
 
 if __name__ == "__main__":
+    @retry_read
     def read(url):
         if len(sys.argv) > 1:
             return Path(sys.argv[1 if url == ACM else 2]).read_bytes()

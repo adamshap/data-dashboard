@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
+      - run: python automation/chart_genie_parser.py --restore-locked
       - name: Restore authenticated dashboard inputs
         env:
           ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
@@ -51,6 +52,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - run: python automation/chart_genie_parser.py --restore-locked
       - name: Large deterministic parser suite with grouped failures
         env:
           REQUESTS: ${{ inputs.requests || '5000000' }}
@@ -88,6 +90,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - run: python published/automation/chart_genie_parser.py --restore-locked
       - run: pip install -r published/automation/chart-genie-test-requirements.txt
       - name: Full reviewed suite on the deployed release
         env:

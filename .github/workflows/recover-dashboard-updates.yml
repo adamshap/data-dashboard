@@ -10,6 +10,7 @@ on:
       - Update financial and fiscal data
       - Update CPI indexes and Treasury curves
       - Update Chart Genie PCE detail
+      - Update Chart Genie public series
       - Publish dashboard
     types: [completed]
     branches: [main]
@@ -42,3 +43,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/monitor_release.py
+      - name: Recover missing Chart Genie public data once per release
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/recover_genie_data.py

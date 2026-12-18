@@ -10,6 +10,7 @@ on:
       - "Update financial and fiscal data"
       - "Update labor market data"
       - "Update Chart Genie PCE detail"
+      - "Update Chart Genie public series"
       - "Update real activity and sentiment"
       - "Update official inflation data"
     types: [completed]

@@ -1,0 +1,47 @@
+name: Recover Chart Genie checks
+on:
+  workflow_run:
+    workflows: [Publish dashboard, Chart Genie background regression]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  recover:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.repository.private == false &&
+      contains(fromJSON('["push","schedule","workflow_dispatch","workflow_run"]'), github.event.workflow_run.event) &&
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      # No checkout or downloads. Treat failed runs and their artifacts as untrusted.
+      - name: Retry a failed check once and preserve reproducible failures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(jq -er '.workflow_run.id' "$GITHUB_EVENT_PATH")
+          workflow=$(jq -er '.workflow_run.workflow_id' "$GITHUB_EVENT_PATH")
+          attempt=$(jq -er '.workflow_run.run_attempt' "$GITHUB_EVENT_PATH")
+          repo="$GITHUB_REPOSITORY"
+          endpoint="repos/$repo/actions/runs/$run"
+          # A delayed webhook must never start a second recovery.
+          current=$(gh api "$endpoint" --jq '[.run_attempt,.conclusion] | @tsv')
+          [[ "$current" == "$attempt"$'\t'failure ]] || exit 0
+          url="$GITHUB_SERVER_URL/$repo/actions/runs/$run"
+          echo "Failed check [run $run]($url), attempt $attempt." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$attempt" != 1 ]]; then exit 0; fi
+          if jq -e '.workflow_run.name == "Publish dashboard"' "$GITHUB_EVENT_PATH" >/dev/null; then
+            # Never redeploy a stale artifact. Rebuild current main from scratch.
+            jq -e '.workflow_run.event == "push"' "$GITHUB_EVENT_PATH" >/dev/null || exit 0
+            latest=$(gh api "repos/$repo/actions/workflows/$workflow/runs?branch=main&per_page=20" \
+              --jq '[.workflow_runs[] | select(.event != "pull_request")][0].id')
+            [[ "$latest" == "$run" ]] || exit 0
+            gh workflow run publish.yml --repo "$repo" --ref main
+          else
+            gh api -X POST "$endpoint/rerun-failed-jobs"
+          fi

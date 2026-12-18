@@ -23,6 +23,21 @@ class LiveParserTests(unittest.TestCase):
             "schema": 1, "sha256": sha256(self.bundle).hexdigest()
         }), encoding="utf-8")
 
+    def test_recover_only_the_locked_bytes(self):
+        path = self.root / parser.ASSET
+        with patch.object(parser, "urlopen") as remote, patch.object(
+                parser.subprocess, "check_output", return_value=b"wrong"):
+            parser.restore_locked_parser(self.root)
+            remote.assert_not_called()
+            path.write_bytes(b"broken")
+            remote.return_value = self.response(b"unexpected")
+            with self.assertRaises(ValueError):
+                parser.restore_locked_parser(self.root)
+            self.assertEqual(path.read_bytes(), b"broken")
+            remote.return_value = self.response(self.bundle)
+            parser.restore_locked_parser(self.root)
+            self.assertEqual(path.read_bytes(), self.bundle)
+
     def response(self, bundle):
         response = MagicMock()
         response.__enter__.return_value.read.return_value = bundle

@@ -3,10 +3,20 @@ import json
 from pathlib import Path
 import unittest
 
-from update_implied_path import annual_forwards
+from unittest.mock import patch
+from update_implied_path import annual_forwards, verified_forwards
 
 
 class ImpliedPath(unittest.TestCase):
+    def test_repair_only_from_complete_curve(self):
+        rates = [3 + i / 8 for i in range(10)]
+        expected = annual_forwards(rates)
+        with patch("update_implied_path.annual_forwards", return_value=[1] * 10):
+            self.assertEqual(verified_forwards(rates), expected)
+            for invalid in (rates[:-1], [float("nan")] + rates[1:]):
+                with self.assertRaises(ValueError):
+                    verified_forwards(invalid)
+
     def test_reviewed_vintages(self):
         source = Path(__file__).resolve().parents[1] / "assets/implied-path.json"
         payload = json.loads(source.read_bytes())
