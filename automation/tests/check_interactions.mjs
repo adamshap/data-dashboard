@@ -37,6 +37,8 @@ function check(row,state){
  if(e.kind==='preset')return r.preset?.kind==='headline' && r.preset.family==='pce';
  if(e.kind==='plot'){
   if(e.ids.length===1){
+   if(c?.action==='guidedChart' && c.operation==='plot')
+    return c.id===e.ids[0] && (/since 2010/i.test(row.text) ? c.period?.[0]==='2010' && c.period[1]===null : !c.period);
    if(c?.action==='industry' && c.sector==='nonfarm' && c.measure==='employment')return e.ids[0]==='payems';
    if(['pceBasket','cpiBasket'].includes(c?.action)&&c.exclude==='food and energy')return e.ids[0]===(c.action==='pceBasket'?'core':'core_cpi');
    return c?.action==='range' && idOf(c.series)===e.ids[0];

@@ -96,11 +96,16 @@ SNAPSHOT = """async text => {
             const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
             const latest=source.daily.at(-1);
             if (treasuryCurveQuery.history) return treasuryCurveChart.data.labels[0].startsWith("1961") &&
-                treasuryCurveChart.data.datasets.length===2 ? "history" : null;
+                treasuryCurveChart.data.datasets.length===2 &&
+                treasuryCurveChart.data.datasets.every((line,i)=>line.data.length===source.monthly.length &&
+                    line.data.every((value,j)=>value===source.monthly[j][i+1])) ? "history" : null;
             if (lines.length!==2 || lines[0].label!==latest[0] || !lines.every(line=>{
                 const row=source.daily.find(r=>r[0]===line.label);
-                return row && line.data.length===11 && line.data.every((p,i)=>p.x===i && p.y===row[Math.min(10,i+1)]);
-            }) || treasuryCurveChart.data.datasets[2].data[0].y!==source.effr[1]) return null;
+                return row && line.stepped==="before" && line.data.length===11 && line.data.every((p,i)=>p.x===i && p.y===row[Math.min(10,i+1)]);
+            }) || treasuryCurveChart.data.datasets[2].data[0].x!==0 ||
+                treasuryCurveChart.data.datasets[2].data[0].y!==source.effr[1] ||
+                treasuryCurveChart.options.plugins.legend.display ||
+                treasuryCurveChart.scales.x.ticks.length!==11) return null;
             const days=(Date.parse(latest[0])-Date.parse(lines[1].label))/86400000;
             if (treasuryCurveQuery.sep) return treasuryCurveChart.data.datasets[3]?.data.length ? "sep" : null;
             return days>=28 && days<=36?"month":days>=365 && days<=371?"year":

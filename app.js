@@ -9896,7 +9896,9 @@ async function showImpliedPath(query) {
         title:([p])=>history?p.label:p.raw.year|| (p.datasetIndex<2?"Year "+Math.min(10,p.dataIndex+1):"Now"),
         label:p=>p.dataset.label+" · "+p.parsed.y.toFixed(2)+"%"}}},
       scales:{x:history?{ticks:{maxTicksLimit:9,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:
-        {type:"linear",grid:{display:false},min:0,max:10,title:{display:true,text:"Years ahead"},ticks:{stepSize:1,maxRotation:0,callback:v=>v?v+"y":"Now"}},
+        {type:"linear",grid:{display:false},min:0,max:10,title:{display:true,text:"Years ahead"},ticks:{
+          stepSize:1,autoSkip:false,maxRotation:0,font:ctx=>({size:ctx.chart.width<420?10:12}),
+          callback:v=>v?v+"y":"Now"}},
         y:{title:{display:true,text:"Percent"},grace:"30%"}}}});
   treasuryCurveQuery=query;
   rememberViewPreferences();

@@ -28,6 +28,7 @@ function read(text,inScatter=false){
 }
 function check(row,inScatter){
  const e=row.expect,{command:c}=read(row.text,inScatter);if(!c)return false;
+ if(e.kind==='plot'&&c.action==='guidedChart'&&c.operation==='plot')return e.ids.length===1&&c.id===e.ids[0]&&!c.period;
  if(e.kind==='plot'&&['cpiBasket','pceBasket'].includes(c.action)&&c.exclude==='food and energy')return e.ids.length===1&&e.ids[0]===(c.action==='cpiBasket'?'core_cpi':'core');
  if(e.kind==='plot')return e.ids.length===1 ? c.action==='range'&&idOf(c.series)===e.ids[0]:c.action==='compare'&&!c.comparisonOperands?.some(x=>x.candidates)&&JSON.stringify([idOf(c.series),idOf(c.other)].sort())===JSON.stringify([...e.ids].sort());
  if(e.kind==='add'&&['cpiBasket','pceBasket'].includes(c.action)&&c.addToChart&&c.exclude==='food and energy')return e.id===(c.action==='cpiBasket'?'core_cpi':'core');

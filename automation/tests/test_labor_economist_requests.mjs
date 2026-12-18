@@ -128,7 +128,9 @@ for (const {family,phrase,text,expected} of sample) {
   const actual = parts.length===1 ? parser.parse(parts[0]) : parts.map(part=>parser.parse(part));
   const directParticipation = expected.measure==="participation" && actual?.action==="range" &&
     actual.series===series(participationIds[expected.groups[0]]);
-  const outcome = directParticipation ? {...actual,action:"demographics",groups:expected.groups,
+  const directPlot = expected.action==="range" && actual?.action==="guidedChart" && actual.operation==="plot";
+  const outcome = directPlot ? {action:"range",series:series(actual.id),period:actual.period} :
+    directParticipation ? {...actual,action:"demographics",groups:expected.groups,
     measure:"participation",ratioOnly:false} : actual;
   const matches = outcome && Object.entries(expected).every(([key,value])=>
     JSON.stringify(outcome[key])===JSON.stringify(value));
