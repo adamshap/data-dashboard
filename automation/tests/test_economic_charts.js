@@ -39,3 +39,39 @@ assert.equal(rows().length,0);
 context.localStorage.setItem=()=>{throw Error("quota");};
 queue(query);idle();
 console.log("Economic chart plans, mismatch detection and private regression cases passed.");
+// Check mismatches by injecting incorrect render state independently of the parser.
+const state={
+  chart:{data:{datasets:lines}},selected:["cpi","core_cpi"],chartText:{},chartAnalysis:[],chartEvents:[],
+  calculatorView:null,briefingView:null,scatterView:null,treasuryCurveQuery:null,recessionQuery:null,
+  $:id=>({value:id==="start"?"2015-01":"2025-12",checked:false})
+};
+vm.runInNewContext(source.slice(source.indexOf("function inconclusiveChart("),source.indexOf("async function runChartCommand(")),state);
+const ok={message:"OK"};
+const verify=(command,proof)=>state.checkChartResult(ok,command,proof);
+assert.equal(verify({action:"range"},{ids:["cpi"]}),ok);
+for (const [action,proof] of [
+  ["range",{ids:["unrate"]}],["compare",{ids:["cpi","core"]}],["deselect",{removed:["cpi"]}],
+  ["range",{window:["2016-01","2025-12"]}],["rate",{ids:["cpi"],rates:["monthly"]}],
+  ["style",{ids:["cpi"],types:["bar"]}],["scatterPlot"],["openCalculator"]
+]) assert(verify({action},proof).verificationFailed,action);
+for (const command of [{action:"recessions",enabled:true},{action:"chartText",key:"title",text:"Other"},
+    {action:"chartGridlines",hidden:true},{action:"event",label:"Event"},{action:"seriesLabelMode",mode:"direct"}])
+  assert(verify(command).verificationFailed,command.action);
+state.chartAnalysis.push({kind:"rolling"});
+assert(verify({action:"overlay",kind:"rolling"}).verificationFailed);
+const clarification={clarification:true,error:"Which one?"};
+assert.equal(state.checkChartResult(clarification,{action:"scatterPlot"}),clarification);
+const {requestWording:rewrite,regressionExample:fixture,economicChoice:choice}=context;
+assert.equal(rewrite("plto core CPI infaltion"),"plot core CPI inflation");
+assert.equal(rewrite('set title to "plto my infaltion"'),'set title to "plto my infaltion"');
+assert.equal(rewrite("show CPI followed by hide gridlines and finally add PCE"),"show CPI; hide gridlines; add PCE");
+assert.equal(choice("show 5 year inflation expectations"),undefined);
+assert.equal(choice("show inflation excluding food and energy").candidates.length,2);
+assert.equal(fixture("show plto CPI inflation private"),undefined);
+assert.equal(fixture("comapre headline and core CPI inflation").result.series.join(","),"cpi,core_cpi");
+assert.equal(fixture("move CPI to the right axis").result.seriesAxes.cpi,"right");
+assert.equal(fixture("remove unemployment rate").setup[0],"compare CPI and unemployment rate");
+assert.equal(fixture("scatter CPI vs unemployment").result.scatterX,"unrate");
+assert.equal(fixture("show real GDP").result.series[0],"real_gdp");
+assert.equal(fixture("hide gridlines").checkGridlines,"zeroOnly");
+console.log("Command wording, step boundaries, clarification, plot verification and local test generation passed.");

@@ -8458,6 +8458,10 @@ async function showBriefingChart(command) {
   const dateWindow=command.months || command.period ? applyChartWindow(command) : null;
   draw();renderSources();
   lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids,...(command.laborContext ? {laborContext:command.laborContext} : {})};
+  if (chartGenie && !analysis && !command.relationship && !dateWindow?.notice) {
+    const verified=checkChartResult({},command,{ids,rates:rates.map(r=>r.resolved),window:dateWindow?.displayed});
+    if (verified.error) return verified;
+  }
   const relationship=command.relationship && showPlottedStatistic({kind:command.kind});
   return {message:"Showing "+requested.map(({series})=>legendSeriesName(series)).join(", ")+
     (analysis ? " with "+chartAnalysis[0].label+"." : ".")+
@@ -11530,12 +11534,65 @@ function chartMismatch(plan,datasets,start) {
 }
 
 const genieMissKey="genie-regressions-v1";
+// Only rewrite command language. Labels, formulas and quoted strings must survive verbatim.
+function requestWording(text) {
+  if (typeof text!=="string" || text.length>600 || /["“”=]|\b(?:title|label|rename|called|caption|annotate|named)\b/i.test(text)) return text;
+  return text.replace(/^\s*(?:would you mind|could you please|can you please|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
+    .replace(/^(?:showing|pulling up|plotting|graphing|bring up|draw me|let me see|give me a graph of)\s+/i,"show ")
+    .replace(/^(?:compair|comapre|comparre|comparing)\s+/i,"compare ")
+    .replace(/^(?:plto|plt|polt|chrat|shwo)\s+/i,"plot ")
+    .replace(/\b(?:inflaton|infaltion|inflaiton|infltaion|infaltionary)\b/gi,"inflation")
+    .replace(/\b(?:unemployement|unemplyment|unempolyment|unemployemnt|jobless rate)\b/gi,w=>/rate/i.test(w)?"unemployment rate":"unemployment")
+    .replace(/\b(?:yr[- ]on[- ]yr|y\/y|y-o-y)\b/gi,"year over year")
+    .replace(/\b(?:m\/m|m-o-m)\b/gi,"month over month")
+    .replace(/\b(?:cost of living index for urban consumers|consumer price index for all urban consumers)\b/gi,"CPI")
+    .replace(/\b(?:personal consumption expenditures price index|pce deflator)\b/gi,"PCE")
+    .replace(/\b(?:net of|stripping out|excluding both) food (?:and|&) energy\b/gi,"excluding food and energy")
+    .replace(/\b(CPI|PCE) (?:price increases|price growth)\b/gi,"$1 inflation")
+    .replace(/(?:,\s*|\s+)(?:and (?:after that|next)|after that|followed by|and finally|next up),?\s+(?=(?:add|plot|show|hide|remove|make|move|set|change|switch|shade|start|end|zoom)\b)/gi,"; ");
+}
+function economicChoice(text) {
+  if (!/expectation|expected inflation|underlying|excluding food|core price/i.test(text)) return;
+  const subject=text.trim().replace(/^(?:show|plot|chart|graph)(?: me)? (?:the )?/i,"").replace(/[.?!]$/,"");
+  if (/^(?:five|5)[ -]?(?:y|yr|year)s?(?: ahead)? (?:expected inflation|inflation expectations?) from a survey$/i.test(subject))
+    return {action:"catalogSeriesChoice",reason:"Which five-year inflation expectation?",
+      candidates:["exp_ny_5","exp_spf_cpi_5","exp_spf_pce_5"],choiceLabels:{exp_ny_5:"New York Fed",exp_spf_cpi_5:"SPF CPI",exp_spf_pce_5:"SPF PCE"}};
+  if (/^(?:inflation excluding food and energy|core price growth|core inflation rate excluding food and energy|underlying inflation rate)$/i.test(subject))
+    return {action:"catalogSeriesChoice",reason:"Which core inflation measure?",
+      candidates:["core_cpi","core"],choiceLabels:{core_cpi:"Core CPI",core:"Core PCE"}};
+}
+// A known, non-sensitive reproducer is required before a failure becomes a test.
+// Never assign an expected result from the chart that just failed.
+function additionalRegression(request) {
+  const group="Local chart regressions";
+  const chart={series:["cpi"]};
+  if (/^(?:hide|remove|turn off) (?:all )?grid ?lines$/.test(request))
+    return {group,setup:["show [treasury_10y_2y]"],request,result:{series:["treasury_10y_2y"]},checkGridlines:"zeroOnly"};
+  if (/^(?:show|restore|turn on) (?:all )?grid ?lines$/.test(request))
+    return {group,setup:["show CPI","hide gridlines"],request,result:chart,checkGridlines:"restored"};
+  if (/^(?:put|move) (?:the )?cpi (?:on|to) (?:the )?right axis$/.test(request))
+    return {group,setup:["compare CPI and unemployment rate"],request,result:{series:["cpi","unrate"],seriesAxes:{cpi:"right"}}};
+  if (/^(?:drop|remove) (?:the )?unemployment rate$/.test(request))
+    return {group,setup:["compare CPI and unemployment rate"],request,result:chart};
+  if (/^scatter cpi (?:vs|against) unemployment(?: rate)?$/.test(request))
+    return {group,request,result:{scatterX:"unrate"}};
+  const choice=economicChoice(request);
+  if (choice) return {group,request,clarification:{question:choice.reason,choices:Object.values(choice.choiceLabels)}};
+  const match=request.match(/^(?:show|plot|chart|graph) (?:the )?(real gdp|job openings|unemployment rate|headline cpi|core cpi|core pce|headline pce|cpi|pce)$/);
+  if (match) return {group,request,result:{series:[{"real gdp":"real_gdp","job openings":"jtsjol","unemployment rate":"unrate",
+    "headline cpi":"cpi","core cpi":"core_cpi","core pce":"core","headline pce":"headline",cpi:"cpi",pce:"headline"}[match[1]]]}};
+}
+
 function regressionExample(input) {
   // Only retain requests made entirely of known economic terms; discard names, numbers and free text.
   const request=input.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/[().,?!]/g," ").replace(/\s+/g," ").trim();
-  if (request.length>160 || !request.split(" ").every(word=>
-    /^(?:unemployment|us|national|civilian|show|plot|graph|chart|compare|me|please|a|the|i|want|to|see|all|overall|total|combined|aggregate|cpi|pce|health|care|healthcare|medical|core|headline|food|energy|goods|rent|shelter|housing|ex|excluding|without|less|inflation|expectations|rates?|growth|change|prices|year|years|annualized|over|on|month|yoy|mom|and|vs|versus|with|both|of|in|for|spf|ahead|forward|historical|history|5y5y|5y|5|1|3|6|12)$/.test(word))) return;
-  const plan=economicChartRequest(request)||spfHistoryRequest(request);
+  if (request.length>160) return;
+  const additional=additionalRegression(request);
+  if (additional) return additional;
+  if (!request.split(" ").every(word=>
+    /^(?:plto|polt|chrat|shwo|comapre|inflaton|infaltion|inflaiton|infltaion|unemployement|unemplyment|unempolyment|jobless|unemployment|us|national|civilian|show|plot|graph|chart|compare|me|please|a|the|i|want|to|see|all|overall|total|combined|aggregate|cpi|pce|health|care|healthcare|medical|core|headline|food|energy|goods|rent|shelter|housing|ex|excluding|without|less|inflation|expectations|rates?|growth|change|prices|year|years|annualized|over|on|month|yoy|mom|and|vs|versus|with|both|of|in|for|spf|ahead|forward|historical|history|5y5y|5y|5|1|3|6|12)$/.test(word))) return;
+  const normalized=requestWording(request);
+  const plan=economicChartRequest(normalized)||spfHistoryRequest(normalized);
   if (!plan?.broadTopics) return;
   const series=plan.broadTopics;
   const result={series};
@@ -11599,6 +11656,54 @@ function outlookEdit(text) {
   if (measure) return measure;
   return command.kind==="spfOutlook" && !engine.parse(text) ? engine.switchOutlook(text,command) : null;
 }
+function inconclusiveChart(detail) {
+  return {error:"I couldn't verify "+detail+". Please check the chart before using it.",verificationFailed:true};
+}
+function checkChartResult(reply,command,proof) {
+  if (!reply || reply.error || reply.clarification || reply.candidates?.length || reply.completion ||
+      reply.stylePrompt || reply.missingOperand || reply.showHelp || reply.referencePrompt) return reply;
+  const action=command?.action;
+  if (action==="openCalculator" && !calculatorView) return inconclusiveChart("the calculator");
+  if (action==="closeCalculator" && calculatorView) return inconclusiveChart("closing the calculator");
+  if (calculatorView) return reply;
+  if (action==="chartGridlines" && !!chartText.hideGridlines!==command.hidden) return inconclusiveChart("the gridlines");
+  if (action==="seriesLabelMode" && (chartText.seriesLabels==="direct")!==(command.mode==="direct")) return inconclusiveChart("the series labels");
+  if (action==="chartText" && chartText[command.key]!== (command.clear?undefined:command.text)) return inconclusiveChart("the chart text");
+  if (action==="recessions" && $("recessions").checked!==command.enabled) return inconclusiveChart("recession shading");
+  if (action==="clearEvents" && chartEvents.length) return inconclusiveChart("removing events");
+  if ((action==="event" || action==="shade") && command.label && !chartEvents.some(e=>e.label===command.label && !!e.shaded===(action==="shade")))
+    return inconclusiveChart("the requested annotation");
+  if (action==="scatterPlot" && !scatterView) return inconclusiveChart("the scatter plot");
+  if (action==="scatterRegression" && !!scatterView?.regression!==!!command.regression) return inconclusiveChart("the fitted line");
+  if (action==="scatterExit" && scatterView) return inconclusiveChart("leaving the scatter plot");
+  if (briefingView) return briefingView.model ? reply : inconclusiveChart("the forecast display");
+  const active=treasuryCurveQuery ? treasuryCurveChart : recessionQuery ? recessionChart : chart;
+  const sets=active?.data?.datasets;
+  if (!sets) return proof?.ids?.length ? inconclusiveChart("the chart display") : reply;
+  if (sets.some(d=>!d || !d.data || typeof d.data.length!=="number")) return inconclusiveChart("the plotted data");
+  if (active!==chart || scatterView) {
+    if (!sets.length || !sets.some(set=>set.data.length)) return inconclusiveChart("the plotted observations");
+    return reply;
+  }
+  if (action==="clear" && chartAnalysis.length) return inconclusiveChart("removing overlays");
+  if (action==="overlay" && command.kind && chartAnalysis.some(a=>a.kind===command.kind) &&
+      !sets.some(d=>d.isAnalysis && chartAnalysis[d.analysisIndex]?.kind===command.kind && d.data.some(Number.isFinite)))
+    return inconclusiveChart("the requested analysis");
+  if (proof?.window && ($("start").value!==proof.window[0] || $("end").value!==proof.window[1]))
+    return inconclusiveChart("the requested dates");
+  if ($("start").value>$("end").value && $("end").value) return inconclusiveChart("the date range");
+  if (proof?.removed?.some(id=>selected.includes(id))) return inconclusiveChart("removing the series");
+  if (proof?.ids) {
+    for (const [i,id] of proof.ids.entries()) {
+      const line=sets.find(d=>d.seriesId===id && !d.isAnalysis);
+      if (!selected.includes(id) || !line) return inconclusiveChart("the requested series");
+      if (!line.data.some(Number.isFinite)) return inconclusiveChart("observations in the requested date range");
+      if (proof.rates?.[i] && line.economicRate!==proof.rates[i]) return inconclusiveChart("the requested transformation");
+      if (proof.types?.[i] && line.type!==proof.types[i]) return inconclusiveChart("the chart type");
+    }
+  }
+  return reply;
+}
 async function runChartCommand(input,prepared) {
   const previousCalculator=calculatorView;
   const outcome=await runChartRequest(input,prepared);
@@ -11608,6 +11713,15 @@ async function runChartCommand(input,prepared) {
   return outcome;
 }
 async function runChartRequest(input,prepared) {
+  if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
+  const text=requestWording(input);
+  const choice=text && economicChoice(text);
+  if (choice && data) return runChartCommandOnce(text,choice);
+  const reply=await dispatchChartRequest(text,prepared);
+  return checkChartResult(reply,prepared);
+}
+
+async function dispatchChartRequest(input,prepared) {
   if (chartGenie && data && typeof input==="string" && input && !prepared?.analysis && !prepared?.addToChart) {
     const plan=economicChartRequest(input) || (/spf|professional forecasters|05yf05|5yr/i.test(input) && spfHistoryRequest(input));
     if (plan?.broadTopics) {
@@ -12334,7 +12448,9 @@ async function executeSubmittedChartCommand(input,prepared) {
     input="";
   }
   const before=new Set(chartAnalysis);
-  const outcome=await executeChartCommand(input,command);
+  const proof={};
+  const result=await executeChartCommand(input,command,proof);
+  const outcome=chartGenie ? checkChartResult(result,proof.command || command,proof) : result;
   if (outcome.error && command?.datedTrend) outcome.keepChart=true;
   if (!outcome.error && !outcome.completion) {
     recentEventLine=outcome.eventLine;
@@ -12612,6 +12728,10 @@ async function assignChartAxis(command,target) {
   draw();renderSources();
   if (command.period && setCommandDateRange(command.period)) draw();
   if (target?.id && ids.length===1) lastChartPlot={kind:"series",ids};
+  if (chartGenie && settings.some(({series,analysis})=>analysis ? analysis.axis!==command.axis :
+      chartAxes[series.id]!==command.axis || !chart?.data.datasets.some(d=>d.seriesId===series.id &&
+        (["y","sentimentLeft"].includes(d.yAxisID)?"left":"right")===command.axis)))
+    return inconclusiveChart("the requested axis");
   const names=settings.map(({series:s,analysis})=>analysis?.label || legendSeriesName(s));
   return {message:"Put "+names.join(" and ")+" on the "+command.axis+" axis."};
 }
@@ -12644,7 +12764,7 @@ function editTrendStart(command,input) {
   draw();renderSources();
   return {message:"Refit "+name+"’s "+line.trend+" trend starting in "+chartDateLabel(firstDate)+"."};
 }
-async function executeChartCommand(input,prepared) {
+async function executeChartCommand(input,prepared,proof={}) {
   if (!data || pendingSelection) return {error:"Wait for chart data to finish loading."};
   const explicitSeries=(prepared?.action==="range" && /^\[[\w-]+\]$/.test(prepared.series)) || prepared?.action==="compare";
   const dimension=!explicitSeries && ChartCommands.plottedBreakdownDimension(input);
@@ -12679,6 +12799,7 @@ async function executeChartCommand(input,prepared) {
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
     command={action:"range",series:input};
   }
+  proof.command=command;
   if (command.action==="style" && command.series) {
     const targets=plottedStyleTargets(), position=ChartCommands.plottedPosition(command.series.replace(/^(?:that|this) /i,""),targets.length);
     if (position!==undefined) {
@@ -12985,6 +13106,9 @@ async function executeChartCommand(input,prepared) {
       const newChart=intent==="replace" && !command.keepAxisLabels;
       if (!await changeSelection([match.series.id],{newChart,standalone:chartGenie && newChart})) return {error:"Could not load the requested series."};
       if (intent==="replace") chartAnalysis.length=0;
+      proof.ids=[match.series.id];
+      proof.rates=[rate];
+      proof.types=[command.type];
       if (rate) chartRates[match.series.id]=rate;
       if (command.type) chartStyles[match.series.id]={...chartStyles[match.series.id],type:command.type};
       if (!command.period && command.months===undefined) {
@@ -13008,6 +13132,7 @@ async function executeChartCommand(input,prepared) {
           $("start").value<command.period[1]) command.period=[$("start").value,command.period[1]];
       const {displayed,notice}=applyChartWindow(command);
       if (!displayed) return {error:"That range is outside the available chart dates."};
+      proof.window=displayed;
       draw();renderSources();
       return {message:notice || "Showing "+analysisPeriod(...displayed)+"."};
     }
@@ -13027,6 +13152,9 @@ async function executeChartCommand(input,prepared) {
     if (first.series.id===second.series.id) return {error:"Choose two different series."};
     const results=[first,second];
     const next=results.map(item=>item.series.id);
+    proof.ids=next;
+    proof.types=command.types;
+    proof.rates=[];
     const newChart=intent==="replace";
     if (!await changeSelection(next,{newChart,standalone:chartGenie && newChart})) return {error:"Could not load both series. Try again."};
     if (intent==="replace") chartAnalysis.length=0;
@@ -13035,11 +13163,15 @@ async function executeChartCommand(input,prepared) {
     for (const [i,item] of items.entries()) {
       const shortIndex=item.measure_type==="cpi_detail" && !item.rates.year?.some(Number.isFinite) && item.levels?.some(Number.isFinite);
       const desired=results[i].rate || command.rate || (shortIndex || item.id==="nominal_gdp" && !first.rate && !second.rate ? "level" : sharedRate);
-      if (desired && hasSeriesRates(item) && rateChoices(null,[item]).some(([value])=>value===desired)) chartRates[item.id]=desired;
+      if (desired && hasSeriesRates(item) && rateChoices(null,[item]).some(([value])=>value===desired)) {
+        chartRates[item.id]=desired;
+        if (results[i].rate || command.rate) proof.rates[i]=desired;
+      }
       const type=command.types?.[i];
       if (type) chartStyles[item.id]={...chartStyles[item.id],type};
     }
     const dateWindow=command.months || command.period ? applyChartWindow(command) : null;
+    proof.window=dateWindow?.displayed;
     draw();renderSources();
     let note=dateWindow?.notice ? " "+dateWindow.notice : "";
     const shortLines=()=>next.filter(id=>{
@@ -13107,6 +13239,7 @@ async function executeChartCommand(input,prepared) {
     const missing=matches.find(item=>item.error);
     if (missing) return missing;
     const ids=new Set(matches.map(item=>item.series.id));
+    proof.removed=[...ids];
     if (!await changeSelection(selected.filter(id=>!ids.has(id)))) return {error:"Could not update the selected series."};
     return {message:"Removed "+matches.map(item=>legendSeriesName(item.series)).join(", ")+"."};
   }
@@ -13149,6 +13282,7 @@ async function executeChartCommand(input,prepared) {
     primary.series=items.find(item=>item.id===id);
   }
   if (command.action==="deselect") {
+    proof.removed=[id];
     const applied=await changeSelection(selected.filter(keep=>keep!==id));
     return applied ? {message:"Removed "+name+"."} : {error:"Could not update the selected series. Try again."};
   }
@@ -13166,6 +13300,11 @@ async function executeChartCommand(input,prepared) {
   const restoreRates=()=>{for (const [id,value] of previous) {
     if (value===undefined) delete chartRates[id]; else chartRates[id]=value;
   }};
+  if (["select","style","rate"].includes(command.action)) {
+    proof.ids=[id];
+    proof.rates=[changes.find(entry=>entry[0]===id)?.[1]];
+    proof.types=[command.type];
+  }
   for (const [id,value] of changes) chartRates[id]=value;
 
   if(command.action==="overlay" && command.quarterly===undefined)command.quarterly=quarterlyChart();
@@ -13261,10 +13400,10 @@ async function executeChartCommand(input,prepared) {
   return {message:"Updated "+name+"."};
 }
 
-function reportChartSubmission(text,outcome,reason) {
+function reportChartSubmission(text,outcome,reason,failedStep) {
   if (!chartGenie || !text.trim() || navigator.globalPrivacyControl || navigator.doNotTrack==="1") return;
   try {if (localStorage.getItem("skipgc")==="t") return;} catch {}
-  if (outcome==="failed") queueRegression(text);
+  if (outcome==="failed") queueRegression(failedStep || text);
   const type=chart?.config.type;
   const row={text:text.slice(0,600),outcome,reason:reason.slice(0,600),chart:["scatter","bar","line"].includes(type)?type:"other",
     series:selected.filter(id=>/^[a-z0-9_-]{1,90}$/i.test(id)).slice(0,8)};
@@ -13711,7 +13850,7 @@ function initChartCommands() {
     if (!submitted.trim() || input.readOnly) return;
     try {
       const response=await handleSubmission(submitted);
-      if (response) reportChartSubmission(submitted,response.status,response.reason);
+      if (response) reportChartSubmission(submitted,response.status,response.reason,response.failedStep);
     } catch (error) {
       reportChartSubmission(submitted,"failed","Unable to run that command.");
       throw error;
@@ -13773,14 +13912,15 @@ function initChartCommands() {
       scatterEdit?.action==="scatterAxisEdit" && !findCommandSeries(scatterEdit.series,data.series).error ? scatterEdit : null;
     const chartLabel=resolvedScatterAxis ? null : ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
-    const localCommand=(chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const normalized=requestWording(submitted);
+    const localCommand=economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
     try {
       if (localCommand) interpretation={commands:[{text:submitted,command:localCommand}]};
       else {
-        interpretation={commands:await parserCall("commands",submitted)};
+        interpretation={commands:await parserCall("commands",normalized)};
       }
     } catch (error) {
       console.error("Chart Genie parser failed",error);
@@ -13888,7 +14028,7 @@ function initChartCommands() {
     result.textContent="";
     const messages=[];
     let completion,referencePrompt,tradeGoldPrompt,styleOutcome,seriesOutcome,completedChart,showHelp;
-    let status="worked", reason="Command completed.";
+    let status="worked", reason="Command completed.",failedStep;
     const links=[];
     commandChoiceOverrides=choices;
     try {
@@ -13914,11 +14054,13 @@ function initChartCommands() {
         else if (outcome.error) markUnanswered(true);
         showHelp=outcome.showHelp;
         if (["detrend","hpCycle","trailingCycle"].includes(parsed?.kind)) lastDetrendedSeries=parsed.series;
+        if (outcome.error && parts.length>1 && !outcome.clarification && !outcome.choiceKey && !outcome.missingOperand)
+          messages.push("Stopped at step "+(index+1)+" of "+parts.length+".");
         messages.push(outcome.error || outcome.message);
         reason=outcome.error || outcome.message || "Command completed.";
         if (outcome.stylePrompt || outcome.completion || outcome.referencePrompt || outcome.missingOperand ||
             outcome.clarification || (outcome.candidates?.length && outcome.choiceKey) || correctableEdit?.awaitingName) status="clarification";
-        else if (outcome.error) status="failed";
+        else if (outcome.error) {status="failed";failedStep=parts.length>1 ? full : undefined;}
         if (outcome.links) links.push(...outcome.links);
         if (outcome.referencePrompt) referencePrompt=outcome.referencePrompt;
         if (outcome.tradeGoldPrompt) tradeGoldPrompt=outcome.tradeGoldPrompt;
@@ -13969,7 +14111,7 @@ function initChartCommands() {
       input.readOnly=false;
       submit.disabled=false;
       if (completion) complete(completion);
-      else if (completedChart && !referencePrompt) {
+      else if (completedChart && !referencePrompt && status==="worked") {
         markUnanswered(false);
         input.placeholder="Add a series, edit this chart, or request a new one.";
         followupHint.textContent=input.placeholder;
@@ -13978,7 +14120,7 @@ function initChartCommands() {
         syncPrediction();
       }
     }
-    return {status,reason};
+    return {status,reason,failedStep};
   }
   form.querySelector('button[type="submit"]').disabled=false;
   updateSuggestions();
