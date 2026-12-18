@@ -35,6 +35,9 @@ function check(row,state){
  if(e.kind==='cumulative')return r.initialCumulative?.kind==='cumulativeGrowth' && r.initialCumulative.base===e.base ||
   c?.action==='anchoredPath' && c.kind==='cumulativeGrowth' && c.base===e.base && (implicit(c.series)||idOf(c.series)===e.id);
  if(e.kind==='preset')return r.preset?.kind==='headline' && r.preset.family==='pce';
+ if(e.kind==='dated')return r.parts.length===1 && c?.period?.[0]===e.start && c.period[1]===null &&
+   ((c.action==='guidedChart' && c.operation==='plot' && c.id===e.id) ||
+    (c.action==='range' && idOf(c.series)===e.id));
  if(e.kind==='plot'){
   if(e.ids.length===1){
    if(c?.action==='guidedChart' && c.operation==='plot')

@@ -37,6 +37,9 @@ test('reproduce a day, retain discoveries and allocate extra cases to failures',
   const read=dir=>JSON.parse(fs.readFileSync(path.join(dir,'state.json')));
   assert.deepEqual(read(a),read(b));
   assert.equal(run(a,'2026-12-18',360),undefined);
+  assert.equal(day.tested,360);
+  assert.equal(day.everyday.tested,288);
+  assert.equal(day.everyday.perMillion,+(day.everyday.newBugs*1e6/288).toFixed(2));
   assert.equal(day.perMillion,+(day.newBugs*1e6/day.tested).toFixed(2));
   assert.ok(Object.keys(day.byFamily).length>=34);
   const old=read(a);

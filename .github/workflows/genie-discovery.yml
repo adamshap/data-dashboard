@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/genie-discovery.yml
       - automation/tests/discover_requests.mjs
+      - automation/tests/everyday_requests.mjs
 permissions:
   contents: read
 concurrency:

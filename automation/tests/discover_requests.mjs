@@ -1,4 +1,5 @@
 // Additive discovery only. The release and fixed stress suites never import this file.
+import {everyday} from './everyday_requests.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -171,23 +172,30 @@ export function run(dir,day,size,site) {
   const pick=generator(day), recent=new Set(state.recent), fresh=new Set(), exact=new Set();
   const stats={day,revision:process.env.GITHUB_SHA||'local',tested:0,blocked:0,misses:0,
     newBugs:0,replayed:0,stillFailing:0,unverified:0,novel:0,byFamily:{}};
-  const hot=[],web=[],archived=[];
+  const hot=[],humanHot=[],web=[],archived=[];
+  stats.everyday={tested:0,misses:0,newBugs:0};
   stats.adaptive=0;
   for (const {item} of Object.values(state.bugs)) {
     if (item.source==='browser') {archived.push(item);continue;}
     const reason=probe(item);
     stats.replayed++;
     if (reason==='blocked') stats.unverified++;
-    else if (reason) {stats.stillFailing++;hot.push(item.slot);}
+    else if (reason) {stats.stillFailing++;(item.op==='everyday'?humanHot:hot).push(item.slot);}
   }
   function count(item,reason) {
     if (reason==='blocked') {stats.blocked++;return;}
     stats.tested++;
+    const human=item.op==="everyday";
+    if (human) stats.everyday.tested++;
     const row=stats.byFamily[item.family]??={tested:0,misses:0};
     row.tested++;
     if (reason) {
       row.misses++; stats.misses++;
-      if (record(state,item,reason,day)) stats.newBugs++;
+      if (human) stats.everyday.misses++;
+      if (record(state,item,reason,day)) {
+        stats.newBugs++;
+        if (human) stats.everyday.newBugs++;
+      }
     }
   }
   function choose(factory) {
@@ -208,12 +216,22 @@ export function run(dir,day,size,site) {
   }
   // Guaranteed broad sweep, then reserve at most one quarter for active weak spots.
   for (let i=0;i<size;i++) {
-    const targeted=i>=size*.75 && hot.length>0;
+    // Four everyday scenarios per stress probe. Cycle all 36 stress families.
+    const human=i%5!==0;
+    const focus=human?humanHot:hot;
+    const targeted=i>=size*.75 && focus.length>0;
     if (targeted) stats.adaptive++;
-    const slot=targeted ? hot[pick(hot.length)] : i%36;
-    const item=choose(()=>generate(slot,pick));
-    if (item) count(item,probe(item));
+    const slot=targeted ? focus[pick(focus.length)] : human ? 35+i%5 : (i/5)%36;
+    for (let attempt=0;attempt<12;attempt++) {
+      const item=human ? choose(()=>everyday(attempt ? 38+pick(2) : slot,pick)) ??
+        choose(()=>everyday(38+pick(2),pick)) : choose(()=>generate(attempt ? pick(36) : slot,pick));
+      if (!item) continue;
+      const reason=probe(item);
+      count(item,reason);
+      if (reason!=='blocked') break;
+    }
   }
+  if (stats.tested!==size) throw Error('Incomplete discovery sample');
   if (site) {
     const groups=[...new Set(reviewed.map(r=>r.group))].sort();
     const weak=[];
@@ -246,10 +264,12 @@ export function run(dir,day,size,site) {
   stats.perMillion=+(stats.newBugs*1e6/stats.tested).toFixed(2);
   state.recent=[...recent,...fresh].slice(-30000);
   state.runs.push(stats);
+  const human=stats.everyday;
+  human.perMillion=human.tested ? +(human.newBugs*1e6/human.tested).toFixed(2) : null;
   write(statePath,state);
-  const heading='# Chart Genie discovery\n\nNew unique failure signatures per million evaluated requests. Controls, blocked cases and replays are excluded. Each changed request counts once across viewports. These are potential bugs, not confirmed root causes.\n\n';
-  const table='Day (UTC) | Tested | New | New per million | Misses | Blocked | Replayed | Still failing | Unverified | Pending browser replay\n---|---:|---:|---:|---:|---:|---:|---:|---:|---:\n';
-  const line=r=>[r.day,r.tested,r.newBugs,r.perMillion,r.misses,r.blocked,r.replayed,r.stillFailing,r.unverified,r.waiting||0].join(' | ')+'\n';
+  const heading='# Chart Genie discovery\n\nNew unique failure signatures per million evaluated requests. Controls, blocked cases and replays are excluded. Each changed request counts once across viewports. Everyday tests use related economic series and conversational follow-ups. Other tests include stress mutations and browser checks. These are potential bugs, not confirmed root causes.\n\n';
+  const table='Day (UTC) | Everyday tested | Everyday new per million | Other tested | Total tested | New | New per million | Misses | Blocked | Replayed | Still failing | Unverified | Pending browser replay\n---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:\n';
+  const line=r=>[r.day,r.everyday?.tested??"-",r.everyday?.perMillion??"-",r.tested-(r.everyday?.tested||0),r.tested,r.newBugs,r.perMillion,r.misses,r.blocked,r.replayed,r.stillFailing,r.unverified,r.waiting||0].join(' | ')+'\n';
   const examples=Object.values(state.bugs).filter(b=>b.first===day).slice(0,20)
     .map(({item})=>'    '+JSON.stringify([item.family,item.base,item.text])).join('\n');
   fs.writeFileSync(path.join(dir,'README.md'),heading+table+state.runs.slice().reverse().map(line).join('')+
