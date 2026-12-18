@@ -52,7 +52,10 @@ function makeCase(family, choose) {
   const window = 2+choose(23), value = (5+choose(76))/10;
   switch (family) {
     case "plot":
-      return result(lead.trim(),lead+y+timed,out=>out.action==="range" && seriesMatches(out.series,a) && chartRange(out));
+      return result(lead.trim(),lead+y+timed,out=>out.action==="guidedChart"
+        ? out.operation==="plot" && out.id===a[0] && !out.analysis && !out.rate &&
+          (timed ? dateMatches(out.period?.[0],expectedDate) && out.period[1]===null : !out.period)
+        : out.action==="range" && seriesMatches(out.series,a) && chartRange(out));
     case "comparison":
       return result(compareJoin,lead+y+" "+compareJoin+" "+x+timed,out=>chartRange(out) &&
         (out.action==="compare" && pair(out) || out.action==="comparePriceBasis" && out.series.toLowerCase()==="gdp" &&

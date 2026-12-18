@@ -11839,7 +11839,8 @@ function checkChartResult(reply,command,proof) {
     for (const [i,id] of proof.ids.entries()) {
       const line=sets.find(d=>d.seriesId===id && !d.isAnalysis);
       if (!selected.includes(id) || !line) return inconclusiveChart("the requested series");
-      if (!line.data.some(Number.isFinite)) return inconclusiveChart("observations in the requested date range");
+      if (!line.data.some(Number.isFinite) && !proof.outsideWindow?.includes(id))
+        return inconclusiveChart("observations in the requested date range");
       if (proof.rates?.[i] && line.economicRate!==proof.rates[i]) return inconclusiveChart("the requested transformation");
       if (proof.types?.[i] && line.type!==proof.types[i]) return inconclusiveChart("the chart type");
     }
@@ -11953,8 +11954,6 @@ async function guidedChart(plan,input) {
   }
   if (operation==="plot") {
     const period=plan.yearToDate ? [String(new Date().getFullYear()),null] : plan.period;
-    if (period && data.series.find(s=>s.id===id)?.through<period[0])
-      return refuse("No observations are available for this period.");
     return plot(id,rate,{analysis:plan.analysis,period:period && chartDisplayBounds(period),
       openDates:period?.map(date=>!date)});
   }
@@ -13442,6 +13441,18 @@ async function executeChartCommand(input,prepared,proof={}) {
     }
     const dateWindow=command.months || command.period ? applyChartWindow(command) : null;
     proof.window=dateWindow?.displayed;
+    // A comparison can legitimately have one empty line before its series began.
+    // Require the explicit availability notice and verify the source observations independently.
+    if (dateWindow?.notice && proof.window) {
+      const [start,end]=proof.window;
+      proof.outsideWindow=items.filter(item=>{
+        if (!dateWindow.notice.includes(legendSeriesName(item)+" has data only for ")) return false;
+        const values=chartValuesFor(item,$("rate").value);
+        return values.some(Number.isFinite) && !values.some((v,i)=>
+          Number.isFinite(v) && data.dates[i]>=start && data.dates[i]<=end);
+      }).map(item=>item.id);
+      if (proof.outsideWindow.length===items.length) proof.outsideWindow=[];
+    }
     draw();renderSources();
     let note=dateWindow?.notice ? " "+dateWindow.notice : "";
     const shortLines=()=>next.filter(id=>{

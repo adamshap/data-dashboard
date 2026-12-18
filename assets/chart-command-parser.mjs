@@ -10482,6 +10482,9 @@ function coverageIntent(q) {
   }
   if (/^(?:sloos cre|cre lending standards|banks tightening (?:cre|commercial real estate) (?:loan )?standards)$/.test(term))
     return many(["drtscrel", "sublpdrcsc", "sublpdrcsn", "sublpdrcsm"]);
+  if (/^coffee prices?$/.test(term)) return;
+  if (/^(?:make a chart showing )?retail sales and industrial production$/.test(term))
+    return many(["real_retail", "industrial_production"]);
   const id = names.get(clean(term));
   if (id && (date || !previous.has(id) || id === "tfp" || id === "tfp_util")) return plot(id);
 }
