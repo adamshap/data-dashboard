@@ -64,6 +64,23 @@ SNAPSHOT = """async text => {
             return lines.length===1 ? lines[0].label : lines.map(l=>l.label).join()==="CPI,PCE";
         })(),
         selected, rendered: rendered.map(line => line.seriesId),
+        // Check the renderer, not just the selected menu options. Run only in replay.
+        renderProblem: (() => {
+            if (reply.error || reply.completion || reply.choiceKey || calculatorView) return null;
+            const active=treasuryCurveChart || recessionChart || chart;
+            if (!active?.data?.datasets?.length) return "missing chart";
+            for (const line of active.data.datasets) {
+                if (!Array.isArray(line.data)) return "missing dataset";
+                if (line.data.some(v=>typeof v==="number" ? !Number.isFinite(v) :
+                    typeof v?.y==="number" && !Number.isFinite(v.y))) return "nonfinite chart value";
+                if (!line.seriesId || line.isAnalysis || !line.rawValues) continue;
+                if (line.data.length!==line.rawValues.length) return "misaligned raw series";
+                if (line.yAxisID && !active.scales[line.yAxisID]) return "missing series axis";
+            }
+            return null;
+        })(),
+        plottedRates: Object.fromEntries(rendered.filter(d=>d.seriesId && !d.isAnalysis && d.economicRate)
+            .map(d=>[d.seriesId,d.economicRate])),
         axes: rendered.map(line => line.yAxisID),
         stackMeans: rendered.filter(line => line.stack === "contributions").map(line => {
             const observed = line.data.filter(Number.isFinite);
@@ -124,6 +141,8 @@ SNAPSHOT = """async text => {
 
 
 def check_result(result, expected):
+    if result.get("renderProblem"):
+        return result["renderProblem"]
     statements = {
         "series": (sorted(result["selected"]) == sorted(expected.get("series", []))
                    and set(result["rendered"]) == set(expected.get("series", []))),
@@ -141,7 +160,9 @@ def check_result(result, expected):
                        == sorted([key] for key in expected.get("transformed", {}).get("ids", [])),
         "analysis": any(all(item.get(key) == value for key, value in expected.get("analysis", {}).items())
                         for item in result["analyses"]),
-        "rates": all(result["rates"].get(key) == value for key, value in expected.get("rates", {}).items()),
+        "rates": all(result["rates"].get(key) == value and
+                     result.get("plottedRates", {}).get(key, value) == value
+                     for key, value in expected.get("rates", {}).items()),
         "styles": result["styles"] == expected.get("styles"),
         "gridHidden": result["gridHidden"] == expected.get("gridHidden"),
         "scatterGrowthX": result.get("scatterGrowthX") == expected.get("scatterGrowthX"),
@@ -303,10 +324,20 @@ def run_case(page, case, url, *, live=False):
             sessionStorage.clear();
         }""")
     open_chart(page, url, live=live)
-    for request in case.get("setup", []):
+    steps = case.get("setup", [])
+    checks = case.get("verifySteps")
+    if checks is not None and len(checks) != len(steps):
+        raise ValueError("Each conversation step needs a matching expectation")
+    for index, request in enumerate(steps):
         setup = page.evaluate(SNAPSHOT, request)
         if setup["error"] or setup["clarifies"]:
             return "miss", "setup did not complete", setup["error"] or request
+        if setup.get("renderProblem"):
+            return "miss", f"step {index + 1}: {setup['renderProblem']}", request
+        if checks is not None:
+            problem = check_result(setup, checks[index])
+            if problem:
+                return "miss", f"step {index + 1}: {problem}", request
 
     if case.get("checkSpfSuggestion"):
         field = page.locator("#chart-command")
@@ -360,7 +391,12 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly &&
             treasuryCurveQuery?.mode==='impliedPath' && treasuryCurveChart?.canvas.getClientRects().length""",
             timeout=15_000)
+    state = """() => JSON.stringify([selected, chartRates, chartStyles, chartAnalysis,
+        $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
+    prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, case["request"])
+    if prior is not None and prior != page.evaluate(state):
+        return "miss", "clarification changed the existing chart", case["request"]
     if case.get("checkOutlookBars"):
         after_history = page.evaluate("() => [briefingView?.model.dates,briefingView?.model.lines]")
         if before_history != after_history:
@@ -1256,6 +1292,8 @@ def main():
                 if problem:
                     failures[(case["group"], problem)].append({
                         "viewport": viewport, "request": case["request"], "detail": detail,
+                        # Replay the reviewed oracle including setup, never infer success from failed output.
+                        "replay": case,
                     })
             context.close()
     lines = ["### Chart Genie request replay", "",

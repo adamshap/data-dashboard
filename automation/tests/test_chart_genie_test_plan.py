@@ -1,5 +1,8 @@
 import unittest
-from chart_genie_test_plan import select_cases
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from chart_genie_test_plan import select_cases, load_cases
 
 
 class PlanTests(unittest.TestCase):
@@ -34,6 +37,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(select_cases(self.cases, groups=["prices"])), 5)
         with self.assertRaises(ValueError):
             select_cases(self.cases, groups=["typo"])
+
+    def test_replay_report_retains_setup_and_oracle(self):
+        with TemporaryDirectory() as tmp:
+            report = Path(tmp)/"replay.json"
+            case = dict(group="history", setup=["plot CPI"], request="hide gridlines",
+                        result={"gridHidden": True})
+            report.write_text(json.dumps({"replay":[case],"failures":[{"detail":"wrong"}]}))
+            self.assertEqual(load_cases(report)[0], [case])
+            report.write_text('{"replay":[]}')
+            with self.assertRaises(ValueError):
+                load_cases(report)
 
     def test_full_never_samples(self):
         self.assertEqual(select_cases(self.cases), self.cases)

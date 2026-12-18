@@ -11642,7 +11642,7 @@ function economicChartRequest(input) {
   const monthPeriod=date && ChartCommands.bounds([date,date]);
   if (monthPeriod) q=leading ? q.slice(leading[0].length) : q.slice(0,trailing.index);
   const transformations=[
-    ["year",/\b(?:year over year|yoy|12 month|year on year)\b/g],
+    ["year",/\b(?:year over year|yoy|12 month|year on year|annual(?= (?:inflation|(?:headline |core )?(?:cpi|pce) inflation)))\b/g],
     ["monthly",/\b(?:month over month|m\/m|mom|one month|1 month)\b/g],
     ["three",/\b3 month annualized\b/g],["six",/\b6 month annualized\b/g]
   ];
@@ -11685,7 +11685,7 @@ function economicChartRequest(input) {
 }
 
 // Verify the rendered datasets separately from the parser's success message.
-function chartMismatch(plan,datasets,start,dateWindow) {
+function chartMismatch(plan,datasets,start,dateWindow,end) {
   const ids=plan.broadTopics;
   if (!ids) return;
   if (datasets.length!==ids.length) return "series";
@@ -11695,8 +11695,8 @@ function chartMismatch(plan,datasets,start,dateWindow) {
     if (plan.rate && line.economicRate!==plan.rate) return "rate";
     if (!line.data.some(Number.isFinite) && !dateWindow?.unavailableIds.includes(id)) return "observations";
   }
-  const expectedStart=dateWindow?.displayed?.[0] || plan.period?.[0];
-  if (expectedStart && start?.slice(0,4)!==String(expectedStart).slice(0,4)) return "dates";
+  const bounds=dateWindow?.displayed || plan.period;
+  if (bounds && bounds.some((bound,i)=>bound && !(i?end:start)?.startsWith(String(bound)))) return "dates";
 }
 
 const genieMissKey="genie-regressions-v1";
@@ -11720,9 +11720,28 @@ function requestWording(text) {
     .replace(/\b(CPI|PCE) (?:price increases|price growth)\b/gi,"$1 inflation")
     .replace(/(?:,\s*|\s+)(?:and (?:after that|next)|after that|followed by|and finally|next up),?\s+(?=(?:add|plot|show|hide|remove|make|move|set|change|switch|shade|start|end|zoom)\b)/gi,"; ");
 }
+// Refuse to guess between incompatible instructions before changing the active chart.
+function chartConflict(text) {
+  if (!text || /["“”=]|\b(?:title|label|rename|caption|annotate|called|name)\b/i.test(text)) return;
+  const span=text.match(/\b(?:from|between)\s+((?:18|19|20)\d\d(?:-\d\d)?)\s+(?:and|to|through|until)\s+((?:18|19|20)\d\d(?:-\d\d)?)\b/i);
+  if (span && (span[1].length===4?span[1]+"-01":span[1])>(span[2].length===4?span[2]+"-12":span[2]))
+    return "The start date is after the end date. Which date range should I use?";
+  if (!/\bor\b/i.test(text)) return;
+  const q=text.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/\s+/g," ");
+  if (/\b(?:line|bar)(?: chart| graph)? or (?:a )?(?:bar|line)(?: chart| graph)?\b/.test(q) &&
+      /\bline\b/.test(q) && /\bbar\b/.test(q)) return "Which chart type do you want? Choose a line or bar chart.";
+  if (/\b(?:monthly|month over month|mom|m\/m) or (?:annual|year over year|yoy|12 month)\b|\b(?:annual|year over year|yoy|12 month) or (?:monthly|month over month|mom|m\/m)\b/.test(q))
+    return "Which change do you want? Choose month over month or year over year.";
+}
 function economicChoice(text) {
-  if (!/expectation|expected inflation|underlying|excluding food|core price/i.test(text)) return;
+  if (!/expectation|expected inflation|underlying|excluding food|core price|\bor\b/i.test(text)) return;
   const subject=text.trim().replace(/^(?:show|plot|chart|graph)(?: me)? (?:the )?/i,"").replace(/[.?!]$/,"");
+  if (/^(?:cpi or pce|pce or cpi)(?: inflation)?$/i.test(subject))
+    return {action:"catalogSeriesChoice",reason:"Which inflation measure?",candidates:["cpi","headline"],
+      choiceLabels:{cpi:"CPI",headline:"PCE"}};
+  if (/^spf (?:five|5)[ -]?(?:year|yr|y)(?:[ -]ahead)? (?:cpi or pce|pce or cpi)(?: inflation)? expectations?$/i.test(subject))
+    return {action:"catalogSeriesChoice",reason:"Which five-year SPF measure?",candidates:["exp_spf_cpi_5","exp_spf_pce_5"],
+      choiceLabels:{exp_spf_cpi_5:"SPF CPI",exp_spf_pce_5:"SPF PCE"}};
   if (/^(?:five|5)[ -]?(?:y|yr|year)s?(?: ahead)? (?:expected inflation|inflation expectations?) from a survey$/i.test(subject))
     return {action:"catalogSeriesChoice",reason:"Which five-year inflation expectation?",
       candidates:["exp_ny_5","exp_spf_cpi_5","exp_spf_pce_5"],choiceLabels:{exp_ny_5:"New York Fed",exp_spf_cpi_5:"SPF CPI",exp_spf_pce_5:"SPF PCE"}};
@@ -11756,6 +11775,17 @@ function regressionExample(input) {
   // Only retain requests made entirely of known economic terms; discard names, numbers and free text.
   const request=input.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/[().,?!]/g," ").replace(/\s+/g," ").trim();
   if (request.length>160) return;
+  const conflict=chartConflict(request);
+  if (conflict && /^(?:show |plot )?(?:monthly or year over year (?:cpi|pce) inflation|(?:cpi|pce) as a line or a bar chart)$/.test(request))
+    return {group:"Local chart regressions",request,clarification:{question:conflict,choices:[]}};
+  // Store only canonical public identifiers for exact, unique catalog requests.
+  // User-defined names, arbitrary prose and the failed chart output never become an oracle.
+  if (typeof data!=="undefined" && data?.series && /^(?:show |plot |chart |graph )?[a-z][a-z_0-9]{2,38}$/.test(request)) {
+    const code=request.replace(/^(?:show|plot|chart|graph) /,"");
+    const matches=data.series.filter(s=>s.code?.toLowerCase()===code && /^[A-Z][A-Z0-9_]{2,38}$/.test(s.code));
+    if (matches.length===1 && !["cpi","pce","gdp"].includes(code))
+      return {group:"Local public code regressions",request:matches[0].code,result:{series:[matches[0].id]}};
+  }
   const additional=additionalRegression(request);
   if (additional) return additional;
   if (!request.split(" ").every(word=>
@@ -11851,7 +11881,8 @@ function checkChartResult(reply,command,proof) {
   if (!sets) return proof?.ids?.length ? inconclusiveChart("the chart display") : reply;
   if (sets.some(d=>!d || !d.data || typeof d.data.length!=="number")) return inconclusiveChart("the plotted data");
   if (active!==chart || scatterView) {
-    if (!sets.length || !sets.some(set=>set.data.length)) return inconclusiveChart("the plotted observations");
+    if (!sets.some(set=>set.data.some(point=>Number.isFinite(point) ||
+        (Number.isFinite(point?.y) && point.x!=null)))) return inconclusiveChart("the plotted observations");
     return reply;
   }
   if (action==="clear" && chartAnalysis.length) return inconclusiveChart("removing overlays");
@@ -11870,6 +11901,8 @@ function checkChartResult(reply,command,proof) {
       if (!selected.includes(id) || !line) return inconclusiveChart("the requested series");
       if (!line.data.some(Number.isFinite) && !proof.unavailableIds?.includes(id))
         return inconclusiveChart("observations in the requested date range");
+      if (line.rawValues && line.rawValues.length!==line.data.length)
+        return inconclusiveChart("the observation alignment");
       if (proof.rates?.[i] && line.economicRate!==proof.rates[i]) return inconclusiveChart("the requested transformation");
       if (proof.types?.[i] && line.type!==proof.types[i]) return inconclusiveChart("the chart type");
     }
@@ -11992,8 +12025,10 @@ async function guidedChart(plan,input) {
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
   const text=requestWording(input);
+  const conflict=chartConflict(text);
+  if (conflict) return {error:conflict,clarification:true,keepChart:true,noSuggestions:true};
   const choice=text && economicChoice(text);
-  if (choice && data) return runChartCommandOnce(text,choice);
+  if (choice && data) return runChartCommandOnce("",{...choice,choiceInput:text});
   const reply=await dispatchChartRequest(text,prepared);
   return checkChartResult(reply,prepared);
 }
@@ -12005,9 +12040,9 @@ async function dispatchChartRequest(input,prepared) {
       const expected={...plan,broadTopics:[...plan.broadTopics],period:plan.period?.slice(),rate:plan.rate||"reported"};
       const outcome=await runChartCommandOnce("",plan);
       if (outcome.error || outcome.clarification || outcome.candidates?.length) return outcome;
-      const mismatch=chartMismatch(expected,chart?.data.datasets||[],$("start").value,outcome.dateWindow);
+      const mismatch=chartMismatch(expected,chart?.data.datasets||[],$("start").value,outcome.dateWindow,$("end").value);
       if (mismatch) {
-        const issue={series:"series",rate:"growth rate",dates:"start date",observations:"available observations"}[mismatch];
+        const issue={series:"series",rate:"growth rate",dates:"date range",observations:"available observations"}[mismatch];
         return {error:"I couldn't verify the "+issue+" for this chart. Please check the measure or date range."};
       }
       return outcome;
@@ -12710,10 +12745,10 @@ async function executeSubmittedChartCommand(input,prepared) {
     input="";
   }
   if (command?.action==="catalogSeriesChoice") {
-    const key="catalog:"+input.toLowerCase();
+    const key="catalog:"+(command.choiceInput || input).toLowerCase();
     let id=commandChoiceOverrides?.get(key);
     const all=command.candidates.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
-    const candidates=typeof commandChoiceReducer==="function" ? commandChoiceReducer(all,input) : all;
+    const candidates=!command.choiceInput && typeof commandChoiceReducer==="function" ? commandChoiceReducer(all,input) : all;
     if (!id && candidates.length===1) id=candidates[0].id;
     if (!id || !command.candidates.includes(id)) {
       return {error:command.reason,candidates,choiceKey:key,

@@ -34,6 +34,13 @@ assert.equal(rows()[1].result.series[0],"exp_spf_cpi_5_5");
 queue("Alex private@example.org CPI inflation");idle();
 assert.equal(rows().length,2);
 assert(!saved.includes("Alex"));
+context.data={series:[{id:"real_gdp",code:"GDPC1"},{id:"example",code:"DUP"},{id:"other",code:"DUP"}]};
+queue("plot GDPC1");idle();
+assert(rows().some(row=>row.request==="GDPC1" && row.result.series[0]==="real_gdp"));
+const cleanStorage=saved;
+for (const q of ["plot DUP","plot GDPC1 for Alice","my private chart","name it GDPC1"]) {
+  queue(q);idle();assert.equal(saved,cleanStorage);
+}
 saved="bad JSON";
 assert.equal(rows().length,0);
 context.localStorage.setItem=()=>{throw Error("quota");};
@@ -49,6 +56,17 @@ vm.runInNewContext(source.slice(source.indexOf("function inconclusiveChart("),so
 const ok={message:"OK"};
 const verify=(command,proof)=>state.checkChartResult(ok,command,proof);
 assert.equal(verify({action:"range"},{ids:["cpi"]}),ok);
+assert(verify({action:"range"},{ids:["core"]}).verificationFailed);
+assert.equal(check({...expected,period:["2015-03","2025-11"]},lines,"2015-01",null,"2025-11"),"dates");
+assert.equal(check({...expected,period:["2015-03","2025-11"]},lines,"2015-03",null,"2025-12"),"dates");
+assert.equal(context.chartConflict('set title to "from 2025 to 2010"'),undefined);
+assert.equal(context.chartConflict("compare monthly CPI and year-over-year PCE"),undefined);
+assert.equal(context.chartConflict("compare 2020 and 2010"),undefined);
+assert.equal(context.chartConflict("plot CPI from 2021-04 to 2021-02")?.startsWith("The start date"),true);
+state.treasuryCurveQuery={mode:"nominal"};
+state.treasuryCurveChart={data:{datasets:[{data:[null,{x:1,y:NaN}]}]}};
+assert(verify({action:"treasuryCurve"}).verificationFailed);
+state.treasuryCurveQuery=null;
 const comparison={action:"compare"}, partial={ids:["cpi","core_cpi"],unavailableIds:["core_cpi"]};
 const missingCore={...lines[1],data:[null,null]};
 state.chart.data.datasets=[lines[0],missingCore];
@@ -118,5 +136,45 @@ assert.equal(fixture("hide gridlines").checkGridlines,"zeroOnly");
       }
     }
   }
+}
+// Reference calculations are deliberately independent of the display algorithms.
+{
+  const {transform}=vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../../assets/chart-commands.js"),"utf8")+"\nChartCommands");
+  const {fit}=require("../../assets/scatter-chart.js");
+  const close=(actual,expected)=>{
+    if (expected===null) assert.equal(actual,null);
+    else assert(Number.isFinite(actual) && Math.abs(actual-expected)<1e-8*Math.max(1,Math.abs(expected)),
+      "Numeric mismatch "+actual+" vs "+expected);
+  };
+  const input=Array.from({length:121},(_,i)=>i===53?null:Math.sin(i/5)*4+i/40);
+  const other=input.map((_,i)=>i===68?null:i%13-6);
+  const ops={subtract:(a,b)=>a-b,add:(a,b)=>a+b,multiply:(a,b)=>a*b,divide:(a,b)=>b===0?null:a/b};
+  for (const [kind,op] of Object.entries(ops)) {
+    const out=transform({kind},input,input,other);
+    input.forEach((a,i)=>close(out[i],a===null||other[i]===null?null:op(a,other[i])));
+  }
+  for (const window of [2,3,4,6,12,24,36]) {
+    const avg=transform({kind:"rolling",window},input,input);
+    const median=transform({kind:"rollingMedian",window},input,input);
+    for (let i=0;i<input.length;i++) {
+      const xs=input.slice(Math.max(0,i+1-window),i+1).sort((a,b)=>a-b);
+      const valid=xs.length===window && !xs.includes(null);
+      close(avg[i],valid?xs.reduce((a,b)=>a+b,0)/window:null);
+      close(median[i],valid?(xs[Math.floor((window-1)/2)]+xs[Math.floor(window/2)])/2:null);
+    }
+  }
+  // Compare the renderer's online least-squares fit with a two-pass estimate.
+  const sum=xs=>xs.reduce((a,b)=>a+b,0);
+  for (const n of [3,8,24,120,500]) for (const beta of [-2.25,0,0.035,3]) {
+    const points=Array.from({length:n},(_,i)=>({x:i-5,y:17+beta*i+Math.cos(i)}));
+    const xbar=sum(points.map(p=>p.x))/n, ybar=sum(points.map(p=>p.y))/n;
+    const slope=sum(points.map(p=>(p.x-xbar)*(p.y-ybar)))/sum(points.map(p=>(p.x-xbar)**2));
+    const intercept=ybar-slope*xbar;
+    const r2=1-sum(points.map(p=>(p.y-intercept-slope*p.x)**2))/sum(points.map(p=>(p.y-ybar)**2));
+    const result=fit(points);
+    close(result.slope,slope);close(result.intercept,intercept);close(result.r2,r2);
+    for (const {x,y} of result.endpoints) close(y,slope*x+intercept);
+  }
+  assert.equal(fit([{x:1,y:1},{x:1,y:2},{x:1,y:3}]),null);
 }
 console.log("Command wording, step boundaries, clarification, plot verification and local test generation passed.");

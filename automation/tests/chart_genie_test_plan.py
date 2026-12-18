@@ -46,6 +46,12 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
 def load_cases(path, *, quick=False, base="HEAD^", groups=()):
     path = Path(path).resolve()
     cases = json.loads(path.read_text(encoding="utf-8"))
+    # Parallel replay reports carry only the reviewed cases that failed. Their
+    # original expected results and setup remain authoritative on the next run.
+    if isinstance(cases, dict):
+        if quick or not isinstance(cases.get("replay"), list) or not cases["replay"]:
+            raise ValueError("Use a nonempty replay report without --quick")
+        cases = cases["replay"]
     previous, affected = None, set()
     if quick and not groups:
         root = Path(__file__).resolve().parents[2]

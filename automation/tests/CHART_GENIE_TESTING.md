@@ -59,6 +59,19 @@ These are parser checks. Replay representative failures through the browser
 with the reviewed request suite to verify the selected data and displayed dates.
 The default five-million-request suite still runs independently.
 
+## Conversation and failure replay
+
+A reviewed conversation can set `verifySteps` to a list of expectations, one
+per setup request. The runner checks them before the next edit. With
+`preserveChart` enabled, a clarification must leave the current series, observations,
+styles, analysis, dates and rates unchanged.
+
+Parallel browser reports contain a deduplicated `replay` list. Supply a failed
+report directly to `--cases` to reproduce the original requests, setup and
+expected results. A passing report cannot masquerade as a successful empty run.
+Keep locally exported cases private until their text and expectations are reviewed.
+Never promote a failed chart's output to the expected result.
+
 ## Failure handling
 
 Expected clarifications, refusals, correct charts and misses have separate counts.

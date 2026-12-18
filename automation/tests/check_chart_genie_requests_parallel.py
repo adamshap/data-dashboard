@@ -40,7 +40,15 @@ def main():
             for viewport, values in report["counts"].items():
                 counts.setdefault(viewport, Counter()).update(values)
             groups.extend(report["groups"])
+    # Keep a deduplicated --cases fixture inside the existing CI report artifact.
+    # Both viewport failures can refer to the same conversation.
+    replay = {}
+    for failure in failures:
+        case = failure.pop("replay", None)
+        if case:
+            replay[json.dumps(case, sort_keys=True)] = case
     args.output.write_text(json.dumps({"selection": selection, "counts": counts, "groups": groups,
+                                      "replay": list(replay.values()),
                                       "failures": failures}, indent=2) + "\n",
                            encoding="utf-8")
     lines = ["### Chart Genie request replay", "",
