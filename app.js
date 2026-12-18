@@ -2211,6 +2211,10 @@ function legendRateLabel(s,rate) {
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
 }
 const contributionBreakdowns={
+  coreGoods:{label:"Core goods PCE",total:"core_goods",groups:["durables","other"]},
+  cpiGoods:{label:"Goods CPI",family:"CPI",barsOnly:true,groups:["saf1","sace","other"]},
+  cpiCoreGoods:{label:"Core goods CPI",family:"CPI",total:"cpi_core_goods",groups:["seta01","seta02","saa","other"]},
+  cpiSupercore:{label:"Supercore CPI",family:"CPI",barsOnly:true,groups:["sam2","setd","other"]},
   gdp:{label:"Real GDP",total:"real_gdp",groups:["consumption","investment","government","net_exports"]},
   cpiHeadline:{label:"Headline CPI",total:"cpi",family:"CPI",groups:["housing","supercore","core_goods","food_energy"]},
   cpiCore:{label:"Core CPI",total:"core_cpi",family:"CPI",groups:["housing","supercore","core_goods"]},
@@ -3344,7 +3348,34 @@ const directSeriesLabelsPlugin={
     ctx.restore();
   }
 };
+function updateContributionMenu(menu) {
+  const parts=chartSeries().filter(s=>s.contribution_scope);
+  const scope=parts[0]?.contribution_scope;
+  const scopes=contributionBreakdowns[scope]?.family==="CPI"
+    ? ["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods"]
+    : ["headline","core","supercore","goods","coreGoods"];
+  const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===scope)
+    && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery;
+  menu.parentElement.hidden=!visible;
+  if (!visible) return;
+  menu.selectedIndex=scopes.indexOf(scope);
+  menu.onchange=async ()=>{
+    const before=captureChartEdit();
+    const target=scopes[menu.selectedIndex], rate=selectedSeriesRate(parts[0],"series");
+    menu.disabled=true;
+    try {
+      const reply=await showContributions({target,rate},"replace");
+      if (!reply.error) rememberChartEdit(before);
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    } finally {
+      menu.disabled=false;
+      updateContributionMenu(menu);
+    }
+  };
+}
 function draw() {
+  const menu=chartGenie && $("contribution-basket");
+  if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
   if (chartGenie && (drawBriefing() || drawScatter())) {
     rememberViewPreferences();
@@ -8607,7 +8638,7 @@ async function showContributions(command,intent) {
   const parts=pickedPart ? [pickedPart] : groups.map(group=>candidates.find(s=>contributionGroup(s)===group));
   if (!parts.length || parts.some(s=>!s)) return {error:"Choose the categories listed under Contributions to "+config.label+"."};
   const total=config.total || scope;
-  const defaultLines=scope==="supercore" || command.component || pickedPart || command.barsOnly ? [] : [total];
+  const defaultLines=config.barsOnly || scope==="supercore" || command.component || pickedPart || command.barsOnly ? [] : [total];
   const partIds=parts.map(s=>s.id);
   const rate=scope==="gdp" ? "three" : horizons.includes(command.rate) ? command.rate : "year";
   const requested=command.overlaySeries ? chartOverlayList(command.overlaySeries,snapshot.series,total) : [];

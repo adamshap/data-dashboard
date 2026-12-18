@@ -2167,7 +2167,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .canvas-wrap.scatter-active { height:clamp(390px,48vw,545px); margin-top:.45rem; }
 .canvas-wrap.spf-outlook { height: clamp(320px, 34vw, 430px); }
 .canvas-wrap.spf-outlook ~ .range-group { display: none; }
-.range-options .presets[hidden] { display: none !important; }
+#basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section:has(> #treasury-curve.implied-path:not([hidden])) >
   :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint) {
@@ -2505,6 +2505,8 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
   .command-label { font-size: 14px; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
+  body[data-dashboard="genie"] .range-options:has(#basket-control:not([hidden])) { flex-wrap: wrap; }
+  #basket-control { flex-basis: 100%; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
   body[data-dashboard="genie"] .range-options .presets {
     flex: 1 1 auto;

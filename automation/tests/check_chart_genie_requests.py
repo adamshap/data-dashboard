@@ -461,6 +461,16 @@ def run_case(page, case, url, *, live=False):
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, None if case.get("toolButton") else case["request"])
+    if family := case.get("checkContributionMenu"):
+        menu = page.locator("#contribution-basket")
+        scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
+                  if family == "CPI" else ["core", "supercore", "goods", "coreGoods", "headline"])
+        for label, scope in zip(["Core", "Supercore", "Goods", "Core goods", "Headline"], scopes):
+            menu.select_option(label=label, timeout=4000)
+            page.wait_for_function("""scope => !document.querySelector('#contribution-basket').disabled &&
+                chartSeries().filter(s=>s.contribution_scope===scope).length===contributionBreakdowns[scope].groups.length &&
+                chart.data.datasets.filter(d=>d.stack==='contributions' && d.data.some(Number.isFinite)).length===
+                contributionBreakdowns[scope].groups.length""", arg=scope, timeout=5000)
     if case.get("checkMultiplePaths"):
         links = page.locator("#treasury-curve-source a").evaluate_all("items=>items.map(item=>item.href)")
         if "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" not in links:

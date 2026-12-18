@@ -94,6 +94,9 @@
                 <button type="button">Quarterly inflation calculator</button>
                 <button type="button">Okun’s law calibrator</button>
                 <h3>Preset charts</h3>
+                <button type="button" data-request="Show all contributions to GDP">GDP contributions</button>
+                <button type="button" data-request="Contributions to headline PCE">PCE contributions</button>
+                <button type="button" data-request="Contributions to headline CPI">CPI contributions</button>
                 <button type="button" data-request="Show me the CPI trend bar chart">CPI trend bar chart</button>
                 <button type="button" data-request="Show me the PCE trend bar chart">PCE trend bar chart</button>
                 <button type="button">CPI and PCE with forecasts</button>
@@ -178,6 +181,12 @@
             </select></label
           >
           <div class="range-options">
+            <label id="basket-control" hidden>Contributions to
+              <select id="contribution-basket">
+                <option>Headline</option><option>Core</option><option>Supercore</option>
+                <option>Goods</option><option>Core goods</option>
+              </select>
+            </label>
             <div class="presets" aria-label="Chart date range">
               <button data-years="1" aria-pressed="false">1Y</button
               ><button data-years="2" aria-pressed="false">2Y</button
