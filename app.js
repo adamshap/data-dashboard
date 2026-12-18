@@ -9946,7 +9946,15 @@ function treasuryTenor(value) {
   return value.endsWith("mo") ? number/12 : number;
 }
 
-function pathCommand(input) {
+async function pathCommand(input,prepared) {
+  const active=treasuryCurveQuery?.mode==="impliedPath";
+  const comparison=prepared?.action==="pathComparison" ? prepared :
+    (active || /\bpath\b/i.test(input)) && await parserCall("pathComparison",input,active);
+  if (comparison) {
+    const base=active && !treasuryCurveQuery.history ? treasuryCurveQuery : {};
+    return {...base,mode:"impliedPath",history:false,futures:false,months:comparison.months ?? 1,
+      days:comparison.days,asOf:comparison.asOf};
+  }
   const q=input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/[-‐‑–—]/g," ")
     .replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the )+/,"").trim();
   if (/^(?:market implied (?:(?:fed|policy|fed funds|interest rate) )?path|(?:fed |federal )?funds path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
@@ -9958,19 +9966,7 @@ function pathCommand(input) {
   }
   if (/^(?:over time|history)$/.test(q)) return {...base,history:true};
   if (/^add (?:the )?(?:fomc projections|sep dots)$/.test(q)) return {...base,sep:true};
-  const ago=q.match(/^(?:compare (?:with|to)|vs\.?|versus) (a|one|two|three|six|twelve|\d{1,3}) (month|year)s? ago$/);
-  if (ago) {
-    const count=({a:1,one:1,two:2,three:3,six:6,twelve:12})[ago[1]] ?? Number(ago[1]);
-    return {...base,months:count*(ago[2]==="year"?12:1),asOf:null};
-  }
-  const exact=q.match(/^(?:as of|compare with|compare to|vs\.?|versus) (\d{4}) (\d{2}) (\d{2})$/);
-  if (exact) return {...base,asOf:exact.slice(1).join("-")};
-  const as=q.match(/^(?:as of|compare with|compare to) ([a-z]+) (\d{4})$/);
-  if (as) {
-    const m="january february march april may june july august september october november december".split(" ")
-      .findIndex(name=>name===as[1] || name.slice(0,3)===as[1]);
-    if (m>=0) return {...base,asOf:as[2]+"-"+String(m+1).padStart(2,"0")};
-  }
+
 }
 
 function pathSeriesStyle(dataset,style={}) {
@@ -10065,7 +10061,7 @@ function editImpliedPath(command) {
     return fail("The rate path uses lines for yearly averages.");
   if (!["color","linePattern","deselect"].includes(command.action)) return;
   const aliases=query.history ? [["1 year ahead"],["2 years ahead"]] :
-    [["latest","current","today"],["prior","previous","comparison",...(query.months===1&&!query.asOf?["month ago","last month"]:[])],
+    [["latest","current","today"],["prior","previous","comparison",...(query.months===1&&!query.days&&!query.asOf?["month ago","last month"]:[])],
      ["fed funds","fed funds rate","effr","dot"],["fomc","sep","dots"]];
   const targets=instance.data.datasets.map((dataset,i)=>({dataset,label:dataset.label,aliases:aliases[i],i}))
     .filter(t=>!t.dataset.hidden);
@@ -10104,13 +10100,17 @@ async function showImpliedPath(query) {
   } catch { return {error:"I couldn't load the New York Fed path or requested comparison.",keepChart:true}; }
   const {daily,monthly,effr}=source, latest=daily.at(-1), day=latest[0];
   const target=new Date(day);
-  target.setUTCDate(1);
-  target.setUTCMonth(target.getUTCMonth()-query.months+1);
-  target.setUTCDate(0);
-  target.setUTCDate(Math.min(target.getUTCDate(),Number(day.slice(-2))));
+  if (query.days) target.setUTCDate(target.getUTCDate()-query.days);
+  else {
+    // Clamp to the final day of shorter months.
+    target.setUTCDate(1);
+    target.setUTCMonth(target.getUTCMonth()-query.months+1);
+    target.setUTCDate(0);
+    target.setUTCDate(Math.min(target.getUTCDate(),Number(day.slice(-2))));
+  }
   const cutoff=query.asOf ? (query.asOf.length===7 ? query.asOf+"-31" : query.asOf) : target.toISOString().slice(0,10);
   const maxDate=daily.at(-2)[0];
-  if (query.asOf?.length===10 && (!Number.isFinite(Date.parse(cutoff)) ||
+  if (query.asOf==="invalid" || query.asOf?.length===10 && (!Number.isFinite(Date.parse(cutoff)) ||
       new Date(cutoff).toISOString().slice(0,10)!==cutoff))
     return {error:"Choose a valid comparison date.",keepChart:true,noSuggestions:true};
   const prior=daily.findLast(r=>r[0]<=cutoff);
@@ -10152,7 +10152,7 @@ async function showImpliedPath(query) {
     const ends=lines.map((l,i)=>({i,y:y.getPixelForValue(l.data[10])})).sort((a,b)=>a.y-b.y);
     if (!datasets[0].hidden && !datasets[1].hidden) ends[0].y=Math.min(ends[0].y,ends[1].y-17);
     for (const p of ends) {
-      const prefix=p.i?(query.months===1&&!query.asOf?"Month ago":"Prior"):"Latest";
+      const prefix=p.i?(query.months===1&&!query.days&&!query.asOf?"Month ago":"Prior"):"Latest";
       const date=new Date(lines[p.i].label).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"2-digit",timeZone:"UTC"});
       if (datasets[p.i].hidden || p.y<a.top-4 || p.y>a.bottom+4) continue;
       ctx.fillStyle=datasets[p.i].borderColor;
@@ -12374,7 +12374,7 @@ async function dispatchChartRequest(input,prepared) {
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
     await prepareChartRequests();
-    const path=typeof input==="string" && pathCommand(input);
+    const path=typeof input==="string" && await pathCommand(input,prepared);
     if (!path && treasuryCurveQuery?.mode==="impliedPath") {
       const command=chartGridlineRequest(input) || chartAxisFontRequest(input) || ChartCommands.chartLabelRequest(input) || prepared || await interpretChartGenie(input);
       const edit=editImpliedPath(command);
@@ -14576,7 +14576,10 @@ function initChartCommands() {
     const chartLabel=resolvedScatterAxis ? null : ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
     const normalized=requestWording(submitted);
-    const localCommand=(chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    // Resolve contextual comparisons before splitting dates like "June 13, 2025".
+    const pathEdit=treasuryCurveQuery?.mode==="impliedPath" &&
+      await parserCall("pathComparison",normalized,true).catch(()=>null);
+    const localCommand=pathEdit || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);

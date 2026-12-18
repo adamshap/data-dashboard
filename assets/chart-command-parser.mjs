@@ -1209,11 +1209,11 @@ var require_chart_commands = __commonJS({
       }
       const cyclicalPair = (name) => Boolean(cyclicalPairParts(name));
       function cyclicalPceChart(request, mode) {
-        const { series, other, rate, period, months, fullHistory, recessionOverlay } = request;
-        const window = { period, months, fullHistory, recessionOverlay };
+        const { series, other, rate, period, months: months2, fullHistory, recessionOverlay } = request;
+        const window = { period, months: months2, fullHistory, recessionOverlay };
         return mode === "contributions" ? { action: "contributions", target: "cyclicalCore", barsOnly: true, rate, ...window } : { action: "compare", series: "[" + series + "_pce]", other: "[" + other + "_pce]", rate, types: ["line", "line"], ...window };
       }
-      function cyclicalPceRequest(text, period, months) {
+      function cyclicalPceRequest(text, period, months2) {
         const only = text.match(/^(?:(?:show|plot|display|graph|chart|switch to|leave) (?:me )?)?(?:only|just|nothing but) (.+)$/i) || text.match(/^(?:keep|isolate) (?:(?:only|just) )?(.+)$/i) || text.match(/^(?:show|plot|display|graph|chart) (?:me )?(.+) (?:only|alone|by itself|on its own)$/i) || text.match(/^i (?:only|just) want (?:to (?:see|look at) )?(.+)$/i);
         if (only) {
           const target = only[1].replace(/^(?:show|plot|display|graph|chart|keep) (?:me )?/i, "").replace(/ (?:only|alone|by itself|on its own)$/i, "");
@@ -1223,7 +1223,7 @@ var require_chart_commands = __commonJS({
             action: "cyclicalComponentOnly",
             component,
             period,
-            months,
+            months: months2,
             rate: rate2,
             mode: /\bcontributions?\b/i.test(name2) ? "contributions" : /\brates?\b/i.test(name2) ? "rates" : void 0
           };
@@ -1234,7 +1234,7 @@ var require_chart_commands = __commonJS({
         const pair = cyclicalPairParts(name.replace(/ (?:as|in) (?:lines|(?:inflation )?rates)$/i, ""));
         if (!pair) return null;
         const [series, other] = pair;
-        const request = { action: "cyclicalPceChoice", series, other, rate, period, months };
+        const request = { action: "cyclicalPceChoice", series, other, rate, period, months: months2 };
         if (/\bcontributions?\b/i.test(name)) return cyclicalPceChart(request, "contributions");
         if (/\b(?:rates?|lines)\b/i.test(name) || rate) return cyclicalPceChart(request, "rates");
         return request;
@@ -1900,7 +1900,7 @@ var require_chart_commands = __commonJS({
         const type = styled.type || (format ? typeFor(format[1]) : nameType ? typeFor(nameType[2]) : "line");
         return { action: "addChartSeries", series, type, period };
       }
-      function chartAtTwoRates(text, period, months) {
+      function chartAtTwoRates(text, period, months2) {
         const mixed = text.match(/^(?:show|compare) (.+?) as (?:an? )?(bars?|lines?) (?:and|with|alongside|plus) (.+?) as (?:an? )?(bars?|lines?)$/i);
         if (!mixed) return null;
         const first = seriesQuery(mixed[1]);
@@ -1914,13 +1914,13 @@ var require_chart_commands = __commonJS({
           series: first.name,
           type: typeFor(mixed[2]),
           period,
-          months,
+          months: months2,
           rate: first.rate,
           analysis: { kind: "alternateRate", rate: alternateRate, type: typeFor(mixed[4]) }
         };
       }
-      function briefingRequest(text, period, months) {
-        const mixed = chartAtTwoRates(text, period, months);
+      function briefingRequest(text, period, months2) {
+        const mixed = chartAtTwoRates(text, period, months2);
         if (mixed) return mixed;
         const chart = text.match(comparisonPattern) || text.match(/^(?:show|compare) (.+?) (?:including|and (?:include|add)) (.+)$/i);
         if (!chart) return null;
@@ -1934,7 +1934,7 @@ var require_chart_commands = __commonJS({
             series: style.name,
             type: typeFor(dual[2]),
             period,
-            months,
+            months: months2,
             rate,
             analysis: { kind: "alternateRate", rate: alternateRate, type: typeFor(dual[4]) }
           };
@@ -1948,7 +1948,7 @@ var require_chart_commands = __commonJS({
             series: style.name,
             type: style.type,
             period,
-            months,
+            months: months2,
             analysis: { kind: "rolling", window: Number(average[1]), frequency }
           };
         }
@@ -1959,7 +1959,7 @@ var require_chart_commands = __commonJS({
           series: style.name,
           type: style.type,
           period,
-          months,
+          months: months2,
           analysis: { kind: "reference", ...reference }
         };
       }
@@ -2073,8 +2073,8 @@ var require_chart_commands = __commonJS({
         const paths = episodes.map((episode) => {
           const base = observations.get(episode.anchor);
           if (mode !== "values" && (!Number.isFinite(base) || mode !== "change" && base <= 0)) return null;
-          const calendar = offsets.map((offset) => recessionOffset(episode.anchor, step * offset));
-          const points = calendar.map((date) => {
+          const calendar2 = offsets.map((offset) => recessionOffset(episode.anchor, step * offset));
+          const points = calendar2.map((date) => {
             const value = observations.get(date);
             if (!Number.isFinite(value)) return null;
             if (mode === "index") return 100 * value / base;
@@ -2082,7 +2082,7 @@ var require_chart_commands = __commonJS({
             if (mode === "change") return value - base;
             return value;
           });
-          return { ...episode, calendar, points };
+          return { ...episode, calendar: calendar2, points };
         });
         return { offsets, paths };
       }
@@ -2403,7 +2403,7 @@ var require_chart_commands = __commonJS({
       const relationshipTo = /^(?:(?:how(?: closely)? (?:is|are|was|were|does|do|did)|is|are|was|were|does|do|did|show(?: me)? how|tell me how) )?(.+?) (?:relate(?:s|d)? to|link(?:s|ed)? to|connected (?:to|with)|associated with|correlat(?:e|ed|es) with|tracks with|moves? with|tied to|inversely related to) (.+)$/i;
       const correlationQuestion = /^(?:how (?:closely )?correlated (?:are|were)|how (?:closely )?related are|what does the relationship look like for) (.+)$/i;
       const relationshipContext = new RegExp("^(?:" + pairReference + "|they|both of them)$", "i");
-      function relationshipRequest(text, period, months) {
+      function relationshipRequest(text, period, months2) {
         const phrase = text.replace(/^(?:(?:i(?:'d| would) like to know|i wonder|i(?:'m| am) curious|can you tell me)(?: whether| if)? )/i, "").replace(/ (?:historically|over time|in the data|on average|in the same chart|in general|in recent years|right now|please)$/i, "");
         if (/^(?:calculate|compute|find|report|work out) (?:the )?(?:pearson )?correlation (?:between|of|for|across|among) /i.test(phrase))
           return null;
@@ -2415,10 +2415,10 @@ var require_chart_commands = __commonJS({
           action: "plottedStatistic",
           kind: "correlation",
           period,
-          ...months === void 0 ? {} : { months }
+          ...months2 === void 0 ? {} : { months: months2 }
         };
         if (!direct && !/\s+(?:and|with|against|versus|vs\.?)\s+|\s*[,&]\s*/i.test(series)) return null;
-        return { action: "briefingChart", series, other: direct?.[2], relationship: true, kind: "correlation", type: "line", period, months };
+        return { action: "briefingChart", series, other: direct?.[2], relationship: true, kind: "correlation", type: "line", period, months: months2 };
       }
       const industryAliases = [
         ["goods producing", "goods producers", "goods sector", "goods production"],
@@ -2517,7 +2517,7 @@ var require_chart_commands = __commonJS({
       const industryJobs = new RegExp("^" + industryJobWords + "$", "i");
       const industryBoth = new RegExp("^" + industryJoint + "$", "i");
       const industryProvider = /\b(?:adp(?: pay insights)?|atlanta(?: fed)?(?: wage growth tracker)?|indeed(?: wage tracker)?|bls|employment cost index|eci)\b/gi;
-      function industryRequest(text, period, months) {
+      function industryRequest(text, period, months2) {
         let phrase = text.toLowerCase().replace(/^what(?:'s| is) /i, "what is ");
         const providerName = phrase.match(industryProvider)?.[0];
         const provider = providerName && ({ employment: "eci", eci: "eci" }[providerName.split(" ")[0]] || providerName.split(" ")[0]);
@@ -2549,7 +2549,7 @@ var require_chart_commands = __commonJS({
         const weekly = /\bweekly\b/.test(label) || /per week$/.test(phrase);
         const measure = industryBoth.test(label) ? "both" : employment ? "employment" : /^real\b/.test(label) ? "real " + (weekly ? "weekly" : "hourly") : weekly ? "weekly" : /\bhourly\b/.test(label) || payQuestion ? "hourly" : /\bposted\b/.test(label) ? "posted" : /\bbase\b/.test(label) ? "base" : /\bgross\b/.test(label) ? "gross" : "wages";
         const rate = payQuestion || headcount || /\blevels?\b/.test(label) ? "level" : query.rate;
-        return { action: "industry", sector, measure, provider, rate, period, months };
+        return { action: "industry", sector, measure, provider, rate, period, months: months2 };
       }
       function industryCompletionOperand(input) {
         const unfinished = /(?:\b(?:in|for|within|across|among|of|at|from|and|versus|against|alongside)|\bvs\.?|,)\s*$/i.test(input);
@@ -2691,7 +2691,7 @@ var require_chart_commands = __commonJS({
       ];
       const housingNames = new Map(housingSeries.flatMap(([name, , aliases2]) => [name, ...aliases2].map((alias) => [alias, name])));
       const housingSeriesKey = (text) => housingNames.get(text.trim().toLowerCase().replace(/^the /, ""));
-      function housingLevelsRequest(text, period, months) {
+      function housingLevelsRequest(text, period, months2) {
         const comparisonLead = text.match(/^compare +/i)?.[0];
         const view = viewOperand(text) || comparisonLead && { operand: text.slice(comparisonLead.length) };
         if (!view) return null;
@@ -2705,7 +2705,7 @@ var require_chart_commands = __commonJS({
         });
         if (names2.length < 2 || names2.some((name) => !name)) return null;
         const broadTopics = [...new Set(names2)].map((name) => housingSeries.find((item) => item[0] === name)[1]);
-        return { action: "briefingChart", broadTopics, rate: "level", period, months, ...style.type ? { type: style.type } : {} };
+        return { action: "briefingChart", broadTopics, rate: "level", period, months: months2, ...style.type ? { type: style.type } : {} };
       }
       const demographicMeasures = "(" + demographicItem + "(?:(?:" + demographicMeasureJoin.source + ")" + demographicItem + "){0,4})";
       const demographicItemParts = new RegExp("^(?:the )?(?:(" + demographicSource + ") )?(" + demographicMeasure + ")$", "i");
@@ -2777,11 +2777,11 @@ var require_chart_commands = __commonJS({
         }
         return [];
       }
-      function demographicRequest(text, period, months) {
+      function demographicRequest(text, period, months2) {
         const clean2 = text.trim().replace(/[.!?]+$/, "").replace(/ (?:currently|recently|lately|today|right now|these days|please|doing|looking)$/i, "");
         const request = clean2.replace(new RegExp("^" + politeLead, "i"), "");
         if (earningsDistribution.test(clean2) || wageDistributionPlotLead.test(request) && wageQuestionTopic(topicQuestionText(request)) === "weekly earnings distribution")
-          return { action: "demographics", measure: "weekly earnings", groups: ["10th percentile", "25th percentile", "median", "75th percentile", "90th percentile"], period, months };
+          return { action: "demographics", measure: "weekly earnings", groups: ["10th percentile", "25th percentile", "median", "75th percentile", "90th percentile"], period, months: months2 };
         const additive = request.match(additiveRequest);
         const subject = additive ? request.slice(additive[0].length).trimStart() : clean2;
         const plain = plainDemographicRequest(additive ? subject : request);
@@ -2836,7 +2836,7 @@ var require_chart_commands = __commonJS({
           groups: [...new Set(groups)],
           measures: operand.measures,
           period,
-          months,
+          months: months2,
           ...additive ? { addToChart: true } : {}
         };
         const { prefix: prefix2, sector, ...measure } = operand;
@@ -2846,7 +2846,7 @@ var require_chart_commands = __commonJS({
           groups: [...new Set(groups)],
           pay: operand.pay || "base",
           period,
-          months,
+          months: months2,
           ...additive ? { addToChart: true } : {}
         };
       }
@@ -2968,7 +2968,7 @@ var require_chart_commands = __commonJS({
       const activityQuestionSubject = new RegExp("\\b(?:" + consumerSubject + "|" + businessSubject + ")\\b", "i");
       const activityWindow = new RegExp("\\s+(?:from|between|over|during) " + rangeDate + " (?:to|through|until|and) " + rangeDate + "$", "i");
       const activitySince = new RegExp("\\s+" + openStart + " +" + rangeDate + "(?: +" + onwards + ")?$", "i");
-      function activityCatalogQuestion(text, period, months) {
+      function activityCatalogQuestion(text, period, months2) {
         if (!activityQuestionSubject.test(text) && !/\b(?:spending|outlays|expenditures|consumption|capex|investment|nominal pce|real pce)\b/i.test(text))
           return null;
         const window = !period && text.match(activityWindow);
@@ -2978,23 +2978,23 @@ var require_chart_commands = __commonJS({
         if (!question) return null;
         const limits = window ? window.slice(1).map(dateOnlyEndpoint) : start ? [dateOnlyEndpoint(start[1]), null] : period;
         if (dates && (!limits[0] || window && !limits[1])) return null;
-        return { action: "catalogQuestion", ...question, activityQuestion: true, period: limits, months };
+        return { action: "catalogQuestion", ...question, activityQuestion: true, period: limits, months: months2 };
       }
-      function catalogQuestion(text, period, months) {
+      function catalogQuestion(text, period, months2) {
         if (/\[[\w-]+\]/.test(text)) return null;
         const clean2 = text.replace(/[.!?]+$/, "").replace(/[’‘]/g, "'").replace(new RegExp("^" + politeLead, "i"), "").replace(/ (?:right now|currently|recently|lately|today|these days|over time|historically|please)$/i, "");
         if (/\b(?:housing|real estate|property market|homebuild(?:ers|ing)|home building|house building|residential construction|home sales market|market for homes|builders|developers|contractors|wages?|earnings?|pay|salar(?:y|ies))\b/i.test(text)) {
           const topic = indicatorTopicKey(topicQuestionText(text));
           if (["housing market", "main wage indicators", "weekly earnings distribution"].includes(topic))
-            return { action: "catalogQuestion", series: topic, period, months };
+            return { action: "catalogQuestion", series: topic, period, months: months2 };
         }
-        const activity = activityCatalogQuestion(clean2, period, months);
+        const activity = activityCatalogQuestion(clean2, period, months2);
         if (activity) return activity;
         const id = laborPlainQuestions.find(([pattern]) => pattern.test(clean2))?.[1];
-        if (id) return { action: "catalogQuestion", series: "[" + id + "]", period, months };
+        if (id) return { action: "catalogQuestion", series: "[" + id + "]", period, months: months2 };
         const request = clean2.match(/^(?:what(?:'s| is) (?:happening|going on) with|what about|can i see|could i see|could i look at|may i see|can i get a chart of|i'd like a chart of|i would like to see the history of|give me an update on|give me a chart of|show me the history of|show me the trend in|show me how|show the historical series for|plot the data for|graph the history of|display the time series for|let me look at|help me look up|take a look at|pull up the history of|bring up the trend for|tell me about|walk me through|do you (?:have|track|cover)(?: (?:any )?data (?:on|for|about))?|is there (?:any )?data (?:on|for|about)|what(?:'s| is) the latest (?:reading|number) (?:on|for)|how (?:high|low) is) (.+)$/i) || clean2.match(/^(?:how (?:(?:has|have|did) (.+?) (?:changed?|moved?|evolved?|been changing)|(?:is|are|was|were) (.+?) (?:doing|looking|trending))|what (?:does|do) (.+?) look like)$/i);
         const series = request?.slice(1).find(Boolean);
-        return series && !/\b(?:detrend|filter|relative to|minus|against its|by (?:age|race|education|industry|gender|sex))\b/i.test(series) ? { action: "catalogQuestion", series, period, months } : null;
+        return series && !/\b(?:detrend|filter|relative to|minus|against its|by (?:age|race|education|industry|gender|sex))\b/i.test(series) ? { action: "catalogQuestion", series, period, months: months2 } : null;
       }
       const headlineChartQuestions = [
         [/^(?:how (?:hot|high|cold|low|strong|weak) is (?:us |u s |american )?inflation|is inflation (?:still )?(?:hot|high|cooling|heating up|accelerating|slowing down))$/, "[headline]"],
@@ -3069,7 +3069,7 @@ var require_chart_commands = __commonJS({
       const expectationTermSpread = /^(?:(?:show(?: me)?|plot|chart|graph|calculate|compute|compare|give me|what is|what s|what was) )?(?:the )?(?:spread|gap|difference)? *(?:between |of )?(.+)$/i;
       const longHorizon = /\b(?:long(?:er)?(?: |-)run|long(?:er)?(?: |-)term|long(?:er)?(?: |-)horizon|long|\d{1,2}(?: |-)years?|\d{1,2}y|5y5y)\b/i;
       const shortHorizon = /\b(?:short(?:er)?(?: |-)run|short(?:er)?(?: |-)term|short(?:er)?(?: |-)horizon|short|\d{1,2}(?: |-)years?|\d{1,2}y|next quarter)\b/i;
-      function expectationsSpread(text, period, months) {
+      function expectationsSpread(text, period, months2) {
         if (!/\b(?:expectations?|expected inflation|breakevens?|inflation forecasts?)\b/i.test(text)) return null;
         const existing = text.match(namedGap);
         if (existing) {
@@ -3098,16 +3098,16 @@ var require_chart_commands = __commonJS({
             series: "[exp_market_" + ids[0] + "]",
             other: "[exp_market_" + ids[1] + "]",
             period,
-            ...months === void 0 ? {} : { months }
+            ...months2 === void 0 ? {} : { months: months2 }
           };
         }
         const years = (leg) => /\b5\s*y\s*5\s*y\b/i.test(leg) ? 55 : /\bnext quarter\b/i.test(leg) ? 0.25 : /\b5\s*(?:to|[–-])\s*10(?:[- ]years?)?\b/i.test(leg) ? 510 : Number(leg.match(/\b(\d{1,2})\s*[- ]?(?:years?|yrs?|y)\b/i)?.[1]) || void 0;
         const longYears = years(long), shortYears = years(short);
         if (longYears && shortYears && Math.min(longYears, 55) < shortYears && !reverse)
-          return { action: "expectationsSpread", source: source[0], longYears: shortYears, shortYears: longYears, reverse: true, period, months };
-        return { action: "expectationsSpread", source: source[0], longYears, shortYears, reverse, period, months };
+          return { action: "expectationsSpread", source: source[0], longYears: shortYears, shortYears: longYears, reverse: true, period, months: months2 };
+        return { action: "expectationsSpread", source: source[0], longYears, shortYears, reverse, period, months: months2 };
       }
-      function inflationBasketRequest(text, period, months) {
+      function inflationBasketRequest(text, period, months2) {
         const match = text.match(/^(?:(?:show(?: me)?|plot|chart|graph|display|calculate|compute|construct|build|draw|give me|let me see|add|include|overlay|what is) )*(?:the )?(.+?) (less|minus|excluding|exclude|without|ex\.?|remove|leaving out|except(?: for)?) (.+)$/i);
         if (!match) return null;
         const base = seriesQuery(match[1]);
@@ -3125,15 +3125,15 @@ var require_chart_commands = __commonJS({
           rate: base.rate || exclusions2.rate,
           addToChart: /^(?:add|include|overlay)\b/i.test(text),
           period,
-          months
+          months: months2
         };
       }
-      function chartForPlainQuestion(text, period, months) {
+      function chartForPlainQuestion(text, period, months2) {
         const question = text.replace(/\s+/g, " ").replace(/^(?:(?:please|kindly|(?:can|could|would|will) you(?: (?:please|kindly))?(?: (?:tell|show) (?:me|us))?|tell me|i(?:'d| would) like to know|i (?:want to know|was wondering)) )+/i, "").replace(/^(?:if|whether) /i, "").replace(/ (?:right now|at the moment|as of (?:now|today)|these days|lately|recently|today|now|yet)$/i, "").replace(/^(?:we're|we are) /i, "are we ").replace(/^((?:the )?(?:economy|u\.?s\.?)) is /i, "is $1 ");
         if (recessionQuestions.some((pattern) => pattern.test(question))) return { action: "range", series: "real GDP", recessionOverlay: true };
         const topic = topicQuestionText(informalLead(question)).replace(/^show (?=how |what |is )/, "");
         const series = headlineChartQuestions.find(([pattern]) => pattern.test(topic))?.[1] ?? financeChartQuestions.find(([pattern]) => pattern.test(topic))?.[1] ?? sourceAwareQuestions.find(([pattern]) => pattern.test(topic))?.[1];
-        if (series) return { action: "catalogQuestion", series, period, months };
+        if (series) return { action: "catalogQuestion", series, period, months: months2 };
       }
       const chartHelpQuestion = new RegExp("^(?:help(?: with (?:chart genie|(?:the )?charts?|(?:chart )?commands))?|what can (?:chart genie|this tool|you) do|what are (?:my |the )?(?:chart |editing )?options|what (?:do|should) i type|what (?:can|should) i ask(?: it| chart genie)?|how (?:do|can) i (?:get started|use (?:this|chart genie)|make my first chart)|where do i start|help me (?:get started|make my first chart)|i (?:am|m) new(?: here)?|i (?:dont|do not) know (?:how (?:this|chart genie) works|what to (?:ask|type))|(?:what|which) (?:(?:kinds?|types?|sorts?) of )?(?:chart )?(?:edits?|changes?|adjustments?|options?|commands?) (?:(?:can|could|may) (?:i|we) (?:make|use|ask for|do|choose)|are (?:there|available|supported)|do you support)|what (?:else )?(?:can|could) (?:i|we) (?:do|change|edit)|how (?:can|could|do) (?:i|we) (?:edit|customize|modify|change) (?:(?:this|the|my|a|an existing) )?(?:chart|plot|graph))(?: (?:on|to|in|with) (?:(?:this|the|my|a|an existing) )?(?:chart|plot|graph|commands?|data|chart genie))?$");
       const isoChartWindow = /^(.+?) from (\d{4}-(?:0[1-9]|1[0-2])) to (\d{4}-(?:0[1-9]|1[0-2]))[.!?]*$/i;
@@ -3545,8 +3545,8 @@ var require_chart_commands = __commonJS({
         if (pairQuestion && /,|\s+(?:and|plus)\s+/i.test(pairQuestion[1])) text = "compare " + pairQuestion[1];
         const question = text.match(/^how (?:does|do|did) (.+?) (?:compare|stack up|measure up) (?:against|to|with|versus) (.+)$/i);
         if (question) text = "show " + question[1] + " against " + question[2];
-        const counts = text.match(/^are there more (.+?) than (.+)$/i);
-        if (counts) text = "show " + counts[1] + " against " + counts[2];
+        const counts2 = text.match(/^are there more (.+?) than (.+)$/i);
+        if (counts2) text = "show " + counts2[1] + " against " + counts2[2];
         const briefing = briefingRequest(text, period, recentMonths);
         if (briefing) return briefing;
         const detrended = detrendedRequest(text, period, lambda);
@@ -10115,6 +10115,59 @@ var require_axis_requests = __commonJS({
   }
 });
 
+// path-comparison.mjs
+var months = "january february march april may june july august september october november december".split(" ");
+var counts = "zero one two three four five six seven eight nine ten eleven twelve".split(" ");
+var pad = (n) => String(n).padStart(2, "0");
+function calendar(year, month, day) {
+  if (+month < 1 || +month > 12) return { asOf: "invalid" };
+  if (!day) return { asOf: year + "-" + pad(month) };
+  return { asOf: year + "-" + pad(month) + "-" + pad(day) };
+}
+function dateSpec(text) {
+  const t = text.replace(/(\d)(?:st|nd|rd|th)\b/g, "$1").replace(/[,\.] /g, " ").replace(/^the /, "");
+  if (/^(?:yesterday|previous (?:trading|business) day|last (?:trading|business) day)$/.test(t)) return { days: 1 };
+  if (/^(?:default|original|last month|one month earlier)$/.test(t)) return { months: 1 };
+  if (/^(?:last|previous) (?:week|year|quarter)$/.test(t))
+    return t.endsWith("week") ? { days: 7 } : { months: t.endsWith("quarter") ? 3 : 12 };
+  if (/^(?:this time|same time|same day) last year$/.test(t)) return { months: 12 };
+  if (/^(?:a|one) year earlier$/.test(t)) return { months: 12 };
+  const short = t.match(/^(\d{1,3})(d|w|m|q|y)$/);
+  if (short) return dateSpec(short[1] + short[2] + " ago");
+  const relative = t.match(/^(?:from )?([a-z]+|\d{1,3})[ -]?(days?|d|weeks?|wks?|w|months?|mos?|m|quarters?|qtrs?|q|years?|yrs?|y)(?: ago| back| earlier| prior)$/);
+  if (relative) {
+    const n = /^\d+$/.test(relative[1]) ? Number(relative[1]) : relative[1] === "a" ? 1 : counts.indexOf(relative[1]);
+    if (n < 0) return;
+    const unit = relative[2][0];
+    if (!n) return { months: 0 };
+    return unit === "w" || unit === "d" ? { days: n * (unit === "w" ? 7 : 1) } : { months: n * (unit === "y" ? 12 : unit === "q" ? 3 : 1) };
+  }
+  let m = t.match(/^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?$/);
+  if (m) return calendar(m[1], m[2], m[3]);
+  m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return calendar(m[3], m[1], m[2]);
+  m = t.match(/^(?:end of |year[- ]end )(\d{4})$/);
+  if (m) return calendar(m[1], 12);
+  m = t.match(/^(?:end of )?q([1-4]) (\d{4})$/);
+  if (m) return calendar(m[2], 3 * Number(m[1]));
+  m = t.match(/^(?:end of )?(?:(\d{1,2}) (?:of )?)?([a-z]+) (?:(\d{1,2}) )?(\d{4})$/);
+  if (!m || m[1] && m[3]) return;
+  const month = months.findIndex((name) => name === m[2] || name.slice(0, 3) === m[2] || name === "september" && m[2] === "sept") + 1;
+  if (month) return calendar(m[4], month, m[1] || m[3]);
+}
+var namedPath = /\b(?:(?:market[- ]implied|implied) (?:(?:fed funds|federal funds|fed|policy|interest rate|short rate|rate) )?|(?:fed funds|federal funds|policy rate|funds) )path\b/;
+function pathComparison(text, active = false) {
+  if (typeof text !== "string" || text.length > 600 || !active && !namedPath.test(text.toLowerCase())) return;
+  let q = text.toLowerCase().replace(/[‐‑–—]/g, "-").replace(/[’]/g, "'").trim().replace(/\s+/g, " ").replace(/[?!.]+$/, "").replace(/,? (?:please|pls|instead|for me)$/, "").replace(/^(?:(?:please|pls|can you|could you|would you|will you|i'd like to|i want to|now|let's),? )+/, "");
+  q = q.replace(namedPath, "path").replace(/^(?:(?:show|graph|chart|plot|display|give)(?: me| us)? )?(?:the )?(?:latest |current |today's )?path (?!from |for |on |was |looked )/, "").replace(/^(?:how does|how would) (?:the )?(?:latest |current |today's )?(?:path|it|this) compare /, "compare ").replace(/^compare (?:the )?(?:current |latest |today's )?(?:path|it|this|that|today|now) /, "compare ").replace(/^(?:change|move|set|switch|update|adjust|reset) (?:the |my )?(?:previous|prior|second|earlier|comparison|reference|baseline|old)(?: (?:path|curve|line|date|period))?(?: date)? (?:to|for) /, "compare with ").replace(/^(?:use|plot|show|overlay|add|display) (?:the )?(?:(?:previous|prior|second|earlier|comparison|old) )?(?:path|curve|line) (?:from|for|on|as of) /, "compare with ").replace(/^use (.+) (?:as|for) (?:the |my )?(?:comparison|baseline|previous|prior|second|reference)(?: date| path| line| curve)?$/, "compare with $1").replace(/^(?:go|look|move (?:the )?comparison) back (.+)$/, "compare with $1 ago").replace(/^(?:reset (?:the )?comparison(?: date)?|back to (?:the )?default)$/, "compare with default");
+  q = q.replace(/^(?:show|give) me (?:what )?(?:the )?path (?:was|looked like) (?:on |as of )?/, "compare with ").replace(/^(?:can i see|what (?:was|did)) (?:the )?path (?:look like )?(?:on |as of |from )?/, "compare with ").replace(/^(?:put|bring) (.+) (?:on the chart|on there|on here)$/, "compare with $1").replace(/^(?:set|change|move|switch) (?:it|the date|the comparison date|the other line) (?:to|back to) /, "compare with ").replace(/^(?:show|use|add|overlay) (.+?)(?:'s)? (?:path|curve)$/, "compare with $1");
+  const match = q.match(/^(?:compare (?:with|to|against)|versus|vs\.?|against|with|as of|relative to|compared (?:with|to)|what about|how about|use|overlay|switch to|go back to|comparison date(?: is| to)?) (.+)$/);
+  if (!match) return;
+  const spec = dateSpec(match[1].replace(/^(?:the )?(?:path|curve|one) (?:as of|from|on|for) /, "").replace(/^as of /, ""));
+  if (!spec) return;
+  return { action: "pathComparison", ...spec };
+}
+
 // browser-parser.mjs
 var import_chart_commands2 = __toESM(require_chart_commands(), 1);
 var import_financial_interpret2 = __toESM(require_financial_interpret(), 1);
@@ -11187,6 +11240,7 @@ function axisRequest(text, options, resolveAll = false) {
   return ["axis", "scatterXAxis", "scatterAxisEdit"].includes(resolved?.action) ? resolved : axis;
 }
 var browser_parser_default = {
+  pathComparison,
   discover,
   axisRequest,
   correctRelationSpelling,
@@ -11199,6 +11253,7 @@ var browser_parser_default = {
   },
   demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
+    if (pathComparison(text)) return [text];
     if (/,/.test(text) && /\b(?:unemployment|jobless)\b/i.test(text)) {
       const plan = chartIntent(text);
       if (plan?.id?.startsWith("laus_") || plan?.ids?.every((id) => id.startsWith("laus_"))) return [text];
@@ -11216,6 +11271,8 @@ var browser_parser_default = {
   },
   parse(text) {
     try {
+      const comparison = pathComparison(text);
+      if (comparison) return comparison;
       const intent = chartIntent(text);
       if (intent) return intent;
       text = everydayPhrasing(text);

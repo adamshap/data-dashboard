@@ -125,6 +125,11 @@ SNAPSHOT = """async text => {
                 treasuryCurveChart.data.datasets[2].data[0].y!==source.effr[1] ||
                 treasuryCurveChart.options.plugins.legend.display ||
                 treasuryCurveChart.scales.x.ticks.length!==11) return null;
+            if (treasuryCurveQuery.days) {
+                const cutoff=Date.parse(latest[0])-86400000*treasuryCurveQuery.days;
+                return source.daily.findLast(row=>Date.parse(row[0])<=cutoff)?.[0]===lines[1].label ?
+                    "days:"+treasuryCurveQuery.days : null;
+            }
             const days=(Date.parse(latest[0])-Date.parse(lines[1].label))/86400000;
             if (treasuryCurveQuery.sep) return treasuryCurveChart.data.datasets[3]?.data.length ? "sep" : null;
             return days>=28 && days<=36?"month":days>=365 && days<=371?"year":
