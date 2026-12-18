@@ -351,6 +351,51 @@ def check_view_resume(page, kind):
     return None
 
 
+def check_stack_drag(page):
+    snapshot = """() => ({
+        legend: [...document.querySelectorAll('#legend [data-stack-id]')].map(c=>c.dataset.stackId),
+        stack: stackedChartDatasets().map(d=>d.seriesId).reverse(),
+        lines: chart.data.datasets.filter(d=>d.stack!=='contributions').map(d=>d.seriesId),
+        dates: [document.querySelector('#start').value, document.querySelector('#end').value],
+        series: Object.fromEntries(chart.data.datasets.map(d=>[d.seriesId,[d.borderColor,d.data]]))
+    })"""
+    before = page.evaluate(snapshot)
+    ids = before["stack"]
+    if len(ids) < 2 or ids != before["legend"]:
+        return "Legend does not follow the positive stack"
+    page.locator("#legend").scroll_into_view_if_needed()
+    handles = page.locator("#legend .stack-handle")
+    def center(handle):
+        box = handle.bounding_box()
+        return {"x": box["x"] + box["width"]/2, "y": box["y"] + box["height"]/2}
+    first, last = center(handles.first), center(handles.last)
+    if page.viewport_size["width"] <= 640:
+        session = page.context.new_cdp_session(page)
+        try:
+            for kind, points in [("touchStart", [first]), ("touchMove", [last]), ("touchEnd", [])]:
+                session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        finally:
+            session.detach()
+    else:
+        page.mouse.move(**first)
+        page.mouse.down()
+        page.mouse.move(**last, steps=6)
+        page.mouse.up()
+    moved = ids[1:] + ids[:1]
+    if page.evaluate(snapshot) != dict(before, stack=moved, legend=moved):
+        return "Drag did not preserve data, colors, dates and total while moving the top component"
+    page.evaluate("async () => await undoChartEdit()")
+    if page.evaluate(snapshot) != before:
+        return "Undo did not restore the contribution chart"
+    handles.first.press("ArrowDown")
+    shifted = [ids[1], ids[0], *ids[2:]]
+    if page.evaluate(snapshot) != dict(before, stack=shifted, legend=shifted):
+        return "Arrow key did not move the contribution"
+    page.get_by_role("button", name="Reset order", exact=True).click(timeout=4000)
+    if page.evaluate(snapshot) != before:
+        return "Reset did not restore the default contribution order"
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -480,6 +525,10 @@ def run_case(page, case, url, *, live=False):
             return "miss", "All-data Excel menu still present", case["request"]
         if not all(page.locator(selector).is_visible() for selector in ("#csv", "#png")):
             return "miss", "Individual chart downloads missing", case["request"]
+    if case.get("checkStackDrag"):
+        problem = check_stack_drag(page)
+        if problem:
+            return "miss", problem, case["request"]
     if case.get("checkHistogramRecessions"):
         control = page.locator("label.recession-option")
         if control.is_visible():
@@ -518,6 +567,8 @@ def run_case(page, case, url, *, live=False):
                 chartSeries().filter(s=>s.contribution_scope===scope).length===contributionBreakdowns[scope].groups.length &&
                 chart.data.datasets.filter(d=>d.stack==='contributions' && d.data.some(Number.isFinite)).length===
                 contributionBreakdowns[scope].groups.length""", arg=scope, timeout=5000)
+            if page.locator("#legend .stack-handle").count() != page.evaluate("stackedChartDatasets().length"):
+                return "miss", "Missing draggable category", label
             if label == "Core services":
                 for choice in ("PCE" if family == "CPI" else "CPI", family):
                     index.select_option(label=choice, timeout=4000)

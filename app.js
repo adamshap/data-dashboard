@@ -3361,6 +3361,100 @@ const directSeriesLabelsPlugin={
     ctx.restore();
   }
 };
+function enableStackLegend(legend,datasets,items) {
+  const bars=datasets.filter(d=>d.stack==="contributions");
+  if (bars.length<2) return;
+  const parts=bars.map(d=>items.find(s=>s.id===d.seriesId));
+  const groups=contributionBreakdowns[contributionScope(parts[0])]?.groups;
+  if (!groups) return;
+  const current=parts.map(s=>s.id);
+  const defaults=[...parts].sort((a,b)=>groups.indexOf(contributionGroup(a))-groups.indexOf(contributionGroup(b))).map(s=>s.id);
+  const manual=inflationCategoryStack(parts)
+    ? contributionStack?.key===contributionStackKey(parts) && contributionStack.manualOrder
+    : defaults.some((id,i)=>id!==current[i]);
+  // Chart.js builds positive stacks from the base. Read the legend from the top.
+  const chips=[...legend.children].filter((_,i)=>datasets[i].stack==="contributions").reverse();
+  const labels=chips.map(chip=>chip.querySelector(".series-name"));
+  const commit=(next,reset=false)=>{
+    if (!legend.contains(chips[0]) || pendingSelection) return;
+    const before=captureChartEdit();
+    applyStackOrder(bars,next,reset);
+    rememberChartEdit(before);
+  };
+  function move(from,to,focus=false) {
+    if (to===from || to<0 || to>=chips.length) return;
+    const next=[...current].reverse();
+    next.splice(to,0,next.splice(from,1)[0]);
+    commit(next.reverse());
+    if (focus) legend.querySelectorAll(".stack-handle")[to]?.focus({preventScroll:true});
+  }
+  for (const [i,chip] of chips.entries()) {
+    const label=labels[i];
+    chip.dataset.stackId=current[current.length-1-i];
+    label.classList.add("stack-handle");
+    label.tabIndex=0;
+    label.title="Drag to reorder or use the arrow keys";
+    label.setAttribute("aria-description","Stack position "+(i+1)+" of "+chips.length+" from the top. Use arrow keys to move.");
+    label.onkeydown=e=>{
+      const step={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[e.key];
+      if (!step) return;
+      e.preventDefault();
+      e.stopPropagation();
+      move(i,i+step,true);
+    };
+    label.onpointerdown=e=>{
+      if (!e.isPrimary || e.button!==0) return;
+      label.setPointerCapture(e.pointerId);
+      let to=i, ghost;
+      const clear=()=>chips.forEach(c=>c.removeAttribute("data-insert"));
+      label.onpointermove=event=>{
+        if (event.pointerId!==e.pointerId) return;
+        const {clientX:x,clientY:y}=event;
+        if (!ghost) {
+          if (Math.hypot(x-e.clientX,y-e.clientY)<5) return;
+          ghost=document.createElement("span");
+          ghost.className="stack-ghost";
+          ghost.textContent=label.textContent;
+          ghost.setAttribute("aria-hidden","true");
+          ghost.style.borderLeftColor=bars[bars.length-1-i].borderColor;
+          legend.append(ghost);
+          chip.classList.add("stack-moving");
+        }
+        ghost.style.left=x+"px";ghost.style.top=y+"px";
+        clear();
+        to=chips.findIndex(c=>{
+          const r=c.getBoundingClientRect();
+          return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;
+        });
+        if (to>=0 && to!==i) chips[to].dataset.insert=to<i?"before":"after";
+      };
+      const finish=event=>{
+        if (event.pointerId!==e.pointerId) return;
+        label.onpointermove=label.onpointerup=label.onpointercancel=label.onlostpointercapture=null;
+        clear();
+        ghost?.remove();
+        chip.classList.remove("stack-moving");
+        if (ghost && event.type==="pointerup") move(i,to);
+      };
+      label.onpointerup=label.onpointercancel=label.onlostpointercapture=finish;
+    };
+    legend.append(chip);
+  }
+  const actions=document.createElement("div");
+  actions.className="stack-actions";
+  actions.textContent="Drag labels to reorder";
+  if (manual) {
+    const reset=document.createElement("button");
+    reset.type="button";
+    reset.textContent="Reset order";
+    reset.onclick=()=>commit(defaults,true);
+    actions.append(reset);
+  }
+  if (datasets.length===bars.length+1) {
+    actions.classList.add("beside-total");
+    legend.insertBefore(actions,chips[0]);
+  } else legend.append(actions);
+}
 function updateTrendMenu(menu) {
   const command=briefingView?.command;
   const visible=command?.kind==="headline" || command?.kind==="components";
@@ -3516,6 +3610,7 @@ function draw() {
     chip.append(swatch,heading,controls);
     $("legend").append(chip);
   });
+  if (chartGenie) enableStackLegend($("legend"),datasets,items);
   const styleHint=$("chart-style-hint");
   $("legend").hidden=directLabels;
   styleHint.textContent=directLabels && chartGenie ? "Click a label to edit it or drag it to move it." : "Click a series to change its style.";
@@ -8854,16 +8949,21 @@ function reorderStack(command) {
   const key=contributionStackKey(parts);
   if (same && (!inflationCategoryStack(parts) || (contributionStack?.key===key && contributionStack.manualOrder)))
     return {message:"The stack already uses that order."};
-  if (inflationCategoryStack(parts)) contributionStack={key,enabled:true,manualOrder:true};
-  for (const dataset of datasets)
-    if (!chartStyles[dataset.seriesId]?.color)
-      chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
-  const stacked=new Set(current);
-  let cursor=0;
-  applySelection(selected.map(id=>stacked.has(id) ? next[cursor++] : id),{preserveDateRange:true});
+  applyStackOrder(datasets,next);
   const names=next.map(id=>labels[current.indexOf(id)]);
   return {message:"Stack order from the base: "+names.join(", ")+
     (["ascending","descending","magnitude","magnitudeAscending"].includes(command.by) ? " (latest visible values)." : ".")};
+}
+function applyStackOrder(datasets,next,reset=false) {
+  const parts=datasets.map(d=>data.series.find(s=>s.id===d.seriesId));
+  if (inflationCategoryStack(parts))
+    contributionStack={key:contributionStackKey(parts),enabled:true,manualOrder:!reset};
+  for (const dataset of datasets)
+    if (!chartStyles[dataset.seriesId]?.color)
+      chartStyles[dataset.seriesId]={...chartStyles[dataset.seriesId],color:dataset.borderColor};
+  const stacked=new Set(next);
+  let cursor=0;
+  applySelection(selected.map(id=>stacked.has(id) ? next[cursor++] : id),{preserveDateRange:true});
 }
 function gapIndex() {
   return chartAnalysis.findLastIndex(overlay=>!overlay.gapBenchmark && (overlay.selectedGap || overlay.gapInput));

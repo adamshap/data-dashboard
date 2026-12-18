@@ -1483,6 +1483,38 @@ select.dashboard-select:disabled { opacity: .65; cursor: default; }
 #legend .series-name { min-width:0; line-height:1.25; overflow-wrap:anywhere; }
 #legend .remove-series { flex:none; margin:0; color:#60727d; }
 #legend .series-controls { grid-column:2; grid-row:2; }
+@media (min-width:850px) {
+  #legend:has([data-stack-id]:nth-of-type(4)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+#legend .stack-actions { grid-column:1 / -1; }
+#legend .stack-actions.beside-total { grid-column:2 / -1; justify-content:flex-end; text-align:right; }
+#legend .stack-handle {
+  cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
+  min-height:24px; gap:5px; border-radius:3px;
+}
+#legend .stack-handle::after {
+  content:""; flex:none; width:10px; height:15px; opacity:0;
+  background:radial-gradient(circle,#60788a 1.2px,transparent 1.4px) 0 0 / 5px 5px;
+}
+#legend .series-choice:hover .stack-handle::after,
+#legend .stack-handle:focus-visible::after { opacity:1; }
+@media (any-pointer:coarse) { #legend .stack-handle::after { opacity:.75; } }
+#legend .stack-handle:focus-visible { outline:2px solid #185d90; }
+#legend .stack-moving { opacity:.45; cursor:grabbing; }
+#legend [data-insert] { position:relative; }
+#legend [data-insert]::before {
+  content:""; position:absolute; inset-block:0; left:-5px;
+  width:2px; background:#1474b5; border-radius:2px;
+}
+#legend [data-insert="after"]::before { left:auto; right:-5px; }
+#legend .stack-ghost {
+  position:fixed; pointer-events:none; z-index:100; transform:translate(-50%,-115%);
+  padding:6px 10px; border-left:4px solid; border-radius:5px; background:white;
+  box-shadow:0 2px 12px #17334d33; white-space:nowrap;
+}
+#legend .stack-actions { display:flex; flex-wrap:wrap; gap:2px 12px; align-items:center; color:#60727d; font-size:12px; }
+#legend .stack-actions button { padding:5px 0; background:none; color:#185d90; border:0; font:inherit; cursor:pointer; }
+#legend .stack-actions button:hover { text-decoration:underline; }
 @media (min-width: 641px) {
   .toolbar { align-items: center; gap: 4px 20px; }
   .toolbar > .series-control { width: auto; min-width: 0; }
