@@ -425,6 +425,22 @@ def run_case(page, case, url, *, live=False):
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, case["request"])
+    if case.get("checkPathDate"):
+        picker = page.locator("#path-date")
+        if not picker.is_visible() or picker.input_value() != "2025-06-10":
+            return "miss", "Missing or incorrect path date", result["message"]
+        picker.fill("2025-06-15")
+        page.wait_for_function("() => treasuryCurveChart.data.datasets[1].label==='2025-06-13'")
+        if not page.evaluate("""() => {
+            const [latest,prior]=treasuryCurveChart.data.datasets, rows=impliedPathCache.value.daily;
+            const expected=rows.find(r=>r[0]==="2025-06-13");
+            return latest.label===rows.at(-1)[0] && prior.borderDash.join()==="8,5" &&
+                $("path-date").value===expected[0] && prior.data.every((p,i)=>p.y===expected[Math.min(10,i+1)]);
+        }"""):
+            return "miss", "Wrong comparison date, data or style", picker.input_value()
+        page.evaluate(SNAPSHOT, "undo")
+        if picker.input_value() != "2025-06-10":
+            return "miss", "Comparison date did not undo", picker.input_value()
     if case.get("checkPathEdits"):
         edited = page.evaluate("""async () => {
             const plot=treasuryCurveChart, lines=plot?.data.datasets;

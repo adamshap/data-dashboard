@@ -120,6 +120,7 @@
   {"group":"Market implied path","request":"expected fed funds rate","result":{"impliedPath":"month"}},
   {"group":"Market implied path","request":"compare with a year ago","result":{"impliedPath":"year"},"setup":["market implied path"]},
   {"group":"Market implied path","request":"compare with 3 months ago","result":{"impliedPath":"quarter"},"setup":["market implied path"]},
+  {"group":"Market implied path","setup":["fed funds path","make the second line dashed"],"request":"compare with 2025-06-10","checkPathDate":true,"result":{"impliedPath":"2025-06"}},
   {"group":"Market implied path","request":"as of June 2025","result":{"impliedPath":"2025-06"},"setup":["market implied path"]},
   {"group":"Market implied path","request":"history","result":{"impliedPath":"history"},"setup":["market implied path"]},
   {"group":"Public history","request":"10 year treasury since 1960","result":{"series":["treasury_10y"],"start":"1960-01","firstPoint":"1960-01"}},

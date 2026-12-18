@@ -9963,7 +9963,9 @@ function pathCommand(input) {
     const count=({a:1,one:1,two:2,three:3,six:6,twelve:12})[ago[1]] ?? Number(ago[1]);
     return {...base,months:count*(ago[2]==="year"?12:1),asOf:null};
   }
-  const as=q.match(/^as of ([a-z]+) (\d{4})$/);
+  const exact=q.match(/^(?:as of|compare with|compare to|vs\.?|versus) (\d{4}) (\d{2}) (\d{2})$/);
+  if (exact) return {...base,asOf:exact.slice(1).join("-")};
+  const as=q.match(/^(?:as of|compare with|compare to) ([a-z]+) (\d{4})$/);
   if (as) {
     const m="january february march april may june july august september october november december".split(" ")
       .findIndex(name=>name===as[1] || name.slice(0,3)===as[1]);
@@ -10106,10 +10108,14 @@ async function showImpliedPath(query) {
   target.setUTCMonth(target.getUTCMonth()-query.months+1);
   target.setUTCDate(0);
   target.setUTCDate(Math.min(target.getUTCDate(),Number(day.slice(-2))));
-  const cutoff=query.asOf?query.asOf+"-31":target.toISOString().slice(0,10);
+  const cutoff=query.asOf ? (query.asOf.length===7 ? query.asOf+"-31" : query.asOf) : target.toISOString().slice(0,10);
+  const maxDate=daily.at(-2)[0];
+  if (query.asOf?.length===10 && (!Number.isFinite(Date.parse(cutoff)) ||
+      new Date(cutoff).toISOString().slice(0,10)!==cutoff))
+    return {error:"Choose a valid comparison date.",keepChart:true,noSuggestions:true};
   const prior=daily.findLast(r=>r[0]<=cutoff);
   if (!query.history && (!prior || cutoff>=day))
-    return {error:"Choose a comparison between "+daily[0][0]+" and "+day+".",keepChart:true};
+    return {error:"Choose a comparison between "+daily[0][0]+" and "+maxDate+".",keepChart:true};
   const history=Boolean(query.history);
   const title=history?"Expected short-term rates over time":"Market-implied path of short-term interest rates";
   const lines=history?[1,2].map(i=>({label:i+" year"+(i===1?"":"s")+" ahead",data:monthly.map(r=>r[i])})):
@@ -10164,7 +10170,34 @@ async function showImpliedPath(query) {
   if (!$("path-styles")) {
     const controls=document.createElement("div");
     controls.id="path-styles";
-    panel.querySelector(".recession-plot").before(controls);
+    const row=document.createElement("div");
+    row.className="path-controls";
+    const label=document.createElement("label");
+    const input=document.createElement("input");
+    input.id="path-date";
+    input.type="date";
+    input.onchange=async()=>{
+      if (!input.value || !input.validity.valid) {
+        input.reportValidity();
+        return;
+      }
+      input.disabled=true;
+      try {
+        const reply=await runChartCommand("compare with "+input.value);
+        document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+        if (reply.error) input.value=treasuryCurveChart.data.datasets[1].label;
+      } finally {input.disabled=false;}
+    };
+    label.append("Compare with ",input);
+    row.append(controls,label);
+    panel.querySelector(".recession-plot").before(row);
+  }
+  const picker=$("path-date");
+  picker.parentElement.hidden=history;
+  if (!history) {
+    picker.min=daily[0][0];
+    picker.max=maxDate;
+    picker.value=prior[0];
   }
   $("treasury-curve-title").textContent=query.title || title;
   $("treasury-curve-source").textContent="Expected average 3-month Treasury bill rate in each year ahead, with the term premium removed. Source: New York Fed (ACM model)."+
