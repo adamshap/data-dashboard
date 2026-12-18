@@ -10098,7 +10098,7 @@ function inflationFollowup(text) {
   const basket=match[2] || match[3];
   const cpi=basket ? basket==="cpi" : id.endsWith("cpi");
   const target=cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
-  return {action:"range",series:"["+target+"]",rate};
+  return {action:"range",series:"["+target+"]",rate,keepAxisLabels:true,keepDateRange:true};
 }
 
 function inflationMeasureRequest(input) {
@@ -11130,7 +11130,7 @@ function setAutomaticDateRange(period) {
 }
 // A new chart requested without dates does not inherit an end date or an automatic range left by the previous chart.
 function releaseInheritedDateRange(input,outcome,before) {
-  if (!outcome || outcome.error || scatterView || !chart?.data.datasets.length) return;
+  if (!outcome || outcome.error || outcome.keepDateRange || scatterView || !chart?.data.datasets.length) return;
   if (/\b(?:19|20)\d{2}\b|\b(?:last|past|since|from|through|thru|until|till|during|before|after|ytd|to date|recent|history|years?|months?|quarters?|weeks?|decades?|recessions?|covid|pandemic|crisis|range|period|dates?)\b/i.test(input)) return;
   const plotted=[...selected,...chartAnalysis.flatMap(entry=>entry.ids)];
   if (!plotted.length || !before.plotted.length || plotted.some(id=>before.plotted.includes(id))) return;
@@ -13248,7 +13248,7 @@ async function executeChartCommand(input,prepared,proof={}) {
       if (command.type) chartStyles[match.series.id]={...chartStyles[match.series.id],type:command.type};
       if (!command.period && command.months===undefined) {
         draw();renderSources();
-        return {message:"Showing "+legendSeriesName(match.series)+"."};
+        return {message:"Showing "+legendSeriesName(match.series)+".",keepDateRange:command.keepDateRange};
       }
     }
     if (chartGenie && Number(command.years)>0 && !command.period && !command.months) command.months=Number(command.years)*12;

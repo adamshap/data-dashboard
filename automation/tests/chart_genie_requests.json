@@ -1095,6 +1095,7 @@
   {"group":"Inflation measure follow-ups","request":"what about core?","result":{"series":["core"],"rates":{"core":"three"},"start":"2021-01"},"setup":["show PCE 3m annualized since 2021"]},
   {"group":"Inflation measure follow-ups","request":"what about CPI?","result":{"series":["core_cpi"],"rates":{"core_cpi":"monthly"},"start":"2021-01"},"setup":["show core PCE m/m since 2021"]},
   {"group":"Inflation measure follow-ups","request":"what about core?","result":{"series":["core_cpi"],"rates":{"core_cpi":"monthly"},"start":"2021-01"},"setup":["show CPI m/m since 2021"]},
+  {"group":"Inflation measure follow-ups","request":"what about headline?","setup":["show core CPI m/m from January 2021 through June 2024"],"result":{"series":["cpi"],"rates":{"cpi":"monthly"},"start":"2021-01","end":"2024-06"}},
   {"group":"Inflation measure follow-ups","request":"what about PCE?","result":{"series":["core"],"rates":{"core":"three"},"start":"2021-01"},"setup":["show core CPI 3m annualized since 2021"]},
   {"group":"Inflation measure follow-ups","request":"what about headline?","result":{"series":["headline"],"rates":{"headline":"monthly"},"start":"2021-01"},"setup":["show core PCE m/m since 2021"]},
   {"group":"Inflation measure follow-ups","request":"what about headline?","result":{"series":["cpi"],"rates":{"cpi":"three"},"start":"2021-01"},"setup":["show core CPI 3m annualized since 2021"]},
