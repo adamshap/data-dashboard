@@ -350,6 +350,16 @@ def run_case(page, case, url, *, live=False):
     plot_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]") if case.get("checkPlotSize") else None
     if case.get("checkOutlookBars"):
         before_history = page.evaluate("() => [briefingView.model.dates,briefingView.model.lines]")
+    if case.get("checkHelpPreset"):
+        page.locator(".command-guide summary").click()
+        page.locator(".command-help-examples").get_by_role("button", name=case["request"], exact=True).click()
+        field = page.locator("#chart-command")
+        if field.input_value() != case["request"] or page.locator(".command-guide[open]").count():
+            return "miss", "Help preset did not fill the request and close Help", field.input_value()
+        field.press("Enter")
+        page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly &&
+            treasuryCurveQuery?.mode==='impliedPath' && treasuryCurveChart?.canvas.getClientRects().length""",
+            timeout=15_000)
     result = page.evaluate(SNAPSHOT, case["request"])
     if case.get("checkOutlookBars"):
         after_history = page.evaluate("() => [briefingView?.model.dates,briefingView?.model.lines]")

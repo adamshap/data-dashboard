@@ -14014,6 +14014,7 @@ function initChartCommands() {
       ...(chartGenie ? [buttonFor("Okun’s law calibrator","")] : []),
       ...(chartGenie ? [buttonFor("Chicago Fed final unemployment histogram","","Unemployment forecast histogram")] : []),
       ...(chartGenie ? [buttonFor("AI-sensitive imports","")] : []),
+      ...(chartGenie ? [buttonFor("Market-implied policy path","")] : []),
       ...(chartGenie ? [buttonFor("Compare CBO and OMB GDP growth projections","","CBO vs. OMB GDP")] : []),
     ]],
   ]) {
