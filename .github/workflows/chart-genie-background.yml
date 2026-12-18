@@ -25,7 +25,8 @@ jobs:
   full-candidate:
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # The full 1,491-case browser replay exceeded 45 minutes on standard runners.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - name: Restore authenticated dashboard inputs
