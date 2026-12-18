@@ -11,6 +11,8 @@ for (const text of ["WTI crude oil","oil prices","Brent futures","oil futures in
 const oilData={asOf:"2026-12-03",points:[84.648,83.544,82.39,81.192,80.004,78.838,77.718,76.652,75.646,74.696,73.836,73.05]
   .map((p,i)=>["2027-"+String(i+1).padStart(2,"0"),p])};
 const curve=makeModel(oil,null,oilData);
+assert.equal(curve.source,"EIA Short-Term Energy Outlook");
+assert.ok(csvRows(curve).slice(1).every(row=>row.at(-1)===curve.source));
 assert.deepEqual(configuration(curve).data.datasets[0].data,oilData.points.map(p=>p[1]));
 assert.deepEqual(csvRows(curve).slice(1).map(row=>row.slice(0,2)),oilData.points);
 assert.throws(()=>makeModel(oil,null,{...oilData,points:oilData.points.slice(1)}));

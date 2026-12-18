@@ -207,7 +207,7 @@ export function makeModel(command,snapshot,extra,recessions) {
     return {kind:"oilCurve",title:"WTI crude oil futures curve",date:asOf,points,
       subtitle:"USD per barrel · Five trading days ending "+through,
       note:"Average NYMEX settlement prices by delivery month.",
-      source:"EIA Short-Term Energy Outlook, Bloomberg and LSEG Data"};
+      source:"EIA Short-Term Energy Outlook"};
   }
   const series=id=>snapshot.series.find(item=>item.id===id);
   const ids=seriesIds(command);

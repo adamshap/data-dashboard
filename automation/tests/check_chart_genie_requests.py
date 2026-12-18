@@ -471,6 +471,10 @@ def run_case(page, case, url, *, live=False):
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, None if case.get("toolButton") else case["request"])
+    if case.get("oilSource"):
+        source = page.evaluate("() => briefingView?.model.source")
+        if source != case["oilSource"]:
+            return "miss", "Unexpected WTI source", source
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
         for value, labels in [
