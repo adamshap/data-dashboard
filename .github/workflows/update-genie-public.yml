@@ -1,0 +1,80 @@
+name: Update Chart Genie public series
+on:
+  schedule:
+    - cron: '17 17 * * 1-5'
+      timezone: America/New_York
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: genie-public-series
+      queue: max
+      cancel-in-progress: false
+    env:
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+    timeout-minutes: 25
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install openpyxl==3.1.5 xlrd==2.0.2
+      - run: python tools/test_implied_path.py
+      - name: Refresh New York Fed implied rates
+        id: path
+        continue-on-error: true
+        run: python tools/update_implied_path.py
+      - name: Refresh public series
+        id: catalog
+        continue-on-error: true
+        timeout-minutes: 18
+        run: |
+          mkdir -p "$RUNNER_TEMP/series/assets"
+          cp -r assets/coverage "$RUNNER_TEMP/series/assets/"
+          GENIE_ASSETS="$RUNNER_TEMP/series/assets" python -u tools/chart_catalog.py --refresh
+      - name: Save changed source data
+        id: commit
+        run: |
+          if test -f "$RUNNER_TEMP/series/assets/finished"; then
+            cp -r "$RUNNER_TEMP/series/assets/coverage" assets/
+            if test -f "$RUNNER_TEMP/series/assets/sep-dots.json"; then
+              cp "$RUNNER_TEMP/series/assets/sep-dots.json" assets/
+            fi
+          fi
+          git add assets/coverage assets/sep-dots.json assets/implied-path.json
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Update Chart Genie market path and public series'
+            python automation/push_updates.py
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check refresh status
+        if: steps.path.outcome != 'success' || steps.catalog.outcome != 'success'
+        run: exit 1
+  deploy:
+    needs: update
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.update.outputs.changed == 'true'
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

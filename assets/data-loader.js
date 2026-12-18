@@ -81,23 +81,53 @@
     }
     series.levels=levels;
   }
+  // Earlier observations are independent of the model inputs and dashboard exports.
+  // Never replace a published value, including zero, or fill a gap by interpolation.
+  function extend(series,chunk,dates) {
+    if (series.prefixLoaded) return;
+    if (chunk.id!==series.id) throw Error("Mismatched history extension");
+    const prior=[];
+    for (const [column,[start,stride,values]] of Object.entries(chunk.columns)) {
+      const quarterly=column.startsWith("q.");
+      const row=quarterly ? series.quarterly : series;
+      const key=quarterly ? column.slice(2) : column;
+      const dest=key==="levels" ? row?.levels : row?.rates?.[key];
+      const index=dates.indexOf(start);
+      if (!dest || index<0 || ![1,3].includes(stride) || index+(values.length-1)*stride>=dates.length)
+        throw Error("Unaligned history extension for "+series.id);
+      for (const [i,v] of values.entries()) {
+        const t=index+i*stride;
+        if (v===null || dest[t]!=null) continue;
+        if (!Number.isFinite(v)) throw Error("Invalid historical value");
+        dest[t]=v;
+        if (series.id==="SP500" && key==="reported" && dates[t]<series.stock_closes[0][0].slice(0,7))
+          prior.push([dates[t],v]);
+      }
+    }
+    if (prior.length) series.stock_closes=prior.concat(series.stock_closes);
+    series.prefixLoaded=true;
+  }
+
   async function ensure(snapshot,ids) {
     const indexes=new Map(snapshot.series.filter(s=>s.measure_type==="cpi_detail" && s.seasonal_adjustment==="SA").map(s=>[s.code,s]));
     const priceLinks=snapshot.series.filter(s=>ids.includes(s.id) && s.measure_type!=="cpi_detail" && !s.levels?.some(Number.isFinite))
       .flatMap(series=>{const index=indexes.get(series.code?.match(/^CUSR\w+/)?.[0]);return index ? [{series,index}] : [];});
     const wanted=new Set([...ids,...priceLinks.map(({index})=>index.id)]);
     const members=snapshot.series.filter(s=>wanted.has(s.id) && s.history_url && !s.historyLoaded);
-    const histories=await Promise.all(members.map(s=>read(s.history_url)));
+    const extra=snapshot.series.filter(s=>wanted.has(s.id) && s.prefixURL && !s.prefixLoaded);
+    const histories=await Promise.all([...members.map(s=>read(s.history_url)),...extra.map(s=>read(s.prefixURL))]);
     members.forEach((s,i)=>{
       if (s.historyLoaded) return;
       const dates=s.historyDates || snapshot.dates;
       hydrate(s,histories[i],dates.length);
       alignHistory(s,datePositions(dates,snapshot.dates),snapshot.dates.length);
     });
+    extra.forEach((s,i)=>extend(s,histories[members.length+i],snapshot.dates));
     snapshot.series.forEach(series=>{if (wanted.has(series.id)) addCpiDetailRates(series,snapshot.dates);});
     for (const {series,index} of priceLinks) series.normalizationLevels=index.levels;
   }
   async function load(manifest,prefix,ids) {
+    if (prefix==="assets/coverage/" && manifest.extensions && manifest.series?.length) return manifest;
     if (manifest.browser_schema!==1) return read(prefix+"data.json?v="+manifest.version);
     const snapshot=await read(manifest.browser_data);
     if (snapshot.browser_schema!==1 || snapshot.version!==manifest.version || !snapshot.series?.length) throw Error("Snapshot version mismatch");
@@ -146,12 +176,18 @@
       }
       dates.push(date);
     }
+    const extensions=others.find(entry=>entry.snapshot.extensions)?.snapshot.extensions;
     const known=new Set();
     const series=[{snapshot:native},...others].flatMap(({snapshot,origin})=>{
       const positions=datePositions(snapshot.dates,dates);
       return snapshot.series.filter(s=>!known.has(s.id) && known.add(s.id)).map(s=>{
         const member={...s,historyDates:snapshot.dates};
         if (origin) member.dashboardOrigin=origin;
+        const earlier=extensions?.[member.id];
+        if (earlier) {
+          member.prefixURL="assets/coverage/"+member.id+".json?v="+earlier.version;
+          member.definition=[member.definition,earlier.note].filter(Boolean).join(" ");
+        }
         alignHistory(member,positions,dates.length);
         if (s.heatmap_preview) {
           const {latestIndex,points}=s.heatmap_preview;

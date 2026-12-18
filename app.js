@@ -59,7 +59,8 @@ const dashboardSources = [
   {prefix:"cpi-detail-",origin:"CPI Detail",genieOnly:true},
   {prefix:"financial-",origin:"Financial",genieOnly:true},
   {prefix:"stock-",origin:"Stock indexes",genieOnly:true},
-  {prefix:"fiscal-",origin:"Fiscal",genieOnly:true}
+  {prefix:"fiscal-",origin:"Fiscal",genieOnly:true},
+  {prefix:"assets/coverage/",origin:"Economic data",genieOnly:true}
 ];
 const foreignCatalogs=new Map();
 const budgetProjections=()=>import("./assets/budget-projections.mjs?v="+chartCommandParserVersion);
@@ -2336,7 +2337,7 @@ function chartDataset(s,dates,rate,chartType,j) {
   const visibleValues=dates.map(x=>x.closes ? x.closes[s.id] ?? null : plottedValues[x.i]);
   const type = seriesChartType(s.id, chartType);
   const stacked=type==="bar" && contributionScope(s) && canStackContributions();
-  const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || !!s.stock_closes || s.observation_schedule === "beige_book";
+  const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" || !!s.stock_closes || s.observation_schedule === "beige_book";
   const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
   return {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
@@ -9798,7 +9799,137 @@ function treasuryTenor(value) {
   return value.endsWith("mo") ? number/12 : number;
 }
 
+function pathCommand(input) {
+  const q=input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/[-‐‑–—]/g," ")
+    .replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the )+/,"").trim();
+  if (/^(?:market implied (?:(?:fed|policy|fed funds|interest rate) )?path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
+    return {mode:"impliedPath",months:1,futures:/futures|priced in/.test(q)};
+  if (treasuryCurveQuery?.mode!=="impliedPath") return;
+  const base={...treasuryCurveQuery,futures:false,history:false};
+  if (/^(?:over time|history)$/.test(q)) return {...base,history:true};
+  if (/^add (?:the )?(?:fomc projections|sep dots)$/.test(q)) return {...base,sep:true};
+  const ago=q.match(/^(?:compare (?:with|to)|vs|versus) (a|one|\d{1,3}) (month|year)s? ago$/);
+  if (ago) return {...base,months:(Number(ago[1])||1)*(ago[2]==="year"?12:1),asOf:null};
+  const as=q.match(/^as of ([a-z]+) (\d{4})$/);
+  if (as) {
+    const m="january february march april may june july august september october november december".split(" ")
+      .findIndex(name=>name===as[1] || name.slice(0,3)===as[1]);
+    if (m>=0) return {...base,asOf:as[2]+"-"+String(m+1).padStart(2,"0")};
+  }
+}
+
+let impliedPathCache;
+async function showImpliedPath(query) {
+  let source,sep;
+  try {
+    if (!impliedPathCache || Date.now()-impliedPathCache.loaded>120000) {
+      const value=await DashboardData.download("assets/implied-path.json","no-store");
+      impliedPathCache={value,loaded:Date.now()};
+    }
+    source=impliedPathCache.value;
+    if (query.sep && !query.history) sep=await DashboardData.download("assets/sep-dots.json","no-store");
+  } catch { return {error:"I couldn't load the New York Fed path or requested comparison.",keepChart:true}; }
+  const {daily,monthly,effr}=source, latest=daily.at(-1), day=latest[0];
+  const target=new Date(day);
+  target.setUTCDate(1);
+  target.setUTCMonth(target.getUTCMonth()-query.months+1);
+  target.setUTCDate(0);
+  target.setUTCDate(Math.min(target.getUTCDate(),Number(day.slice(-2))));
+  const cutoff=query.asOf?query.asOf+"-31":target.toISOString().slice(0,10);
+  const prior=daily.findLast(r=>r[0]<=cutoff);
+  if (!query.history && (!prior || cutoff>=day))
+    return {error:"Choose a comparison between "+daily[0][0]+" and "+day+".",keepChart:true};
+  const history=Boolean(query.history);
+  const title=history?"Expected short-term rates over time":"Market-implied path of short-term interest rates";
+  const lines=history?[1,2].map(i=>({label:i+" year"+(i===1?"":"s")+" ahead",data:monthly.map(r=>r[i])})):
+    [latest,prior].map(row=>({label:row[0],stepped:"before",data:[...row.slice(1),row[10]]}));
+  const datasets=lines.map((line,i)=>({...line,
+    data:history?line.data:line.data.map((y,x)=>({x,y})),borderColor:colors[i],backgroundColor:colors[i],
+    borderWidth:history?1.6:2.6,pointRadius:0,pointHitRadius:6}));
+  if (!history) {
+    datasets.push({label:"Fed funds "+effr[0],data:[{x:0,y:effr[1]}],backgroundColor:"#171717",pointRadius:4,clip:false});
+    if (sep) datasets.push({label:"FOMC median, year-end",showLine:false,pointRadius:4,backgroundColor:colors[2],
+      data:sep.map(([year,y])=>({x:(Date.UTC(year,11,31)-Date.parse(day))/31557600000,y,year})).filter(p=>p.x>=0 && p.x<=10)});
+  }
+  const labels=history?monthly.map(r=>r[0].slice(0,7)):undefined;
+  const annotations={id:"pathLabels",beforeDatasetsDraw(c) {
+    if (!history) return;
+    const {ctx,chartArea:a,scales:{x}}=c;
+    ctx.save();ctx.fillStyle="rgba(115,120,130,.19)";
+    for (const p of data.recessions?.periods||[]) {
+      const start=labels.findIndex(d=>d>=p.start),end=labels.findIndex(d=>d>=p.end);
+      if (start<0 || p.end<=labels[0]) continue;
+      const left=x.getPixelForValue(start);
+      ctx.fillRect(left,a.top,(end<0?a.right:x.getPixelForValue(end))-left,a.height);
+    }
+    ctx.restore();
+  },afterDraw(c) {
+    if (history) return;
+    const {ctx,chartArea:a,scales:{y}}=c;
+    ctx.save();ctx.font="12px sans-serif";ctx.fillStyle="#222";ctx.textBaseline="middle";
+    const ends=lines.map((l,i)=>({i,y:y.getPixelForValue(l.data[10])})).sort((a,b)=>a.y-b.y);
+    ends[0].y=Math.min(ends[0].y,ends[1].y-17);
+    for (const p of ends) {
+      const prefix=p.i?(query.months===1&&!query.asOf?"Month ago":"Prior"):"Latest";
+      const date=new Date(lines[p.i].label).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"2-digit",timeZone:"UTC"});
+      ctx.fillStyle=colors[p.i];
+      ctx.fillText(c.width<560?lines[p.i].label:prefix+" ("+date+")",a.right+6,p.y);
+    }
+    ctx.fillStyle="#333";
+    const dot=y.getPixelForValue(effr[1]);
+    ctx.fillText("Fed funds today "+effr[1].toFixed(2)+"%",a.left+6,dot+(dot>a.bottom-20?-16:17));
+    ctx.restore();
+  }};
+  if (recessionQuery) showPrimaryChart();
+  const panel=curvePanel();
+  $("treasury-curve-title").textContent=title;
+  $("treasury-curve-source").textContent="Expected average 3-month Treasury bill rate in each year ahead, with the term premium removed. Source: New York Fed (ACM model)."+
+    (sep?" Dots show FOMC year-end medians (Federal Reserve Board, FEDTARMD).":"");
+  const canvas=$("treasury-curve-canvas");
+  canvas.setAttribute("aria-label",title+" · "+lines.map(l=>l.label).join(", "));
+  treasuryCurveChart?.destroy();
+  treasuryCurveChart=new Chart(canvas,{type:"line",plugins:[annotations],data:{labels,datasets},
+    options:{animation:false,responsive:true,maintainAspectRatio:false,
+      layout:{padding:{right:history?0:panel.clientWidth<560?74:158}},
+      interaction:{intersect:false,mode:"nearest"},
+      plugins:{legend:{display:!!history},tooltip:{callbacks:{
+        title:([p])=>history?p.label:p.raw.year|| (p.datasetIndex<2?"Year "+Math.min(10,p.dataIndex+1):"Now"),
+        label:p=>p.dataset.label+" · "+p.parsed.y.toFixed(2)+"%"}}},
+      scales:{x:history?{ticks:{maxTicksLimit:9,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:
+        {type:"linear",grid:{display:false},min:0,max:10,title:{display:true,text:"Years ahead"},ticks:{stepSize:1,maxRotation:0,callback:v=>v?v+"y":"Now"}},
+        y:{title:{display:true,text:"Percent"},grace:"30%"}}}});
+  treasuryCurveQuery=query;
+  rememberViewPreferences();
+  return {message:(query.futures?"Futures data is licensed. This path uses Treasury yields with the term premium removed. ":"")+
+    (history?"Showing annual expected rates since "+labels[0]+".":"Showing "+day+" and "+prior[0]+". Effective fed funds on "+effr[0]+": "+effr[1].toFixed(2)+"%.")};
+}
+
+
+function curvePanel() {
+  let panel=$("treasury-curve");
+  if (!panel) {
+    panel=document.createElement("section");
+    panel.id="treasury-curve";
+    panel.className="recession-comparison";
+    panel.setAttribute("aria-labelledby","treasury-curve-title");
+    panel.innerHTML='<div class="recession-comparison-header"><h3 id="treasury-curve-title"></h3>'+
+      '<button type="button" id="treasury-curve-close">Close curve</button></div>'+
+      '<div class="recession-plot"><canvas id="treasury-curve-canvas" role="img" aria-describedby="treasury-curve-source"></canvas></div>'+
+      '<p class="note" id="treasury-curve-source"><a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a></p>';
+    document.querySelector(".chart-commands").after(panel);
+    $("treasury-curve-close").onclick=()=>{
+      const before=captureChartEdit();
+      clearTreasuryCurve();rememberChartEdit(before);rememberViewPreferences();
+      $("chart-command")?.focus();
+    };
+  }
+  panel.hidden=false;
+  $("treasury-curve-source").innerHTML='<a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a>';
+  return panel;
+}
+
 async function showTreasuryCurve(command) {
+  if (command.mode==="impliedPath") return showImpliedPath(command);
   if (!treasuryCurveData || Date.now()-treasuryCurveChecked>120000) {
     treasuryCurveChecked=Date.now();
     treasuryCurveData=DashboardData.download("treasury-curves.json","no-store")
@@ -9832,24 +9963,7 @@ async function showTreasuryCurve(command) {
   }
   const title={nominal:"Treasury yield curve",real:"Real Treasury yield curve (TIPS)",
     both:"Nominal and real Treasury yield curves",breakeven:"Treasury breakeven inflation curve"}[mode];
-  let panel=$("treasury-curve");
-  if (!panel) {
-    panel=document.createElement("section");
-    panel.id="treasury-curve";
-    panel.className="recession-comparison";
-    panel.setAttribute("aria-labelledby","treasury-curve-title");
-    panel.innerHTML='<div class="recession-comparison-header"><h3 id="treasury-curve-title"></h3>'+
-      '<button type="button" id="treasury-curve-close">Close curve</button></div>'+
-      '<div class="recession-plot"><canvas id="treasury-curve-canvas" role="img" aria-describedby="treasury-curve-source"></canvas></div>'+
-      '<p class="note" id="treasury-curve-source"><a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a></p>';
-    document.querySelector(".chart-commands").after(panel);
-    $("treasury-curve-close").onclick=()=>{
-      const before=captureChartEdit();
-      clearTreasuryCurve();rememberChartEdit(before);rememberViewPreferences();
-      $("chart-command")?.focus();
-    };
-  }
-  panel.hidden=false;
+  curvePanel();
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+[...new Set(observed)].join(", "));
   treasuryCurveChart?.destroy();
@@ -11441,7 +11555,7 @@ async function restoreOpenChartGenieView(saved) {
         {restoreStyle:true});
     } else if (["headline","components","labor","spfOutlook"].includes(briefing?.kind)) {
       await executeBriefing(briefing,await briefingModule());
-    } else if (["nominal","real","both","breakeven"].includes(curve?.mode) && Array.isArray(curve.dates)) {
+    } else if (curve?.mode==="impliedPath" || ["nominal","real","both","breakeven"].includes(curve?.mode) && Array.isArray(curve.dates)) {
       await showTreasuryCurve(curve);
     } else if (typeof recession==="string" && recession.length<=600) {
       const command=await interpretChartGenie(recession);
@@ -11778,6 +11892,11 @@ async function guidedChart(plan,input) {
   const pair=(a,b)=>plain && selected.length===2 && selected.includes(a) && selected.includes(b);
   const plot=(series,requestedRate,options={})=>showBriefingChart({broadTopics:[series],rate:requestedRate,...options});
   if (operation==="decline") return refuse(plan.reason);
+  if (operation==="states") return ask("Which state or states? For example, try California and Texas unemployment rates.");
+  if (operation==="source") return {message:plan.owner+" requires written permission for redistribution. View the charts on FRED.",
+    links:plan.codes.map(code=>[plan.owner+" "+code,"https://fred.stlouisfed.org/series/"+code]),keepChart:true};
+  if (operation==="coverageComparison") return showBriefingChart({broadTopics:plan.ids,
+    ...(plan.period ? {period:chartDisplayBounds(plan.period),openDates:plan.period.map(d=>!d)} : {})});
   if (operation==="latest") return latestChartReadings();
   if (operation==="reading") return inflationReading(id,plan.date);
   if (operation==="index") return showAnchoredPath({kind:"normalizedIndex",series:"["+id+"]",base:plan.base,standalone:true});
@@ -11870,6 +11989,13 @@ async function dispatchChartRequest(input,prepared) {
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
     await prepareChartRequests();
+    const path=typeof input==="string" && pathCommand(input);
+    if (path) {
+      const before=captureChartEdit();
+      const result=await showImpliedPath(path);
+      if (!result.error) rememberChartEdit(before);
+      return result;
+    }
     // Everyday wording ("since covid", "replace with core CPI") is rewritten before any local lookup reads it.
     if (!prepared && typeof input==="string" && input.trim()) {
       const rewritten=await parserCall("resolveWording",input).catch(()=>null);
@@ -11883,6 +12009,8 @@ async function dispatchChartRequest(input,prepared) {
     if (prepared?.action==="guidedChart") {
       const before=captureChartEdit();
       const reply=await guidedChart(prepared,input);
+      if (!reply.error && !reply.keepChart && treasuryCurveQuery?.mode==="impliedPath" &&
+          ["plot","coverageComparison"].includes(prepared.operation)) showPrimaryChart();
       if (reply.error) return {...reply,keepChart:true,noSuggestions:true};
       if (!reply.keepChart) rememberChartEdit(before);
       return reply;

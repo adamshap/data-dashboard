@@ -1,0 +1,138 @@
+{
+  "SP500": {
+    "note": "Before the first daily close in December 1927, monthly U.S. stock price averages from Robert Shiller via DataHub, including predecessor indexes. These are not daily closes.",
+    "version": "62a32c4c9173a29f"
+  },
+  "commodity_wti": {
+    "note": "Before 1982-01, FRED historical monthly WTI spot prices in dollars per barrel (WTISPLC).",
+    "version": "da76606c40aba3ec"
+  },
+  "consumer_sentiment": {
+    "note": "University of Michigan early surveys are irregular. Only published survey months are plotted.",
+    "version": "7b15bcd3f3b3aa09"
+  },
+  "core_cpi": {
+    "note": "BLS via FRED. Short rates use CPILFESL (SA). Twelve-month rates use CPILFENS (NSA) including earlier observations where available.",
+    "version": "e3fdd78ca1c3fb11"
+  },
+  "cpi": {
+    "note": "BLS via FRED. Short rates use CPIAUCSL (SA). Twelve-month rates use CPIAUCNS (NSA) including earlier observations where available.",
+    "version": "6b54c26108fb9135"
+  },
+  "cpi_food": {
+    "note": "BLS via FRED. Short rates use CPIUFDSL (SA). Twelve-month rates use CPIUFDNS (NSA) including earlier observations where available.",
+    "version": "ff5659d1e4f56c1b"
+  },
+  "cpi_rent": {
+    "note": "BLS via FRED. Short rates use CUSR0000SEHA (SA). Twelve-month rates use CUUR0000SEHA (NSA) including earlier observations where available.",
+    "version": "63681349ce4410ac"
+  },
+  "cpi_shelter": {
+    "note": "BLS via FRED. Short rates use CUSR0000SAH1 (SA). Twelve-month rates use CUUR0000SAH1 (NSA) including earlier observations where available.",
+    "version": "ebe29fd1b492ddcb"
+  },
+  "current_account": {
+    "note": "Before 1999-03, BEA legacy balance on current account, discontinued presentation, quarterly billions of dollars (BOPBCA).",
+    "version": "b89bbd6d41b846c0"
+  },
+  "dprime": {
+    "note": "Before 1955-08, Federal Reserve monthly bank prime loan rate (MPRIME).",
+    "version": "94bd67eb4ff37fb5"
+  },
+  "effective_fed_funds": {
+    "note": "Before 2000-07, Federal Reserve H.15 monthly effective federal funds rate (FEDFUNDS).",
+    "version": "7398c52657f09eb1"
+  },
+  "federal_debt_public": {
+    "note": "Earlier quarterly debt held by the public from OMB via FRED (FYGFDPUN), starting 1970. Gross federal debt is a different measure.",
+    "version": "e200a61ac2b724e1"
+  },
+  "federal_debt_public_gdp": {
+    "note": "Earlier quarterly debt held by the public from OMB via FRED (FYGFDPUN), starting 1970. Gross federal debt is a different measure.",
+    "version": "002ebcd553fdf6a5"
+  },
+  "federal_deficit": {
+    "note": "Before 2015-03, Treasury monthly surplus/deficit, sign reversed and millions converted to billions (MTSDS133FMS).",
+    "version": "db97328859b18cf7"
+  },
+  "gdp_prices": {
+    "note": "Before 1959, public GDPCTPI history via FRED. Growth uses the same horizon and annualization.",
+    "version": "281011056c101e17"
+  },
+  "industrial_production": {
+    "note": "Before 1959, public INDPRO history via FRED. Growth uses the same horizon and annualization.",
+    "version": "b4babe91ee9847fb"
+  },
+  "nominal_gdp": {
+    "note": "Before 1959, public GDP history via FRED. Growth uses the same horizon and annualization.",
+    "version": "fa181f410366c198"
+  },
+  "output_gap": {
+    "note": "Earlier quarters use BEA GDPC1 and CBO GDPPOT.",
+    "version": "8a39239a99a39cfe"
+  },
+  "productivity_nonfarm": {
+    "note": "Before 1959, public OPHNFB history via FRED. Growth uses the same horizon and annualization.",
+    "version": "3d9ae0d2c0151545"
+  },
+  "real_gdp": {
+    "note": "Before 1959, public GDPC1 history via FRED. Growth uses the same horizon and annualization.",
+    "version": "78de2f0d09cbc356"
+  },
+  "real_pce": {
+    "note": "Before 2007, monthly real PCE from BEA quantity index DPCERA3M086SBEA scaled by 2017 annual spending (rounded source index), quarterly values from BEA PCECC96. Growth across the splice uses published real levels where available.",
+    "version": "1ec3e7cb68294808"
+  },
+  "tfp": {
+    "note": "SF Fed quarterly TFP dataset. Level indexed to 100 in 1947 Q1. Rates use Fernald annualized log changes from 1947 Q2.",
+    "version": "77f601eb7b596e49"
+  },
+  "tfp_util": {
+    "note": "SF Fed quarterly TFP dataset. Level indexed to 100 in 1947 Q1. Rates use Fernald annualized log changes from 1947 Q2.",
+    "version": "3d078584323bfc9c"
+  },
+  "treasury_10y": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS10).",
+    "version": "1462e4782630b9d2"
+  },
+  "treasury_10y_2y": {
+    "note": "Before 1990, difference of monthly H.15 averages.",
+    "version": "4e0325e2a703d951"
+  },
+  "treasury_10y_3m": {
+    "note": "Before 1990, difference of monthly H.15 averages. Three-month leg uses discount bills before September 1981.",
+    "version": "b47cf11303e58faa"
+  },
+  "treasury_1y": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS1).",
+    "version": "e549b6510318dad5"
+  },
+  "treasury_20y": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS20). The 20-year series was discontinued in 1987 and resumed in October 1993. The gap is preserved.",
+    "version": "f1e79d570c8f3b81"
+  },
+  "treasury_2y": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS2).",
+    "version": "af40029bf63106ab"
+  },
+  "treasury_30y": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS30).",
+    "version": "c0d9f2b433d2e2ae"
+  },
+  "treasury_3m": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS3M). Before September 1981, TB3MS secondary-market Treasury bills on a discount basis replace constant maturities.",
+    "version": "02e433f93c04472a"
+  },
+  "treasury_5y": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS5).",
+    "version": "942e8d1d7f4001c7"
+  },
+  "treasury_6m": {
+    "note": "Earlier monthly averages from Federal Reserve H.15 (GS6M). Before September 1981, TB6MS secondary-market Treasury bills on a discount basis replace constant maturities.",
+    "version": "7ab61129f8f9f3e8"
+  },
+  "vacancy_unemployment": {
+    "note": "Before December 2000, estimated vacancies equal the Barnichon (2010) Composite Help-Wanted Index scaled to JOLTS openings in December 2000, divided by BLS CPS unemployment. This proxy is not a JOLTS observation.",
+    "version": "744c2df4f692462f"
+  }
+}

@@ -89,6 +89,23 @@ SNAPSHOT = """async text => {
         csvDisabled: $("csv").disabled,
         directLabels: Boolean(chart.options.plugins.directSeriesLabels?.enabled && $("legend").hidden),
         projectionVintages: selected.map(id=>data.series.find(item=>item.id===id)?.projection_vintage).filter(Boolean),
+        firstPoint: chart.data.labels[chart.data.datasets[0]?.data.findIndex(v=>Number.isFinite(v))],
+        impliedPath: await (async()=>{
+            if (treasuryCurveQuery?.mode!=="impliedPath" || !treasuryCurveChart?.canvas.getClientRects().length) return null;
+            const source=await DashboardData.download("assets/implied-path.json","no-store");
+            const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
+            const latest=source.daily.at(-1);
+            if (treasuryCurveQuery.history) return treasuryCurveChart.data.labels[0].startsWith("1961") &&
+                treasuryCurveChart.data.datasets.length===2 ? "history" : null;
+            if (lines.length!==2 || lines[0].label!==latest[0] || !lines.every(line=>{
+                const row=source.daily.find(r=>r[0]===line.label);
+                return row && line.data.length===11 && line.data.every((p,i)=>p.x===i && p.y===row[Math.min(10,i+1)]);
+            }) || treasuryCurveChart.data.datasets[2].data[0].y!==source.effr[1]) return null;
+            const days=(Date.parse(latest[0])-Date.parse(lines[1].label))/86400000;
+            if (treasuryCurveQuery.sep) return treasuryCurveChart.data.datasets[3]?.data.length ? "sep" : null;
+            return days>=28 && days<=36?"month":days>=365 && days<=371?"year":
+                days>=89 && days<=97?"quarter":lines[1].label.slice(0,7);
+        })(),
         treasuryCurve: treasuryCurveChart?.canvas?.getClientRects().length &&
             treasuryCurveQuery?.mode === "nominal" && treasuryCurveChart.data.datasets.length === 1 &&
             treasuryCurveChart.data.datasets[0].data.filter(p => Number.isFinite(p.y)).length >= 10
@@ -140,6 +157,8 @@ def check_result(result, expected):
         "directLabels": result["directLabels"] == expected.get("directLabels"),
         "projectionVintages": (result["projectionVintages"] == expected.get("projectionVintages")
                                and len(result["rendered"]) == len(result["projectionVintages"])),
+        "firstPoint": result.get("firstPoint") == expected.get("firstPoint"),
+        "impliedPath": result.get("impliedPath") == expected.get("impliedPath"),
         "treasuryCurve": result.get("treasuryCurve") == expected.get("treasuryCurve"),
         "histogram": result["histogram"] == expected.get("histogram"),
         "calculator": result.get("calculator") == expected.get("calculator"),

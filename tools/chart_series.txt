@@ -1,0 +1,61 @@
+MSPUS|Median sales price of new houses|Census Bureau and HUD|Q|dollars|Dollars|Median sales price of new single-family houses sold in the United States.
+ASPUS|Average sales price of new houses|Census Bureau and HUD|Q|dollars|Dollars|Mean sales price of new single-family houses sold.
+MSACSR|Months' supply of new houses|Census Bureau and HUD|M|months|Months|Ratio of new houses for sale to sales, seasonally adjusted.
+HOUST1F|Single-family housing starts|Census Bureau and HUD|M|thousands|Thousands, SAAR|Privately owned one-unit housing starts, seasonally adjusted annual rate.
+TTLCONS|Total construction spending|Census Bureau|M|usd_millions|Millions of dollars, SAAR|Value of construction put in place, seasonally adjusted annual rate.
+TLRESCONS|Residential construction spending|Census Bureau|M|usd_millions|Millions of dollars, SAAR|Residential construction put in place.
+TLNRESCONS|Nonresidential construction spending|Census Bureau|M|usd_millions|Millions of dollars, SAAR|Nonresidential construction put in place.
+TLMFGCONS|Manufacturing construction spending|Census Bureau|M|usd_millions|Millions of dollars, SAAR|Manufacturing facilities construction put in place.
+APU0000708111|Average price of eggs|BLS|M|dollars|Dollars per dozen|Large grade A eggs, U.S. city average.
+APU0000703112|Average price of ground beef|BLS|M|dollars|Dollars per pound|100% ground beef, U.S. city average.
+APU0000709112|Average price of milk|BLS|M|dollars|Dollars per gallon|Fresh whole fortified milk, U.S. city average.
+APU0000702111|Average price of bread|BLS|M|dollars|Dollars per pound|White pan bread, U.S. city average.
+APU0000717311|Average price of coffee|BLS|M|dollars|Dollars per pound|Ground roast coffee, U.S. city average.
+APU0000706111|Average price of chicken|BLS|M|dollars|Dollars per pound|Fresh whole chicken, U.S. city average.
+APU0000FF1101|Average price of chicken breast|BLS|M|dollars|Dollars per pound|Boneless chicken breast, U.S. city average.
+APU000072610|Average price of electricity|BLS|M|dollars|Dollars per kWh|Electricity per kilowatt-hour, U.S. city average.
+APU000074714|Average price of gasoline|BLS|M|dollars|Dollars per gallon|Regular unleaded, U.S. city average.
+CWUR0000SA0|CPI-W all items|BLS|M|index_level|Index, 1982–84=100|Urban wage earners and clerical workers, U.S. city average, not seasonally adjusted.
+GASREGW|Weekly regular gasoline price|U.S. EIA|W|dollars|Dollars per gallon|U.S. regular all formulations retail gasoline price including taxes.
+GASDESW|Weekly diesel price|U.S. EIA|W|dollars|Dollars per gallon|U.S. on-highway diesel retail price including taxes.
+DRTSCILM|Banks tightening C&I standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Domestic banks tightening C&I loan standards for large and middle-market firms.
+DRTSCIS|Banks tightening small business loan standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Domestic banks tightening C&I standards for small firms.
+DRTSCLCC|Banks tightening credit card standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Domestic banks tightening credit card standards.
+STDSAUTO|Banks tightening auto loan standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Domestic banks tightening auto loan standards.
+STDSOTHCONS|Banks tightening other consumer loan standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Excludes credit cards and auto loans.
+DRTSCREL|Banks tightening CRE loan standards, historical|Federal Reserve Board · SLOOS|Q|percent|Net percent|Broad CRE question discontinued in 2013. Subsequent survey questions distinguish three loan types.
+SUBLPDRCSC|Banks tightening construction and land development standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Domestic banks tightening CRE loan standards for construction and land development.
+SUBLPDRCSN|Banks tightening nonfarm nonresidential CRE standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Domestic banks tightening standards on loans secured by nonfarm nonresidential properties.
+SUBLPDRCSM|Banks tightening multifamily CRE standards|Federal Reserve Board · SLOOS|Q|percent|Net percent|Domestic banks tightening standards on loans secured by multifamily residential properties.
+DRCLACBS|Consumer loan delinquency rate|Federal Reserve Board|Q|percent|Percent|All commercial banks, seasonally adjusted.
+DRBLACBS|Business loan delinquency rate|Federal Reserve Board|Q|percent|Percent|Commercial and industrial loans at all commercial banks, seasonally adjusted.
+DRCRELEXFACBS|CRE loan delinquency rate|Federal Reserve Board|Q|percent|Percent|Commercial real estate loans excluding farmland, all commercial banks, seasonally adjusted.
+DRALACBN|All loans delinquency rate|Federal Reserve Board|Q|percent|Percent|All loans at all commercial banks, not seasonally adjusted.
+CORCCACBS|Credit card charge-off rate|Federal Reserve Board|Q|percent|Percent|Net charge-offs on credit card loans at all commercial banks, annual rate, seasonally adjusted.
+TERMCBCCALLNS|Credit card interest rate|Federal Reserve Board|M|percent|Percent|Commercial bank interest rate on all credit card accounts. Survey months only.
+TERMCBAUTO48NS|New auto loan interest rate|Federal Reserve Board|M|percent|Percent|Commercial bank interest rate on 48-month new car loans. Survey months only.
+WTREGEN|Treasury General Account|Federal Reserve Board|W|usd_millions|Millions of dollars|Treasury General Account at Federal Reserve Banks, Wednesday level.
+FDHBFIN|Federal debt held by foreign investors|U.S. Treasury|Q|usd_billions|Billions of dollars|Federal debt held by foreign and international investors.
+FDHBFRBN|Federal debt held by the Fed|U.S. Treasury|Q|usd_billions|Billions of dollars|Federal debt held by Federal Reserve Banks.
+ISRATIO|Business inventories to sales ratio|Census Bureau|M|ratio|Ratio|Total business inventories divided by sales, seasonally adjusted.
+ECOMPCTSA|E-commerce share of retail sales|Census Bureau|Q|percent|Percent|E-commerce as a share of retail sales, seasonally adjusted.
+TRFVOLUSM227NFWA|Vehicle miles traveled|Federal Highway Administration|M|million_miles|Millions of miles|U.S. vehicle miles traveled, not seasonally adjusted.
+BABATOTALSAUS|Business applications|Census Bureau · BFS|M|count|Applications|Total U.S. business applications, seasonally adjusted.
+JHGDPBRINDX|Hamilton GDP-based recession indicator|James D. Hamilton|Q|percent|Percent|GDP-based recession indicator index, via FRED.
+LNS12026620|Multiple jobholders as a share of employment|BLS · CPS|M|percent|Percent|Multiple jobholders as a percent of employed persons, seasonally adjusted.
+UEMP15T26|Unemployed for 15 to 26 weeks|BLS · CPS|M|thousands|Thousands of persons|Number unemployed for 15 to 26 weeks, seasonally adjusted.
+A229RX0|Real disposable personal income per capita|BEA|M|dollars|Chained 2017 dollars|Real disposable personal income per person, seasonally adjusted annual rate.
+TRUCKD11|Truck tonnage index|American Trucking Associations via BTS|M|index_level|Index, 2015=100|For-hire truck tonnage, seasonally adjusted.
+MDSP|Mortgage debt service ratio|Federal Reserve Board|Q|percent|Percent|Required mortgage payments as a share of disposable income. Legacy ALFRED June 2024 vintage before 2005 and current Fed method thereafter.
+EXHOSLUSM495S|NAR existing home sales|National Association of REALTORS®|M|count|Homes, SAAR|Existing single-family homes, condos and co-ops sold. FRED publishes a rolling window.
+HOSMEDUSM052N|NAR median existing home price|National Association of REALTORS®|M|dollars|Dollars|Median sale price of existing homes. FRED publishes a rolling window.
+HOSINVUSM495N|NAR existing home inventory|National Association of REALTORS®|M|count|Homes|Existing homes available for sale. FRED publishes a rolling window.
+FIXHAI|NAR housing affordability index|National Association of REALTORS®|M|index_level|Index|Fixed-rate housing affordability. FRED publishes a rolling window.
+ACTLISCOUUS|Active home listings|Realtor.com®|M|count|Listings|Active U.S. listings, excluding pending sales.
+MEDDAYONMARUS|Median days on market|Realtor.com®|M|days|Days|Median time on the market for U.S. homes.
+M2V|Velocity of M2|Federal Reserve Bank of St. Louis|Q|ratio|Ratio|Nominal GDP divided by quarterly average M2.
+M1V|Velocity of M1|Federal Reserve Bank of St. Louis|Q|ratio|Ratio|Nominal GDP divided by quarterly average M1.
+QUSHAM770A|Household debt to GDP|Bank for International Settlements|Q|percent|Percent of GDP|Credit to households and nonprofit institutions serving households in the United States, adjusted for breaks.
+USAUCSFRCONDOSMSAMID|Zillow Home Value Index|Zillow|M|dollars|Dollars|Typical U.S. home value, all homes, middle tier, smoothed and seasonally adjusted.
+FRGSHPUSM649NCIS|Cass Freight Index shipments|Cass Information Systems, Inc.|M|index_level|Index, Jan 1990=1|North American freight shipments.
+FRGEXPUSM649NCIS|Cass Freight Index expenditures|Cass Information Systems, Inc.|M|index_level|Index, Jan 1990=1|North American freight expenditures.
