@@ -153,11 +153,11 @@ if(savedView) {
     ["x","y","right"].includes(key) && Number.isInteger(size) && size>=10 && size<=32);
   if (axisTitleSizes.length) chartText.axisTitleSizes=Object.fromEntries(axisTitleSizes);
   const valueLabelSizes=Object.entries(savedView.chartText?.valueLabelSizes || {}).filter(([id,size])=>
-    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|(?:scatter|briefing|treasury|recession):(?:x|y|yRight))$/.test(id) &&
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|(?:scatter|briefing|path|treasury|recession):(?:x|y|yRight))$/.test(id) &&
     Number.isInteger(size) && size>=10 && size<=28);
   if (valueLabelSizes.length) chartText.valueLabelSizes=Object.fromEntries(valueLabelSizes);
   const extraTitles=Object.entries(savedView.chartText?.extraAxisTitles || {}).filter(([id,title])=>
-    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|(?:treasury|recession):y)$/.test(id) &&
+    /^(?:y|right|analysis|sentiment|sentimentLeft|ismi|unit\d+|path:[xy]|(?:treasury|recession):y)$/.test(id) &&
     typeof title==="string" && title.trim().length && title.length<=120);
   if (extraTitles.length) chartText.extraAxisTitles=Object.fromEntries(extraTitles);
   const positions=Object.entries(savedView.chartText?.seriesLabelPositions || {}).filter(([key,position])=>
@@ -171,7 +171,7 @@ if(savedView) {
     /^(?:series|analysis):.{1,320}$/.test(key) && value===true);
   if(hiddenLabels.length)chartText.hiddenSeriesLabels=Object.fromEntries(hiddenLabels);
   const hiddenTitles=Object.entries(savedView.chartText?.hiddenAxisTitles || {}).filter(([key,value])=>
-    /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|(?:treasury|recession):y)$/.test(key) && value===true);
+    /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|path:[xy]|(?:treasury|recession):y)$/.test(key) && value===true);
   if(hiddenTitles.length)chartText.hiddenAxisTitles=Object.fromEntries(hiddenTitles);
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && /^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
@@ -2556,6 +2556,13 @@ function applyAxisTickSizes(scales,view,factor=1,defaultSize) {
   return scales;
 }
 function applyAuxiliaryAxisStyles(scales,view,defaultSize) {
+  if (view==="path") {
+    const x=scales.x;
+    x.editableTitle ||= {...x.title};
+    const text=chartText.extraAxisTitles?.["path:x"];
+    x.title=text ? {...x.editableTitle,text,display:true} : {...x.editableTitle};
+    if (chartText.hiddenAxisTitles?.["path:x"]) x.title.display=false;
+  }
   const axis=scales.y;
   axis.editableTitle ||= {...axis.title};
   const title=chartText.extraAxisTitles?.[view+":y"];
@@ -2568,7 +2575,7 @@ function chartAxisEditTarget(instance,{x,y},view) {
   if (hitsAxisTick(instance.ctx,horizontal,x,y))
     return view ? {kind:"value",id:"x",key:view+":x"} : {kind:"date"};
   const xTitle=horizontal?.options.title;
-  if (view==="scatter" && xTitle?.display && y>=horizontal.top && y<=horizontal.bottom) {
+  if ((view==="scatter" || view==="path") && xTitle?.display && y>=horizontal.top && y<=horizontal.bottom) {
     const lines=[xTitle.text].flat();
     const font=Chart.helpers.toFont(xTitle.font);
     const bottom=horizontal.bottom-Chart.helpers.toPadding(xTitle.padding).bottom;
@@ -2578,7 +2585,8 @@ function chartAxisEditTarget(instance,{x,y},view) {
       const width=Math.max(...lines.map(line=>instance.ctx.measureText(line).width));
       instance.ctx.restore();
       if (Math.abs(x-(horizontal.left+horizontal.right)/2)<=width/2+4)
-        return {kind:"title",id:"x",key:"x",text:lines.join(" ")};
+        return view==="path" ? {kind:"title",id:"path:x",auxiliaryView:view,text:lines.join(" ")} :
+          {kind:"title",id:"x",key:"x",text:lines.join(" ")};
     }
   }
   const vertical=Object.values(instance.scales).filter(scale=>scale.axis==="y" && scale.options.display!==false);
@@ -4699,7 +4707,7 @@ function scatterInputIds(model) {
   return [...model.x.ids,...model.plots.flatMap(plot=>plot.axis.ids)];
 }
 function updateChartDownloadControls(hasData,ids) {
-  const restricted=chartCSVRestricted(ids);
+  const restricted=typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery?.mode==="impliedPath" ? false : chartCSVRestricted(ids);
   $("csv").disabled=!hasData || restricted;
   $("csv").title=restricted ? "CSV is unavailable for charts that include Redfin existing home sales." : "";
   for (const id of ["png","share"]) $(id).disabled=!hasData;
@@ -4728,7 +4736,20 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
     ]),
   ];
 }
+function pathCSVRows(instance,history) {
+  const rows=[history ? ["Series","Month","Percent"] : ["Series","Start (years ahead)","End (years ahead)","Percent"]];
+  instance.data.datasets.forEach((dataset,i)=>{
+    if (dataset.hidden) return;
+    dataset.data.forEach((point,j)=>{
+      if (history) rows.push([dataset.label,instance.data.labels[j],point ?? ""]);
+      else if (i>=2 || j<10) rows.push([dataset.label,point.x,i>=2?point.x:j+1,point.y]);
+    });
+  });
+  return rows;
+}
 if (!overviewPage) $("csv").onclick = () => {
+  if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery?.mode==="impliedPath")
+    return saveChartCSV(pathCSVRows(treasuryCurveChart,treasuryCurveQuery.history));
   const ids=briefingView ? [] : displayedScatter ? scatterInputIds(displayedScatter) : chartInputIds();
   if (chartCSVRestricted(ids)) return;
   let rows;
@@ -4743,6 +4764,9 @@ if (!overviewPage) $("csv").onclick = () => {
     rows[0].push(dataset.label);
     rows.slice(1).forEach((row,i)=>row.push(dataset.data[i] ?? ""));
   }
+  saveChartCSV(rows);
+};
+function saveChartCSV(rows) {
   save(
     new Blob(
       [
@@ -4960,8 +4984,29 @@ const exportInsetLegend = {
     ctx.restore();
   }
 };
+function createPathPNG(instance,title) {
+  const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
+  const width=instance.width;
+  ctx.font='12px "Source Sans"';
+  const source=canvasLines(ctx,$("treasury-curve-source").textContent,width);
+  ctx.font='600 18px "Source Sans"';
+  const heading=title ? canvasLines(ctx,title,width) : [];
+  const top=20+heading.length*24;
+  canvas.width=(width+40)*2;
+  canvas.height=(top+instance.height+source.length*16+30)*2;
+  ctx.scale(2,2);
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#243640";ctx.font='600 18px "Source Sans"';
+  heading.forEach((line,i)=>ctx.fillText(line,20,34+i*24));
+  ctx.drawImage(instance.canvas,20,top,width,instance.height);
+  ctx.font='12px "Source Sans"';
+  source.forEach((line,i)=>ctx.fillText(line,20,top+instance.height+20+i*16));
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
+}
 async function createChartPNG(title = chartTitle()) {
   await document.fonts.ready;
+  if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery?.mode==="impliedPath")
+    return createPathPNG(treasuryCurveChart,title);
   if (typeof briefingView!=="undefined" && briefingView) return createBriefingPNG(briefingView,title);
   if (displayedScatter) return createScatterPNG(displayedScatter,title);
   const canvas = document.createElement("canvas");
@@ -5132,7 +5177,7 @@ async function exportChart(mode, title) {
   if (button.disabled) return;
   button.disabled = true;
   status.hidden = true;
-  const filename = downloadPrefix + "-" + $("end").value + ".png";
+  const filename = downloadPrefix + "-" + (treasuryCurveQuery?.mode==="impliedPath"?"rate-path":$("end").value) + ".png";
   try {
     const blob = await createChartPNG(title);
     if (mode === "share") {
@@ -5194,7 +5239,7 @@ function showExportTitleDialog(mode) {
   pngTitleDialog.querySelector("#png-title-help").textContent=sharing ? "Leave blank to share without a title." : "Leave blank to save without a title.";
   pngTitleDialog.querySelector('[type="submit"]').textContent=sharing ? "Share chart" : "Save PNG";
   const input=pngTitleDialog.querySelector("input");
-  input.value=chartTitle();
+  input.value=treasuryCurveQuery?.mode==="impliedPath" ? $("treasury-curve-title").textContent : chartTitle();
   pngTitleDialog.showModal();
   input.select();
 }
@@ -5322,7 +5367,7 @@ function openChartEditMenu(target,anchor,instance) {
     showSize();
   } else {
     const seriesLabel=target.kind==="seriesLabel";
-    const label=seriesLabel ? "Series label" : target.key==="x" ? "X-axis label" : "Y-axis label";
+    const label=seriesLabel ? "Series label" : target.key==="x" || target.id==="path:x" ? "X-axis label" : "Y-axis label";
     axisEditMenu.setAttribute("aria-label","Edit "+label.toLowerCase());
     axisEditMenu.innerHTML='<form><label>'+label+'<input type="text" maxlength="120" autofocus></label><button type="submit">Apply</button><button type="button" class="style-remove">Delete label</button></form>';
     const form=axisEditMenu.querySelector("form"), input=form.querySelector("input");
@@ -5489,6 +5534,10 @@ function initChartStyleMenu() {
   chartStyleMenu.querySelector(".style-remove:not(.style-stack)").onclick=async ()=>{
     const target=styledSeries;
     chartStyleMenu.close();
+    if (target?.pathIndex!==undefined) {
+      stylePathSeries([target.pathIndex],()=>({hidden:true}));
+      return;
+    }
     if (typeof target==="number") {
       removeChartAnalysis(target);
       draw();renderSources();
@@ -5542,18 +5591,23 @@ function configureStyleTrigger(button,dataset,target,label) {
 }
 function refreshChartStyleMenu() {
   const analysis=typeof styledSeries==="number";
-  const dataset=chart.data.datasets.find(d=>analysis ? d.analysisIndex===styledSeries : !d.isAnalysis && d.seriesId===styledSeries);
+  const path=styledSeries?.pathIndex!==undefined;
+  const dataset=path ? treasuryCurveChart?.data.datasets[styledSeries.pathIndex] :
+    chart.data.datasets.find(d=>analysis ? d.analysisIndex===styledSeries : !d.isAnalysis && d.seriesId===styledSeries);
   if (!dataset) return false;
-  const label=analysis ? dataset.label : displaySeriesName(data.series.find(s=>s.id===styledSeries));
+  chartStyleMenu.classList.toggle("path-style",path);
+  const remove=chartStyleMenu.querySelector(".style-remove:not(.style-stack)");
+  remove.disabled=path && treasuryCurveChart.data.datasets.filter(d=>!d.hidden).length<2;
+  const label=analysis || path ? dataset.label : displaySeriesName(data.series.find(s=>s.id===styledSeries));
   chartStyleMenu.querySelector("h3").textContent=label;
   styleColorPicker.sync(dataset.borderColor);
   chartStyleMenu.querySelectorAll("[data-color]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.color===dataset.borderColor)));
-  const style=analysis ? chartAnalysis[styledSeries].style : chartStyles[styledSeries];
+  const style=path ? treasuryCurveQuery.styles?.[styledSeries.pathIndex] : analysis ? chartAnalysis[styledSeries].style : chartStyles[styledSeries];
   const line=style?.line || (datasetLinePattern(dataset));
   chartStyleMenu.querySelectorAll("[data-line]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.line===line)));
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button =>
     button.setAttribute("aria-pressed",String(button.dataset.chartStyle===dataset.type)));
-  chartStyleMenu.querySelector(".style-lines").hidden=dataset.type!=="line";
+  chartStyleMenu.querySelector(".style-lines").hidden=dataset.type!=="line" || path && styledSeries.pathIndex>=2;
   const stackButton=chartStyleMenu.querySelector(".style-stack");
   const parts=dataset.type==="bar" && !analysis ? plottedContributionParts() : [];
   stackButton.hidden=!parts.some(s=>s.id===styledSeries) || !matchingContributionBars(parts);
@@ -5561,7 +5615,7 @@ function refreshChartStyleMenu() {
   return true;
 }
 function openChartStyle(target,box) {
-  if (!desktopChartStyling()) return;
+  if (!desktopChartStyling() && target?.pathIndex===undefined) return;
   styledSeries=target;
   if (!refreshChartStyleMenu()) return;
   styleTriggerLabel=document.activeElement?.classList.contains("series-style-trigger") ? document.activeElement.getAttribute("aria-label") : null;
@@ -5570,6 +5624,11 @@ function openChartStyle(target,box) {
   chartStyleMenu.style.top=Math.max(12,Math.min(box.bottom+8,innerHeight-chartStyleMenu.offsetHeight-12))+"px";
 }
 function setChartStyle(change) {
+  if (styledSeries?.pathIndex!==undefined) {
+    stylePathSeries([styledSeries.pathIndex],()=>change);
+    refreshChartStyleMenu();
+    return;
+  }
   if (typeof styledSeries==="number") {
     const command=chartAnalysis[styledSeries];
     command.style={...command.style,...change};
@@ -9867,6 +9926,7 @@ function clearTreasuryCurve() {
   treasuryCurveChart=undefined;
   treasuryCurveQuery=undefined;
   if ($("treasury-curve")) $("treasury-curve").hidden=true;
+  if (chart && $("treasury-curve")?.classList.contains("implied-path")) draw();
 }
 
 function treasuryCurveRow(rows,reference) {
@@ -9889,10 +9949,13 @@ function treasuryTenor(value) {
 function pathCommand(input) {
   const q=input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/[-‐‑–—]/g," ")
     .replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the )+/,"").trim();
-  if (/^(?:market implied (?:(?:fed|policy|fed funds|interest rate) )?path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
+  if (/^(?:market implied (?:(?:fed|policy|fed funds|interest rate) )?path|(?:fed |federal )?funds path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
     return {mode:"impliedPath",months:1,futures:/futures|priced in/.test(q)};
   if (treasuryCurveQuery?.mode!=="impliedPath") return;
   const base={...treasuryCurveQuery,futures:false,history:false};
+  if (Boolean(treasuryCurveQuery.history) !== /^(?:over time|history)$/.test(q)) {
+    delete base.styles;delete base.title;delete base.bounds;delete base.titleSizes;
+  }
   if (/^(?:over time|history)$/.test(q)) return {...base,history:true};
   if (/^add (?:the )?(?:fomc projections|sep dots)$/.test(q)) return {...base,sep:true};
   const ago=q.match(/^(?:compare (?:with|to)|vs\.?|versus) (a|one|two|three|six|twelve|\d{1,3}) (month|year)s? ago$/);
@@ -9906,6 +9969,123 @@ function pathCommand(input) {
       .findIndex(name=>name===as[1] || name.slice(0,3)===as[1]);
     if (m>=0) return {...base,asOf:as[2]+"-"+String(m+1).padStart(2,"0")};
   }
+}
+
+function pathSeriesStyle(dataset,style={}) {
+  const {width,dash}=lineStyleFor(style.line,style.width);
+  if (style.color) dataset.backgroundColor=dataset.borderColor=style.color;
+  if (style.line || style.width) Object.assign(dataset,{borderWidth:width,borderDash:dash});
+  dataset.hidden=!!style.hidden;
+}
+function pathStyleButtons() {
+  const panel=$("path-styles");
+  panel.replaceChildren();
+  treasuryCurveChart.data.datasets.forEach((line,i)=>{
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=line.label;
+    button.style.setProperty("--path-color",line.backgroundColor);
+    button.className="series-style-trigger";
+    button.setAttribute("aria-label",(line.hidden?"Restore: ":"Style: ")+line.label);
+    button.classList.toggle("muted",!!line.hidden);
+    button.onclick=()=>line.hidden ? stylePathSeries([i],()=>({hidden:false})) :
+      openChartStyle({pathIndex:i},button.getBoundingClientRect());
+    panel.append(button);
+  });
+}
+function stylePathSeries(indices,change) {
+  const before=captureChartEdit(), datasets=treasuryCurveChart.data.datasets;
+  const styles=treasuryCurveQuery.styles ||= {};
+  for (const i of indices) {
+    styles[i]={...styles[i],...change(datasets[i])};
+    pathSeriesStyle(datasets[i],styles[i]);
+  }
+  treasuryCurveChart.update("none");
+  pathStyleButtons();
+  rememberChartEdit(before);
+  rememberViewPreferences();
+  return {message:"Updated "+indices.map(i=>datasets[i].label).join(" and ")+".",keepChart:true};
+}
+function editImpliedPath(command) {
+  const query=treasuryCurveQuery, instance=treasuryCurveChart;
+  const fail=error=>({error,keepChart:true,noSuggestions:true});
+  if (!command || !instance) return;
+  if (command.action==="chartGridlines") return setChartGridlines(command.hidden);
+  if (command.action==="axisRangeScale") {
+    const {min,max}=instance.scales.y, mid=(min+max)/2, half=(max-min)*command.factor/2;
+    if (!(half>0 && Number.isFinite(half))) return fail("Choose a positive axis range.");
+    return editImpliedPath({action:"yAxisBounds",axis:command.axis,min:mid-half,max:mid+half});
+  }
+  if (command.action==="axisTitleFont" || command.action==="axisTickFont") {
+    const key=command.key==="x"?"x":"y", axis=instance.scales[key];
+    if (command.key==="right") return fail("The path has one left axis.");
+    const before=captureChartEdit();
+    if (command.action==="axisTitleFont") {
+      if (!axis.options.title?.display) return fail("Add an axis title first.");
+      const size=command.reset ? 12 : command.size ?? (axis.options.title.font?.size || 12)+command.step;
+      if (!Number.isFinite(size)) return fail("Specify a font size.");
+      (query.titleSizes ||= {})[key]=Math.max(10,Math.min(32,size));
+      instance.options.scales[key].title.font={size:query.titleSizes[key]};
+    } else {
+      if (!Number.isFinite(command.size)) return fail("Specify a font size.");
+      const size=Math.max(10,Math.min(28,command.size));
+      (chartText.valueLabelSizes ||= {})["path:"+key]=size;
+      setValueTickSize(instance.config.options.scales[key],size);
+    }
+    instance.update("none");
+    rememberChartEdit(before);rememberViewPreferences();
+    return {message:"Updated the axis font.",keepChart:true};
+  }
+  if (command.action==="chartText" || command.action==="yAxisBounds") {
+    const before=captureChartEdit(), {key,text,clear}=command;
+    if (command.action==="yAxisBounds") {
+      if (command.axis==="right") return fail("The path has one left axis.");
+      const bounds=command.reset ? {} : {...query.bounds};
+      for (const k of ["min","max"]) if (!command.reset && Number.isFinite(command[k])) bounds[k]=command[k];
+      if (bounds.min>=bounds.max) return fail("Choose a maximum above the minimum.");
+      query.bounds=bounds;
+      for (const k of ["min","max"]) instance.options.scales.y[k]=bounds[k];
+    } else if (key==="title") {
+      query.title=clear ? undefined : text;
+      instance.canvas.setAttribute("aria-label",query.title || instance.pathTitle);
+      $("treasury-curve-title").textContent=query.title || instance.pathTitle;
+    } else if (key==="x" || key==="y") {
+      const id="path:"+key;
+      (chartText.hiddenAxisTitles ||= {})[id]=!!clear;
+      (chartText.extraAxisTitles ||= {})[id]=clear ? "" : text;
+      applyAuxiliaryAxisStyles(instance.config.options.scales,"path");
+    } else return fail("The path has one left axis.");
+    instance.update("none");
+    rememberChartEdit(before);rememberViewPreferences();
+    return {message:"Updated the path.",keepChart:true};
+  }
+  if (command.action==="styleAll" || command.action==="style" && !command.series)
+    return fail("The rate path uses lines for yearly averages.");
+  if (!["color","linePattern","deselect"].includes(command.action)) return;
+  const aliases=query.history ? [["1 year ahead"],["2 years ahead"]] :
+    [["latest","current","today"],["prior","previous","comparison",...(query.months===1&&!query.asOf?["month ago","last month"]:[])],
+     ["fed funds","fed funds rate","effr","dot"],["fomc","sep","dots"]];
+  const targets=instance.data.datasets.map((dataset,i)=>({dataset,label:dataset.label,aliases:aliases[i],i}))
+    .filter(t=>!t.dataset.hidden);
+  const name=command.series || "";
+  const matches=collectivePlotScope.test(name) || command.allTargets ? targets.filter(t=>t.i<2) :
+    name ? matchPlottedStyleTarget(name,targets) : targets.length===1 ? targets : [];
+  if (!matches.length || matches.length>1 && !command.allTargets && !collectivePlotScope.test(name))
+    return fail("Specify a plotted date or line number.");
+  const ids=matches.map(t=>t.i);
+  if (command.action==="deselect") {
+    if (ids.length===targets.length) return fail("Keep at least one series on the chart.");
+    return stylePathSeries(ids,()=>({hidden:true}));
+  }
+  if (command.line || command.adjustment?.widthFactor) {
+    if (ids.some(i=>i>=2)) return fail("Choose a line to change its pattern or width.");
+    return stylePathSeries(ids,d=>command.line ? {line:command.line,width:undefined} :
+      {width:Math.max(1,Math.min(10,d.borderWidth*command.adjustment.widthFactor))});
+  }
+  if (command.color) return stylePathSeries(ids,()=>({color:command.color}));
+  if (command.adjustment) return stylePathSeries(ids,d=>({color:ChartCommands.blendColor(d.backgroundColor,
+    command.adjustment.color,command.adjustment.factor)}));
+  return fail("Specify a color for the selected series.");
 }
 
 let impliedPathCache;
@@ -9942,6 +10122,11 @@ async function showImpliedPath(query) {
     if (sep) datasets.push({label:"FOMC median, year-end",showLine:false,pointRadius:4,backgroundColor:colors[2],
       data:sep.map(([year,y])=>({x:(Date.UTC(year,11,31)-Date.parse(day))/31557600000,y,year})).filter(p=>p.x>=0 && p.x<=10)});
   }
+  datasets.forEach((d,i)=>{
+    d.type="line";
+    d.borderColor ||= d.backgroundColor;
+    pathSeriesStyle(d,query.styles?.[i]);
+  });
   const labels=history?monthly.map(r=>r[0].slice(0,7)):undefined;
   const annotations={id:"pathLabels",beforeDatasetsDraw(c) {
     if (!history) return;
@@ -9959,46 +10144,68 @@ async function showImpliedPath(query) {
     const {ctx,chartArea:a,scales:{y}}=c;
     ctx.save();ctx.font="12px sans-serif";ctx.fillStyle="#222";ctx.textBaseline="middle";
     const ends=lines.map((l,i)=>({i,y:y.getPixelForValue(l.data[10])})).sort((a,b)=>a.y-b.y);
-    ends[0].y=Math.min(ends[0].y,ends[1].y-17);
+    if (!datasets[0].hidden && !datasets[1].hidden) ends[0].y=Math.min(ends[0].y,ends[1].y-17);
     for (const p of ends) {
       const prefix=p.i?(query.months===1&&!query.asOf?"Month ago":"Prior"):"Latest";
       const date=new Date(lines[p.i].label).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"2-digit",timeZone:"UTC"});
-      ctx.fillStyle=colors[p.i];
+      if (datasets[p.i].hidden || p.y<a.top-4 || p.y>a.bottom+4) continue;
+      ctx.fillStyle=datasets[p.i].borderColor;
       ctx.fillText(c.width<560?lines[p.i].label:prefix+" ("+date+")",a.right+6,p.y);
     }
     ctx.fillStyle="#333";
     const dot=y.getPixelForValue(effr[1]);
+    if (datasets[2].hidden || dot<a.top || dot>a.bottom) {ctx.restore();return;}
+    ctx.fillStyle=datasets[2].backgroundColor;
     ctx.fillText("Fed funds today "+effr[1].toFixed(2)+"%",a.left+6,dot+(dot>a.bottom-20?-16:17));
     ctx.restore();
   }};
   if (recessionQuery) showPrimaryChart();
-  const panel=curvePanel();
-  $("treasury-curve-title").textContent=title;
+  const panel=curvePanel(true);
+  if (!$("path-styles")) {
+    const controls=document.createElement("div");
+    controls.id="path-styles";
+    panel.querySelector(".recession-plot").before(controls);
+  }
+  $("treasury-curve-title").textContent=query.title || title;
   $("treasury-curve-source").textContent="Expected average 3-month Treasury bill rate in each year ahead, with the term premium removed. Source: New York Fed (ACM model)."+
     (sep?" Dots show FOMC year-end medians (Federal Reserve Board, FEDTARMD).":"");
   const canvas=$("treasury-curve-canvas");
-  canvas.setAttribute("aria-label",title+" · "+lines.map(l=>l.label).join(", "));
+  canvas.setAttribute("aria-label",(query.title || title)+" · "+lines.map(l=>l.label).join(", "));
   treasuryCurveChart?.destroy();
-  treasuryCurveChart=new Chart(canvas,{type:"line",plugins:[annotations],data:{labels,datasets},
+  treasuryCurveChart=new Chart(canvas,{type:"line",plugins:[annotations,chartAxisEditPlugin],data:{labels,datasets},
     options:{animation:false,responsive:true,maintainAspectRatio:false,
       layout:{padding:{right:history?0:panel.clientWidth<560?74:158}},
       interaction:{intersect:false,mode:"nearest"},
-      plugins:{legend:{display:!!history},tooltip:{callbacks:{
+      onClick:(event,items)=>{
+        if (!items.length) return;
+        const i=items[0].datasetIndex, rect=canvas.getBoundingClientRect();
+        openChartStyle({pathIndex:i},{left:rect.left+event.x,bottom:rect.top+event.y});
+      },
+      plugins:{chartAxisEdit:{view:"path"},legend:{display:!!history,onClick:(_,item)=>
+        $("path-styles").children[item.datasetIndex].click()},tooltip:{callbacks:{
         title:([p])=>history?p.label:p.raw.year|| (p.datasetIndex<2?"Year "+Math.min(10,p.dataIndex+1):"Now"),
         label:p=>p.dataset.label+" · "+p.parsed.y.toFixed(2)+"%"}}},
-      scales:{x:history?{ticks:{maxTicksLimit:9,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:
+      scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:history?{ticks:{maxTicksLimit:9,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:
         {type:"linear",grid:{display:false},min:0,max:10,title:{display:true,text:"Years ahead"},ticks:{
           stepSize:1,autoSkip:false,maxRotation:0,font:ctx=>({size:ctx.chart.width<420?10:12}),
           callback:v=>v?v+"y":"Now"}},
-        y:{title:{display:true,text:"Percent"},grace:"30%"}}}});
+        y:{title:{display:true,text:"Percent"},grace:"30%",...query.bounds}}),"path")}});
+  treasuryCurveChart.pathTitle=title;
+  if (query.titleSizes) {
+    for (const key of ["x","y"]) if (query.titleSizes[key])
+      treasuryCurveChart.options.scales[key].title.font={size:query.titleSizes[key]};
+    treasuryCurveChart.update("none");
+  }
+  pathStyleButtons();
   treasuryCurveQuery=query;
+  updateChartDownloadControls(true,[]);
   rememberViewPreferences();
   return {message:(query.futures?"Futures data is licensed. This path uses Treasury yields with the term premium removed. ":"")+
     (history?"Showing annual expected rates since "+labels[0]+".":"Showing "+day+" and "+prior[0]+". Effective fed funds on "+effr[0]+": "+effr[1].toFixed(2)+"%.")};
 }
 
 
-function curvePanel() {
+function curvePanel(impliedPath=false) {
   let panel=$("treasury-curve");
   if (!panel) {
     panel=document.createElement("section");
@@ -10017,6 +10224,7 @@ function curvePanel() {
     };
   }
   panel.hidden=false;
+  panel.classList.toggle("implied-path",impliedPath);
   $("treasury-curve-source").innerHTML='<a href="https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics">U.S. Treasury par yield curves</a>';
   return panel;
 }
@@ -10239,9 +10447,10 @@ async function restoreChartEdit(previous) {
       if (restored.error) return {message:"Undid the last chart change. The recession comparison is unavailable."};
     }
   }
-  for (const [view,auxiliary] of [["treasury",treasuryCurveChart],["recession",recessionChart]]) {
+  for (const [view,auxiliary] of [[treasuryCurveQuery?.mode==="impliedPath"?"path":"treasury",treasuryCurveChart],["recession",recessionChart]]) {
     if (!auxiliary) continue;
-    applyAuxiliaryAxisStyles(auxiliary.config.options.scales,view,12);
+    if (view!=="path") applyAuxiliaryAxisStyles(auxiliary.config.options.scales,view,12);
+    else applyAuxiliaryAxisStyles(auxiliary.config.options.scales,view);
     auxiliary.update("none");
   }
   rememberViewPreferences();
@@ -12133,6 +12342,11 @@ async function dispatchChartRequest(input,prepared) {
     }
     await prepareChartRequests();
     const path=typeof input==="string" && pathCommand(input);
+    if (!path && treasuryCurveQuery?.mode==="impliedPath") {
+      const command=chartGridlineRequest(input) || chartAxisFontRequest(input) || ChartCommands.chartLabelRequest(input) || prepared || await interpretChartGenie(input);
+      const edit=editImpliedPath(command);
+      if (edit) return edit;
+    }
     if (path) {
       const before=captureChartEdit();
       const result=await showImpliedPath(path);

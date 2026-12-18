@@ -2153,6 +2153,15 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 .canvas-wrap.spf-outlook ~ .range-group { display: none; }
 .range-options .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
+.chart-section:has(> #treasury-curve.implied-path:not([hidden])) >
+  :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint) {
+  display: none !important;
+}
+#treasury-curve:not(.implied-path) #path-styles, .path-style .style-chart-types {display:none}
+#path-styles {display:flex; flex-wrap:wrap; gap:4px 12px; margin:4px 0}
+#path-styles button {background:transparent; border:0; color:inherit; padding:5px 0; font-size:12px; cursor:pointer}
+#path-styles button::before {content:""; display:inline-block; width:16px; border-top:3px solid var(--path-color); margin:0 5px 3px 0}
+#path-styles button.muted {opacity:.6; text-decoration:line-through}
 .chart-section.show-quarterly-inflation > :not(.chart-commands):not(#quarterly-inflation) {display:none!important}
 .chart-section.show-okun > :not(.chart-commands):not(#okun-calibrator) {display:none!important}
 #okun-calibrator {font-variant-numeric:tabular-nums;color:#20394d}

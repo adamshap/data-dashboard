@@ -109,6 +109,8 @@ SNAPSHOT = """async text => {
         firstPoint: chart.data.labels[chart.data.datasets[0]?.data.findIndex(v=>Number.isFinite(v))],
         impliedPath: await (async()=>{
             if (treasuryCurveQuery?.mode!=="impliedPath" || !treasuryCurveChart?.canvas.getClientRects().length) return null;
+            if (chart.canvas.getClientRects().length || document.querySelector(".chart-section > .toolbar").getClientRects().length)
+                return "previous chart still visible";
             const source=await DashboardData.download("assets/implied-path.json","no-store");
             const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
             const latest=source.daily.at(-1);
@@ -406,6 +408,8 @@ def run_case(page, case, url, *, live=False):
             return "miss", "incorrect plotted difference", page.locator(".command-result").text_content()
         return "correct", None, None
     if case.get("checkHelpPreset"):
+        if not page.locator(".canvas-wrap canvas").first.is_visible():
+            return "miss", "Missing chart before Help preset", ""
         page.locator(".command-guide summary").click()
         page.locator(".command-help-examples").get_by_role("button", name=case["request"], exact=True).click()
         field = page.locator("#chart-command")
@@ -419,6 +423,16 @@ def run_case(page, case, url, *, live=False):
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, case["request"])
+    if case.get("checkPathEdits"):
+        edited = page.evaluate("""async () => {
+            const plot=treasuryCurveChart, lines=plot?.data.datasets;
+            return !!plot && lines[0].borderColor==="#ad4a48" && lines[1].borderDash.join()==="8,5" &&
+                plot.scales.y.min===3 && plot.scales.y.max===6 && plot.scales.y.options.title.text==="Rate" &&
+                $("treasury-curve-title").textContent==="Rates ahead" && pathCSVRows(plot,false).length===22 &&
+                (await createChartPNG("Rates ahead")).size>1000;
+        }""")
+        if not edited:
+            return "miss", "Path edits or exports failed", str(result["message"])
     if prior is not None and prior != page.evaluate(state):
         return "miss", "clarification changed the existing chart", case["request"]
     if case.get("checkOutlookBars"):
