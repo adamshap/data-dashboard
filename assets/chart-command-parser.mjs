@@ -10155,17 +10155,27 @@ function dateSpec(text) {
   const month = months.findIndex((name) => name === m[2] || name.slice(0, 3) === m[2] || name === "september" && m[2] === "sept") + 1;
   if (month) return calendar(m[4], month, m[1] || m[3]);
 }
-var namedPath = /\b(?:(?:market[- ]implied|implied) (?:(?:fed funds|federal funds|fed|policy|interest rate|short rate|rate) )?|(?:fed funds|federal funds|policy rate|funds) )path\b/;
+var namedPath = /\b(?:(?:market[- ]implied|implied) (?:(?:fed funds|federal funds|fed|policy|interest rate|short rate|rate) )?|(?:fed funds|federal funds|policy rate|funds) )paths?\b/;
 function pathComparison(text, active = false) {
   if (typeof text !== "string" || text.length > 600 || !active && !namedPath.test(text.toLowerCase())) return;
   let q = text.toLowerCase().replace(/[‐‑–—]/g, "-").replace(/[’]/g, "'").trim().replace(/\s+/g, " ").replace(/[?!.]+$/, "").replace(/,? (?:please|pls|instead|for me)$/, "").replace(/^(?:(?:please|pls|can you|could you|would you|will you|i'd like to|i want to|now|let's),? )+/, "");
-  q = q.replace(namedPath, "path").replace(/^(?:(?:show|graph|chart|plot|display|give)(?: me| us)? )?(?:the )?(?:latest |current |today's )?path (?!from |for |on |was |looked )/, "").replace(/^(?:how does|how would) (?:the )?(?:latest |current |today's )?(?:path|it|this) compare /, "compare ").replace(/^compare (?:the )?(?:current |latest |today's )?(?:path|it|this|that|today|now) /, "compare ").replace(/^(?:change|move|set|switch|update|adjust|reset) (?:the |my )?(?:previous|prior|second|earlier|comparison|reference|baseline|old)(?: (?:path|curve|line|date|period))?(?: date)? (?:to|for) /, "compare with ").replace(/^(?:use|plot|show|overlay|add|display) (?:the )?(?:(?:previous|prior|second|earlier|comparison|old) )?(?:path|curve|line) (?:from|for|on|as of) /, "compare with ").replace(/^use (.+) (?:as|for) (?:the |my )?(?:comparison|baseline|previous|prior|second|reference)(?: date| path| line| curve)?$/, "compare with $1").replace(/^(?:go|look|move (?:the )?comparison) back (.+)$/, "compare with $1 ago").replace(/^(?:reset (?:the )?comparison(?: date)?|back to (?:the )?default)$/, "compare with default");
+  const append = /^(?:also )?(?:add|overlay) /.test(q);
+  q = q.replace(/^also /, "").replace(namedPath, "path").replace(/\bpaths\b/g, "path").replace(/^compare (?:the )?path (?:for|from|on|as of) /, "compare with ").replace(/^(?:add|overlay) (?:another |a )?path (?:for|from|on|as of) /, "compare with ").replace(/^(?:(?:show|graph|chart|plot|display|give)(?: me| us)? )?(?:the )?(?:latest |current |today's )?path (?!from |for |on |was |looked )/, "").replace(/^(?:how does|how would) (?:the )?(?:latest |current |today's )?(?:path|it|this) compare /, "compare ").replace(/^compare (?:the )?(?:current |latest |today's )?(?:path|it|this|that|today|now) /, "compare ").replace(/^(?:change|move|set|switch|update|adjust|reset) (?:the |my )?(?:previous|prior|second|earlier|comparison|reference|baseline|old)(?: (?:path|curve|line|date|period))?(?: date)? (?:to|for) /, "compare with ").replace(/^(?:use|plot|show|overlay|add|display) (?:the )?(?:(?:previous|prior|second|earlier|comparison|old) )?(?:path|curve|line) (?:from|for|on|as of) /, "compare with ").replace(/^use (.+) (?:as|for) (?:the |my )?(?:comparison|baseline|previous|prior|second|reference)(?: date| path| line| curve)?$/, "compare with $1").replace(/^(?:go|look|move (?:the )?comparison) back (.+)$/, "compare with $1 ago").replace(/^(?:reset (?:the )?comparison(?: date)?|back to (?:the )?default)$/, "compare with default");
   q = q.replace(/^(?:show|give) me (?:what )?(?:the )?path (?:was|looked like) (?:on |as of )?/, "compare with ").replace(/^(?:can i see|what (?:was|did)) (?:the )?path (?:look like )?(?:on |as of |from )?/, "compare with ").replace(/^(?:put|bring) (.+) (?:on the chart|on there|on here)$/, "compare with $1").replace(/^(?:set|change|move|switch) (?:it|the date|the comparison date|the other line) (?:to|back to) /, "compare with ").replace(/^(?:show|use|add|overlay) (.+?)(?:'s)? (?:path|curve)$/, "compare with $1");
-  const match = q.match(/^(?:compare (?:with|to|against)|versus|vs\.?|against|with|as of|relative to|compared (?:with|to)|what about|how about|use|overlay|switch to|go back to|comparison date(?: is| to)?) (.+)$/);
+  const match = q.match(/^(?:compare (?:with|to|against)|versus|vs\.?|against|with|as of|relative to|compared (?:with|to)|what about|how about|use|add|overlay|switch to|go back to|comparison date(?: is| to)?) (.+)$/);
   if (!match) return;
-  const spec = dateSpec(match[1].replace(/^(?:the )?(?:path|curve|one) (?:as of|from|on|for) /, "").replace(/^as of /, ""));
-  if (!spec) return;
-  return { action: "pathComparison", ...spec };
+  const parts = match[1].replace(/\b([a-z]+\.? \d{1,2}(?:st|nd|rd|th)?), (\d{4})\b/g, "$1 $2").split(/, (?:and )?| (?:and|vs\.?|versus|&) /);
+  const suffix2 = parts.at(-1).match(/ (?:days?|weeks?|months?|quarters?|years?) (?:ago|back|earlier)$/)?.[0];
+  const comparisons = parts.map((part) => {
+    const date = part.replace(/^(?:the )?(?:path|curve|one) (?:as of|from|on|for) /, "").replace(/^as of /, "");
+    return dateSpec(suffix2 && /^(?:\d{1,3}|[a-z]+)$/.test(date) ? date + suffix2 : date);
+  });
+  if (!comparisons.every(Boolean)) return;
+  return {
+    action: "pathComparison",
+    ...append ? { append: true } : {},
+    ...comparisons.length === 1 ? comparisons[0] : { comparisons }
+  };
 }
 
 // browser-parser.mjs

@@ -114,17 +114,35 @@ SNAPSHOT = """async text => {
             const source=await DashboardData.download("assets/implied-path.json","no-store");
             const lines=treasuryCurveChart.data.datasets.filter(d=>d.stepped);
             const latest=source.daily.at(-1);
-            if (treasuryCurveQuery.history) return !$("path-date").getClientRects().length && treasuryCurveChart.data.labels[0].startsWith("1961") &&
+            if (treasuryCurveQuery.history) return !document.querySelector("#path-dates input") && treasuryCurveChart.data.labels[0].startsWith("1961") &&
                 treasuryCurveChart.data.datasets.length===2 &&
                 treasuryCurveChart.data.datasets.every((line,i)=>line.data.length===source.monthly.length &&
                     line.data.every((value,j)=>value===source.monthly[j][i+1])) ? "history" : null;
-            if (lines.length!==2 || lines[0].label!==latest[0] || !lines.every(line=>{
+            if (lines.length<2 || lines[0].label!==latest[0] || !lines.every(line=>{
                 const row=source.daily.find(r=>r[0]===line.label);
                 return row && line.stepped==="before" && line.data.length===11 && line.data.every((p,i)=>p.x===i && p.y===row[Math.min(10,i+1)]);
-            }) || treasuryCurveChart.data.datasets[2].data[0].x!==0 ||
-                treasuryCurveChart.data.datasets[2].data[0].y!==source.effr[1] ||
-                treasuryCurveChart.options.plugins.legend.display ||
+            }) || treasuryCurveChart.data.datasets[lines.length].data[0].x!==0 ||
+                treasuryCurveChart.data.datasets[lines.length].data[0].y!==source.effr[1] ||
+                treasuryCurveChart.options.plugins.legend.display===$("path-labels").checked ||
                 treasuryCurveChart.scales.x.ticks.length!==11) return null;
+            if (lines.length>2) {
+                const labels=lines.slice(1).map(line=>line.label);
+                const dates=[...document.querySelectorAll("#path-dates input")].map(i=>i.value);
+                if (dates.join()!==labels.join() || new Set(labels).size!==labels.length ||
+                    pathCSVRows(treasuryCurveChart,false).length!==10*lines.length+2+(treasuryCurveQuery.sep?
+                    treasuryCurveChart.data.datasets[lines.length+1].data.length:0)) return null;
+                const periods=treasuryCurveQuery.comparisons.map(d=>d.months);
+                if (!periods.every(Boolean)) return labels.join();
+                if (!periods.every((months,i)=>{
+                    const d=new Date(latest[0]), n=d.getUTCDate();
+                    d.setUTCMonth(d.getUTCMonth()-months,1);
+                    const m=d.getUTCMonth();
+                    d.setUTCDate(n);
+                    if (d.getUTCMonth()!==m) d.setUTCDate(0);
+                    return source.daily.findLast(r=>Date.parse(r[0])<=+d)?.[0]===labels[i];
+                })) return null;
+                return "months:"+periods.join()+(treasuryCurveQuery.sep?"+sep":"");
+            }
             if (treasuryCurveQuery.days) {
                 const cutoff=Date.parse(latest[0])-86400000*treasuryCurveQuery.days;
                 return source.daily.findLast(row=>Date.parse(row[0])<=cutoff)?.[0]===lines[1].label ?
@@ -430,6 +448,28 @@ def run_case(page, case, url, *, live=False):
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
     result = page.evaluate(SNAPSHOT, case["request"])
+    if case.get("checkMultiplePaths"):
+        links = page.locator("#treasury-curve-source a").evaluate_all("items=>items.map(item=>item.href)")
+        if "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" not in links:
+            return "miss", "Missing ACM link", links
+        for enabled in (False, True):
+            page.locator("#path-labels").set_checked(enabled)
+            page.wait_for_function("enabled=>treasuryCurveQuery.directLabels===enabled && treasuryCurveChart.options.plugins.legend.display!==enabled",arg=enabled)
+        await_dates = """dates=>[...document.querySelectorAll("#path-dates input")].map(e=>e.value).join()===dates &&
+            treasuryCurveChart.data.datasets.filter(d=>d.stepped).slice(1).map(d=>d.label).join()===dates"""
+        page.locator("#path-add-date").click()
+        page.locator("#path-date-2").fill("2023-06-15")
+        page.wait_for_function(await_dates, arg="2025-06-13,2024-02-29,2023-06-15")
+        page.evaluate(SNAPSHOT, "make the third line dashed")
+        page.get_by_role("button", name="Remove path 2025-06-13").click()
+        page.wait_for_function(await_dates, arg="2024-02-29,2023-06-15")
+        if not page.evaluate("treasuryCurveChart.data.datasets[1].borderDash?.join()==='8,5'"):
+            return "miss", "Comparison style changed during removal", None
+        page.evaluate(SNAPSHOT,"undo")
+        page.wait_for_function(await_dates, arg="2025-06-13,2024-02-29,2023-06-15")
+        page.evaluate(SNAPSHOT,"undo")
+        page.evaluate(SNAPSHOT,"undo")
+        page.wait_for_function(await_dates, arg="2025-06-13,2024-02-29")
     if case.get("checkPathDate"):
         picker = page.locator("#path-date")
         if not picker.is_visible() or picker.input_value() != "2025-06-10":
