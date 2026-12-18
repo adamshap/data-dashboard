@@ -197,15 +197,31 @@ function supercoreRows(snapshot,weights,series) {
 
 export function makeModel(command,snapshot,extra,recessions) {
   if (command.kind==="oilCurve") {
-    const {asOf,points}=extra || {};
-    const date=new Date(asOf+"T00:00:00Z");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(date.getTime()) ||
-        !Array.isArray(points) || points.length<6 || points.some(([month,value],i)=>
-          !Number.isFinite(value) || month!==new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+i+1,1)).toISOString().slice(0,7)))
-      throw Error("The EIA oil futures curve is unavailable.");
-    const through=date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
-    return {kind:"oilCurve",title:"WTI crude oil futures curve",date:asOf,points,
-      subtitle:"USD per barrel · Five trading days ending "+through,
+    const {history=[],...latest}=extra || {};
+    const available=[latest,...history];
+    const dates=command.oilDates || [latest.asOf];
+    const colors=["#115c92","#a13850","#087664","#8353a1","#aa5a00","#506278"];
+    if (!dates.length || dates.length>colors.length || new Set(dates).size!==dates.length)
+      throw Error("Choose distinct EIA months.");
+    const curves=dates.map((day,i)=>{
+      const row=available.find(r=>r.asOf===day);
+      const date=new Date(day+"T00:00:00Z");
+      const delivery=n=>new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+n,1)).toISOString().slice(0,7);
+      if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()) ||
+          !Array.isArray(row.points) || row.points.length<6)
+        throw Error("The EIA oil futures curve is unavailable for that month.");
+      const offset=row.estimated && row.points[0][0]===delivery(2)?2:1;
+      if (row.points.some(([month,value],j)=>!Number.isFinite(value) || month!==delivery(j+offset)))
+        throw Error("The EIA delivery months are incomplete.");
+      const through=date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+      return {...row,through,offset,color:colors[i]};
+    });
+    const first=curves[0],multi=curves.length>1;
+    const approximate=curves.some(c=>c.estimated);
+    return {kind:"oilCurve",title:"WTI crude oil futures curve",date:first.asOf,points:first.points,
+      curves,available:available.map(r=>r.asOf),limit:colors.length,
+      subtitle:"USD per barrel · Five trading days ending "+(multi?"on each date shown":first.through)+
+        (approximate?" · ≈ estimated from EIA charts":""),
       note:"Average NYMEX settlement prices by delivery month.",
       source:"EIA Short-Term Energy Outlook"};
   }
@@ -274,8 +290,9 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
 }
 
 export function csvRows(model) {
-  if (model.kind==="oilCurve") return [["Delivery month","WTI five-day average (USD/barrel)","Period ending","Source"],
-    ...model.points.map(([month,price])=>[month,price,model.date,model.source])];
+  if (model.kind==="oilCurve") return [["Delivery month","WTI five-day average (USD/barrel)","Period ending","Method","Source"],
+    ...model.curves.flatMap(c=>c.points.map(([month,price])=>[month,price,c.asOf,
+      c.estimated?"Estimated from archived chart":"Published workbook",model.source]))];
   if (model.kind==="spfOutlook") return outlookCSV(model);
   if(model.kind==="unemploymentHistogram")
     return [["Forecast month","Release","Change in unemployment rate","Probability (%)"],
@@ -585,16 +602,29 @@ function spfDifferenceConfig(model,exporting) {
 export function configuration(model,exporting=false) {
   if (model.kind==="oilCurve") {
     const size=exporting?28:12;
-    return {type:"line",plugins:[briefingLabels],data:{labels:model.points.map(([m])=>monthLabel(m)),datasets:[{
-      label:"WTI futures",data:model.points.map(([,price])=>price),borderColor:"#115c92",
-      backgroundColor:"#115c92",borderWidth:exporting?5:2.5,pointRadius:exporting?7:3,pointHoverRadius:5
-    }]},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
+    const multi=model.curves.length>1;
+    const count=Math.max(...model.curves.map(c=>c.offset+c.points.length-1));
+    const labels=multi?Array.from({length:count},(_,i)=>(i+1)+"M"):model.points.map(([m])=>monthLabel(m));
+    const datasets=model.curves.map(c=>({
+      label:(c.estimated?"≈ ":"")+c.through,
+      data:[...Array(multi?c.offset-1:0).fill(null),...c.points.map(([,price])=>price)],
+      borderColor:c.color,backgroundColor:c.color,borderWidth:exporting?5:2.5,
+      pointRadius:exporting?6:2.5,pointHoverRadius:5
+    }));
+    return {type:"line",plugins:[briefingLabels],data:{labels,datasets},
+      options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
       interaction:{mode:"index",intersect:false},
-      plugins:{briefingLabels:{enabled:false},legend:{display:false},tooltip:{callbacks:{label:p=>"WTI: $"+p.parsed.y.toFixed(2)+" per barrel"}}},
+      plugins:{briefingLabels:{enabled:false},legend:{display:multi,labels:{font:{size},boxWidth:size*1.4},onClick:()=>{}},
+        tooltip:{callbacks:{label:p=>{
+          const c=model.curves[p.datasetIndex],j=p.dataIndex-(multi?c.offset-1:0);
+          return (multi?c.through+" · "+monthLabel(c.points[j][0])+" · ":"WTI: ")+
+            (c.estimated?"≈ $":"$")+p.parsed.y.toFixed(c.estimated?1:2);
+        }}}},
       scales:{x:{grid:{display:false},ticks:{font:{size},maxRotation:45,callback(i){
+        if (multi) return labels[i];
         const month=model.points[i][0];
         return monthLabel(month).slice(0,3)+" ’"+month.slice(2,4);
-      }},title:{display:true,text:"Delivery month",font:{size}}},
+      }},title:{display:true,text:multi?"Months from price date to delivery":"Delivery month",font:{size}}},
         y:{grace:"5%",ticks:{font:{size},callback:value=>"$"+value}}}}};
   }
   if (model.kind==="spfOutlook") return model.difference ? spfDifferenceConfig(model,exporting) : outlookConfig(model,exporting);

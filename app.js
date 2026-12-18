@@ -3112,6 +3112,51 @@ function openScatterStyle(index,date) {
   dialog.showModal();
   if (date) label.focus();
 }
+function oilMonthControls(model) {
+  const host=document.createElement("span");
+  host.id="oil-months";
+  const dates=model.curves.map(c=>c.asOf);
+  const change=async oilDates=>{
+    const before=captureChartEdit();
+    host.inert=true;
+    try {
+      const reply=await executeBriefing({kind:"oilCurve",oilDates},briefingView.engine);
+      if (!reply.error) rememberChartEdit(before);
+      else host.querySelectorAll("select").forEach((select,i)=>select.value=dates[i]);
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    } finally {host.inert=false;}
+  };
+  for (const [i,c] of model.curves.entries()) {
+    const item=document.createElement("span"), menu=document.createElement("select");
+    menu.setAttribute("aria-label","WTI price month "+(i+1));
+    menu.style.borderLeft="4px solid "+c.color;
+    for (const day of model.available) {
+      const option=new Option(new Date(day+"T00:00:00Z").toLocaleDateString("en-US",
+        {year:"numeric",month:"short",timeZone:"UTC"}),day);
+      option.disabled=day!==c.asOf && dates.includes(day);
+      menu.add(option);
+    }
+    menu.value=c.asOf;
+    menu.onchange=()=>change(dates.map((d,j)=>i===j?menu.value:d));
+    item.append(menu);
+    if (dates.length>1) {
+      const remove=document.createElement("button");
+      remove.type="button";remove.textContent="×";
+      remove.setAttribute("aria-label","Remove "+c.through);
+      remove.onclick=()=>change(dates.filter((_,j)=>i!==j));
+      item.append(remove);
+    }
+    host.append(item);
+  }
+  if (dates.length<Math.min(model.limit,model.available.length)) {
+    const add=document.createElement("button");
+    add.type="button";add.textContent="+ Add month";
+    add.onclick=()=>change([...dates,model.available.find(d=>!dates.includes(d))]);
+    host.append(add);
+  }
+  return host;
+}
+
 function drawBriefing() {
   const header=$("briefing-heading");
   if (!header) return false;
@@ -3136,9 +3181,12 @@ function drawBriefing() {
   $("briefing-subtitle").textContent=model.subtitle;
   if (model.kind==="oilCurve") {
     const link=document.createElement("a");
-    link.href="https://www.eia.gov/outlooks/steo/xls/Fig1.xlsx";
-    link.textContent="EIA · NYMEX settlements (XLSX)";
-    $("briefing-subtitle").append(" · ",link);
+    const c=model.curves[0],latest=model.curves.length===1 && c.asOf===model.available[0];
+    const archive="https://www.eia.gov/outlooks/steo/";
+    link.href=latest?archive+"xls/Fig1.xlsx":model.curves.length>1?archive+"outlook.php":
+      archive+"archives/"+c.through.slice(0,3).toLowerCase()+c.asOf.slice(2,4)+".pdf"+(c.page?"#page="+c.page:"");
+    link.textContent=latest?"EIA · NYMEX settlements (XLSX)":"EIA archive";
+    $("briefing-subtitle").append(" · ",link,oilMonthControls(model));
   }
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
   $("scatter-heading").hidden=true;
@@ -3191,7 +3239,7 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     draw();
     if (command.kind==="spfOutlook" || command.kind==="headline") renderSources();
     if (command.kind==="oilCurve")
-      return {message:"WTI futures by delivery month, averaged over five trading days through "+model.date+".",keepChart:true};
+      return {message:"WTI futures · Five-day averages ending "+model.curves.map(c=>c.through).join(" · ")+".",keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}

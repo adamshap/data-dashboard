@@ -18,6 +18,22 @@ assert.deepEqual(csvRows(curve).slice(1).map(row=>row.slice(0,2)),oilData.points
 assert.throws(()=>makeModel(oil,null,{...oilData,points:oilData.points.slice(1)}));
 assert.equal(edit("September 2025",oil),null);
 
+const archive=JSON.parse(readFileSync(new URL("../../assets/wti-futures.json",import.meta.url)));
+const allDates=[archive.asOf,...archive.history.map(r=>r.asOf)];
+assert.equal(new Set(allDates.map(day=>day.slice(0,7))).size,allDates.length);
+for (const day of allDates.slice(1)) {
+  const overlay=makeModel({...oil,oilDates:[archive.asOf,day]},null,archive);
+  const prior=overlay.curves[1];
+  const line=configuration(overlay,true).data.datasets[1];
+  assert.ok(line.label.includes(prior.through));
+  assert.equal(line.label.includes("≈"),!!prior.estimated);
+  assert.deepEqual(line.data.filter(Number.isFinite),prior.points.map(row=>row[1]));
+  assert.equal(line.data.findIndex(Number.isFinite),prior.offset-1);
+  assert.deepEqual(csvRows(overlay).filter(row=>row[2]===day).map(row=>row.slice(0,2)),prior.points);
+}
+assert.throws(()=>makeModel({...oil,oilDates:[archive.asOf,archive.asOf]},null,archive));
+assert.throws(()=>makeModel({...oil,oilDates:["1900-01-01"]},null,archive));
+
 const before=["","plot ","show ","graph ","chart ","could you show ","for the briefing show "];
 const dates=[" for September 2026"," as of 2026-09"," in Sep 2026"," September 2026"];
 const benchmarks=[""," vs 2016-19 average"," with 2016–2019 benchmark"];

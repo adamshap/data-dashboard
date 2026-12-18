@@ -99,7 +99,7 @@
   {"group":"Coverage controls","request":"show V/U since 2023","result":{"series":["vacancy_unemployment"],"start":"2023-01"}},
   {"group":"Coverage controls","request":"please chart nominal GDP since 2010","result":{"series":["nominal_gdp"],"start":"2010-01"}},
   {"group":"Coverage controls","request":"please plot consumer sentiment since 2010","result":{"series":["consumer_sentiment"],"start":"2010-01"}},
-  {"group":"Oil futures","request":"WTI crude oil futures curve","toolButton":"WTI crude oil futures curve","oilSource":"EIA Short-Term Energy Outlook","result":{"oilCurve":true}},
+  {"group":"Oil futures","request":"WTI crude oil futures curve","toolButton":"WTI crude oil futures curve","checkOilMonths":true,"oilSource":"EIA Short-Term Energy Outlook","result":{"oilCurve":true}},
   {"group":"Oil futures","request":"show oil future yield curve","result":{"oilCurve":true}},
   {"group":"Oil futures","setup":["show CPI"],"request":"oil futures","result":{"oilCurve":true}},
   {"group":"Oil futures","request":"show WTI futures prices","result":{"oilCurve":true}},

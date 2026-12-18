@@ -536,6 +536,19 @@ def run_case(page, case, url, *, live=False):
         page.locator("#briefing-exit").click()
         if not control.is_visible():
             return "miss", "Recessions missing after returning to time series", case["request"]
+    if case.get("checkOilMonths"):
+        controls = page.locator("#oil-months")
+        for count in (2, 3):
+            controls.get_by_role("button", name="+ Add month").click()
+            page.wait_for_function("n=>chart.data.datasets.length===n", arg=count, timeout=6000)
+        controls.locator("select").first.select_option("2025-12-04")
+        page.wait_for_function("""()=>briefingView.model.date==="2025-12-04" &&
+            chart.data.datasets[0].label.includes("Dec 4, 2025") &&
+            chart.data.datasets.length===3 && chart.data.datasets.every((line,i)=>
+              briefingView.model.curves[i].points.every(([,p],j)=>line.data[j]===p)) &&
+            briefingView.engine.csvRows(briefingView.model).some(row=>row[2]==="2025-12-04")""", timeout=6000)
+        controls.locator("button[aria-label^='Remove']").last.click()
+        page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
         for value, labels in [
