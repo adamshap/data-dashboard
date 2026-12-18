@@ -108,6 +108,7 @@ SNAPSHOT = """async text => {
         directLabels: Boolean(chart.options.plugins.directSeriesLabels?.enabled && $("legend").hidden),
         projectionVintages: selected.map(id=>data.series.find(item=>item.id===id)?.projection_vintage).filter(Boolean),
         firstPoint: chart.data.labels[chart.data.datasets[0]?.data.findIndex(v=>Number.isFinite(v))],
+        pathTitle: document.getElementById("treasury-curve-title")?.textContent,
         impliedPath: await (async()=>{
             if (treasuryCurveQuery?.mode!=="impliedPath" || !treasuryCurveChart?.canvas.getClientRects().length) return null;
             if (chart.canvas.getClientRects().length || document.querySelector(".chart-section > .toolbar").getClientRects().length)
@@ -212,6 +213,7 @@ def check_result(result, expected):
         "projectionVintages": (result["projectionVintages"] == expected.get("projectionVintages")
                                and len(result["rendered"]) == len(result["projectionVintages"])),
         "firstPoint": result.get("firstPoint") == expected.get("firstPoint"),
+        "pathTitle": "pathTitle" not in expected or result.get("pathTitle") == expected["pathTitle"],
         "impliedPath": result.get("impliedPath") == expected.get("impliedPath"),
         "treasuryCurve": result.get("treasuryCurve") == expected.get("treasuryCurve"),
         "histogram": (bool(result["histogram"]) and result["histogram"]["edition"] == "final"

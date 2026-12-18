@@ -9977,7 +9977,7 @@ async function pathCommand(input,prepared) {
   }
   const q=input.toLowerCase().trim().replace(/[?!.]+$/,"").replace(/[-‐‑–—]/g," ")
     .replace(/^(?:please |(?:can|could) you |(?:show|plot|graph|chart)(?: me)? |the )+/,"").trim();
-  if (/^(?:market implied (?:(?:fed|policy|fed funds|interest rate) )?path|(?:fed |federal )?funds path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
+  if (/^(?:treasury implied rate path|market implied (?:(?:fed|policy|fed funds|interest rate) )?path|(?:fed |federal )?funds path|implied policy path|where do markets expect rates to go|market rate expectations|fed funds futures|what are futures pricing|how many cuts are priced in|expected fed funds rate)$/.test(q))
     return {mode:"impliedPath",months:1,futures:/futures|priced in/.test(q)};
   if (treasuryCurveQuery?.mode!=="impliedPath") return;
   const base={...treasuryCurveQuery,futures:false,history:false};
@@ -10213,7 +10213,7 @@ async function showImpliedPath(query) {
     previous.push(row);
   }
   const history=Boolean(query.history), direct=query.directLabels ?? !history;
-  const title=history?"Expected short-term rates over time":"Market-implied path of short-term interest rates";
+  const title=history?"Expected short-term rates over time":"Treasury-implied rate path";
   const lines=history?[1,2].map(i=>({label:i+" year"+(i===1?"":"s")+" ahead",data:monthly.map(r=>r[i])})):
     [latest,...previous].map(row=>({label:row[0],stepped:"before",data:[...row.slice(1),row[10]]}));
   const pathColors=history ? colors : [colors[0],...dates.map(d=>{
