@@ -1018,6 +1018,19 @@ def run_case(page, case, url, *, live=False):
         page.locator(".command-result").get_by_role("button", name="Yes", exact=True).click()
         page.wait_for_function("selected.includes('trade_balance_ex_gold') && selected.includes('bopgstb')",
                                timeout=15_000)
+    if not problem and case.get("checkCommandSteps"):
+        field = page.locator("#chart-command")
+        field.fill("show CPI inflation followed by add unemployment rate and finally move CPI to the right axis")
+        field.press("Enter")
+        page.wait_for_function("""() => !document.querySelector("#chart-command").readOnly &&
+            selected.join() === "cpi,unrate" &&
+            chart.data.datasets.some(d => d.seriesId === "cpi" && d.yAxisID === "right")""", timeout=15_000)
+        field.fill("show core CPI inflation; hide gridlines; plot completelymissing123xyz; add unemployment rate")
+        field.press("Enter")
+        page.wait_for_function("""() => !document.querySelector("#chart-command").readOnly &&
+            document.querySelector(".command-result").textContent.includes("Stopped at step 3 of 4.")""", timeout=15_000)
+        if not page.evaluate('() => selected.join() === "core_cpi" && chartText.hideGridlines'):
+            return "miss", "did not stop at the failed step", None
     return ("miss", problem, result) if problem else ("correct", None, None)
 
 
