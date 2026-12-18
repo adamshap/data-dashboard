@@ -57,6 +57,8 @@ function check(row,state){
  if(e.kind==='clarification')return ['clarifyChartEdit','clarifyChartType','clarifyChartSeries'].includes(c?.action);
  throw Error('Missing expectation '+e.kind);
 }
+export {conversation, check};
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 let n=0;
 while(report.conversations<count){
  const item=conversation(n++),text=item.turns.map(t=>t.text).join('\n');
@@ -86,3 +88,4 @@ if(output)fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify({...report,failures:Object.fromEntries(Object.entries(report.failures).map(([name,r])=>[name,{count:r.count,examples:r.examples.slice(0,2).map(x=>x.text)}]))},null,2));
 if(report.correct+report.clarifications+report.misses+report.blocked!==report.requests)throw Error('Turn accounting mismatch');
 process.exitCode=report.misses?1:0;
+}

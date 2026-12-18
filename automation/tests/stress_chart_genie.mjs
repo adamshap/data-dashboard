@@ -1,6 +1,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { runInNewContext } from "node:vm";
+import { pathToFileURL } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import parser from "../../assets/chart-command-parser.mjs";
 
@@ -186,7 +187,8 @@ function run(start,end,indices) {
   return stats;
 }
 
-if (isMainThread) {
+export {families, original, chartLabels, residualization};
+if (isMainThread && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const count = Number(process.argv[2] || 5_000_000), output = process.argv[3], start = Date.now();
   if (!Number.isSafeInteger(count) || count<1) throw new Error("Specify a positive number of requests.");
   if (variants && count!==1000000) throw Error("--variants requires exactly 1000000 requests");
@@ -230,6 +232,6 @@ if (isMainThread) {
       .map(([reason,group])=>`- ${family} / ${reason}: ${group.count} — ${group.examples[0]?.query || "exception"}`))].join("\n")+"\n";
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary);
   if (Object.values(report.families).some(row=>row.wrong || row.unrecognized)) process.exitCode=1;
-} else {
+} else if (!isMainThread) {
   parentPort.postMessage(run(...workerData));
 }

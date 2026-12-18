@@ -52,6 +52,8 @@ function check(row,inScatter){
  if(e.kind==='undo')return c.action==='undoChart';
  throw Error('Unknown expectation '+e.kind);
 }
+export {conversation, check};
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 let n=0;
 while(report.conversations<count){
  const item=conversation(n++),text=item.turns.map(x=>x.text).join('\n');
@@ -75,3 +77,4 @@ if(output)fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify({...report,failures:Object.fromEntries(Object.entries(report.failures).map(([k,v])=>[k,{count:v.count,examples:v.examples.slice(0,2).map(x=>x.text)}]))},null,2));
 if(report.correct+report.clarifications+report.misses+report.blocked!==report.requests)throw Error('Accounting mismatch');
 process.exitCode=report.misses?1:0;
+}

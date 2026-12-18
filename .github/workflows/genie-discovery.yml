@@ -1,0 +1,83 @@
+name: Chart Genie daily discovery
+on:
+  schedule:
+    - cron: '17 15 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/genie-discovery.yml
+      - automation/tests/discover_requests.mjs
+permissions:
+  contents: read
+concurrency:
+  group: chart-genie-discovery
+  cancel-in-progress: false
+jobs:
+  explore:
+    if: github.repository == 'adamshap/data-dashboard' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: adamshap/chart-genie-parser
+          ref: b6ec34658a9f90ef51e5c03e8c1d290099308b82
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /stage-site.py
+          path: public-tools
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Load only public regression data from the independent history
+        run: |
+          set -euo pipefail
+          ledger="$RUNNER_TEMP/discovery"
+          mkdir "$ledger"
+          echo "LEDGER=$ledger" >> "$GITHUB_ENV"
+          remote=$(git ls-remote origin refs/heads/genie-discovery)
+          if [[ -n "$remote" ]]; then
+            git fetch --depth=1 origin refs/heads/genie-discovery
+            git show FETCH_HEAD:state.json > "$ledger/state.json"
+            echo "OLD=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+          fi
+      - name: Test the discovery engine
+        run: env -u GITHUB_STEP_SUMMARY node --test automation/tests/discovery.test.mjs
+      - name: Stage public data without private build access
+        run: |
+          pip install -r automation/chart-genie-test-requirements.txt
+          mkdir _site
+          cp -r app.js chart-genie.html style.css assets _site/
+          python public-tools/stage-site.py _site
+      - name: Replay archived cases and explore new wording
+        env:
+          CHART_GENIE_PUBLIC_DATA: '1'
+          DISCOVERY_SITE: _site
+        run: node automation/tests/discover_requests.mjs
+      - name: Append only public synthetic results without changing main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -f "$LEDGER/README.md" || exit 0
+          export GIT_INDEX_FILE="$RUNNER_TEMP/result-index"
+          git read-tree --empty
+          for file in README.md state.json; do
+            blob=$(git hash-object -w "$LEDGER/$file")
+            git update-index --add --cacheinfo "100644,$blob,$file"
+          done
+          tree=$(git write-tree)
+          parents=()
+          if [[ -n "${OLD:-}" ]]; then parents=(-p "$OLD"); fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" "${parents[@]}" -m "Record daily Chart Genie discovery for $GITHUB_SHA")
+          gh auth setup-git
+          git push origin "$commit:refs/heads/genie-discovery"
+          echo '[Discovery history](https://github.com/adamshap/data-dashboard/tree/genie-discovery)' >> "$GITHUB_STEP_SUMMARY"

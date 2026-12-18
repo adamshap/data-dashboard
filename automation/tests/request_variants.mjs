@@ -59,6 +59,14 @@ function dated(i) {
       c.action==="guidedChart" && c.operation==="plot" && c.id===id ||
       c.action==="range" && (c.series==="["+id+"]" || c.series?.toUpperCase()===code))};
 }
+// Snapshot the public inputs used for the oracle, independent of parser output.
+export function catalogExpectation(i) {
+  if (i<204000) return {ids:[states[i%51].id,states[(i%51+1+Math.floor(i/51)%50)%51].id],
+    from:String(1980+Math.floor(i/2550)%10*4),to:null};
+  const n=Math.floor((i-204000)/10),{code,id}=codes[n%codes.length];
+  const [from,to]=periods[Math.floor(n/codes.length)];
+  return {code,id,from,to};
+}
 export function variant(i,original) {
   if(i<204000)return location(i);
   if(i<400000)return dated(i-204000);
