@@ -465,7 +465,9 @@ def run_case(page, case, url, *, live=False):
         menu = page.locator("#contribution-basket")
         scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
                   if family == "CPI" else ["core", "supercore", "goods", "coreGoods", "headline"])
-        for label, scope in zip(["Core", "Supercore", "Goods", "Core goods", "Headline"], scopes):
+        scopes[-1:-1] = case["serviceScopes"]
+        labels = ["Core", "Supercore", "Goods", "Core goods", "Services", "Core services", "Headline"]
+        for label, scope in zip(labels, scopes, strict=True):
             menu.select_option(label=label, timeout=4000)
             page.wait_for_function("""scope => !document.querySelector('#contribution-basket').disabled &&
                 chartSeries().filter(s=>s.contribution_scope===scope).length===contributionBreakdowns[scope].groups.length &&

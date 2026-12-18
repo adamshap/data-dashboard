@@ -2211,6 +2211,9 @@ function legendRateLabel(s,rate) {
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
 }
 const contributionBreakdowns={
+  coreServices:{label:"Core services PCE",total:"core_services",groups:["housing","supercore"]},
+  cpiServices:{label:"Services CPI",family:"CPI",barsOnly:true,groups:["housing","energy","supercore"]},
+  cpiCoreServices:{label:"Core services CPI",family:"CPI",total:"cpi_services_ex_energy",groups:["housing","supercore"]},
   coreGoods:{label:"Core goods PCE",total:"core_goods",groups:["durables","other"]},
   cpiGoods:{label:"Goods CPI",family:"CPI",barsOnly:true,groups:["saf1","sace","other"]},
   cpiCoreGoods:{label:"Core goods CPI",family:"CPI",total:"cpi_core_goods",groups:["seta01","seta02","saa","other"]},
@@ -3352,8 +3355,8 @@ function updateContributionMenu(menu) {
   const parts=chartSeries().filter(s=>s.contribution_scope);
   const scope=parts[0]?.contribution_scope;
   const scopes=contributionBreakdowns[scope]?.family==="CPI"
-    ? ["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods"]
-    : ["headline","core","supercore","goods","coreGoods"];
+    ? ["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"]
+    : ["headline","core","supercore","goods","coreGoods","services","coreServices"];
   const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===scope)
     && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery;
   menu.parentElement.hidden=!visible;
