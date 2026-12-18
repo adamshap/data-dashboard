@@ -74,8 +74,16 @@ def reconcile(workflow, jobs, issues, run, repo, write):
             title = re.sub(r"[^a-zA-Z0-9 /()._-]", "", title)[:78]
             text = f"{PREFIX}{identity} {run} -->\n[First failed run](https://github.com/{repo}/actions/runs/{run})"
             text += "\n\nRepeat failures are grouped here. This closes when the same check passes."
-            write("issues", {"title": f"EconHeatmap · {label} · {title}", "body": text,
-                             "assignees": [repo.split("/")[0]]})
+            issue = {"title": f"EconHeatmap · {label} · {title}", "body": text}
+            # Technical incidents remain in GitHub. Only a concrete, independently
+            # verified Chart Genie choice is assigned by the recovery workflow.
+            if ("chart genie" not in (workflow + " " + step).lower()
+                    and workflow != "Recover Chart Genie checks"
+                    and step not in ("Verify safety cases and changed regressions on the live site",
+                                     "Check desktop y-axis number controls",
+                                     "Check live revision, publication lag and both browser checks")):
+                issue["assignees"] = [repo.split("/")[0]]
+            write("issues", issue)
             changes.append("opened")
         elif not failed and existing:
             for number, first_run in existing:

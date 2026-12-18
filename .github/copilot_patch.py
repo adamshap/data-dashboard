@@ -83,6 +83,27 @@ def context():
 
 def prepare():
     steps, locations, cases = context()
+    from approved_spelling import eligible, key, patch, ANCHOR
+    from owner_choice import alternatives, CASES
+    reviewed = json.loads(CASES.read_bytes())
+    for case in cases:
+        if alternatives(case, reviewed):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                print("choice_key=" + key(case), file=out)
+            print("Conflicting reviewed choices require an owner decision.")
+            return
+    if len(cases) == 1 and eligible(cases[0]):
+        row = cases[0]
+        original = source("app.js")
+        try:
+            revised = patch(original, row)
+        except ValueError:
+            print("Existing correction or changed handler. Manual review only.")
+        else:
+            start = original.index(ANCHOR)
+            end = start + len(ANCHOR) + len(revised) - len(original)
+            candidate = dict(file="app.js", old=ANCHOR, new=revised[start:end])
+            (TMP / "approved.json").write_text(json.dumps([key(row), candidate]))
     base = git("rev-parse", "HEAD").strip()
     keywords = set(re.findall(r"[a-z]{4,}", " ".join(steps + [str(c) for c in cases]).lower()))
     keywords -= set("chart genie correct full reviewed suite with test step candidate this that series request result show from tests browser check parser".split())
@@ -103,6 +124,8 @@ def prepare():
                      + sum(k in body.lower() for k in keywords))
             if score:
                 sections.append((score, name, start, body))
+    if (TMP / "approved.json").exists():
+        sections.insert(0, (500, "app.js", 0, original[original.index("function correctChartCommand("):][:1600]))
     if not sections or not steps:
         print("No relevant source found. Leave for human review.")
         return
@@ -117,6 +140,8 @@ Use one exact unique snippet and its minimal replacement. Preserve semantics, co
 data provenance, and security. Never change economic models or tests. If the evidence
 does not establish a specific fix return {}. No prose or markdown.
 """ + json.dumps([steps, cases])[:4500] + excerpt
+    if (TMP / "approved.json").exists():
+        prompt += "\nIf this exact command spelling correction fixes the case, return this JSON. Otherwise return {}.\n" + json.dumps(candidate)
     (TMP / "prompt").write_text(prompt, encoding="utf8")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("ready=true", file=out)
@@ -158,6 +183,12 @@ if __name__ == "__main__":
             fence = chr(96)*3
             answer = json.loads(raw.removeprefix(fence+"json").removesuffix(fence))
             report = validate(answer)
+            if (TMP / "approved.json").exists():
+                case_key, approved = json.loads((TMP / "approved.json").read_text())
+                if answer == approved:
+                    report = "Exact spelling candidate. Reproduction and full regression checks required.\n\n" + report[report.index(chr(96)*3 + "diff"):]
+                    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                        print("case_key=" + case_key, file=out)
         except Exception:
             report = "No valid patch. Manual review required."
         print("Patch passed validation" if "```diff" in report else "Abstained or rejected")

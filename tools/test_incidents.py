@@ -49,6 +49,17 @@ class Alerts(unittest.TestCase):
         self.assertEqual(run("success", "success"), ["resolved"])
         self.assertEqual(len(issues), 1)
 
+    def test_technical_genie_failures_do_not_assign_owner(self):
+        for workflow, step in [("Chart Genie background regression", "Full suite"),
+                               ("Publish dashboard", "Check contextual Chart Genie edits"),
+                               ("Recover missed dashboard updates", "Recover missing Chart Genie public data once per release"),
+                               ("Publish dashboard", "Verify safety cases and changed regressions on the live site")]:
+            calls = []
+            job = dict(name="build", conclusion="failure", steps=[dict(name=step, conclusion="failure")])
+            reconcile(workflow, [job], [], 42, "owner/repo", lambda path, data: calls.append(data))
+            self.assertEqual(len(calls), 1)
+            self.assertNotIn("assignees", calls[0])
+
     def test_jobs_without_steps(self):
         result = reconcile("Source", [dict(name="update", conclusion="timed_out")],
                            [], 1, "owner/repo", lambda *args: None)
