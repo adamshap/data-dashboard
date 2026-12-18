@@ -82,6 +82,12 @@ def context():
 
 
 def prepare():
+    import display_repairs
+    candidate = display_repairs.select(source("app.js"))
+    if candidate:
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print("display_key=" + candidate, file=out)
+        return
     steps, locations, cases = context()
     from approved_spelling import eligible, key, patch, anchor, family
     from owner_choice import alternatives, CASES

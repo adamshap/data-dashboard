@@ -80,6 +80,55 @@ def digest(raw):
 def packed(d):
     return dict(start=min(d)-FIRST, values=[d.get(i) for i in range(min(d),max(d)+1)])
 
+# Only a moved file explicitly linked by its original publisher qualifies.
+INDEXES = {
+    'MedianGrowthRate.xlsx': 'https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/livingston-historical-data',
+    'WuXiaShadowRate.xlsx': 'https://www.atlantafed.org/research-and-data/data/wu-xia-shadow-federal-funds-rate',
+    'hstpov2.xlsx': 'https://www.census.gov/data/tables/time-series/demo/income-poverty/historical-poverty-people.html',
+}
+
+
+def relocated(url):
+    from html.parser import HTMLParser
+    from urllib.parse import urljoin, urlsplit
+    from urllib.request import HTTPRedirectHandler, build_opener
+    from zipfile import ZipFile
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    def read(link, limit):
+        with build_opener(NoRedirect).open(link, timeout=12) as response:
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError('Oversized response')
+            return raw
+
+    original = urlsplit(url)
+    filename = original.path.split('/')[-1]
+    index = INDEXES[filename]
+    links = set()
+
+    class Links(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag != 'a':
+                return
+            link = urlsplit(urljoin(index, dict(attrs).get('href') or ''))
+            if (link.scheme == 'https' and link.netloc == original.netloc
+                    and link.path.split('/')[-1] == filename and link.path != original.path
+                    and not link.query and not link.fragment):
+                links.add(link.geturl())
+
+    Links().feed(read(index, 3000000).decode('utf8'))
+    candidate, = links
+    raw = read(candidate, 8000000)
+    with ZipFile(BytesIO(raw)) as book:
+        if sum(f.file_size for f in book.infolist()) > 64000000 or 'xl/workbook.xml' not in book.namelist():
+            raise ValueError('Unexpected workbook')
+    return candidate, raw
+
+
 def fetch(url):
     with urlopen(Request(url,headers={'User-Agent':'EconHeatmap public series refresh'}),timeout=25) as response:
         return response.read()
@@ -101,6 +150,7 @@ def build(cache):
     previous=json.loads((OUT/'manifest.json').read_bytes()) if (OUT/'manifest.json').exists() else {}
     catalog={s['id']:s for s in previous.get('series',[])}
     issues=[]
+    moved={}
     def add(key,name,code,source,unit,horizon,frequency,definition,aliases,points,url=None,group='Economic data'):
         if not points or not all(math.isfinite(n) for n in points.values()): raise ValueError(key)
         observations={idx(t)+{'Quarterly':2,'Annual':11}.get(frequency,0):v for t,v in sorted(points.items())}
@@ -109,6 +159,13 @@ def build(cache):
         if frequency=='Weekly': payload['stock_closes']=sorted(points.items())
         raw=encode(payload)
         path=OUT/(key+'.json')
+        if key in moved:
+            old=json.loads(path.read_bytes())['rates']['reported']
+            new=payload['rates']['reported']
+            if (old['start'] != new['start'] or new['values'][:len(old['values'])] != old['values']
+                    or not any(v is not None for v in old['values'])):
+                raise ValueError('Moved workbook differs from published history')
+            url=moved[key]
         if key in catalog and not cache:
             old=json.loads(path.read_bytes())['rates']['reported']
             new=payload['rates']['reported']
@@ -181,7 +238,19 @@ def build(cache):
                     'Percent change from the same month a year earlier in the BEA population series.',[],changes)
         run(spec[2],release)
     def special(name,url):
-        return (cache/name).read_bytes() if cache else fetch(url)
+        from urllib.error import HTTPError
+        if cache:
+            return (cache/name).read_bytes()
+        try:
+            return fetch(url)
+        except HTTPError as exc:
+            if exc.code not in (404,410) or name not in ('livingxlsx','wu.xlsx','census'):
+                raise
+            link, raw = relocated(url)
+            keys = {'livingxlsx': ('livingston_cpi_6','livingston_cpi_12'),
+                    'wu.xlsx': ('wu_xia_shadow',), 'census': ('poverty_rate',)}
+            moved.update(dict.fromkeys(keys[name], link))
+            return raw
     def livingston():
         url='https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/livingston-survey/historical-data/MedianGrowthRate.xlsx'
         table=sheet(special('livingxlsx',url),'CPI')

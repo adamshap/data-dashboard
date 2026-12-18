@@ -1653,5 +1653,8 @@
   {"group":"Chart safety controls","request":"show the gap","setup":["show CPI and payrolls"],"clarification":{"question":"Which two series should I subtract, and in what order?","choices":[]}},
   {"group":"Chart safety controls","request":"what was core CPI in December 1890","decline":"No reading for that month."},
   {"group":"Chart safety controls","request":"what is the latest value","setup":["show unemployment rate","from 2007 to 2012"],"result":{"series":["unrate"],"message":["Dec 2012","7.9%"]}},
-  {"group":"Chart safety controls","request":"CPI level since 2020","result":{"series":["cpi"],"rates":{"cpi":"level"},"start":"2020-01"},"checkObservation":"index"}
+  {"group":"Chart safety controls","request":"CPI level since 2020","result":{"series":["cpi"],"rates":{"cpi":"level"},"start":"2020-01"},"checkObservation":"index"},
+  {"group":"Repair controls","request":"show unemployment rate","result":{"series":["unrate"]}},
+  {"group":"Repair controls","request":"show PCE health care inflation year over year","result":{"series":["health"],"rates":{"health":"year"}}},
+  {"group":"Repair controls","request":"show CPI medical care inflation year over year","result":{"series":["cpi_detail_sam"],"rates":{"cpi_detail_sam":"year"}}}
 ]

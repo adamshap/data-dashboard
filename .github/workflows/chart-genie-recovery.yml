@@ -47,7 +47,7 @@ jobs:
           fi
   propose:
     outputs:
-      case_key: ${{ steps.checked.outputs.case_key }}
+      case_key: ${{ steps.evidence.outputs.display_key || steps.checked.outputs.case_key }}
       choice_key: ${{ steps.evidence.outputs.choice_key }}
     if: >-
       github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -74,6 +74,8 @@ jobs:
             /.github/copilot_patch.py
             /.github/owner_choice.py
             /.github/approved_spelling.py
+            /.github/display_repairs.py
+            /.github/display_rules.json
             /app.js
             /assets/chart-commands.js
             /automation/tests/chart_genie_requests.json
@@ -111,7 +113,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 235
+    timeout-minutes: 320
     outputs:
       digest: ${{ steps.fixed.outputs.digest }}
     env:
@@ -137,6 +139,8 @@ jobs:
         run: |
           pip install -r automation/preview-requirements.txt -r automation/chart-genie-test-requirements.txt
           python automation/package_site.py --output _before
+          python automation/tests/check_chart_genie_requests_parallel.py --site _before --channel chrome --viewport both --output prior.json || test "$?" = 1
+          if [[ "$CASE_KEY" == display-* ]]; then exit 0; fi
           python automation/tests/check_chart_genie_requests.py --site _before --channel chrome --viewport both --cases control.json --output control-result.json
           status=0
           python automation/tests/check_chart_genie_requests.py --site _before --channel chrome --viewport both --cases reproduce.json --output before.json || status=$?
@@ -147,6 +151,7 @@ jobs:
         run: python .github/approved_spelling.py apply
       - name: Verify the correction and all reviewed requests
         run: |
+          python .github/display_repairs.py check
           node --check app.js
           node automation/tests/test_economic_charts.js
           node automation/tests/test_chart_styles.js
@@ -179,6 +184,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/approved_spelling.py
+            /.github/display_repairs.py
+            /.github/display_rules.json
             /app.js
             /automation/tests/chart_genie_requests.json
       - name: Rebuild from trusted source and require identical tested bytes
@@ -189,19 +196,52 @@ jobs:
       - name: Publish only on an unchanged main through normal release checks
         env:
           GH_TOKEN: ${{ github.token }}
+          CASE_KEY: ${{ needs.propose.outputs.case_key }}
           EXPECTED: ${{ needs.verify.outputs.digest }}
           ACTUAL: ${{ steps.rebuild.outputs.digest }}
         run: |
           set -euo pipefail
           [[ "$EXPECTED" == "$ACTUAL" && "$ACTUAL" =~ ^[a-f0-9]{64}$ ]]
-          [[ "$(git diff --name-only)" == "app.js" ]]
+          [[ "$(git diff --name-only)" == $'app.js\nautomation/tests/chart_genie_requests.json' ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Restore verified Chart Genie request wording" -- app.js
+          git commit -m "Restore verified Chart Genie behavior" -m "Chart-Genie-Repair: $CASE_KEY" -- app.js automation/tests/chart_genie_requests.json
           gh auth setup-git
           git push origin HEAD:refs/heads/main
           # Bot pushes do not start push workflows. Dispatch both explicitly.
+          gh workflow run publish.yml --ref main
+          gh workflow run chart-genie-background.yml --ref main
+  rollback:
+    if: >-
+      github.repository == 'adamshap/data-dashboard' && github.event.repository.private == false &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      contains(fromJSON('["workflow_dispatch","workflow_run"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Undo only the verified bot change for a confirmed live regression
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python .github/rollback_genie.py
+          git diff --quiet -- app.js && exit 0
+          [[ "$(git diff --name-only)" == "app.js" ]]
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Roll back failed Chart Genie repair and retain regression" -- app.js
+          gh auth setup-git
+          git push origin HEAD:refs/heads/main
           gh workflow run publish.yml --ref main
           gh workflow run chart-genie-background.yml --ref main
   decision:
@@ -222,6 +262,8 @@ jobs:
           sparse-checkout: |
             /.github/owner_choice.py
             /.github/approved_spelling.py
+            /.github/display_repairs.py
+            /.github/display_rules.json
             /automation/tests/chart_genie_requests.json
       - name: Confirm conflicting public expectations before assigning one decision
         env:
