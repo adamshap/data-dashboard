@@ -10307,32 +10307,32 @@ function register(id, terms) {
   for (const term of terms) names.set(clean(term), id);
 }
 var previous = /* @__PURE__ */ new Set();
-for (const row of `light_vehicle_sales|light vehicle sales|total light vehicle sales
-auto_sales|auto sales|car sales|passenger auto sales
-light_truck_sales|light truck sales
-vehicle_sales|total vehicle sales|motor vehicle sales
+for (const row of `light_vehicle_sales|light vehicle sales|total light vehicle sales|ALTSALES
+auto_sales|auto sales|car sales|passenger auto sales|LAUTOSA
+light_truck_sales|light truck sales|LTRUCKSA
+vehicle_sales|total vehicle sales|motor vehicle sales|TOTALSA
 business_conditions|Philly Fed manufacturing|Philly Fed manufacturing index|Philly Fed general activity|Philadelphia Fed manufacturing business outlook|Philadelphia Fed general activity|Philly Fed manufacturing general activity
-philly_prices_paid|Philly Fed prices paid|Philadelphia Fed manufacturing prices paid
-empire_manufacturing|Empire State manufacturing|Empire State manufacturing index|Empire State survey|Empire State index
-recession_probability|smoothed recession probabilities|smoothed recession probability|Chauvet Piger recession probabilities|Chauvet Piger recession probability
-weekly_economic_index|NY Fed weekly economic index|Dallas Fed weekly economic index|New York Fed weekly economic index|weekly economic index
-debt_service_ratio|household debt service ratio|household debt service payments|household DSR
-homeownership_rate|homeownership rate|home ownership rate
-rental_vacancy_rate|rental vacancy rate|rental vacancies
-mortgage_delinquency|residential mortgage delinquency rate|mortgage delinquency rate|bank mortgage delinquency rate|mortgage delinquencies
-civilian_population|civilian noninstitutional population|civilian noninstitutional population 16+|civilian noninstitutional population 16 and older
-total_population|total population|us population|united states population
+philly_prices_paid|Philly Fed prices paid|Philadelphia Fed manufacturing prices paid|PPCDFSA066MSFRBPHI
+empire_manufacturing|Empire State manufacturing|Empire State manufacturing index|Empire State survey|Empire State index|GACDISA066MSFRBNY
+recession_probability|smoothed recession probabilities|smoothed recession probability|Chauvet Piger recession probabilities|Chauvet Piger recession probability|RECPROUSM156N
+weekly_economic_index|NY Fed weekly economic index|Dallas Fed weekly economic index|New York Fed weekly economic index|weekly economic index|WEI
+debt_service_ratio|household debt service ratio|household debt service payments|household DSR|TDSP
+homeownership_rate|homeownership rate|home ownership rate|RHORUSQ156N
+rental_vacancy_rate|rental vacancy rate|rental vacancies|RRVRUSQ156N
+mortgage_delinquency|residential mortgage delinquency rate|mortgage delinquency rate|bank mortgage delinquency rate|mortgage delinquencies|DRSFRMACBS
+civilian_population|civilian noninstitutional population|civilian noninstitutional population 16+|civilian noninstitutional population 16 and older|CNP16OV
+total_population|total population|us population|united states population|POPTHM
 population_growth|population growth|us population growth
-poverty_rate|official poverty rate|poverty rate|us poverty rate
-median_household_income_real|real median household income|median real household income
-union_membership|union membership rate|union membership
-major_work_stoppages|major work stoppages|work stoppages
-potential_gdp|potential GDP|real potential GDP|potential real GDP|CBO potential GDP|potential GDP level|CBO real potential GDP
+poverty_rate|official poverty rate|poverty rate|us poverty rate|HSTPOV2
+median_household_income_real|real median household income|median real household income|MEHOINUSA672N
+union_membership|union membership rate|union membership|LUU0204899600
+major_work_stoppages|major work stoppages|work stoppages|WSU100
+potential_gdp|potential GDP|real potential GDP|potential real GDP|CBO potential GDP|potential GDP level|CBO real potential GDP|GDPPOT
 wu_xia_shadow|Wu Xia shadow federal funds rate|Wu Xia|shadow fed funds rate|Wu Xia shadow rate|shadow federal funds rate
-livingston_cpi_6|Livingston 6 month CPI expectations|Livingston Survey 6 month inflation expectations
-livingston_cpi_12|Livingston Survey inflation expectations|Livingston inflation expectations|Livingston survey CPI expectations|Livingston 12 month CPI expectations
-cpi_nsa|CPI U NSA all items|CPI NSA|CPI U NSA|NSA CPI|CUUR0000SA0|CPI not seasonally adjusted|CPI NSA all items
-ppi_all_commodities|PPI all commodities|all commodities PPI|WPU00000000
+livingston_cpi_6|Livingston 6 month CPI expectations|Livingston Survey 6 month inflation expectations|G_BP_To_6M
+livingston_cpi_12|Livingston Survey inflation expectations|Livingston inflation expectations|Livingston survey CPI expectations|Livingston 12 month CPI expectations|G_BP_To_12M
+cpi_nsa|CPI U NSA all items|CPI NSA|CPI U NSA|NSA CPI|CUUR0000SA0|CPI not seasonally adjusted|CPI NSA all items|CPIAUCNS
+ppi_all_commodities|PPI all commodities|all commodities PPI|WPU00000000|PPIACO
 mspus|median sales price of new houses|median new home price|median price of new houses
 aspus|average sales price of new houses|average new home price|average price of new houses
 msacsr|months supply of new houses|months supply of new homes|new home months supply
@@ -10385,7 +10385,7 @@ meddayonmarus|Realtor.com days on market|median days on market|Realtor.com media
 m2v|velocity of M2|M2 velocity|velocity of M2 money stock
 m1v|velocity of M1|M1 velocity|velocity of M1 money stock
 qusham770a|BIS household debt to GDP|household debt to GDP|household debt/GDP|BIS household debt/GDP
-bis_cre|BIS commercial real estate prices|commercial property prices|BIS commercial property price index
+bis_cre|BIS commercial real estate prices|commercial property prices|BIS commercial property price index|WS_CPP
 usaucsfrcondosmsamid|Zillow home value index|ZHVI|Zillow home values
 frgshpusm649ncis|Cass freight index|Cass freight index shipments|Cass freight shipments|Cass freight
 frgexpusm649ncis|Cass freight expenditures|Cass freight index expenditures
@@ -10452,7 +10452,7 @@ for (const [code, title] of Object.entries({ "100000": "Total private", "110099"
   }
 }
 var denied = ["Case-Shiller requires redistribution permission. Try FHFA house prices.", "ICE BofA spreads require redistribution permission. Try the Fed\u2019s excess bond premium.", "ICE BofA spreads require redistribution permission. Try the Fed\u2019s excess bond premium.", "The Dow Jones Industrial Average requires redistribution permission. Try the S&P 500.", "The Conference Board Leading Economic Index requires redistribution permission. Try the Weekly Economic Index.", "The Conference Board Consumer Confidence Index requires redistribution permission. Try Michigan consumer sentiment."];
-function coverageIntent(q) {
+function coverageIntent(q, original = q) {
   if (/^(?:rename|title|label|annotate|call|change (?:the )?title|set (?:the )?title)\b/.test(q)) return;
   const decline = (reason) => ({ action: "guidedChart", operation: "decline", reason });
   if (/\bcase ?shiller\b|\b(?:csushpinsa|spcs20rsa|spcs20r|spcs10r|csushpsa)\b/.test(q)) return decline(denied[0]);
@@ -10473,12 +10473,17 @@ function coverageIntent(q) {
   const term = (date ? q.slice(0, date.index) : q).replace(/^compare /, "").replace(/\s+/g, " ").trim();
   const plot = (id2) => ({ action: "guidedChart", operation: "plot", id: id2, ...span });
   const many = (ids) => ({ action: "guidedChart", operation: "coverageComparison", ids, ...span });
-  if (/^(?:state (?:level )?unemployment rates?|unemployment(?: rates?)? by state)$/.test(term))
-    return { action: "guidedChart", operation: "states" };
+  const states = () => ({ action: "guidedChart", operation: "states" });
+  if (/^(?:state (?:level )?unemployment rates?|unemployment(?: rates?)? (?:by state|(?:in|for) all states))$/.test(term))
+    return states();
   if (/\b(?:unemployment|jobless)\b/.test(term)) {
-    const parts = term.replace(/\b(?:unemployment|jobless)(?: rates?)?\b/g, "").trim().replace(/^(?:in|for|of) /, "").split(/\s+(?:and|vs\.?|versus|with)\s+/);
-    const ids = parts.map((p) => regions.get(p.trim().replace(/^(?:in|for) /, "")));
-    if (ids.length <= 5 && ids.every(Boolean)) return ids.length === 1 ? plot(ids[0]) : many([...new Set(ids)]);
+    if (/^(?:unemployment|jobless)(?: rates?)? (?:in|or|for|of)$/.test(term) && !/\b(?:IN|OR)\b/.test(original)) return states();
+    const parts = term.replace(/\bwashington\s*,?\s+d\.?\s*c\b\.?|\bwashington,\s*dc\b|\bd\.\s*c\b\.?/g, "washington dc").replace(/\b(?:unemployment|jobless)(?: rates?)?\b/g, "").trim().split(/\s*,\s*(?:and\s+)?|\s+(?:and|vs\.?|versus|with|&)\s+/);
+    const ids = parts.map((p) => regions.get(p.trim().replace(/^(?:in|for|of)\s+/, "").replace(/^(?:the )?state of /, "").replace(/ state$/, "")));
+    if (ids.length <= 5 && ids.every(Boolean)) {
+      const unique = [...new Set(ids)];
+      return unique.length === 1 ? plot(unique[0]) : many(unique);
+    }
   }
   if (/^(?:sloos cre|cre lending standards|banks tightening (?:cre|commercial real estate) (?:loan )?standards)$/.test(term))
     return many(["drtscrel", "sublpdrcsc", "sublpdrcsn", "sublpdrcsm"]);
@@ -10948,7 +10953,7 @@ var periodStart = /^(?:\d{4}\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|n
 function chartIntent(text) {
   if (!text || /["“”]/.test(text)) return;
   const q = text.trim().toLowerCase().replace(/[’']/g, "").replace(/[‐‑–—-]/g, " ").replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^(?:please |(?:can|could|would) (?:you|u) )+/, "").replace(/^(?:show|plot|graph|chart|display)(?: me)? /, "").replace(/^the /, "").replace(/ please$/, "");
-  const coverage = coverageIntent(q);
+  const coverage = coverageIntent(q, text);
   if (coverage) return coverage;
   const plan = (operation, options = {}) => ({ action: "guidedChart", operation, ...options });
   const decline = (reason) => plan("decline", { reason });
@@ -11194,6 +11199,10 @@ var browser_parser_default = {
   },
   demographicKey: import_chart_commands2.default.demographicKey,
   split(text) {
+    if (/,/.test(text) && /\b(?:unemployment|jobless)\b/i.test(text)) {
+      const plan = chartIntent(text);
+      if (plan?.id?.startsWith("laus_") || plan?.ids?.every((id) => id.startsWith("laus_"))) return [text];
+    }
     if (/\b(?:payrolls?|level|gdp)\b/i.test(text) && indexedSuffix.test(text) && chartIntent(text)?.operation === "index") return [text];
     const indexed = !/["“”]/.test(text) && text.trim().match(indexedSuffix);
     if (indexed && !/^(?:it|this|that|them|these|both|all|everything|(?:the )?(?:chart|series|lines?))$/i.test(indexed[1].trim()) && !/\b(?:then|and then)\b|;/i.test(indexed[1]))

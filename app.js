@@ -9819,8 +9819,11 @@ function pathCommand(input) {
   const base={...treasuryCurveQuery,futures:false,history:false};
   if (/^(?:over time|history)$/.test(q)) return {...base,history:true};
   if (/^add (?:the )?(?:fomc projections|sep dots)$/.test(q)) return {...base,sep:true};
-  const ago=q.match(/^(?:compare (?:with|to)|vs|versus) (a|one|\d{1,3}) (month|year)s? ago$/);
-  if (ago) return {...base,months:(Number(ago[1])||1)*(ago[2]==="year"?12:1),asOf:null};
+  const ago=q.match(/^(?:compare (?:with|to)|vs\.?|versus) (a|one|two|three|six|twelve|\d{1,3}) (month|year)s? ago$/);
+  if (ago) {
+    const count=({a:1,one:1,two:2,three:3,six:6,twelve:12})[ago[1]] ?? Number(ago[1]);
+    return {...base,months:count*(ago[2]==="year"?12:1),asOf:null};
+  }
   const as=q.match(/^as of ([a-z]+) (\d{4})$/);
   if (as) {
     const m="january february march april may june july august september october november december".split(" ")
@@ -9831,6 +9834,7 @@ function pathCommand(input) {
 
 let impliedPathCache;
 async function showImpliedPath(query) {
+  if (query.months===0) return {error:"Choose a comparison at least one month before the latest observation.",keepChart:true,noSuggestions:true};
   let source,sep;
   try {
     if (!impliedPathCache || Date.now()-impliedPathCache.loaded>120000) {
