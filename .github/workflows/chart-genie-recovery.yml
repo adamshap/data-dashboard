@@ -45,3 +45,57 @@ jobs:
           else
             gh api -X POST "$endpoint/rerun-failed-jobs"
           fi
+  propose:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.repository.private == false &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.run_attempt == 2 &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.name != 'Publish dashboard' &&
+      contains(fromJSON('["push","schedule","workflow_dispatch","workflow_run"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
+      copilot-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/copilot_patch.py
+            /app.js
+            /assets/chart-commands.js
+            /automation/tests/chart_genie_requests.json
+      - name: Prepare public evidence for a repeated failure
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          echo "Review [failed run $FAILED_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$FAILED_RUN) against $(git rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
+          python .github/copilot_patch.py prepare
+      - name: Install pinned Copilot CLI
+        if: steps.evidence.outputs.ready == 'true'
+        run: npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @github/copilot@1.0.129
+      - name: Request a single suggestion without tools
+        if: steps.evidence.outputs.ready == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd "$(mktemp -d)"
+          if ! timeout 120s "$RUNNER_TEMP/cli/node_modules/.bin/copilot" --no-auto-update \
+            --disable-builtin-mcps --no-custom-instructions --no-ask-user --no-color \
+            --available-tools --deny-tool=shell --deny-tool=write --deny-tool=read -s -p "$(cat "$RUNNER_TEMP/prompt")" > "$RUNNER_TEMP/answer" 2>/dev/null; then
+            echo "Copilot unavailable or allowance exhausted. No fallback or retry." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Check patch application and syntax without executing proposed code
+        if: steps.evidence.outputs.ready == 'true'
+        run: python .github/copilot_patch.py verify
