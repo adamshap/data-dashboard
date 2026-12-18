@@ -11398,6 +11398,29 @@ async function calculatorRequest(input) {
   return request && {action:"openCalculator",request,engine,ids:quarterlyIds};
 }
 let commandChoiceReducer;
+// Separate the quarterly series from the latest survey's forecast bars.
+function spfHistoryRequest(input) {
+  let q=input.toLowerCase().replace(/[‐‑–—-]/g," ").replace(/[,.?!()]/g," ").replace(/\s+/g," ").trim()
+    .replace(/\bsurvey of professional forecasters\b/g,"spf")
+    .replace(/\bfive\b/g,"5").replace(/\b5\s*(?:years?|yrs?|y)(?=\b|5)/g,"5y");
+  const code=q.match(/^(?:(?:show|plot|chart|add) )?(cpi|pce)(5yr|05yf05)$/);
+  if (code) q=(q.startsWith("add ")?"add ":"")+"spf "+code[1]+(code[2]==="5yr"?" 5y":" 5y5y");
+  if (!/\bspf\b/.test(q) || !/5y/.test(q)) return null;
+  const history=/\b(?:history|historical|historically|time series|over time|since|from|chart|plot|graph|line|trend)\b/.test(q);
+  if (/\b(?:latest|current|outlook|bars?|whiskers?|spread|minus|difference|core|today)\b/.test(q) ||
+      (!history && /\bforecasts?\b/.test(q))) return null;
+  const cpi=/\bcpi\b/.test(q),pce=/\bpce\b/.test(q);
+  if (!history && !cpi && !pce && !/\b(?:expectations?|ahead)\b/.test(q)) return null;
+  const since=q.match(/\b(?:since|from) ((?:19|20)\d\d)$/);
+  if (since) q=q.slice(0,since.index);
+  q=q.replace(/\b5y\s*(?:forward\s*)?5y(?: forward)?\b|\b5 by 5 forward\b/g,"forward5");
+  const forward=/\bforward5\b/.test(q),five=/\b5y\b/.test(q);
+  if ((!five && !forward) || q.replace(/\b(?:5y|forward5|spf|cpi|pce|inflation|price|expectations?|expected|forecasts?|rates?|average|annual|median|quarterly|headline|ahead|add|overlay|show|chart|plot|graph|compare|historical|history|historically|time series|over time|line|trend|both|the|for|of|to|me|please|and|vs|versus|with|in|philadelphia|philly|fed)\b|[&/+\s]/g,"")) return null;
+  const families=cpi===pce?["cpi","pce"]:[cpi?"cpi":"pce"];
+  const ids=families.flatMap(f=>[...(five?["exp_spf_"+f+"_5"]:[]),...(forward?["exp_spf_"+f+"_5_5"]:[])]);
+  if (/^(add|overlay) /.test(q) && ids.length===1) return {action:"select",series:"["+ids[0]+"]",addToChart:true};
+  return {action:"briefingChart",broadTopics:ids,type:"line",...(since?{period:[since[1],null]}:{})};
+}
 function outlookEdit(text) {
   if (!briefingView || /\b(?:label|title|axis|colou?r)\b/i.test(text)) return null;
   const {engine,command}=briefingView;
@@ -11451,6 +11474,8 @@ async function runChartCommand(input,prepared) {
       rememberChartEdit(before);
       return {message:format.enabled?"Applied SF Fed format.":"Restored default chart format.",keepChart:true};
     }
+    const historyRequest=typeof input==="string" && spfHistoryRequest(input);
+    if (historyRequest) return runChartCommandOnce("",historyRequest);
     // Browsing leaves the chart intact until the user chooses a measure.
     const menu=prepared?.discovery ? prepared : prepared===undefined && input && /\s/.test(input)
       ? await parserCall("discover",input) : null;
@@ -13530,7 +13555,7 @@ function initChartCommands() {
       scatterEdit?.action==="scatterAxisEdit" && !findCommandSeries(scatterEdit.series,data.series).error ? scatterEdit : null;
     const chartLabel=resolvedScatterAxis ? null : ChartCommands.chartLabelRequest(submitted);
     const seriesLabelMode=!chartLabel && directSeriesLabelRequest(submitted);
-    const localCommand=(chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=(chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
