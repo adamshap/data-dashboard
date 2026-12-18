@@ -2,6 +2,8 @@
 (function () {
   "use strict";
   if (!["adamshap.github.io", "econheatmap.org", "www.econheatmap.org"].includes(location.hostname)) return;
+  // A fresh automation context may have no saved opt-out, or storage may be blocked.
+  if (globalThis.navigator?.webdriver) return;
   try {
     if (localStorage.getItem("skipgc") === "t") return;
   } catch (_) {

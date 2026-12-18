@@ -9,6 +9,15 @@ run the complete quick safety and changed-regression selection for the push,
 including desktop and mobile live verification. Run it locally too if diagnosing
 a failure, working offline, or the user requests it.
 
+## Keep dashboard verification out of visitor statistics
+
+For every automated dashboard visit, including ad hoc live checks, use an
+isolated browser context. Before loading any pages, set localStorage skipgc
+to "t" with a context init script and block requests to gc.zgo.at and
+goatcounter.com including subdomains. Keep these protections across redirects,
+new tabs and companion dashboards. Do not change the user's browser settings.
+Use a plain HTTP fetch for release markers and other checks that need no JavaScript.
+
 ## Default background monitoring
 
 After pushing, capture the commit and workflow links once, report what is
