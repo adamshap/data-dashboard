@@ -49,6 +49,15 @@ vm.runInNewContext(source.slice(source.indexOf("function inconclusiveChart("),so
 const ok={message:"OK"};
 const verify=(command,proof)=>state.checkChartResult(ok,command,proof);
 assert.equal(verify({action:"range"},{ids:["cpi"]}),ok);
+const comparison={action:"compare"}, partial={ids:["cpi","core_cpi"],unavailableIds:["core_cpi"]};
+const missingCore={...lines[1],data:[null,null]};
+state.chart.data.datasets=[lines[0],missingCore];
+assert.equal(verify(comparison,partial),ok);
+assert(verify(comparison,{ids:partial.ids}).verificationFailed);
+assert(verify(comparison,{...partial,rates:["year","monthly"]}).verificationFailed);
+state.chart.data.datasets=[{...lines[0],data:[null,null]},missingCore];
+assert(verify(comparison,partial).verificationFailed);
+state.chart.data.datasets=lines;
 for (const [action,proof] of [
   ["range",{ids:["unrate"]}],["compare",{ids:["cpi","core"]}],["deselect",{removed:["cpi"]}],
   ["range",{window:["2016-01","2025-12"]}],["rate",{ids:["cpi"],rates:["monthly"]}],
