@@ -8935,7 +8935,16 @@ async function showCpiBasket(command,edit) {
     return {message:"The requested category is already excluded."};
   const rate=command.rate || "year";
   const horizons={year:"y/y",monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"};
-  if (!horizons[rate] || command.addToChart && quarterlyChart())
+  const quarterly=scatterView ? scatterQuarterly(scatterAxes(scatterView)) : quarterlyChart();
+  // Published exclusions can use the same quarterly aggregation and scatter
+  // axes as any other index. Calculated exclusions still use monthly weights.
+  if (command.addToChart && !edit && official && (quarterly || scatterView) &&
+      horizons[rate] && !(quarterly && ["monthly","annualized"].includes(rate))) {
+    const id=ids[0];
+    const overlay={...command,action:"select",series:"["+id+"]",rate,seriesRates:{[id]:rate}};
+    return scatterView ? addScatterSeries(overlay) : addChartSeries(overlay,"");
+  }
+  if (!horizons[rate] || command.addToChart && quarterly)
     return {error:"Choose a monthly CPI chart or a rate based on monthly data."};
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the weighted CPI history. Try again."};}
