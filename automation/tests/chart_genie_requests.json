@@ -1659,5 +1659,22 @@
   {"group":"Chart safety controls","request":"CPI level since 2020","result":{"series":["cpi"],"rates":{"cpi":"level"},"start":"2020-01"},"checkObservation":"index"},
   {"group":"Repair controls","request":"show unemployment rate","result":{"series":["unrate"]}},
   {"group":"Repair controls","request":"show PCE health care inflation year over year","result":{"series":["health"],"rates":{"health":"year"}}},
-  {"group":"Repair controls","request":"show CPI medical care inflation year over year","result":{"series":["cpi_detail_sam"],"rates":{"cpi_detail_sam":"year"}}}
+  {"group":"Repair controls","request":"show CPI medical care inflation year over year","result":{"series":["cpi_detail_sam"],"rates":{"cpi_detail_sam":"year"}}},
+  {"group":"Wording equivalence","request":"pls plot unemployment in IN","result":{"series":["laus_in"]}},
+  {"group":"Wording equivalence","request":"pls plot CA, NY, and TX unemployment rates","result":{"series":["laus_ca","laus_ny","laus_tx"]}},
+  {"group":"Wording equivalence","request":"  market  implied  path ","result":{"impliedPath":"month"}},
+  {"group":"Wording equivalence","request":"can you chart GDP relative to potential","result":{"series":["output_gap"]}},
+  {"group":"Wording equivalence","request":"can you chart SPF CPI 5 year expectations","result":{"series":["exp_spf_cpi_5"]}},
+  {"group":"Wording equivalence","request":"show me black vs white unemployment","result":{"series":["lns14000006","lns14000003"]}},
+  {"group":"Wording equivalence","request":"show me 10y minus fed funds","result":{"message":["10-year Treasury yield − Effective federal funds rate"]}},
+  {"group":"Wording equivalence","request":"show me spread between 10 year and 3 month","result":{"series":["treasury_10y_3m"]}},
+  {"group":"Wording equivalence","request":"now real terms","setup":["show unemployment"],"clarification":{"question":"Which series should I adjust for inflation?","choices":[]}},
+  {"group":"Wording equivalence","request":"now what about core?","result":{"series":["core_cpi"],"rates":{"core_cpi":"monthly"},"start":"2021-01"},"setup":["show CPI m/m since 2021"]},
+  {"group":"Wording equivalence","request":"now show it as a level","setup":["payrolls"],"result":{"rates":{"payems":"level"},"series":["payems"]}},
+  {"group":"Wording equivalence","request":"now add the 10 year","setup":["mortgage rates"],"result":{"series":["mortgage_rate_30y","treasury_10y"]}},
+  {"group":"Wording equivalence","request":"now what's the latest value","setup":["unemployment rate","add u6","from 2007 to 2012","add recession shading"],"result":{"start":"2007-01","end":"2012-12","message":["Dec 2012","7.9%","14.4%"],"series":["unrate","u6rate"]}},
+  {"group":"Wording equivalence","request":"now show the spread instead","setup":["10 year treasury","add the 2 year"],"result":{"series":["treasury_10y_2y"]}},
+  {"group":"Wording equivalence","request":"PCE food and energy prices (PCE)","result":{"series":["pce_detail_price_370"]}},
+  {"group":"Wording equivalence","request":"Data centers · BEA quantity index · annual","result":{"series":["bea_qty_ib001282_a"]}},
+  {"group":"Wording equivalence","request":"Nonresidential · Structures · BEA quantity index · annual","result":{"series":["bea_qty_b009ra_a"]}}
 ]

@@ -12191,9 +12191,10 @@ const genieMissKey="genie-regressions-v1";
 function requestWording(text) {
   if (typeof text!=="string" || text.length>600 || /["“”=]|\b(?:title|label|rename|called|caption|annotate|named)\b/i.test(text)) return text;
   // Remove conversational wrappers before matching dates, frequencies and local chart commands.
-  const normalized=text.trim().replace(/^(?:please[,\s]+)+/i,"")
-    .replace(/[?!]+$/,"").replace(/(?:(?:,\s*|\s+)please)+[.]?$/i,"").trim()
-    .replace(/^(?:would you mind|could you please|can you please|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
+  const normalized=text.trim().replace(/\s+/g," ").replace(/^(?:(?:now|ok|okay|alright|all right|great|thanks|thank you|please|pls|plz)[,.!]?\s+)+(?=\S)/i,"")
+    .replace(/[?!]+$/,"").replace(/(?:(?:,\s*|\s+)(?:please|pls|plz))+[.]?$/i,"").trim()
+    .replace(/^(?:would you mind|(?:could|can|would|will) you(?: please)?|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
+    .replace(/^show (?:me )?(?:the )?available /i,"list available ")
     .replace(/^(?:showing|pulling up|plotting|graphing|bring up|draw me|let me see|give me a graph of)\s+/i,"show ")
     .replace(/^(?:compair|comapre|comparre|comparing)\s+/i,"compare ")
     .replace(/^(?:plto|plt|polt|chrat|shwo)\s+/i,"plot ")
@@ -12539,8 +12540,29 @@ async function guidedChart(plan,input) {
   return refuse("I couldn't verify that chart.");
 }
 
+// A request that is exactly one series' full published name charts that
+// series. Only specific names qualify (three or more words, or a qualifier
+// such as "·" or parentheses), so short topic words keep their usual handling.
+let exactNameIndex;
+function exactSeriesName(text) {
+  if (!data?.series || !text) return;
+  const fold=s=>String(s).toLowerCase().replace(/[’']/g,"'").replace(/\s+/g," ").trim();
+  if (exactNameIndex?.source!==data.series) {
+    const map=new Map();
+    for (const s of data.series) {
+      if (!s?.name || !s.id) continue;
+      const key=fold(s.name);
+      if (!/[·(]/.test(key) && key.split(" ").length<3) continue;
+      map.set(key,map.has(key) ? null : s.id);
+    }
+    exactNameIndex={source:data.series,map};
+  }
+  return exactNameIndex.map.get(fold(text).replace(/^(?:show|plot|chart|graph)(?: me)?(?: the)? /,"")) || undefined;
+}
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
+  const exactId=!prepared && exactSeriesName(requestWording(input));
+  if (exactId) return checkChartResult(await dispatchChartRequest("show ["+exactId+"]"),undefined);
   const text=requestWording(input);
   const conflict=chartConflict(text);
   if (conflict) return {error:conflict,clarification:true,keepChart:true,noSuggestions:true};
@@ -12548,8 +12570,21 @@ async function runChartRequest(input,prepared) {
   if (subtraction && data) return subtractPlottedLines(subtraction.operands);
   const choice=text && economicChoice(text);
   if (choice && data) return runChartCommandOnce("",{...choice,choiceInput:text});
-  const reply=await dispatchChartRequest(text,prepared);
-  return checkChartResult(reply,prepared);
+  const reply=checkChartResult(await dispatchChartRequest(text,prepared),prepared);
+  // "show me X" must mean the same as "X". When only the display verb stops
+  // a request from resolving, use the bare request; otherwise restore the
+  // original reply (and any choice prompt it created).
+  const bare=!prepared && text.replace(/^(?:show|plot|chart|graph|display)(?: me)?(?: the)?\s+/i,"");
+  const failed=r=>!r || Boolean(r.error || r.clarification || r.candidates?.length || r.completion);
+  // Retry lookup misses only, never a deliberate refusal.
+  const missed=r=>r && (r.candidates?.length ||
+    /^(?:I couldn['’]t find|Series not found|I didn['’]t recognize|Which series\?|For “)/.test(r.error||""));
+  if (bare && bare!==text && missed(reply)) {
+    const retry=await runChartRequest(bare);
+    if (!failed(retry)) return retry;
+    return checkChartResult(await dispatchChartRequest(text,prepared),prepared);
+  }
+  return reply;
 }
 
 async function dispatchChartRequest(input,prepared) {
