@@ -3176,7 +3176,7 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
     await DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]);
-    const source=command.kind==="oilCurve"?"wti-futures":command.kind==="components"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
+    const source=command.kind==="oilCurve"?"wti-futures":command.kind==="components" && command.family==="cpi"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
     const extra=source ? await DashboardData.download("assets/"+source+".json","no-store") : null;
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
@@ -3366,12 +3366,13 @@ function updateTrendMenu(menu) {
   const visible=command?.kind==="headline" || command?.kind==="components";
   menu.parentElement.hidden=!visible;
   if (!visible) return;
-  menu.value=command.kind==="components" ? "components" :
+  menu.value=command.kind==="components" ? (command.family==="pce" ? "pce-components" : "components") :
     command.family+(command.only ? "-"+command.only : "");
   menu.onchange=async ()=>{
     const before=captureChartEdit();
     const [category,only=null]=menu.value.split("-");
-    const next=category==="components" ? {kind:"components",family:"cpi",only:null} :
+    const next=category==="components" || only==="components"
+      ? {kind:"components",family:category==="pce"?"pce":"cpi",only:null} :
       {kind:"headline",family:category,only};
     menu.disabled=true;
     try {
@@ -11209,7 +11210,7 @@ function contributionFollowup(input,parsed) {
   const briefing=briefingView?.command;
   if (briefing?.family) scopes.add(briefing.family==="cpi" ?
     (briefing.only==="core" || briefing.kind==="components" ? "cpiCore" : "cpiHeadline") :
-    briefing.only==="core" ? "core" : "headline");
+    briefing.only==="core" || briefing.kind==="components" ? "core" : "headline");
   if (baskets.length || scopes.size!==1) return {action:"clarifyContributionScope"};
   const [target]=scopes;
   const rate=plotted.length===1 ? selectedSeriesRate(plotted[0],displayRate) : undefined;

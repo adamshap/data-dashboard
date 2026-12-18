@@ -225,6 +225,23 @@ for (const [i,panel] of panels.entries()) {
     assert.ok(suggestedMin<Math.min(...values) && suggestedMax>Math.max(...values));
   }
 }
+const pceCommand=parse("Core PCE trend bar chart by category September 2026");
+assert.equal(pceCommand.kind,"components");
+assert.equal(pceCommand.family,"pce");
+const nominal=[100,15,20,65].map((level,i)=>({
+  id:"pce_detail_nominal_"+[1,153,375,376][i],levels:inflation.dates.map(()=>level)
+}));
+const pceCategories=makeModel(pceCommand,{...inflation,series:[...inflation.series,...nominal]});
+assert.deepEqual(pceCategories.groups.map(g=>g.label),[
+  ["Supercore","(50.0% share)"],["Housing","(15.0% share)"],["Core goods","(20.0% share)"]
+]);
+assert.match(pceCategories.title,/Core PCE/);
+assert.match(pceCategories.source,/Bureau of Economic Analysis/);
+for (const [i,id] of ["pce_nonhousing_services","housing","core_goods"].entries()) {
+  const rates=inflation.series.find(s=>s.id===id).rates;
+  assert.deepEqual(pceCategories.groups[i].values.slice(0,4),
+    ["year","six","three","annualized"].map(k=>rates[k][inflation.dates.indexOf("2026-09")]));
+}
 const categories=makeModel(parse("CPI components September 2026"),inflation,weights);
 assert.equal(categories.groups.length,3);
 assert.ok(categories.groups[2].values.every(Number.isFinite));

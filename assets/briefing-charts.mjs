@@ -86,7 +86,7 @@ export function parse(text, previous) {
   const comparisonSnapshot=/\bheadline\s*[/+&]\s*core\s+(?:cpi|pce)\b/.test(q)&&allDates.some(d=>!/^\d{4}$/.test(d));
   const years=benchmarkYears(q)||(labor?["2018","2019"]:["2016","2019"]);
   if (!labor && !(ownsCpi&&(group||horizonsRequest||comparisonSnapshot) ||
-                  ownsPce&&(horizonsRequest||comparisonSnapshot) || trio&&!ownsPce)) return null;
+                  ownsPce&&(horizonsRequest||comparisonSnapshot||/\bcore pce by category\b/.test(q)) || trio&&!ownsPce)) return null;
   const family=ownsPce&&!ownsCpi ? "pce" : "cpi";
   const start=q.match(new RegExp("(?:since|from|starting in) ("+dateText+")"))?.[1] || q.match(/\b((?:19|20)\d{2})(?:\+|\s*-\s*(?:now|today|present))/)?.[1];
   const end=q.match(new RegExp("(?:as of|as-of|through|ending(?: in)?|(?:snapshot|bars|trends) (?:for|in)|for) ("+dateText+")"))?.[1]
@@ -95,8 +95,8 @@ export function parse(text, previous) {
   if (labor) return {kind:"labor",start:start?dateKey(start):"2018-01",end:end?dateKey(end,true):null,years,names:names.length?names:null};
   const snapshotEnd=end || allDates.find(d=>!/^\d{4}$/.test(d));
   const single=/\b(?:only|just)\b/.test(q);
-  const byCategory=trendBars&&/\bby (?:category|component|sector)\b/.test(q);
-  return {kind:(group||byCategory)&&family==="cpi"?"components":"headline",family,
+  const byCategory=/\bcore pce by category\b/.test(q)||trendBars&&/\bby (?:category|component|sector)\b/.test(q);
+  return {kind:group||byCategory?"components":"headline",family,
     end:snapshotEnd?dateKey(snapshotEnd,true):null,years,only:single?(/\bheadline\b/.test(q)?"headline":/\bcore\b/.test(q)?"core":null):null};
 }
 
@@ -161,6 +161,8 @@ export function edit(text,previous) {
   return years ? {...previous,years} : null;
 }
 
+const pceComponentIds=["pce_nonhousing_services","housing","core_goods"];
+const pceSpendingIds=[1,153,375,376].map(line=>"pce_detail_nominal_"+line);
 const componentIds=["cpi_services_ex_energy","cpi_shelter","cpi_core_goods"];
 const laborIds=["awhaetp","ces0500000011","ecicom","headline"];
 const outlookMeasures={
@@ -173,7 +175,8 @@ export function seriesIds(command) {
   if (command.kind==="oilCurve") return [];
   if (command.kind==="spfOutlook") return command.measure ? [command.measure] :
     command.core ? ["core_cpi","core"] : ["cpi","headline"];
-  return command.kind==="components" ? componentIds : command.kind==="labor" ? laborIds :
+  if (command.kind==="components") return command.family==="pce" ? [...pceComponentIds,...pceSpendingIds] : componentIds;
+  return command.kind==="labor" ? laborIds :
     command.family==="pce" ? ["headline","core"] : ["cpi","core_cpi"];
 }
 
@@ -213,7 +216,10 @@ export function makeModel(command,snapshot,extra,recessions) {
   if (command.kind==="labor") return laborModel(command,snapshot,series,extra,recessions);
   const weights=extra;
   const component=command.kind==="components";
-  const measures=component ? [
+  const pceCategories=component && command.family==="pce";
+  const measures=pceCategories ? pceComponentIds.map((id,i)=>({
+    label:["Supercore","Housing","Core goods"][i],rates:series(id).rates
+  })) : component ? [
     {label:"Supercore",rates:supercoreRows(snapshot,weights,series),share:w=>w.services-w.housing},
     {label:"Housing (shelter)",rates:series("cpi_shelter").rates,share:w=>w.housing},
     {label:"Core goods",rates:series("cpi_core_goods").rates,share:w=>w.core_goods},
@@ -223,16 +229,24 @@ export function makeModel(command,snapshot,extra,recessions) {
   if(index<0||measures.some(m=>!horizons.every(([,key])=>number(m.rates[key]?.[index])))) throw Error("The four inflation horizons are unavailable for that month.");
   const date=snapshot.dates[index], weightYear=String(Number(date.slice(0,4))-1), weight=weights?.[weightYear];
   const avgLabel=command.years.join("–")+" avg";
-  const groups=measures.map(m=>({
-    label:component&&weight ? [m.label,"("+m.share(weight).toFixed(1)+"% share)"] : m.label,
+  let shares;
+  if (pceCategories) {
+    const [total,housing,goods,services]=pceSpendingIds.map(id=>series(id).levels?.[index]);
+    if ([total,housing,goods,services].every(v=>number(v)&&v>0) && services>housing)
+      shares=[services-housing,housing,goods].map(value=>100*value/total);
+  }
+  const groups=measures.map((m,i)=>({
+    label:shares ? [m.label,"("+shares[i].toFixed(1)+"% share)"] : m.share&&weight ? [m.label,"("+m.share(weight).toFixed(1)+"% share)"] : m.label,
     values:[...horizons.map(([,key])=>m.rates[key][index]),
       mean(m.rates.year.filter((v,i)=>number(v)&&snapshot.dates[i]>=command.years[0]+"-01"&&snapshot.dates[i]<=command.years[1]+"-12"))]
   }));
   if(groups.some(g=>g.values.at(-1)===null)) throw Error("No observations are available for that benchmark.");
-  return {kind:"bars",title:component?"Core CPI trend bar chart by category":command.family.toUpperCase()+" trend bar chart",
+  return {kind:"bars",title:component?"Core "+command.family.toUpperCase()+" trend bar chart by category":command.family.toUpperCase()+" trend bar chart",
     subtitle:"Percent, annualized · "+monthLabel(date), date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
     source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
-    note:(component?"Supercore is estimated by removing shelter from core services. Shares are of headline CPI, using December "+weightYear+" relative importance. ":"")+
+    note:(pceCategories ? "Supercore excludes housing and energy services. "+
+      (shares?"Shares are of total nominal PCE for the selected month. ":"") :
+      component?"Supercore is estimated by removing shelter from core services. Shares are of headline CPI, using December "+weightYear+" relative importance. ":"")+
       "The benchmark averages monthly 12-month inflation rates."};
 }
 

@@ -475,6 +475,7 @@ def run_case(page, case, url, *, live=False):
         menu = page.locator("#trend-category")
         for value, labels in [
             ("pce", ["Headline PCE", "Core PCE"]), ("pce-core", ["Core PCE"]),
+            ("pce-components", case["pceCategories"]),
             ("pce-headline", ["Headline PCE"]), ("components", ["Supercore", "Housing (shelter)", "Core goods"]),
             ("cpi-core", ["Core CPI"]), ("cpi-headline", ["Headline CPI"]), ("cpi", ["Headline CPI", "Core CPI"])
         ]:
