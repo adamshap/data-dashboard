@@ -4538,6 +4538,8 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   }
   // Reveal the restored chart as soon as it draws, before optional catalogs finish.
   if (chartGenie) document.body.removeAttribute("data-chart-loading");
+  // A refreshed snapshot needs fresh request indexes; build them while idle.
+  if (chartGenie && !initial) warmChartRequests();
   if (isLaborView()) window.dispatchEvent(new CustomEvent("labor-data-updated", {detail:{version}}));
   if (spendingView) window.dispatchEvent(new CustomEvent("activity-data-updated", {detail:{version}}));
   if (!spendingView && !isLaborView()) window.dispatchEvent(new CustomEvent("inflation-data-updated", {detail:{version,barometerVersion:m.barometer_version || version}}));
@@ -5575,7 +5577,17 @@ const normalizeCommandName = value => value.toLowerCase().normalize("NFKD")
   .replace(/[\u0300-\u036f]/g,"").replace(/\b(?:infaltoin|infaltion)\b/g,"inflation")
   .replace(/(?<=\d)\s*[- ]?\s*(?:yrs?\.?|years?)\b/g," year")
   .replace(/&/g," and ").replace(/['’]/g,"").replace(/[^a-z0-9]+/g," ").trim();
-const commandSeriesKey = value => normalizeCommandName(value)
+// Index builds read the same names many times; remember each reading key.
+const commandSeriesKeys=new Map();
+const commandSeriesKey = value => {
+  const known=commandSeriesKeys.get(value);
+  if (known!==undefined) return known;
+  const key=readCommandSeriesKey(value);
+  if (commandSeriesKeys.size>=200000) commandSeriesKeys.clear();
+  if (typeof value==="string") commandSeriesKeys.set(value,key);
+  return key;
+};
+const readCommandSeriesKey = value => normalizeCommandName(value)
   .replace(/^the /,"").replace(/\blabour\b/g,"labor")
   .replace(/\butilisation\b/g,"utilization").replace(/\bnon farm\b/g,"nonfarm")
   .replace(/\bunemployemnt\b|\bunemployement\b/g,"unemployment")
@@ -10846,23 +10858,50 @@ function buildQualifiedNames(keepGoing) {
   qualifiedNameSource=build.source; qualifiedNames=build.names; qualifiedBuild=undefined;
   return true;
 }
-// After the first chart is up, use idle time to load the request parser and
-// build the name index, so the first request does not wait for them.
+// Advance the request indexes for the current data while more() allows.
+// True once they are complete, or when they cannot be built ahead of a request.
+function chartRequestIndexesReady(more) {
+  if (!data) return true;
+  if (!commandCatalog(more)) return !commandBuild;
+  if (typeof ChartAnalystRequests==="undefined") return true;
+  if (!analystSeriesIndex(more)) return !analystBuild;
+  return buildQualifiedNames(more);
+}
+// Finish any index the request needs in short slices, so a request made while
+// the indexes are still being built (after startup or a data refresh) keeps the
+// page responsive. The request then reads the completed indexes as before.
+async function prepareChartRequests() {
+  if (!chartGenie) return;
+  try {
+    for (;;) {
+      const end=performance.now()+12;
+      if (chartRequestIndexesReady(()=>performance.now()<end)) return;
+      await new Promise(resolve=>setTimeout(resolve));
+    }
+  } catch (error) {
+    // The request's own lookup reports any failure as before.
+    console.warn("Search index preparation deferred to the request",error);
+  }
+}
+// After the first chart is up, and again after each data refresh, use idle time
+// to load the request parser and build the name index, so a request does not
+// wait for them.
+let chartRequestWarmup=false, chartParserWarm=false;
 function warmChartRequests() {
-  if (!chartGenie || typeof requestIdleCallback!=="function") return;
-  parserCall("warm").catch(()=>{});
+  if (!chartGenie || typeof requestIdleCallback!=="function" || chartRequestWarmup) return;
+  if (!chartParserWarm) {chartParserWarm=true;parserCall("warm").catch(()=>{});}
+  chartRequestWarmup=true;
   const schedule=()=>typeof scheduler!=="undefined" && scheduler.postTask
     ? scheduler.postTask(()=>step(),{priority:"background"})
     : requestIdleCallback(step,{timeout:250});
   function step(deadline) {
-    if (!data) return;
     // Idle deadlines may be long on a still page. Bound each slice independently.
     const end=performance.now()+Math.min(6,Math.max(1,(deadline?.timeRemaining() ?? 7)-1));
-    const more=()=>performance.now()<end;
-    if (!commandCatalog(more) && !commandBuild) return;
-    if (commandCatalogSource===data.series && more() && analystSeriesIndex(more) && more() &&
-        buildQualifiedNames(more)) return;
-    schedule();
+    let done=true;
+    try {done=chartRequestIndexesReady(()=>performance.now()<end);}
+    catch (error) {console.warn("Search index warmup deferred until the next request",error);}
+    if (done) chartRequestWarmup=false;
+    else schedule();
   }
   schedule();
 }
@@ -11550,6 +11589,7 @@ async function runChartCommand(input,prepared) {
       await initialReleaseCheck;
       if (!data) return {error:"Chart data is temporarily unavailable. Please try again.",keepChart:true};
     }
+    await prepareChartRequests();
     // Everyday wording ("since covid", "replace with core CPI") is rewritten before any local lookup reads it.
     if (!prepared && typeof input==="string" && input.trim()) {
       const rewritten=await parserCall("rewrite",input).catch(()=>input);
@@ -13660,7 +13700,7 @@ function initChartCommands() {
   async function handleSubmission(submitted) {
     if (input.readOnly) return;
     input.readOnly=true;
-    try {await prepareCatalogs();}
+    try {await prepareCatalogs(); await prepareChartRequests();}
     finally {input.readOnly=false;}
     if (submitted!==input.value || input.readOnly) return;
     if (!data) {

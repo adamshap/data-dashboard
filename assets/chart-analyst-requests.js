@@ -358,10 +358,19 @@ const ChartAnalystRequests=(()=>{
     "glance peek simple basic updated possible question drop delete hide lose strip ditch kill throw toss tack layer " +
     "append superimpose swap make only just both side single axis stack line plot plots charts graphs lines " +
     "compared compares relative next plus top into from that this them they what when which while").split(" "));
+  // Many series share names and each name is read several times while indexing,
+  // so remember each reading. Callers only read the returned list.
+  const wordCache=new Map();
   function words(text) {
-    let value=" "+String(text).normalize("NFKD").replace(/[̀-ͯ]/g,"").toLowerCase()+" ";
+    text=String(text);
+    const known=wordCache.get(text);
+    if (known) return known;
+    let value=" "+text.normalize("NFKD").replace(/[̀-ͯ]/g,"").toLowerCase()+" ";
     for (const [pattern,replacement] of expansions) value=value.replace(pattern,replacement);
-    return value.replace(/[^a-z0-9*+/ ]+/g," ").split(/\s+/).filter(Boolean);
+    const result=value.replace(/[^a-z0-9*+/ ]+/g," ").split(/\s+/).filter(Boolean);
+    if (wordCache.size>=200000) wordCache.clear();
+    wordCache.set(text,result);
+    return result;
   }
   // Order-free keys: "CPI shelter" and "shelter CPI" name the same series.
   function keys(text) {

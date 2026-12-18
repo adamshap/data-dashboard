@@ -556,10 +556,23 @@ var ChartCommands = (() => {
     for (const [key, id] of defaults) if (catalog.has(id)) exact.set(key, /* @__PURE__ */ new Set([id]));
     const names = /* @__PURE__ */ new Set([...exact.keys(), ...groups.keys()]);
     const wordOrder = (key) => key.split(" ").sort().join(" ");
-    for (const key of names) if (key.includes(" ")) { yield; add(reorderedIndex, wordOrder(key), key); }
+    // Most signatures name one key, so store that key itself and switch to a
+    // list only on a second key. A key's own signatures arrive together, so a
+    // repeat is always the last entry. listed() reads either form in order.
+    const list = (map, key, name) => {
+      const known = map.get(key);
+      if (known === void 0) map.set(key, name);
+      else if (typeof known === "string") { if (known !== name) map.set(key, [known, name]); }
+      else if (known[known.length - 1] !== name) known.push(name);
+    };
+    const listed = (map, key) => {
+      const known = map.get(key);
+      return known === void 0 ? [] : typeof known === "string" ? [known] : known;
+    };
+    for (const key of names) if (key.includes(" ")) { yield; list(reorderedIndex, wordOrder(key), key); }
     for (const key of names) if (key.length >= 3) {
       yield;
-      for (const signature of signatures(key)) add(deletionIndex, signature, key);
+      for (const signature of signatures(key)) list(deletionIndex, signature, key);
     }
     const groupFor = (key) => catalog.has(defaults.get(key)) ? void 0 : groups.get(key);
     const idsFor = (key) => groupFor(key) || exact.get(key) || [];
@@ -572,14 +585,14 @@ var ChartCommands = (() => {
       let result = direct ? { ids: [...direct], group: groupFor(key) ? key : void 0 } : {};
       if (!direct && key) {
         const usable = (alias) => numbers(alias) === numbers(key);
-        const reordered = [...reorderedIndex.get(wordOrder(key)) || []].filter(usable);
+        const reordered = [...listed(reorderedIndex, wordOrder(key))].filter(usable);
         if (reordered.length) {
           const group = reordered.length === 1 && groupFor(reordered[0]) ? reordered[0] : void 0;
           result = { ids: [...new Set(reordered.flatMap((alias) => [...idsFor(alias)]))], group };
           cache.set(key, result);
           return result;
         }
-        const nearby = new Set(signatures(key).flatMap((signature) => [...deletionIndex.get(signature) || []]));
+        const nearby = new Set(signatures(key).flatMap((signature) => listed(deletionIndex, signature)));
         const closest = [...nearby].filter((alias) => usable(alias) && distance(key, alias) === 1);
         if (closest.length) {
           const broad = closest.length === 1 && groupFor(closest[0]);
