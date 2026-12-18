@@ -43,6 +43,22 @@ dispatch. After a successful publish it runs the full reviewed suite on the live
 release on desktop and mobile. These large runs do not delay publishing another
 fix. The engine repository also runs its broader deterministic suites separately.
 
+## One million distinct requests
+
+Run the additional parser checks from the dashboard root.
+
+```powershell
+node automation/tests/stress_chart_genie.mjs 1000000 variants.json --variants
+```
+
+The generator checks 204,000 state comparisons, 196,000 dated catalog codes and
+600,000 requests from the standard chart and edit families. It deduplicates input
+text after folding case and whitespace. Series codes and history bounds come
+from the checked-out public catalog, so use the same revision for comparisons.
+These are parser checks. Replay representative failures through the browser
+with the reviewed request suite to verify the selected data and displayed dates.
+The default five-million-request suite still runs independently.
+
 ## Failure handling
 
 Expected clarifications, refusals, correct charts and misses have separate counts.

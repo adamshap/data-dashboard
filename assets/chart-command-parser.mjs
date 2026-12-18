@@ -10468,7 +10468,7 @@ function coverageIntent(q, original = q) {
     if (both && /spread/.test(q)) codes.push("AAA10Y", "BAA10Y");
     return { action: "guidedChart", operation: "source", owner: "Moody\u2019s", codes };
   }
-  const date = q.match(/ (?:since|from|starting in|going back to) ((?:18|19|20)\d\d)(?: (?:to|through) ((?:18|19|20)\d\d))?$/);
+  const date = q.match(/ (?:since|from|starting in|going back to) ((?:18|19|20)\d\d)(?: (?:to|through|until) ((?:18|19|20)\d\d))?$/) || q.match(/ between ((?:18|19|20)\d\d) and ((?:18|19|20)\d\d)$/) || q.match(/ (?:for )?((?:18|19|20)\d\d) (?:(?:to|through|until) )?((?:18|19|20)\d\d)$/);
   const span = date ? { period: [date[1], date[2] || null] } : {};
   const term = (date ? q.slice(0, date.index) : q).replace(/^compare /, "").replace(/\s+/g, " ").trim();
   const plot = (id2) => ({ action: "guidedChart", operation: "plot", id: id2, ...span });

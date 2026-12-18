@@ -142,23 +142,33 @@ function makeCase(family, choose) {
 const families = ["plot","comparison","add series","date edit","normalization","cumulative growth","moving average",
   "detrending","scatter","labor flows","inflation exclusions","reference target","residualization","chart labels"];
 
-function run(start,end) {
+// Run the distinct corpus with: node automation/tests/stress_chart_genie.mjs 1000000 report.json --variants
+const variants=process.argv.includes("--variants") || workerData?.[2]
+  ? await import("./request_variants.mjs") : null;
+
+function original(i) {
+  // Seed by case index so a pilot and a full run agree across worker counts.
+  let state = Math.imul(i+19,0x9e3779b1)>>>0;
+  const choose = values=>{
+    state ^= state<<13;state ^= state>>>17;state ^= state<<5;
+    const index = Math.floor((state>>>0)/4294967296*(typeof values==="number" ? values : values.length));
+    return typeof values==="number" ? index : values[index];
+  };
+  const family=families[i%families.length];
+  return {family,...makeCase(family,choose)};
+}
+
+function run(start,end,indices) {
   const stats = {};
   for (let i=start;i<end;i++) {
-    // Seed by case index so a pilot and a full run agree across worker counts.
-    let state = Math.imul(i+19,0x9e3779b1)>>>0;
-    const choose = values=>{
-      state ^= state<<13;state ^= state>>>17;state ^= state<<5;
-      const index = Math.floor((state>>>0)/4294967296*(typeof values==="number" ? values : values.length));
-      return typeof values==="number" ? index : values[index];
-    };
-    const family=families[i%families.length];
-    const {template,query,check,route}=makeCase(family,choose);
+    const index=indices ? indices[i-start] : i;
+    const {family,template,query,check,route}=indices ? variants.variant(index,original) : original(index);
     const row=stats[family]??={passed:0,wrong:0,unrecognized:0,groups:{}};
     try {
-      const parts = route==="standard" ? parser.split(query) : [query];
-      const out = parts.length===1 ? (route==="residualization" ? residualization(query) :
-        route==="chart labels" ? chartLabels(query) : parser.parse(parts[0])) : null;
+      const text=indices ? variants.rewrite(query) : query;
+      const parts = route==="standard" ? parser.split(text) : [text];
+      const out = parts.length===1 ? (route==="residualization" ? residualization(text) :
+        route==="chart labels" ? chartLabels(text) : parser.parse(parts[0])) : null;
       if (out && check(out)) {row.passed++;continue;}
       const status=out?"wrong":"unrecognized";
       row[status]++;
@@ -179,9 +189,13 @@ function run(start,end) {
 if (isMainThread) {
   const count = Number(process.argv[2] || 5_000_000), output = process.argv[3], start = Date.now();
   if (!Number.isSafeInteger(count) || count<1) throw new Error("Specify a positive number of requests.");
+  if (variants && count!==1000000) throw Error("--variants requires exactly 1000000 requests");
+  const indices=variants ? variants.uniqueIndices(count,original) : undefined;
   const workers = Math.min(10,availableParallelism(),count);
   const parts = await Promise.all(Array.from({length:workers},(_,index)=>new Promise((resolve,reject)=>{
-    const worker = new Worker(new URL(import.meta.url),{workerData:[Math.floor(index*count/workers),Math.floor((index+1)*count/workers)]});
+    const worker = new Worker(new URL(import.meta.url),{workerData:[
+      Math.floor(index*count/workers),Math.floor((index+1)*count/workers),
+      indices?.slice(Math.floor(index*count/workers),Math.floor((index+1)*count/workers))]});
     worker.on("message",resolve);
     worker.on("error",reject);
     worker.on("exit",code=>{if(code) reject(new Error("Request worker exited: "+code));});
@@ -199,7 +213,8 @@ if (isMainThread) {
   }
   // These generated families expect a chart/edit, not a choice. An unexpected
   // clarification stays a wrong result, rather than being credited as correct.
-  report.kind="generated_parser_checks";
+  report.kind=indices ? "distinct_request_variants" : "generated_parser_checks";
+  if (indices) report.distinctRequests=indices.length;
   report.correct=Object.values(report.families).reduce((sum,row)=>sum+row.passed,0);
   report.clarifications=0;
   report.misses=Object.values(report.families).reduce((sum,row)=>sum+row.wrong+row.unrecognized,0);

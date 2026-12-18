@@ -1,5 +1,11 @@
 [
   {"group":"Coverage controls","request":"can you plot credit card delinquency rate","result":{"series":["credit_card_delinquency"]}},
+  {"group":"Catalog date phrasing","request":"plot ALUR between 2001 and 2002","result":{"series":["laus_al"],"start":"2001-01","end":"2002-12"}},
+  {"group":"Catalog date phrasing","request":"chart ALTSALES for 2001 to 2002","result":{"series":["light_vehicle_sales"],"start":"2001-01","end":"2002-12"}},
+  {"group":"Catalog date phrasing","request":"INDPRO 2001 through 2002 please","result":{"series":["industrial_production"],"start":"2001-01","end":"2002-12"}},
+  {"group":"Catalog date phrasing","request":"graph TXUR 2001-2002","result":{"series":["laus_tx"],"start":"2001-01","end":"2002-12"}},
+  {"group":"Catalog date phrasing","request":"could you plot NYUR from 2001 until 2002","result":{"series":["laus_ny"],"start":"2001-01","end":"2002-12"}},
+  {"group":"Catalog date phrasing","request":"CAUR 2001 through 2002 please","result":{"series":["laus_ca"],"start":"2001-01","end":"2002-12"}},
   {"group":"Exact BEA quantity labels","request":"residential structures quantity index quarterly","clarification":{"question":"Which BEA quantity index?","choices":[]}},
   {"group":"Conversational request consistency","request":"GDP relative to potential, please, please?","result":{"series":["output_gap"]}},
   {"group":"Exact BEA quantity labels","request":"Nonresidential \u00b7 Structures \u00b7 BEA quantity index \u00b7 annual","result":{"series":["bea_qty_b009ra_a"]}},
