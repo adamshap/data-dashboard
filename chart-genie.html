@@ -95,8 +95,7 @@
                 <button type="button">Okun’s law calibrator</button>
                 <h3>Preset charts</h3>
                 <button type="button" data-request="Show all contributions to GDP">GDP contributions</button>
-                <button type="button" data-request="Contributions to headline PCE">PCE contributions</button>
-                <button type="button" data-request="Contributions to headline CPI">CPI contributions</button>
+                <button type="button" data-request="Contributions to headline CPI">CPI &amp; PCE contributions</button>
                 <button type="button" data-request="Show me the CPI trend bar chart">CPI &amp; PCE trends</button>
                 <button type="button">CPI and PCE with forecasts</button>
                 <button type="button" data-request="Chicago Fed final unemployment histogram">Unemployment forecast histogram</button>
@@ -193,6 +192,11 @@
                   <option value="pce-headline">Headline PCE</option>
                   <option value="pce-core">Core PCE</option>
                 </optgroup>
+              </select>
+            </label>
+            <label id="index-control" hidden>Price index
+              <select id="contribution-index">
+                <option>CPI</option><option>PCE</option>
               </select>
             </label>
             <label id="basket-control" hidden><span id="basket-label"></span>

@@ -484,6 +484,9 @@ def run_case(page, case, url, *, live=False):
         menu = page.get_by_role("combobox", name=case["measureLabel"], exact=True)
         scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
                   if family == "CPI" else ["core", "supercore", "goods", "coreGoods", "headline"])
+        index = page.get_by_role("combobox", name="Price index", exact=True)
+        if index.input_value() != family:
+            return "miss", "Incorrect contribution index", index.input_value()
         scopes[-1:-1] = case["serviceScopes"]
         labels = ["Core", "Supercore", "Goods", "Core goods", "Services", "Core services", "Headline"]
         for label, scope in zip(labels, scopes, strict=True):
@@ -492,6 +495,14 @@ def run_case(page, case, url, *, live=False):
                 chartSeries().filter(s=>s.contribution_scope===scope).length===contributionBreakdowns[scope].groups.length &&
                 chart.data.datasets.filter(d=>d.stack==='contributions' && d.data.some(Number.isFinite)).length===
                 contributionBreakdowns[scope].groups.length""", arg=scope, timeout=5000)
+            if label == "Core services":
+                for choice in ("PCE" if family == "CPI" else "CPI", family):
+                    index.select_option(label=choice, timeout=4000)
+                    page.wait_for_function("""choice => !document.querySelector('#contribution-index').disabled &&
+                        document.querySelector('#basket-label').textContent === choice+' measure' &&
+                        selected.includes(choice==='CPI' ? 'cpi_services_ex_energy' : 'core_services') &&
+                        chart.data.datasets.filter(d=>d.stack==='contributions' && d.data.some(Number.isFinite)).length===2
+                    """, arg=choice, timeout=5000)
     if case.get("checkMultiplePaths"):
         links = page.locator("#treasury-curve-source a").evaluate_all("items=>items.map(item=>item.href)")
         if "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" not in links:

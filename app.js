@@ -3380,25 +3380,29 @@ function updateContributionMenu(menu) {
   const parts=chartSeries().filter(s=>s.contribution_scope);
   const scope=parts[0]?.contribution_scope;
   const family=contributionBreakdowns[scope]?.family || "PCE";
-  const scopes=family==="CPI"
-    ? ["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"]
-    : ["headline","core","supercore","goods","coreGoods","services","coreServices"];
+  const index=$("contribution-index");
+  const baskets={
+    CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
+    PCE:["headline","core","supercore","goods","coreGoods","services","coreServices"]
+  };
+  const scopes=baskets[family] || [];
   const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===scope)
     && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery;
-  menu.parentElement.hidden=!visible;
+  index.parentElement.hidden=menu.parentElement.hidden=!visible;
   if (!visible) return;
+  index.value=family;
   $("basket-label").textContent=family+" measure";
   menu.selectedIndex=scopes.indexOf(scope);
-  menu.onchange=async ()=>{
+  index.onchange=menu.onchange=async ()=>{
     const before=captureChartEdit();
-    const target=scopes[menu.selectedIndex], rate=selectedSeriesRate(parts[0],"series");
-    menu.disabled=true;
+    const target=baskets[index.value][menu.selectedIndex], rate=selectedSeriesRate(parts[0],"series");
+    index.disabled=menu.disabled=true;
     try {
       const reply=await showContributions({target,rate},"replace");
       if (!reply.error) rememberChartEdit(before);
       document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
     } finally {
-      menu.disabled=false;
+      index.disabled=menu.disabled=false;
       updateContributionMenu(menu);
     }
   };
