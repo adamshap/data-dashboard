@@ -188,7 +188,9 @@ def open_chart(page, url, *, live=False):
     """Back off on transient live startup failures before submitting any request."""
     # Parallel shards can hit the same interrupted edge response twice in a row.
     # Keep the release parameter, but fetch fresh HTML on recovery navigations.
-    delays = (0, 2, 6) if live else (0,)
+    # A shared outage can outlast three startups across all parallel shards.
+    # Stagger the last recovery attempt, keeping command failures non-retryable.
+    delays = (0, 2, 6, 20 + os.getpid() % 11) if live else (0,)
     for attempt, delay in enumerate(delays):
         target = url
         if delay:
@@ -217,7 +219,9 @@ def open_chart(page, url, *, live=False):
             transient = isinstance(error, BrowserTimeout) or any(code in str(error) for code in (
                 'Transient page status', 'Incomplete chart startup', 'net::ERR_CONNECTION_RESET', 'net::ERR_NETWORK_CHANGED',
                 'net::ERR_TIMED_OUT', 'net::ERR_CONNECTION_TIMED_OUT', 'net::ERR_CONNECTION_CLOSED'))
-            if attempt + 1 == len(delays) or not transient:
+            primary_outage = "Incomplete chart startup: primary chart" in str(error)
+            limit = len(delays) if primary_outage else min(3, len(delays))
+            if attempt + 1 >= limit or not transient:
                 raise
             print(f"Retrying live Chart Genie startup before submitting: {str(error).splitlines()[0]}", flush=True)
 
@@ -1218,6 +1222,12 @@ def main():
             # Fresh navigation isolates in-memory chart state. The context
             # retains the packaged catalog so the replay stays inexpensive.
             page = context.new_page()
+            if not args.site:
+                # Keep diagnostics for startup failures without recording query strings.
+                def log_startup_failure(message):
+                    if message.type == "error" and message.text.startswith(("Dashboard load failed", "Catalog refresh failed")):
+                        print(message.text.splitlines()[0].split("?")[0][:200], flush=True)
+                page.on("console", log_startup_failure)
             anchored = False
             for case in cases:
                 if "asOf" in case or anchored:
