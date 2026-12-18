@@ -92,7 +92,7 @@ function spfTerms(text,core) {
   return long;
 }
 
-export function spfInflationRequest(text,previous) {
+export function spfInflationRequest(text) {
   const normalized=normalize(text);
   if (normalized==="spf") return {kind:"spfOutlook",source:"spf",terms:[...spfLongTerms,"5y5y"]};
   const shortcut=/^(?:(?:show(?: me)?|plot|chart|give me) )?spf (1|5|10)(?: ?(?:years?|yrs?|y))?(?: (?:average|ahead))?(?: forecasts?)?$/.exec(normalized);
@@ -111,8 +111,14 @@ export function spfInflationRequest(text,previous) {
     const measure=cpi===pce ? undefined : (cpi?"cpi":"headline");
     return {kind:"spfOutlook",source:"spf",difference:pair.slice(1).map(Number),...(measure?{measure}:{})};
   }
-  const core=/\bcore\b/.test(q) || (!cpi && !pce && Boolean(previous?.core || ["core","core_cpi"].includes(previous?.measure)));
-  if (pce && !cpi && /\bnext q(?:uarter|tr)?\b/.test(q)) return null;
+  const core=/\bcore\b/.test(q);
+  if (pce && !cpi && /\bnext q(?:uarter|tr)?\b/.test(q)) {
+    // An explicit request for the next-quarter forecast can open the outlook
+    // directly. The shorter catalog name still identifies its historical series.
+    if (/^(?:(?:show(?: me)?|plot|display|give me) )?(?:the )?(?:latest )?next q(?:uarter|tr)? (?:spf|phil(?:ly|adelphia) fed) (?:core )?pce(?: inflation)? forecast$/.test(q))
+      return {kind:"spfOutlook",source:core?"nextCore":"next",terms:["Next Q"],measure:core?"core":"headline"};
+    return null;
+  }
   const terms=spfTerms(q,core);
   if (!terms || terms.error) return terms?.error ? {kind:"spfOutlook",...terms} : null;
   if (!core && cpi!==pce && terms.length===1 &&
@@ -121,21 +127,22 @@ export function spfInflationRequest(text,previous) {
   if (!core && !/\b(?:all|every|quarterly|annual|forward|current quarter|this quarter|next quarter)\b/.test(q) &&
       !Object.values(forwardTerms).some(pattern=>pattern.test(q)) &&
       terms.join()===spfLongTerms.join()) return null;
-  const measure=cpi===pce ? (cpi ? undefined : previous?.measure)
-    : cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
+  const measure=cpi===pce ? undefined : cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
   return {kind:"spfOutlook",source:"spf",terms,...(measure?{measure}:{}),...(core?{core:true}:{})};
 }
 
 export function switchOutlook(text,previous) {
   const q=normalize(text);
   if (!q || /\b(?:sentiment|confidence|manufacturing|wages?|unemployment|gdp(?:now)?|mortgages?|sales|bond yields?|treasury yields?|recessions?|volatility|detrend|scatter|color|labels?|axis|yields?|spreads?|real rates?|debt|payrolls?|oil|historical series|history of|trade|stock|equities|housing|labor|money market|bond market|oil|financial conditions|market cap|pay|retail|economic activity)\b/.test(q)) return null;
-  // Only treat a short source name or a request about the forecast bars as an edit.
-  const intent=/\b(?:expectations?|expecations?|expectatons?|on this chart|exps?|expctns?|fore?ca?sts?|forcasts?|fcsts?|outlook|projections?|predictions?|estimates?|bars?|survey|instead|use|using|replace|switch|change|swap|substitute|try|same chart|back to|what about|how about|go with|same with|show|plot|put|give me|make|lets do|only|just|horizons?|swtich|swith)\b/;
   const target=sourceTarget(q);
   const specific=/\b(?:next q(?:tr|uarter)?|quarter ahead)\b/.test(target);
-  const matches=aliases.filter(([,pattern])=>pattern.test(target)).map(([key])=>key);
+  const matches=aliases.filter(([,pattern])=>pattern.test(target));
+  const sourceOnly=matches.length===1 && /^(?:(?:the )?(?:inflation )?(?:forecasts?|expectations|projections|outlook|survey))?$/
+    .test(target.replace(matches[0][1],"").replace(/\bplease$/,"").trim());
+  const followup=/^(?:(?:can you|could you|please|now|let's) )*(?:use|using|replace|switch|change|swap|substitute|try|same|back to|what about|how about|go with|put in|make it|only|just|swtich|swith)\b|\b(?:instead|on this chart|on the forecast chart|for the (?:bars|outlook|forecast))\b/.test(q);
+  if ((matches.length || forwardTerms["5y5y"].test(target)) && !sourceOnly && !followup) return null;
   if (matches.length>1) return {error:"Choose one forecast source at a time."};
-  let source=matches[0];
+  let source=matches[0]?.[0];
   if (!source && forwardTerms["5y5y"].test(target)) source="market";
   if (specific && (source==="spf" || (!source && /\bpce\b/.test(target)))) {
     if (/\bcpi\b/.test(target) || (!/\bpce\b/.test(target) && previous.measure!=="headline"))
@@ -153,7 +160,7 @@ export function switchOutlook(text,previous) {
     if (!/^all (?:horizons|bars|forecasts|terms)$/.test(q.replace(/^.*\ball /,"all ")) &&
         !/^(?:\d{1,2}(?: *(?:years?|yrs?|y|m|months?|mos?))? (?:and |& )?)*\d{1,2} *(?:years?|yrs?|y|m|months?|mos?)(?: ahead)?$/.test(rest)) return null;
     source=previous.source || "spf";
-  } else if (!intent.test(q) && q.split(" ").length>7) return null;
+  }
   if (/\b(?:add|compare|versus|vs|against|subtract|remove)\b/.test(q) && !/\b(?:instead|replace|switch)\b/.test(q)) return null;
   const terms=source==="spf" ? spfTerms(target,Boolean(previous.core || ["core","core_cpi"].includes(previous.measure)))
     : requestedTerms(target,source);

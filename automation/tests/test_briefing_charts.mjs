@@ -124,7 +124,7 @@ for (const target of ["CPI","PCE"]) {
           }
 }
 assert.equal(substitutions.size,10000);
-for (const command of ["show core PCE","plot core CPI","show CPI","show CPI y/y","PCE vs unemployment","CPI less used cars","new chart of CPI","label this CPI"])
+for (const command of ["headline PCE","core CPI","CPI","show core PCE","plot core CPI","show CPI","show CPI y/y","PCE vs unemployment","CPI less used cars","new chart of CPI","label this CPI"])
   for (const start of [headline,outlook]) assert.equal(edit(command,start),null,command);
 console.log(substitutions.size+" measure substitutions preserved both the trend and forecast charts.");
 const spf=read("automation/spf-inflation.json");

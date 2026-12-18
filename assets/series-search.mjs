@@ -185,6 +185,100 @@ export function everyday(text) {
   if (/^(?:banana prices cpi|how much are bananas)$/.test(s)) return "cpi_detail_sefk02";
 }
 
+// Recognize descriptions of published aggregates after the normal catalog
+// lookup. Require the clues that distinguish nearby series, such as a
+// count versus a rate or current dollars versus constant dollars.
+function describedSeries(phrase) {
+  if (/\b(?:contributions?|difference|spreads?|forecasts?|projections?|vintage|add|remove|use|switch|convert|moving average|rolling|annualized|yoy|mom|qoq|\d{4})\b/.test(phrase)) return;
+
+  if (/\b(?:can only get|can only find|can t find full time|cant find full time|involuntary)\b.*\bpart time\b/.test(phrase) ||
+      /\b(?:unable|cant)\b.*\b(?:enough|more|full time) hours\b.*\b(?:economy|economic reasons)\b/.test(phrase))
+    return "lns12032194";
+  if (/\b(?:half a year|six months?|6 months?|27 weeks?)\b.*\b(?:without (?:a job|work)|unemployed|looking for (?:a job|work))\b/.test(phrase) ||
+      /^(?:(?:number|count) of |how many )?(?:very long|long term) job searches$/.test(phrase))
+    return "uemp27ov";
+  if (/^(?:how many|(?:head ?count|number|count) of) (?:people|workers) (?:actively )?(?:trying to find|seeking|looking for) (?:work|a job)$/.test(phrase))
+    return "unemploy";
+
+  const populationShare=/^(?:what )?(?:share|fraction|percent(?:age)?|proportion) of (?:adults|americans|people|the population) (?:who )?(?:are )?(.+)$/.exec(phrase);
+  if (populationShare) {
+    const activity=populationShare[1];
+    if (/^(?:participating in work or job search|(?:working|employed) or (?:looking|searching) for (?:work|a job))$/.test(activity))
+      return "civpart";
+    if (/^(?:(?:actually |currently )?working|(?:have|hold) (?:jobs|a job))$/.test(activity)) return "emratio";
+  }
+  const unfilled=/\b(?:jobs?|positions?|roles?)\b.*\b(?:sitting empty|waiting to be filled|employers (?:are )?trying to fill)\b|\bvacant roles\b|\bpositions? (?:are )?open as a rate\b|\badvertised openings\b.*\b(?:firms|employers|survey)\b/;
+  if (unfilled.test(phrase) && !/\b(?:per|each|occupation|sector|industry)\b/.test(phrase))
+    return /\b(?:share|fraction|percent(?:age)?|proportion|rate)\b/.test(phrase) ? "jtsjor" : "jtsjol";
+  if (/\bhow (?:common|often)\b.*\b(?:resign from (?:a |their )?jobs?|(?:choose|decide) to leave (?:work|jobs?))\b/.test(phrase))
+    return "jtsqur";
+
+  if (/\b(?:wages?|earnings|pay|raises)\b/.test(phrase) && !/\b(?:hourly|weekly|levels?|indeed|adp|salary|manufacturing)\b/.test(phrase)) {
+    if (/\b(?:changing employers|moving to (?:a )?new employer|taking another job|switching (?:jobs|employers))\b/.test(phrase))
+      return "wgt_data_overall_job_switcher";
+    if (/\b(?:(?:never left|sticking with) their (?:employer|company)|stayed at the same job|(?:didnt|did not) change jobs|at their (?:existing|current) employer)\b/.test(phrase))
+      return "wgt_data_overall_job_stayer";
+  }
+
+  const consumers=/\b(?:shoppers|households|consumers)\b/;
+  if (consumers.test(phrase) && /\b(?:economy|economic)\b/.test(phrase)) {
+    if (/\bmichigan\b/.test(phrase) && /\b(?:future|ahead|economy will|think.*economy.*will)\b/.test(phrase))
+      return "consumer_expectations";
+    if (/\b(?:upbeat|optimistic|pessimistic|feel good|feel bad|mood)\b/.test(phrase) &&
+        !/\b(?:future|ahead|will|prices|inflation)\b/.test(phrase)) return "consumer_sentiment";
+  }
+  if (/\b(?:without|excluding|taking out|stripping out|leaving out) (?:food and energy|energy and food)$/.test(phrase)) {
+    if (/\bpce\b|\bcommerce department\b.*\bconsumption price\b/.test(phrase)) return "core";
+    if (/\bcpi\b|\bbls\b.*\bconsumer (?:basket|prices?)\b/.test(phrase)) return "core_cpi";
+  }
+  if (/\b(?:pce|spending distribution)\b/.test(phrase) && /\btrim(?:med|ming)\b/.test(phrase) &&
+      /\b(?:away|outliers?|out|distribution)\b/.test(phrase) && !/\bcpi\b/.test(phrase)) return "trimmed";
+  if (/\bpersistent inflation (?:from|estimated by) (?:the )?(?:new york|ny) fed\b/.test(phrase))
+    return "mct";
+
+  const real=/\b(?:inflation adjusted|after inflation|adjusted for inflation|constant (?:dollars|prices))\b/.test(phrase);
+  const nominal=/\b(?:nominal|current prices|todays prices)\b/.test(phrase);
+  if ((real || nominal) && /\b(?:everything produced|national (?:production|output)|value of (?:all|everything) (?:goods and services )?produced)\b/.test(phrase))
+    return real ? "real_gdp" : "nominal_gdp";
+  if (real && /\bhousehold consumption (?:volume|spending)\b/.test(phrase)) return "real_pce";
+  if (real && /\b(?:purchases|spending) by (?:households and businesses|businesses and households) (?:alone|only)\b/.test(phrase))
+    return "real_private_final";
+  if ((real || nominal) && /\b(?:retailers|shops|retail stores)\b/.test(phrase) &&
+      /\b(?:bought|purchases|spending|sales|rung up)\b/.test(phrase))
+    return real ? "real_retail" : "nominal_retail";
+  if (/\b(?:industry|industrial)\b/.test(phrase) &&
+      /\b(?:output limits|compared with what (?:it|they) can make|production capacity)\b/.test(phrase))
+    return "capacity_utilization";
+  if ((/\b(?:plants|factories) (?:and )?mines (?:and )?utilities\b/.test(phrase) &&
+      /\b(?:put out|producing|produce|production|output)\b/.test(phrase)) ||
+      /\b(?:broad|overall|total) (?:gauge|measure|index) of industr(?:y|ys|ial) output\b/.test(phrase))
+    return "industrial_production";
+  if (/\bgroundbreakings?\b/.test(phrase) && /\b(?:housing|new homes?|new houses?)\b/.test(phrase))
+    return "housing_starts";
+
+  if (/\b(?:fifteen|15) years?\b/.test(phrase) && /\b(?:house loans?|home loans?|home financing|mortgages?)\b/.test(phrase) &&
+      /\b(?:interest|rates?)\b/.test(phrase) && !/\b(?:adjustable|variable)\b/.test(phrase)) return "mortgage_rate_15y";
+  if (/\bnorth sea\b/.test(phrase) && /\b(?:crude|oil)\b/.test(phrase) && /\b(?:benchmark|barrel|prices?|costs?)\b/.test(phrase))
+    return "commodity_brent";
+  if (/\b(?:us|american|domestic) (?:benchmark (?:crude|oil)|(?:crude|oil) benchmark)\b/.test(phrase))
+    return "commodity_wti";
+  if (/\b(?:domestic|us|american) benchmark\b/.test(phrase) && /\b(?:pipeline|natural) gas\b/.test(phrase))
+    return "commodity_natural_gas";
+  const treasury=/\b(?:treasury|us government)\b/.test(phrase) || /\bus pays to borrow\b/.test(phrase);
+  if (treasury && /\b(?:borrow(?:ing)?|lending|yields?|rates?)\b/.test(phrase) &&
+      !/\b(?:real|tips|corporate|mortgage)\b/.test(phrase)) {
+    const two=/\b(?:(?:two|2) years?|(?:a )?couple (?:of )?years)\b/.test(phrase);
+    const ten=/\b(?:ten|10) years?\b/.test(phrase);
+    if (real) return ten && !two ? "treasury_real_10y" : undefined;
+    if (two!==ten) return two ? "treasury_2y" : "treasury_10y";
+  }
+}
+
+const describedLevels=new Set(["real_gdp","real_pce","real_private_final","industrial_production","housing_starts"]);
+export function describedLevel(text,id) {
+  return describedLevels.has(id) && describedSeries(subject(text))===id;
+}
+
 // Parse the release separately. Numbers in a measure (age, maturity, account
 // or base year) must never be corrected as spelling mistakes.
 const months="jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
@@ -324,7 +418,11 @@ export function lookup(text,items,vintage) {
     if (prices) return prices;
   }
   const matches=search(phrase,items,vintage);
-  return matches && !vintage ? collapseSeriesChoices(matches,phrase) : matches;
+  if (matches) return vintage ? matches : collapseSeriesChoices(matches,phrase);
+  if (!vintage) {
+    const match=catalogs.get(items).byId.get(describedSeries(phrase));
+    if (match) return [match];
+  }
 }
 
 export function choiceLabels(items) {

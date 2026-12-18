@@ -1,6 +1,6 @@
 // Run directly with node automation/tests/test_series_search.mjs
 import assert from "node:assert/strict";
-import {lookup, everyday, subject, choiceLabels, matchingIndexes, priceChoices, release, collapseSeriesChoices}
+import {lookup, everyday, subject, choiceLabels, matchingIndexes, priceChoices, release, collapseSeriesChoices, describedLevel}
   from "../../assets/series-search.mjs";
 
 const rows=[
@@ -148,6 +148,40 @@ assert.deepEqual(lookup('annual Consumption quantity index',quantityFrequencies)
 const jolts=[{id:'jtsjol',name:'Job Openings: Total Nonfarm',unit:'thousands'},{id:'jtsjor',name:'Job Openings: Total Nonfarm',unit:'percent'}];
 assert.deepEqual(collapseSeriesChoices(jolts,'Job Openings: Total Nonfarm'),[jolts[0]]);
 assert.deepEqual(collapseSeriesChoices(jolts,'job openings rate'),[jolts[1]]);
+const plainDescriptions=[
+  ["jtsjol","how many positions are waiting to be filled"],
+  ["jtsjor","share of jobs waiting to be filled"],
+  ["civpart","what proportion of adults are working or looking for work"],
+  ["emratio","what percentage of adults are currently working"],
+  ["nominal_gdp","the value of everything produced at current prices"],
+  ["real_gdp","national output measured in constant prices"],
+  ["nominal_retail","sales rung up at retail stores in current dollars"],
+  ["real_retail","sales rung up at retail stores after inflation"],
+  ["real_private_final","spending by businesses and households only in constant prices"],
+  ["wgt_data_overall_job_switcher","pay gains for workers switching employers"],
+  ["wgt_data_overall_job_stayer","earnings for workers who did not change jobs"],
+  ["consumer_expectations","what Michigan households think the economy will do"],
+  ["consumer_sentiment","how optimistic households feel about the economy"],
+  ["treasury_2y","what lending to the US government for two years earns"],
+  ["treasury_10y","borrowing rate for a ten year US government loan"],
+  ["treasury_real_10y","ten year treasury interest rate adjusted for inflation"],
+  ["commodity_brent","price per barrel of North Sea crude oil"],
+  ["commodity_wti","the US oil benchmark"],
+  ["commodity_natural_gas","US benchmark for natural gas"]
+];
+const described=[...new Set(plainDescriptions.map(([id])=>id))].map(id=>({id,name:id}));
+for (const [id,request] of plainDescriptions) {
+  assert.deepEqual(lookup(request,described)?.map(item=>item.id),[id],request);
+}
+assert.equal(describedLevel("national output measured in constant prices","real_gdp"),true);
+assert.equal(describedLevel("groundbreakings for new homes","housing_starts"),true);
+assert.equal(describedLevel("sales rung up at retail stores after inflation","real_retail"),false);
+for (const request of [
+  "unfilled roles per unemployed worker","people looking for work in the manufacturing sector",
+  "US crude production","two year corporate borrowing rates","mortgage rates over the last two years",
+  "two year treasury lending rate adjusted for inflation",
+  "GDP in constant prices over time since 2019","how does the economy make you feel about sports"
+]) assert.equal(lookup(request,described),undefined,request);
 const wageAverages=[{id:'wgt_3',name:'Wage Growth Tracker: Female',horizon:'3-month moving average'},{id:'wgt_12',name:'Wage Growth Tracker: Female (12-month moving average)',horizon:'12-month moving average'}];
 assert.deepEqual(collapseSeriesChoices(wageAverages,'wage growth tracker Female'),[wageAverages[0]]);
 assert.deepEqual(collapseSeriesChoices(wageAverages,'female wage growth 12-month moving average'),[wageAverages[1]]);

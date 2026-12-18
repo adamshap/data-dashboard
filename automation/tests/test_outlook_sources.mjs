@@ -39,7 +39,10 @@ for (const [source,terms,names] of specs) for (const name of names) for (const s
     assert.deepEqual(standalone,{kind:"spfOutlook",source:"spf",terms:["1Y","5Y","10Y","5y5y"]});
     continue;
   }
-  const after=edit(text,{...base,source:source==="spf"?"ny":"spf"});
+  // Some unqualified prompts also name a historical series. Refer to the
+  // forecast chart explicitly when testing substitutions with those prompts.
+  const prompt=end===" on this chart" ? text : text+" on this chart";
+  const after=edit(prompt,{...base,source:source==="spf"?"ny":"spf"});
   if (standalone || after?.source!==source || after.measure!==base.measure || String(after.terms)!==String(terms)) {
     const key=source+" / "+name+" / "+JSON.stringify(after);
     if(!misses.has(key)) misses.set(key,text);
@@ -77,7 +80,8 @@ assert.equal(seen.size,10000);
 for (const [key,example] of [...misses].slice(0,15)) console.log(key,example);
 assert.equal(misses.size,0);
 for(const q of ["Michigan sentiment","NY Fed manufacturing","Atlanta Fed GDPNow","10 year treasury yields",
-  "plot 5 year breakevens vs inflation","show real GDP","last 5 years","make this a scatter","change to PCE y/y"])
+  "plot 5 year breakevens vs inflation","show real GDP","last 5 years","make this a scatter","change to PCE y/y",
+  "NY Fed 5-year inflation expectations","Michigan long-term inflation expectations","five year treasury breakeven","SPF PCE next quarter"])
   assert.equal(edit(q,bases[0]),null,q);
 assert.ok(edit("use 10 year NY Fed expectations",bases[1]).error);
 assert.deepEqual(edit("change to PCE",bases[0]),bases[1]);
@@ -120,6 +124,7 @@ for (const previous of [undefined,bases[1],parse("quarterly SPF core CPI forecas
   const bars=configuration(shortcut).data.datasets.filter(dataset=>dataset.type==="bar");
   assert.deepEqual(bars.map(bar=>bar.data.filter(Number.isFinite)),
     ["cpi","pce"].map(measure=>[1,5,10,"5y5y"].map(term=>data.spf_inflation[measure][term].estimate)));
+  assert.deepEqual(parse("spf 5y5y",previous),parse("spf 5y5y"));
   for (const request of ["spf 5 year","spf 5yr","spf five-year","show SPF 5-year forecast"]) {
     const fiveYear=make(parse(request,previous));
     assert.deepEqual(fiveYear.terms,["5Y"],request);

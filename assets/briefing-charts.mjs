@@ -44,7 +44,7 @@ function benchmarkYears(q) {
 
 export function parse(text, previous) {
   const q=normalizedRequest(text);
-  const spf=spfInflationRequest(q,previous);
+  const spf=spfInflationRequest(q);
   if (spf) return spf;
   const ownsCpi=/\b(?:cpi|consumer price index)\b/.test(q);
   const mentionsPce=/\b(?:pce|personal consumption expenditures?)\b/.test(q);
@@ -105,9 +105,10 @@ export function switchMeasure(text,previous) {
     .replace(/\bconsumer price index\b/g,"cpi")
     .replace(/\bpersonal consumption expenditures?(?: price index)?\b/g,"pce")
     .replace(/^(?:(?:now|please|pls|ok|but|and|then|can you|could you|would you|let's|i meant|i wanted) )+/,"");
-  // A complete series request exits the preset. “Show for CPI” and
-  // “show CPI instead” explicitly refer back to it.
-  if (/^(?:show(?: me| us)?|plot|graph|display|give me) (?:the )?(?:(?:core|headline) )?(?:cpi|pce)(?: inflation| price index)?(?: please| pls)?$/.test(request)) return null;
+  // Require a reference to the open chart before substituting its measure.
+  const reference=/\b(?:same|instead|just|only|it|this|that|both|version)\b/;
+  const substitution=/^(?:(?:show(?: me| us)?|plot|graph|give me|display|run) )?(?:for|using|with|in)\b|^(?:do|make|use|try|repeat|redo|switch|swap|change|convert|replace|what about|how about)\b/;
+  if (!reference.test(request) && !substitution.test(request)) return null;
   const q=request
     .replace(/^(?:show(?: me| us)?|plot|graph|give me|display|run|do|make|use|try|repeat|redo|switch|swap|change|convert|replace|what about|how about) /,"")
     .replace(/^(?:the exact same|this same|that same|the same|this exact|this|that|it|these|those|one|the|same|my|current)(?: (?:thing|one|chart|graph|plot|bars|snapshot|view|version|format|analysis|measure|series|trend bar chart|forecast chart|inflation chart))?(?: but)? /,"")

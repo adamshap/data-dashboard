@@ -1747,14 +1747,14 @@ function filterPicker() {
   });
   $("series-empty").hidden = shown !== 0;
 }
-function changeSelection(next,{newChart=false}={}) {
+function changeSelection(next,options) {
   const request=++selectionRequest, snapshot=data;
   if (snapshot?.browser_schema===1 && next.some(id=>snapshot.series.some(s=>s.id===id && !s.historyLoaded))) {
     pendingSelection=next;
     syncPicker();
     $("chart-feedback").textContent="Loading series…";
     return DashboardData.ensure(snapshot,next).then(()=>{
-      if (data===snapshot && request===selectionRequest) applySelection(next,{newChart});
+      if (data===snapshot && request===selectionRequest) applySelection(next,options);
       return selected.join() === next.join();
     }).catch(async error=>{
       if (data===snapshot && request===selectionRequest) {
@@ -1764,12 +1764,7 @@ function changeSelection(next,{newChart=false}={}) {
           await load();
           if (data!==snapshot) {
             const applied=selected.join()===next.join();
-            if (applied && newChart && request===selectionRequest) {
-              clearCustomChartText();
-              for(const id of Object.keys(chartAxes)) delete chartAxes[id];
-              for(const id of Object.keys(chartYBounds)) delete chartYBounds[id];
-              draw();
-            }
+            if (applied && options?.newChart && request===selectionRequest) applySelection(next,options);
             return applied;
           }
         } catch {}
@@ -1779,17 +1774,24 @@ function changeSelection(next,{newChart=false}={}) {
       return false;
     });
   }
-  applySelection(next,{newChart});
+  applySelection(next,options);
   return true;
 }
 function clearCustomChartText() {
   for (const key of Object.keys(chartText)) delete chartText[key];
 }
-function applySelection(next,{preserveDateRange=false,newChart=false}={}) {
+function applySelection(next,{preserveDateRange=false,newChart=false,standalone=false,analysis=[]}={}) {
   if (newChart) {
     clearCustomChartText();
     for(const id of Object.keys(chartAxes)) delete chartAxes[id];
     for(const id of Object.keys(chartYBounds)) delete chartYBounds[id];
+  }
+  if (standalone) {
+    for (const settings of [chartRates,chartStyles])
+      for (const key of Object.keys(settings)) delete settings[key];
+    chartAnalysis.splice(0,chartAnalysis.length,...analysis);
+    activityChartStyle="line";
+    automaticRange=null;
   }
   pendingSelection=null;
   $("chart-feedback").textContent="";
@@ -1801,7 +1803,11 @@ function applySelection(next,{preserveDateRange=false,newChart=false}={}) {
     $(side).max=chartHistoryEnd();
   }
   syncRateMode();
-  if (followLatest) $("end").value = latest();
+  if (standalone) {
+    const defaultEnd=seriesWithIds(defaultSeries).map(item=>item.through).sort().at(-1) || latest();
+    setRangeInputs("10",defaultEnd);
+    $("end").value=latest();
+  } else if (followLatest) $("end").value = latest();
   if ($("start").value > $("end").value) $("start").value = $("end").value;
   syncPicker();
   renderSources();
@@ -3649,8 +3655,7 @@ function chartHistoryStart() {
 function chartHistoryEnd() {
   return data.nativeDates ? [data.latest_month || data.bea_through,latest()].sort().at(-1) : data.latest_month || data.bea_through;
 }
-function setRange(years) {
-  const end = latest();
+function setRangeInputs(years,end=latest()) {
   $("end").value = end;
   $("start").value =
     years === "all"
@@ -3662,6 +3667,9 @@ function setRange(years) {
     .forEach((b) =>
       b.setAttribute("aria-pressed", String(b.dataset.years === String(years))),
     );
+}
+function setRange(years) {
+  setRangeInputs(years);
   draw();
 }
 // The slider uses the same date inputs, so presets, downloads and updates stay in sync.
@@ -6873,7 +6881,7 @@ async function requestedMonthlyFrequency(input,command) {
   const monthlyRate=["monthly","annualized"].includes(command?.rate);
   const chartFrequencyEdit=/^(?:(?:pls|please) )?(?:change|switch|set|make|show) (?:that|this|it|the chart|the frequency)(?: to)? (?:monthly|month[- ]by[- ]month)[?.!]*$/i.test(input.trim());
   if ((command?.action==="rateAll" && monthlyRate) ||
-      (command?.action==="periodGrowth" && command.growth==="month") || chartFrequencyEdit) {
+      (command?.action==="periodGrowth" && command.growth==="month" && !command.series) || chartFrequencyEdit) {
     return quarterlyFrequencyNotice(chartInputIds(selected,data.series).map(id=>data.series.find(item=>item.id===id)));
   }
   if (monthlyRate) {
@@ -6903,16 +6911,16 @@ async function takePeriodGrowth(command) {
   const {growth,window,frequency,annualize,mode}=command;
   const custom=window!==undefined;
   const series=custom ? command.series?.replace(/ +(?:in|at|as|on|using)$/i,"").replace(/ +series$/i,"") : command.series;
-  if (treasuryCurveQuery || recessionQuery || (custom && (scatterView || contributionStack)))
+  const add=mode==="add", newChart=mode==="new";
+  if (!newChart && (treasuryCurveQuery || recessionQuery || custom && (scatterView || contributionStack)))
     return {error:"Choose a time-series chart to change its growth rate."};
   const lag=custom && window*growthMonths[frequency];
   if (custom && (!Number.isSafeInteger(lag) || lag<1)) return {error:"Choose a positive whole-number window in months, quarters, or years."};
   const unit=custom ? growthWindowLabel(command) : {year:"Y/Y",month:"M/M",quarter:"Q/Q"}[growth];
   const description=unit+(annualize ? " annualized percentage change" : " percentage change");
-  const add=mode==="add", newChart=mode==="new";
   const raw=selected.map(id=>data.series.find(s=>s.id===id));
   const original=chartAnalysis.filter(s=>!["reference","benchmark"].includes(s.kind));
-  if (!custom && !original.length && raw.length && growth!=="quarter") {
+  if (!series && !custom && !original.length && raw.length && growth!=="quarter") {
     const rate=growth==="year" ? "year" : "monthly";
     const items=chartSeries();
     if (items.every(s=>commandRateChoice(s,rate)===rate))
@@ -6959,7 +6967,8 @@ async function takePeriodGrowth(command) {
     const entry={kind:"periodGrowth",growth,ids,sourceQuarterly,sourceLabel:name,sourceUnit:"percent",
       ...(custom ? {window,frequency,annualize} : {}),
       label:name+" · "+unit+(annualize ? " ann. % change" : " % change"),...(source ? {seriesInput:source} : {}),
-      style:line?.style || (item && chartStyles[item.id]),axis:line?.axis || (item && chartAxes[item.id])};
+      style:newChart ? undefined : line?.style || (item && chartStyles[item.id]),
+      axis:newChart ? undefined : line?.axis || (item && chartAxes[item.id])};
     if (!periodGrowthValues(entry)?.values.some(Number.isFinite)) {failed.push(name);continue;}
     if (!custom || !next.some(existing=>existing.label===entry.label &&
       existing.ids.join()===entry.ids.join() && existing.seriesInput===entry.seriesInput)) next.push(entry);
@@ -6970,8 +6979,12 @@ async function takePeriodGrowth(command) {
   if (!next.length) return {error:unavailable.join(" ") || "Plot a series first or name a series."};
   const retained=newChart ? [] : chartAnalysis.filter(line=>!replaced.has(line) &&
     !(add && line.kind==="periodGrowth" && next.some(entry=>entry.label===line.label && entry.ids.join()===line.ids.join())));
-  chartAnalysis.splice(0,chartAnalysis.length,...retained,...next);
-  await changeSelection(newChart ? [] : selected.filter(id=>!replaced.has(id)),{newChart});
+  if (newChart && chartGenie) {
+    await changeSelection([],{newChart,standalone:true,analysis:next});
+  } else {
+    chartAnalysis.splice(0,chartAnalysis.length,...retained,...next);
+    await changeSelection(newChart ? [] : selected.filter(id=>!replaced.has(id)),{newChart});
+  }
   return {message:["Showing "+description+".",...unavailable].join(" ")};
 }
 function deriveChartValues(command, items, rate) {
@@ -8421,7 +8434,7 @@ async function showBriefingChart(command) {
   const last=requested.map(({series})=>series.through).sort().at(-1);
   if (!chartGenie && command.period && (command.period[0]>last || command.period[1]<data.dates[0]))
     return {error:"That range is outside the available chart dates."};
-  if (!await changeSelection(ids,{newChart:true})) return {error:"Could not load those series."};
+  if (!await changeSelection(ids,{newChart:true,standalone:chartGenie})) return {error:"Could not load those series."};
   chartAnalysis.length=0;
   const mixedLevels=command.seriesRates && rates.some(rate=>rate.resolved==="level") && rates.some(rate=>rate.resolved!=="level");
   for (const [i,{series}] of requested.entries()) {
@@ -11374,8 +11387,11 @@ async function shortSeriesRequest(input, outcome, prepared) {
   }
   if (!matches?.length) return;
   const match=matches.length===1 ? matches[0] : matches.find(item=>item.id===selectedId);
-  if (match) return runChartCommandOnce("",{action:"range",series:"["+match.id+"]",
-    ...(prices ? {rate:"level"} : {}),...(prices && datedPrice ? {period:[...prepared.period]} : {})});
+  if (match) {
+    const level=prices || (outcome && search.describedLevel(input,match.id));
+    return runChartCommandOnce("",{action:"range",series:"["+match.id+"]",
+      ...(level ? {rate:"level"} : {}),...(prices && datedPrice ? {period:[...prepared.period]} : {})});
+  }
   const frequency=matches[0].code && matches.every(item=>item.quantity_index && item.code===matches[0].code) &&
     new Set(matches.map(item=>item.frequency)).size===matches.length;
   if (frequency) return {error:"Which frequency?",choiceKey:key,candidates:matches,choiceLabels:matches.map(s=>s.name),keepChart:true};
@@ -11570,6 +11586,14 @@ function outlookEdit(text) {
   return command.kind==="spfOutlook" && !engine.parse(text) ? engine.switchOutlook(text,command) : null;
 }
 async function runChartCommand(input,prepared) {
+  const previousCalculator=calculatorView;
+  const outcome=await runChartRequest(input,prepared);
+  if (previousCalculator && calculatorView===previousCalculator && outcome &&
+      !outcome.error && !outcome.clarification && !outcome.completion && !outcome.stylePrompt &&
+      !outcome.showHelp && !outcome.links) closeCalculator();
+  return outcome;
+}
+async function runChartRequest(input,prepared) {
   if (chartGenie && data && typeof input==="string" && input && !prepared?.analysis && !prepared?.addToChart) {
     const plan=economicChartRequest(input) || (/spf|professional forecasters|05yf05|5yr/i.test(input) && spfHistoryRequest(input));
     if (plan?.broadTopics) {
@@ -11662,8 +11686,10 @@ async function runChartCommand(input,prepared) {
         return {error:"Unable to load the calculator. Please try again.",keepChart:true};
       }
     }
-    closeCalculator();
-    if (calculator) return {message:"",keepChart:true};
+    if (calculator) {
+      closeCalculator();
+      return {message:"",keepChart:true};
+    }
   }
   if (chartGenie && !commandChoiceReducer) {
     const search=await import("./assets/series-search.mjs?v="+chartCommandParserVersion);
@@ -11943,8 +11969,10 @@ async function runChartCommandOnce(input,prepared) {
   let outcome;
   try {
     outcome=await executeSubmittedChartCommand(input,command);
+    const namedPlot=command?.action==="periodGrowth" && command.mode==="new" ||
+      command?.action==="style" && ChartCommands.chartRequestIntent(command,input)==="replace";
     if (!outcome.error && !outcome.keepScatter && scatterView && command && command.action!=="scatterPlot" &&
-        primaryPlotCommands.has(command.action) && (command.action!=="range" || command.series)) {
+        (namedPlot || primaryPlotCommands.has(command.action) && (command.action!=="range" || command.series))) {
       scatterView=undefined;
       draw();
     }
@@ -11957,7 +11985,7 @@ async function runChartCommandOnce(input,prepared) {
         rememberViewPreferences();
       } else if (!["treasuryCurve","recessionCompare"].includes(command?.action) &&
           (treasuryCurveQuery || recessionQuery) &&
-          (!command || primaryPlotCommands.has(command.action) || primaryChartView(before)!==primaryChartView(chartViewSnapshot()))) {
+          (!command || namedPlot || primaryPlotCommands.has(command.action) || primaryChartView(before)!==primaryChartView(chartViewSnapshot()))) {
         showPrimaryChart();
       }
     }
@@ -12940,7 +12968,8 @@ async function executeChartCommand(input,prepared) {
       }
       const rate=requestedRate && commandRateChoice(match.series,requestedRate,match.series.frequency==="Quarterly");
       if (explicitRate && !rate) return {error:legendSeriesName(match.series)+" does not offer that rate in this view."};
-      if (!await changeSelection([match.series.id],{newChart:intent==="replace" && !command.keepAxisLabels})) return {error:"Could not load the requested series."};
+      const newChart=intent==="replace" && !command.keepAxisLabels;
+      if (!await changeSelection([match.series.id],{newChart,standalone:chartGenie && newChart})) return {error:"Could not load the requested series."};
       if (intent==="replace") chartAnalysis.length=0;
       if (rate) chartRates[match.series.id]=rate;
       if (command.type) chartStyles[match.series.id]={...chartStyles[match.series.id],type:command.type};
@@ -12984,7 +13013,8 @@ async function executeChartCommand(input,prepared) {
     if (first.series.id===second.series.id) return {error:"Choose two different series."};
     const results=[first,second];
     const next=results.map(item=>item.series.id);
-    if (!await changeSelection(next,{newChart:intent==="replace"})) return {error:"Could not load both series. Try again."};
+    const newChart=intent==="replace";
+    if (!await changeSelection(next,{newChart,standalone:chartGenie && newChart})) return {error:"Could not load both series. Try again."};
     if (intent==="replace") chartAnalysis.length=0;
     const items=chartSeries();
     const sharedRate=command.rate || first.rate || second.rate || "year";
@@ -13088,7 +13118,8 @@ async function executeChartCommand(input,prepared) {
     if (other) other.series=items[1];
   }
   if (command.action==="style" && (intent==="replace" || !selected.includes(id))) {
-    if (!await changeSelection([id],{newChart:intent==="replace"})) return {error:"Could not load "+name+"."};
+    const newChart=intent==="replace";
+    if (!await changeSelection([id],{newChart,standalone:chartGenie && newChart})) return {error:"Could not load "+name+"."};
     if (intent==="replace") chartAnalysis.length=0;
     items=chartSeries();
     primary.series=items[0];
