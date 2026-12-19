@@ -10416,16 +10416,19 @@ function pathSeriesStyle(dataset,style={}) {
 function pathStyleButtons() {
   const panel=$("path-styles");
   panel.replaceChildren();
-  treasuryCurveChart.data.datasets.forEach((line,i)=>{
+  const {canvas,data:{datasets}}=treasuryCurveChart;
+  const labels=datasets.filter(d=>!d.hidden).map(d=>d.label);
+  canvas.setAttribute("aria-label",$("treasury-curve-title").textContent+" · "+labels.join(", "));
+  datasets.forEach((line,i)=>{
+    if (line.hidden) return;
     const button=document.createElement("button");
     button.type="button";
     button.textContent=line.label;
     button.style.setProperty("--path-color",line.backgroundColor);
     button.className="series-style-trigger";
-    button.setAttribute("aria-label",(line.hidden?"Restore: ":"Style: ")+line.label);
-    button.classList.toggle("muted",!!line.hidden);
-    button.onclick=()=>line.hidden ? stylePathSeries([i],()=>({hidden:false})) :
-      openChartStyle({pathIndex:i},button.getBoundingClientRect());
+    button.setAttribute("aria-label","Style: "+line.label);
+    button.dataset.pathIndex=i;
+    button.onclick=()=>openChartStyle({pathIndex:i},button.getBoundingClientRect());
     panel.append(button);
   });
 }
@@ -10733,7 +10736,6 @@ async function showImpliedPath(query) {
     (history?"":' · <a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener">Effective fed funds rate</a>')+
     (sep?' · <a href="https://fred.stlouisfed.org/series/FEDTARMD" target="_blank" rel="noopener">FOMC year-end medians</a>':"");
   const canvas=$("treasury-curve-canvas");
-  canvas.setAttribute("aria-label",(query.title || title)+" · "+lines.map(l=>l.label).join(", "));
   treasuryCurveChart?.destroy();
   treasuryCurveChart=new Chart(canvas,{type:"line",plugins:[annotations,chartAxisEditPlugin],data:{labels,datasets},
     options:{animation:false,responsive:true,maintainAspectRatio:false,
@@ -10744,8 +10746,9 @@ async function showImpliedPath(query) {
         const i=items[0].datasetIndex, rect=canvas.getBoundingClientRect();
         openChartStyle({pathIndex:i},{left:rect.left+event.x,bottom:rect.top+event.y});
       },
-      plugins:{chartAxisEdit:{view:"path"},legend:{display:!direct,onClick:(_,item)=>
-        $("path-styles").children[item.datasetIndex].click()},tooltip:{callbacks:{
+      plugins:{chartAxisEdit:{view:"path"},legend:{display:!direct,
+        labels:{filter:(item,data)=>!data.datasets[item.datasetIndex].hidden},
+        onClick:(_,item)=>$("path-styles").querySelector('[data-path-index="'+item.datasetIndex+'"]')?.click()},tooltip:{callbacks:{
         title:([p])=>history?p.label:p.raw.year|| (p.datasetIndex<lines.length?"Year "+Math.min(10,p.dataIndex+1):"Now"),
         label:p=>p.dataset.label+" · "+p.parsed.y.toFixed(2)+"%"}}},
       scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:history?{ticks:{maxTicksLimit:9,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:

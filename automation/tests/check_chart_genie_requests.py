@@ -1014,6 +1014,37 @@ def run_case(page, case, url, *, live=False):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkPathRemoval"):
+        buttons=page.locator("#path-styles button")
+        original=buttons.all_text_contents()
+        for direct in (True, False):
+            if not direct:
+                reply=page.evaluate(SNAPSHOT, "hide line labels")
+                if reply["error"]:
+                    return "miss","Unable to switch to the path legend",reply["error"]
+            buttons.first.click()
+            page.locator("dialog[open] .style-remove:not(.style-stack)").click()
+            state=page.evaluate("""() => {
+                const plot=treasuryCurveChart;
+                return {buttons:[...$("path-styles").children].map(b=>b.textContent),
+                        legend:plot.legend.legendItems.map(item=>item.text),
+                        visible:plot.data.datasets.filter((_,i)=>plot.isDatasetVisible(i)).map(d=>d.label),
+                        label:plot.canvas.getAttribute("aria-label")};
+            }""")
+            if (state["buttons"]!=original[1:] or state["visible"]!=original[1:] or
+                    not state["label"].endswith(" · "+", ".join(original[1:])) or state["legend"]!=original[1:]):
+                return "miss","Removed rate must disappear from every path legend",state
+            if not direct:
+                page.evaluate("""() => {
+                    const legend=treasuryCurveChart.legend;
+                    legend.options.onClick({},legend.legendItems[0],legend);
+                }""")
+                if page.locator("#chart-style-heading").inner_text()!=original[1]:
+                    return "miss","Legend targeted the wrong remaining series",None
+                page.keyboard.press("Escape")
+            page.evaluate(SNAPSHOT,"undo")
+            if buttons.all_text_contents()!=original:
+                return "miss","Undo did not restore removed path label",buttons.all_text_contents()
     if not problem and case.get("checkObservation"):
         matches = page.evaluate("""kind => {
             const line=chart.data.datasets[0], dates=visibleDates();
