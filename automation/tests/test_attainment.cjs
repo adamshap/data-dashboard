@@ -112,3 +112,32 @@ for(const q of ["share of women 20-40 with a college degree","share of men 25-34
   "unemployment rate for women ages 25-34","share of women 18-24 with college degrees by age"])
   assert.equal(context.attainmentShareRequest(q),undefined,q);
 console.log(ageCases.size+" distinct age requests matched across "+bands.length+" age bands.");
+const origins={white:"White",nh_white:"non-Hispanic White",black:"Black",asian:"Asian",hispanic:"Hispanic"};
+const raceCases=new Set();
+for(const [race,label] of Object.entries(origins)) {
+  const adult=catalog.get("attain_bachelor_plus_race_"+race);
+  assert.equal(adult.levels[education.dates.indexOf("2025-12")],
+    {white:39.1,nh_white:43.1,black:29.9,asian:63.3,hispanic:23.5}[race]);
+  for(const band of ["25+",...bands]) for(const people of ["adults","women","men"]){
+    const suffix=(people==="adults"?"":people+"_")+
+      (band==="25+"?"":"age_"+band.replace("-","_").replace("+","_plus")+"_")+"race_"+race;
+    for(const [key,names] of Object.entries(degrees)){
+      const series=catalog.get("attain_"+key+"_"+suffix);
+      for(let year=2003;year<=2025;year++){
+        const value=series.levels[education.dates.indexOf(year+"-12")];
+        assert.ok(Number.isFinite(value)&&value>=0&&value<=100,series.id+" "+year);
+      }
+      for(const name of names) for(const phrase of ["share of","what percent of"]){
+        const sentence=phrase+" "+label+" "+people+" ages "+band+(phrase==="share of"?" with ":" have ")+name;
+        check(sentence,key,[suffix]);
+        raceCases.add(context.requestWording(sentence));
+      }
+    }
+  }
+}
+assert.ok(raceCases.size>=20000);
+for(const q of ["share of college graduates who are Black","Black share of college graduates",
+  "share of non-Hispanic Black adults with a college degree","share of Black men vs White women with a degree",
+  "unemployment rate for Hispanic women ages 25-34","share of Black women with a doctorate in Texas"])
+  assert.equal(context.attainmentShareRequest(q),undefined,q);
+console.log(raceCases.size+" distinct race and Hispanic origin requests matched.");

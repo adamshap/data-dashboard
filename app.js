@@ -12840,10 +12840,30 @@ function attainmentShareRequest(text,current=[]) {
   if (ages.length>1 && !split && !q.includes("#age vs #age") && !q.includes("#age and #age")) return;
   q=q.replace(/#age(?: (?:vs|and|versus) #age)*/g,"").replace(/\s+/g," ").trim()
     .replace(/ (?:for|among|of)$/,"");
-  const plan=(key,groups,ranges=ages)=>{
-    if (ranges.length*groups.length>5) return;
-    const broadTopics=(ranges.length?ranges:[""]).flatMap(age=>groups.map(group=>
-      "attain_"+key+(group?"_"+group:"")+(age&&age!=="25_plus"?"_age_"+age:"")));
+  // Race alone includes Hispanic respondents. Hispanic origin spans all races.
+  const breakdown=q.match(/(?:^| )(?:(?:split|broken down|break down) )?by (race|ethnicity|race (?:and|&|or) (?:ethnicity|hispanic origin)|race\/ethnicity)$/);
+  const races=breakdown ? (breakdown[1]==="race"?["white","black","asian"]:
+    ["white","nh_white","black","asian","hispanic"]) : [];
+  if (breakdown) q=q.slice(0,-breakdown[0].length);
+  const raceTerm=/\b(non[ -]?hispanic whites?|white non[ -]?hispanic|whites?|blacks?|african[ -]americans?|asians?|hispanics?|latinos?|latinas?)(?: alone)?\b/g;
+  if (/^(?:non[ -]?hispanic )?(?:white|black|asian|hispanic|latino|african[ -]american) (?:share|fraction|percentage|percent|proportion) of /.test(q)) return;
+  q=q.replace(raceTerm,(_,word)=>{
+    races.push(word.includes("non")?"nh_white":word.startsWith("white")?"white":
+      /^(?:black|african)/.test(word)?"black":word.startsWith("asian")?"asian":"hispanic");
+    return "#race";
+  });
+  if (new Set(races).size!==races.length || (breakdown && q.includes("#race"))) return;
+  if (races.length && !breakdown) {
+    q=q.replace(/#race(?: (?:vs|and|versus|&) #race)*/,"#race");
+    if (q.indexOf("#race")!==q.lastIndexOf("#race") || /\b(?:who are|are|is) #race/.test(q)) return;
+    q=q.replace(/ (?:among|of|for) #race(?: americans?| adults?| people)?$/,"")
+      .replace(/#race(?: americans?\b)?/,"").replace(/\s+/g," ").trim();
+  }
+  const plan=(key,groups,ranges=ages,origins=races)=>{
+    if (Math.max(1,ranges.length)*groups.length*Math.max(1,origins.length)>5) return;
+    const broadTopics=(ranges.length?ranges:[""]).flatMap(age=>groups.flatMap(group=>
+      (origins.length?origins:[""]).map(race=>"attain_"+key+(group?"_"+group:"")+
+        (age&&age!=="25_plus"?"_age_"+age:"")+(race?"_race_"+race:""))));
     return {action:"briefingChart",broadTopics,type:"line",
       ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})};
   };
@@ -12852,14 +12872,15 @@ function attainmentShareRequest(text,current=[]) {
   const cohort=new RegExp("^("+group+")(?: (?:vs|versus|and|&|compared (?:with|to)) ("+group+"))?(?= |$)");
   const toSex=word=>/^(?:wom|fem)/.test(word)?"women":"men";
   const bySex=/\b(?:by (?:sex|gender)|broken down by (?:sex|gender))$/;
-  const context=current.map(id=>id.match(/^attain_(.+?)(?:_(women|men))?(?:_age_(\d+_(?:\d+|plus)))?$/));
+  const context=current.map(id=>id.match(/^attain_(.+?)(?:_(women|men))?(?:_age_(\d+_(?:\d+|plus)))?(?:_race_(nh_white|white|black|asian|hispanic))?$/));
   if (context[0] && context.every(m=>m?.[1]===context[0][1])) {
     const follow=q.replace(/^(?:(?:now|what about|about|how about|same for|for|just|only|switch to|split|break (?:it )?down)(?: |$))+/,"");
     const key=context[0][1], ranges=ages.length?ages:[...new Set(context.map(m=>m[3]||""))];
-    if (!follow && ages.length) return plan(key,[...new Set(context.map(m=>m[2]||""))],ranges);
-    if (/^by (?:sex|gender)$/.test(follow)) return plan(key,["men","women"],ranges);
+    const origins=races.length?races:[...new Set(context.map(m=>m[4]||""))];
+    if (!follow && (ages.length || races.length)) return plan(key,[...new Set(context.map(m=>m[2]||""))],ranges,origins);
+    if (/^by (?:sex|gender)$/.test(follow)) return plan(key,["men","women"],ranges,origins);
     const match=follow.match(cohort);
-    if (match?.[0]===follow) return plan(key,[...new Set(match.slice(1).filter(Boolean).map(toSex))],ranges);
+    if (match?.[0]===follow) return plan(key,[...new Set(match.slice(1).filter(Boolean).map(toSex))],ranges,origins);
   }
   const share=/\b(?:share|fraction|percent|percentage|proportion|attainment|or higher|or more)\b|%/.test(q);
   let groups=[""];
@@ -12878,7 +12899,7 @@ function attainmentShareRequest(text,current=[]) {
     if (new Set(groups).size!==groups.length) return;
     q=(prefix?q.slice(prefix[0].length):q.slice(0,-suffix[0].length)).trim();
   }
-  if (!share && !groups[0] && !ages.length) return;
+  if (!share && !groups[0] && !ages.length && !races.length) return;
   if (/^college attainment$/.test(q)) q="college degree";
   q=q.replace(/^(?:adults?|americans|people|population) /,"")
     .replace(/^(?:share|fraction|percent|percentage|proportion|%|educational attainment) (?:with |of )?/,"")
