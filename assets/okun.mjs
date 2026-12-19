@@ -1,3 +1,4 @@
+import {setup} from './okun-entry.mjs?v=1';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -665,6 +666,12 @@ export function mount(container,snapshot,request,onClose) {
           <div id="ok-gaps"></div>
           <div id="ok-warning"></div>
         </div>
+        <details id="ok-gdp-trend" hidden>
+          <summary>GDP growth fit</summary>
+          <p id="ok-gdp-summary"></p>
+          <p>Δ shows how much GDP growth would need to change to match your unemployment forecast. Each quarter is checked separately, holding prior GDP, u* and g* fixed.</p>
+          <table aria-label="Real GDP growth and one-quarter adjustments"><thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th><th>Δ (pp)</th></tr></thead><tbody id="ok-gdp-rows"></tbody></table>
+        </details>
         <details id="ok-trend" hidden>
           <summary>Unemployment fit</summary>
           <p id="ok-fit-summary"></p>
@@ -893,6 +900,8 @@ export function mount(container,snapshot,request,onClose) {
       return false;
     }
     cell.dataset.adjustment=delta>0?"raise":"lower";
+    cell.dataset.implied=(value+delta).toFixed(2);
+    cell.dataset.diff=Math.abs(delta).toFixed(2);
     label.textContent=delta>0?"Too low":"Too high";
     const explanation=label.textContent+" by "+Math.abs(delta).toFixed(2)+" pp. Implied value "+fmt(value+delta)+".";
     detail.textContent=explanation;
@@ -902,6 +911,17 @@ export function mount(container,snapshot,request,onClose) {
   function showAdvice(values,result,history,beta) {
     const from=Number(start.value);
     const isAnnualized=annualized();
+    const gdpTable=get('gdp-trend')
+    gdpTable.hidden=!result
+    const errors=[]
+    get('gdp-rows').innerHTML=values.map(([g,u],i)=>{
+      if(!result||i<history||!Number.isFinite(g))return ''
+      const f=result.fitted[i]
+      const change=Number.isFinite(u)&&Number.isFinite(f)?gdpGrowthAdjustment(g,f-u,beta,isAnnualized):null
+      if(change!==null)errors.push(change)
+      return '<tr><th scope="row">'+quarter(from+i+1)+'</th><td>'+fmt(g)+'</td><td>'+(change===null?'—':fmt(g+change))+'</td><td>'+(change===null?'—':Math.abs(change)<.005?'0.00':signed(change))+'</td></tr>'
+    }).join('')
+    get('gdp-summary').textContent=(isAnnualized?'Q/Q annualized':'Q/Q')+(errors.length?' · RMSE '+Math.sqrt(errors.reduce((a,d)=>a+d*d,0)/errors.length).toFixed(2)+' pp':' · No paired forecasts')
     get("trend-rows").innerHTML=Array.from(rows.rows,(row,i)=>{
       const q=from+i+1;
       const [growth,input]=values[i]??[];
@@ -1122,6 +1142,7 @@ export function mount(container,snapshot,request,onClose) {
     gap.focus();
   };
   root.addEventListener("input",e=>{
+    if(!e.target.closest(".ok-workspace"))return;
     if (e.target===gap) gapEdit={kind:kind.value,text:gap.value};
     if (useSep && e.target.matches("#ok-long-u,#ok-long-g")) {
       const j=e.target===get("long-g")?0:1;
@@ -1230,6 +1251,53 @@ export function mount(container,snapshot,request,onClose) {
     saveRateEdit(previous);
     update();
   };
+  // Keep the full precision paths, locks and assumptions together for undo and local restore.
+  root.snapshot=()=>{
+    saveDrafts()
+    return {drafts:[...drafts],overrides:[...overrides],useSep,changed,balanced,gapEdit,targets:[...targets],options:['start','horizon','unit','long-u','long-g','kind','coefficient'].map(k=>[k,get(k).value])}
+  }
+  root.recover=s=>{
+    finishTypingRate()
+    for(const [k,v] of s.options)get(k).value=v
+    selectGap();gapEdit=s.gapEdit;useSep=s.useSep;changed=s.changed;balanced=s.balanced
+    s.targets.forEach((v,i)=>targets[i]=v??undefined)
+    rateHistory.length=0;overrides.clear();drafts.clear()
+    for(const [k,v] of s.overrides)overrides.set(k,v)
+    for(const [k,v] of s.drafts)drafts.set(k,v.map(x=>x??undefined))
+    renderRows()
+  }
+  root.sepCell=(input,reset=false)=>{
+    const q=periodOf(input.closest('tr')),j=input.closest('td').cellIndex-1
+    let v=baseline.rate(q,j)
+    if(!j&&!annualized())v=100*Math.expm1(Math.log1p(v/100)/4)
+    if(reset){
+      input.value=forecastDisplay.format(v)
+      if(useSep&&targets[j]===undefined)fillProjection(input,q,j)
+      else delete input.dataset.sep
+      changed=true;update()
+    }
+    return forecastDisplay.format(v)
+  }
+
+  root.yearEnd=()=>{saveDrafts();horizonSelect.value=String(baseline.last-base);renderRows()}
+  root.inspectQ=q=>charts.inspect(q)
+  root.mergeImport=items=>{
+    saveDrafts();
+    for(const [q,g,u] of items)drafts.set(q,[String(g),String(u)]);
+    changed=true;renderRows();
+  };
+  root.applyAnnual=(data)=>{
+    const plan=sepBaseline(snapshot,published,base,data);
+    if(!plan)return 'Annual projections unavailable.';
+    const forecast=new Map();
+    for(let q=base+1;q<=plan.last;q++){
+      const g=plan.rate(q,0),u=actual(q,1)??plan.rate(q,1);
+      if(!Number.isFinite(g)||!Number.isFinite(u))return "No quarterly projection for "+quarter(q)+".";
+      forecast.set(q,[annualized()?g:100*Math.expm1(Math.log1p(g/100)/4),u].map(v=>Number(v.toFixed(4))));
+    }
+    horizonSelect.value=String(plan.last-base);
+    return importForecast(forecast);
+  };
   function importForecast(forecast) {
     if (!forecast) return "Use unique quarters such as 2027Q1, with GDP growth and unemployment.";
     const upcoming=[...forecast.keys()].filter(q=>q>base);
@@ -1334,12 +1402,17 @@ export function mount(container,snapshot,request,onClose) {
   };
   get("close").onclick=()=>onClose(true);
   root.addEventListener("keydown",event=>{
-    if (event.key==="Escape") {event.preventDefault();onClose(true);}
+    if (event.key==="Escape" && !root.querySelector("dialog[open]")) {event.preventDefault();onClose(true);}
   });
   selectGap();
   renderRows();
   container.append(root);
   container.classList.add("show-okun");
+  const layout=document.createElement('link');
+  layout.rel='stylesheet';
+  layout.href=new URL('./okun-entry.css?v=1',import.meta.url).href;
+  root.append(layout);
+  const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter}):null;
   const tableScroll=get("table-scroll");
   const scrollObserver=new ResizeObserver(()=>{
     const scrolls=tableScroll.scrollWidth>tableScroll.clientWidth+1;
@@ -1349,6 +1422,7 @@ export function mount(container,snapshot,request,onClose) {
   });
   scrollObserver.observe(tableScroll);
   return {close() {
+    dispose?.();
     scrollObserver.disconnect();
     charts.destroy();
     root.remove();

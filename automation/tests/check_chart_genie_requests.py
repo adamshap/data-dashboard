@@ -408,6 +408,8 @@ def run_case(page, case, url, *, live=False):
             sessionStorage.clear();
         }""")
     open_chart(page, url, live=live)
+    if case.get("group")=="Okun calibrator":
+        page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('eh.okun.')).forEach(k=>localStorage.removeItem(k))")
     steps = case.get("setup", [])
     checks = case.get("verifySteps")
     if checks is not None and len(checks) != len(steps):
@@ -851,6 +853,27 @@ def run_case(page, case, url, *, live=False):
         calculator.locator("#qi-method").select_option("target")
         if calculator.locator("#qi-references button").count():
             return "miss", "Rates solved from the quarterly target should stay read-only", None
+    if not problem and case.get("group")=="Okun calibrator" and (case.get("result",{}).get("calculator") or {}).get("type")=="okun":
+        panel=page.locator("#okun-calibrator")
+        if panel.locator("#annual").is_visible():
+            panel.locator("#quarterly").click()
+        if panel.locator("#allq").is_visible():
+            panel.locator("#allq").click()
+        panel.locator("#advanced summary").click()
+    if not problem and case.get("checkOkunGrowth"):
+        growth=panel.locator("#ok-gdp-trend")
+        if growth.locator("table").is_visible():
+            return "miss","GDP growth fit should start collapsed",None
+        growth.locator("summary").click()
+        if not growth.locator("table").is_visible() or growth.locator("tbody tr").count()!=12:
+            return "miss","GDP growth fit should cover the forecast",None
+        if not panel.evaluate("""box=>[...box.querySelectorAll('#ok-gdp-rows tr')].every((row,i)=>{
+            const field=box.querySelectorAll('#ok-rows .ok-gdp')[i];
+            const implied=Number.parseFloat(row.cells[2].textContent);
+            return Number.isFinite(implied)&&(!field.dataset.adjustment||Math.abs(implied-Number(field.dataset.implied))<.005)
+        })"""):
+            return "miss","GDP growth table must match the implied adjustment",None
+        growth.locator("summary").click()
     if not problem and case.get("checkOkunHelp"):
         help_box = page.locator("#okun-calibrator #ok-help")
         if help_box.count() != 1:
@@ -942,8 +965,13 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Okun adjusted forecast and fitted paths", adjusted
         box.locator("#ok-close").click()
         reopened=page.evaluate(SNAPSHOT, case["request"])
-        if reopened["error"] or inputs.evaluate_all(read)!=original:
-            return "miss", "Okun should reopen with the original SEP", reopened["error"]
+        if reopened["error"] or inputs.evaluate_all(read)!=adjusted:
+            return "miss", "Okun should restore local adjustments", reopened["error"]
+        if box.locator("#annual").is_visible():
+            box.locator("#quarterly").click()
+        box.locator("#ok-load-sep").click()
+        if inputs.evaluate_all(read)!=original:
+            return "miss", "Reset should restore the original SEP", reopened["error"]
     if not problem and case.get("checkOkunExcel"):
         box=page.locator("#okun-calibrator")
         first=box.locator("#ok-rows input:not([readonly])").first
@@ -953,6 +981,9 @@ def run_case(page, case, url, *, live=False):
             const data=new DataTransfer();
             data.setData('text/plain','Quarter\tGDP growth\tUnemployment\n'+lines.reverse().join('\n'));
             el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+            const apply=document.querySelector('#okun-calibrator #commit');
+            if (!apply || apply.disabled) return 'Valid import could not be reviewed';
+            apply.click();
             return [document.querySelector('#ok-rows input').value,document.querySelector('#ok-rows tr:last-child').querySelectorAll('input')[1].value];
         }""")
         if imported!=["2.2","2"]:
@@ -1018,8 +1049,8 @@ def run_case(page, case, url, *, live=False):
                 or [row["forecast"] for row in fitted]!=[row["forecast"] for row in unfitted]
                 or box.locator(".ok-lock:visible").count()):
             return "miss", "Okun should balance both short-run paths without editing forecasts or locking new values", fitted
-        box.locator("#ok-undo").click()
-        if rows.evaluate_all(snapshot)!=unfitted or box.locator("#ok-undo").is_visible():
+        box.locator("#back").click()
+        if rows.evaluate_all(snapshot)!=unfitted or not box.locator("#forward").is_enabled():
             return "miss", "Undo should restore the entire pre-fit Okun path", None
     if not problem and case.get("checkOkunUndo"):
         box=page.locator("#okun-calibrator")
@@ -1028,9 +1059,9 @@ def run_case(page, case, url, *, live=False):
         g_star=rates.nth(1).locator("input")
         u_lock=rates.nth(0).locator("button")
         g_lock=rates.nth(1).locator("button")
-        undo=box.locator("#ok-undo")
+        undo=box.locator("#back")
         original=rates.evaluate_all("cells=>cells.map(c=>Number.parseFloat(c.firstElementChild.value))")
-        if undo.is_visible() or u_lock.is_visible() or g_lock.is_visible():
+        if undo.is_enabled() or u_lock.is_visible() or g_lock.is_visible():
             return "miss", "Okun locks and Undo should appear after editing", None
         u_star.fill("4.75")
         g_star.fill("3.15")
@@ -1046,7 +1077,7 @@ def run_case(page, case, url, *, live=False):
         if g_lock.is_visible() or not u_lock.is_visible():
             return "miss", "Okun Undo should revert just the last rate edit", None
         undo.click()
-        if undo.is_visible() or rates.evaluate_all(
+        if undo.is_enabled() or rates.evaluate_all(
                 "cells=>cells.map(c=>Number.parseFloat(c.firstElementChild.value))")!=original:
             return "miss", "Okun Undo should restore the original fitted rates", None
     if not problem and case.get("checkOkunStarAdvice"):
