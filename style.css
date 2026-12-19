@@ -2808,3 +2808,49 @@ select.dashboard-select {
 
 #labor-adjustment { grid-column:1/-1; align-self:end; color:#526b79; }
 @media (min-width:641px) { #labor-outcomes select { max-width:300px; } }
+#labor-outcomes [hidden] { display:none; }
+#labor-states { min-width:0; color:#234a6a; font-size:14px; }
+#labor-states details { position:relative; margin-top:5px; }
+#labor-states summary {
+  padding:8px;
+  min-width:160px;
+  border:1px solid #cedbe4;
+  border-radius:8px;
+  background:#f5f8fb;
+  font-size:16px;
+  cursor:pointer;
+}
+.labor-state-panel {
+  position:absolute;
+  right:0;
+  top:calc(100% + 5px);
+  z-index:20;
+  width:min(280px,80vw);
+  background:white;
+  border:1px solid #cedbe4;
+  border-radius:12px;
+  padding:12px;
+  box-shadow:0 8px 24px #17395622;
+}
+.labor-state-panel input[type=search] { width:100%; min-width:0; font-size:16px; }
+.labor-state-panel small { display:block; margin:6px 0; }
+.labor-state-panel fieldset {
+  margin:0;
+  padding:0;
+  border:0;
+  max-height:min(280px,35vh);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+#labor-outcomes .labor-state-panel label:not([hidden]) {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  padding:7px 4px;
+  cursor:pointer;
+}
+.labor-state-panel label:has(input:disabled:not(:checked)) { opacity:.5; }
+@media(max-width:640px) {
+  #labor-states summary { min-width:0; font-size:14px; }
+  #labor-outcomes[data-compare="state"] #labor-compare { min-height:38px; }
+}

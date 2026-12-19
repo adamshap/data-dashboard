@@ -8825,7 +8825,7 @@ async function stateEducationSeries(snapshot,ids) {
   for (const id of missing) {
     const [,key,sex,age,race,state]=id.match(/^attain_(.+?)(?:_(men|women))?(?:_age_(\d+_(?:\d+|plus)))?(?:_race_(white|nh_white|black|asian|hispanic))?_state_([a-z]{2})$/);
     const base=snapshot.series.find(s=>s.id==="attain_"+key);
-    const place=attainmentShareRequest.stateNames[state];
+    const place=usStateNames()[state];
     const origin={white:"White alone",nh_white:"Non-Hispanic White alone",asian:"Asian alone",black:"Black alone",hispanic:"Hispanic (any race)"}[race];
     const band=age?age.replace("_plus","+").replace("_","–"):"25+";
     const name=base.name.split(" · ")[0]+" · "+[origin,sex||"adults",band].filter(Boolean).join(" ")+", "+place;
@@ -12826,7 +12826,71 @@ function laborComparisonLines(measure,compare,within) {
   }
   return laborComparisons[compare].map(row=>[series(compare,row,within==="all"?null:within),row[1]]);
 }
-async function laborOutcomesPreset(reset=false) {
+function laborStateLines(measure,codes) {
+  const names=usStateNames();
+  // State FIPS codes in the BLS LAUS series IDs.
+  const fips={al:"01",ak:"02",az:"04",ar:"05",ca:"06",co:"08",ct:"09",de:"10",dc:"11",fl:"12",
+    ga:"13",hi:"15",id:"16",il:"17",in:"18",ia:"19",ks:"20",ky:"21",la:"22",me:"23",md:"24",
+    ma:"25",mi:"26",mn:"27",ms:"28",mo:"29",mt:"30",ne:"31",nv:"32",nh:"33",nj:"34",nm:"35",
+    ny:"36",nc:"37",nd:"38",oh:"39",ok:"40",or:"41",pa:"42",ri:"44",sc:"45",sd:"46",tn:"47",
+    tx:"48",ut:"49",vt:"50",va:"51",wa:"53",wv:"54",wi:"55",wy:"56"};
+  return codes.map(code=>[measure==="unemployment"?"laus_"+code:
+    "lasst"+fips[code]+"00000000000"+(measure==="lfp"?"08":"07"),names[code]]);
+}
+function laborStatePicker() {
+  const picker=$("labor-states"), details=picker.querySelector("details");
+  if (picker.sync) return picker;
+  const search=picker.querySelector("input"), list=picker.querySelector("fieldset");
+  const boxes=[];
+  for (const [code,name] of Object.entries(usStateNames())) {
+    const option=document.createElement("label"), box=document.createElement("input");
+    box.type="checkbox";
+    box.value=code;
+    option.append(box,name);
+    list.append(option);
+    boxes.push(box);
+  }
+  search.oninput=()=>{
+    const query=search.value.trim().toLowerCase();
+    for (const box of boxes) box.parentElement.hidden=box.value!==query &&
+      !box.parentElement.textContent.toLowerCase().includes(query);
+  };
+  search.onchange=event=>event.stopPropagation();
+  details.ontoggle=()=>{
+    if (details.open) {
+      // Keep rows stationary while the user checks and unchecks states.
+      const ordered=[...boxes].sort((a,b)=>Number(b.checked)-Number(a.checked));
+      list.replaceChildren(...ordered.map(box=>box.parentElement));
+      list.scrollTop=0;
+    } else {
+      search.value="";
+      search.oninput();
+      list.scrollTop=0;
+    }
+  };
+  details.onkeydown=event=>{
+    if (event.key==="Escape") {
+      details.open=false;
+      details.querySelector("summary").focus();
+    }
+  };
+  document.addEventListener("pointerdown",event=>{
+    if (details.open && !details.contains(event.target)) details.open=false;
+  });
+  picker.sync=codes=>{
+    picker.codes=codes;
+    const summary=details.querySelector("summary");
+    summary.textContent=codes.join(", ").toUpperCase();
+    summary.title=codes.map(code=>usStateNames()[code]).join(", ");
+    for (const box of boxes) {
+      box.checked=codes.includes(box.value);
+      box.disabled=box.checked?codes.length===1:codes.length>=5;
+    }
+  };
+  picker.sync(["ca","tx"]);
+  return picker;
+}
+async function laborOutcomesPreset(reset=false,changedState) {
   const panel=$("labor-outcomes"), measure=$("labor-measure"), compare=$("labor-compare"), within=$("labor-within");
   if (reset) {
     measure.value="lfp";
@@ -12834,7 +12898,10 @@ async function laborOutcomesPreset(reset=false) {
   }
   if (reset || panel.dataset.compare!==compare.value)
     laborWithinOptions(compare.value,within,reset?"all":within.value);
-  const lines=laborComparisonLines(measure.value,compare.value,within.value);
+  const picker=laborStatePicker(), byState=compare.value==="state";
+  const codes=!changedState?picker.codes:changedState.checked?[...picker.codes,changedState.value]:
+    picker.codes.filter(code=>code!==changedState.value);
+  const lines=byState?laborStateLines(measure.value,codes):laborComparisonLines(measure.value,compare.value,within.value);
   const ids=lines.map(([id])=>id);
   const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"});
   if (!result.error) {
@@ -12843,21 +12910,27 @@ async function laborOutcomesPreset(reset=false) {
     panel.dataset.measure=measure.value;
     panel.dataset.compare=compare.value;
     panel.dataset.within=within.value;
-    panel.classList.toggle("long-filter",within.selectedOptions[0].text.length>16);
+    picker.hidden=!byState;
+    within.parentElement.hidden=byState;
+    if (!byState) picker.querySelector("details").open=false;
+    picker.sync(codes);
+    panel.classList.toggle("long-filter",!byState && within.selectedOptions[0].text.length>16);
     panel.shortLabels=new Map(lines);
     $("labor-adjustment").hidden=!seriesWithIds(ids).some(s=>s.seasonal_adjustment==="NSA");
     draw();
-    panel.onchange=async ()=>{
-      measure.disabled=compare.disabled=within.disabled=true;
+    panel.onchange=async event=>{
+      const list=picker.querySelector("fieldset");
+      measure.disabled=compare.disabled=within.disabled=list.disabled=true;
       try {
-        const reply=await laborOutcomesPreset();
+        const reply=await laborOutcomesPreset(false,event.target.type==="checkbox"?event.target:null);
         if (reply.error) {
           measure.value=panel.dataset.measure;
           compare.value=panel.dataset.compare;
           laborWithinOptions(compare.value,within,panel.dataset.within);
+          picker.sync(picker.codes);
         }
         document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
-      } finally {measure.disabled=compare.disabled=within.disabled=false;}
+      } finally {measure.disabled=compare.disabled=within.disabled=list.disabled=false;}
     };
   }
   return result;
@@ -13095,19 +13168,7 @@ function attainmentShareRequest(text,current=[]) {
   const stateCodes=[];
   const byState=/(?:^| )(?:split )?by state$/.test(q);
   const stateQuestion=message=>({action:"stateEducationQuestion",message});
-  const stateNames=attainmentShareRequest.stateNames ||= {
-    al:"Alabama",ak:"Alaska",az:"Arizona",ar:"Arkansas",ca:"California",
-    co:"Colorado",ct:"Connecticut",de:"Delaware",dc:"District of Columbia",fl:"Florida",
-    ga:"Georgia",hi:"Hawaii",id:"Idaho",il:"Illinois",in:"Indiana",
-    ia:"Iowa",ks:"Kansas",ky:"Kentucky",la:"Louisiana",me:"Maine",
-    md:"Maryland",ma:"Massachusetts",mi:"Michigan",mn:"Minnesota",ms:"Mississippi",
-    mo:"Missouri",mt:"Montana",ne:"Nebraska",nv:"Nevada",nh:"New Hampshire",
-    nj:"New Jersey",nm:"New Mexico",ny:"New York",nc:"North Carolina",nd:"North Dakota",
-    oh:"Ohio",ok:"Oklahoma",or:"Oregon",pa:"Pennsylvania",ri:"Rhode Island",
-    sc:"South Carolina",sd:"South Dakota",tn:"Tennessee",tx:"Texas",ut:"Utah",
-    vt:"Vermont",va:"Virginia",wa:"Washington",wv:"West Virginia",wi:"Wisconsin",
-    wy:"Wyoming"
-  };
+  const stateNames=usStateNames();
   const lookupState=attainmentShareRequest.lookupState ||= new Map(Object.entries(stateNames)
     .flatMap(([code,name])=>[[name.toLowerCase(),code],[code,code]]));
   const statePattern=attainmentShareRequest.statePattern ||= new RegExp("\\b("+
@@ -13240,6 +13301,21 @@ function attainmentShareRequest(text,current=[]) {
   ];
   const key=categories.find(([pattern])=>pattern.test(q))?.[1];
   if (key) return plan(key,groups);
+}
+function usStateNames() {
+  return usStateNames.names ||= {
+    al:"Alabama",ak:"Alaska",az:"Arizona",ar:"Arkansas",ca:"California",
+    co:"Colorado",ct:"Connecticut",de:"Delaware",dc:"District of Columbia",fl:"Florida",
+    ga:"Georgia",hi:"Hawaii",id:"Idaho",il:"Illinois",in:"Indiana",
+    ia:"Iowa",ks:"Kansas",ky:"Kentucky",la:"Louisiana",me:"Maine",
+    md:"Maryland",ma:"Massachusetts",mi:"Michigan",mn:"Minnesota",ms:"Mississippi",
+    mo:"Missouri",mt:"Montana",ne:"Nebraska",nv:"Nevada",nh:"New Hampshire",
+    nj:"New Jersey",nm:"New Mexico",ny:"New York",nc:"North Carolina",nd:"North Dakota",
+    oh:"Ohio",ok:"Oklahoma",or:"Oregon",pa:"Pennsylvania",ri:"Rhode Island",
+    sc:"South Carolina",sd:"South Dakota",tn:"Tennessee",tx:"Texas",ut:"Utah",
+    vt:"Vermont",va:"Virginia",wa:"Washington",wv:"West Virginia",wi:"Wisconsin",
+    wy:"Wyoming"
+  };
 }
 function ageParticipationRequest(input, current=[]) {
   if (typeof input!=="string" || input.length>300) return;

@@ -130,11 +130,23 @@
               <option value="age">Age</option>
               <option value="race">Race and ethnicity</option>
               <option value="education">Education (ages 25+)</option>
+              <option value="state">State</option>
             </select>
           </label>
           <label>Within
             <select id="labor-within"></select>
           </label>
+          <div id="labor-states" hidden>
+            <span>States</span>
+            <details>
+              <summary aria-label="Choose states"></summary>
+              <div class="labor-state-panel">
+                <input type="search" placeholder="Find a state" aria-label="Find a state" />
+                <small>Choose up to five</small>
+                <fieldset aria-label="States to compare"></fieldset>
+              </div>
+            </details>
+          </div>
           <small hidden id="labor-adjustment">Not seasonally adjusted</small>
         </div>
         <p class="chart-pending" role="status">Loading chart…</p>

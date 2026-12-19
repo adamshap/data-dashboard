@@ -563,8 +563,28 @@ def run_case(page, case, url, *, live=False):
         if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
         if case.get("checkLaborOutcomes"):
+            saved_states = ["ca", "tx"]
             for measure, group, within, expected in case["checkLaborOutcomes"]:
                 for name, value in (("measure", measure), ("compare", group), ("within", within)):
+                    if name=="within" and group=="state":
+                        picker=page.locator("#labor-states")
+                        if page.locator("#labor-within").is_visible() or not picker.is_visible():
+                            return "miss", "Missing state selector", measure
+                        picker.locator("summary").click()
+                        boxes=picker.locator('input[type="checkbox"]')
+                        if boxes.count()!=51:
+                            return "miss", "State coverage", boxes.count()
+                        prior=boxes.evaluate_all("xs=>xs.filter(x=>x.checked).map(x=>x.value)")
+                        if set(prior)!=set(saved_states):
+                            return "miss", "State selection was lost", [prior,saved_states]
+                        saved_states=value
+                        search=picker.locator("input[type=search]")
+                        for code in [v for v in value if v not in prior]+[v for v in prior if v not in value]:
+                            search.fill(code)
+                            picker.locator(f'input[value="{code}"]').click()
+                            page.wait_for_function("!document.querySelector('#labor-measure').disabled")
+                        picker.locator("summary").click()
+                        continue
                     control = page.locator("#labor-"+name)
                     if control.input_value()!=value:
                         control.select_option(value)

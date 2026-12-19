@@ -125,3 +125,21 @@ for (const measure of ["lfp","employment","unemployment"]) {
     }
   }
 }
+
+const stateRates=JSON.parse(fs.readFileSync(path.join(root,"assets/coverage/manifest.json"))).series;
+const states=Object.keys(context.usStateNames());
+assert.equal(states.length,51);
+for (const measure of ["lfp","employment","unemployment"]) {
+  const rows=context.laborStateLines(measure,states);
+  assert.equal(new Set(rows.map(([id])=>id)).size,51);
+  for (const [id,name] of rows) {
+    if (measure==="unemployment") {
+      assert.equal(stateRates.find(item=>item.id===id)?.name,name+" unemployment rate");
+    } else {
+      const series=allRates.get(id);
+      assert.equal(series?.name,(measure==="lfp"?"Labor force participation rate":"Employment-population ratio")+" · "+name,id);
+      assert.equal(series.seasonal_adjustment,"SA");
+      assert.ok(series.levels.filter(Number.isFinite).length>=600);
+    }
+  }
+}
