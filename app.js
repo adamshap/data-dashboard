@@ -12771,7 +12771,7 @@ function ageParticipationRequest(input, current=[]) {
       .replace(/^(?:(?:the|of|for|among|in|people|persons|adults|those|aged?|ages|group|us) )+/,"")
       .replace(/(?:'s|’s|['’])$/,"").replace(/[- ](?:year[- ]olds?|years old|yrs old|age group)$/,"")
       .replace(/\s*(?:-| to | through )\s*/,"-").replace(/\s*(?:plus|\+)$/,"+");
-    if (/^(?:teenagers?|teens?|teenage|teenage population)$/.test(part)) part="16-19";
+    if (/^(?:teenagers?|teens?|teenage)$/.test(part)) part="16-19";
     if (/^(?:seniors?|senior citizens?)$/.test(part)) part="65+";
     if (/^prime[- ]age(?:d)?$/.test(part)) part="25-54";
     if (!Object.hasOwn(participationAges,part)) return;
@@ -12781,10 +12781,91 @@ function ageParticipationRequest(input, current=[]) {
     ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})};
 }
 
+// Resolve only complete CPS requests. A rate, a count and a population
+// denominator are separate BLS series even when their age labels coincide.
+const cpsAgeMeasures=[
+  ["50",/\b(?:not in (?:the )?(?:civilian )?labor force|outside (?:the )?labor force|nilf|nlf)\b/],
+  ["10",/\b(?:(?:civilian )?labor force(?: size| level| count)?|lf level|clf)\b/],
+  ["23",/\b(?:employment[- ](?:to[- ])?population(?: ratio)?|employment rate|epop|e-pop|emratio)\b/],
+  ["00",/\b(?:(?:civilian )?(?:noninstitutional )?population(?: level)?|pop)\b/],
+  ["30",/\b(?:unemployment (?:level|count)|unemployed(?: people| persons)?|number of unemployed)\b/],
+  ["40",/\b(?:unemployment(?: rate)?|jobless rate|ur|u rate)\b/],
+  ["20",/\b(?:employment(?: level| count)?|employed(?: people| persons)?)\b/]
+];
+const cpsRaces=new Map([
+  ["white","lns11300003"],["black","lns11300006"],["african american","lns11300006"],
+  ["black or african american","lns11300006"],["hispanic","lns11300009"],["latino","lns11300009"],
+  ["hispanic or latino","lns11300009"],["asian","lns11332183"],
+  ["american indian or alaska native","lnu01335243"],["aian","lnu01335243"],
+  ["native hawaiian or other pacific islander","lnu01335553"],["nhpi","lnu01335553"],
+  ["two or more races","lnu01392154"],["multiracial","lnu01392154"]
+]);
+function cpsLaborRequest(input,current,catalog) {
+  if (!catalog || typeof input!=="string" || input.length>300) return;
+  let q=input.toLowerCase().replace(/[–—‑]/g,"-").replace(/\s+/g," ").trim()
+    .replace(/[?.!]+$/,"").replace(/^(?:show|plot|chart|graph|compare|display|give|pull up)(?: me)? /,"")
+    .replace(/^(?:what is|what's|what about|how about|same for) /,"")
+    .replace(/\blabour\b/g,"labor").replace(/^(?:the |us )+/,"");
+  const since=q.match(/ (?:since|from) ((?:19|20)\d\d)$/);
+  if (since) q=q.slice(0,-since[0].length);
+  const plot=ids=>({action:"briefingChart",broadTopics:ids,type:"line",
+    ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})});
+  q=q.replace(/^(?:how many|number of) (?:people|persons) (?:are )?(?:not in|outside) (?:the )?labor force$/,"nilf")
+    .replace(/^(?:how many|number of) (.+?) (?:are |who are )?(not in|outside) (?:the )?labor force$/,"nilf $1")
+    .replace(/^(?:how many|number of) (.+?) (?:are |who are )?in (?:the )?(?:civilian )?labor force$/,"labor force $1")
+    .replace(/^how many (.+?) (?:are |who are )?(unemployed|employed)$/,"$2 $1");
+  const count=/^(?:how many |number of |count of |total )/.test(q) || / (?:level|count)$/.test(q);
+  const name=q.replace(/^(?:how many |number of |count of |total )/,"")
+    .replace(/ (?:level|count)$/,"").replace(/^(?:people |persons )/,"");
+  if (/^(?:unemployed )?job leavers?$/.test(name)) return plot(["lns13023705"]);
+  if (/^(?:unemployed )?new entrants?(?: (?:to|into) (?:the )?labor force)?$/.test(name)) return plot(["lns13023569"]);
+  if ((count && /^multiple[- ]job ?holders?$/.test(name)) || /^(?:people|workers) (?:with|holding|have|hold|who have|who hold) (?:multiple|two or more) jobs$/.test(q.replace(/^(?:how many |number of )/,"")))
+    return plot(["lns12026619"]);
+  if (/^(?:not in (?:the )?labor force|outside (?:the )?labor force|nilf|nlf)$/.test(name)) return plot(["lns15000000"]);
+  const raceMeasure=/\b(?:lfpr?|labor force participation(?: rate)?|participation(?: rate)?)\b/g;
+  const raceRequest=raceMeasure.test(q);
+  if (raceRequest && /^(?:lfpr?|labor force participation(?: rate)?|participation(?: rate)?) by race$/.test(q))
+    return plot(["lns11300003","lns11300006","lns11332183","lns11300009"]);
+  if (raceRequest || current.length && current.every(id=>/^(?:civpart|lns113|lnu013)/.test(id))) {
+    const races=q.split(/ (?:vs\.?|versus|and|against) /).map(part=>cpsRaces.get(part.replace(raceMeasure,"").trim()
+      .replace(/^(?:of |for |among |the )+/,"").replace(/ (?:people|adults|workers)$/,"")));
+    if (races.every(Boolean)) return plot(races);
+    if (raceRequest) return;
+  }
+  if (!/\d\d|teen|senior|prime[- ]age/.test(q)) return;
+  q=q.replace(/(\d+) (?:years? )?(?:and|or) (?:older|over|above|up)/g,"$1+");
+  let digits;
+  const ages=[];
+  for (let part of q.split(/ (?:vs\.?|versus|and|against|with) |,\s*/)) {
+    const match=cpsAgeMeasures.find(([,pattern])=>pattern.test(part));
+    if (match) {
+      if (digits && digits!==match[0]) return;
+      digits=match[0];
+      part=part.replace(match[1]," ");
+    }
+    part=part.replace(/\s+/g," ").trim().replace(/^(?:(?:how many|number of|count of|size of|the|of|for|among|in|people|persons|adults|those|aged?|ages|group|us) )+/,"")
+      .replace(/ (?:are|in|are in|who are)$/,"").replace(/[- ](?:year[- ]olds?|years old|yrs old|age group)$/,"")
+      .replace(/\s*(?:-| to | through )\s*/,"-").replace(/\s*(?:plus|\+)$/,"+");
+    if (/^(?:teenagers?|teens?|teenage)$/.test(part)) part="16-19";
+    if (/^(?:seniors?|senior citizens?)$/.test(part)) part="65+";
+    if (/^prime[- ]age(?:d)?$/.test(part)) part="25-54";
+    if (!Object.hasOwn(participationAges,part)) return;
+    ages.push(part);
+  }
+  if (!digits && current.length===1 && Object.values(participationAges).some(id=>id.slice(-5)===current[0].slice(-5)))
+    digits=current[0].match(/^ln[su][01](00|10|20|23|30|40|50)\d{5}$/)?.[1];
+  if (!digits) return;
+  const ids=ages.map(age=>{
+    const suffix=digits+participationAges[age].slice(-5);
+    return catalog.find(s=>s.id==="lns1"+suffix || s.id==="lnu0"+suffix)?.id;
+  });
+  if (ids.every(Boolean)) return plot(ids);
+}
+
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
   const text=requestWording(input);
-  const agePlan=ageParticipationRequest(text,selected);
+  const agePlan=ageParticipationRequest(text,selected) || cpsLaborRequest(text,selected,data?.series);
   if (agePlan && data && !prepared?.addToChart && !prepared?.analysis)
     return runChartCommandOnce("",agePlan);
   const exactId=!prepared && exactSeriesName(text);
@@ -15081,7 +15162,7 @@ function initChartCommands() {
     // Resolve contextual comparisons before splitting dates like "June 13, 2025".
     const pathEdit=treasuryCurveQuery?.mode==="impliedPath" &&
       await parserCall("pathComparison",normalized,true).catch(()=>null);
-    const localCommand=pathEdit || (chartGenie && ageParticipationRequest(normalized,selected)) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=pathEdit || (chartGenie && (ageParticipationRequest(normalized,selected) || cpsLaborRequest(normalized,selected,data?.series))) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);

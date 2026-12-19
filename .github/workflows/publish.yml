@@ -38,6 +38,7 @@ jobs:
           node automation/tests/test_chart_axes.js
           node automation/tests/test_economic_charts.js
           node automation/tests/test_lfp_ages.cjs
+          node automation/tests/test_cps_labor.cjs
           node automation/tests/test_heatmap.js
           node automation/tests/test_labor.js
           node automation/tests/test_spending.js
@@ -157,6 +158,7 @@ jobs:
           node automation/tests/test_chart_axes.js
           node automation/tests/test_economic_charts.js
           node automation/tests/test_lfp_ages.cjs
+          node automation/tests/test_cps_labor.cjs
           node automation/tests/check_axis_requests.mjs
           node automation/tests/check_interactions.mjs 5000
           node automation/tests/check_interactions_round2.mjs 5000
