@@ -13187,6 +13187,7 @@ async function customInflationPreset() {
   };
   const message=text=>{document.querySelector(".chart-commands .command-result").textContent=text;};
   function render() {
+    $("basket-original-label").textContent="Show Headline "+family.toUpperCase()+" inflation";
     const current=sets[family], query=search.value.trim().toLowerCase();
     const active=tree.contains(document.activeElement)?document.activeElement.value:null;
     const fragment=document.createDocumentFragment(), scroll=tree.scrollTop;

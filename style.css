@@ -2931,9 +2931,14 @@ select.dashboard-select {
 }
 
 .basket-toolbar > .basket-original {
-  display:flex; align-items:center; gap:7px; min-height:40px; cursor:pointer;
+  display:flex; align-items:center; gap:8px; min-height:40px; cursor:pointer;
+  padding:0 12px; color:#124f83; font-size:14px; font-weight:600;
+  background:#eff7ff; border:1px solid #a7caea; border-radius:8px;
 }
-#basket-original { width:16px; height:16px; margin:0; accent-color:#0962ad; }
+.basket-toolbar > .basket-original:is(:hover,:focus-within,:has(:checked)) {
+  background:#deefff; border-color:#367ab6;
+}
+#basket-original { width:18px; height:18px; flex:none; margin:0; accent-color:#0962ad; }
 @media (max-width:640px) {
-  .basket-toolbar > .basket-original { grid-column:1/-1; min-height:30px; }
+  .basket-toolbar > .basket-original { grid-column:1/-1; min-height:44px; }
 }

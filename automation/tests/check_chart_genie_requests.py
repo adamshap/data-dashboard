@@ -460,6 +460,9 @@ def check_inflation_builder(page, check_original, overlays):
     original = panel.locator("#basket-original")
 
     def comparison(index, rate="year"):
+        label = panel.get_by_role("checkbox", name=check_original[index], exact=True)
+        if not label.is_visible() or label.bounding_box()["width"] < 18:
+            return False
         return page.evaluate("""([index,rate])=>{
             const lines=chart.data.datasets;
             const line=lines.find(d=>d.borderDash?.length);
