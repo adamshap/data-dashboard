@@ -12817,6 +12817,40 @@ const participationAges = {
   "70-74":"lnu01324941",
   "75+":"lnu01324942",
 };
+function attainmentShareRequest(text) {
+  if (typeof text!=="string" || text.length>240) return;
+  let q=text.toLowerCase().replace(/[’',]/g,"").replace(/[?.!]+$/,"").trim()
+    .replace(/^(?:(?:show|plot|graph|chart|give)(?: me)? |what(?: is|s)? |the )+/,"");
+  const since=q.match(/ (?:since|from) ((?:19|20)\d\d)$/);
+  if (since) q=q.slice(0,-since[0].length);
+  if (!/\b(?:share|fraction|percent|percentage|attainment|or higher|or more)\b|%/.test(q)) return;
+  if (/\b(?:masters?|professional|some college|less than|only)\b/.test(q) &&
+      /\b(?:at least|or higher|or more|or above|and above)\b/.test(q)) return;
+  q=q.replace(/^(?:educational attainment |(?:share|fraction|percent(?:age)?|%) (?:of )?)/,"")
+    .replace(/^(?:the )?(?:us |u\.s\. |american )?(?:americans|adults|people|population)(?: (?:age[ds]? )?25\+)? /,"")
+    .replace(/^(?:who )?(?:with|have|having|hold|completed) /,"").replace(/^(?:an? |at least )/,"")
+    .replace(/ (?:share|percentage|percent|attainment)$/,"").replace(/ (?:or higher|or more|or above|and above)$/,"")
+    .replace(/\s+/g," ").trim();
+  const categories=[
+    [/^(?:less than high school|no high school (?:diploma|degree)|without a high school diploma)$/,"no_hs"],
+    [/^high school(?: diploma| degree| graduate)?(?: only| no college)$/,"hs_only"],
+    [/^high school(?: diploma| degree| graduates?)?$/,"hs_plus"],
+    [/^some college no degree$/,"some_college"],
+    [/^associates? degree only$/,"associate_only"],
+    [/^associates? degree$/,"associate_plus"],
+    [/^bachelors?(?: degree)? only$/,"bachelor_only"],
+    [/^(?:bachelors?(?: degree)?|college degree|college graduates?|four[ -]year college degree)$/,"bachelor_plus"],
+    [/^masters?(?: degree)?(?: only)?$/,"master_only"],
+    [/^professional degree(?: only)?$/,"professional"],
+    [/^(?:doctorate|doctoral degree|phd|ph\.d)(?: only)?$/,"doctorate"],
+    [/^(?:graduate|advanced|postgraduate) degree$/,"graduate_plus"]
+  ];
+  const key=categories.find(([pattern])=>pattern.test(q))?.[1];
+  if (!key) return;
+  return {action:"briefingChart",broadTopics:["attain_"+key],type:"line",
+    ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})};
+}
+
 function ageParticipationRequest(input, current=[]) {
   if (typeof input!=="string" || input.length>300) return;
   let q=input.toLowerCase().replace(/[–—‑]/g,"-").replace(/\s+/g," ").trim()
@@ -12928,7 +12962,7 @@ function cpsLaborRequest(input,current,catalog) {
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
   const text=requestWording(input);
-  const agePlan=ageParticipationRequest(text,selected) || cpsLaborRequest(text,selected,data?.series);
+  const agePlan=attainmentShareRequest(text) || ageParticipationRequest(text,selected) || cpsLaborRequest(text,selected,data?.series);
   if (agePlan && data && !prepared?.addToChart && !prepared?.analysis)
     return runChartCommandOnce("",agePlan);
   const exactId=!prepared && exactSeriesName(text);
@@ -15295,7 +15329,7 @@ function initChartCommands() {
     // Resolve contextual comparisons before splitting dates like "June 13, 2025".
     const pathEdit=treasuryCurveQuery?.mode==="impliedPath" &&
       await parserCall("pathComparison",normalized,true).catch(()=>null);
-    const localCommand=pathEdit || (chartGenie && (ageParticipationRequest(normalized,selected) || cpsLaborRequest(normalized,selected,data?.series))) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=pathEdit || (chartGenie && (attainmentShareRequest(normalized) || ageParticipationRequest(normalized,selected) || cpsLaborRequest(normalized,selected,data?.series))) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
