@@ -1786,8 +1786,9 @@ function changeSelection(next,options) {
 function clearCustomChartText() {
   for (const key of Object.keys(chartText)) delete chartText[key];
 }
-function applySelection(next,{preserveDateRange=false,newChart=false,standalone=false,analysis=[]}={}) {
+function applySelection(next,{preserveDateRange=false,newChart=false,standalone=false,analysis=[],deferRender=false}={}) {
   if (newChart) {
+    if (typeof presetLoading!=="undefined" && presetLoading && (treasuryCurveQuery || recessionQuery)) showPrimaryChart(false);
     clearCustomChartText();
     for(const id of Object.keys(chartAxes)) delete chartAxes[id];
     for(const id of Object.keys(chartYBounds)) delete chartYBounds[id];
@@ -1816,9 +1817,9 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
   } else if (followLatest) $("end").value = latest();
   if ($("start").value > $("end").value) $("start").value = $("end").value;
   syncPicker();
-  renderSources();
+  if (!deferRender) renderSources();
   if (!spendingView && !isLaborView()) $("status").textContent="PCE through "+month(data.bea_through)+(data.cpi_through ? " · CPI through "+month(data.cpi_through) : "");
-  draw();
+  if (!deferRender) draw();
 }
 function laborPickerGroups(groups) {
   if (!isLaborView()) return groups;
@@ -2116,8 +2117,9 @@ function renderSources() {
     }
     host.replaceChildren();
     const documented=new Set([...document.querySelectorAll("[data-source-series]")].flatMap(entry=>entry.dataset.sourceSeries.split(/\s+/)));
+    const plotted=seriesWithIds(sources,true);
     for (const source of [...dashboardSources,{origin:projectionOrigin,genieOnly:true}]) {
-      let members=data.series.filter(s=>s.dashboardOrigin===source.origin && sources.includes(s.id) && (source.genieOnly || !documented.has(s.id)));
+      let members=plotted.filter(s=>s.dashboardOrigin===source.origin && (source.genieOnly || !documented.has(s.id)));
       if (source.origin==="PCE Detail" && chartAnalysis.some(item=>item.kind==="pceExclusion")) {
         const p=document.createElement("p"),link=document.createElement("a");
         link.href="https://www.bea.gov/itable/national-gdp-and-personal-income";
@@ -2290,7 +2292,7 @@ function matchingContributionBars(parts) {
     selectedSeriesRate(s,"series")===rate);
 }
 function canStackContributions() {
-  const parts=data.series.filter(s=>selected.includes(s.id) && contributionScope(s) && seriesChartType(s.id)==="bar");
+  const parts=seriesWithIds(selected,true).filter(s=>contributionScope(s) && seriesChartType(s.id)==="bar");
   if (!matchingContributionBars(parts)) return false;
   if (typeof contributionStack!=="undefined" && contributionStack?.key===contributionStackKey(parts))
     return contributionStack.enabled;
@@ -3269,16 +3271,18 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
   try {
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
-    await DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]);
     const source=command.kind==="oilCurve"?"wti-futures":command.kind==="components" && command.family==="cpi"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
-    const extra=source ? await DashboardData.download("assets/"+source+".json","no-store") : null;
+    const [,extra]=await Promise.all([
+      DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
+      source ? presetFile(source) : null
+    ]);
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
     scatterView=undefined;displayedScatter=undefined;
-    if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
+    if (treasuryCurveQuery || recessionQuery) showPrimaryChart(false);
     if (command.kind==="headline" || command.kind==="spfOutlook") {
       const ids=engine.seriesIds(command);
-      if ((newChart || ids.join()!==selected.join()) && !await changeSelection(ids,{newChart}))
+      if ((newChart || ids.join()!==selected.join()) && !await changeSelection(ids,{newChart,deferRender:true}))
         throw Error("Could not load those series.");
     } else if (newChart) clearCustomChartText();
     briefingView={model,engine,command};
@@ -8866,7 +8870,7 @@ async function stateEducationSeries(snapshot,ids) {
   }
   snapshot.series.push(...items);
 }
-async function showBriefingChart(command) {
+async function showBriefingChart(command,beforeDraw) {
   const snapshot=data;
   if (command.stateEducation) {
     try {
@@ -8908,7 +8912,7 @@ async function showBriefingChart(command) {
   const last=requested.map(({series})=>series.through).sort().at(-1);
   if (!chartGenie && command.period && (command.period[0]>last || command.period[1]<data.dates[0]))
     return {error:"That range is outside the available chart dates."};
-  if (!await changeSelection(ids,{newChart:true,standalone:chartGenie})) return {error:"Could not load those series."};
+  if (!await changeSelection(ids,{newChart:true,standalone:chartGenie,deferRender:true})) return {error:"Could not load those series."};
   chartAnalysis.length=0;
   const mixedLevels=command.seriesRates && rates.some(rate=>rate.resolved==="level") && rates.some(rate=>rate.resolved!=="level");
   for (const [i,{series}] of requested.entries()) {
@@ -8930,6 +8934,7 @@ async function showBriefingChart(command) {
       ...(analysis.kind==="reference" ? {style:{line:"dashed",color:"#687987"}} : {})});
   }
   const dateWindow=command.months || command.period ? applyChartWindow(command) : null;
+  beforeDraw?.();
   draw();renderSources();
   lastChartPlot=analysis ? {kind:"analysis",label:chartAnalysis[0].label} : {kind:"series",ids,...(command.laborContext ? {laborContext:command.laborContext} : {})};
   if (chartGenie && !analysis && !command.relationship) {
@@ -9027,7 +9032,7 @@ async function showContributions(command,intent) {
   const rates=requested.map(match=>chartOverlayRate(match,rate,quarterly,snapshot));
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
-  if (!await changeSelection(next,{newChart:intent==="replace"})) return {error:"Could not load the requested contributions."};
+  if (!await changeSelection(next,{newChart:intent==="replace",deferRender:true})) return {error:"Could not load the requested contributions."};
   if (intent==="replace") chartAnalysis.length=0;
   for (const id of [...defaultLines,...partIds]) {
     chartRates[id]=rate;
@@ -9376,7 +9381,7 @@ async function showPceBasket(command,edit) {
   if (edit) applyBasketEdit(entry,edit);
   else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
-    await changeSelection([],{newChart:true});
+    await changeSelection([],{newChart:true,deferRender:true});
   } else chartAnalysis.push(entry);
   if (!edit) showBasketPeriod(result,period,quarterly,followLatest);
   draw();renderSources();
@@ -9454,7 +9459,7 @@ async function showCpiBasket(command,edit) {
   if (edit) applyBasketEdit(entry,edit);
   else if (!command.addToChart) {
     chartAnalysis.splice(0,chartAnalysis.length,entry);
-    await changeSelection([],{newChart:true});
+    await changeSelection([],{newChart:true,deferRender:true});
   } else chartAnalysis.push(entry);
   if (!edit) showBasketPeriod(result,period,false,followLatest);
   draw();renderSources();
@@ -10330,12 +10335,12 @@ function categoryPriceChoice(command) {
   return showBriefingChart({...command,period,broadTopics:[chosen.id],type:"line",rate:"level"});
 }
 
-function clearTreasuryCurve() {
+function clearTreasuryCurve(redraw=true) {
   treasuryCurveChart?.destroy();
   treasuryCurveChart=undefined;
   treasuryCurveQuery=undefined;
   if ($("treasury-curve")) $("treasury-curve").hidden=true;
-  if (chart && $("treasury-curve")?.classList.contains("implied-path")) draw();
+  if (redraw && chart && $("treasury-curve")?.classList.contains("implied-path")) draw();
 }
 
 function treasuryCurveRow(rows,reference) {
@@ -10594,16 +10599,24 @@ function pathDateControls(query,daily,previous) {
   }
 }
 
-let impliedPathCache;
+// Share in-flight requests with the menu. Expire unversioned assets after
+// two minutes and discard failed requests so the next click can retry.
+const presetFileCaches=new WeakMap();
+function presetFile(name) {
+  if (!presetFileCaches.has(data)) presetFileCaches.set(data,new Map());
+  const presetFiles=presetFileCaches.get(data);
+  const cached=presetFiles.get(name);
+  if (cached && Date.now()-cached.time<120000) return cached.request;
+  const request=DashboardData.download("assets/"+name+".json","no-store");
+  presetFiles.set(name,{time:Date.now(),request});
+  request.catch(()=>{if (presetFiles.get(name)?.request===request) presetFiles.delete(name);});
+  return request;
+}
 async function showImpliedPath(query) {
   if (pathDates(query).some(d=>d.months===0)) return {error:"Choose a comparison at least one month before the latest observation.",keepChart:true,noSuggestions:true};
   let source,sep;
   try {
-    if (!impliedPathCache || Date.now()-impliedPathCache.loaded>120000) {
-      const value=await DashboardData.download("assets/implied-path.json","no-store");
-      impliedPathCache={value,loaded:Date.now()};
-    }
-    source=impliedPathCache.value;
+    source=await presetFile("implied-path");
     if (query.sep && !query.history) sep=await DashboardData.download("assets/sep-dots.json","no-store");
   } catch { return {error:"I couldn't load the New York Fed path or requested comparison.",keepChart:true}; }
   const {daily,monthly,effr}=source, latest=daily.at(-1), day=latest[0];
@@ -11010,8 +11023,8 @@ const primaryPlotCommands=new Set([
   "range","compare","briefingChart","catalogQuestion","categoryPriceIndex","contributions","pceBasket","cpiBasket",
   "expectationsSpread","cyclicalPceChoice","cyclicalComponentOnly","addChartSeries","select","repeatChart","anchoredPath","spendingRanking","scatterPlot",
 ]);
-function showPrimaryChart() {
-  if (treasuryCurveQuery) clearTreasuryCurve();
+function showPrimaryChart(redraw=true) {
+  if (treasuryCurveQuery) clearTreasuryCurve(redraw);
   if (recessionQuery) clearRecessionComparison();
   rememberViewPreferences();
 }
@@ -12924,8 +12937,7 @@ async function laborOutcomesPreset(reset=false,changedState) {
     picker.codes.filter(code=>code!==changedState.value);
   const lines=byState?laborStateLines(measure.value,codes):laborComparisonLines(measure.value,compare.value,within.value);
   const ids=lines.map(([id])=>id);
-  const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"});
-  if (!result.error) {
+  return showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"},()=>{
     panel.dataset.ids=ids.join();
     panel.hidden=false;
     panel.dataset.measure=measure.value;
@@ -12938,7 +12950,6 @@ async function laborOutcomesPreset(reset=false,changedState) {
     panel.classList.toggle("long-filter",!byState && within.selectedOptions[0].text.length>16);
     panel.shortLabels=new Map(lines);
     $("labor-adjustment").hidden=!seriesWithIds(ids).some(s=>s.seasonal_adjustment==="NSA");
-    draw();
     panel.onchange=async event=>{
       const list=picker.querySelector("fieldset");
       measure.disabled=compare.disabled=within.disabled=list.disabled=true;
@@ -12953,11 +12964,17 @@ async function laborOutcomesPreset(reset=false,changedState) {
         document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
       } finally {measure.disabled=compare.disabled=within.disabled=list.disabled=false;}
     };
-  }
-  return result;
+  });
 }
 // Use the same BEA line numbers and BLS category paths as typed exclusions.
 function inflationChoices(snapshot,index) {
+  const cache=inflationChoices.cache ||= new WeakMap();
+  if (!cache.has(snapshot)) cache.set(snapshot,new Map());
+  const choices=cache.get(snapshot);
+  if (!choices.has(index)) choices.set(index,buildInflationChoices(snapshot,index));
+  return choices.get(index);
+}
+function buildInflationChoices(snapshot,index) {
   const pce=index==="pce", nodes=new Map(), paths=new Map();
   const add=(id,label,ancestors,alias="",single=false)=>{
     const node={id,label,ancestors,alias,single,children:[]};
@@ -13225,9 +13242,6 @@ async function runChartPreset(key) {
   const before=captureChartEdit();
   let outcome;
   switch (key) {
-    case "labor-outcomes":
-      outcome=await laborOutcomesPreset(true);
-      break;
     case "trend":
       return executeBriefing({kind:"headline",family:"cpi",end:null,years:["2016","2019"],only:null},
         await briefingModule(),{newChart:true});
@@ -13240,6 +13254,7 @@ async function runChartPreset(key) {
     case "path":
       outcome=await showImpliedPath({mode:"impliedPath",months:1,futures:false});
       break;
+    case "labor-outcomes":
     case "custom-inflation":
     case "gdp":
     case "inflation":
@@ -13248,6 +13263,7 @@ async function runChartPreset(key) {
       const previous=briefingView;
       briefingView=undefined;
       try {
+        if (key==="labor-outcomes") outcome=await laborOutcomesPreset(true);
         if (key==="custom-inflation") outcome=await customInflationPreset();
         if (key==="gdp") outcome=await showContributions({action:"contributions",target:"gdp",allSubcategories:true},"replace");
         if (key==="inflation") outcome=await showContributions({action:"contributions",target:"cpiHeadline"},"replace");
@@ -13255,7 +13271,6 @@ async function runChartPreset(key) {
         if (key==="imports") {
           const item=data.series.find(s=>s.id==="ai_sensitive_imports");
           if (item && await changeSelection([item.id],{newChart:true,standalone:true})) {
-            draw();renderSources();
             outcome={message:"Showing "+legendSeriesName(item)+"."};
           } else outcome={error:"Could not load AI-sensitive imports.",keepChart:true};
         }
@@ -15860,6 +15875,30 @@ function initChartCommands() {
     buttonFor("Core CPI vs. core PCE",""),
   ]);
   const tools=panel.querySelector(".command-tools");
+  // Prepare only the option the user is pointing at. Avoid fetching the
+  // large path history while merely moving across the menu.
+  let hoverTimer;
+  function warmPreset(button) {
+    if (!data || !tools.open || !button || presetLoading || navigator.connection?.saveData) return;
+    const key=button.dataset.preset;
+    if (key==="path" || key==="oil") {
+      presetFile(key==="path"?"implied-path":"wti-futures");
+      return;
+    }
+    const ids=key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
+      key==="inflation" ? ["cpi",...contributionBreakdowns.cpiHeadline.groups.map(g=>"cpi_contrib_headline_"+g)] :
+      key==="trend" ? ["cpi","core_cpi"] : null;
+    if (ids) DashboardData.ensure(data,ids).catch(()=>{});
+  }
+  tools?.addEventListener("toggle",()=>{
+    if (tools.open && !navigator.connection?.saveData) briefingModule().catch(()=>{});
+  });
+  tools?.addEventListener("pointerover",event=>{
+    const button=event.target.closest("[data-preset]");
+    if (button) hoverTimer=setTimeout(()=>warmPreset(button),button.dataset.preset==="path"?150:60);
+  });
+  tools?.addEventListener("pointerout",()=>clearTimeout(hoverTimer));
+  tools?.addEventListener("focusin",event=>warmPreset(event.target.closest("[data-preset]")));
   tools?.addEventListener("click",async event=>{
     const button=event.target.closest("button");
     if (!button || input.readOnly) return;

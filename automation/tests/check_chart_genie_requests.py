@@ -680,6 +680,34 @@ def run_case(page, case, url, *, live=False):
     if case.get("toolButton"):
         if not page.locator(".canvas-wrap canvas").first.is_visible():
             return "miss", "Missing chart before Tools preset", ""
+        if case.get("checkPresetSwitches"):
+            page.evaluate("""() => {
+                window.originalDraw=draw;
+                window.draw=()=>{window.drawCount++;return originalDraw()};
+            }""")
+            try:
+                for preset in ("trend","oil","labor-outcomes","inflation","path","custom-inflation"):
+                    page.locator(".command-tools summary").click()
+                    page.evaluate("window.drawCount=0")
+                    page.locator(f'button[data-preset="{preset}"]').click()
+                    page.wait_for_function("!document.querySelector('#chart-command').readOnly")
+                    state = page.evaluate("""key => {
+                        const expected = {
+                            trend:briefingView?.model.kind==="bars",
+                            oil:briefingView?.model.kind==="oilCurve",
+                            "labor-outcomes":!briefingView && !$("labor-outcomes").hidden &&
+                                chart.data.datasets.map(d=>d.seriesId).join()==="lns11300001,lns11300002",
+                            inflation:!briefingView && stackedChartDatasets().length===4,
+                            path:treasuryCurveQuery?.mode==="impliedPath",
+                            "custom-inflation":!briefingView && !treasuryCurveQuery && !$("inflation-builder").hidden &&
+                                chart.data.datasets[0].seriesId==="headline"
+                        };
+                        return [expected[key],window.drawCount];
+                    }""",preset)
+                    if not state[0] or state[1] > 1:
+                        return "miss", "Incorrect preset or redundant redraw", [preset, state]
+            finally:
+                page.evaluate("window.draw=window.originalDraw")
         field = page.locator("#chart-command")
         field.fill("unfinished request")
         summary = page.locator(".command-tools summary")
@@ -885,8 +913,8 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Missing or incorrect path date", result["message"]
         picker.fill("2025-06-15")
         page.wait_for_function("() => treasuryCurveChart.data.datasets[1].label==='2025-06-13'")
-        if not page.evaluate("""() => {
-            const [latest,prior]=treasuryCurveChart.data.datasets, rows=impliedPathCache.value.daily;
+        if not page.evaluate("""async () => {
+            const [latest,prior]=treasuryCurveChart.data.datasets, rows=(await presetFile("implied-path")).daily;
             const expected=rows.find(r=>r[0]==="2025-06-13");
             return latest.label===rows.at(-1)[0] && prior.borderDash.join()==="8,5" &&
                 $("path-date").value===expected[0] && prior.data.every((p,i)=>p.y===expected[Math.min(10,i+1)]);
