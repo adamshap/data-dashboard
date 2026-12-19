@@ -1,0 +1,140 @@
+name: Deploy and verify dashboard
+on:
+  workflow_call:
+    inputs:
+      artifact_id:
+        required: true
+        type: string
+      release:
+        required: true
+        type: string
+      source_sha:
+        required: true
+        type: string
+      forecast_digest:
+        required: true
+        type: string
+      test_base:
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    if: github.event_name != 'pull_request'
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+    steps:
+      - name: Wait for the uploaded site to be available
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          # Give Pages the same propagation interval that recovered earlier deployments.
+          sleep 15
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" |
+                jq -e --arg id "$ARTIFACT_ID" 'any(.artifacts[]; (.id | tostring) == $id and .expired == false and .size_in_bytes > 0)' >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Uploaded Pages artifact $ARTIFACT_ID did not appear in the run artifact list."
+          exit 1
+      - uses: actions/deploy-pages@v5
+        id: deployment
+        continue-on-error: true
+      - name: Allow GitHub artifact indexing before retry
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 15
+      - uses: actions/deploy-pages@v5
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+
+  check-live:
+    if: github.event_name != 'pull_request'
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [desktop, mobile]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 2
+      - run: python automation/chart_genie_parser.py --restore-locked
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install the browser test client
+        run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Verify Forecast updates and What moved the needle on all dashboards
+        timeout-minutes: 8
+        run: >-
+          python automation/tests/check_forecast_disclosures.py
+          --release "${{ inputs.release }}" --viewport "${{ matrix.viewport }}"
+          --digest "${{ inputs.forecast_digest }}"
+      - name: Fetch the same test baseline used before publishing
+        env:
+          TEST_BASE: ${{ inputs.test_base }}
+        run: |
+          if ! git cat-file -e "$TEST_BASE^{commit}" 2>/dev/null; then
+            git fetch --depth=1 origin "$TEST_BASE"
+          fi
+      - name: Verify site alignment on the public release
+        run: >-
+          python automation/tests/check_site_alignment.py --channel chrome
+          --release "${{ inputs.release }}" --viewport "${{ matrix.viewport }}"
+          --output site-alignment-live
+      - name: Verify safety cases and changed regressions on the live site
+        env:
+          EXPECTED_RELEASE: ${{ inputs.release }}
+          VIEWPORT: ${{ matrix.viewport }}
+          TEST_BASE: ${{ inputs.test_base }}
+        run: |
+          python automation/chart_genie_parser.py
+          python automation/tests/check_command_suggestions.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT"
+          if [ "$VIEWPORT" = desktop ]; then
+            python automation/tests/check_targeted_transforms.py --channel chrome --release "$EXPECTED_RELEASE"
+            python automation/tests/check_label_deletion.py --channel chrome --release "$EXPECTED_RELEASE"
+          fi
+          node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
+          python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
+            --cases "${RUNNER_TEMP}/interaction-cases/regression-cases.json" --output chart-genie-interactions-live.jsonl
+          node automation/tests/emit_interaction_round2.cjs "${RUNNER_TEMP}/interaction-round2"
+          python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
+            --cases "${RUNNER_TEMP}/interaction-round2/regression-cases.json" --output chart-genie-round2-live.jsonl
+          python automation/tests/check_interactions_browser.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" \
+            --cases automation/tests/ism_unavailable_cases.json --output chart-genie-ism-live.jsonl
+          python automation/tests/check_dashboard_navigation.py --channel chrome --release "$EXPECTED_RELEASE" --viewport "$VIEWPORT" --output dashboard-navigation-live.json
+          python automation/tests/check_chart_genie_requests_parallel.py --quick --base "$TEST_BASE" --channel chrome --release "$EXPECTED_RELEASE" \
+            --viewport "$VIEWPORT" --output chart-genie-live.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: chart-genie-live-request-replay-${{ matrix.viewport }}
+          path: |
+            chart-genie-live.json
+            dashboard-navigation-live.json
+            site-alignment-live/
+            chart-genie-interactions-live.jsonl
+            chart-genie-round2-live.jsonl
+            chart-genie-ism-live.jsonl
+          if-no-files-found: ignore

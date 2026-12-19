@@ -1,0 +1,260 @@
+name: Prepare dashboard candidate
+on:
+  workflow_call:
+    secrets:
+      ECONHEATMAP_BUILD_KEY:
+        required: true
+    outputs:
+      artifact_id:
+        value: ${{ jobs.build.outputs.artifact_id }}
+      release:
+        value: ${{ jobs.build.outputs.release }}
+      source_sha:
+        value: ${{ jobs.build.outputs.source_sha }}
+      forecast_digest:
+        value: ${{ jobs.build.outputs.forecast_digest }}
+      test_base:
+        value: ${{ jobs.build.outputs.test_base }}
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  revision:
+    # Start from the published forecast history after any active release finishes.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - name: Select one current main revision for both validation and packaging
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for delay in 0 2 6; do
+            sleep "$delay"
+            if sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) && [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "sha=$sha" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          exit 1
+  source-checks:
+    needs: revision
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.revision.outputs.sha }}
+          persist-credentials: false
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: automation/requirements.txt
+      - run: pip install -r automation/requirements.txt
+      - name: Check every source, snapshot, export and forecast in a clean environment
+        env:
+          FRED_API_KEY: ""
+          BLS_API_KEY: ""
+        run: |
+          python tools/test_incidents.py
+          python tools/test_refresh_slot.py
+          python tools/test_monitor_release.py
+          python tools/test_recover_genie_data.py
+          python -m unittest discover -s automation/tests
+          python automation/validate_barometers.py --group inflation
+          python automation/validate_barometers.py --group labor
+          python automation/validate_barometers.py --group activity
+  build:
+    needs: revision
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact_id: ${{ steps.site.outputs.artifact_id }}
+      release: ${{ steps.release.outputs.id }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
+      forecast_digest: ${{ steps.forecasts.outputs.sha }}
+      test_base: ${{ steps.test_base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.revision.outputs.sha }}
+          fetch-depth: 2
+      - run: python automation/chart_genie_parser.py --restore-locked
+      - name: Restore authenticated dashboard inputs
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs restore
+      - name: Identify the full change range for targeted tests
+        id: test_base
+        run: |
+          # A pending run can replace several pushes. Cover every change since
+          # the deployed revision, including those from skipped deployments.
+          marker=$(curl -fsSL --retry 3 --max-time 20 "https://econheatmap.org/release-revision.txt?run=$GITHUB_RUN_ID")
+          read -r release base extra <<< "$marker"
+          [[ "$release" =~ ^[0-9]+-[0-9]+$ && "$base" =~ ^[0-9a-f]{40}$ && -z "$extra" ]]
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --depth=1 origin "$base"
+          fi
+          printf 'sha=%s\n' "$(git rev-parse "$base")" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -r automation/preview-requirements.txt
+      - name: Stage public files only
+        run: |
+          node tools/test-private-build.cjs
+          node automation/tests/test_data_loader.js
+          node automation/tests/test_view_preferences.js
+          node automation/tests/test_fast_startup.js
+          node automation/tests/test_cache_release.js
+          node automation/tests/test_compact_tooltips.js
+          node automation/tests/test_definition_dismiss.js
+          python -m unittest discover -s automation/tests -p test_browser_data.py
+          node automation/tests/test_barometer_rendering.js
+          python -m unittest discover -s automation/tests -p test_dial_details.py
+          node automation/tests/test_chart_styles.js
+          node automation/tests/test_direct_series_labels.js
+          node automation/tests/test_residualization_requests.js
+          node automation/tests/test_centered_moving_average.mjs
+          node automation/tests/test_quarterly_inflation.mjs
+          node automation/tests/test_okun.mjs
+          node automation/tests/test_chart_axes.js
+          node automation/tests/test_economic_charts.js
+          node automation/tests/test_lfp_ages.cjs
+          node automation/tests/test_cps_labor.cjs
+          node automation/tests/check_axis_requests.mjs
+          node automation/tests/check_interactions.mjs 5000
+          node automation/tests/check_interactions_round2.mjs 5000
+          node automation/tests/check_financial_catalog.mjs
+          node automation/tests/test_series_search.mjs
+          python -m unittest discover -s automation/tests -p test_chart_genie_test_plan.py
+          node automation/tests/test_scatter_chart.js
+          node automation/tests/test_briefing_charts.mjs
+          node automation/tests/test_attainment.cjs
+          node automation/tests/test_outlook_sources.mjs
+          node automation/tests/test_chart_renderer.js
+          node automation/tests/test_trade_requests.mjs
+          node automation/tests/test_labor_economist_requests.mjs
+          node automation/tests/test_date_range_picker.js
+          node automation/tests/test_date_slider.js
+          node automation/tests/test_source_details.js
+          node automation/tests/test_mobile_table_note.js
+          node automation/tests/test_heatmap.js
+          node automation/tests/test_spending.js
+          node automation/tests/test_labor.js
+          node automation/tests/test_series_rates.js
+          node automation/tests/test_rate_exports.js
+          node automation/tests/test_analyst_requests.js
+          python automation/package_site.py --output _site
+          node automation/tests/test_data_loader.js _site
+          node automation/tests/test_chart_renderer.js _site
+      - name: Stage ISMI and supply-demand dashboards
+        run: |
+          python -m unittest discover -s automation/tests -p test_companion_dashboards.py
+          python automation/companion_dashboards.py --output _site
+      - name: Install the browser test client
+        run: pip install -r automation/chart-genie-test-requirements.txt
+      - name: Render first-screen heat maps from this release
+        run: python automation/stage_heatmaps.py --channel chrome --site _site
+      - name: Render the sharing image from the published PCE heatmap
+        run: python tools/heatmap_card.py _site
+      - name: Prepare the final release and forecast histories before browser tests
+        if: github.event_name != 'pull_request'
+        id: release
+        run: |
+          release="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # Carry forward only the readings that made it to the public site.
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 15 \
+            "https://econheatmap.org/assets/dial-details.json?before=$release" -o "$RUNNER_TEMP/previous-dials.json"
+          python automation/dial_details.py _site/assets/dial-details.json "$RUNNER_TEMP/previous-dials.json"
+          cp _site/assets/dial-details.json "$RUNNER_TEMP/candidate-dials.json"
+          printf '%s\n' "$release" > _site/chart-genie-release.txt
+          # Queued publications build current main, which can be newer than the triggering SHA.
+          printf '%s %s\n' "$release" "$(git rev-parse HEAD)" > _site/release-revision.txt
+          printf 'id=%s\n' "$release" >> "$GITHUB_OUTPUT"
+          printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Check forecast histories against the previous release
+        id: forecasts
+        run: |
+          python tools/test_forecast_checks.py
+          python automation/tests/check_forecast_disclosures.py \
+            --previous "$RUNNER_TEMP/previous-dials.json" --candidate "$RUNNER_TEMP/candidate-dials.json"
+          echo "sha=$(sha256sum "$RUNNER_TEMP/candidate-dials.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Replay fast safety cases and changed Chart Genie regressions
+        timeout-minutes: 45
+        run: |
+          python automation/tests/check_chart_genie_requests_parallel.py --quick --base '${{ steps.test_base.outputs.sha }}' --channel chrome --site _site --output chart-genie-replay.json
+      - name: Simulate interrupted dashboard and Chart Genie downloads
+        run: python automation/tests/check_release_resilience.py --channel chrome --site _site
+      - name: Check site alignment before publication
+        run: python automation/tests/check_site_alignment.py --channel chrome --site _site --output site-alignment
+      - name: Check dashboard navigation stability
+        run: |
+          python automation/tests/check_dashboard_navigation.py --channel chrome --site _site --output dashboard-navigation.json
+          python automation/tests/check_companion_dashboards.py --channel chrome --site _site
+      - name: Check contextual Chart Genie edits
+        run: |
+          node automation/tests/emit_interaction_cases.cjs "${RUNNER_TEMP}/interaction-cases"
+          python automation/tests/check_interactions_browser.py --channel chrome --site _site \
+            --cases "${RUNNER_TEMP}/interaction-cases/regression-cases.json" --output chart-genie-interactions.jsonl
+          node automation/tests/emit_interaction_round2.cjs "${RUNNER_TEMP}/interaction-round2"
+          python automation/tests/check_interactions_browser.py --channel chrome --site _site \
+            --cases "${RUNNER_TEMP}/interaction-round2/regression-cases.json" --output chart-genie-round2.jsonl
+          python automation/tests/check_interactions_browser.py --channel chrome --site _site \
+            --cases automation/tests/ism_unavailable_cases.json --output chart-genie-ism.jsonl
+      - name: Check desktop y-axis number controls
+        run: |
+          python automation/tests/check_desktop_axis_numbers.py --channel chrome --site _site
+          python automation/tests/check_label_deletion.py --channel chrome --site _site
+          python automation/tests/check_command_suggestions.py --channel chrome --site _site
+          python automation/tests/check_targeted_transforms.py --channel chrome --site _site
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: chart-genie-candidate-request-replay
+          path: |
+            chart-genie-replay.json
+            dashboard-navigation.json
+            site-alignment/
+            chart-genie-interactions.jsonl
+            chart-genie-round2.jsonl
+            chart-genie-ism.jsonl
+          if-no-files-found: ignore
+      - name: Verify the Pages privacy boundary
+        env:
+          ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}
+        run: node tools/private-build.cjs audit
+      - name: Archive the previous public readings and this release candidate
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: forecast-history-${{ steps.release.outputs.id }}
+          path: |
+            ${{ runner.temp }}/previous-dials.json
+            ${{ runner.temp }}/candidate-dials.json
+          retention-days: 60
+          if-no-files-found: error
+      - uses: actions/configure-pages@v6
+        if: github.event_name != 'pull_request'
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        id: site
+        with:
+          path: _site

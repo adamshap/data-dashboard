@@ -7,7 +7,7 @@ on:
       - assets/**
       - automation/tests/**
       - .github/workflows/chart-genie-background.yml
-      - .github/workflows/publish.yml
+      - .github/workflows/publish*.yml
   schedule:
     - cron: '43 10 * * *'
   workflow_dispatch:
@@ -21,6 +21,10 @@ on:
     types: [completed]
 permissions:
   contents: read
+# Only supersede push replays. Manual, nightly and deployed-site runs are independent.
+concurrency:
+  group: chart-genie-background-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   full-candidate:
     if: github.event_name != 'workflow_run'
