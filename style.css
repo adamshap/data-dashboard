@@ -2903,3 +2903,11 @@ select.dashboard-select {
 @media (min-width:850px) {
   #basket-choices .basket-popover { left:clamp(0px,100% - 560px,300px); }
 }
+
+.basket-toolbar > .basket-original {
+  display:flex; align-items:center; gap:7px; min-height:40px; cursor:pointer;
+}
+#basket-original { width:16px; height:16px; margin:0; accent-color:#0962ad; }
+@media (max-width:640px) {
+  .basket-toolbar > .basket-original { grid-column:1/-1; min-height:30px; }
+}

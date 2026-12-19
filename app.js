@@ -5153,7 +5153,7 @@ function pngAnalysisUnits(command,dataset) {
   const origin=command.seriesInput || command.gapInput;
   const inherited=origin && pngAnalysisUnits(origin,dataset);
   const basket=command.kind==="exclusionEffect" ? command.basketInput : command;
-  if (["pceExclusion","cpiExclusion"].includes(basket.kind)) return {unit:command.kind==="exclusionEffect"?"pp":"%",
+  if (["pceExclusion","cpiExclusion","inflationOriginal"].includes(basket.kind)) return {unit:command.kind==="exclusionEffect"?"pp":"%",
     horizon:basket.quickQuarterly ? (basket.quarterUnannualized?"3-mo. at quarter-end":"3-mo. ann. at quarter-end") :
       pngHorizon(basket.exclusionRate,basket.quarterly)};
   const inputs=command.ids.map(id=>data.series.find(series=>series.id===id));
@@ -7408,7 +7408,7 @@ function deriveChartValues(command, items, rate) {
     return {input:{dates:data.dates},values};
   }
   if (command.kind==="periodGrowth") return periodGrowthValues(command);
-  if (isBasketLine(command) && command.quickQuarterly) {
+  if ((isBasketLine(command) || command.kind==="inflationOriginal") && command.quickQuarterly) {
     const raw=items.map(item=>seriesWithIds([item.id])[0] || item);
     const result=deriveChartValues({...command,quickQuarterly:false,quarterly:false},raw,rate);
     if (!result) return null;
@@ -7435,7 +7435,11 @@ function deriveChartValues(command, items, rate) {
     });
     return {input:basket.input,values};
   }
-  if (command.kind==="cpiExclusion") {
+  if (command.kind==="inflationOriginal" && command.ids[0]==="headline") {
+    const values=items.find(item=>item.id==="headline")?.rates[command.exclusionRate];
+    return values ? {input:{dates:data.dates},values} : null;
+  }
+  if (command.kind==="cpiExclusion" || command.kind==="inflationOriginal") {
     if (command.ids.length>1 || command.ids[0]===CpiBasket.totalId) {
       const byId=new Map(items.map(item=>[item.id,item]));
       const [total,...parts]=command.ids.map(id=>byId.get(id));
@@ -7598,6 +7602,10 @@ function showRemovedComponent(command) {
   return {message:"Added "+fit.label+"."};
 }
 function chartAnalysisDatasets(datasets, visible, items, rate) {
+  // A basket is a percent change even when its inputs include dollar amounts
+  // or price index levels. Reuse the axis of other plotted percentage rates.
+  const percentAxis=datasets.find(d=>d.unit==="percent" && d.yAxisID==="y")?.yAxisID ||
+    datasets.find(d=>d.unit==="percent")?.yAxisID;
   const colorsByOperation=["#526b79","#856746","#5d6598","#5b7864","#856271"];
   return chartAnalysis.flatMap((command,i)=>{
     const primary=items.find(item=>item.id===command.ids[0]);
@@ -7610,6 +7618,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const values=visible.map(point=>byDate.get(point.d) ?? null);
     if (!values.some(Number.isFinite)) return [];
     const sameUnits=!command.cumulativeTrend && !command.gapInput && !command.seriesInput && ["reference","alternateRate","benchmark","relative","trend","rolling","rollingMedian","ema","centered","gaussian","bandpass","detrend","difference","hpCycle","hpTrend","trailingCycle","trailingTrend","relativeTrailing","residualized"].includes(command.kind);
+    const basketAxis=(isBasketLine(command) || command.kind==="inflationOriginal") && percentAxis;
     const style=command.style;
     const type=style?.type==="bar" ? "bar" : "line";
     const color=/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : sameUnits ? original.borderColor : colorsByOperation[i];
@@ -7628,7 +7637,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
       order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       ...(command.kind==="residualized" ? {directLabel:label} : {}),
       stack:undefined,referenceLabel:command.referenceLabel,chartLabel:command.chartLabel,
-      yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : /^(?:unit[3-9]|analysis|ismi|sentiment(?:Left)?)$/.test(command.axis) ? command.axis : sameUnits ? original.yAxisID : "analysis",data:values,rawValues:values,
+      yAxisID:command.axis==="left" ? "y" : command.axis==="right" ? "right" : /^(?:unit[3-9]|analysis|ismi|sentiment(?:Left)?)$/.test(command.axis) ? command.axis : basketAxis || (sameUnits ? original.yAxisID : "analysis"),data:values,rawValues:values,
       spanGaps,pointRadius,pointHoverRadius:pointRadius,
       ...(style?.barWidth===undefined ? {} : barWidthOptions(style.barWidth)),
       borderColor:color,backgroundColor:color,borderWidth:type==="bar" ? 0 : line.width,borderDash:type==="bar" ? [] : line.dash,
@@ -9042,6 +9051,7 @@ const collectivePlotScope=/^(?:both|all|everything|(?:both|all|each|every)(?: (?
 const contextualSeries=/^(?:(?:the|this|these|those|selected|plotted|current) )?series$/i;
 const isContextualSeries=value=>contextualSeries.test(value) || collectivePlotScope.test(value);
 function removeChartAnalysis(index) {
+  if (chartAnalysis[index]?.kind==="inflationOriginal" && $("basket-original")) $("basket-original").checked=false;
   const isGap=index===gapIndex();
   chartAnalysis.splice(index,1);
   if (isGap) {
@@ -11454,7 +11464,7 @@ async function switchChartGrowth(rate) {
   const calculateGrowth=()=>takePeriodGrowth({growth,...(annualize ? {window:1,frequency:growth,annualize} : {})});
   if (!ids.length && chartAnalysis.some(isBasketLine) && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery) {
     const updates=chartAnalysis.map(entry=>{
-      if (!isBasketLine(entry) && entry.kind!=="exclusionEffect") return entry;
+      if (!isBasketLine(entry) && entry.kind!=="exclusionEffect" && entry.kind!=="inflationOriginal") return entry;
       const next={...(entry.basketInput || entry),exclusionRate:quarterly?"three":rate,
         quickQuarterly:quarterly,quarterUnannualized:rate==="quarter"};
       return entry.basketInput ? {...entry,basketInput:next} : next;
@@ -13019,6 +13029,8 @@ async function customInflationPreset() {
   const panel=$("inflation-builder"), index=$("basket-index"), rate=$("basket-rate"),
     picker=$("basket-choices"), search=$("basket-search"), tree=$("basket-tree"),
     chips=$("basket-chips"), done=$("basket-done");
+  const original=$("basket-original");
+  original.checked=false;
   const sets={pce:[],cpi:[]}, expanded=new Set();
   let family="pce", change="year", model=inflationChoices(data,family);
   const button=(label,action)=>{
@@ -13103,13 +13115,56 @@ async function customInflationPreset() {
       [...old.filter(id=>!model.covers(node.id,model.nodes.get(id))),node.id];
     return update(family,change,next);
   }
+  function originalLine(target,frequency) {
+    const cpi=target==="cpi";
+    const horizon={year:"y/y",monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"};
+    return {kind:"inflationOriginal",ids:[cpi?CpiBasket.totalId:"headline"],sourceUnit:"percent",
+      exclusionRate:frequency, label:(cpi?"Headline CPI (unadjusted)":"Headline PCE")+" · "+horizon[frequency],
+      style:{type:"line",line:"dashed",color:"#ba6527"}};
+  }
+  async function prepareOriginal(target,frequency) {
+    const entry=originalLine(target,frequency), snapshot=data;
+    await DashboardData.ensure(snapshot,entry.ids);
+    if (data!==snapshot || !deriveChartValues(entry,seriesWithIds(entry.ids),"series")?.values.some(Number.isFinite))
+      throw Error("Headline inflation unavailable");
+    return entry;
+  }
+  original.onchange=async ()=>{
+    if (!sets[family].length) return;
+    panel.busy=true;
+    panel.setAttribute("aria-busy","true");
+    index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=true;
+    try {
+      if (original.checked) {
+        const line=await prepareOriginal(family,change);
+        if (!panel.matchesPlot()) return;
+        chartAnalysis.push(line);
+      } else {
+        const i=chartAnalysis.findIndex(item=>item.kind==="inflationOriginal");
+        if (i>=0) chartAnalysis.splice(i,1);
+      }
+      draw();renderSources();
+    } catch {
+      original.checked=false;
+      message("Could not load the original inflation rate. Try again.");
+    } finally {
+      index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=panel.busy=false;
+      panel.setAttribute("aria-busy","false");
+    }
+  };
+  let basketBase;
   async function update(target,frequency,ids,initial=false) {
     if (panel.busy) return;
     panel.busy=true;
     panel.setAttribute("aria-busy","true");
-    index.disabled=rate.disabled=tree.inert=chips.inert=true;
+    index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=true;
     let reply;
     try {
+      // Basket commands rebuild the chart. Keep series added through Run.
+      const extras=initial ? [] : selected.filter(id=>id!==basketBase);
+      const settings=[chartRates,chartStyles,chartAxes].map(map=>
+        [map,extras.filter(id=>Object.hasOwn(map,id)).map(id=>[id,map[id]])]);
+      const reference=original.checked && ids.length ? await prepareOriginal(target,frequency) : null;
       const next=target===family?model:inflationChoices(data,target);
       const groups=ids.map(id=>({text:next.nodes.get(id).label,ids:[id]}));
       const command={customInflation:true,basis:"headline",rate:frequency,categoryGroups:groups,
@@ -13124,15 +13179,24 @@ async function customInflationPreset() {
           search.value=""; expanded.clear(); tree.scrollTop=0; picker.open=false;
         }
         family=target; change=frequency; model=next; sets[family]=ids;
-        const entry=chartAnalysis[0], plotted=selected.join();
-        panel.matchesPlot=()=>selected.join()===plotted && chartAnalysis[0]===entry;
+        const entry=chartAnalysis[0], base=selected[0];
+        basketBase=base;
+        panel.matchesPlot=()=>entry ? chartAnalysis.includes(entry) : selected.includes(base);
         panel.hidden=false;
+        if (reference) chartAnalysis.push(reference);
+        if (extras.length) {
+          for (const [map,entries] of settings)
+            for (const [id,value] of entries) if (id!==base) map[id]=value;
+          applySelection([...new Set([...selected,...extras])],{preserveDateRange:true});
+        } else if (reference) {
+          draw();renderSources();
+        }
       }
     } catch {
       reply={error:"Could not load this inflation basket. Try again.",keepChart:true};
     } finally {
       index.value=family; rate.value=change;
-      index.disabled=rate.disabled=tree.inert=chips.inert=panel.busy=false;
+      index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=panel.busy=false;
       panel.setAttribute("aria-busy","false");
       render();
     }

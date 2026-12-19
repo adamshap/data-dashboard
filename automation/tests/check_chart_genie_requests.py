@@ -430,7 +430,7 @@ def check_stack_drag(page):
         return "Reset did not restore the default contribution order"
 
 
-def check_inflation_builder(page):
+def check_inflation_builder(page, check_original, overlays):
     panel = page.locator("#inflation-builder")
     tree = panel.locator("#basket-tree")
     menu = panel.locator("#basket-choices summary")
@@ -457,6 +457,23 @@ def check_inflation_builder(page):
         panel.get_by_role("button", name="Clear all", exact=True).click()
         ready()
 
+    original = panel.locator("#basket-original")
+
+    def comparison(index, rate="year"):
+        return page.evaluate("""([index,rate])=>{
+            const lines=chart.data.datasets;
+            const line=lines.find(d=>d.borderDash?.length);
+            if (lines.length!==2 || !line || lines.some(d=>d.yAxisID!==line.yAxisID)) return false;
+            const id=index==="pce"?"headline":"cpi_detail_sa0";
+            const series=data.series.find(s=>s.id===id);
+            const levels=index==="pce"?series.levels:series.rates.exclusion_nsa;
+            const [lag,power]={year:[12,1],three:[3,4],monthly:[1,1]}[rate];
+            const points=line.data.map((v,j)=>[v,data.dates.indexOf(chart.data.labels[j])])
+                .filter(([v,i])=>Number.isFinite(v) && levels[i]>0 && levels[i-lag]>0);
+            return points.length>12 && points.every(([v,i])=>
+                Math.abs(v-100*((levels[i]/levels[i-lag])**power-1))<0.001);
+        }""",[index,rate])
+
     menu.click()
     for key in (2, 3, 4):
         tree.locator(f'[data-branch="{key}"]').click()
@@ -471,7 +488,15 @@ def check_inflation_builder(page):
     if not basket("pce", [12, 172]):
         return "Wrong PCE basket"
     panel.locator("#basket-done").click()
+    if check_original:
+        custom = page.evaluate("chart.data.datasets[0].data")
+        original.check()
+        ready()
+        if not comparison("pce") or page.evaluate("chart.data.datasets[0].data")!=custom:
+            return "Original PCE did not match or the custom series changed"
     change("rate","three")
+    if check_original and not comparison("pce","three"):
+        return "Original PCE did not follow the annualized rate"
     if not basket("pce", [12, 172], "three"):
         return "PCE selections lost on rate change"
     change("rate","year")
@@ -481,11 +506,13 @@ def check_inflation_builder(page):
         return "Nested PCE exclusions were counted twice"
     panel.locator("#basket-done").click()
     change("index","cpi")
-    if not basket("cpi",[]):
+    if not basket("cpi",[]) or page.evaluate("chart.data.datasets.length")!=1:
         return "CPI did not start with the unadjusted headline"
     menu.click()
     choose("cpi_detail_seta02")
     choose("cpi_detail_sam")
+    if check_original and not comparison("cpi"):
+        return "Original CPI must use the same unadjusted index"
     if not basket("cpi",["cpi_detail_seta02","cpi_detail_sam"]):
         return "Wrong CPI basket"
     choose("cpi_detail_sam")
@@ -503,12 +530,44 @@ def check_inflation_builder(page):
         return "CPI core goods unavailable"
     panel.locator("#basket-done").click()
     change("index","pce")
+    if check_original:
+        if not comparison("pce"):
+            return "Original line failed to follow the index"
+        original.uncheck()
+        ready()
+        if page.evaluate("chart.data.datasets.length")!=1:
+            return "Original line remained after switching comparison off"
     if not basket("pce",[172,375]):
         return "Index switch lost the PCE basket"
     panel.get_by_role("button",name="Restore Core goods",exact=True).click()
     ready()
     if not basket("pce",[172]):
         return "Could not restore a single category"
+    if overlays:
+        original.check()
+        ready()
+        field = page.locator("#chart-command")
+        for command, key in zip(overlays, ("core_cpi", "core"), strict=True):
+            field.fill(command)
+            page.locator(".chart-commands form button[type=submit]").click()
+            page.wait_for_function("key => selected.includes(key) && !document.querySelector('#chart-command').readOnly", arg=key, timeout=25000)
+        if not page.evaluate("""()=>{
+            const lines=chart.data.datasets;
+            return selected.includes("core") && selected.includes("core_cpi") && lines.length===4 &&
+              lines.every(line=>line.data.some(Number.isFinite) && line.yAxisID===lines[0].yAxisID);
+        }"""):
+            return "Added core inflation rates must share the custom and original percentage axis"
+        menu.click()
+        choose("12")
+        panel.locator("#basket-done").click()
+        if not page.evaluate("chart.data.datasets.length===4 && new Set(chart.data.datasets.map(d=>d.yAxisID)).size===1"):
+            return "Changing exclusions lost the inflation comparison"
+        original.uncheck()
+        ready()
+        if not page.evaluate("chart.data.datasets.length===3 && new Set(chart.data.datasets.map(d=>d.yAxisID)).size===1"):
+            return "Turning off original changed added inflation lines"
+        for key in ("core","core_cpi"):
+            page.locator("#legend .remove-series").first.click()
     clear()
     if page.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
         return "Custom inflation overflow"
@@ -655,7 +714,7 @@ def run_case(page, case, url, *, live=False):
         if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
         if case.get("checkInflationBuilder"):
-            problem = check_inflation_builder(page)
+            problem = check_inflation_builder(page, case.get("checkOriginalInflation"), case.get("inflationOverlays"))
             if problem:
                 return "miss", problem, page.locator(".command-result").inner_text()
         if case.get("checkLaborOutcomes"):
