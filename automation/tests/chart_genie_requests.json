@@ -1687,5 +1687,17 @@
   {"group":"Wording equivalence","request":"monthly change","setup":["payrolls"],"result":{"series":["payems_change"],"message":["Already showing the 1-month change"]}},
   {"group":"Wording equivalence","request":"unemployment rate 12 month moving average","result":{"analysis":{"kind":"rolling","ids":["unrate"]}}},
   {"group":"Wording equivalence","request":"unemployment rate as a bar chart","result":{"series":["unrate"],"styles":["bar"]}},
-  {"group":"Wording equivalence","request":"job openings indexed to 2019","result":{"analysis":{"kind":"normalizedIndex","ids":["jtsjol"],"base":"2019-01"}}}
+  {"group":"Wording equivalence","request":"job openings indexed to 2019","result":{"analysis":{"kind":"normalizedIndex","ids":["jtsjol"],"base":"2019-01"}}},
+  {"group":"CPS participation ages","request":"show me lfp of teenagers","result":{"series":["lns11300012"]}},
+  {"group":"CPS participation ages","request":"show me lfp of 65+","result":{"series":["lnu01300097"]}},
+  {"group":"CPS participation ages","request":"show me lfp of senior citizens","result":{"series":["lnu01300097"]}},
+  {"group":"CPS participation ages","request":"lfpr 55 to 64","result":{"series":["lnu01300095"]}},
+  {"group":"CPS participation ages","request":"labor force participation rate for ages 65-69","result":{"series":["lnu01324938"]}},
+  {"group":"CPS participation ages","request":"lfp 75 and older","result":{"series":["lnu01324942"]}},
+  {"group":"CPS participation ages","request":"LFPR 16-24","result":{"series":["lns11324887"]}},
+  {"group":"CPS participation ages","request":"prime age lfp","result":{"series":["lns11300060"]}},
+  {"group":"CPS participation ages","request":"of senior citizens","result":{"series":["lnu01300097"]},"setup":["lfp of teens"]},
+  {"group":"CPS participation ages","request":"LNU01300097","result":{"series":["lnu01300097"]}},
+  {"group":"CPS participation ages","request":"lfp 65+ since 2010","result":{"series":["lnu01300097"],"start":"2010-01"}},
+  {"group":"CPS participation ages","request":"lfp 55-64 vs 65+","result":{"series":["lnu01300095","lnu01300097"]}}
 ]

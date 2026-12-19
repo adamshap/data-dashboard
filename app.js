@@ -12725,11 +12725,70 @@ function exactSeriesName(text) {
   }
   return exactNameIndex.map.get(fold(text).replace(/^(?:show|plot|chart|graph)(?: me)?(?: the)? /,"")) || undefined;
 }
+// BLS CPS age groups. Keep + intact until the age is resolved.
+const participationAges = {
+  "16-17":"lns11300086",
+  "16-19":"lns11300012",
+  "16-24":"lns11324887",
+  "18-19":"lns11300088",
+  "20+":"lns11300024",
+  "20-24":"lns11300036",
+  "25+":"lns11300048",
+  "25-29":"lnu01324932",
+  "25-34":"lns11300089",
+  "25-54":"lns11300060",
+  "30-34":"lnu01324933",
+  "35-39":"lnu01324934",
+  "35-44":"lns11300091",
+  "40-44":"lnu01324935",
+  "45+":"lnu01300092",
+  "45-49":"lnu01324936",
+  "45-54":"lns11300093",
+  "50-54":"lnu01324937",
+  "55+":"lns11324230",
+  "55-59":"lnu01300094",
+  "55-64":"lnu01300095",
+  "60-64":"lnu01300096",
+  "65+":"lnu01300097",
+  "65-69":"lnu01324938",
+  "70-74":"lnu01324941",
+  "75+":"lnu01324942",
+};
+function ageParticipationRequest(input, current=[]) {
+  if (typeof input!=="string" || input.length>300) return;
+  let q=input.toLowerCase().replace(/[–—‑]/g,"-").replace(/\s+/g," ").trim()
+    .replace(/[?.!]+$/,"").replace(/^(?:show|plot|chart|graph|compare|display|give|pull up)(?: me)? /,"")
+    .replace(/^(?:what is|what's|what about|how about|same for) /,"");
+  const measure=/\b(?:lfpr?|labor force participation(?: rate)?s?|labour force participation(?: rate)?s?|participation(?: rates?)?)\b/g;
+  const explicit=measure.test(q);
+  if (!explicit && !(current.length && current.every(id=>id==="civpart" || /^lns113|^lnu013|^family_lfpr_/.test(id)))) return;
+  const since=q.match(/ (?:since|from) ((?:19|20)\d\d)$/);
+  if (since) q=q.slice(0,-since[0].length);
+  q=q.replace(/(\d+) (?:years? )?(?:and|or) (?:older|over|above|up)/g,"$1+");
+  const ids=[];
+  for (let part of q.split(/\s+(?:vs\.?|versus|and|against|with)\s+|,\s*/)) {
+    part=part.replace(measure," ").replace(/\s+/g," ").trim()
+      .replace(/^(?:(?:the|of|for|among|in|people|persons|adults|those|aged?|ages|group|us) )+/,"")
+      .replace(/(?:'s|’s|['’])$/,"").replace(/[- ](?:year[- ]olds?|years old|yrs old|age group)$/,"")
+      .replace(/\s*(?:-| to | through )\s*/,"-").replace(/\s*(?:plus|\+)$/,"+");
+    if (/^(?:teenagers?|teens?|teenage|teenage population)$/.test(part)) part="16-19";
+    if (/^(?:seniors?|senior citizens?)$/.test(part)) part="65+";
+    if (/^prime[- ]age(?:d)?$/.test(part)) part="25-54";
+    if (!Object.hasOwn(participationAges,part)) return;
+    ids.push(participationAges[part]);
+  }
+  return {action:"briefingChart",broadTopics:[...new Set(ids)],type:"line",
+    ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})};
+}
+
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
-  const exactId=!prepared && exactSeriesName(requestWording(input));
-  if (exactId) return checkChartResult(await dispatchChartRequest("show ["+exactId+"]"),undefined);
   const text=requestWording(input);
+  const agePlan=ageParticipationRequest(text,selected);
+  if (agePlan && data && !prepared?.addToChart && !prepared?.analysis)
+    return runChartCommandOnce("",agePlan);
+  const exactId=!prepared && exactSeriesName(text);
+  if (exactId) return checkChartResult(await dispatchChartRequest("show ["+exactId+"]"),undefined);
   const conflict=chartConflict(text);
   if (conflict) return {error:conflict,clarification:true,keepChart:true,noSuggestions:true};
   const subtraction=prepared?.action==="plottedSubtraction" ? prepared : plottedSubtraction(text);
@@ -15022,7 +15081,7 @@ function initChartCommands() {
     // Resolve contextual comparisons before splitting dates like "June 13, 2025".
     const pathEdit=treasuryCurveQuery?.mode==="impliedPath" &&
       await parserCall("pathComparison",normalized,true).catch(()=>null);
-    const localCommand=pathEdit || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
+    const localCommand=pathEdit || (chartGenie && ageParticipationRequest(normalized,selected)) || (chartGenie && plottedSubtraction(normalized)) || economicChoice(normalized) || (chartGenie && typeof SFFedFormat!=="undefined" && SFFedFormat.request(submitted)) || economicChartRequest(submitted) || spfHistoryRequest(submitted) || (outlookEdit(submitted) && {action:"forecastSource"}) || resolvedScatterAxis || chartGridlineRequest(submitted) || chartAxisFontRequest(submitted) || chartLabel || (seriesLabelMode && {action:"seriesLabelMode",mode:seriesLabelMode}) ||
       (chartGenie && residualizationRequest(submitted)) ||
       (scatterView && (ScatterLabels.parse(submitted) || ScatterEdits.parse(submitted))) ||
       localGrowthEdit(submitted) || await localLaborFlow(submitted);
