@@ -99,7 +99,7 @@
   {"group":"Coverage controls","request":"show V/U since 2023","result":{"series":["vacancy_unemployment"],"start":"2023-01"}},
   {"group":"Coverage controls","request":"please chart nominal GDP since 2010","result":{"series":["nominal_gdp"],"start":"2010-01"}},
   {"group":"Coverage controls","request":"please plot consumer sentiment since 2010","result":{"series":["consumer_sentiment"],"start":"2010-01"}},
-  {"group":"Oil futures","request":"WTI crude oil futures curve","toolButton":"WTI crude oil futures curve","checkOilMonths":true,"oilWorkbookDate":"2025-03-06","oilSource":"EIA Short-Term Energy Outlook","result":{"oilCurve":true}},
+  {"group":"Oil futures","request":"WTI crude oil futures curve","toolButton":"WTI crude oil futures curve","checkOilMonths":true,"oilWorkbookPrices":{"2025-03-06":67.402,"2026-07-01":69.996,"2025-05-01":60.588,"2024-01-04":71.936,"2023-12-07":71.868,"2023-09-07":85.69,"2023-07-06":70.876,"2023-05-04":72.146,"2023-01-05":76.618},"oilSource":"EIA Short-Term Energy Outlook","result":{"oilCurve":true}},
   {"group":"Oil futures","request":"show oil future yield curve","result":{"oilCurve":true}},
   {"group":"Oil futures","setup":["show CPI"],"request":"oil futures","result":{"oilCurve":true}},
   {"group":"Oil futures","request":"show WTI futures prices","result":{"oilCurve":true}},

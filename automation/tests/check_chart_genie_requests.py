@@ -536,13 +536,17 @@ def run_case(page, case, url, *, live=False):
         page.locator("#briefing-exit").click()
         if not control.is_visible():
             return "miss", "Recessions missing after returning to time series", case["request"]
-    if day := case.get("oilWorkbookDate"):
+    if prices := case.get("oilWorkbookPrices"):
         menu = page.locator("#oil-months select").first
         latest = menu.input_value()
-        menu.select_option(day)
-        page.wait_for_function("""day=>briefingView.model.date===day &&
-            !chart.data.datasets[0].label.includes("≈") && chart.data.datasets[0].data[0]===67.402 &&
-            !!document.querySelector('#briefing-subtitle a[href*="web.archive.org"]')""",arg=day,timeout=6000)
+        for day, price in prices.items():
+            menu.select_option(day)
+            page.wait_for_function("""([day,price])=>briefingView.model.date===day &&
+                !chart.data.datasets[0].label.includes("≈") && chart.data.datasets[0].data[0]===price &&
+                briefingView.engine.csvRows(briefingView.model)[1][1]===price &&
+                briefingView.engine.csvRows(briefingView.model)[1][3]==="Published workbook" &&
+                !!document.querySelector('#briefing-subtitle a[href*="web.archive.org"]')""",
+                arg=[day, price],timeout=6000)
         menu.select_option(latest)
         page.wait_for_function("day=>briefingView.model.date===day",arg=latest,timeout=6000)
     if case.get("checkOilMonths"):
