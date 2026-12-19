@@ -3560,6 +3560,9 @@ function updateContributionMenu(menu) {
   };
 }
 function draw() {
+  if (chartGenie && $("labor-outcomes") && !$("labor-outcomes").hidden &&
+      (briefingView || scatterView || treasuryCurveQuery || recessionQuery ||
+       selected.join()!==$("labor-outcomes").dataset.ids)) $("labor-outcomes").hidden=true;
   const menu=chartGenie && $("contribution-basket");
   if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
@@ -8693,8 +8696,55 @@ async function showSpendingRanking(command,previous) {
   rememberViewPreferences();
   return {message:description};
 }
+// State histories are sparse. Only materialize requested series in this snapshot.
+async function stateEducationSeries(snapshot,ids) {
+  const missing=ids.filter(id=>!snapshot.series.some(s=>s.id===id));
+  if (!missing.length) return;
+  const rows=stateEducationSeries.rows ||= await fetch("assets/state-education.json",{cache:"no-cache"}).then(r=>{
+    if (!r.ok) throw Error("ACS data unavailable");
+    return r.json();
+  });
+  const items=[];
+  for (const id of missing) {
+    const [,key,sex,age,race,state]=id.match(/^attain_(.+?)(?:_(men|women))?(?:_age_(\d+_(?:\d+|plus)))?(?:_race_(white|nh_white|black|asian|hispanic))?_state_([a-z]{2})$/);
+    const base=snapshot.series.find(s=>s.id==="attain_"+key);
+    const place=attainmentShareRequest.stateNames[state];
+    const origin={white:"White alone",nh_white:"Non-Hispanic White alone",asian:"Asian alone",black:"Black alone",hispanic:"Hispanic (any race)"}[race];
+    const band=age?age.replace("_plus","+").replace("_","–"):"25+";
+    const name=base.name.split(" · ")[0]+" · "+[origin,sex||"adults",band].filter(Boolean).join(" ")+", "+place;
+    const observations={};
+    for (const [year,record] of Object.entries(rows[state])) {
+      const pair=record[age||race||"all"];
+      if (!pair) continue;
+      const counts=sex?pair[sex==="men"?0:1]:pair[0].map((v,i)=>v+pair[1][i]);
+      const total=counts.reduce((a,b)=>a+b,0);
+      const index=["no_hs","hs_only","some_college","associate_only","bachelor_only","master_only","professional","doctorate"].indexOf(key);
+      const start={hs_plus:1,associate_plus:3,bachelor_plus:4,graduate_plus:5}[key];
+      const n=index>=0?counts[index]:counts.slice(start).reduce((a,b)=>a+b,0);
+      if (total && Number.isFinite(n)) observations[year+"-12"]=Math.round(n/total*100000)/1000;
+    }
+    const levels=snapshot.dates.map(date=>observations[date]??null);
+    if (!levels.some(Number.isFinite)) return "Census doesn’t publish that state breakdown.";
+    const source="U.S. Census Bureau · ACS 1-year estimates";
+    items.push({id,code:id,name,provider_name:name,source,
+      source_url:"https://www.census.gov/programs-surveys/acs/data/summary-file.html",
+      definition:name+". Percent within this group. ACS "+(age?"B15001":"B15002")+". No standard 2020 estimate. Gaps indicate unavailable estimates.",
+      dashboardOrigin:"Education",family:"Educational attainment",group:"Education · "+place,
+      frequency:"Annual",unit:"percent",level_unit:"Percent",horizon:"Percent",seasonal_adjustment:"NSA",
+      measure_type:"labor_level",chart_only:true,through:Object.keys(observations).sort().at(-1),
+      levels,rates:{reported:levels},historyLoaded:true});
+  }
+  snapshot.series.push(...items);
+}
 async function showBriefingChart(command) {
   const snapshot=data;
+  if (command.stateEducation) {
+    try {
+      const error=await stateEducationSeries(snapshot,command.broadTopics);
+      if (error) return {error,keepChart:true,noSuggestions:true};
+      if (snapshot!==data) return {error:"The data just updated. Run the command again."};
+    } catch {return {error:"Could not load state education data.",keepChart:true,noSuggestions:true};}
+  }
   const combined=command.series && ChartCommands.seriesQuery(command.series);
   const requested=command.relationship ? relationshipSeries(command,snapshot.series) :
     command.broadTopics ? command.broadTopics.map(id=>findCommandSeries("["+id+"]",snapshot.series)) :
@@ -12600,6 +12650,39 @@ function checkChartResult(reply,command,proof) {
   }
   return reply;
 }
+async function laborOutcomesPreset(reset=false) {
+  const panel=$("labor-outcomes"), measure=$("labor-measure"), compare=$("labor-compare");
+  if (reset) {
+    measure.value="lfp";
+    compare.value="sex";
+  }
+  const groups={
+    sex:["00001","00002"],
+    age:["24887","00089","00091","00093","24230"],
+    race:["00003","00006","32183","00009"],
+    education:["27659","27660","27689","27662"]
+  };
+  const ids=groups[compare.value].map(code=>(measure.value==="lfp"?"lns113":"lns123")+code);
+  const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"});
+  if (!result.error) {
+    panel.dataset.ids=ids.join();
+    panel.hidden=false;
+    panel.dataset.measure=measure.value;
+    panel.dataset.compare=compare.value;
+    panel.onchange=async ()=>{
+      measure.disabled=compare.disabled=true;
+      try {
+        const reply=await laborOutcomesPreset();
+        if (reply.error) {
+          measure.value=panel.dataset.measure;
+          compare.value=panel.dataset.compare;
+        }
+        document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
+      } finally {measure.disabled=compare.disabled=false;}
+    };
+  }
+  return result;
+}
 // Presets have known operands. Keep them independent of the search indexes
 // and parser, while sharing chart renderers, feedback and calculator handling.
 async function runChartPreset(key) {
@@ -12607,6 +12690,9 @@ async function runChartPreset(key) {
   const before=captureChartEdit();
   let outcome;
   switch (key) {
+    case "labor-outcomes":
+      outcome=await laborOutcomesPreset(true);
+      break;
     case "trend":
       return executeBriefing({kind:"headline",family:"cpi",end:null,years:["2016","2019"],only:null},
         await briefingModule(),{newChart:true});
@@ -12825,9 +12911,46 @@ function attainmentShareRequest(text,current=[]) {
     .replace(/[–—‑]/g,"-").replace(/\s+/g," ").trim();
   const since=q.match(/ (?:since|from) ((?:19|20)\d\d)$/);
   if (since) q=q.slice(0,-since[0].length);
+  const priorStates=current.map(id=>id.match(/_state_([a-z]{2})$/)?.[1]);
+  const stateContext=priorStates.length && priorStates.every(Boolean);
+  const stateCodes=[];
+  const byState=/(?:^| )(?:split )?by state$/.test(q);
+  const stateQuestion=message=>({action:"stateEducationQuestion",message});
+  const stateNames=attainmentShareRequest.stateNames ||= {
+    al:"Alabama",ak:"Alaska",az:"Arizona",ar:"Arkansas",ca:"California",
+    co:"Colorado",ct:"Connecticut",de:"Delaware",dc:"District of Columbia",fl:"Florida",
+    ga:"Georgia",hi:"Hawaii",id:"Idaho",il:"Illinois",in:"Indiana",
+    ia:"Iowa",ks:"Kansas",ky:"Kentucky",la:"Louisiana",me:"Maine",
+    md:"Maryland",ma:"Massachusetts",mi:"Michigan",mn:"Minnesota",ms:"Mississippi",
+    mo:"Missouri",mt:"Montana",ne:"Nebraska",nv:"Nevada",nh:"New Hampshire",
+    nj:"New Jersey",nm:"New Mexico",ny:"New York",nc:"North Carolina",nd:"North Dakota",
+    oh:"Ohio",ok:"Oklahoma",or:"Oregon",pa:"Pennsylvania",ri:"Rhode Island",
+    sc:"South Carolina",sd:"South Dakota",tn:"Tennessee",tx:"Texas",ut:"Utah",
+    vt:"Vermont",va:"Virginia",wa:"Washington",wv:"West Virginia",wi:"Wisconsin",
+    wy:"Wyoming"
+  };
+  const lookupState=attainmentShareRequest.lookupState ||= new Map(Object.entries(stateNames)
+    .flatMap(([code,name])=>[[name.toLowerCase(),code],[code,code]]));
+  const statePattern=attainmentShareRequest.statePattern ||= new RegExp("\\b("+
+    [...lookupState.keys()].filter(name=>name.length>2).sort((a,b)=>b.length-a.length).join("|")+
+    "|dc|(?<=in |vs |for |and |about )[a-z]{2})\\b","g");
+  q=q.replace(/\bwashington d\.?c\.?/g,"district of columbia")
+    .replace(/(?:^| )(?:split )?by state$/,"").replace(statePattern,(name,index,text)=>{
+      if (!lookupState.has(name) || ["in","or","me","hi","ok"].includes(name) && !text.slice(0,index).endsWith("in ")) return name;
+      stateCodes.push(lookupState.get(name));
+      return "#state";
+    });
+  if (stateCodes.length) {
+    q=q.replace(/#state(?: (?:vs|versus|and|&) #state)*/,"#state");
+    if (q.indexOf("#state")!==q.lastIndexOf("#state")) return;
+    q=q.replace(/(?:(?:in|for|from|of) )?#state/,"").replace(/\s+/g," ").trim();
+  }
+  const stateFollow=stateContext && /^(?:what about |how about |same for |split |by |for |just |women$|men$|aged? |ages? )/.test(q);
+  if (!stateCodes.length && stateFollow) stateCodes.push(...new Set(priorStates));
+  const local=stateCodes.length>0;
   const byAge=/(?:^| )(?:(?:split|broken down|break down) )?by age(?: groups?| bands?)?$/;
   const split=byAge.test(q);
-  const standard=["25_34","35_44","45_54","55_64","65_plus"];
+  const standard=local?["18_24","25_34","35_44","45_64","65_plus"]:["25_34","35_44","45_54","55_64","65_plus"];
   const bands=[...standard,"18_24","65_74","75_plus","25_54","25_64","35_54","55_plus",
     ...Array.from({length:10},(_,i)=>(25+i*5)+"_"+(29+i*5))];
   const ages=split?standard:[];
@@ -12864,6 +12987,18 @@ function attainmentShareRequest(text,current=[]) {
     const broadTopics=(ranges.length?ranges:[""]).flatMap(age=>groups.flatMap(group=>
       (origins.length?origins:[""]).map(race=>"attain_"+key+(group?"_"+group:"")+
         (age&&age!=="25_plus"?"_age_"+age:"")+(race?"_race_"+race:""))));
+    if (byState) return stateQuestion("Which state should I show?");
+    if (local) {
+      const limited=["professional","master_only","doctorate"].includes(key);
+      const hasRace=origins.some(Boolean), hasAge=ranges.some(a=>a && a!=="25_plus");
+      if (hasAge && hasRace) return stateQuestion("State data separate age and race. Which breakdown should I show?");
+      if (hasAge && ranges.some(a=>!standard.includes(a))) return stateQuestion("Which age group should I show for that state? Choose 18–24, 25–34, 35–44, 45–64 or 65+.");
+      if ((hasAge || hasRace) && limited) return stateQuestion("State data combine graduate and professional degrees for this group. Show that combined share?");
+      if (stateCodes.length*broadTopics.length>5) return stateQuestion("Which five or fewer series should I compare?");
+      const topics=stateCodes.flatMap(code=>broadTopics.map(id=>id+"_state_"+code));
+      return {action:"briefingChart",broadTopics:topics,type:"line",stateEducation:true,
+        period:[(since?.[1]||"2019")+"-01","9999-12"],openDates:[false,true]};
+    }
     return {action:"briefingChart",broadTopics,type:"line",
       ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})};
   };
@@ -12872,12 +13007,12 @@ function attainmentShareRequest(text,current=[]) {
   const cohort=new RegExp("^("+group+")(?: (?:vs|versus|and|&|compared (?:with|to)) ("+group+"))?(?= |$)");
   const toSex=word=>/^(?:wom|fem)/.test(word)?"women":"men";
   const bySex=/\b(?:by (?:sex|gender)|broken down by (?:sex|gender))$/;
-  const context=current.map(id=>id.match(/^attain_(.+?)(?:_(women|men))?(?:_age_(\d+_(?:\d+|plus)))?(?:_race_(nh_white|white|black|asian|hispanic))?$/));
+  const context=current.map(id=>id.replace(/_state_[a-z]{2}$/,"").match(/^attain_(.+?)(?:_(women|men))?(?:_age_(\d+_(?:\d+|plus)))?(?:_race_(nh_white|white|black|asian|hispanic))?$/));
   if (context[0] && context.every(m=>m?.[1]===context[0][1])) {
     const follow=q.replace(/^(?:(?:now|what about|about|how about|same for|for|just|only|switch to|split|break (?:it )?down)(?: |$))+/,"");
     const key=context[0][1], ranges=ages.length?ages:[...new Set(context.map(m=>m[3]||""))];
     const origins=races.length?races:[...new Set(context.map(m=>m[4]||""))];
-    if (!follow && (ages.length || races.length)) return plan(key,[...new Set(context.map(m=>m[2]||""))],ranges,origins);
+    if (!follow && (ages.length || races.length || local || byState)) return plan(key,[...new Set(context.map(m=>m[2]||""))],ranges,origins);
     if (/^by (?:sex|gender)$/.test(follow)) return plan(key,["men","women"],ranges,origins);
     const match=follow.match(cohort);
     if (match?.[0]===follow) return plan(key,[...new Set(match.slice(1).filter(Boolean).map(toSex))],ranges,origins);
@@ -12899,7 +13034,7 @@ function attainmentShareRequest(text,current=[]) {
     if (new Set(groups).size!==groups.length) return;
     q=(prefix?q.slice(prefix[0].length):q.slice(0,-suffix[0].length)).trim();
   }
-  if (!share && !groups[0] && !ages.length && !races.length) return;
+  if (!share && !groups[0] && !ages.length && !races.length && !local && !byState) return;
   if (/^college attainment$/.test(q)) q="college degree";
   q=q.replace(/^(?:adults?|americans|people|population) /,"")
     .replace(/^(?:share|fraction|percent|percentage|proportion|%|educational attainment) (?:with |of )?/,"")
@@ -14537,6 +14672,8 @@ async function executeChartCommand(input,prepared,proof={}) {
     draw();rememberViewPreferences();
     return {message:command.clear ? "Reset the "+name+"." : "Updated the "+name+".",keepChart:true};
   }
+  if (command.action==="stateEducationQuestion")
+    return {error:command.message,clarification:true,keepChart:true,noSuggestions:true};
   if (command.action==="briefingChart") return showBriefingChart(command);
   if (command.action==="industry") return showIndustryChart(command);
   if (command.action==="demographics") return showDemographicChart(command,intent,input);

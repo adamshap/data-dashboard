@@ -526,6 +526,20 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if case.get("checkLaborOutcomes"):
+            for measure, group, codes in (
+                ("employment", "age", ["24887","00089","00091","00093","24230"]),
+                ("employment", "education", ["27659","27660","27689","27662"]),
+                ("lfp", "race", ["00003","00006","32183","00009"]),
+                ("lfp", "sex", ["00001","00002"]),
+            ):
+                for name, value in (("measure", measure), ("compare", group)):
+                    control = page.locator("#labor-"+name)
+                    control.select_option(value)
+                    page.wait_for_function("!document.querySelector('#labor-measure').disabled")
+                expected = [("lns113" if measure=="lfp" else "lns123")+code for code in codes]
+                if page.evaluate("selected") != expected or not page.locator("#labor-outcomes").is_visible():
+                    return "miss", "Labor dropdown mismatch", group
     state = """() => JSON.stringify([selected, chartRates, chartStyles, chartAnalysis,
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None

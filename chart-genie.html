@@ -86,6 +86,7 @@
                 <button type="button">Quarterly inflation calculator</button>
                 <button type="button">Okun’s law calibrator</button>
                 <h3>Preset charts</h3>
+                <button data-preset="labor-outcomes" type="button">Labor market outcomes by demographic</button>
                 <button data-preset="gdp" type="button" data-request="Show all contributions to GDP">GDP contributions</button>
                 <button data-preset="inflation" type="button" data-request="Contributions to headline CPI">CPI &amp; PCE contributions</button>
                 <button data-preset="trend" type="button" data-request="Show me the CPI trend bar chart">CPI &amp; PCE trends</button>
@@ -115,6 +116,22 @@
           <p class="command-result" role="status"></p>
           <div class="command-examples" aria-label="Suggested commands"></div>
         </section>
+        <div id="labor-outcomes" hidden>
+          <label>Measure
+            <select id="labor-measure">
+              <option value="lfp">Labor force participation rate</option>
+              <option value="employment">Employment-to-population ratio</option>
+            </select>
+          </label>
+          <label>Compare by
+            <select id="labor-compare">
+              <option value="sex">Sex</option>
+              <option value="age">Age</option>
+              <option value="race">Race and ethnicity</option>
+              <option value="education">Education (ages 25+)</option>
+            </select>
+          </label>
+        </div>
         <p class="chart-pending" role="status">Loading chart…</p>
         <div class="toolbar">
           <div class="series-control">

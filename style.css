@@ -2748,3 +2748,28 @@ select.dashboard-select {
   .canvas-wrap.scatter-active { height: clamp(312px,38.4vw,436px); }
   footer { max-width: 916px; width: calc(100% - 44px); margin-top: 38px; padding: 11px 0 16px; font-size: 11px; }
 }
+
+#labor-outcomes:not([hidden]) {
+  display:flex;
+  gap:12px 20px;
+  flex-wrap:wrap;
+  margin:0 0 16px;
+}
+#labor-outcomes label {
+  display:grid;
+  gap:5px;
+  min-width:0;
+  font-size:14px;
+  color:#234a6a;
+}
+#labor-outcomes select {
+  min-width:0;
+  width:100%;
+  border-radius:8px;
+  background:#f5f8fb;
+  font-size:16px;
+  padding:8px;
+}
+@media (max-width:640px) {
+  #labor-outcomes label { width:100%; }
+}

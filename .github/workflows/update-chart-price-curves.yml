@@ -46,6 +46,9 @@ jobs:
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python automation/report_refresh.py "education indicators" python -u automation/education.py
+      - name: Refresh state education estimates
+        continue-on-error: true
+        run: python automation/state_education.py
       - name: Refresh demographic indicators
         id: demographics
         continue-on-error: true
@@ -61,7 +64,7 @@ jobs:
       - name: Save changed source data
         id: commit
         run: |
-          git add treasury-curves.json.gz stock-closes.json.gz .github/build-inputs/pce-wti-daily.csv.enc education-data.json education-manifest.json demographics-data.json demographics-manifest.json
+          git add treasury-curves.json.gz stock-closes.json.gz .github/build-inputs/pce-wti-daily.csv.enc education-data.json education-manifest.json assets/state-education.json demographics-data.json demographics-manifest.json
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

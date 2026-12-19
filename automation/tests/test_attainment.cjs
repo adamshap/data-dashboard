@@ -79,11 +79,12 @@ for(const [key,names] of Object.entries(degrees)){
 }
 check("female college attainment","bachelor_plus",["women"]);
 for(const text of ["share of college graduates who are women","female share of college graduates",
-  "unemployment among women with college degrees","women with a college degree in Texas",
+  "unemployment among women with college degrees","women with a college degree in Toronto",
   "men aged 18 to 24 with a degree","women with a master's degree or higher",
   "number of women with a doctorate","women's wages by education","female college enrollment",
   "share of men in graduate school","share of women with a college degree who work"])
   assert.equal(context.attainmentShareRequest(text),undefined,text);
+check("women with a college degree in Texas","bachelor_plus",["women_state_tx"],"2019");
 assert.ok(cases.size>=20000,cases.size);
 console.log(cases.size+" distinct attainment requests matched expected series and dates.");
 const ageCases=new Set();
@@ -138,6 +139,25 @@ for(const [race,label] of Object.entries(origins)) {
 assert.ok(raceCases.size>=20000);
 for(const q of ["share of college graduates who are Black","Black share of college graduates",
   "share of non-Hispanic Black adults with a college degree","share of Black men vs White women with a degree",
-  "unemployment rate for Hispanic women ages 25-34","share of Black women with a doctorate in Texas"])
+  "unemployment rate for Hispanic women ages 25-34","share of Black women with a doctorate in Canada"])
   assert.equal(context.attainmentShareRequest(q),undefined,q);
 console.log(raceCases.size+" distinct race and Hispanic origin requests matched.");
+
+const states=JSON.parse(fs.readFileSync(path.join(root,"assets/state-education.json")));
+assert.equal(Object.keys(states).length,51);
+const stateCases=new Set();
+for(const [state,years] of Object.entries(states)){
+  assert.ok(years["2019"] && !years["2020"] && years["2025"]);
+  const name=[...context.attainmentShareRequest.lookupState].find(([k,v])=>k.length>2 && v===state)[0];
+  for(const [key,names] of Object.entries(degrees)) for(const label of names)
+    for(const people of ["adults","men","women"]) for(const phrase of ["share of","fraction of","percentage of"]){
+      const sentence=phrase+" "+people+" with "+label+" in "+name;
+      check(sentence,key,[(people==="adults"?"":people+"_")+"state_"+state],"2019");
+      stateCases.add(sentence);
+    }
+}
+assert.ok(stateCases.size>=20000);
+for(const q of ["share of Black women with a doctorate in Texas","share of women with a college degree by state",
+  "share of Asian adults ages 25-34 with a high school diploma in Iowa"])
+  assert.equal(context.attainmentShareRequest(q)?.action,"stateEducationQuestion",q);
+console.log(stateCases.size+" state requests matched.");
