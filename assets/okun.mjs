@@ -661,31 +661,36 @@ export function mount(container,snapshot,request,onClose) {
           <label class="ok-beta">Okun coefficient<input ${numeric} id="ok-coefficient" value="0.5" required></label>
         </div>
         <p id="ok-status" role="status"></p>
-        <div id="ok-check" role="status" hidden>
-          <strong id="ok-check-title"></strong>
-          <div id="ok-gaps"></div>
-          <div id="ok-warning"></div>
+        <div id="ok-diagnostics" hidden>
+          <div id="ok-check" role="status" hidden>
+            <div id="ok-check-title"><strong id="ok-close-period"></strong><span id="ok-close-state"></span></div>
+            <dl id="ok-gaps">
+              <div><dt>Output gap</dt><dd id="ok-output-value"></dd></div>
+              <div><dt>Unemployment gap</dt><dd id="ok-unemployment-value"></dd></div>
+            </dl>
+            <div id="ok-warning"></div>
+          </div>
+          <details id="ok-gdp-trend" hidden>
+            <summary>GDP growth implied by unemployment</summary>
+            <p id="ok-gdp-summary"></p>
+            <p>Difference is Okun-implied growth minus your forecast, in percentage points. Each quarter holds prior GDP, u* and g* fixed.</p>
+            <table aria-label="Real GDP growth and one-quarter adjustments"><thead><tr><th>Quarter</th><th>Your forecast</th><th>Okun-implied</th><th>Difference</th></tr></thead><tbody id="ok-gdp-rows"></tbody></table>
+          </details>
+          <details id="ok-trend" hidden>
+            <summary>Unemployment implied by GDP growth</summary>
+            <p id="ok-fit-summary"></p>
+            <p>Difference is the Okun-implied rate minus your forecast, in percentage points. GDP growth, u* and g* are held fixed.</p>
+            <table aria-label="Unemployment and the adjustment needed to match Okun’s law">
+              <thead><tr><th>Quarter</th><th>Your forecast</th><th>Okun-implied</th><th title="Difference is the Okun-implied rate minus your forecast, in percentage points. GDP growth, u* and g* are held fixed.">Difference</th></tr></thead>
+              <tbody id="ok-trend-rows"></tbody>
+            </table>
+            <p id="ok-results" aria-live="polite" aria-atomic="true">
+              <span id="ok-asof"></span>
+              <span>u* <span id="ok-ustar">—</span></span>
+              <span>g* (annual) <span id="ok-growth">—</span></span>
+            </p>
+          </details>
         </div>
-        <details id="ok-gdp-trend" hidden>
-          <summary>GDP growth fit</summary>
-          <p id="ok-gdp-summary"></p>
-          <p>Δ shows how much GDP growth would need to change to match your unemployment forecast. Each quarter is checked separately, holding prior GDP, u* and g* fixed.</p>
-          <table aria-label="Real GDP growth and one-quarter adjustments"><thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th><th>Δ (pp)</th></tr></thead><tbody id="ok-gdp-rows"></tbody></table>
-        </details>
-        <details id="ok-trend" hidden>
-          <summary>Unemployment fit</summary>
-          <p id="ok-fit-summary"></p>
-          <p>Δ is the change in your unemployment forecast needed to match the current u* and g* paths, holding GDP growth fixed.</p>
-          <table aria-label="Unemployment and the adjustment needed to match Okun’s law">
-            <thead><tr><th>Quarter</th><th>Input</th><th>Fitted</th><th title="Δ is the change in your unemployment forecast needed to match the current u* and g* paths, holding GDP growth fixed.">Δ (pp)</th></tr></thead>
-            <tbody id="ok-trend-rows"></tbody>
-          </table>
-          <p id="ok-results" aria-live="polite" aria-atomic="true">
-            <span id="ok-asof"></span>
-            <span>u* <span id="ok-ustar">—</span></span>
-            <span>g* (annual) <span id="ok-growth">—</span></span>
-          </p>
-        </details>
       </div>
       <div class="ok-path">
         <div class="ok-path-head"><h4 id="ok-path-title">Forecast path</h4>
@@ -1032,7 +1037,7 @@ export function mount(container,snapshot,request,onClose) {
     if (points.length || path.length<=history) workspace.classList.toggle("ok-has-plots",!!points.length);
     charts.update(points,closing,beta);
     get("trend").hidden=!result;
-    get("check").hidden=!result;
+    get("diagnostics").hidden=get("check").hidden=!result;
     if (result) {
       const {output,unemployment}=result.closing;
       const openOutput=Math.abs(output)>=.005;
@@ -1051,9 +1056,10 @@ export function mount(container,snapshot,request,onClose) {
       const label=unemployment===null?"Missing unemployment forecast":
         openOutput && openUR?"Both gaps remain open":openOutput?"Output gap remains open":
         openUR?"Unemployment gap remains open":"Both gaps close";
-      get("check-title").textContent=quarter(closing)+" · "+label;
-      get("gaps").textContent="Output "+signed(output)+"% · Unemployment "+
-        (unemployment===null?"—":signed(unemployment)+" pp");
+      get("close-period").textContent=quarter(closing);
+      get("close-state").textContent=label;
+      get("output-value").textContent=signed(output)+"%";
+      get("unemployment-value").textContent=unemployment===null?"—":signed(unemployment)+" pp";
     }
     prepareExport(values,result,points);
     Array.from(rows.rows).forEach((row,i)=>{
@@ -1410,7 +1416,7 @@ export function mount(container,snapshot,request,onClose) {
   container.classList.add("show-okun");
   const layout=document.createElement('link');
   layout.rel='stylesheet';
-  layout.href=new URL('./okun-entry.css?v=1',import.meta.url).href;
+  layout.href=new URL('./okun-entry.css?v=2',import.meta.url).href;
   root.append(layout);
   const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter}):null;
   const tableScroll=get("table-scroll");

@@ -1233,6 +1233,19 @@ def run_case(page, case, url, *, live=False):
         if panel.locator("#allq").is_visible():
             panel.locator("#allq").click()
         panel.locator("#advanced summary").click()
+    if not problem and case.get("checkClosingGaps"):
+        if (panel.locator("#ok-close-period").inner_text()!=panel.locator("#ok-horizon option:checked").text_content()
+                or panel.locator("#ok-gaps dt").all_inner_texts()!=["Output gap","Unemployment gap"]
+                or not panel.locator("#ok-output-value").inner_text().endswith("%")
+                or not panel.locator("#ok-unemployment-value").inner_text().endswith(" pp")):
+            return "miss","Check closing quarter, gap labels and units",None
+    if not problem and case.get("checkImpliedLabels"):
+        for selector,label in (("#ok-gdp-trend","GDP growth implied by unemployment"),
+                               ("#ok-trend","Unemployment implied by GDP growth")):
+            section=panel.locator(selector)
+            if section.locator("summary").inner_text()!=label or section.locator("thead th").all_text_contents()!=[
+                    "Quarter","Your forecast","Okun-implied","Difference"]:
+                return "miss","Incorrect Okun comparison labels",label
     if not problem and case.get("checkOkunGrowth"):
         growth=panel.locator("#ok-gdp-trend")
         if growth.locator("table").is_visible():
