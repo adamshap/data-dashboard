@@ -202,6 +202,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
           <div id="qi-forecast" hidden><dt>3-month forecast</dt><dd></dd></div>
           <div id="qi-implied" hidden><dt>Implied rates (m/m)</dt><dd></dd></div>
         </dl>
+        <p id="qi-applied" role="status"></p>
         <div class="qi-key"><span id="qi-index"></span><span>Quarterly averages</span></div>
         <div class="qi-grid qi-averages">
           <div><span id="qi-previous"></span><strong id="qi-prior"></strong></div>
@@ -280,6 +281,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       entry.onclick=()=>{
         field.value=rate;
         field.dispatchEvent(new Event("input",{bubbles:true}));
+        get("applied").textContent="Applied "+rate+"% to "+referenceMonth.format(month)+".";
       };
     }
     return entry;
@@ -305,6 +307,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   }
   function render() {
     const id=measure.value;
+    get("applied").textContent="";
     scale=null;
     lastResult=null;
     period=quarter(snapshot,id);
@@ -343,6 +346,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     update();
   }
   get("rows").addEventListener("input",event=>{
+    get("applied").textContent="";
     assumptions[Number(event.target.dataset.index)]=event.target.valueAsNumber;
     update();
   });

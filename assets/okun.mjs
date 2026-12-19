@@ -706,6 +706,12 @@ export function mount(container,snapshot,request,onClose) {
           <button type="button" id="ok-load-sep" hidden>Reset to SEP</button>
           <span id="ok-hint"></span>
         </div>
+        <details id="ok-terms">
+          <summary>What do the columns mean?</summary>
+          <p><strong>u*</strong> is the unemployment rate at potential GDP. <strong>g*</strong> is annualized growth in potential GDP.</p>
+          <p>Compare the scaled output gap (coefficient × y-gap) with the unemployment gap (u* minus unemployment). Both are in percentage points.</p>
+          <p>“Too high” and “Too low” show how each value compares with the model fit for that quarter.</p>
+        </details>
         <p id="ok-scroll-hint" hidden>Scroll right to see gaps.</p>
         <div id="ok-table-scroll" role="region" aria-label="Forecast table" tabindex="0">
         <table aria-label="Quarterly GDP growth, unemployment, fitted rates, and gaps">
@@ -1416,7 +1422,7 @@ export function mount(container,snapshot,request,onClose) {
   container.classList.add("show-okun");
   const layout=document.createElement('link');
   layout.rel='stylesheet';
-  layout.href=new URL('./okun-entry.css?v=2',import.meta.url).href;
+  layout.href=new URL('./okun-entry.css?v=3',import.meta.url).href;
   root.append(layout);
   const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter}):null;
   const tableScroll=get("table-scroll");

@@ -757,6 +757,29 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if controls := case.get("briefingControls"):
+            if page.locator(".range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
+                return "miss", "Unrelated time-series controls on a briefing chart", controls
+            if page.locator(".recession-option").is_visible() != (controls=="outlook"):
+                return "miss", "Recession option does not match the chart", controls
+            if page.locator("#chart-style-hint").is_visible() != (controls!="oil"):
+                return "miss", "Bar width hint does not match the chart", controls
+        if case.get("checkOkunTerms"):
+            if page.locator("#annual").is_visible():
+                page.locator("#quarterly").click()
+            terms=page.locator("#ok-terms")
+            terms.locator("summary").click()
+            if not all(term in terms.inner_text() for term in ("u*", "g*", "y-gap", "percentage points")):
+                return "miss", "Missing Okun table definitions", None
+            terms.locator("summary").click()
+        if case.get("checkBasketHint"):
+            toggle=page.locator("#basket-original")
+            toggle.check()
+            if not page.locator("#basket-comparison-hint").is_visible():
+                return "miss", "No explanation before categories are excluded", None
+            toggle.uncheck()
+            if page.locator("#basket-comparison-hint").is_visible():
+                return "miss", "Stale headline comparison hint", None
         if case.get("checkInflationBuilder"):
             problem = check_inflation_builder(page, case.get("checkOriginalInflation"), case.get("inflationOverlays"))
             if problem:
@@ -782,7 +805,17 @@ def run_case(page, case, url, *, live=False):
                             search.fill(code)
                             picker.locator(f'input[value="{code}"]').click()
                             page.wait_for_function("!document.querySelector('#labor-measure').disabled")
-                        picker.locator("summary").click()
+                        if case.get("checkStatePicker"):
+                            if picker.locator("#labor-count").inner_text()!=f"{len(value)} of 5 selected":
+                                return "miss", "Incorrect state count", value
+                            search.fill("no such state")
+                            if not picker.locator("#labor-no-results").is_visible():
+                                return "miss", "Missing empty state search feedback", None
+                            picker.get_by_role("button", name="Done").click()
+                            if picker.locator("details[open]").count():
+                                return "miss", "State selection did not close", None
+                        else:
+                            picker.locator("summary").click()
                         continue
                     control = page.locator("#labor-"+name)
                     if control.input_value()!=value:
@@ -1064,6 +1097,8 @@ def run_case(page, case, url, *, live=False):
             return "miss","Deselecting a flow left an active selection",page.evaluate("selected")
         page.locator("#legend .remove-series").first.click()
         page.wait_for_function("selected.length===3")
+        if case.get("checkFlowCount") and page.locator("#flow-count").inner_text()!="3 of 5 flows selected":
+            return "miss","Flow count did not follow the legend",None
         if grid.locator('[aria-pressed=true]').count()!=3:
             return "miss","Removing a legend entry left a stale flow button",None
         if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
@@ -1091,6 +1126,25 @@ def run_case(page, case, url, *, live=False):
         }""")
         if mismatch:
             return "miss","Expected each Treasury step to show its actual averaging interval",mismatch
+    if not problem and case.get("checkDateColors"):
+        if not page.locator("#path-date").evaluate("""el=>{
+            const line=document.querySelector('#path-styles [data-path-index="1"]');
+            return line && el.style.borderLeftColor && el.style.borderLeftColor===getComputedStyle(line,'::before').borderTopColor;
+        }"""):
+            return "miss","Comparison date color does not match the corresponding path",None
+    if not problem and case.get("checkRateCaption"):
+        if not page.evaluate("""()=>{
+            const instance=treasuryCurveChart, ctx=instance.ctx, stroke=ctx.strokeText;
+            const captions=[];
+            ctx.strokeText=function(text,...args){
+                if (text.startsWith("Fed funds today ")) captions.push(text);
+                return stroke.call(this,text,...args);
+            };
+            try { instance.draw(); } finally { ctx.strokeText=stroke; }
+            const rate=instance.data.datasets.find(d=>d.label.startsWith("Fed funds ")).data[0].y;
+            return captions.includes("Fed funds today "+rate.toFixed(2)+"%");
+        }"""):
+            return "miss","Missing current rate caption on comparison paths",None
     if not problem and case.get("checkPathRemoval"):
         buttons=page.locator("#path-styles button")
         original=buttons.all_text_contents()
@@ -1217,6 +1271,8 @@ def run_case(page, case, url, *, live=False):
                 field.fill(str(float(rate)+1))
                 before=calculator.locator("#qi-results").inner_text()
                 entry.click()
+                if case.get("checkAppliedRate") and f"{rate}% to {month:%b %Y}" not in calculator.locator("#qi-applied").inner_text():
+                    return "miss","Missing applied rate confirmation", (measure, month_key)
                 if (inputs.evaluate_all("(fields) => fields.map(field => field.value)")!=expected_fields
                         or calculator.locator("#qi-results").inner_text()==before):
                     return "miss", "Applying an inflation reference should fill only its month and recalculate", (measure, month_key)

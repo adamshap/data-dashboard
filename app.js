@@ -3212,7 +3212,7 @@ function drawBriefing() {
   const outlook=briefingView?.model.kind==="spfOutlook";
   const difference=Boolean(briefingView?.model.difference);
   $("spf-outlook-source").hidden=!outlook || briefingView.model.sourceKey!=="spf" || difference;
-  $("recessions").closest("label").hidden=difference;
+  $("recessions").closest("label").hidden=Boolean(briefingView) && (!outlook || difference);
   $("chart").parentElement.classList.toggle("spf-outlook",outlook);
   const presets=document.querySelector(".presets");
   if (presets) presets.hidden=Boolean(briefingView);
@@ -3238,8 +3238,9 @@ function drawBriefing() {
   $("briefing-exit").onclick=()=>{briefingView=undefined;draw();renderSources();};
   $("scatter-heading").hidden=true;
   $("chart").parentElement.classList.remove("scatter-active");
-  $("chart-style-hint").hidden=true;
-  $("recessions").closest("label").hidden=model.kind==="unemploymentHistogram";
+  const hint=$("chart-style-hint");
+  hint.hidden=!(model.kind==="bars" || model.kind==="unemploymentHistogram" || (outlook && !difference));
+  if (!hint.hidden) hint.textContent="Select a bar to adjust its width.";
   $("legend").hidden=true;
   $("date-slider").hidden=true;
   $("empty-chart").hidden=true;
@@ -3636,7 +3637,7 @@ function draw() {
   if (chartGenie && (drawBriefing() || drawScatter())) {
     rememberViewPreferences();
     if (labelToggle) {
-      labelToggle.hidden=!desktopChartStyling();
+      labelToggle.hidden=Boolean(briefingView) || !desktopChartStyling();
       labelToggle.disabled=true;
       labelToggle.title="Series labels are available on time-series line and bar charts.";
       labelToggle.setAttribute("aria-pressed","false");
@@ -10418,6 +10419,10 @@ function pathStyleButtons() {
   const panel=$("path-styles");
   panel.replaceChildren();
   const {canvas,data:{datasets}}=treasuryCurveChart;
+  // The legend and comparison dates use the same color, including after a style edit.
+  $("path-dates").querySelectorAll("span input").forEach((date,i)=>{
+    date.style.borderLeft="4px solid "+datasets[i+1].borderColor;
+  });
   const labels=datasets.filter(d=>!d.hidden).map(d=>d.label);
   canvas.setAttribute("aria-label",$("treasury-curve-title").textContent+" · "+labels.join(", "));
   datasets.forEach((line,i)=>{
@@ -10558,7 +10563,10 @@ function pathDateControls(query,daily,previous) {
       const result=await showImpliedPath(withPathDates(query,next));
       document.querySelector(".chart-commands .command-result").textContent=result.error || result.message;
       if (!result.error) rememberChartEdit(before);
-      else pathDateControls(query,daily,previous);
+      else {
+        pathDateControls(query,daily,previous);
+        pathStyleButtons();
+      }
     } finally {host.inert=false;}
   };
   const picker=i=>{
@@ -10731,8 +10739,12 @@ async function showImpliedPath(query) {
     if (history) {ctx.restore();return;}
     const dot=y.getPixelForValue(effr[1]);
     if (datasets[lines.length].hidden || dot<a.top || dot>a.bottom) {ctx.restore();return;}
+    // A prior path can step through the current rate label.
+    const text="Fed funds today "+effr[1].toFixed(2)+"%", baseline=dot+(dot>a.bottom-20?-16:17);
+    ctx.lineJoin="round";ctx.lineWidth=3;ctx.strokeStyle="#fff";
+    ctx.strokeText(text,a.left+6,baseline);
     ctx.fillStyle=datasets[lines.length].backgroundColor;
-    ctx.fillText("Fed funds today "+effr[1].toFixed(2)+"%",a.left+6,dot+(dot>a.bottom-20?-16:17));
+    ctx.fillText(text,a.left+6,baseline);
     ctx.restore();
   }};
   if (recessionQuery) showPrimaryChart();
@@ -10788,7 +10800,7 @@ async function showImpliedPath(query) {
       scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:history?{ticks:{maxTicksLimit:9,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:
         {type:"linear",grid:{display:false},min:0,max:10,title:{display:true,text:"Years ahead"},ticks:{
           stepSize:1,autoSkip:false,maxRotation:0,font:ctx=>({size:ctx.chart.width<420?10:12}),
-          callback:v=>v?v+"y":"Now"}},
+          callback(v) {return v ? (this.chart.width<350 ? String(v) : v+"y") : "Now";}}},
         y:{title:{display:true,text:"Percent"},grace:"30%",...query.bounds}}),"path")}});
   treasuryCurveChart.pathTitle=title;
   if (query.titleSizes) {
@@ -12955,6 +12967,8 @@ function laborStatePicker() {
     const query=search.value.trim().toLowerCase();
     for (const box of boxes) box.parentElement.hidden=box.value!==query &&
       !box.parentElement.textContent.toLowerCase().includes(query);
+    $("labor-no-results").hidden=boxes.some(box=>!box.parentElement.hidden);
+    list.scrollTop=0;
   };
   search.onchange=event=>event.stopPropagation();
   details.ontoggle=()=>{
@@ -12969,17 +12983,20 @@ function laborStatePicker() {
       list.scrollTop=0;
     }
   };
+  const done=picker.querySelector("button");
+  done.onclick=()=>{
+    details.open=false;
+    details.querySelector("summary").focus({preventScroll:true});
+  };
   details.onkeydown=event=>{
-    if (event.key==="Escape") {
-      details.open=false;
-      details.querySelector("summary").focus();
-    }
+    if (event.key==="Escape") done.click();
   };
   document.addEventListener("pointerdown",event=>{
     if (details.open && !details.contains(event.target)) details.open=false;
   });
   picker.sync=codes=>{
     picker.codes=codes;
+    $("labor-count").textContent=codes.length+" of 5 selected";
     const summary=details.querySelector("summary");
     summary.textContent=codes.join(", ").toUpperCase();
     summary.title=codes.map(code=>usStateNames()[code]).join(", ");
@@ -13009,6 +13026,7 @@ function syncJobFlows() {
     return;
   }
   panel.codes=codes;
+  $("flow-count").textContent=codes.length+" of 5 flows selected";
   $("flow-status").textContent="";
   for (const button of panel.querySelectorAll("[data-flow]"))
     button.setAttribute("aria-pressed",String(codes.includes(button.dataset.flow)));
@@ -13213,6 +13231,7 @@ async function customInflationPreset() {
   };
   const message=text=>{document.querySelector(".chart-commands .command-result").textContent=text;};
   function render() {
+    $("basket-comparison-hint").hidden=!original.checked || sets[family].length>0;
     $("basket-original-label").textContent="Show Headline "+family.toUpperCase()+" inflation";
     const current=sets[family], query=search.value.trim().toLowerCase();
     const active=tree.contains(document.activeElement)?document.activeElement.value:null;
@@ -13304,7 +13323,10 @@ async function customInflationPreset() {
     return entry;
   }
   original.onchange=async ()=>{
-    if (!sets[family].length) return;
+    if (!sets[family].length) {
+      $("basket-comparison-hint").hidden=!original.checked;
+      return;
+    }
     panel.busy=true;
     panel.setAttribute("aria-busy","true");
     index.disabled=rate.disabled=original.disabled=tree.inert=chips.inert=true;
