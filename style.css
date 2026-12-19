@@ -2517,6 +2517,11 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
   .command-label { font-size: 14px; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
+  body[data-dashboard="genie"] .chart-section:has(
+    #inflation-builder:not([hidden]), #labor-outcomes:not([hidden]),
+    #basket-control:not([hidden]), #trend-control:not([hidden]),
+    #briefing-heading:not([hidden]) #oil-months
+  ) > .toolbar > .series-control { display: none; }
   body[data-dashboard="genie"] .range-options:has(:is(#basket-control, #trend-control):not([hidden])) { flex-wrap: wrap; }
   #trend-control { flex-basis: 100%; }
   #index-control { flex: 0 0 32%; }

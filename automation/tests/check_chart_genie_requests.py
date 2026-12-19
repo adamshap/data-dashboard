@@ -706,6 +706,19 @@ def run_case(page, case, url, *, live=False):
                     }""",preset)
                     if not state[0] or state[1] > 1:
                         return "miss", "Incorrect preset or redundant redraw", [preset, state]
+                    if case.get("hideMobilePicker"):
+                        picker = page.locator("#series-picker > summary")
+                        expected_visible = page.viewport_size["width"] > 640 and preset != "path"
+                        if picker.is_visible() != expected_visible:
+                            return "miss", "Unexpected Choose series visibility", preset
+                        if preset == "oil":
+                            page.locator("#briefing-exit").click()
+                            if not picker.is_visible():
+                                return "miss", "Choose series missing after returning to time series", preset
+                            picker.click()
+                            page.locator("#series-picker[open] .series-panel").wait_for()
+                            page.keyboard.press("Escape")
+                            page.locator("#series-picker[open]").wait_for(state="detached", timeout=3000)
             finally:
                 page.evaluate("window.draw=window.originalDraw")
         field = page.locator("#chart-command")
