@@ -2517,7 +2517,7 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
   .command-label { font-size: 14px; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
   body[data-dashboard="genie"] .chart-section:has(
-    #inflation-builder:not([hidden]), #labor-outcomes:not([hidden]),
+    #inflation-builder:not([hidden]), #labor-outcomes:not([hidden]), #job-flows:not([hidden]),
     #basket-control:not([hidden]), #trend-control:not([hidden]),
     #briefing-heading:not([hidden]) #oil-months
   ) > .toolbar > .series-control { display: none; }
@@ -2757,6 +2757,28 @@ select.dashboard-select {
   .canvas-wrap { height: 276px; }
   .canvas-wrap.scatter-active { height: clamp(312px,38.4vw,436px); }
   footer { max-width: 916px; width: calc(100% - 44px); margin-top: 38px; padding: 11px 0 16px; font-size: 11px; }
+}
+
+#job-flows {margin:6px auto 12px;max-width:840px;color:#243c52}
+.flow-options,#job-flows label {display:flex;align-items:center;gap:6px}
+.flow-options {flex-wrap:wrap;gap:6px 22px;font-size:14px}
+#job-flows select {font:inherit;color:inherit;background:white;border:1px solid #cbd7e1;border-radius:8px;padding:7px}
+#job-flows input {accent-color:#085fae;width:17px;height:17px;margin:0}
+#flow-latest {margin-left:auto;font-size:13px;color:#506477}
+#flow-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;border:0;padding:0;margin:8px 0;min-width:0}
+#flow-grid button {display:flex;align-items:center;justify-content:space-between;border:1px solid #dce4ed;background:#f6f8fb;color:#465d73;font:inherit;font-size:15px;min-height:42px;padding:6px 14px;border-radius:9px;cursor:pointer;font-variant-numeric:tabular-nums}
+#flow-grid button:hover {border-color:#085fae}
+#flow-grid button[aria-pressed=true] {background:#085fae;color:white;border-color:#085fae}
+#flow-grid strong {font-weight:600}
+.flow-key,#flow-status {font-size:13px;color:#506477}
+#flow-status:not(:empty) {display:block;margin-top:4px;color:#085fae}
+@media(max-width:640px) {
+  .flow-options {justify-content:space-between;font-size:13px;gap:5px}
+  #job-flows select {max-width:40vw;min-height:38px}
+  #flow-latest {width:100%;margin:0}
+  #flow-grid button {flex-direction:column;justify-content:center;padding:4px;font-size:14px;min-height:48px}
+  .flow-key {font-size:12px}
+  #job-flows:not([hidden]) ~ #chart-style-hint {display:none}
 }
 
 #labor-outcomes:not([hidden]) {

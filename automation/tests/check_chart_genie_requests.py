@@ -1014,6 +1014,45 @@ def run_case(page, case, url, *, live=False):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkJobFlows"):
+        grid=page.locator("#flow-grid")
+        picker=page.locator("#flow-measure")
+        transitions={"EE":170,"EU":174,"EN":178,"UE":171,"UU":175,"UN":179,"NE":172,"NU":176,"NN":180}
+        def wait_flow():
+            page.wait_for_function("!document.getElementById('flow-grid').disabled",timeout=8000)
+        def choose_flow(code):
+            grid.locator(f"button[data-flow='{code}']").click()
+            wait_flow()
+        if grid.locator("button").count()!=9:
+            return "miss","Expected the complete 3 by 3 CPS matrix",None
+        for measure in ("rate","count"):
+            picker.select_option(measure)
+            wait_flow()
+            for code,key in transitions.items():
+                choose_flow(code)
+                expected=f"lns{key}00000"+("_rate" if measure=="rate" else "")
+                if not page.evaluate("""id=>{
+                    const series=data.series.find(s=>s.id===id), line=chart.data.datasets[0];
+                    return selected.length===1 && selected[0]===id && line.seriesId===id &&
+                        line.data.at(-1)===series.rates.reported.findLast(Number.isFinite);
+                }""",expected):
+                    return "miss","CPS transition mismatch",[code,measure,page.evaluate("selected")]
+        choose_flow("UE")
+        page.locator("#flow-compare").check()
+        choose_flow("EU")
+        picker.select_option("rate")
+        wait_flow()
+        if page.evaluate("selected")!=["lns17100000_rate","lns17400000_rate"]:
+            return "miss","Changing units lost a comparison",page.evaluate("selected")
+        for code in ("NE","UN","NU","EN"):
+            choose_flow(code)
+        if page.evaluate("selected.length")!=5 or not page.locator("#flow-status").inner_text():
+            return "miss","Expected comparison limit with feedback",page.evaluate("selected")
+        choose_flow("UE")
+        if page.evaluate("selected.length")!=4 or page.locator("#flow-grid [data-flow=UE]").get_attribute("aria-pressed")!="false":
+            return "miss","Deselecting a flow left an active selection",page.evaluate("selected")
+        if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
+            return "miss","Flow matrix overflows the viewport",None
     if not problem and case.get("checkPathRemoval"):
         buttons=page.locator("#path-styles button")
         original=buttons.all_text_contents()

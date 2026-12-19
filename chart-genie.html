@@ -83,6 +83,7 @@
               <summary>Charts &amp; Tools</summary>
               <div class="command-tools-panel">
                 <h3>Interactive charts</h3>
+                <button data-preset="job-flows" type="button">Job market flows</button>
                 <button data-preset="labor-outcomes" type="button">Labor market outcomes by demographic</button>
                 <button data-preset="custom-inflation" type="button">Custom inflation</button>
                 <button data-preset="inflation" type="button" data-request="Contributions to headline CPI">CPI &amp; PCE contributions</button>
@@ -153,6 +154,19 @@
             <label class="basket-original"><input type="checkbox" id="basket-original" />Show original</label>
           </div>
           <div id="basket-chips" aria-label="Excluded categories"></div>
+        </section>
+        <section id="job-flows" aria-label="Job market flows" hidden>
+          <div class="flow-options">
+            <label>Show <select id="flow-measure">
+              <option value="rate">Transition rates</option>
+              <option value="count">People (thousands)</option>
+            </select></label>
+            <label><input type="checkbox" id="flow-compare"> Compare flows</label>
+            <span id="flow-latest"></span>
+          </div>
+          <fieldset id="flow-grid" aria-label="Previous month to current month"></fieldset>
+          <div class="flow-key"><b>E</b> Employed · <b>U</b> Unemployed · <b>N</b> Not in the labor force</div>
+          <span id="flow-status" role="status"></span>
         </section>
         <div id="labor-outcomes" hidden>
           <label>Measure

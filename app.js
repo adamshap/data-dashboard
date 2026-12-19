@@ -3622,6 +3622,7 @@ function updateContributionMenu(menu) {
   };
 }
 function draw() {
+  if (chartGenie) syncJobFlows();
   const builder=chartGenie && $("inflation-builder");
   if (builder && !builder.hidden && !builder.busy &&
       (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !builder.matchesPlot()))
@@ -3720,7 +3721,7 @@ function draw() {
     const name=document.createElement("span");name.className="series-name";
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
       (s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
-    const laborPanel=chartGenie && $("labor-outcomes");
+    const laborPanel=chartGenie && ($("job-flows") && !$("job-flows").hidden ? $("job-flows") : $("labor-outcomes"));
     const brief=laborPanel && !laborPanel.hidden && laborPanel.shortLabels?.get(s.id);
     if (brief && !chartStyles[s.id]?.chartLabel) {
       name.title=name.textContent;
@@ -12957,6 +12958,102 @@ function laborStatePicker() {
   picker.sync(["ca","tx"]);
   return picker;
 }
+// CPS matched-person flows. Rows are last month's status and columns are this month's.
+const flowStatuses={E:"Employed",U:"Unemployed",N:"Not in the labor force"};
+const flowSeries={
+  EE:"lns17000000",EU:"lns17400000",EN:"lns17800000",
+  UE:"lns17100000",UU:"lns17500000",UN:"lns17900000",
+  NE:"lns17200000",NU:"lns17600000",NN:"lns18000000",
+};
+const flowLabel=code=>code[0]+" → "+code[1];
+const flowId=(code,measure)=>flowSeries[code]+(measure==="rate"?"_rate":"");
+function syncJobFlows() {
+  const panel=$("job-flows");
+  if (!panel || panel.hidden) return;
+  const codes=selected.map(id=>panel.flowCodes.get(id));
+  if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !codes.length || codes.some(c=>!c)) {
+    panel.hidden=true;
+    return;
+  }
+  panel.codes=codes;
+  for (const button of panel.querySelectorAll("[data-flow]"))
+    button.setAttribute("aria-pressed",String(codes.includes(button.dataset.flow)));
+}
+async function jobFlowsPreset(codes=["UE"],measure="rate",compare=false) {
+  const panel=$("job-flows"),grid=$("flow-grid"),unit=$("flow-measure"),multi=$("flow-compare");
+  const entries=Object.keys(flowSeries).map(c=>[flowId(c,measure),c]);
+  const ids=codes.map(c=>flowId(c,measure));
+  const snapshot=data;
+  try { await DashboardData.ensure(snapshot,entries.map(([id])=>id)); }
+  catch {return {error:"Could not load the labor force flows.",keepChart:true};}
+  if (snapshot!==data) return {error:"Data just refreshed. Try again.",keepChart:true};
+  const series=entries.map(([id])=>snapshot.series.find(s=>s.id===id));
+  if (series.some(s=>!s?.rates?.reported)) return {error:"Some labor force flows are unavailable.",keepChart:true};
+  const latest=snapshot.dates.findLastIndex((_,i)=>series.every(s=>Number.isFinite(s.rates.reported[i])));
+  if (latest<0) return {error:"No common month for the nine flows.",keepChart:true};
+  const rate=measure==="rate";
+  const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"},()=>{
+    panel.flowCodes=new Map(entries);
+    panel.shortLabels=new Map(entries.map(([id,c])=>[id,flowLabel(c)]));
+    panel.hidden=false;
+    multi.checked=compare;
+    unit.value=measure;
+    panel.dataset.measure=measure;
+    $("flow-latest").textContent=month(snapshot.dates[latest])+" · "+(rate?"% of starting group":"Thousands of people");
+    entries.forEach(([,code],i)=>{
+      let button=grid.querySelector('[data-flow="'+code+'"]');
+      if (!button) {
+        button=document.createElement("button");
+        button.type="button";
+        button.dataset.flow=code;
+        button.append(flowLabel(code),document.createElement("strong"));
+        grid.append(button);
+      }
+      const value=series[i].rates.reported[latest];
+      const display=rate?value.toFixed(2)+"%":value.toLocaleString("en-US");
+      const description=flowStatuses[code[0]]+" → "+flowStatuses[code[1]];
+      button.title=description;
+      button.setAttribute("aria-label",description+", "+display+(rate?"":" thousand"));
+      button.firstElementChild.textContent=display;
+    });
+    async function change(next) {
+      const status=$("flow-status");
+      if (!next.length || next.length>5) {
+        status.textContent=next.length?"Compare up to five flows. Deselect one first.":"Select another flow before removing the last one.";
+        return;
+      }
+      const before=captureChartEdit();
+      grid.disabled=unit.disabled=multi.disabled=true;
+      try {
+        const reply=await jobFlowsPreset(next,unit.value,multi.checked);
+        if (reply.error) {
+          unit.value=panel.dataset.measure;
+          multi.checked=compare;
+          status.textContent=reply.error;
+        } else rememberChartEdit(before);
+      } finally {grid.disabled=unit.disabled=multi.disabled=false;}
+    }
+    unit.onchange=()=>change(panel.codes);
+    multi.onchange=()=>{
+      if (!multi.checked && panel.codes.length>1) return change(panel.codes.slice(0,1));
+      $("flow-status").textContent=multi.checked?"Select up to five flows.":"";
+    };
+    grid.onclick=event=>{
+      const code=event.target.closest("[data-flow]")?.dataset.flow;
+      if (!code || grid.disabled) return;
+      const chosen=panel.codes;
+      if (!multi.checked && chosen[0]===code) return;
+      return change(!multi.checked?[code]:chosen.includes(code)?chosen.filter(c=>c!==code):[...chosen,code]);
+    };
+    $("flow-status").textContent="";
+  });
+  if (!result.error) {
+    result.message=codes.map(c=>flowStatuses[c[0]]+" → "+flowStatuses[c[1]]).join(" · ");
+    document.querySelector(".chart-commands .command-result").textContent=result.message;
+  }
+  return result;
+}
+
 async function laborOutcomesPreset(reset=false,changedState) {
   const panel=$("labor-outcomes"), measure=$("labor-measure"), compare=$("labor-compare"), within=$("labor-within");
   if (reset) {
@@ -13287,6 +13384,7 @@ async function runChartPreset(key) {
     case "path":
       outcome=await showImpliedPath({mode:"impliedPath",months:1,futures:false});
       break;
+    case "job-flows":
     case "labor-outcomes":
     case "custom-inflation":
     case "gdp":
@@ -13296,6 +13394,7 @@ async function runChartPreset(key) {
       const previous=briefingView;
       briefingView=undefined;
       try {
+        if (key==="job-flows") outcome=await jobFlowsPreset();
         if (key==="labor-outcomes") outcome=await laborOutcomesPreset(true);
         if (key==="custom-inflation") outcome=await customInflationPreset();
         if (key==="gdp") outcome=await showContributions({action:"contributions",target:"gdp",allSubcategories:true},"replace");
@@ -15918,7 +16017,8 @@ function initChartCommands() {
       presetFile(key==="path"?"implied-path":"wti-futures");
       return;
     }
-    const ids=key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
+    const ids=key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
+      key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
       key==="inflation" ? ["cpi",...contributionBreakdowns.cpiHeadline.groups.map(g=>"cpi_contrib_headline_"+g)] :
       key==="trend" ? ["cpi","core_cpi"] : null;
     if (ids) DashboardData.ensure(data,ids).catch(()=>{});
