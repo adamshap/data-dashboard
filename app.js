@@ -12804,12 +12804,15 @@ function laborWithinOptions(compare,within,choice) {
   within.value=Array.from(within.options).some(o=>o.value===choice)?choice:"all";
 }
 function laborComparisonLines(measure,compare,within) {
-  const participation=measure==="lfp";
-  const rate=participation?"13":"23";
+  const {rate,education}={
+    lfp:{rate:"13",education:"participation"},
+    employment:{rate:"23",education:"employment_ratio"},
+    unemployment:{rate:"40",education:"unemployment"}
+  }[measure];
   const series=(group,row,sex)=>{
     if (!sex) return "lns1"+rate+row[2];
     if (group==="education")
-      return "cps_"+(participation?"participation":"employment_ratio")+"_"+sex+"_"+row[0];
+      return "cps_"+education+"_"+sex+"_"+row[0];
     return (group==="race"?"lnu0":"lns1")+rate+row[sex==="men"?3:4];
   };
   if (compare==="sex") {

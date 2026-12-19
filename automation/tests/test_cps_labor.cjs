@@ -108,7 +108,7 @@ assert.equal(misses.length,0,JSON.stringify(misses.slice(0,3)));
 vm.runInNewContext(slice("const laborComparisons=","async function laborOutcomesPreset("),context);
 const allRates=new Map(["demographics","education","labor"].flatMap(file=>
   JSON.parse(fs.readFileSync(path.join(root,file+"-data.json"))).series.map(s=>[s.id,s])));
-for (const measure of ["lfp","employment"]) {
+for (const measure of ["lfp","employment","unemployment"]) {
   for (const compare of ["sex","age","race","education"]) {
     const filters=compare==="sex"?["all","16-24","25-34","35-44","45-54","55+","25-54",
       "white","black","asian","hispanic","less_hs","high_school","some_college","college"]:["all","men","women"];
@@ -118,7 +118,7 @@ for (const measure of ["lfp","employment"]) {
       assert.equal(new Set(rates).size,lines.length);
       for (const rate of rates) {
         assert.ok(rate,measure+" "+compare+" "+within);
-        assert.match(rate.name,measure==="lfp"?/participation/i:/employment.population ratio/i);
+        assert.match(rate.name,measure==="lfp"?/participation/i:measure==="employment"?/employment.population ratio/i:/unemployment rate/i);
         assert.ok(rate.levels.some(Number.isFinite),rate.id);
       }
       assert.equal(new Set(rates.map(rate=>rate.seasonal_adjustment)).size,1);
