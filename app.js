@@ -12822,23 +12822,44 @@ function attainmentShareRequest(text,current=[]) {
   let q=text.toLowerCase().replace(/[’',]/g,"").replace(/[?.!]+$/,"").trim()
     .replace(/^(?:(?:show|plot|graph|chart|compare|display|give)(?: me)? |what(?: is|s)? |the )+/,"")
     .replace(/\bu\.s\.(?= )/g,"us").replace(/\bvs\./g,"vs").replace(/\bph\.d\.?/g,"phd")
-    .replace(/\b(?:aged? |ages? )?25(?:\+| (?:and|or) (?:over|older|above|up)| years (?:and|or) (?:over|older))(?= |$)/g,"")
-    .replace(/\s+/g," ").trim();
+    .replace(/[–—‑]/g,"-").replace(/\s+/g," ").trim();
   const since=q.match(/ (?:since|from) ((?:19|20)\d\d)$/);
   if (since) q=q.slice(0,-since[0].length);
-  const plan=(key,groups)=>({action:"briefingChart",broadTopics:groups.map(group=>"attain_"+key+(group?"_"+group:"")),type:"line",
-    ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})});
+  const byAge=/(?:^| )(?:(?:split|broken down|break down) )?by age(?: groups?| bands?)?$/;
+  const split=byAge.test(q);
+  const standard=["25_34","35_44","45_54","55_64","65_plus"];
+  const bands=[...standard,"18_24","65_74","75_plus","25_54","25_64","35_54","55_plus",
+    ...Array.from({length:10},(_,i)=>(25+i*5)+"_"+(29+i*5))];
+  const ages=split?standard:[];
+  q=q.replace(byAge,"").replace(/\b(?:aged? |ages? )?(\d{2})(?:\s*(?:-|to|through)\s*(\d{2})|\+| (?:years? )?(?:and|or) (?:over|older|above|up))(?:[ -]years?(?:[ -]olds?)?)?(?= |$)/g,
+    (_,lo,hi)=>{
+      ages.push(lo+"_"+(hi||"plus"));
+      return " #age ";
+    }).replace(/\s+/g," ").trim();
+  if (ages.some(a=>a!=="25_plus"&&!bands.includes(a)) || new Set(ages).size!==ages.length) return;
+  if (ages.length>1 && !split && !q.includes("#age vs #age") && !q.includes("#age and #age")) return;
+  q=q.replace(/#age(?: (?:vs|and|versus) #age)*/g,"").replace(/\s+/g," ").trim()
+    .replace(/ (?:for|among|of)$/,"");
+  const plan=(key,groups,ranges=ages)=>{
+    if (ranges.length*groups.length>5) return;
+    const broadTopics=(ranges.length?ranges:[""]).flatMap(age=>groups.map(group=>
+      "attain_"+key+(group?"_"+group:"")+(age&&age!=="25_plus"?"_age_"+age:"")));
+    return {action:"briefingChart",broadTopics,type:"line",
+      ...(since ? {period:[since[1]+"-01","9999-12"],openDates:[false,true]} : {})};
+  };
   // A share within each sex has a different denominator from the sex mix of graduates.
   const group="(?:women|men|females?|males?|womens|mens)";
   const cohort=new RegExp("^("+group+")(?: (?:vs|versus|and|&|compared (?:with|to)) ("+group+"))?(?= |$)");
   const toSex=word=>/^(?:wom|fem)/.test(word)?"women":"men";
   const bySex=/\b(?:by (?:sex|gender)|broken down by (?:sex|gender))$/;
-  const context=current.map(id=>id.match(/^attain_(.+?)(?:_women|_men)?$/)?.[1]);
-  if (context[0] && context.every(k=>k===context[0])) {
-    const follow=q.replace(/^(?:now |what about |about |how about |same for |for |just |only |switch to |split |break (?:it )?down )+/,"");
-    if (/^by (?:sex|gender)$/.test(follow)) return plan(context[0],["men","women"]);
+  const context=current.map(id=>id.match(/^attain_(.+?)(?:_(women|men))?(?:_age_(\d+_(?:\d+|plus)))?$/));
+  if (context[0] && context.every(m=>m?.[1]===context[0][1])) {
+    const follow=q.replace(/^(?:(?:now|what about|about|how about|same for|for|just|only|switch to|split|break (?:it )?down)(?: |$))+/,"");
+    const key=context[0][1], ranges=ages.length?ages:[...new Set(context.map(m=>m[3]||""))];
+    if (!follow && ages.length) return plan(key,[...new Set(context.map(m=>m[2]||""))],ranges);
+    if (/^by (?:sex|gender)$/.test(follow)) return plan(key,["men","women"],ranges);
     const match=follow.match(cohort);
-    if (match?.[0]===follow) return plan(context[0],[...new Set(match.slice(1).filter(Boolean).map(toSex))]);
+    if (match?.[0]===follow) return plan(key,[...new Set(match.slice(1).filter(Boolean).map(toSex))],ranges);
   }
   const share=/\b(?:share|fraction|percent|percentage|proportion|attainment|or higher|or more)\b|%/.test(q);
   let groups=[""];
@@ -12857,7 +12878,7 @@ function attainmentShareRequest(text,current=[]) {
     if (new Set(groups).size!==groups.length) return;
     q=(prefix?q.slice(prefix[0].length):q.slice(0,-suffix[0].length)).trim();
   }
-  if (!share && !groups[0]) return;
+  if (!share && !groups[0] && !ages.length) return;
   if (/^college attainment$/.test(q)) q="college degree";
   q=q.replace(/^(?:adults?|americans|people|population) /,"")
     .replace(/^(?:share|fraction|percent|percentage|proportion|%|educational attainment) (?:with |of )?/,"")

@@ -86,3 +86,29 @@ for(const text of ["share of college graduates who are women","female share of c
   assert.equal(context.attainmentShareRequest(text),undefined,text);
 assert.ok(cases.size>=20000,cases.size);
 console.log(cases.size+" distinct attainment requests matched expected series and dates.");
+const ageCases=new Set();
+const bands=["18-24","25-29","30-34","35-39","40-44","45-49","50-54","55-59","60-64","65-69","70-74","75+",
+  "25-34","35-44","45-54","55-64","65-74","65+","25-54","25-64","35-54","55+"];
+for(const band of bands) for(const people of ["adults","women","men"]) {
+  const suffix=(people==="adults"?"":people+"_")+"age_"+band.replace("-","_").replace("+","_plus");
+  for(const [key,names] of Object.entries(degrees)){
+    const series=catalog.get("attain_"+key+"_"+suffix);
+    for(let year=1995;year<=2025;year++) {
+      const value=series.levels[education.dates.indexOf(year+"-12")];
+      assert.ok(Number.isFinite(value)&&value>=0&&value<=100,series.id+" "+year);
+    }
+    for(const name of names) for(const metric of ["share","fraction","percentage","proportion"])
+      for(const verb of ["with","who have"]){
+        const sentence=metric+" of "+people+" ages "+band+" "+verb+" "+name;
+        check(sentence,key,[suffix]);
+        ageCases.add(context.requestWording(sentence));
+      }
+  }
+}
+assert.ok(ageCases.size>=20000);
+check("what about ages 35–44","doctorate",["women_age_35_44"],"",["attain_doctorate_women_age_25_34"]);
+check("split by sex","hs_only",["men_age_65_plus","women_age_65_plus"],"",["attain_hs_only_age_65_plus"]);
+for(const q of ["share of women 20-40 with a college degree","share of men 25-34 vs women 35-44 with a doctorate",
+  "unemployment rate for women ages 25-34","share of women 18-24 with college degrees by age"])
+  assert.equal(context.attainmentShareRequest(q),undefined,q);
+console.log(ageCases.size+" distinct age requests matched across "+bands.length+" age bands.");
