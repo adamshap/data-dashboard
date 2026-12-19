@@ -167,6 +167,7 @@ jobs:
           python -m unittest discover -s automation/tests -p test_chart_genie_test_plan.py
           node automation/tests/test_scatter_chart.js
           node automation/tests/test_briefing_charts.mjs
+          node automation/tests/test_attainment.cjs
           node automation/tests/test_outlook_sources.mjs
           node automation/tests/test_chart_renderer.js
           node automation/tests/test_trade_requests.mjs
