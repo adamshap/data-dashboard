@@ -1028,11 +1028,16 @@ def run_case(page, case, url, *, live=False):
             wait_flow()
         if grid.locator("button").count()!=9:
             return "miss","Expected the complete 3 by 3 CPS matrix",None
+        if page.locator("#flow-compare").count():
+            return "miss","Flow selection should work without a comparison mode",None
+        active="UE"
         for measure in ("rate","count"):
             picker.select_option(measure)
             wait_flow()
             for code,key in transitions.items():
                 choose_flow(code)
+                choose_flow(active)
+                active=code
                 expected=f"lns{key}00000"+("_rate" if measure=="rate" else "")
                 if not page.evaluate("""id=>{
                     const series=data.series.find(s=>s.id===id), line=chart.data.datasets[0];
@@ -1041,7 +1046,10 @@ def run_case(page, case, url, *, live=False):
                 }""",expected):
                     return "miss","CPS transition mismatch",[code,measure,page.evaluate("selected")]
         choose_flow("UE")
-        page.locator("#flow-compare").check()
+        choose_flow(active)
+        choose_flow("UE")
+        if page.evaluate("selected")!=["lns17100000"] or not page.locator("#flow-status").inner_text():
+            return "miss","Keep one active flow and explain how to switch",None
         choose_flow("EU")
         picker.select_option("rate")
         wait_flow()
@@ -1054,6 +1062,10 @@ def run_case(page, case, url, *, live=False):
         choose_flow("UE")
         if page.evaluate("selected.length")!=4 or page.locator("#flow-grid [data-flow=UE]").get_attribute("aria-pressed")!="false":
             return "miss","Deselecting a flow left an active selection",page.evaluate("selected")
+        page.locator("#legend .remove-series").first.click()
+        page.wait_for_function("selected.length===3")
+        if grid.locator('[aria-pressed=true]').count()!=3:
+            return "miss","Removing a legend entry left a stale flow button",None
         if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
             return "miss","Flow matrix overflows the viewport",None
     if not problem and case.get("checkPathRemoval"):

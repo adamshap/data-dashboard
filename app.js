@@ -12976,11 +12976,12 @@ function syncJobFlows() {
     return;
   }
   panel.codes=codes;
+  $("flow-status").textContent="";
   for (const button of panel.querySelectorAll("[data-flow]"))
     button.setAttribute("aria-pressed",String(codes.includes(button.dataset.flow)));
 }
-async function jobFlowsPreset(codes=["UE"],measure="rate",compare=false) {
-  const panel=$("job-flows"),grid=$("flow-grid"),unit=$("flow-measure"),multi=$("flow-compare");
+async function jobFlowsPreset(codes=["UE"],measure="rate") {
+  const panel=$("job-flows"),grid=$("flow-grid"),unit=$("flow-measure");
   const entries=Object.keys(flowSeries).map(c=>[flowId(c,measure),c]);
   const ids=codes.map(c=>flowId(c,measure));
   const snapshot=data;
@@ -12996,7 +12997,6 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",compare=false) {
     panel.flowCodes=new Map(entries);
     panel.shortLabels=new Map(entries.map(([id,c])=>[id,flowLabel(c)]));
     panel.hidden=false;
-    multi.checked=compare;
     unit.value=measure;
     panel.dataset.measure=measure;
     $("flow-latest").textContent=month(snapshot.dates[latest])+" · "+(rate?"% of starting group":"Thousands of people");
@@ -13023,29 +13023,22 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",compare=false) {
         return;
       }
       const before=captureChartEdit();
-      grid.disabled=unit.disabled=multi.disabled=true;
+      grid.disabled=unit.disabled=true;
       try {
-        const reply=await jobFlowsPreset(next,unit.value,multi.checked);
+        const reply=await jobFlowsPreset(next,unit.value);
         if (reply.error) {
           unit.value=panel.dataset.measure;
-          multi.checked=compare;
           status.textContent=reply.error;
         } else rememberChartEdit(before);
-      } finally {grid.disabled=unit.disabled=multi.disabled=false;}
+      } finally {grid.disabled=unit.disabled=false;}
     }
     unit.onchange=()=>change(panel.codes);
-    multi.onchange=()=>{
-      if (!multi.checked && panel.codes.length>1) return change(panel.codes.slice(0,1));
-      $("flow-status").textContent=multi.checked?"Select up to five flows.":"";
-    };
     grid.onclick=event=>{
       const code=event.target.closest("[data-flow]")?.dataset.flow;
       if (!code || grid.disabled) return;
       const chosen=panel.codes;
-      if (!multi.checked && chosen[0]===code) return;
-      return change(!multi.checked?[code]:chosen.includes(code)?chosen.filter(c=>c!==code):[...chosen,code]);
+      return change(chosen.includes(code)?chosen.filter(c=>c!==code):[...chosen,code]);
     };
-    $("flow-status").textContent="";
   });
   if (!result.error) {
     result.message=codes.map(c=>flowStatuses[c[0]]+" → "+flowStatuses[c[1]]).join(" · ");
