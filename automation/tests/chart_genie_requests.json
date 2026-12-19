@@ -1720,5 +1720,15 @@
   {"group":"CPS labor coverage","request":"job leavers","result":{"series":["lns13023705"]}},
   {"group":"CPS labor coverage","request":"new entrants to the labor force","result":{"series":["lns13023569"]}},
   {"group":"CPS labor coverage","request":"not in the labor force","result":{"series":["lns15000000"]}},
-  {"group":"CPS labor coverage","request":"LNU01000097","result":{"series":["lnu01000097"]}}
+  {"group":"CPS labor coverage","request":"LNU01000097","result":{"series":["lnu01000097"]}},
+  {"group":"Everyday questions and edits","request":"what was unemployment in april 2020","result":{"series":["unrate"],"message":["Apr 2020"]}},
+  {"group":"Everyday questions and edits","request":"when was unemployment lowest","result":{"series":["unrate"],"message":["Lowest shown","May 1953"]}},
+  {"group":"Everyday questions and edits","request":"what was the peak in mortgage rates","result":{"series":["mortgage_rate_30y"],"message":["Highest shown","Oct 1981"]}},
+  {"group":"Everyday questions and edits","request":"10 year vs 2 year","result":{"series":["treasury_10y","treasury_2y"]}},
+  {"group":"Everyday questions and edits","request":"mortgage rates vs 10 year","result":{"series":["mortgage_rate_30y","treasury_10y"]}},
+  {"group":"Everyday questions and edits","request":"cpi with recession shading","result":{"series":["cpi"],"message":["recession shading"]}},
+  {"group":"Everyday questions and edits","request":"index to 100","setup":["housing starts"],"result":{"analysis":{"kind":"normalizedIndex","ids":["housing_starts"]}}},
+  {"group":"Everyday questions and edits","request":"add potential","setup":["real gdp"],"result":{"series":["real_gdp","potential_gdp"]}},
+  {"group":"Everyday questions and edits","request":"title it Consumer prices","setup":["cpi"],"result":{"series":["cpi"],"title":"Consumer prices"}},
+  {"group":"Everyday questions and edits","request":"unemployment rate change from a year ago","result":{"analysis":{"kind":"difference","ids":["unrate"]}}}
 ]

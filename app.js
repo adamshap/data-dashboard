@@ -12349,6 +12349,11 @@ function chartMismatch(plan,datasets,start,dateWindow,end) {
 const genieMissKey="genie-regressions-v1";
 // Only rewrite command language. Labels, formulas and quoted strings must survive verbatim.
 function requestWording(text) {
+  // "title it Labor market tightness" means the same as the quoted form.
+  const titled=typeof text==="string" && text.trim().replace(/^(?:(?:now|ok|okay|please|pls|plz)[,.!]?\s+)+/i,"")
+    .match(/^(?:title it|call it|name it|(?:set|change) the (?:chart )?title to)\s+([^"“”=]+?)[.!]?$/i);
+  if (titled && !/^(?:font|size|bigger|smaller|bold|colou?r|left|right|cent(?:er|re)|off|nothing|blank)\b/i.test(titled[1]))
+    return 'set title to "'+titled[1].trim()+'"';
   if (typeof text!=="string" || text.length>600 || /["“”=]|\b(?:title|label|rename|called|caption|annotate|named)\b/i.test(text)) return text;
   // Remove conversational wrappers before matching dates, frequencies and local chart commands.
   const normalized=text.trim().replace(/\s+/g," ").replace(/^(?:(?:now|ok|okay|alright|all right|great|thanks|thank you|please|pls|plz)[,.!]?\s+)+(?=\S)/i,"")
@@ -12356,6 +12361,12 @@ function requestWording(text) {
     .replace(/^(?:would you mind|(?:could|can|would|will) you(?: please)?|i(?:'d| would) like you to|is it possible to)\s+(?=plot|chart|show|graph|compare|add|remove|hide|move)/i,"")
     .replace(/^show (?:me )?(?:the )?available /i,"list available ")
     .replace(/^(?:index(?:ed)?|normali[sz]ed?|rebased?) (?:it |this |them )?to (?!100\b)((?:[a-z]+ )?(?:19|20)\d\d)$/i,"index to 100 in $1")
+    .replace(/\b(?:change|difference) (?:from|vs\.?|versus|over|compared (?:with|to)) (?:a|one|the (?:past|last|previous|prior)) year(?: ago| earlier)?$/i,"12 month change")
+    .replace(/^(.*\b(?:vs\.?|versus|against|compared (?:with|to))\b.*)$/i,whole=>
+      /\b(?:inflation|expect\w*|breakeven|spf|michigan|tips|real|forward|average|ahead|swap|bund|gilt)\b/i.test(whole) ? whole :
+      // Only a bare maturity that is a whole side of the comparison ("10 year vs 2 year").
+      whole.split(/(\s+(?:vs\.?|versus|against|compared (?:with|to))\s+)/i).map(side=>
+        side.replace(/^((?:show |plot |chart |compare )?(?:me )?(?:the )?)(\d{1,2})[- ]?(?:year|yr)s?$/i,"$1$2-year Treasury")).join(""))
     .replace(/^(?:showing|pulling up|plotting|graphing|bring up|draw me|let me see|give me a graph of)\s+/i,"show ")
     .replace(/^(?:compair|comapre|comparre|comparing)\s+/i,"compare ")
     .replace(/^(?:plto|plt|polt|chrat|shwo)\s+/i,"plot ")
@@ -12709,7 +12720,8 @@ let exactNameIndex;
 const chartEditSuffix=["as (?:a )?(?:bar chart|bar graph|bars|line chart|line|levels?)","in levels?",
   "(?:a )?\\d+[- ](?:month|week|quarter|year)s? (?:moving |rolling )?average",
   "index(?:ed)? to (?:100 in )?(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) )?(?:19|20)\\d\\d",
-  "(?:year over year|12[- ]month) (?:change|growth|percent change)","(?:\\d+[- ]month|monthly|quarterly) annualized"].join("|");
+  "(?:year over year|12[- ]month) (?:change|growth|percent change)","(?:\\d+[- ]month|monthly|quarterly) annualized",
+  "with (?:nber )?recession (?:shading|bars|bands)"].join("|");
 function exactSeriesName(text) {
   if (!data?.series || !text) return;
   const fold=s=>String(s).toLowerCase().replace(/[’']/g,"'").replace(/\s+/g," ").trim();
@@ -12890,6 +12902,21 @@ async function runChartRequest(input,prepared) {
     if (shown?.error || shown?.clarification) return shown;
     return runChartRequest(text);
   }
+  if (!prepared && selected.length && !scatterView && !briefingView) {
+    // "index to 100" with no base date uses the first visible month.
+    if (/^(?:(?:normali[sz]e|index|rebase)(?: it| this| them| the chart)?(?: to 100)?|(?:show (?:it |this |them )?)?as an? index)$/i.test(text))
+      return runChartRequest("index to 100 in "+month($("start").value));
+    // "add potential" next to GDP means potential GDP, not the output gap.
+    if (/^(?:add|show|include|overlay|plot) (?:the )?(?:cbo )?potential(?: gdp| output)?$/i.test(text) &&
+        selected.some(id=>/(?:^|_)gdp$/.test(id)))
+      return runChartRequest("add real potential gdp");
+  }
+  if (!prepared && /^(?:export|download|save|get)(?: me)?(?: (?:the|this|chart|chart's|as|to|a|an|in|my))* (?:csv|data|spreadsheet|excel)(?: file)?$/i.test(text)) {
+    const button=$("csv");
+    if (!button || button.disabled || button.hidden) return {error:"CSV download is unavailable for this chart.",keepChart:true};
+    button.click();
+    return {message:"Downloaded the chart data as CSV.",keepChart:true};
+  }
   const reply=checkChartResult(await dispatchChartRequest(text,prepared),prepared);
   // "show me X" must mean the same as "X". When only the display verb stops
   // a request from resolving, use the bare request; otherwise restore the
@@ -12910,11 +12937,59 @@ async function runChartRequest(input,prepared) {
   if (split && !/^(?:show|plot|chart|graph|display)$/i.test(split[1])) {
     const first=await runChartRequest(split[1]);
     if (failed(first)) return checkChartResult(await dispatchChartRequest(text,prepared),prepared);
-    const second=await runChartRequest(split[2]);
+    const second=await runChartRequest(split[2].replace(/^with /i,"add "));
     if (failed(second)) return second;
     return {...second,message:second.message||first.message};
   }
+  // Questions about a value ("what was unemployment in April 2020", "when was
+  // unemployment lowest", "what was the peak in mortgage rates"): chart the
+  // series, then read the answer from the plotted line.
+  const question=!prepared && missed(reply) && chartValueQuestion(text);
+  if (question) {
+    const shown=await runChartRequest(question.series+(question.date ? " from "+(+question.date.slice(0,4)-2)+" to "+(+question.date.slice(0,4)+2) : " since 1900"));
+    if (failed(shown)) return checkChartResult(await dispatchChartRequest(text,prepared),prepared);
+    const answer=plottedReading(question);
+    return answer ? {...shown,message:answer} : shown;
+  }
   return reply;
+}
+const monthNumbers={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+function chartValueQuestion(text) {
+  const t=text.replace(/[?.!]+$/,"").trim();
+  const dated=t.match(/^(?:what|how high|how low|where) (?:was|were|is) (?:the )?(.+?) (?:in|during|at|for|back in) ([a-z]{3,9})\.? ((?:19|20)\d\d)$/i);
+  if (dated) {
+    const m=monthNumbers[dated[2].slice(0,3).toLowerCase()];
+    if (m) return {series:dated[1],date:dated[3]+"-"+String(m).padStart(2,"0")};
+  }
+  const when=t.match(/^when (?:was|were|did) (?:the )?(.+?) (?:at (?:its|their) |hit (?:its|their|a) |reach (?:its|their|a) )?(lowest|highest|peak|bottom|low|high|max(?:imum)?|min(?:imum)?)(?: point| level| ever| on record)?$/i);
+  if (when) return {series:when[1],extreme:/low|bottom|min/i.test(when[2]) ? "min" : "max"};
+  const what=t.match(/^(?:what (?:was|is|were)|what's) the (?:all[- ]time |record )?(peak|high|highest|max(?:imum)?|low|lowest|bottom|min(?:imum)?)(?: level| value| reading| point)? (?:in|of|for|on) (?:the )?(.+)$/i);
+  if (what) return {series:what[2],extreme:/low|bottom|min/i.test(what[1]) ? "min" : "max"};
+}
+function plottedReading({date,extreme}) {
+  if (scatterView || briefingView || treasuryCurveQuery || recessionQuery || !chart?.data.datasets.length) return;
+  const dates=visibleDates(),readings=[];
+  for (const [index,line] of chart.data.datasets.entries()) {
+    if (!chart.isDatasetVisible(index) || chartAnalysis[line.analysisIndex]?.kind==="reference") continue;
+    if (line.data.length!==dates.length) return;
+    const unit={percent:"%",pp:" pp",thousands:" thousand",ratio:"",normalized_index:""}[line.unit];
+    if (unit===undefined) return;
+    const values=line.data.map(v=>Number.isFinite(v) ? v : Number.isFinite(v?.y) ? v.y : NaN);
+    let i=-1;
+    if (date) {
+      // Quarterly lines are dated by the quarter's last month.
+      i=dates.findIndex(x=>x.d===date);
+      if (i<0) i=dates.findIndex(x=>x.d>date && x.d.slice(0,4)===date.slice(0,4) && +x.d.slice(5)-+date.slice(5)<3);
+    } else {
+      for (let j=0;j<values.length;j++)
+        if (Number.isFinite(values[j]) && (i<0 || (extreme==="min" ? values[j]<values[i] : values[j]>values[i]))) i=j;
+    }
+    if (i<0 || !Number.isFinite(values[i])) continue;
+    readings.push(line.label+" · "+chartDateLabel(dates[i].d)+" · "+Number(values[i].toFixed(2))+unit);
+  }
+  if (!readings.length) return;
+  const label=date ? "" : (extreme==="min" ? "Lowest shown" : "Highest shown")+" · ";
+  return label+readings.join(" · ");
 }
 
 async function dispatchChartRequest(input,prepared) {
