@@ -211,7 +211,7 @@
   {"group":"Tools menu","request":"AI-sensitive imports","toolSection":"Featured charts","toolButton":"AI-sensitive imports","checkDirectPreset":true,"result":{"series":["ai_sensitive_imports"]}},
   {"group":"Tools menu","request":"Compare CBO and OMB GDP growth projections","toolSection":"Featured charts","toolButton":"CBO vs. OMB GDP","checkDirectPreset":true,"result":{"projectionVintages":["CBO 2026-02","OMB FY2027"]}},
   {"group":"Market implied path","setup":["show unemployment rate"],"request":"Treasury-implied rate path","toolButton":"Treasury-implied rate path","checkDirectPreset":true,"checkPathRemoval":true,"result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
-  {"group":"Market implied path","request":"Market-implied policy path","result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
+  {"group":"Market implied path","request":"Market-implied policy path","checkPathIntervals":true,"result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
   {"group":"Market implied path","request":"Show the Treasury-implied rate path","result":{"impliedPath":"month","pathTitle":"Treasury-implied rate path"}},
   {"group":"Market implied path","setup":["fed funds path","make the first line red","make the second line dashed","title this chart Rates ahead","label the left axis Rate","hide gridlines","compare with a year ago","compare with a month ago"],"request":"set y axis from 3 to 6","checkPathEdits":true,"result":{"impliedPath":"month"}},
   {"group":"Market implied path","request":"market implied path","result":{"impliedPath":"month"}},

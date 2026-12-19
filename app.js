@@ -10616,6 +10616,38 @@ function presetFile(name) {
   request.catch(()=>{if (presetFiles.get(name)?.request===request) presetFiles.delete(name);});
   return request;
 }
+// Each horizontal step is a one-year average. The last point only closes the last step.
+function pathTooltipTitle([point]) {
+  if (point.dataset.pathMarker) return point.raw.year || "Now";
+  const start=Math.min(point.raw.x,point.dataset.data.length-2);
+  const period=start===0 ? "Next 12 months" : "Year "+(start+1)+" · Months "+(start*12+1)+"–"+((start+1)*12);
+  return ["Expected average short-term rate",period];
+}
+
+function pathStepHit(chart,event) {
+  const {x,y}=Chart.helpers.getRelativePosition(event,chart);
+  if (!chart.isPointInArea({x,y})) return [];
+  const axis=chart.scales.x;
+  // Use the step under the pointer, even when the next vertex is closer.
+  const year=Math.max(0,Math.floor(axis.getValueForPixel(x+0.5)));
+  let best=Infinity, hit;
+  for (const meta of chart.getSortedVisibleDatasetMetas()) {
+    const datasetIndex=meta.index, marker=chart.data.datasets[datasetIndex].pathMarker;
+    const first=marker ? 0 : Math.min(year,meta.data.length-2);
+    const end=marker ? meta.data.length : first+1;
+    for (let index=first;index<end;index++) {
+      const element=meta.data[index];
+      if (!element || element.skip) continue;
+      const distance=Math.hypot(marker ? element.x-x : 0,element.y-y);
+      if (distance<best || (marker && distance===best)) {
+        best=distance;
+        hit={datasetIndex,index,element};
+      }
+    }
+  }
+  return hit ? [hit] : [];
+}
+
 async function showImpliedPath(query) {
   if (pathDates(query).some(d=>d.months===0)) return {error:"Choose a comparison at least one month before the latest observation.",keepChart:true,noSuggestions:true};
   let source,sep;
@@ -10738,10 +10770,11 @@ async function showImpliedPath(query) {
     (sep?' · <a href="https://fred.stlouisfed.org/series/FEDTARMD" target="_blank" rel="noopener">FOMC year-end medians</a>':"");
   const canvas=$("treasury-curve-canvas");
   treasuryCurveChart?.destroy();
+  Chart.Interaction.modes.treasuryStep=pathStepHit;
   treasuryCurveChart=new Chart(canvas,{type:"line",plugins:[annotations,chartAxisEditPlugin],data:{labels,datasets},
     options:{animation:false,responsive:true,maintainAspectRatio:false,
       layout:{padding:{right:!direct?0:history?100:panel.clientWidth<560?84:166}},
-      interaction:{intersect:false,mode:"nearest"},
+      interaction:{intersect:false,mode:history?"nearest":"treasuryStep"},
       onClick:(event,items)=>{
         if (!items.length) return;
         const i=items[0].datasetIndex, rect=canvas.getBoundingClientRect();
@@ -10750,8 +10783,8 @@ async function showImpliedPath(query) {
       plugins:{chartAxisEdit:{view:"path"},legend:{display:!direct,
         labels:{filter:(item,data)=>!data.datasets[item.datasetIndex].hidden},
         onClick:(_,item)=>$("path-styles").querySelector('[data-path-index="'+item.datasetIndex+'"]')?.click()},tooltip:{callbacks:{
-        title:([p])=>history?p.label:p.raw.year|| (p.datasetIndex<lines.length?"Year "+Math.min(10,p.dataIndex+1):"Now"),
-        label:p=>p.dataset.label+" · "+p.parsed.y.toFixed(2)+"%"}}},
+        title:history ? ([p])=>p.label : pathTooltipTitle,
+        label:p=>(history || p.dataset.pathMarker ? "" : "As of ")+p.dataset.label+" · "+p.parsed.y.toFixed(2)+"%"}}},
       scales:applyAuxiliaryAxisStyles(applyGridlineMode({x:history?{ticks:{maxTicksLimit:9,maxRotation:0,callback:i=>labels[i].slice(0,4)}}:
         {type:"linear",grid:{display:false},min:0,max:10,title:{display:true,text:"Years ahead"},ticks:{
           stepSize:1,autoSkip:false,maxRotation:0,font:ctx=>({size:ctx.chart.width<420?10:12}),

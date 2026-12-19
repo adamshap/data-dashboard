@@ -1068,6 +1068,29 @@ def run_case(page, case, url, *, live=False):
             return "miss","Removing a legend entry left a stale flow button",None
         if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
             return "miss","Flow matrix overflows the viewport",None
+    if not problem and case.get("checkPathIntervals"):
+        mismatch=page.evaluate("""() => {
+            const plot=treasuryCurveChart, {x,y}=plot.scales;
+            const title=plot.options.plugins.tooltip.callbacks.title;
+            for (const [datasetIndex,dataset] of plot.data.datasets.entries()) {
+                for (const [index,raw] of dataset.data.entries()) {
+                    const text=title([{dataset,datasetIndex,dataIndex:index,raw}]);
+                    const start=Math.min(index,9);
+                    const period=start===0 ? "Next 12 months" :
+                        "Year "+(start+1)+" · Months "+(12*start+1)+"–"+(12*start+12);
+                    const expected=dataset.pathMarker ? (raw.year||"Now") :
+                        ["Expected average short-term rate",period];
+                    if (JSON.stringify(text)!==JSON.stringify(expected)) return [index,text,expected];
+                    if (dataset.pathMarker || index===10) continue;
+                    // Near the end of a step, the next vertex is closer in x only.
+                    const event={native:{},type:"mousemove",x:x.getPixelForValue(index+.85),y:y.getPixelForValue(raw.y)};
+                    const hit=plot.getElementsAtEventForMode(event,plot.options.interaction.mode,plot.options.interaction,false)[0];
+                    if (hit?.index!==index) return [index,hit?.index];
+                }
+            }
+        }""")
+        if mismatch:
+            return "miss","Expected each Treasury step to show its actual averaging interval",mismatch
     if not problem and case.get("checkPathRemoval"):
         buttons=page.locator("#path-styles button")
         original=buttons.all_text_contents()
