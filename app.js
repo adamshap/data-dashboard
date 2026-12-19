@@ -15569,6 +15569,10 @@ function initChartCommands() {
     buttonFor("Payrolls indexed to February 2020",""),
     buttonFor("Show gas prices",""),
     buttonFor("Texas vs California unemployment",""),
+    buttonFor("30-year mortgage rate vs. 10-year Treasury yield",""),
+    buttonFor("Job openings per unemployed worker",""),
+    buttonFor("Real wages since 2019",""),
+    buttonFor("Core CPI vs. core PCE",""),
   ]);
   const tools=panel.querySelector(".command-tools");
   tools?.addEventListener("click",async event=>{
