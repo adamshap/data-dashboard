@@ -529,19 +529,19 @@ def run_case(page, case, url, *, live=False):
         if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
         if case.get("checkLaborOutcomes"):
-            for measure, group, codes in (
-                ("employment", "age", ["24887","00089","00091","00093","24230"]),
-                ("employment", "education", ["27659","27660","27689","27662"]),
-                ("lfp", "race", ["00003","00006","32183","00009"]),
-                ("lfp", "sex", ["00001","00002"]),
-            ):
-                for name, value in (("measure", measure), ("compare", group)):
+            for measure, group, within, expected in case["checkLaborOutcomes"]:
+                for name, value in (("measure", measure), ("compare", group), ("within", within)):
                     control = page.locator("#labor-"+name)
-                    control.select_option(value)
-                    page.wait_for_function("!document.querySelector('#labor-measure').disabled")
-                expected = [("lns113" if measure=="lfp" else "lns123")+code for code in codes]
+                    if control.input_value()!=value:
+                        control.select_option(value)
+                        page.wait_for_function("!document.querySelector('#labor-measure').disabled")
                 if page.evaluate("selected") != expected or not page.locator("#labor-outcomes").is_visible():
-                    return "miss", "Labor dropdown mismatch", group
+                    return "miss", "Labor dropdown mismatch", [group,within,page.evaluate("selected")]
+                if page.viewport_size["width"]<=640:
+                    if page.locator("#legend").bounding_box()["height"]>160:
+                        return "miss", "Oversized mobile labor legend", [group,within]
+                    if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
+                        return "miss", "Mobile labor controls overflow", [group,within]
     state = """() => JSON.stringify([selected, chartRates, chartStyles, chartAnalysis,
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None

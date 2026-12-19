@@ -3652,12 +3652,19 @@ function draw() {
     const name=document.createElement("span");name.className="series-name";
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
       (s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+    const laborPanel=chartGenie && $("labor-outcomes");
+    const brief=laborPanel && !laborPanel.hidden && laborPanel.shortLabels?.get(s.id);
+    if (brief && !chartStyles[s.id]?.chartLabel) {
+      name.title=name.textContent;
+      name.textContent=brief;
+    }
     const heading=document.createElement("span");
     heading.className="series-heading";
     heading.append(name,remove);
     const controls=document.createElement("div");controls.className="series-controls";
     if (hasSeriesRates(s)) controls.append(seriesRateControl(s));
     controls.append(seriesAxisControl(s));
+    if (brief) controls.dataset.axis=axisSide(s)==="right"?"R":"L";
     chip.className="series-choice";
     chip.append(swatch,heading,controls);
     $("legend").append(chip);
@@ -12650,35 +12657,94 @@ function checkChartResult(reply,command,proof) {
   }
   return reply;
 }
+// Each row names a comparison line, the overall BLS suffix and its sex-specific pair.
+const laborComparisons={
+  age:[
+    ["16-24","16–24","24887","24885","24886"],
+    ["25-34","25–34","00089","00164","00327"],
+    ["35-44","35–44","00091","00173","00334"],
+    ["45-54","45–54","00093","00182","00341"],
+    ["55+","55+","24230","24231","24232"]
+  ],
+  race:[
+    ["white","White","00003","00004","00005"],
+    ["black","Black","00006","00007","00008"],
+    ["asian","Asian","32183","32301","32342"],
+    ["hispanic","Hispanic or Latino","00009","00010","00011"]
+  ],
+  education:[
+    ["less_hs","Less than high school","27659"],
+    ["high_school","High school only","27660"],
+    ["some_college","Some college or associate degree","27689"],
+    ["college","Bachelor’s or higher","27662"]
+  ]
+};
+function laborWithinOptions(compare,within,choice) {
+  within.replaceChildren(new Option("Everyone","all"));
+  if (compare==="sex") {
+    for (const [group,title] of [["age","Age"],["race","Race and ethnicity"],["education","Education (ages 25+)"]]) {
+      const section=document.createElement("optgroup");
+      section.label=title;
+      for (const [value,label] of laborComparisons[group])
+        section.append(new Option(group==="age"?"Ages "+label:label,value));
+      if (group==="age") section.append(new Option("Ages 25–54","25-54"));
+      within.append(section);
+    }
+  } else within.append(new Option("Men","men"),new Option("Women","women"));
+  within.value=Array.from(within.options).some(o=>o.value===choice)?choice:"all";
+}
+function laborComparisonLines(measure,compare,within) {
+  const participation=measure==="lfp";
+  const rate=participation?"13":"23";
+  const series=(group,row,sex)=>{
+    if (!sex) return "lns1"+rate+row[2];
+    if (group==="education")
+      return "cps_"+(participation?"participation":"employment_ratio")+"_"+sex+"_"+row[0];
+    return (group==="race"?"lnu0":"lns1")+rate+row[sex==="men"?3:4];
+  };
+  if (compare==="sex") {
+    let group="age", row=["all","",null,"00001","00002"];
+    if (within==="25-54") row=[within,"",null,"00061","00062"];
+    else if (within!=="all") {
+      group=Object.keys(laborComparisons).find(g=>laborComparisons[g].some(r=>r[0]===within));
+      row=laborComparisons[group].find(r=>r[0]===within);
+    }
+    return [[series(group,row,"men"),"Men"],[series(group,row,"women"),"Women"]];
+  }
+  return laborComparisons[compare].map(row=>[series(compare,row,within==="all"?null:within),row[1]]);
+}
 async function laborOutcomesPreset(reset=false) {
-  const panel=$("labor-outcomes"), measure=$("labor-measure"), compare=$("labor-compare");
+  const panel=$("labor-outcomes"), measure=$("labor-measure"), compare=$("labor-compare"), within=$("labor-within");
   if (reset) {
     measure.value="lfp";
     compare.value="sex";
   }
-  const groups={
-    sex:["00001","00002"],
-    age:["24887","00089","00091","00093","24230"],
-    race:["00003","00006","32183","00009"],
-    education:["27659","27660","27689","27662"]
-  };
-  const ids=groups[compare.value].map(code=>(measure.value==="lfp"?"lns113":"lns123")+code);
+  if (reset || panel.dataset.compare!==compare.value)
+    laborWithinOptions(compare.value,within,reset?"all":within.value);
+  const lines=laborComparisonLines(measure.value,compare.value,within.value);
+  const ids=lines.map(([id])=>id);
   const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"});
   if (!result.error) {
     panel.dataset.ids=ids.join();
     panel.hidden=false;
     panel.dataset.measure=measure.value;
     panel.dataset.compare=compare.value;
+    panel.dataset.within=within.value;
+    panel.classList.toggle("long-filter",within.selectedOptions[0].text.length>16);
+    panel.shortLabels=new Map(lines);
+    $("labor-adjustment").hidden=!seriesWithIds(ids).some(s=>s.seasonal_adjustment==="NSA");
+    draw();
     panel.onchange=async ()=>{
-      measure.disabled=compare.disabled=true;
+      measure.disabled=compare.disabled=within.disabled=true;
       try {
         const reply=await laborOutcomesPreset();
         if (reply.error) {
           measure.value=panel.dataset.measure;
           compare.value=panel.dataset.compare;
+          laborWithinOptions(compare.value,within,panel.dataset.within);
         }
         document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
-      } finally {measure.disabled=compare.disabled=false;}
+      } finally {measure.disabled=compare.disabled=within.disabled=false;}
     };
   }
   return result;

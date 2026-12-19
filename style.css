@@ -2771,5 +2771,34 @@ select.dashboard-select {
   padding:8px;
 }
 @media (max-width:640px) {
-  #labor-outcomes label { width:100%; }
+  #labor-outcomes:not([hidden]) {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+  }
+  #labor-outcomes label:first-child,
+  #labor-outcomes.long-filter label { grid-column:1/-1; }
+  #labor-outcomes select { padding:7px 4px; }
+  body[data-dashboard="genie"] #legend > .series-choice:has([data-axis]) {
+    grid-template-columns:16px minmax(0,1fr) 28px;
+    align-items:center;
+    min-height:32px;
+  }
+  #legend .series-controls[data-axis] { grid-column:3; grid-row:1; position:relative; }
+  #legend .series-controls[data-axis]::before {
+    content:attr(data-axis);
+    position:absolute;
+    color:#526b79;
+    font-size:12px;
+  }
+  #legend [data-axis] .series-select { width:28px; min-height:32px; }
+  #legend [data-axis] .series-select span { display:none; }
+  body[data-dashboard="genie"] #labor-outcomes:is([data-compare="education"],[data-compare="race"]):not([hidden]) ~ .chart-legend-row #legend {
+    grid-template-columns:minmax(0,1fr);
+    gap:1px;
+  }
+  #labor-outcomes:not([hidden]) ~ #chart-style-hint { display:none; }
 }
+
+#labor-adjustment { grid-column:1/-1; align-self:end; color:#526b79; }
+@media (min-width:641px) { #labor-outcomes select { max-width:300px; } }

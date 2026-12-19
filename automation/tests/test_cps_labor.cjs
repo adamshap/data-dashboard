@@ -103,3 +103,25 @@ for(const id of Object.keys(national))assert.ok(covered.has(id),id);
 for(const bad of ["multiple jobholders","job leavers rate","population women 65+","unemployment Texas 65+","lfp of men by race"])
   assert.equal(context.cpsLaborRequest(bad,[],catalog),undefined,bad);
 assert.equal(misses.length,0,JSON.stringify(misses.slice(0,3)));
+
+// Every labor preset configuration must select complete, comparable monthly rates.
+vm.runInNewContext(slice("const laborComparisons=","async function laborOutcomesPreset("),context);
+const allRates=new Map(["demographics","education","labor"].flatMap(file=>
+  JSON.parse(fs.readFileSync(path.join(root,file+"-data.json"))).series.map(s=>[s.id,s])));
+for (const measure of ["lfp","employment"]) {
+  for (const compare of ["sex","age","race","education"]) {
+    const filters=compare==="sex"?["all","16-24","25-34","35-44","45-54","55+","25-54",
+      "white","black","asian","hispanic","less_hs","high_school","some_college","college"]:["all","men","women"];
+    for (const within of filters) {
+      const lines=context.laborComparisonLines(measure,compare,within);
+      const rates=lines.map(([id])=>allRates.get(id));
+      assert.equal(new Set(rates).size,lines.length);
+      for (const rate of rates) {
+        assert.ok(rate,measure+" "+compare+" "+within);
+        assert.match(rate.name,measure==="lfp"?/participation/i:/employment.population ratio/i);
+        assert.ok(rate.levels.some(Number.isFinite),rate.id);
+      }
+      assert.equal(new Set(rates.map(rate=>rate.seasonal_adjustment)).size,1);
+    }
+  }
+}
