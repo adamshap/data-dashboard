@@ -543,6 +543,11 @@ def run_case(page, case, url, *, live=False):
         if summary.inner_text().strip() != "Charts & Tools":
             return "miss", "Unexpected preset menu label", summary.inner_text()
         summary.click()
+        if section := case.get("toolSection"):
+            button = page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True)
+            heading = button.locator("xpath=preceding-sibling::h3[1]").inner_text().strip()
+            if heading != section:
+                return "miss", "Unexpected chart section", heading
         if case.get("checkDirectPreset"):
             page.evaluate("""() => {
                 window.presetSearchCalls=[];
