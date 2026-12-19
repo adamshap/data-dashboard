@@ -543,6 +543,9 @@ def run_case(page, case, url, *, live=False):
         if summary.inner_text().strip() != "Charts & Tools":
             return "miss", "Unexpected preset menu label", summary.inner_text()
         summary.click()
+        headings = page.locator(".command-tools-panel h3").all_text_contents()
+        if headings != ["Interactive charts", "Calculators", "Featured charts"]:
+            return "miss", "Unexpected chart menu order", headings
         if section := case.get("toolSection"):
             button = page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True)
             heading = button.locator("xpath=preceding-sibling::h3[1]").inner_text().strip()

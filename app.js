@@ -13171,7 +13171,7 @@ function attainmentShareRequest(text,current=[]) {
   const stateNames=usStateNames();
   const lookupState=attainmentShareRequest.lookupState ||= new Map(Object.entries(stateNames)
     .flatMap(([code,name])=>[[name.toLowerCase(),code],[code,code]]));
-  const statePattern=attainmentShareRequest.statePattern ||= new RegExp("\\b("+
+  const statePattern=attainmentShareRequest.statePattern ||= new RegExp("\\b(?:"+
     [...lookupState.keys()].filter(name=>name.length>2).sort((a,b)=>b.length-a.length).join("|")+
     "|dc|(?<=in |vs |for |and |about )[a-z]{2})\\b","g");
   q=q.replace(/\bwashington d\.?c\.?/g,"district of columbia")
