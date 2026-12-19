@@ -430,6 +430,90 @@ def check_stack_drag(page):
         return "Reset did not restore the default contribution order"
 
 
+def check_inflation_builder(page):
+    panel = page.locator("#inflation-builder")
+    tree = panel.locator("#basket-tree")
+    menu = panel.locator("#basket-choices summary")
+
+    def ready():
+        page.wait_for_function("document.querySelector('#inflation-builder').getAttribute('aria-busy') === 'false'")
+
+    def choose(code):
+        tree.locator(f'input[value="{code}"]').first.click()
+        ready()
+
+    def change(name, value):
+        panel.locator("#basket-"+name).select_option(value)
+        ready()
+
+    def basket(kind, ids, rate="year"):
+        return page.evaluate("""([kind,ids,rate])=>{
+            const e=chartAnalysis[0], line=chart.data.datasets[0];
+            return e?.kind===kind+"Exclusion" && JSON.stringify(e.basketCategories)===JSON.stringify(ids)
+              && e.exclusionRate===rate && line?.data.some(Number.isFinite);
+        }""", [kind, ids, rate])
+
+    def clear():
+        panel.get_by_role("button", name="Clear all", exact=True).click()
+        ready()
+
+    menu.click()
+    for key in (2, 3, 4):
+        tree.locator(f'[data-branch="{key}"]').click()
+    if not tree.locator('input[value="12"]').last.is_visible():
+        return "Used vehicles missing under motor vehicles"
+    panel.locator("#basket-search").fill("used cars")
+    if "Motor vehicles and parts" not in tree.inner_text():
+        return "Missing PCE category path"
+    choose(12)
+    panel.locator("#basket-search").fill("health care")
+    choose(172)
+    if not basket("pce", [12, 172]):
+        return "Wrong PCE basket"
+    panel.locator("#basket-done").click()
+    change("rate","three")
+    if not basket("pce", [12, 172], "three"):
+        return "PCE selections lost on rate change"
+    change("rate","year")
+    menu.click()
+    choose(375)
+    if not basket("pce",[172,375]) or not tree.locator('input[value="12"]').first.is_disabled():
+        return "Nested PCE exclusions were counted twice"
+    panel.locator("#basket-done").click()
+    change("index","cpi")
+    if not basket("cpi",[]):
+        return "CPI did not start with the unadjusted headline"
+    menu.click()
+    choose("cpi_detail_seta02")
+    choose("cpi_detail_sam")
+    if not basket("cpi",["cpi_detail_seta02","cpi_detail_sam"]):
+        return "Wrong CPI basket"
+    choose("cpi_detail_sam")
+    if not basket("cpi",["cpi_detail_seta02"]):
+        return "CPI checkbox could not restore medical care"
+    choose("cpi_detail_sam")
+    choose("cpi_detail_sacl1e")
+    if not panel.locator("#basket-warning").inner_text() or not basket("cpi",["cpi_detail_seta02","cpi_detail_sam"]):
+        return "Unverified CPI overlap changed the chart"
+    panel.locator("#basket-done").click()
+    clear()
+    menu.click()
+    choose("cpi_detail_sacl1e")
+    if not basket("cpi",["cpi_detail_sacl1e"]):
+        return "CPI core goods unavailable"
+    panel.locator("#basket-done").click()
+    change("index","pce")
+    if not basket("pce",[172,375]):
+        return "Index switch lost the PCE basket"
+    panel.get_by_role("button",name="Restore Core goods",exact=True).click()
+    ready()
+    if not basket("pce",[172]):
+        return "Could not restore a single category"
+    clear()
+    if page.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
+        return "Custom inflation overflow"
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -570,6 +654,10 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if case.get("checkInflationBuilder"):
+            problem = check_inflation_builder(page)
+            if problem:
+                return "miss", problem, page.locator(".command-result").inner_text()
         if case.get("checkLaborOutcomes"):
             saved_states = ["ca", "tx"]
             for measure, group, within, expected in case["checkLaborOutcomes"]:
