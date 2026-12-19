@@ -196,6 +196,21 @@ export function isProjectionRequest(text) {
     /\b(?:cbo|omb|budget office|management and budget|budget)\b/i.test(text);
 }
 
+// Use the newest available GDP growth vintage for each agency independently.
+export async function latestGdpComparison() {
+  const index=await readFile("index.json");
+  const items=await Promise.all(["cbo","omb"].map(async agency=>{
+    const releases=Object.keys(index).filter(key=>key.startsWith(agency+"-")).sort().reverse();
+    for (const vintage of releases.slice(0,6)) {
+      const found=candidates(await archive(index,vintage),vintage,"gdp growth");
+      if (found.length===1) return found[0];
+      if (found.length) break;
+    }
+    throw Error("No unique GDP growth projection for "+agency);
+  }));
+  return {items,add:false};
+}
+
 export async function resolve(text, choices) {
   const agencies = [...new Set([...text.matchAll(agencyPattern)].map(match=>agencyCode(match[0])))];
   const subject = projectionSubject(text);

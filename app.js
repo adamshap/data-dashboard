@@ -11700,7 +11700,7 @@ async function prepareChartRequests() {
 // After the first chart is up, and again after each data refresh, use idle time
 // to load the request parser and build the name index, so a request does not
 // wait for them.
-let chartRequestWarmup=false, chartParserWarm=false;
+let chartRequestWarmup=false, chartParserWarm=false, presetLoading=false;
 function warmChartRequests() {
   if (!chartGenie || typeof requestIdleCallback!=="function" || chartRequestWarmup) return;
   if (!chartParserWarm) {chartParserWarm=true;parserCall("warm").catch(()=>{});}
@@ -11709,6 +11709,7 @@ function warmChartRequests() {
     ? scheduler.postTask(()=>step(),{priority:"background"})
     : requestIdleCallback(step,{timeout:250});
   function step(deadline) {
+    if (presetLoading) {setTimeout(schedule,80);return;}
     // Idle deadlines may be long on a still page. Bound each slice independently.
     const end=performance.now()+Math.min(6,Math.max(1,(deadline?.timeRemaining() ?? 7)-1));
     let done=true;
@@ -12599,9 +12600,59 @@ function checkChartResult(reply,command,proof) {
   }
   return reply;
 }
+// Presets have known operands. Keep them independent of the search indexes
+// and parser, while sharing chart renderers, feedback and calculator handling.
+async function runChartPreset(key) {
+  if (!data) return {error:"Chart data is still loading. Try again.",keepChart:true};
+  const before=captureChartEdit();
+  let outcome;
+  switch (key) {
+    case "trend":
+      return executeBriefing({kind:"headline",family:"cpi",end:null,years:["2016","2019"],only:null},
+        await briefingModule(),{newChart:true});
+    case "forecast":
+      return executeBriefing({kind:"spfOutlook"},await briefingModule(),{newChart:true});
+    case "oil":
+      return executeBriefing({kind:"oilCurve"},await briefingModule(),{newChart:true});
+    case "histogram":
+      return showChicagoHistogram({requestedEdition:"final"});
+    case "path":
+      outcome=await showImpliedPath({mode:"impliedPath",months:1,futures:false});
+      break;
+    case "gdp":
+    case "inflation":
+    case "budget":
+    case "imports": {
+      const previous=briefingView;
+      briefingView=undefined;
+      try {
+        if (key==="gdp") outcome=await showContributions({action:"contributions",target:"gdp",allSubcategories:true},"replace");
+        if (key==="inflation") outcome=await showContributions({action:"contributions",target:"cpiHeadline"},"replace");
+        if (key==="budget") outcome=await plotBudgetProjection("",{gdpPreset:true});
+        if (key==="imports") {
+          const item=data.series.find(s=>s.id==="ai_sensitive_imports");
+          if (item && await changeSelection([item.id],{newChart:true,standalone:true})) {
+            draw();renderSources();
+            outcome={message:"Showing "+legendSeriesName(item)+"."};
+          } else outcome={error:"Could not load AI-sensitive imports.",keepChart:true};
+        }
+      } finally {
+        if (!outcome || outcome.error) briefingView=previous;
+      }
+      if (!outcome.error) {
+        if (scatterView) {scatterView=undefined;displayedScatter=undefined;draw();}
+        if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
+      }
+      break;
+    }
+    default: return {error:"Unknown preset chart.",keepChart:true};
+  }
+  if (!outcome.error) rememberChartEdit(before);
+  return outcome;
+}
 async function runChartCommand(input,prepared) {
   const previousCalculator=calculatorView;
-  const outcome=await runChartRequest(input,prepared);
+  const outcome=prepared?.action==="preset" ? await runChartPreset(prepared.key) : await runChartRequest(input,prepared);
   if (previousCalculator && calculatorView===previousCalculator && outcome &&
       !outcome.error && !outcome.clarification && !outcome.completion && !outcome.stylePrompt &&
       !outcome.showHelp && !outcome.links) closeCalculator();
@@ -13474,34 +13525,15 @@ async function chicagoLaborRequest(input,{restoreStyle=false}={}) {
   const named=input.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ .,-]+['’]?((?:20)?\d\d)\b/i);
   const period=m?.[0] || (named && (named[2].length===2?"20":"")+named[2]+"-"+String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0"));
   if (histogram) {
-    try {
-      const history=await DashboardData.download("assets/chicago-fed-labor-probabilities.json","no-store");
-      const requestedEdition=explicitEdition || activeHistogram?.edition || chicagoLaborForecastEdition;
-      const bareMonth=(!period && input.match(new RegExp("\\b("+monthName+")\\b","i")))?.[1];
-      const monthNumber=bareMonth && String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"]
+    const requestedEdition=explicitEdition || activeHistogram?.edition || chicagoLaborForecastEdition;
+    const bareMonth=(!period && input.match(new RegExp("\\b("+monthName+")\\b","i")))?.[1];
+    const monthNumber=bareMonth && String(["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"]
         .indexOf(bareMonth.slice(0,3).toLowerCase())+1).padStart(2,"0");
-      const prior=followup && /\b(?:previous|prior|last) month\b/i.test(followup[1])
+    const prior=followup && /\b(?:previous|prior|last) month\b/i.test(followup[1])
         ? new Date(Date.UTC(Number(activeHistogram.date.slice(0,4)),Number(activeHistogram.date.slice(5))-2,1)).toISOString().slice(0,7)
         : null;
-      const sameMonth=followup && /^(?:advance|final|revised)$/i.test(followup[1]) ? activeHistogram.date : null;
-      const date=period || prior || sameMonth || Object.keys(history).sort().reverse().find(date=>
-        (!monthNumber || date.endsWith("-"+monthNumber)) && (!requestedEdition || history[date][requestedEdition]));
-      const releases=history[date];
-      const edition=requestedEdition || (releases?.final ? "final" : releases?.advance ? "advance" : "revised");
-      const bins=releases?.[edition];
-      if (!bins?.length) return {error:"No published "+edition+" probability histogram is available"+(date?" for "+month(date):bareMonth?" for "+bareMonth:"")+".",keepChart:true};
-      const model={kind:"unemploymentHistogram",title:"Unemployment rate forecast probabilities",
-        subtitle:month(date)+" · "+edition[0].toUpperCase()+edition.slice(1)+" release",date,edition,bins,
-        note:"The bars show the published probabilities for changes from the last reported BLS unemployment rate.",
-        source:"Federal Reserve Bank of Chicago · Labor Market Indicators"};
-      const engine=await briefingModule();
-      chicagoLaborForecastEdition=edition;
-      displayBriefingHistogram(model,engine,restoreStyle);
-      return {message:model.title+" · "+model.subtitle+".",links:[["Chicago Fed release",chicagoLaborSource]],keepChart:true};
-    } catch (error) {
-      console.error("Chicago Fed forecast probabilities unavailable",error);
-      return {error:"The Chicago Fed forecast probabilities couldn’t be loaded.",keepChart:true,downloadFailed:true};
-    }
+    const sameMonth=followup && /^(?:advance|final|revised)$/i.test(followup[1]) ? activeHistogram.date : null;
+    return showChicagoHistogram({requestedEdition,period,prior,sameMonth,monthNumber,bareMonth,restoreStyle});
   }
   const editions=["advance","final","revised"];
   const edition=explicitEdition || editions.filter(type=>data.series.some(item=>item.id==="cflmi_ur_"+type+"_50"))
@@ -13531,6 +13563,28 @@ async function chicagoLaborRequest(input,{restoreStyle=false}={}) {
   return {message:"Showing the Chicago Fed "+edition+" unemployment forecast"+(one?".":" at the 16th, 25th, 50th, 75th, and 84th percentiles.")};
 }
 
+async function showChicagoHistogram({requestedEdition,period,prior,sameMonth,monthNumber,bareMonth,restoreStyle}) {
+  try {
+    const history=await DashboardData.download("assets/chicago-fed-labor-probabilities.json","no-store");
+    const date=period || prior || sameMonth || Object.keys(history).sort().reverse().find(date=>
+      (!monthNumber || date.endsWith("-"+monthNumber)) && (!requestedEdition || history[date][requestedEdition]));
+    const releases=history[date];
+    const edition=requestedEdition || (releases?.final ? "final" : releases?.advance ? "advance" : "revised");
+    const bins=releases?.[edition];
+    if (!bins?.length) return {error:"No published "+edition+" probability histogram is available"+(date?" for "+month(date):bareMonth?" for "+bareMonth:"")+".",keepChart:true};
+    const model={kind:"unemploymentHistogram",title:"Unemployment rate forecast probabilities",
+      subtitle:month(date)+" · "+edition[0].toUpperCase()+edition.slice(1)+" release",date,edition,bins,
+      note:"The bars show the published probabilities for changes from the last reported BLS unemployment rate.",
+      source:"Federal Reserve Bank of Chicago · Labor Market Indicators"};
+    const engine=await briefingModule();
+    chicagoLaborForecastEdition=edition;
+    displayBriefingHistogram(model,engine,restoreStyle);
+    return {message:model.title+" · "+model.subtitle+".",links:[["Chicago Fed release",chicagoLaborSource]],keepChart:true};
+  } catch (error) {
+    console.error("Chicago Fed forecast probabilities unavailable",error);
+    return {error:"The Chicago Fed forecast probabilities couldn’t be loaded.",keepChart:true,downloadFailed:true};
+  }
+}
 function displayBriefingHistogram(model,engine,restoreStyle) {
   scatterView=undefined;displayedScatter=undefined;
   if (treasuryCurveQuery || recessionQuery) showPrimaryChart();
@@ -13539,11 +13593,11 @@ function displayBriefingHistogram(model,engine,restoreStyle) {
   draw();
 }
 
-async function plotBudgetProjection(input) {
+async function plotBudgetProjection(input,{gdpPreset=false}={}) {
   const engine=await budgetProjections();
-  if (!engine.isProjectionRequest(input)) return null;
+  if (!gdpPreset && !engine.isProjectionRequest(input)) return null;
   try {
-    const result=await engine.resolve(input,commandChoiceOverrides);
+    const result=gdpPreset ? await engine.latestGdpComparison() : await engine.resolve(input,commandChoiceOverrides);
     if (result.error) return result;
     const incoming=engine.snapshot(result.items).snapshot.series;
     const next=result.add ? [...new Set([...selected,...incoming.map(item=>item.id)])] : incoming.map(item=>item.id);
@@ -15024,7 +15078,11 @@ function initChartCommands() {
     pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
     correctableEdit=undefined;
     const draft=input.value;
-    await submitCommands([request]);
+    const preset=button.dataset.preset;
+    const commands=preset ? new Map([[request,{action:"preset",key:preset}]]) : undefined;
+    presetLoading=Boolean(preset);
+    try {await submitCommands([request],undefined,commands);}
+    finally {presetLoading=false;}
     input.value=draft;
     syncPrediction();
   });

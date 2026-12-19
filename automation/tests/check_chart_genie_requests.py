@@ -507,9 +507,23 @@ def run_case(page, case, url, *, live=False):
         if summary.inner_text().strip() != "Charts & Tools":
             return "miss", "Unexpected preset menu label", summary.inner_text()
         summary.click()
+        if case.get("checkDirectPreset"):
+            page.evaluate("""() => {
+                window.presetSearchCalls=[];
+                window.presetOriginals={interpretChartGenie,prepareChartRequests};
+                for (const [name,fn] of Object.entries(window.presetOriginals))
+                    window[name]=(...args)=>{window.presetSearchCalls.push(name);return fn(...args)};
+            }""")
         page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
+        if case.get("checkDirectPreset"):
+            calls=page.evaluate("""() => {
+                Object.assign(window,window.presetOriginals);
+                return window.presetSearchCalls;
+            }""")
+            if calls:
+                return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
     state = """() => JSON.stringify([selected, chartRates, chartStyles, chartAnalysis,
