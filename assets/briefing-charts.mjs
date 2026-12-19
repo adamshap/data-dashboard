@@ -354,7 +354,7 @@ export function mount(canvas,model,redraw,plot) {
   function panel(target,i) {
     const config=horizonPanel(model,i);
     const values=model.groups[i].values;
-    const readings=model.labels.map((label,j)=>label+" "+values[j].toFixed(2)+"%");
+    const readings=model.labels.map((label,j)=>label+" "+values[j].toFixed(1)+"%");
     target.setAttribute("aria-label",config.data.datasets[0].label+". "+model.subtitle+". "+readings.join(", "));
     return config;
   }
@@ -412,7 +412,7 @@ export function horizonPanel(model,index) {
         font:{family:"Source Sans, sans-serif",weight:600,size:16},padding:{top:6,bottom:14}},
       legend:{display:false},briefingLabels:{enabled:true,panel:true},
       tooltip:{callbacks:{title:([point])=>model.labels[point.dataIndex],
-        label:({parsed})=>parsed.y.toFixed(2)+"%"}}
+        label:({parsed})=>parsed.y.toFixed(1)+"%"}}
     },
     scales:{
       x:{grid:{display:false},ticks:{autoSkip:false,maxRotation:0,padding:3,color:"#49636d",
@@ -540,7 +540,7 @@ function outlookConfig(model,exporting) {
         if (!compact) {
           ctx.font='600 '+(chart.width<700?10:12*scale)+'px "Source Sans", sans-serif';
           ctx.fillStyle=barColors[i];
-          ctx.fillText(f.estimate.toFixed(2),bar.x,Math.min(top,bar.y)-7*scale);
+          ctx.fillText(f.estimate.toFixed(1),bar.x,Math.min(top,bar.y)-7*scale);
         }
       }));
       ctx.restore();
@@ -556,13 +556,13 @@ function outlookConfig(model,exporting) {
         tooltip:{filter:p=>number(p.raw),callbacks:{
           title:([p])=>p.dataIndex<boundary?monthLabel(model.dates[p.dataIndex]):model.sourceKey==="spf"?model.date+" SPF":model.barTitle,
           label:p=>{
-            if (p.datasetIndex<count) return p.dataset.label+"  "+p.parsed.y.toFixed(2)+"%";
+            if (p.datasetIndex<count) return p.dataset.label+"  "+p.parsed.y.toFixed(1)+"%";
             const n=p.datasetIndex-count,bar=model.bars[n],j=model.terms.findIndex((_,j)=>slot(n,j)===p.dataIndex);
             const f=bar.forecasts[j];
-            const value=bar.label+" · "+(model.sourceKey==="spf" && f.period || model.terms[j])+"  "+f.estimate.toFixed(2)+"%";
+            const value=bar.label+" · "+(model.sourceKey==="spf" && f.period || model.terms[j])+"  "+f.estimate.toFixed(1)+"%";
             if (model.sourceKey!=="spf") return [value,(model.sourceKey==="model"?"Through ":"")+monthLabel(f.period)];
             return [value,
-              "25th–75th  "+f.p25.toFixed(2)+"–"+f.p75.toFixed(2)+"%","Responses  "+f.n];
+              "25th–75th  "+f.p25.toFixed(1)+"–"+f.p75.toFixed(1)+"%","Responses  "+f.n];
           }
         }}},
       scales:{x:{offset:true,grid:{display:false},afterBuildTicks(s) {
@@ -588,10 +588,10 @@ function spfDifferenceConfig(model,exporting) {
       maxBarThickness:exporting?300:100,borderRadius:3}]},
     options:{responsive:!exporting,maintainAspectRatio:false,animation:false,devicePixelRatio:exporting?1:undefined,
       layout:{padding:{top:exporting?24:12,bottom:5,left:8,right:12}},
-      plugins:{legend:{display:false},briefingLabels:{enabled:true,exporting,panel:true,decimals:2,unit:" pp"},
+      plugins:{legend:{display:false},briefingLabels:{enabled:true,exporting,panel:true,decimals:1,unit:" pp"},
         tooltip:{callbacks:{label:({parsed,dataIndex})=>{
           const [a,b]=model.bars[dataIndex].forecasts[0].components;
-          return [parsed.y.toFixed(2)+" pp",first+"Y "+a.toFixed(2)+"% · "+second+"Y "+b.toFixed(2)+"%"];
+          return [parsed.y.toFixed(1)+" pp",first+"Y "+a.toFixed(1)+"% · "+second+"Y "+b.toFixed(1)+"%"];
         }}}},
       scales:{x:{grid:{display:false},ticks:{font}},y:{beginAtZero:true,grace:"22%",
         ticks:{callback:value=>value+" pp",font},
@@ -618,7 +618,7 @@ export function configuration(model,exporting=false) {
         tooltip:{callbacks:{label:p=>{
           const c=model.curves[p.datasetIndex],j=p.dataIndex-(multi?c.offset-1:0);
           return (multi?c.through+" · "+monthLabel(c.points[j][0])+" · ":"WTI: ")+
-            (c.estimated?"≈ $":"$")+p.parsed.y.toFixed(c.estimated?1:2);
+            (c.estimated?"≈ $":"$")+p.parsed.y.toFixed(1);
         }}}},
       scales:{x:{grid:{display:false},ticks:{font:{size},maxRotation:45,callback(i){
         if (multi) return labels[i];
@@ -659,7 +659,7 @@ export function configuration(model,exporting=false) {
     interaction:{mode:"nearest",intersect:false},
     plugins:{legend:{display:!bar,labels:{usePointStyle:true,boxWidth:exporting?38:24,font:{size:exporting?29:13}}},
       briefingLabels:{enabled:bar,exporting},briefingRecessions:{flags:bar?null:model.recessions},
-      tooltip:{callbacks:{label:({dataset,parsed})=>dataset.label+": "+parsed.y.toFixed(2)+"%"}}},
+      tooltip:{callbacks:{label:({dataset,parsed})=>dataset.label+": "+parsed.y.toFixed(1)+"%"}}},
     scales:{x:{grid:{display:false},afterBuildTicks(scale){
       if(multiYear) {
         const stride=scale.chart.width<550?2:1;

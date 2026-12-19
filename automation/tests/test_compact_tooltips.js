@@ -3,7 +3,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const root=path.join(__dirname,'../..'),source=fs.readFileSync(path.join(root,'app.js'),'utf8');
 for(const [file,laborView,spendingView] of [['data.json',false,false],['spending-data.json',false,true],['labor-data.json',true,false]]){
  const data=JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
- const ctx=vm.createContext({data,laborView,spendingView,selected:[],chartRates:{},chartAxes:{},format:v=>v==null?'—':v.toFixed(2),$:()=>({value:'series'})});
+ const ctx=vm.createContext({data,laborView,spendingView,selected:[],chartRates:{},chartAxes:{},$:()=>({value:'series'})});
+ const display=source.slice(source.indexOf('const tenthDisplay ='),source.indexOf('\n',source.indexOf('const format = v =>')));
+ vm.runInContext(display+'\nthis.showValue=format;',ctx);
+ assert.deepEqual([59.30,60.27,0.56,-0.01,-1.25,null].map(ctx.showValue),['59.3','60.3','0.6','0.0','-1.3','—']);
  vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function tooltipSeriesName('),source.indexOf('function draw(')),ctx);
  for(const s of data.series){
   ctx.selected=[s.id];const rate=ctx.selectedSeriesRate(s,'series'),raw=ctx.valuesFor(s,rate)?.findLast(Number.isFinite);
@@ -14,7 +17,7 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
    assert.ok(lines.length<=2,s.id+' tooltip stays within two lines');
    assert.ok(lines.every(line=>!line.includes('right axis') && !line.includes('deliberately')),s.id+' omits repeated chart metadata');
    assert.ok(lines[0].length<=(width<=640?30:46),s.id+' label fits');
-   if(s.id==='vacancy_unemployment')assert.equal(lines.join(' '),'V/U: '+raw.toFixed(2));
+   if(s.id==='vacancy_unemployment')assert.equal(lines.join(' '),'V/U: '+ctx.showValue(raw));
   }
  }
 }

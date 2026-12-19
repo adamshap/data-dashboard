@@ -632,8 +632,8 @@ def run_case(page, case, url, *, live=False):
         field.press("Enter")
         page.wait_for_function("""() => {
             const survey=data.spf_inflation;
-            const expected=["5-year median","CPI "+survey.cpi[5].estimate.toFixed(2)+"%",
-                "PCE "+survey.pce[5].estimate.toFixed(2)+"%"];
+            const expected=["5-year median","CPI "+survey.cpi[5].estimate.toFixed(1)+"%",
+                "PCE "+survey.pce[5].estimate.toFixed(1)+"%"];
             return !document.querySelector("#chart-command").readOnly &&
                 expected.every(text=>document.querySelector("#briefing-subtitle").textContent.includes(text));
         }""")
@@ -1232,12 +1232,12 @@ def run_case(page, case, url, *, live=False):
                     continue
                 dates[key]=datetime.strptime(estimate["period"], "%Y-%m")
                 month=dates[key].strftime("%b %Y")
-                rate=f'{round(estimate["value"], 2) or 0:.2f}'
+                rate=f'{round(estimate["value"], 1) or 0:.1f}'
                 expected=f'{prefix}{month} · {rate}% {unit}'
                 if not row.is_visible() or row.locator("dd").inner_text()!=expected:
                     return "miss", "Incorrect inflation reference for the selected measure", (measure, key, expected)
                 if key=="nowcast":
-                    monthly_entries.append((row.locator("dd > *"), dates[key], rate))
+                    monthly_entries.append((row.locator("dd > *"), dates[key], f'{round(estimate["value"], 2) or 0:.2f}'))
             first, third=dates.get("nowcast"), dates.get("forecast")
             nowcast, forecast=(references[measure][key]["value"] for key in ("nowcast", "forecast"))
             implied=calculator.locator("#qi-implied")
@@ -1248,12 +1248,12 @@ def run_case(page, case, url, *, live=False):
             else:
                 second=first+timedelta(days=32)
                 monthly=100*(((1+forecast/100)**0.25/(1+nowcast/100))**0.5-1)
-                rate=f'{round(monthly, 2) or 0:.2f}'
+                rate=f'{round(monthly, 1) or 0:.1f}'
                 expected=[f'{month:%b %Y} · {rate}%' for month in (second, third)]
                 entries=implied.locator("dd > *")
                 if not implied.is_visible() or entries.all_inner_texts()!=expected:
                     return "miss", "Implied monthly rates should compound to the three-month forecast", (measure, expected)
-                monthly_entries.extend((entries.nth(i), month, rate) for i, month in enumerate((second, third)))
+                monthly_entries.extend((entries.nth(i), month, f"{round(monthly, 2) or 0:.2f}") for i, month in enumerate((second, third)))
             for entry, month, rate in monthly_entries:
                 month_key=month.strftime("%Y-%m")
                 field=calculator.locator(f'#qi-rows input[data-month="{month_key}"]')
@@ -1880,8 +1880,8 @@ def run_case(page, case, url, *, live=False):
             const points = chart.getDatasetMeta(briefingView.model.lines.length+i).data.filter(p=>Number.isFinite(p.y) && !p.skip);
             return line.forecasts.map((f,j)=>({
                 x: points[j].x / chart.width, y: (points[j].y + points[j].base) / (2*chart.height),
-                expected: [line.label, briefingView.model.terms[j], f.estimate.toFixed(2),
-                           ...(f.n ? [f.p25.toFixed(2), f.p75.toFixed(2), "Responses  "+f.n] : [])]
+                expected: [line.label, briefingView.model.terms[j], f.estimate.toFixed(1),
+                           ...(f.n ? [f.p25.toFixed(1), f.p75.toFixed(1), "Responses  "+f.n] : [])]
             }));
         })""")
         count = len(result["selected"]) if result["outlookSource"] in ("spf", "model") else 1

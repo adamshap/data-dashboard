@@ -476,6 +476,9 @@ def check_forecast_periods(page, root):
 def check_heatmap_options(page, label):
     rows = page.locator('.heatmap-row')
     original = rows.count()
+    assert page.locator(".heatmap-cell").evaluate_all(r"""cells => cells.length > 0 &&
+        cells.every(cell => /^(?:—|-?\d+\.\d)$/.test(cell.firstChild.nodeValue) &&
+            cell.firstChild.nodeValue !== "-0.0")"""), (label, "heat map precision")
     def current(series):
         return page.locator(f'tr:has([aria-controls="definition-heatmap-{series}"]) .heatmap-cell').first
 
@@ -488,8 +491,8 @@ def check_heatmap_options(page, label):
                 const cells=label.closest('tr').querySelectorAll('.heatmap-cell');
                 const latest=preview.points.find(([i])=>i===preview.latestIndex)?.[1];
                 return label.textContent.includes('m/m ann.')===monthly &&
-                    cells[0].firstChild.nodeValue===latest.toFixed(2) &&
-                    cells[1].textContent===preview.mean.toFixed(2) &&
+                    cells[0].firstChild.nodeValue===format(latest) &&
+                    cells[1].textContent===format(preview.mean) &&
                     cells[0].title.includes(monthly ? 'annualized one-month' : '12-month');
             });
         }""",monthly), ('breadth switch', monthly)
@@ -545,7 +548,7 @@ def check_heatmap_options(page, label):
                 let row=cell.closest('tr');
                 while (row && !row.classList.contains('heatmap-group')) row=row.previousElementSibling;
                 return row?.textContent===observationLabel({source_as_of:s.source_release_date}) &&
-                    cell.firstChild.nodeValue===s.heatmap_preview.currentValue.toFixed(2);
+                    cell.firstChild.nodeValue===format(s.heatmap_preview.currentValue);
             }""",key)
     page.select_option('#heatmap-rate', 'monthly')
     if label == 'Inflation':
@@ -557,7 +560,7 @@ def check_heatmap_options(page, label):
             expect(current(key)).to_have_attribute('title', re.compile(r'Month-over-month change in average price through'))
             assert current(key).evaluate("""(cell,id) => {
                 const value=data.series.find(row=>row.id===id).heatmap_monthly.currentValue;
-                return cell.firstChild.nodeValue===(Number.isFinite(value) ? value.toFixed(2) : '—');
+                return cell.firstChild.nodeValue===(Number.isFinite(value) ? format(value) : '—');
             }""",key)
     expect(rows).to_have_count(original)
     page.select_option('#heatmap-sort', 'category')
@@ -608,6 +611,9 @@ def main():
                 assert len(previews[label]) == 12 and all(len(row) == columns for row in previews[label]), (
                     label, view, 'missing first-screen heat map or incorrect responsive columns')
                 static_readings[label]=static_page.locator('.barometer-reading').all_inner_texts()
+                for reading in static_readings[label]:
+                    if reading.endswith(("%", " V/U")):
+                        assert re.fullmatch(r"[−+-]?\d+\.\d(?:%| V/U)", reading), (label, reading)
                 assert static_page.locator('.barometer-instrument:visible').count()==3, label+' must show all dials without JavaScript'
             static_context.close()
             page=context.new_page()

@@ -43,13 +43,13 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   gradients.push(svg.children.find(n=>n.children?.[0]?.attrs.id)?.children[0].attrs.id);
   svg.onkeydown({key:'End',preventDefault(){}});
   const reading=root.querySelector('.barometer-history-tooltip').querySelector('.barometer-tooltip-value').textContent;
-  assert.equal(reading,kinds[i]==='employment'?'+158k':kinds[i]==='tightness'?'1.12 V/U':'4.10%','History preserves percent versus ratio units');
+  assert.equal(reading,kinds[i]==='employment'?'+158k':kinds[i]==='tightness'?'1.1 V/U':'4.1%','History preserves percent versus ratio units');
   if(kinds[i]==='employment')assert.equal(root.querySelector('.barometer-reference').textContent,'56k estimated breakeven');
   if(kinds[i]==='tightness')assert.equal(root.querySelector('.barometer-reference').textContent,'V/U = 1');
   if(kinds[i]==='wage')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% nominal wage target');
   if(kinds[i]==='gdp-forecast'){
     assert.equal(root.querySelector('.barometer-period').textContent,'2027 Q1 · annualized');
-    assert.equal(root.querySelector('.barometer-reading').attrs.title,'Survey consensus 4.50%');
+    assert.equal(root.querySelector('.barometer-reading').attrs.title,'Survey consensus 4.5%');
   }
   if(kinds[i]==='gdp-year-forecast'){
     assert.equal(root.querySelector('.barometer-period').textContent,'2027 Q4 · 4-quarter growth');
@@ -77,7 +77,7 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  assert.equal(requests.length,2);
  for (const url of requests) assert.match(url,/v=v1&revision=r2/);
  for (const kind of ['wage','activity']) {
-  assert.equal(roots[kinds.indexOf(kind)].querySelector('.barometer-reading').textContent,'3.75%');
+  assert.equal(roots[kinds.indexOf(kind)].querySelector('.barometer-reading').textContent,'3.8%');
  }
  ctx.fetch=async()=>({ok:false});
  await check({"activity-barometer":"r3"});

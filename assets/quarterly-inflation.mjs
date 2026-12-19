@@ -270,7 +270,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   }
   function monthlyReference(month,value,units) {
     const rate=format(value);
-    const label=`${referenceMonth.format(month)} · ${rate}${units}`;
+    const label=`${referenceMonth.format(month)} · ${format(value,1)}${units}`;
     const field=get("rows").querySelector(`input[data-month="${month.toISOString().slice(0,7)}"]`);
     const canApply=field && Number(rate)>-100;
     const entry=document.createElement(canApply?"button":"span");
@@ -296,7 +296,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       monthlyReference(nowcastMonth,reference.nowcast.value,"% m/m")
     ]));
     forecast.querySelector("dd").textContent=forecast.hidden?"":
-      `Through ${referenceMonth.format(forecastMonth)} · ${format(reference.forecast.value)}% annualized`;
+      `Through ${referenceMonth.format(forecastMonth)} · ${format(reference.forecast.value,1)}% annualized`;
     const implied=impliedMonthlyRates(reference?.nowcast,reference?.forecast);
     impliedRow.hidden=!implied;
     impliedRow.querySelector("dd").replaceChildren(...(implied?[

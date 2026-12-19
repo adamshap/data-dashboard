@@ -1723,7 +1723,7 @@
   {"group":"Chart follow-ups and values","request":"claims 4 week average","decline":"Only monthly claims data are available. I can't calculate a four-week average."},
   {"group":"Chart follow-ups and values","request":"10 year yield ytd","result":{"yearToDate":true,"series":["treasury_10y"]}},
   {"group":"Chart follow-ups and values","request":"when did inflation peak","result":{"rates":{"headline":"year"},"message":["Mar 1980","11.6%"],"series":["headline"]}},
-  {"group":"Chart follow-ups and values","request":"what was core pce in december 2023","result":{"rates":{"core":"year"},"message":["Dec 2023","3.23%"],"series":["core"]}},
+  {"group":"Chart follow-ups and values","request":"what was core pce in december 2023","result":{"rates":{"core":"year"},"message":["Dec 2023","3.2%"],"series":["core"]}},
   {"group":"Chart follow-ups and values","request":"5y5y forward inflation expectations","result":{"series":["exp_market_5_5"]}},
   {"group":"Chart follow-ups and values","request":"government debt held by the public","result":{"series":["federal_debt_public"]}},
   {"group":"Chart follow-ups and values","request":"prime-age participation women","choose":{"id":"lns11300060","series":["lns11300060"]},"clarification":{"question":"Show participation for all adults aged 25–54 instead?","choices":["25"]}},

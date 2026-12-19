@@ -1,6 +1,9 @@
 /* Compact inflation/activity dials with responsive, accessible history charts. */
 (() => {
   "use strict";
+  const tenth = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits:1, maximumFractionDigits:1, useGrouping:false, signDisplay:"negative"
+  }).format;
   const selector = document.getElementById?.("inflation-measure");
   function publishImportance(root, scores) {
     root.indicatorWeights = scores;
@@ -128,8 +131,7 @@
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
       date.textContent=publicationDay.format(t)+(active<replays?" · estimate":"");
-      const precision=levelDigits ?? changeDigits(values[Math.max(0,active-1)],values[active],digits);
-      value.textContent=rate(values[active],precision)+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
+      value.textContent=tenth(values[active]).replace("-","−")+suffix+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(t));
       marker.setAttribute("cy",y(values[active]));
       svg.setAttribute("aria-valuenow",active);
@@ -301,7 +303,7 @@
         digits=Math.max(3,digits);
       while (digits<6 && delta && drivers.length && !drivers.some(([,v])=>Number(v.toFixed(digits)))) digits++;
       const amount=(n,signed=false,level=false,precision=digits)=>{
-        const abs=Math.abs(n).toFixed(level ? levelDigits ?? precision : precision);
+        const abs=level ? tenth(Math.abs(n)) : Math.abs(n).toFixed(precision);
         const sign=Number(abs)===0?"":n<0?"−":signed?"+":"";
         return sign+abs+(unit==="k"?"k":unit==="pp" && level?"%":" "+unit);
       };
@@ -574,8 +576,8 @@
   const barometerName = forecast ? forecastName : employment ? "Employment Nowcast" : unemployment ? "Unemployment Rate Nowcast" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
   const inflation = !gdp && !labor;
   const updateControls=document.createElement ? dialControls(root) : ()=>{};
-  const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : value.toFixed(unemployment?1:2) + (tightness ? " V/U" : "%");
-  const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "SEP longer-run median: "+value.toFixed(1)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
+  const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : tenth(value) + (tightness ? " V/U" : "%");
+  const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "SEP longer-run median: "+tenth(value)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
   const desktop = window.matchMedia("(min-width: 1024px)");
@@ -765,12 +767,12 @@
       setNeedle(root, result.position);
       if (gdp || labor) {
         if (!Number.isFinite(result.benchmark) || result.history.some(row=>!Number.isFinite(row.benchmark))) throw Error("Potential-growth benchmark unavailable");
-        root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : result.benchmark.toFixed(1)+(unemployment ? "% SEP median" : wage ? "% nominal wage target" : "% potential growth");
+        root.querySelector(".barometer-reference").textContent=employment ? (Math.round(result.benchmark)).toLocaleString("en-US")+"k estimated breakeven" : tightness ? "V/U = 1" : tenth(result.benchmark)+(unemployment ? "% SEP median" : wage ? "% nominal wage target" : "% potential growth");
         const period = gdp ? result.target_quarter : result.target_period;
         const label = employment || unemployment || tightness
           ? new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(period+"-01T00:00:00Z"))
           : period.replace("Q"," Q")+(yearForecast ? " · 4-quarter growth" : " · annualized");
-        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : barometerName+" for "+period.replace("Q"," Q")+": "+latestValue.toFixed(2)+"%, relative to CBO potential growth of "+result.benchmark.toFixed(2)+"%.");
+        root.querySelector(".barometer-dial").setAttribute("aria-label",labor ? barometerName+": "+displayValue(latestValue)+". "+referenceText(result.benchmark)+"." : barometerName+" for "+period.replace("Q"," Q")+": "+tenth(latestValue)+"%, relative to CBO potential growth of "+tenth(result.benchmark)+"%.");
         const headingPeriod = root.querySelector(".barometer-period");
         headingPeriod.textContent = label;
         headingPeriod.title = "As of "+new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(result.as_of+"T00:00:00Z"));
@@ -781,7 +783,7 @@
         root.querySelector(".barometer-history .note").textContent = "Hover or tap for values · line: " + reference + ".";
         root.querySelector(".barometer-history-tooltip span:last-child").textContent = horizonLabel;
         root.querySelector(".barometer-dial").setAttribute("aria-label",
-          measureName() + " inflation over the next " + horizon + " months: " + latestValue.toFixed(2) +
+          measureName() + " inflation over the next " + horizon + " months: " + tenth(latestValue) +
           "%, relative to the " + reference + ".");
         root.querySelector(".barometer-period").textContent = forecastPeriod(result.as_of,result.target_end);
       }

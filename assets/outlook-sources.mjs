@@ -211,7 +211,7 @@ export function forecastBars(command,snapshot,lines,series) {
     })}));
     const fiveYear=terms.length===1 && terms[0]==="5Y";
     const subtitle=fiveYear
-      ? [spf.survey+" SPF 5-year median",...lines.map((line,index)=>line.label+" "+bars[index].forecasts[0].estimate.toFixed(2)+"%")].join(" · ")
+      ? [spf.survey+" SPF 5-year median",...lines.map((line,index)=>line.label+" "+bars[index].forecasts[0].estimate.toFixed(1)+"%")].join(" · ")
       : spf.survey+" SPF · Whiskers show the 25th–75th percentiles of forecasts.";
     return {...info,bars,date:spf.survey,subtitle,
       note:fiveYear ? "The five-year average starts in "+year+". Whiskers show the 25th–75th percentiles of forecasts." :

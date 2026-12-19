@@ -93,13 +93,13 @@ const SFFedFormat = (() => {
     const header=benchmark ? ["",date(last),"2016–19 avg","Change"] : ["",date(last),...(prev===undefined?[]:[date(prev),monthly?"MoM Chg":"Change"])];
     const rows=series.map(d=>{
       const percent=d.unit==="percent" || d.pngUnit==="%";
-      const fmt=v=>v.toFixed(2)+(percent?"%":"");
+      const fmt=v=>v.toFixed(1)+(percent?"%":"");
       const label=d.chartLabel || (d.stack==="contributions" ? d.label.split(" · ")[0] : d.directLabel) || d.label.split(" · ")[0];
       const cells=[label,fmt(d.data[last])];
       if (benchmark || prev!==undefined) {
         const base=benchmark ? d.sfBenchmark : d.data[prev];
         const diff=d.data[last]-base;
-        cells.push(fmt(base),(diff>0?"+":"")+diff.toFixed(2)+(percent || d.unit==="pp"?" pp":""));
+        cells.push(fmt(base),(diff>0?"+":"")+diff.toFixed(1)+(percent || d.unit==="pp"?" pp":""));
       }
       const color=(d.type==="bar" ? d.backgroundColor : d.borderColor);
       return {cells,color:Array.isArray(color)?color[last]:color};
