@@ -147,6 +147,8 @@ if(savedView) {
     if (typeof savedView.chartText.sfPreviousShading==="boolean") chartText.sfPreviousShading=savedView.chartText.sfPreviousShading;
   }
   if (savedView.chartText?.hideGridlines===true) chartText.hideGridlines=true;
+  const presetWidth=savedView.chartText?.presetBarWidth;
+  if (Number.isFinite(presetWidth) && presetWidth>=.15 && presetWidth<=1) chartText.presetBarWidth=presetWidth;
   const dateLabelSize=savedView.chartText?.dateLabelSize;
   if (Number.isInteger(dateLabelSize) && dateLabelSize>=10 && dateLabelSize<=28) chartText.dateLabelSize=dateLabelSize;
   const axisTitleSizes=Object.entries(savedView.chartText?.axisTitleSizes || {}).filter(([key,size])=>
@@ -2189,6 +2191,20 @@ function chartValuesFor(s, rate, projection = chartValueProjection(s,rate)) {
 function chartValueProjection(series, rate) {
   return {divisor:quantityChartDivisor(series), normalized:isLaborView() && laborNormalized(rate,seriesAxis(series))};
 }
+function contributionDirectLabel(series,scope) {
+  const config=contributionBreakdowns[scope];
+  if (series.id===contributionTotalId(scope))
+    return ({gdp:"Real GDP",headline:"PCE",cpiHeadline:"CPI",cpiCoreGoods:"Core goods CPI",
+      coreGoods:"Core goods PCE",coreServices:"Core services PCE",cpiCoreServices:"Core services CPI"})[scope] || config?.label;
+  if (contributionScope(series)!==scope) return legendSeriesName(series);
+  const group=contributionGroup(series);
+  if (group==="other") return ({coreGoods:"Core nondurables",cpiGoods:"Core goods",
+    cpiSupercore:"Other services",cpiCoreGoods:"Other goods"})[scope] || "Other";
+  return ({consumption:"Consumption",investment:"Investment",supercore:"Supercore",
+    durables:"Durables",nondurables:"Nondurables",hospitality:"Food & lodging",
+    finance:"Finance & ins.",transport:"Transport",sam2:"Medical care",setd:"Auto repairs",
+    seta01:"New vehicles",seta02:"Used vehicles"})[group] || contributionLabel(series);
+}
 function legendSeriesName(s) {
   if (s.measure_type === "breadth") {
     const threshold={ge3:"≥3%",ge4:"≥4%",lt0:"<0%"}[s.id.split("_").at(-1)];
@@ -3157,6 +3173,34 @@ function oilMonthControls(model) {
   return host;
 }
 
+function configurePresetBars(config,interactive) {
+  const bars=config.data.datasets.filter(d=>(d.type || config.type)==="bar");
+  if (!bars.length) return;
+  const width=chartText.presetBarWidth;
+  if (width!=null) for (const bar of bars) {
+    // Forecast bars have explicit pixel widths so they stay over their dates.
+    const thickness=bar.barThickness;
+    if (typeof thickness==="function") bar.barThickness=ctx=>Math.max(1,thickness(ctx)*width/.9);
+    else {
+      bar.barPercentage=width;
+      if (Number.isFinite(bar.maxBarThickness)) bar.maxBarThickness*=width/.9;
+    }
+  }
+  if (!interactive) return;
+  config.options.onClick=(event,_,instance)=>{
+    if (!barAtClick(instance,event)) return;
+    const rect=instance.canvas.getBoundingClientRect();
+    openChartStyle({preset:true},{left:rect.left+event.x,bottom:rect.top+event.y},true);
+  };
+}
+function barAtClick(instance,event) {
+  for (const meta of instance.getSortedVisibleDatasetMetas()) {
+    if (meta.type!=="bar") continue;
+    const dataset=instance.data.datasets[meta.index];
+    if (meta.data.some((bar,i)=>Number.isFinite(dataset.data[i]) && bar.y!==bar.base &&
+        bar.inRange(event.x,event.y,false))) return dataset;
+  }
+}
 function drawBriefing() {
   const header=$("briefing-heading");
   if (!header) return false;
@@ -3209,6 +3253,7 @@ function drawBriefing() {
     applyAxisTickSizes(config.options.scales,"briefing");
     config.plugins.unshift(chartAxisEditPlugin);
     config.options.plugins.chartAxisEdit={view:"briefing"};
+    configurePresetBars(config,true);
     if (chartText.sfFed) SFFedFormat.apply(config,{briefing:model});
     return new Chart(target,config);
   });
@@ -3324,6 +3369,16 @@ function enableSeriesLabelDragging(instance) {
   },{signal:events.signal});
 }
 
+function stackLabelSpace(ctx,datasets,size) {
+  if (chartText.seriesLabels!=="direct" || chartText.sfFed ||
+      !datasets.some(d=>d.stack==="contributions") || datasets.some(d=>d.yAxisID==="right")) return 0;
+  ctx.save();
+  ctx.font="600 "+size+"px Source Sans, sans-serif";
+  const width=Math.max(...datasets.map(d=>ctx.measureText(
+    chartText.seriesLabelText?.["series:"+d.seriesId] || d.directLabel || d.label).width));
+  ctx.restore();
+  return Math.ceil(Math.min(width,size*10)+size*2);
+}
 const directSeriesLabelsPlugin={
   id:"directSeriesLabels",
   afterInit(instance,_,options) {
@@ -3355,12 +3410,14 @@ const directSeriesLabelsPlugin={
         "series:"+dataset.seriesId;
       if(chartText.hiddenSeriesLabels?.[key])return [];
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
-      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,points[i].y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.borderColor}];
+      const y=dataset.stack==="contributions" ? (points[i].base+points[i].y)/2 : points[i].y;
+      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
     let size=options.fontSize || 12;
     const inset=options.fontSize ? 8 : 4;
-    const width=Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
+    const gutter=options.gutter || 0;
+    const width=gutter ? gutter-size*1.5 : Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
     if (width<10) return;
     const setLines=()=>{
       ctx.font="600 "+size+"px Source Sans, sans-serif";
@@ -3389,7 +3446,8 @@ const directSeriesLabelsPlugin={
       const gap=options.fontSize ? 16 : 8;
       const preferredX=label.position ? left+label.position[0]*(right-left) :
         label.x+textWidth+gap+inset<=right ? label.x+gap : label.x-textWidth-gap;
-      const labelX=Math.max(left+inset,Math.min(right-textWidth-inset,preferredX));
+      const labelX=gutter && !label.position ? right+size :
+        Math.max(left+inset,Math.min(right-textWidth-inset,preferredX));
       const preferredTop=label.position ? top+label.position[1]*(bottom-top) : label.top;
       const labelTop=Math.max(top,Math.min(bottom-labelHeight,preferredTop));
       const y=labelTop+step/2;
@@ -3590,9 +3648,11 @@ function draw() {
     rate = $("rate").value;
   const datasets=chartDatasets(items,dates,rate,chartType);
   const directLabels=chartText.seriesLabels==="direct";
+  const stackItem=items.find((_,i)=>datasets[i]?.stack==="contributions");
+  const stackScope=stackItem && contributionScope(stackItem);
   for (const dataset of datasets) {
     const series=items.find(item=>item.id===dataset.seriesId);
-    if (series) dataset.directLabel=legendSeriesName(series);
+    if (series) dataset.directLabel=stackScope ? contributionDirectLabel(series,stackScope) : legendSeriesName(series);
     if (series && chartText.sfFed && datasets.some(d=>d.stack==="contributions")) {
       const history=chartValuesFor(series,rate).filter((v,i)=>data.dates[i]>="2016-01" && data.dates[i]<="2019-12" && Number.isFinite(v));
       if (history.length) dataset.sfBenchmark=history.reduce((sum,v)=>sum+v,0)/history.length;
@@ -3785,6 +3845,7 @@ function draw() {
     // Keep overlays at their own values when the contribution scale stacks bars.
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
+  const gutter=hasContributionStack && directLabels ? stackLabelSpace($("chart").getContext("2d"),cfg.datasets,12) : 0;
   if (chart && (chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
     chart.destroy();chart=undefined;
   }
@@ -3803,7 +3864,8 @@ function draw() {
     chart.config.type = chartType;
     chart.options.plugins.recessionBands = recessionOptions();
     chart.options.plugins.chartEvents = chartEventOptions(12);
-    chart.options.plugins.directSeriesLabels = {enabled:directLabels,interactive:chartGenie};
+    chart.options.layout.padding={right:gutter};
+    chart.options.plugins.directSeriesLabels = {enabled:directLabels,interactive:chartGenie,gutter};
     chart.data = cfg;
     chart.update("none");
     return;
@@ -3816,6 +3878,7 @@ function draw() {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
+      layout:{padding:{right:gutter}},
       onResize: (resizedChart) => {
         if (chartGenie) $("chart-tooltip").hidden=true;
         resizedChart.options.scales.x.ticks.maxTicksLimit = responsiveTickLimit(
@@ -3823,18 +3886,20 @@ function draw() {
         );
       },
       onClick: (event, elements, instance) => {
-        if (!desktopChartStyling() || event.native?.pointerType === "touch") return;
-        const target = seriesAtChartClick(instance, event);
+        const compact=!desktopChartStyling() || event.native?.pointerType==="touch";
+        const bar=compact && barAtClick(instance,event);
+        if (compact && !bar) return;
+        const target=bar ? (bar.isAnalysis ? bar.analysisIndex : bar.seriesId) : seriesAtChartClick(instance,event);
         const box = instance.canvas.getBoundingClientRect();
         const anchor={left:box.left+event.x,top:box.top+event.y,bottom:box.top+event.y};
-        if (target!==undefined) openChartStyle(target,anchor);
+        if (target!==undefined) openChartStyle(target,anchor,compact);
         else if (chartGenie && hitsChartGridline(instance,event)) openGridlineMenu(anchor);
       },
       interaction: { intersect: false, mode: "index" },
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(12),
-        directSeriesLabels: {enabled:directLabels,interactive:chartGenie},
+        directSeriesLabels: {enabled:directLabels,interactive:chartGenie,gutter},
         title: chartHeading(),
         legend: { display: false },
         tooltip: {
@@ -5265,6 +5330,7 @@ async function createChartPNG(title = chartTitle()) {
   plot.width = 2200;
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
+  const gutter=stackLabelSpace(ctx,datasets,30);
   const scales=valueScales(40,datasets,chartYBounds,chartText.valueLabelSizes);
   for (const [id,scale] of Object.entries(scales)) {
     const units=new Set(datasets.filter(d=>d.yAxisID===id).map(d=>d.pngUnit).filter(Boolean));
@@ -5283,11 +5349,12 @@ async function createChartPNG(title = chartTitle()) {
       responsive: false,
       animation: false,
       devicePixelRatio: 1,
+      layout:{padding:{right:gutter}},
       plugins: {
         recessionBands: recessionOptions(),
         chartEvents: chartEventOptions(30),
         chartReferenceLabels: {fontSize:30},
-        directSeriesLabels: {enabled:chartText.seriesLabels==="direct",fontSize:30},
+        directSeriesLabels: {enabled:chartText.seriesLabels==="direct",fontSize:30,gutter},
         legend: { display: false },
         tooltip: { enabled: false },
       },
@@ -5345,6 +5412,7 @@ async function createBriefingPNG({engine,model},title) {
   const plot=document.createElement("canvas");
   plot.width=2220;plot.height=noteY-subtitleY-65;
   const config=engine.configuration(model,true);
+  configurePresetBars(config,false);
   labeledAxes(config.options.scales,38);
   applyAxisTickSizes(config.options.scales,"briefing",28/12);
   if (chartText.sfFed) SFFedFormat.apply(config,{briefing:model,exporting:true});
@@ -5725,6 +5793,42 @@ function bindStyleColorPicker(host) {
     }
   };
 }
+function initBarWidthControl() {
+  const control=document.createElement("div");
+  control.className="style-bar-width";
+  control.innerHTML='<label>Bar width <output></output><input aria-label="Bar width" type="range" min="15" max="100" step="1"></label><button type="button">Reset width</button>';
+  chartStyleMenu.querySelector(".style-chart-types").after(control);
+  const slider=control.querySelector("input");
+  const update=width=>{
+    if (styledSeries?.preset) {
+      if (width==null) delete chartText.presetBarWidth;
+      else chartText.presetBarWidth=width;
+      drawBriefing();
+      rememberViewPreferences();
+    } else {
+      const bars=stackedChartDatasets();
+      if (bars.some(d=>d.seriesId===styledSeries))
+        for (const {seriesId} of bars) chartStyles[seriesId]={...chartStyles[seriesId],barWidth:width};
+      setChartStyle({barWidth:width});
+    }
+    syncBarWidthControl();
+  };
+  slider.oninput=()=>update(slider.valueAsNumber/100);
+  control.querySelector("button").onclick=()=>update(undefined);
+}
+function syncBarWidthControl() {
+  const control=chartStyleMenu.querySelector(".style-bar-width");
+  if (styledSeries?.pathIndex!==undefined) {control.hidden=true;return;}
+  const preset=styledSeries?.preset;
+  const dataset=chart.data.datasets.find(d=>preset ? (d.type || chart.config.type)==="bar" :
+    typeof styledSeries==="number" ? d.analysisIndex===styledSeries : d.seriesId===styledSeries);
+  control.hidden=!preset && dataset?.type!=="bar";
+  if (control.hidden) return;
+  const width=preset ? chartText.presetBarWidth ?? dataset?.barPercentage ?? .9 : dataset.barPercentage ?? .9;
+  const value=Math.round(width*100);
+  control.querySelector("input").value=value;
+  control.querySelector("output").textContent=value+"%";
+}
 function initChartStyleMenu() {
   const hint=document.createElement("p");hint.id="chart-style-hint";hint.className="chart-style-hint";hint.hidden=true;
   hint.textContent="Click a series to change its style.";
@@ -5750,6 +5854,7 @@ function initChartStyleMenu() {
   chartStyleMenu.className="chart-style-menu";
   chartStyleMenu.setAttribute("aria-labelledby","chart-style-heading");
   chartStyleMenu.innerHTML='<div class="style-menu-heading"><h3 id="chart-style-heading"></h3><button type="button" aria-label="Close chart style">×</button></div><div class="style-chart-types" role="group" aria-label="Selected series chart type"><button type="button" data-chart-style="bar">Bars</button><button type="button" data-chart-style="line">Lines</button></div><div class="style-colors" role="group" aria-label="Preset series colors"></div><div class="style-custom-color" role="group" aria-label="Custom series color"><button type="button" class="style-color-plane" aria-label="Color saturation and brightness"><span aria-hidden="true"></span></button><input class="style-color-hue" type="range" min="0" max="360" step="1" aria-label="Color hue"></div><div class="style-lines" role="group" aria-label="Line style"></div><button type="button" class="style-stack style-remove" hidden>Stack contribution bars</button><button type="button" class="style-remove">Remove series</button>';
+  initBarWidthControl();
   chartStyleMenu.querySelector("button").onclick=()=>chartStyleMenu.close();
   chartStyleMenu.querySelector(".style-stack").onclick=()=>{
     const enabled=!stackedChartDatasets().some(d=>d.seriesId===styledSeries);
@@ -5815,6 +5920,7 @@ function configureStyleTrigger(button,dataset,target,label) {
   button.onclick=()=>openChartStyle(target,button.getBoundingClientRect());
 }
 function refreshChartStyleMenu() {
+  syncBarWidthControl();
   const analysis=typeof styledSeries==="number";
   const path=styledSeries?.pathIndex!==undefined;
   const dataset=path ? treasuryCurveChart?.data.datasets[styledSeries.pathIndex] :
@@ -5839,10 +5945,14 @@ function refreshChartStyleMenu() {
   stackButton.textContent=dataset.stack==="contributions" ? "Separate contribution bars" : "Stack contribution bars";
   return true;
 }
-function openChartStyle(target,box) {
-  if (!desktopChartStyling() && target?.pathIndex===undefined) return;
+function openChartStyle(target,box,widthOnly=false) {
+  if (!widthOnly && !desktopChartStyling() && target?.pathIndex===undefined) return;
   styledSeries=target;
-  if (!refreshChartStyleMenu()) return;
+  chartStyleMenu.classList.toggle("width-only",widthOnly);
+  if (widthOnly) {
+    chartStyleMenu.querySelector("h3").textContent="Bar style";
+    syncBarWidthControl();
+  } else if (!refreshChartStyleMenu()) return;
   styleTriggerLabel=document.activeElement?.classList.contains("series-style-trigger") ? document.activeElement.getAttribute("aria-label") : null;
   chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
   chartStyleMenu.showModal();

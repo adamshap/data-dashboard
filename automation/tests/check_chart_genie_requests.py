@@ -351,6 +351,40 @@ def check_view_resume(page, kind):
     return None
 
 
+def check_bar_width(page):
+    bars = """() => chart.getSortedVisibleDatasetMetas().filter(m=>m.type==='bar').map(m=>{
+        const b=m.data.filter((p,i)=>Number.isFinite(chart.data.datasets[m.index].data[i]) && !p.skip)
+            .sort((a,b)=>Math.abs(b.y-b.base)-Math.abs(a.y-a.base))[0];
+        return {x:b.x,y:(b.y+b.base)/2,width:b.width};
+    })"""
+    canvas = page.locator("#chart")
+    canvas.scroll_into_view_if_needed()
+    original = page.evaluate(bars)
+    point = original[0]
+    box = canvas.bounding_box()
+    x, y = box["x"] + point["x"], box["y"] + point["y"]
+    if page.viewport_size["width"] <= 640:
+        session = page.context.new_cdp_session(page)
+        try:
+            session.send("Input.dispatchTouchEvent", {"type":"touchStart", "touchPoints":[{"x":x,"y":y}]})
+            session.send("Input.dispatchTouchEvent", {"type":"touchEnd", "touchPoints":[]})
+        finally:
+            session.detach()
+    else:
+        page.mouse.click(x, y)
+    menu = page.locator(".chart-style-menu[open]")
+    slider = menu.get_by_role("slider", name="Bar width")
+    slider.fill("35", timeout=4000)
+    page.wait_for_function("() => !chart.animating")
+    changed = page.evaluate(bars)
+    menu.get_by_text("Reset width", exact=True).click(timeout=3000)
+    restored = page.evaluate(bars)
+    menu.get_by_role("button", name="Close chart style").click(timeout=3000)
+    if any(b["width"] >= a["width"] or abs(c["width"]-a["width"])>.1
+           for a,b,c in zip(original,changed,restored,strict=True)):
+        return "Bar width did not shrink and reset"
+
+
 def check_stack_drag(page):
     snapshot = """() => ({
         legend: [...document.querySelectorAll('#legend [data-stack-id]')].map(c=>c.dataset.stackId),
@@ -555,7 +589,22 @@ def run_case(page, case, url, *, live=False):
             return "miss", "All-data Excel menu still present", case["request"]
         if not all(page.locator(selector).is_visible() for selector in ("#csv", "#png")):
             return "miss", "Individual chart downloads missing", case["request"]
+    if case.get("checkBarWidth"):
+        if problem := check_bar_width(page):
+            return "miss", problem, case["request"]
     if case.get("checkStackDrag"):
+        if page.locator("#series-label-toggle").is_visible():
+            page.locator("#series-label-toggle").click()
+            labels = page.evaluate("chart.data.datasets.map(d=>d.directLabel)")
+            if not page.evaluate("""() => {
+                const boxes = seriesLabelInteractions.get(chart).boxes;
+                return boxes.length === chart.data.datasets.length && boxes.every((b,i) =>
+                    b.x > chart.chartArea.right && b.right <= chart.width && (!i || b.y >= boxes[i-1].bottom));
+            }"""):
+                return "miss", "Contribution labels overlap the plot or one another", labels
+            page.locator("#series-label-toggle").click()
+            if any(not label or len(label)>18 or "contribution" in label.lower() for label in labels):
+                return "miss", "Verbose contribution labels", labels
         problem = check_stack_drag(page)
         if problem:
             return "miss", problem, case["request"]
