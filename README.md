@@ -1,30 +1,18 @@
 # Chart Genie discovery
 
-New unique failure signatures per million evaluated requests. Controls, blocked cases and replays are excluded. Each changed request counts once across viewports. These are potential bugs, not confirmed root causes.
+New unique failure signatures per million evaluated requests. Controls, blocked cases and replays are excluded. Each changed request counts once across viewports. Everyday tests use related economic series and conversational follow-ups. Other tests include stress mutations and browser checks. These are potential bugs, not confirmed root causes.
 
-Day (UTC) | Tested | New | New per million | Misses | Blocked | Replayed | Still failing | Unverified | Pending browser replay
----|---:|---:|---:|---:|---:|---:|---:|---:|---:
-2026-12-18 | 10012 | 72 | 7191.37 | 304 | 0 | 0 | 0 | 0 | 0
+Day (UTC) | Everyday tested | Everyday new per million | Other tested | Total tested | New | New per million | Misses | Blocked | Replayed | Still failing | Unverified | Pending browser replay
+---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:
+2026-12-19 | 8000 | 625 | 2012 | 10012 | 7 | 699.16 | 832 | 283 | 72 | 27 | 0 | 0
+2026-12-18 | - | - | 10012 | 10012 | 72 | 7191.37 | 304 | 0 | 0 | 0 | 0 | 0
 
 ## Latest examples by family, original wording and changed wording
 
-    ["state comparisons","South Carolina unemployment rate versus Oklahoma unemployment rate since 1984","South Carolina unemployment rate against Oklahoma unemployment rate since 1984"]
-    ["plot","could u plot industrial production please","could   u plot industrial production please"]
-    ["smooth/add/title","could u UR too","could   u UR too"]
-    ["detrending","linear detrend core PCE inflation?","linear   detrend core PCE inflation?"]
-    ["scatter/swap/regression","add a linear fit","add   a linear fit"]
-    ["detrending","strip the linear trend from open jobs","strip   the linear trend from open jobs"]
-    ["scatter/swap/regression","x axis: US prime rate please","x   axis: US prime rate please"]
-    ["add series","also add unemployment too please","also   add unemployment too please"]
-    ["cumulative growth","cum growth in CPI since Aug 2010","cum   growth in CPI since Aug 2010"]
-    ["scatter/polynomial/dots","darken the scatter dots","darken   the scatter dots"]
-    ["bounds/fonts/reset","could u shwo factory production","could   u shwo factory production"]
-    ["three-series/remove/undo","undo last change","undo   last change"]
-    ["date edit","show just the last 6 years.","shwo just the last 6 years."]
-    ["scatter/polynomial/dots","please plot real equipment investment vs bank C and I loans","give me a chart real equipment investment vs bank C and I loans please"]
-    ["scatter/line/add","show AHE versus unemployment rate pls","give me a chart AHE versus unemployment rate pls please"]
-    ["three-series/remove/undo","could u show credit card loan delinquency","could   u show credit card loan delinquency"]
-    ["smooth/add/title","could u plt revolving consumer credit","could   u plt revolving consumer credit"]
-    ["relative/smooth/add","could u overlay federal funds rate","could   u overlay federal funds rate"]
-    ["residualize/add/label","chart capacity utilisation manufacturing please","give me a chart capacity utilisation manufacturing please please"]
-    ["long-window growth/toggle","remove annualization?","drop annualization?"]
+    ["overlay","add 30-year mortgage rate","add 30-year mortgage rate too"]
+    ["time window","last 10 years","can you limit it to the last 10 years?"]
+    ["compare","compare housing starts and building permits","show housing starts and building permits on the same chart"]
+    ["compare","compare the fed funds rate and core PCE","how does the fed funds rate compare with core PCE?"]
+    ["history","show housing starts since 2019","show me housing starts going back to 2019"]
+    ["normalized/add/window","chart household consumer credit?","give me a chart household consumer credit please"]
+    ["dated catalog codes","could you plot JTS7200JOL from 2018 until 2020","give me a chart JTS7200JOL from 2018 until 2020"]
