@@ -12823,6 +12823,18 @@ const laborComparisons={
     ["college","Bachelor’s or higher","27662"]
   ]
 };
+// Monthly unadjusted CPS suffixes. Keep the age chart nonoverlapping.
+const laborAgeRace={
+  "16-19":{white:"00015",black:"00018",asian:"32245",hispanic:"00021"},
+  "20-24":{white:"00039",black:"00042",asian:"32248",hispanic:"00045"},
+  "25-54":{white:"00063",black:"00066",asian:"32249",hispanic:"00069"},
+  "25-34":{white:"00113",black:"00141",asian:"32250",hispanic:"00101"},
+  "35-44":{white:"00115",black:"00143",asian:"32253",hispanic:"00103"},
+  "45-54":{white:"00117",black:"00144",asian:"32256",hispanic:"00105"},
+  "55-64":{white:"00119",black:"00146",asian:"32259",hispanic:"00107"},
+  "65+":{white:"00121",black:"00148",asian:"32262",hispanic:"00109"},
+};
+const laborRaceAgeBands=["16-19","20-24","25-54","55-64","65+"];
 function laborWithinOptions(compare,within,choice) {
   within.replaceChildren(new Option("Everyone","all"));
   if (compare==="sex") {
@@ -12834,7 +12846,20 @@ function laborWithinOptions(compare,within,choice) {
       if (group==="age") section.append(new Option("Ages 25–54","25-54"));
       within.append(section);
     }
-  } else within.append(new Option("Men","men"),new Option("Women","women"));
+  } else {
+    within.append(new Option("Men","men"),new Option("Women","women"));
+    if (compare==="race" || compare==="age") {
+      const section=document.createElement("optgroup");
+      section.label=compare==="race"?"Age":"Race and ethnicity";
+      if (compare==="race") {
+        for (const age of Object.keys(laborAgeRace))
+          section.append(new Option("Ages "+age.replace("-","–"),age));
+      } else {
+        for (const [key,label] of laborComparisons.race) section.append(new Option(label,key));
+      }
+      within.append(section);
+    }
+  }
   within.value=Array.from(within.options).some(o=>o.value===choice)?choice:"all";
 }
 function laborComparisonLines(measure,compare,within) {
@@ -12843,6 +12868,11 @@ function laborComparisonLines(measure,compare,within) {
     employment:{rate:"23",education:"employment_ratio"},
     unemployment:{rate:"40",education:"unemployment"}
   }[measure];
+  const ageRaceId=(age,race)=>"lnu0"+rate+laborAgeRace[age][race];
+  if (compare==="race" && Object.hasOwn(laborAgeRace,within))
+    return laborComparisons.race.map(([race,label])=>[ageRaceId(within,race),label]);
+  if (compare==="age" && laborComparisons.race.some(([race])=>race===within))
+    return laborRaceAgeBands.map(age=>[ageRaceId(age,within),age.replace("-","–")]);
   const series=(group,row,sex)=>{
     if (!sex) return "lns1"+rate+row[2];
     if (group==="education")
