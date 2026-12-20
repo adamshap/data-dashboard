@@ -14,6 +14,11 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from 
   assert.equal(model.bars.at(-2).label,"Residual");
   assert.ok(Math.abs(model.bars.at(-2).high-3)<1e-8);
   assert.throws(()=>makeModel({...request,to:request.from},snapshot),/unavailable/);
+  for (const [from,to] of [["2023-06","2024-07"],["2025-01","2025-02"],["2020-01","2020-02"]]) {
+    const switched=makeModel({...request,from,to,adjustDates:true},snapshot);
+    assert.deepEqual([switched.from,switched.to],snapshot.dates);
+    assert.match(switched.summary,/Dates adjusted/);
+  }
   snapshot.series[1].rates.year[0]=null;
   assert.throws(()=>makeModel(request,snapshot),/unavailable/);
 }

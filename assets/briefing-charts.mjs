@@ -202,9 +202,21 @@ function supercoreRows(snapshot,weights,series) {
 }
 
 function inflationWaterfall(command,snapshot) {
-  const {from,to,family,only}=command;
+  const {family,only}=command;
+  let {from,to}=command;
   const rows=seriesIds(command).map(id=>snapshot.series.find(s=>s.id===id)?.rates?.year);
   const dates=snapshot.dates.filter((date,i)=>rows.every(row=>Number.isFinite(row?.[i])));
+  if (command.adjustDates && dates.length>=2 && from<to) {
+    // Preserve available endpoints. Prefer the earlier month on an equal-distance tie.
+    const month=d=>Number(d.slice(0,4))*12+Number(d.slice(5));
+    const nearest=(target,choices)=>choices.reduce((best,d)=>
+      Math.abs(month(d)-month(target))<Math.abs(month(best)-month(target))?d:best);
+    if (!dates.includes(from) || from===dates.at(-1)) {
+      const limit=dates.includes(to) && to!==dates[0]?to:dates.at(-1);
+      from=nearest(from,dates.filter(d=>d<limit));
+    }
+    if (!dates.includes(to) || to<=from) to=nearest(to,dates.filter(d=>d>from));
+  }
   if (!dates.includes(from) || !dates.includes(to) || from>=to)
     throw Error("Those months are unavailable for this measure. Choose two different months first.");
   const short=date=>monthLabel(date).slice(0,3)+" "+date.slice(0,4);
@@ -230,7 +242,9 @@ function inflationWaterfall(command,snapshot) {
   bars.push({label:short(to),low:0,high:end,total:true});
   const movement=Math.abs(change)<.005?"was little changed":
     (change>0?"rose ":"fell ")+Math.abs(change).toFixed(2)+" percentage points";
-  const summary=index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
+  const notice=from!==command.from || to!==command.to
+    ? "Dates adjusted to available data: "+short(from)+" to "+short(to)+". " : "";
+  const summary=notice+index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
     " "+lead.label+" had the largest shift ("+signedPoints(lead.delta)+" pp).");
   return {kind:"waterfall",title:index+" inflation change · "+short(from)+" to "+short(to),
     subtitle:"12-month inflation (%) · Contributions to the change in percentage points",

@@ -3521,6 +3521,10 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
       if ((newChart || ids.join()!==selected.join()) && !await changeSelection(ids,{newChart,deferRender:true}))
         throw Error("Could not load those series.");
     } else if (newChart) clearCustomChartText();
+    if (command.kind==="waterfall") {
+      command={...command,from:model.from,to:model.to};
+      delete command.adjustDates;
+    }
     briefingView={model,engine,command};
     draw();
     if (command.kind==="spfOutlook" || command.kind==="headline") renderSources();
@@ -3828,7 +3832,8 @@ function updateWaterfallControls() {
   fill(to,model.dates.filter(date=>date>command.from),command.to);
   for (const control of controls) control.onchange=async()=>{
     const before=captureChartEdit();
-    const next={...command,family:index.value,only:measure.value,from:from.value,to:to.value};
+    const next={...command,family:index.value,only:measure.value,from:from.value,to:to.value,
+      adjustDates:control===index || control===measure};
     if (next.from>=next.to) next.to=model.dates.at(-1);
     controls.forEach(el=>el.disabled=true);
     try {
@@ -13892,7 +13897,7 @@ async function runChartPreset(key) {
   let outcome;
   switch (key) {
     case "waterfall":
-      return executeBriefing({kind:"waterfall",family:"cpi",only:"headline",from:"2022-06",to:"2023-06"},
+      return executeBriefing({kind:"waterfall",family:"pce",only:"headline",from:"2022-06",to:"2023-06"},
         await briefingModule(),{newChart:true});
     case "trend":
       return executeBriefing({kind:"headline",family:"cpi",end:null,years:["2016","2019"],only:null},

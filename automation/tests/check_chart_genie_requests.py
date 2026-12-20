@@ -984,7 +984,9 @@ def run_case(page, case, url, *, live=False):
         controls.locator("button[aria-label^='Remove']").last.click()
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
     if totals := case.get("checkWaterfall"):
-        directions = page.evaluate("chart.data.datasets[0].directions")
+        if page.locator("#waterfall-index").input_value() != "pce":
+            return "miss", "Expected PCE on opening", None
+        directions = page.evaluate("chart.data.datasets[0].directions.slice(0,5)")
         if directions != case["waterfallDirections"]:
             return "miss", "Incorrect inflation waterfall arrows", directions
         for total in totals:
@@ -1021,6 +1023,17 @@ def run_case(page, case, url, *, live=False):
         if not page.evaluate("""()=>briefingView.model.from==="2024-06" &&
                 briefingView.model.to==="2025-06" && !document.querySelector('#waterfall-to option[value="2024-06"]')"""):
             return "miss", "Waterfall dates did not update", None
+        for key, value in [("to",case["missingCpiMonth"]), ("index","cpi"), ("index","pce")]:
+            page.locator("#waterfall-" + key).select_option(value, timeout=5000)
+            page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+            if key == "index" and not page.evaluate("""family=>{
+                const {command,model}=briefingView;
+                return command.family===family && model.from==="2024-06" &&
+                    model.to==="2025-09" && command.to===model.to &&
+                    document.querySelector("#waterfall-to").value===model.to &&
+                    (family!=="cpi" || document.querySelector(".command-result").textContent.includes("Sep 2025"));
+            }""", value):
+                return "miss", "Index switch failed across missing CPI month", value
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
         for title, (value, labels) in zip(case["trendTitles"], [
