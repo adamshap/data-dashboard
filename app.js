@@ -13784,7 +13784,7 @@ async function runChartPreset(key) {
         if (key==="custom-inflation") outcome=await customInflationPreset();
         if (key==="gdp") outcome=await showContributions({action:"contributions",target:"gdp",allSubcategories:true},"replace");
         if (key==="inflation-timing") outcome=await showInflationTiming("headline",true);
-        if (key==="inflation") outcome=await showContributions({action:"contributions",target:"cpiHeadline"},"replace");
+        if (key==="inflation") outcome=await showContributions({action:"contributions",target:"headline"},"replace");
         if (key==="budget") outcome=await plotBudgetProjection("",{gdpPreset:true});
         if (key==="imports") {
           const item=data.series.find(s=>s.id==="ai_sensitive_imports");
@@ -16407,7 +16407,7 @@ function initChartCommands() {
       key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
       key==="inflation-timing" ? timingSeriesIds("headline") :
-      key==="inflation" ? ["cpi",...contributionBreakdowns.cpiHeadline.groups.map(g=>"cpi_contrib_headline_"+g)] :
+      key==="inflation" ? ["headline",...contributionBreakdowns.headline.groups.map(g=>"pce_contrib_headline_"+g)] :
       key==="trend" ? ["cpi","core_cpi"] : null;
     if (ids) DashboardData.ensure(data,ids).catch(()=>{});
   }

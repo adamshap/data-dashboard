@@ -726,7 +726,7 @@ def run_case(page, case, url, *, live=False):
                             oil:briefingView?.model.kind==="oilCurve",
                             "labor-outcomes":!briefingView && !$("labor-outcomes").hidden &&
                                 chart.data.datasets.map(d=>d.seriesId).join()==="lns11300001,lns11300002",
-                            inflation:!briefingView && stackedChartDatasets().length===4,
+                            inflation:!briefingView && selected.includes("headline") && stackedChartDatasets().length===5,
                             path:treasuryCurveQuery?.mode==="impliedPath" &&
                                 ![...document.querySelectorAll(".interactive-controls select")].some(s=>s.offsetWidth),
                             "custom-inflation":!briefingView && !treasuryCurveQuery && !$("inflation-builder").hidden &&
