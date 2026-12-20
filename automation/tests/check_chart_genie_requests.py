@@ -797,6 +797,14 @@ def run_case(page, case, url, *, live=False):
         headings = page.locator(".command-heading details > summary").all_text_contents()
         if headings != ["Interactive charts", "Calculators", "Help"]:
             return "miss", "Unexpected chart menu order", headings
+        if case.get("checkMenuVisibility") and not page.evaluate("""()=>{
+            return [...document.querySelectorAll(".command-heading details > summary")].every(el=>{
+                const box=el.getBoundingClientRect();
+                return box.height>=30 && parseFloat(getComputedStyle(el).fontSize)>=14 && box.left>=0 &&
+                    box.right<=innerWidth && el.scrollWidth<=el.clientWidth;
+            });
+        }"""):
+            return "miss", "Chart menu buttons clipped or too small", headings
         section = case.get("toolSection", "Interactive charts")
         menu = page.locator({"Interactive charts":"#menu-interactive", "Calculators":"#menu-calculators",
                              "Featured charts":".command-guide"}[section])

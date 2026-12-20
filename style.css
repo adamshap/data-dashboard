@@ -1869,27 +1869,50 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   color: #526b79;
   font-size: 14px;
 }
+body[data-dashboard="genie"] .chart-commands {
+  background: white;
+  padding-top: 0;
+  padding-inline: 0;
+}
 .command-heading {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 0 30px;
+  margin-bottom: 6px;
 }
 .command-label {
-  margin: 0;
-  color: var(--dash-ink);
-  font-size: 15px;
-  font-weight: 600;
+  position: absolute;
+  clip-path: inset(100%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 .command-heading summary {
-  display: list-item;
-  padding-block: 4px;
-  color: #174f7c;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 2px 6px 0;
+  color: #153451;
+  font-size: 16px;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  list-style: none;
 }
+.command-heading summary::-webkit-details-marker { display: none; }
+.command-heading summary::after {
+  color: #537590;
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.command-heading details[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.command-heading summary:hover, .command-heading details[open] summary { color: #103657; }
 .command-guide-panel, .command-tools-panel {
   position: absolute;
   z-index: 5;
@@ -1909,20 +1932,22 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   line-height: 1.3;
 }
 .command-tools-panel { width: min(100%, 22rem); padding: 6px; border-radius: 12px; }
-.command-heading { flex-wrap: wrap; row-gap: 0; }
 .command-heading details { position: static; }
 @media (min-width: 720px) {
   .command-heading details { position: relative; }
-  .command-heading details > div { inset-inline-start: auto; inset-inline-end: 0; }
+  .command-heading .command-guide > div { inset-inline-start: auto; inset-inline-end: 0; }
   .command-heading .command-tools-panel { width: 21rem; }
   .command-heading #menu-calculators > div { width: 17rem; }
   .command-heading .command-guide-panel { width: min(38rem, 80vw); }
-  .command-heading .command-label { margin-right: auto; }
+  .command-heading .command-guide { margin-left: auto; }
 }
 @media (max-width: 719px) {
-  .command-heading .command-label { flex-basis: 100%; }
   .command-heading { justify-content: space-between; }
-  .command-heading details summary { font-size: 13px; padding-block: 9px; }
+  .command-heading { column-gap: 8px; }
+  .command-heading summary { font-size: 15px; padding-block: 8px; }
+}
+@media (max-width: 370px) {
+  .command-heading summary { font-size: 13px; gap: 4px; }
 }
 .featured-charts { padding-top: 6px; border-top: 1px solid #d6e1e7; margin-top: 10px; }
 .featured-charts h3 {
@@ -2571,7 +2596,6 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
 @media (max-width: 640px) {
   body[data-dashboard="genie"] .dashboard-navigation { margin-bottom: 10px; }
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
-  .command-label { font-size: 14px; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
   body[data-dashboard="genie"] .chart-section:has(
     #inflation-builder:not([hidden]), #inflation-bands:not([hidden]), #labor-outcomes:not([hidden]), #job-flows:not([hidden]),
@@ -2799,8 +2823,7 @@ select.dashboard-select {
   .heatmap-asof { font-size: 9px; }
 
   .chart-commands { padding: 8px 14px 12px; margin-bottom: 11px; font-size: 12px; }
-  .command-label { font-size: 13px; }
-  .command-heading summary { font-size: 11px; }
+
   .command-field input { height: 36px; padding-inline: 10px; font-size: 13px; }
   .command-field input[data-followup]:placeholder-shown { min-height: 36px; }
   .command-followup-hint { font-size: 12px; padding: 6px 10px; }
