@@ -462,7 +462,7 @@ def check_stack_drag(page):
         return "Reset did not restore the default contribution order"
 
 
-def check_inflation_builder(page, check_original, overlays):
+def check_inflation_builder(page, check_original, overlays, compact_labels):
     panel = page.locator("#inflation-builder")
     tree = panel.locator("#basket-tree")
     menu = panel.locator("#basket-choices summary")
@@ -490,6 +490,22 @@ def check_inflation_builder(page, check_original, overlays):
         ready()
 
     original = panel.locator("#basket-original")
+
+    def check_labels(index):
+        # The rate is shared by both lines. Keep the original series metadata
+        # for CSV and edits, but do not repeat it on any chart surface.
+        return page.evaluate("""expected=>{
+            const ds=chart.data.datasets;
+            const legend=[...document.querySelectorAll('#chart-analysis-legend li')]
+                .map(item=>item.children[1].textContent);
+            return ds.length===expected.length && ds.every((d,i)=>{
+                const j=d.data.findLastIndex(Number.isFinite);
+                const hover=chartTooltipEntry({dataset:d,dataIndex:j,raw:d.data[j]},"series");
+                const png=pngDataset(d);
+                return legend[i]===expected[i] && d.directLabel===expected[i] &&
+                    hover.name===expected[i] && png.label===expected[i] && png.directLabel===expected[i];
+            });
+        }""",compact_labels[index])
 
     def comparison(index, rate="year"):
         label = panel.get_by_role("checkbox", name=check_original[index], exact=True)
@@ -550,6 +566,8 @@ def check_inflation_builder(page, check_original, overlays):
         return "Original CPI must use the same unadjusted index"
     if not basket("cpi",["cpi_detail_seta02","cpi_detail_sam"]):
         return "Wrong CPI basket"
+    if compact_labels and not check_labels("cpi"):
+        return "CPI chart labels repeat the rate or lose the excluded groups"
     choose("cpi_detail_sam")
     if not basket("cpi",["cpi_detail_seta02"]):
         return "CPI checkbox could not restore medical care"
@@ -578,6 +596,21 @@ def check_inflation_builder(page, check_original, overlays):
     ready()
     if not basket("pce",[172]):
         return "Could not restore a single category"
+    if compact_labels:
+        menu.click()
+        choose(153)
+        panel.locator("#basket-done").click()
+        original.check()
+        ready()
+        for rate in ("year", "monthly", "annualized", "three", "six"):
+            change("rate", rate)
+            if not basket("pce",[172,153],rate) or not check_labels("pce"):
+                return "Verbose custom or headline PCE label for "+rate
+        change("rate","year")
+        original.uncheck()
+        ready()
+        panel.get_by_role("button",name="Restore Housing",exact=True).click()
+        ready()
     if overlays:
         original.check()
         ready()
@@ -829,7 +862,7 @@ def run_case(page, case, url, *, live=False):
             if page.locator("#basket-rate option").all_text_contents()!=["m/m","1m ann.","3m ann.","6m ann.","y/y"]:
                 return "miss","Unexpected custom rate labels",None
         if case.get("checkInflationBuilder"):
-            problem = check_inflation_builder(page, case.get("checkOriginalInflation"), case.get("inflationOverlays"))
+            problem = check_inflation_builder(page, case.get("checkOriginalInflation"), case.get("inflationOverlays"), case.get("checkBasketLabels"))
             if problem:
                 return "miss", problem, page.locator(".command-result").inner_text()
         if case.get("checkLaborOutcomes"):

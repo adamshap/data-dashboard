@@ -1154,6 +1154,7 @@ function valueScales(size, datasets = [], preferences = {}, labelSizes = {}) {
       const units=items.filter(s=>seriesAxis(s)===id).map(plottedUnit);
       scale.title.text=[...new Set([...units,...plotted.map(d=>d.axisUnitLabel).filter(Boolean)])].join(" / ");
     }
+    if (plotted[0]?.basketAxis) scale.title.text=plotted[0].basketAxis;
     scale.beginAtZero=barAxes.has(id);
     const labelSize=labelSizes[id];
     if (labelSize) scale.ticks={...scale.ticks,font:{...font,size:Math.round(size*labelSize/12)}};
@@ -2644,7 +2645,7 @@ function tooltipRateName(s,rate) {
     six:quarterly ? "2q ann." : "6m ann.",quarter:"q/q",quarterAnnualized:"q/q ann."})[rate];
 }
 function chartTooltipEntry(c,rate,sharedPeriod) {
-  if (c.dataset.isAnalysis) return {name:c.dataset.label,reading:formatAnalysisValue(c.raw)};
+  if (c.dataset.isAnalysis) return {name:c.dataset.basketLabel || c.dataset.label,reading:formatAnalysisValue(c.raw)};
   const s=data.series.find(s=>s.id===c.dataset.seriesId);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
   let value=isLaborView() ? (laborNormalized(rate,c.dataset.yAxisID) ? format(c.raw)+" SD · " : "")+laborDisplay(s,raw,rate)
@@ -3606,15 +3607,17 @@ function enableSeriesLabelDragging(instance) {
   },{signal:events.signal});
 }
 
-function stackLabelSpace(ctx,datasets,size) {
-  if (chartText.seriesLabels!=="direct" ||
-      !datasets.some(d=>d.stack==="contributions") || datasets.some(d=>d.yAxisID==="right")) return 0;
+function directLabelSpace(ctx,datasets,size) {
+  const basket=datasets.some(d=>d.basketLabel);
+  if (chartText.seriesLabels!=="direct" || datasets.some(d=>d.yAxisID==="right") ||
+      (!basket && !datasets.some(d=>d.stack==="contributions"))) return 0;
   ctx.save();
   ctx.font="600 "+size+"px Source Sans, sans-serif";
   const width=Math.max(...datasets.map(d=>ctx.measureText(
     chartText.seriesLabelText?.["series:"+d.seriesId] || d.directLabel || d.label).width));
   ctx.restore();
-  return Math.ceil(Math.min(width,size*10)+size*(datasets.some(d=>d.labelSwatch) ? 3 : 2));
+  const limit=basket ? (size===12 && window.innerWidth<=640 ? 8 : 16) : 10;
+  return Math.ceil(Math.min(width,size*limit)+size*(datasets.some(d=>d.labelSwatch) ? 3 : 2));
 }
 const directSeriesLabelsPlugin={
   id:"directSeriesLabels",
@@ -3960,8 +3963,9 @@ function draw() {
     }
   }
   const overlays = chartAnalysisDatasets(datasets, dates, chartSeries(chartInputIds(selected,data.series)), rate);
+  if (chartGenie) compactBasketLabels(datasets,overlays);
   if (chartText.sfFed) {
-    for (const d of [...datasets,...overlays]) d.sfLegend=d.label;
+    for (const d of [...datasets,...overlays]) d.sfLegend=d.basketLabel || d.label;
     const bar=datasets[0],avg=overlays[0];
     if (datasets.length===1 && overlays.length===1 && bar.type==="bar" && avg.sfAverage && !chartText.signColors) {
       const [blue,green]=SFFedFormat.palette;
@@ -4150,7 +4154,7 @@ function draw() {
     // Keep overlays at their own values when the contribution scale stacks bars.
     cfg.datasets.forEach((dataset,i)=>{if (!dataset.stack) dataset.stack="overlay-"+i;});
   }
-  const gutter=hasContributionStack && directLabels ? stackLabelSpace($("chart").getContext("2d"),cfg.datasets,12) : 0;
+  const gutter=directLabels ? directLabelSpace($("chart").getContext("2d"),cfg.datasets,12) : 0;
   if (chart && (chartText.sfFed || chart.config.plugins?.some(p=>p.id==="sfFedLayout"))) {
     chart.destroy();chart=undefined;
   }
@@ -4238,7 +4242,8 @@ function draw() {
   };
   if (chartText.sfFed) {
     const sources=[...new Set(seriesWithIds(chartInputIds(),true).map(s=>s.source).filter(Boolean))];
-    const unit=plotConfig.options.scales.y?.title?.display ? plotConfig.options.scales.y.title.text : "";
+    const axis=plotConfig.options.scales.y;
+    const unit=axis?.display!==false && axis?.title?.display ? axis.title.text : "";
     SFFedFormat.apply(plotConfig,{title:chartTitle(),unit,source:sources.length?"Source: "+sources.join(", "):""});
   }
   chart = new Chart($("chart"),plotConfig);
@@ -5421,7 +5426,11 @@ function chartTitle() {
     if (ids.length===2 && ids.includes("cpi_contrib_headline_housing") && ids.includes("cpi_contrib_headline_energy"))
       return "Shelter and Energy Contributions to Headline CPI Inflation";
   }
-  if (!items.length && typeof chartAnalysis!=="undefined" && chartAnalysis.length===1) return chartAnalysis[0].label;
+  if (!items.length && typeof chartAnalysis!=="undefined" && chartAnalysis.length) {
+    const families=chartAnalysis.map(basketFamily);
+    if (families.every(Boolean)) return [...new Set(families)].join(" & ")+" inflation";
+    if (chartAnalysis.length===1) return chartAnalysis[0].label;
+  }
   if (isLaborView()) return "Labor Market";
   if (spendingView) return items.some(s=>s.contribution_scope==="gdp") ? "Contributions to Real GDP Growth" : "Real Activity";
   if (!items.length) return "Inflation Indicators";
@@ -5537,7 +5546,7 @@ function pngDataset(dataset) {
     compact={label:shortened+(dataset.yAxisID==="right" && !shortened.includes("(right axis)") ? " (right axis)" : ""),base};
   }
   if (!compact && suffix && !parts.includes(suffix)) parts.push(suffix);
-  return {...dataset,label:compact ? compact.label+" · "+compact.base+" = 100" : parts.join(" · "),
+  return {...dataset,label:dataset.basketLabel || (compact ? compact.label+" · "+compact.base+" = 100" : parts.join(" · ")),
     pngRebase:compact,pngUnit:unit,data:[...dataset.data],
     pointRadius:Array.isArray(dataset.pointRadius) ? dataset.pointRadius.map(radius=>radius*2) : dataset.pointRadius,
     borderWidth:dataset.borderWidth*1.75,borderDash:dataset.borderDash?.map(value=>value*1.75) || []};
@@ -5640,6 +5649,9 @@ async function createChartPNG(title = chartTitle()) {
   titleLines.forEach((line, i) => ctx.fillText(line, 90, 80 + i * 52, 2200));
   ctx.font = '22px "Source Sans"';
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts keep published units; growth rates are labeled in the legend."), 2180);
+  for (const d of chart.data.datasets) {
+    if (d.basketNote) noteLines.push(...canvasLines(ctx,d.basketNote,2180));
+  }
   const sourceText =
     "Sources: " +
     [
@@ -5658,9 +5670,10 @@ async function createChartPNG(title = chartTitle()) {
   plot.width = 2200;
   plot.height = plotHeight;
   const datasets=chart.data.datasets.filter(d=>d.data.some(Number.isFinite)).map(pngDataset);
-  const gutter=stackLabelSpace(ctx,datasets,30);
+  const gutter=directLabelSpace(ctx,datasets,30);
   const scales=valueScales(40,datasets,chartYBounds,chartText.valueLabelSizes);
   for (const [id,scale] of Object.entries(scales)) {
+    if (datasets.some(d=>d.yAxisID===id && d.basketAxis)) continue;
     const units=new Set(datasets.filter(d=>d.yAxisID===id).map(d=>d.pngUnit).filter(Boolean));
     if (units.size && [...units].every(unit=>unit==="pp" || unit==="%"))
       scale.title.text=units.size===2 ? "Percent / percentage points" : units.has("pp") ? "Percentage points" : "Percent";
@@ -5704,7 +5717,7 @@ async function createChartPNG(title = chartTitle()) {
       },40),
     },
   };
-  if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:scales.y?.title?.text,guide:SFFedFormat.inflation(chart.data.datasets)});
+  if (chartText.sfFed) SFFedFormat.apply(plotConfig,{exporting:true,unit:scales.y?.display===false ? "" : scales.y?.title?.text,guide:SFFedFormat.inflation(chart.data.datasets)});
   const c = new Chart(plot,plotConfig);
   ctx.drawImage(plot, 90, plotTop, 2200, plotHeight);
   c.destroy();
@@ -7970,6 +7983,62 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     }];
   });
 }
+// Short presentation names only. Keep the full command label as the identity
+// for edits, saved positions, follow-up requests and CSV headers.
+function compactBasketLabels(series,overlays) {
+  const baskets=overlays.filter(d=>basketFamily(chartAnalysis[d.analysisIndex]));
+  if (!baskets.length) return;
+  const periods=new Set(series.map(d=>d.economicRate));
+  const names=new Set();
+  for (const d of baskets) {
+    const entry=chartAnalysis[d.analysisIndex];
+    periods.add(entry.quickQuarterly ? (entry.quarterUnannualized?"quarter":"quarterAnnualized") : entry.exclusionRate);
+  }
+  const standalone=!series.length && baskets.length===overlays.length;
+  const allCpi=standalone && baskets.every(d=>basketFamily(chartAnalysis[d.analysisIndex])==="CPI");
+  for (const d of baskets) {
+    const entry=chartAnalysis[d.analysisIndex], family=basketFamily(entry);
+    const base=({core:"Core PCE",market:"Market PCE",marketCore:"Core market PCE"})[entry.basketBasis] || family;
+    const ids=entry.basketCategories || [];
+    let label="Headline "+family;
+    if (ids.length) {
+      const nodes=inflationChoices(data,family.toLowerCase()).nodes;
+      const parts=ids.map(id=>{
+        const name=nodes.get(id)?.label || "";
+        return name.replace(/^Used cars and trucks$/i,"Used vehicles")
+          .replace(/ and /g," & ").replace(/^[A-Z](?=[a-z])/,c=>c.toLowerCase());
+      });
+      const list=parts.join(" & ");
+      let summary=list;
+      if (!parts.every(Boolean) || parts.length>2 || list.length>29) {
+        const full=entry.label.split(" · ")[0];
+        if (parts.length===1) {
+          const name=list || full.split(" excluding ").at(-1);
+          summary=name.length>29 ? name.slice(0,27).replace(/\s+\S*$/,"")+"…" : name;
+        } else summary=parts[0] && parts[0].length<=18
+          ? parts[0]+" +"+(parts.length-1)+" more" : parts.length+" categories";
+        d.basketNote=full;
+      }
+      label=base+" ex "+summary;
+    }
+    const period=entry.quickQuarterly ? (entry.quarterUnannualized?"q/q":"q/q ann.") :
+      tooltipRateName({frequency:entry.quarterly?"Quarterly":"Monthly"},entry.exclusionRate);
+    if (family==="CPI" && !allCpi) label+=" (NSA)";
+    if (periods.size>1) label+=" · "+(period==="y/y"?"12m":period);
+    if (names.has(label)) label+=" ("+(d.analysisIndex+1)+")";
+    names.add(label);
+    d.directLabel=d.basketLabel=label;
+    if (standalone) {
+      const unit=periods.size===1 ? (period==="y/y"?"12-month change":period)+" (%)" : "Percent";
+      d.basketAxis=unit+(allCpi?" · NSA":"");
+    }
+  }
+}
+function basketFamily(entry) {
+  if (entry.kind==="inflationOriginal") return entry.ids[0]==="headline" ? "PCE" : "CPI";
+  if (entry.kind==="pceExclusion") return "PCE";
+  if (entry.kind==="cpiExclusion") return "CPI";
+}
 function renderChartAnalysis(overlays) {
   const legend=$("chart-analysis-legend");
   if (!legend) return;
@@ -7991,7 +8060,8 @@ function renderChartAnalysis(overlays) {
       }
     }
     const label=document.createElement("span");
-    label.textContent=overlay?.label || command.label+" · outside view or unavailable";
+    label.textContent=overlay?.basketLabel || overlay?.label || command.label+" · outside view or unavailable";
+    if (overlay?.basketLabel) label.title=command.label;
     const remove=document.createElement("button");
     remove.type="button";
     remove.textContent="×";
