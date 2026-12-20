@@ -84,6 +84,7 @@
               <div class="command-tools-panel">
                 <div class="tool-group">
                   <h3>Interactive charts</h3>
+                  <button data-preset="inflation-bands" type="button">Inflation breadth</button>
                   <button data-preset="job-flows" type="button">Job market flows</button>
                   <button data-preset="labor-outcomes" type="button">Labor market outcomes by demographic</button>
                   <button data-preset="custom-inflation" type="button">Custom inflation</button>
@@ -161,6 +162,18 @@
           </div>
           <p id="basket-comparison-hint" role="status" hidden>Exclude a category to compare your custom rate with headline inflation.</p>
           <div id="basket-chips" aria-label="Excluded categories"></div>
+        </section>
+        <section id="inflation-bands" aria-label="Inflation breadth" hidden>
+          <div class="flow-options">
+            <label>Index <select id="band-index">
+              <option value="cpi">CPI</option><option value="core_cpi">Core CPI</option>
+              <option value="pce">PCE</option><option value="core_pce">Core PCE</option>
+            </select></label>
+            <label>Weights <select id="band-weight">
+              <option value="weighted">Expenditure weighted</option><option value="equal">Equal weighted</option>
+            </select></label>
+          </div>
+          <div id="band-note"></div>
         </section>
         <section id="job-flows" aria-label="Job market flows" hidden>
           <div class="flow-options">

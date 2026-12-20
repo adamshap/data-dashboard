@@ -2380,6 +2380,7 @@ function legendSeriesName(s) {
     .replace(/Real PCE · /g,"Real PCE: ");
 }
 function legendRateLabel(s,rate) {
+  if (s.measure_type==="inflation_band") return "";
   if (s.measure_type === "breadth") return selectedSeriesRate(s,rate)==="monthly" ? "1-month annualized" : "12-month";
   if (s.measure_type === "real_flow") return "2017 $bn, SAAR";
   if (s.measure_type === "activity_level") return s.id === "housing_under_construction" ? (quantityChartDivisor(s) === 1 ? "thous., SA" : "mn, SA") : s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
@@ -3784,7 +3785,7 @@ function updateContributionMenu(menu) {
   };
 }
 function draw() {
-  if (chartGenie) syncJobFlows();
+  if (chartGenie) {syncJobFlows();syncInflationBands();}
   const builder=chartGenie && $("inflation-builder");
   if (builder && !builder.hidden && !builder.busy &&
       (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !builder.matchesPlot()))
@@ -3897,7 +3898,9 @@ function draw() {
     controls.append(seriesAxisControl(s));
     if (brief) controls.dataset.axis=axisSide(s)==="right"?"R":"L";
     chip.className="series-choice";
-    chip.append(swatch,heading,controls);
+    if (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden)
+      chip.append(swatch,heading);
+    else chip.append(swatch,heading,controls);
     $("legend").append(chip);
   });
   if (chartGenie) enableStackLegend($("legend"),datasets,items);
@@ -5262,6 +5265,8 @@ function saveChartCSV(rows) {
 };
 function chartTitle() {
   if (chartText.title) return chartText.title;
+  if (chartGenie && $("inflation-bands") && !$("inflation-bands").hidden)
+    return $("band-index").selectedOptions[0].text+" inflation breadth · "+$("band-weight").selectedOptions[0].text.toLowerCase();
   if (chartText.sfFed && briefingView?.model.kind==="bars") return briefingView.model.title.replace("trend bar chart","inflation trends");
   if (chartText.sfFed && !briefingView && !chartAnalysis.length && selected.length &&
       selected.every(id=>["cpi","core_cpi","headline","core"].includes(id) &&
@@ -13196,6 +13201,49 @@ const flowSeries={
 };
 const flowLabel=code=>code[0]+" → "+code[1];
 const flowId=(code,measure)=>flowSeries[code]+(measure==="rate"?"_rate":"");
+function syncInflationBands() {
+  const panel=$("inflation-bands");
+  if (!panel) return;
+  const match=selected[0]?.match(/^bands_(core_cpi|core_pce|cpi|pce)_(weighted|equal)_\d$/);
+  panel.hidden=Boolean(!match || scatterView || briefingView || treasuryCurveQuery || recessionQuery ||
+    selected.length!==5 || !selected.every(id=>id.startsWith("bands_"+match[1]+"_"+match[2]+"_")));
+  if (panel.hidden) return;
+  $("band-index").value=match[1];
+  $("band-weight").value=match[2];
+  const method=match[2]==="equal" ? "Each category counts equally." :
+    match[1].endsWith("cpi") ? "Uses the latest complete December CPI weights available for each year." :
+    "Uses prior-month PCE spending shares.";
+  $("band-note").textContent="Estimated contributions to 12-month inflation. "+method+
+    (match[1].endsWith("cpi")?" Gaps indicate missing data.":"");
+  $("band-index").onchange=$("band-weight").onchange=async()=>{
+    const before=captureChartEdit();
+    const result=await inflationBandsPreset(false);
+    if (result.error) syncInflationBands();
+    else rememberChartEdit(before);
+    document.querySelector(".chart-commands .command-result").textContent=result.error || result.message;
+  };
+}
+async function inflationBandsPreset(reset) {
+  const index=$("band-index"), weight=$("band-weight");
+  const basket=reset?"cpi":index.value, method=reset?"weighted":weight.value;
+  const colors=["#286ca6","#7cb9cc","#e4b44b","#e27b39","#b33542"];
+  const ids=colors.map((_,i)=>`bands_${basket}_${method}_${i}`);
+  index.disabled=weight.disabled=true;
+  try {
+    if (!await changeSelection(ids,{newChart:true,standalone:true,preserveDateRange:!reset,deferRender:true}))
+      return {error:"Unable to load inflation breadth.",keepChart:true};
+    ids.forEach((id,i)=>{
+      chartRates[id]="reported";
+      chartStyles[id]={type:"bar",color:colors[i]};
+      chartAxes[id]="left";
+    });
+    contributionStack={key:ids.slice().sort().join(","),enabled:true};
+    draw();
+    renderSources();
+    return {message:chartTitle()};
+  } finally {index.disabled=weight.disabled=false;}
+}
+
 function syncJobFlows() {
   const panel=$("job-flows");
   if (!panel || panel.hidden) return;
@@ -13612,6 +13660,7 @@ async function runChartPreset(key) {
     case "path":
       outcome=await showImpliedPath({mode:"impliedPath",months:1,futures:false});
       break;
+    case "inflation-bands":
     case "job-flows":
     case "labor-outcomes":
     case "custom-inflation":
@@ -13622,6 +13671,7 @@ async function runChartPreset(key) {
       const previous=briefingView;
       briefingView=undefined;
       try {
+        if (key==="inflation-bands") outcome=await inflationBandsPreset(true);
         if (key==="job-flows") outcome=await jobFlowsPreset();
         if (key==="labor-outcomes") outcome=await laborOutcomesPreset(true);
         if (key==="custom-inflation") outcome=await customInflationPreset();
@@ -16245,7 +16295,8 @@ function initChartCommands() {
       presetFile(key==="path"?"implied-path":"wti-futures");
       return;
     }
-    const ids=key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
+    const ids=key==="inflation-bands" ? [0,1,2,3,4].map(i=>"bands_cpi_weighted_"+i) :
+      key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
       key==="inflation" ? ["cpi",...contributionBreakdowns.cpiHeadline.groups.map(g=>"cpi_contrib_headline_"+g)] :
       key==="trend" ? ["cpi","core_cpi"] : null;

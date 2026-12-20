@@ -1084,6 +1084,15 @@ def run_case(page, case, url, *, live=False):
         target.uncheck()
         page.wait_for_function("selected.join()==='cpi' && !pendingSelection")
         page.keyboard.press("Escape")
+    if not problem and case.get("checkInflationBands"):
+        for basket in ("cpi","core_cpi","pce","core_pce"):
+            page.select_option("#band-index", basket)
+            for weight in ("weighted","equal"):
+                page.select_option("#band-weight", weight)
+                page.wait_for_function("""prefix => chart.data.datasets.length===5 &&
+                  chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
+                  d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",
+                  arg=f"bands_{basket}_{weight}_",timeout=8000)
     if not problem and case.get("checkJobFlows"):
         grid=page.locator("#flow-grid")
         picker=page.locator("#flow-measure")
