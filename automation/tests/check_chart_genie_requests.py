@@ -759,6 +759,11 @@ def run_case(page, case, url, *, live=False):
         headings = page.locator(".command-tools-panel h3").all_text_contents()
         if headings != ["Interactive charts", "Calculators", "Featured charts"]:
             return "miss", "Unexpected chart menu order", headings
+        if first := case.get("firstInteractiveCharts"):
+            order = page.locator(".command-tools-panel .tool-group").first.locator("button").evaluate_all(
+                "buttons => buttons.map(button => button.dataset.preset)")
+            if order[:len(first)] != first:
+                return "miss", "Inflation charts should come first", order
         if section := case.get("toolSection"):
             button = page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True)
             heading = button.locator("xpath=preceding-sibling::h3[1]").inner_text().strip()
