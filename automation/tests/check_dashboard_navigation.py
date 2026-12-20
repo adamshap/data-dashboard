@@ -477,8 +477,16 @@ def check_heatmap_options(page, label):
     rows = page.locator('.heatmap-row')
     original = rows.count()
     assert page.locator(".heatmap-cell").evaluate_all(r"""cells => cells.length > 0 &&
-        cells.every(cell => /^(?:—|-?\d+\.\d)$/.test(cell.firstChild.nodeValue) &&
-            cell.firstChild.nodeValue !== "-0.0")"""), (label, "heat map precision")
+        cells.every(cell => {
+            const text=cell.firstChild.nodeValue;
+            if (text==="—") return true;
+            const key=cell.closest("tr").querySelector('[aria-controls^="definition-heatmap-"]')
+                .getAttribute("aria-controls").slice("definition-heatmap-".length);
+            const row=data.series.find(s=>s.id===key);
+            const count=row?.measure_type==="labor_level" && ["thousands","persons"].includes(row.unit);
+            return count ? /^-?\d+(?:\.[1-9])?$/.test(text) && text!=="-0" :
+                /^-?\d+\.\d$/.test(text) && text!=="-0.0";
+        })"""), (label, "heat map precision")
     def current(series):
         return page.locator(f'tr:has([aria-controls="definition-heatmap-{series}"]) .heatmap-cell').first
 

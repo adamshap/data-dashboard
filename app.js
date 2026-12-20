@@ -339,13 +339,17 @@ function laborNormalized(rate = $("rate").value, axis = null) {
   const mixed=side=>new Set(items.filter(s=>seriesAxis(s) === side).map(s=>laborUnit(s,rate))).size > 1;
   return axis ? mixed(axis) : Array.from(new Set(items.map(seriesAxis))).some(mixed);
 }
+function heatmapNumber(s, value) {
+  const text=format(value);
+  return s.measure_type==="labor_level" && (s.unit==="persons" || s.unit==="thousands")
+    ? text.replace(/\.0$/, "") : text;
+}
 function laborDisplay(s, value, rate) {
   if (!Number.isFinite(value)) return "—";
   rate=selectedSeriesRate(s,rate);
-  if (["icsa","ccsa"].includes(s.id)) return value.toFixed(1)+" thousand";
   if (rate === "level" && s.measure_type !== "labor_level") return format(value) + " " + s.level_unit;
   const suffix = {percent:"%",pp:" pp",thousands:" thousand",persons:" persons",weeks:" weeks",hours:" hours",ratio:"",per_1000:" per 1,000",index_level:" index"};
-  return format(value) + (suffix[s.unit] ?? "");
+  return heatmapNumber(s,value) + (suffix[s.unit] ?? "");
 }
 function isIndexMeasure(s) {
   return ["sentiment", "index"].includes(s.measure_type);
@@ -4716,7 +4720,7 @@ function renderHeatmap() {
         button.className = "heatmap-cell";
         button.style.backgroundColor = heatmapColor(score);
         button.style.color = heatmapTextColor(heatmapColor(score));
-        button.textContent = format(value);
+        button.textContent = heatmapNumber(s,value);
         button.dataset.row = rowIndex;
         button.dataset.column = column;
         button.dataset.description = description;

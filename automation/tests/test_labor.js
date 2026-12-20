@@ -3,9 +3,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const source=fs.readFileSync(path.join(__dirname,'../../app.js'),'utf8');
 const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../../labor-data.json'),'utf8'));
 const label={hidden:false}, rate={value:'reported',closest:()=>label,replaceChildren(...v){this.options=v}};
-const ctx=vm.createContext({laborView:true,spendingView:false,data,selected:['unrate','jtsjor'],activityChartStyle:'line',previousRate:'year',chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?'—':v.toFixed(2)});
+const ctx=vm.createContext({laborView:true,spendingView:false,data,selected:['unrate','jtsjor'],activityChartStyle:'line',previousRate:'year',chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?'—':v.toFixed(1)});
 vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function heatmapEligible('),source.indexOf('function renderHeatmap('))+source.slice(source.indexOf('function chartValuesFor('),source.indexOf('function draw(')),ctx);
 const get=id=>data.series.find(s=>s.id===id);
+assert.equal(ctx.laborDisplay(get('payems_change'),-6,'reported'),'-6 thousand');
+assert.equal(ctx.laborDisplay(get('payems_change'),181.6,'reported'),'181.6 thousand');
+assert.equal(ctx.laborDisplay(get('unrate'),4,'reported'),'4.0%');
 assert.equal(ctx.selectedChartType(),'line');ctx.syncRateMode();assert.equal(rate.value,'series');
 assert.equal(label.hidden,true,'Shared rate control is hidden; transformations belong to individual series');
 assert.equal(ctx.laborNormalized('reported'),false);
@@ -17,8 +20,8 @@ for (const s of data.series.filter(s=>s.measure_type === 'labor_level')) for(con
 ctx.selected=['unrate','payems_change'];assert.equal(ctx.laborNormalized('reported'),true);
 const standardized=ctx.chartValuesFor(get('unrate'),'reported');const base=standardized.filter((v,i)=>data.dates[i]>='2016-01'&&data.dates[i]<='2019-12'&&Number.isFinite(v));
 assert.ok(Math.abs(base.reduce((a,b)=>a+b,0)/base.length)<1e-10);
-assert.equal(ctx.laborDisplay(get('payems_change'),100,'reported'),'100.00 thousand');
-assert.equal(ctx.laborDisplay(get('unemployment_gap'),-.3,'reported'),'-0.30 pp');
+assert.equal(ctx.laborDisplay(get('payems_change'),100,'reported'),'100 thousand');
+assert.equal(ctx.laborDisplay(get('unemployment_gap'),-.3,'reported'),'-0.3 pp');
 ctx.selected=['eciwag','ces0500000003'];rate.value='year';assert.equal(ctx.quarterlyChart(),true);assert.ok(!ctx.rateChoices(null).some(([v])=>v==='monthly'));
 ctx.syncRateMode();assert.equal(label.hidden,true,'Wage growth has per-series controls');
 ctx.chartRates.ces0500000003='monthly';ctx.chartRates.ahetpi='year';
