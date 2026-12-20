@@ -16537,12 +16537,12 @@ function initChartCommands() {
     buttonFor("Real wages since 2019",""),
     buttonFor("Core CPI vs. core PCE",""),
   ]);
-  const tools=panel.querySelector(".command-tools");
+  const menus=panel.querySelectorAll(".command-heading details");
   // Prepare only the option the user is pointing at. Avoid fetching the
   // large path history while merely moving across the menu.
   let hoverTimer;
   function warmPreset(button) {
-    if (!data || !tools.open || !button || presetLoading || navigator.connection?.saveData) return;
+    if (!data || !button?.closest("details[open]") || presetLoading || navigator.connection?.saveData) return;
     const key=button.dataset.preset;
     if (key==="path" || key==="oil") {
       presetFile(key==="path"?"implied-path":"wti-futures");
@@ -16556,32 +16556,36 @@ function initChartCommands() {
       key==="trend" ? ["cpi","core_cpi"] : null;
     if (ids) DashboardData.ensure(data,ids).catch(()=>{});
   }
-  tools?.addEventListener("toggle",()=>{
-    if (tools.open && !navigator.connection?.saveData) briefingModule().catch(()=>{});
-  });
-  tools?.addEventListener("pointerover",event=>{
-    const button=event.target.closest("[data-preset]");
-    if (button) hoverTimer=setTimeout(()=>warmPreset(button),button.dataset.preset==="path"?150:60);
-  });
-  tools?.addEventListener("pointerout",()=>clearTimeout(hoverTimer));
-  tools?.addEventListener("focusin",event=>warmPreset(event.target.closest("[data-preset]")));
-  tools?.addEventListener("click",async event=>{
-    const button=event.target.closest("button");
-    if (!button || input.readOnly) return;
-    const request=button.dataset.request || button.textContent;
-    tools.open=false;
-    tools.querySelector("summary").focus({preventScroll:true});
-    pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
-    correctableEdit=undefined;
-    const draft=input.value;
-    const preset=button.dataset.preset;
-    const commands=preset ? new Map([[request,{action:"preset",key:preset}]]) : undefined;
-    presetLoading=Boolean(preset);
-    try {await submitCommands([request],undefined,commands);}
-    finally {presetLoading=false;}
-    input.value=draft;
-    syncPrediction();
-  });
+  for (const tools of menus) {
+    const group=tools.querySelector(".tool-group");
+    if (!group) continue;
+    tools.addEventListener("toggle",()=>{
+      if (tools.open && tools.id==="menu-interactive" && !navigator.connection?.saveData) briefingModule().catch(()=>{});
+    });
+    group.addEventListener("pointerover",event=>{
+      const button=event.target.closest("[data-preset]");
+      if (button) hoverTimer=setTimeout(()=>warmPreset(button),button.dataset.preset==="path"?150:60);
+    });
+    group.addEventListener("pointerout",()=>clearTimeout(hoverTimer));
+    group.addEventListener("focusin",event=>warmPreset(event.target.closest("[data-preset]")));
+    group.addEventListener("click",async event=>{
+      const button=event.target.closest("button");
+      if (!button || input.readOnly) return;
+      const request=button.dataset.request || button.textContent;
+      tools.open=false;
+      tools.querySelector("summary").focus({preventScroll:true});
+      pendingOperand=pendingSeries=pendingTradeGold=pendingReference=pendingStyle=pendingDetrend=undefined;
+      correctableEdit=undefined;
+      const draft=input.value;
+      const preset=button.dataset.preset;
+      const commands=preset ? new Map([[request,{action:"preset",key:preset}]]) : undefined;
+      presetLoading=Boolean(preset);
+      try {await submitCommands([request],undefined,commands);}
+      finally {presetLoading=false;}
+      input.value=draft;
+      syncPrediction();
+    });
+  }
   const edits=helpSection("Edit the current chart");
   for (const [topic,buttons] of [
     ["Dates and annotations",[
@@ -16686,7 +16690,7 @@ function initChartCommands() {
     updateSuggestions();
     if (!catalogWarmup) void prepareCatalogs().then(()=>{if (!input.readOnly) updateSuggestions();});
   }
-  for (const menu of [guide,tools].filter(Boolean)) {
+  for (const menu of menus) {
     for (const event of ["pointerdown","focusin"]) document.addEventListener(event,({target})=>{
       if (menu.open && !menu.contains(target)) menu.open=false;
     });

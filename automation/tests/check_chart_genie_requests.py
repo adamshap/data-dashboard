@@ -757,7 +757,7 @@ def run_case(page, case, url, *, live=False):
             }""")
             try:
                 for preset in ("trend","oil","labor-outcomes","inflation","path","custom-inflation"):
-                    page.locator(".command-tools summary").click()
+                    page.locator("#menu-interactive summary").click()
                     page.evaluate("window.drawCount=0")
                     page.locator(f'button[data-preset="{preset}"]').click()
                     page.wait_for_function("!document.querySelector('#chart-command').readOnly")
@@ -794,23 +794,22 @@ def run_case(page, case, url, *, live=False):
                 page.evaluate("window.draw=window.originalDraw")
         field = page.locator("#chart-command")
         field.fill("unfinished request")
-        summary = page.locator(".command-tools summary")
-        if summary.inner_text().strip() != "Charts & Tools":
-            return "miss", "Unexpected preset menu label", summary.inner_text()
-        summary.click()
-        headings = page.locator(".command-tools-panel h3").all_text_contents()
-        if headings != ["Interactive charts", "Calculators", "Featured charts"]:
+        headings = page.locator(".command-heading details > summary").all_text_contents()
+        if headings != ["Interactive charts", "Calculators", "Help"]:
             return "miss", "Unexpected chart menu order", headings
+        section = case.get("toolSection", "Interactive charts")
+        menu = page.locator({"Interactive charts":"#menu-interactive", "Calculators":"#menu-calculators",
+                             "Featured charts":".command-guide"}[section])
+        if menu.locator("summary").first.inner_text().strip() != case.get("toolMenu",section):
+            return "miss", "Wrong menu for chart", section
+        menu.locator("summary").first.click()
+        if section=="Featured charts" and menu.locator(".featured-charts h3").inner_text()!="Featured charts":
+            return "miss", "Missing Featured charts in Help", section
         if first := case.get("firstInteractiveCharts"):
-            order = page.locator(".command-tools-panel .tool-group").first.locator("button").evaluate_all(
+            order = page.locator("#menu-interactive .tool-group").first.locator("button").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.preset)")
             if order[:len(first)] != first:
                 return "miss", "Inflation charts should come first", order
-        if section := case.get("toolSection"):
-            button = page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True)
-            heading = button.locator("xpath=preceding-sibling::h3[1]").inner_text().strip()
-            if heading != section:
-                return "miss", "Unexpected chart section", heading
         if case.get("checkDirectPreset"):
             page.evaluate("""() => {
                 window.presetSearchCalls=[];
@@ -818,7 +817,7 @@ def run_case(page, case, url, *, live=False):
                 for (const [name,fn] of Object.entries(window.presetOriginals))
                     window[name]=(...args)=>{window.presetSearchCalls.push(name);return fn(...args)};
             }""")
-        page.locator(".command-tools").get_by_role("button", name=case["toolButton"], exact=True).click()
+        menu.locator(".tool-group").get_by_role("button", name=case["toolButton"], exact=True).click()
         # Calculators deliberately leave the reply empty. Check the actual view below.
         page.wait_for_function("""() => !document.querySelector('#chart-command').readOnly""", timeout=30_000)
         if case.get("checkDirectPreset"):
@@ -828,7 +827,7 @@ def run_case(page, case, url, *, live=False):
             }""")
             if calls:
                 return "miss", "Preset waited for command search", calls
-        if field.input_value() != "unfinished request" or page.locator(".command-tools[open]").count():
+        if field.input_value() != "unfinished request" or page.locator(".command-heading details[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
         if controls := case.get("briefingControls"):
             if page.locator(".range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():

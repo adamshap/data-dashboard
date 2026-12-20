@@ -15,7 +15,7 @@ def main():
         browser=pw.chromium.launch(channel=args.channel)
         context=browser.new_context(viewport={'width':390 if args.viewport=='mobile' else 1280,'height':900})
         context.add_init_script("localStorage.setItem('skipgc','t')")
-        context.route('**/*goatcounter*',lambda r:r.abort())
+        context.route(re.compile(r'^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)'),lambda r:r.abort())
         if args.site:route_site(context,args.site.resolve())
         page=context.new_page()
         open_chart(page, SITE+'chart-genie.html', live=bool(args.release))
@@ -54,8 +54,8 @@ def main():
             assert page.evaluate("""adding=>selected.join()===(adding?'unrate,ner_pulse':'ner_pulse') &&
                 chart.data.datasets.some(d=>d.seriesId==='ner_pulse' && d.data.some(Number.isFinite))""",lead=='add ')
         example='CPI and PCE with forecasts'
-        page.locator('.command-tools summary').click()
-        page.locator('.command-tools').get_by_role('button',name=example,exact=True).click()
+        page.locator('.command-guide summary').click()
+        page.locator('.featured-charts').get_by_role('button',name=example,exact=True).click()
         page.wait_for_function("briefingView?.model.kind==='spfOutlook' && !document.querySelector('#chart-command').readOnly")
         assert page.evaluate("briefingView?.model.kind==='spfOutlook' && selected.join()==='cpi,headline' && chart.data.datasets.length===4")
         page.locator('#briefing-exit').click()

@@ -71,36 +71,32 @@
         <section class="chart-commands" aria-label="Chart commands">
           <div class="command-heading">
             <label class="command-label" for="chart-command">Describe the chart you want</label>
-            <details class="command-guide">
-              <summary>Help</summary>
-              <div class="command-guide-panel">
-                <p>Choose a request, edit it if you like, then press Run. Type “undo” to reverse a change.</p>
-                <button type="button" id="genie-export-cases" hidden></button>
-                <div class="command-help-examples" role="group" aria-label="Chart requests and edits"></div>
+            <details class="command-tools" id="menu-interactive" name="genie-menu">
+              <summary>Interactive charts</summary>
+              <div class="command-tools-panel tool-group">
+                <button data-preset="inflation-bands" type="button">Inflation breadth</button>
+                <button data-preset="custom-inflation" type="button">Custom inflation</button>
+                <button data-preset="inflation" type="button" data-request="Contributions to headline PCE">Inflation contributions</button>
+                <button data-preset="waterfall" type="button">What changed inflation?</button>
+                <button data-preset="inflation-timing" type="button">12-month inflation stacked by horizon</button>
+                <button data-preset="trend" type="button" data-request="Show me the CPI trend bar chart">Inflation by Horizon</button>
+                <button data-preset="job-flows" type="button">Job market flows</button>
+                <button data-preset="labor-outcomes" type="button">Labor market outcomes by demographic</button>
+                <button data-preset="path" type="button">Treasury-implied rate path</button>
+                <button data-preset="oil" type="button">WTI crude oil futures curve</button>
               </div>
             </details>
-            <details class="command-tools">
-              <summary>Charts &amp; Tools</summary>
-              <div class="command-tools-panel">
-                <div class="tool-group">
-                  <h3>Interactive charts</h3>
-                  <button data-preset="inflation-bands" type="button">Inflation breadth</button>
-                  <button data-preset="custom-inflation" type="button">Custom inflation</button>
-                  <button data-preset="inflation" type="button" data-request="Contributions to headline PCE">Inflation contributions</button>
-                  <button data-preset="waterfall" type="button">What changed inflation?</button>
-                  <button data-preset="inflation-timing" type="button">12-month inflation stacked by horizon</button>
-                  <button data-preset="trend" type="button" data-request="Show me the CPI trend bar chart">Inflation by Horizon</button>
-                  <button data-preset="job-flows" type="button">Job market flows</button>
-                  <button data-preset="labor-outcomes" type="button">Labor market outcomes by demographic</button>
-                  <button data-preset="path" type="button">Treasury-implied rate path</button>
-                  <button data-preset="oil" type="button">WTI crude oil futures curve</button>
-                </div>
-                <div class="tool-group">
-                  <h3>Calculators</h3>
-                  <button type="button">Quarterly inflation calculator</button>
-                  <button type="button">Okun’s law calibrator</button>
-                </div>
-                <div class="tool-group">
+            <details class="command-tools" id="menu-calculators" name="genie-menu">
+              <summary>Calculators</summary>
+              <div class="command-tools-panel tool-group">
+                <button type="button">Quarterly inflation calculator</button>
+                <button type="button">Okun’s law calibrator</button>
+              </div>
+            </details>
+            <details class="command-guide" name="genie-menu">
+              <summary>Help</summary>
+              <div class="command-guide-panel">
+                <div class="tool-group featured-charts">
                   <h3>Featured charts</h3>
                   <button data-preset="gdp" type="button" data-request="Show all contributions to GDP">GDP contributions</button>
                   <button data-preset="forecast" type="button">CPI and PCE with forecasts</button>
@@ -108,6 +104,9 @@
                   <button data-preset="budget" type="button" data-request="Compare CBO and OMB GDP growth projections">CBO vs. OMB GDP</button>
                   <button data-preset="imports" type="button">AI-sensitive imports</button>
                 </div>
+                <p>Choose a request, edit it if you like, then press Run. Type “undo” to reverse a change.</p>
+                <button type="button" id="genie-export-cases" hidden></button>
+                <div class="command-help-examples" role="group" aria-label="Chart requests and edits"></div>
               </div>
             </details>
           </div>

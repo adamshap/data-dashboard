@@ -1908,23 +1908,24 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   font-size: 13px;
   line-height: 1.3;
 }
-.command-tools-panel { width: 100%; padding: 8px; border-radius: 12px; }
-.tool-group { min-width: 0; }
+.command-tools-panel { width: min(100%, 22rem); padding: 6px; border-radius: 12px; }
+.command-heading { flex-wrap: wrap; row-gap: 0; }
+.command-heading details { position: static; }
 @media (min-width: 720px) {
-  .command-tools-panel {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto 1fr;
-    width: min(100%, 39rem);
-    gap: 4px 8px;
-  }
-  .tool-group:first-child {
-    grid-row: span 2;
-    padding-right: 8px;
-    border-right: 1px solid #dbe5ed;
-  }
+  .command-heading details { position: relative; }
+  .command-heading details > div { inset-inline-start: auto; inset-inline-end: 0; }
+  .command-heading .command-tools-panel { width: 21rem; }
+  .command-heading #menu-calculators > div { width: 17rem; }
+  .command-heading .command-guide-panel { width: min(38rem, 80vw); }
+  .command-heading .command-label { margin-right: auto; }
 }
-.command-tools-panel h3 {
+@media (max-width: 719px) {
+  .command-heading .command-label { flex-basis: 100%; }
+  .command-heading { justify-content: space-between; }
+  .command-heading details summary { font-size: 13px; padding-block: 9px; }
+}
+.featured-charts { padding-bottom: 6px; border-bottom: 1px solid #d6e1e7; margin-bottom: 10px; }
+.featured-charts h3 {
   margin: 0 0 2px;
   padding: 7px 10px;
   font-size: 13px;
@@ -1932,12 +1933,11 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   background: #f0f5f9;
   border-radius: 6px;
 }
-.command-tools-panel button { min-height: 40px; border-radius: 6px; cursor: pointer; }
+.tool-group button { min-height: 40px; border-radius: 6px; cursor: pointer; }
 @media (max-width: 719px) {
-  .tool-group + .tool-group { margin-top: 6px; }
-  .command-tools-panel button { min-height: 44px; }
+  .tool-group button { min-height: 44px; }
 }
-.command-tools-panel button {
+.tool-group button {
   display: block;
   width: 100%;
   padding: 8px 10px;
@@ -1947,7 +1947,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   color: #174f7c;
   font-size: 14px;
 }
-.command-tools-panel button:is(:hover,:focus-visible) { background: #edf5fc; }
+.tool-group button:is(:hover,:focus-visible) { background: #edf5fc; }
 .command-guide-panel p { margin: 0; }
 .chart-feedback { margin: 4px 0; color: #526b79; font-size: 14px; }
 .chart-feedback:empty { display:none; }
