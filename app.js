@@ -2380,7 +2380,7 @@ function legendSeriesName(s) {
     .replace(/Real PCE · /g,"Real PCE: ");
 }
 function legendRateLabel(s,rate) {
-  if (s.measure_type==="inflation_band") return "";
+  if (s.measure_type==="inflation_band" || s.timing_scope) return "";
   if (s.measure_type === "breadth") return selectedSeriesRate(s,rate)==="monthly" ? "1-month annualized" : "12-month";
   if (s.measure_type === "real_flow") return "2017 $bn, SAAR";
   if (s.measure_type === "activity_level") return s.id === "housing_under_construction" ? (quantityChartDivisor(s) === 1 ? "thous., SA" : "mn, SA") : s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
@@ -2458,6 +2458,7 @@ function canStackContributions() {
   if (!matchingContributionBars(parts)) return false;
   if (typeof contributionStack!=="undefined" && contributionStack?.key===contributionStackKey(parts))
     return contributionStack.enabled;
+  if (parts[0].timing_scope) return true;
   const scope=contributionScope(parts[0]);
   const expected=scope==="headline" && parts.some(s=>contributionGroup(s)==="food_energy") ?
     ["housing","supercore","core_goods","food_energy"] : contributionBreakdowns[scope]?.groups;
@@ -2529,7 +2530,7 @@ function chartDataset(s,dates,rate,chartType,j) {
   return {
     label: [stacked ? contributionLabel(s) : legendSeriesName(s),legendRateLabel(s,rate),s.seasonal_adjustment === "NSA" ? "NSA" : "",axisSide(s) === "right" ? "right axis" : ""].filter(Boolean).join(" · "),
     yAxisID: seriesAxis(s),
-    isBls: s.source === "BLS via FRED",
+    isBls: s.source === "BLS via FRED" || Boolean(s.timing_scope && s.family==="CPI"),
     unit: isLaborView() && laborNormalized(rate,seriesAxis(s)) ? "labor_zscore" : (isActivityLevel(s) || (supportsSeriesLevels(s) && selectedSeriesRate(s,rate) === "level")) ? s.level_unit || "Index" : isIndexMeasure(s) ? "zscore" : s.measure_type==="cpi_detail" && hasSeriesRates(s) ? "percent" : s.unit || "percent",
     seriesId:s.id,economicRate:chartGenie ? selectedSeriesRate(s,rate) : undefined,
     chartLabel:typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.chartLabel,
@@ -3753,33 +3754,65 @@ function updateTrendMenu(menu) {
     }
   };
 }
+function timingSeriesIds(scope) {
+  return ["total",1,4,7,10].map(key=>"timing_"+scope.toLowerCase()+"_"+key);
+}
+async function showInflationTiming(scope,initial=false) {
+  const ids=timingSeriesIds(scope);
+  if (seriesWithIds(ids).length!==ids.length ||
+      !await changeSelection(ids,{newChart:true,standalone:initial,deferRender:true}))
+    return {error:"Could not load the 12-month inflation breakdown.",keepChart:true};
+  chartAnalysis.length=0;
+  const palette=["#172f47","#1261a0","#54a8bb","#e9b04d","#bd604c"];
+  ids.forEach((id,i)=>{
+    chartRates[id]="reported";
+    chartStyles[id]={type:i?"bar":"line",color:palette[i]};
+    chartAxes[id]="left";
+  });
+  contributionStack={key:ids.slice(1).sort().join(","),enabled:true};
+  draw();
+  renderSources();
+  return {message:chartTitle()+". Months 1–3 are the most recent."};
+}
 function updateContributionMenu(menu) {
   const parts=chartSeries().filter(s=>s.contribution_scope);
-  const scope=parts[0]?.contribution_scope;
+  const timing=parts[0]?.timing_scope;
+  const scope=timing || parts[0]?.contribution_scope;
   const family=contributionBreakdowns[scope]?.family || "PCE";
+  const rateMenu=$("contribution-rate");
   const index=$("contribution-index");
   const baskets={
     CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
     PCE:["headline","core","supercore","goods","coreGoods","services","coreServices"]
   };
   const scopes=baskets[family] || [];
-  const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===scope)
+  const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===parts[0].contribution_scope)
     && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery;
   index.parentElement.hidden=menu.parentElement.hidden=!visible;
+  rateMenu.parentElement.hidden=!visible || Boolean(timing);
   if (!visible) return;
+  const currentRate=selectedSeriesRate(parts[0],"series");
+  rateMenu.querySelector("[data-extra]")?.remove();
+  if (!timing && !Array.from(rateMenu.options).some(o=>o.value===currentRate)) {
+    const extra=new Option(seriesRateLabel(parts[0],"series"),currentRate);
+    extra.dataset.extra="";
+    rateMenu.add(extra);
+  }
+  rateMenu.value=currentRate;
   index.value=family;
   $("basket-label").textContent=family+" measure";
   menu.selectedIndex=scopes.indexOf(scope);
-  index.onchange=menu.onchange=async ()=>{
+  index.onchange=menu.onchange=rateMenu.onchange=async event=>{
     const before=captureChartEdit();
-    const target=baskets[index.value][menu.selectedIndex], rate=selectedSeriesRate(parts[0],"series");
-    index.disabled=menu.disabled=true;
+    const target=baskets[index.value][menu.selectedIndex];
+    const rate=event.target===rateMenu ? rateMenu.value : currentRate;
+    index.disabled=menu.disabled=rateMenu.disabled=true;
     try {
-      const reply=await showContributions({target,rate},"replace");
+      const reply=timing ? await showInflationTiming(target) : await showContributions({target,rate},"replace");
       if (!reply.error) rememberChartEdit(before);
       document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
     } finally {
-      index.disabled=menu.disabled=false;
+      index.disabled=menu.disabled=rateMenu.disabled=false;
       updateContributionMenu(menu);
     }
   };
@@ -3883,7 +3916,7 @@ function draw() {
     const s=items.find(s=>s.id===d.seriesId);
     const name=document.createElement("span");name.className="series-name";
     name.textContent=(d.stack==="contributions" ? pickerSeriesName(s) : legendSeriesName(s))+
-      (s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+      (s.seasonal_adjustment === "NSA" && !(s.timing_scope && s.contribution_scope) ? " (NSA)" : "");
     const laborPanel=chartGenie && ($("job-flows") && !$("job-flows").hidden ? $("job-flows") : $("labor-outcomes"));
     const brief=laborPanel && !laborPanel.hidden && laborPanel.shortLabels?.get(s.id);
     if (brief && !chartStyles[s.id]?.chartLabel) {
@@ -3898,7 +3931,7 @@ function draw() {
     controls.append(seriesAxisControl(s));
     if (brief) controls.dataset.axis=axisSide(s)==="right"?"R":"L";
     chip.className="series-choice";
-    if (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden)
+    if (s.timing_scope || (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden))
       chip.append(swatch,heading);
     else chip.append(swatch,heading,controls);
     $("legend").append(chip);
@@ -5308,6 +5341,8 @@ function chartTitle() {
     const topics=[...dashboardSources.map(({origin})=>origin),projectionOrigin].filter(origin=>items.some(s=>(s.dashboardOrigin || "Inflation")===origin));
     return new Intl.ListFormat("en",{type:"conjunction"}).format(topics);
   }
+  const timing=items.find(s=>s.timing_scope)?.timing_scope;
+  if (timing) return contributionBreakdowns[timing].label+" · 12-month inflation by time period";
   if (contributionScopes.size===1)
     return contributionBreakdowns[[...contributionScopes][0]].label+" Inflation Contributions";
   if (items.every(s=>s.measure_type === "probability")) return "Price Pressures Measure";
@@ -7094,6 +7129,8 @@ function* buildCommandCatalog(source) {
     const finance=new Map(), entries=[];
     for (const item of source) {
       yield;
+      // These preset-only labels repeat across measures and would shadow ordinary inflation requests.
+      if (item.timing_scope) continue;
       const aliases=commandAliases(item);
       const keys=[...new Set(aliases.map(commandSeriesKey))];
       for (const key of keys) {
@@ -13668,6 +13705,7 @@ async function runChartPreset(key) {
     case "custom-inflation":
     case "gdp":
     case "inflation":
+    case "inflation-timing":
     case "budget":
     case "imports": {
       const previous=briefingView;
@@ -13678,6 +13716,7 @@ async function runChartPreset(key) {
         if (key==="labor-outcomes") outcome=await laborOutcomesPreset(true);
         if (key==="custom-inflation") outcome=await customInflationPreset();
         if (key==="gdp") outcome=await showContributions({action:"contributions",target:"gdp",allSubcategories:true},"replace");
+        if (key==="inflation-timing") outcome=await showInflationTiming("cpiHeadline",true);
         if (key==="inflation") outcome=await showContributions({action:"contributions",target:"cpiHeadline"},"replace");
         if (key==="budget") outcome=await plotBudgetProjection("",{gdpPreset:true});
         if (key==="imports") {
@@ -16300,6 +16339,7 @@ function initChartCommands() {
     const ids=key==="inflation-bands" ? [0,1,2,3,4].map(i=>"bands_cpi_weighted_"+i) :
       key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
+      key==="inflation-timing" ? timingSeriesIds("cpiHeadline") :
       key==="inflation" ? ["cpi",...contributionBreakdowns.cpiHeadline.groups.map(g=>"cpi_contrib_headline_"+g)] :
       key==="trend" ? ["cpi","core_cpi"] : null;
     if (ids) DashboardData.ensure(data,ids).catch(()=>{});

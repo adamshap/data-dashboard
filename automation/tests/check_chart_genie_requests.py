@@ -909,6 +909,38 @@ def run_case(page, case, url, *, live=False):
                     groups.every((g,i) => (Array.isArray(g.label) ? g.label[0] : g.label) === labels[i]
                         && g.values.every(Number.isFinite));
             }""", arg=[value, labels], timeout=5000)
+    if scopes := case.get("checkInflationTiming"):
+        index=page.locator("#contribution-index")
+        menu=page.locator("#contribution-basket")
+        for family, targets in (("PCE",scopes[7:]), ("CPI",scopes[:7])):
+            index.select_option(family, timeout=5000)
+            page.wait_for_function("!document.querySelector('#contribution-index').disabled")
+            for i in (1,2,3,4,5,6,0):
+                menu.select_option(index=i, timeout=5000)
+                page.wait_for_function("!document.querySelector('#contribution-basket').disabled")
+                if not page.evaluate("""async scope=>{
+                    const ds=chart.data.datasets, [total,...bars]=ds;
+                    const config=contributionBreakdowns[scope];
+                    const ids=config.barsOnly || scope==="supercore" ?
+                        config.groups.map(g=>data.series.find(s=>s.contribution_scope===scope && s.contribution_group===g).id) :
+                        [config.total || scope];
+                    await DashboardData.ensure(data,ids);
+                    const sources=seriesWithIds(ids);
+                    const last=total.data.findLastIndex(Number.isFinite);
+                    const pos=data.dates.indexOf(chart.data.labels[last]);
+                    const expected=sources.map(s=>s.rates.year[pos]);
+                    if (!expected.every(Number.isFinite) ||
+                        Math.abs(total.data[last]-expected.reduce((a,b)=>a+b,0))>0.0001) return false;
+                    const prefix="timing_"+scope.toLowerCase()+"_";
+                    return ds.length===5 && total.type==="line" && total.seriesId===prefix+"total" &&
+                      bars.every((d,j)=>d.type==="bar" && d.stack==="contributions" &&
+                        d.seriesId===prefix+[1,4,7,10][j] && d.yAxisID===total.yAxisID) &&
+                      total.data.some(Number.isFinite) && total.data.every((v,k)=>v===null ?
+                        bars.every(d=>d.data[k]===null) : bars.every(d=>Number.isFinite(d.data[k])) &&
+                        Math.abs(v-bars.reduce((sum,d)=>sum+d.data[k],0))<1e-6) &&
+                      document.documentElement.scrollWidth<=innerWidth;
+                }""",targets[i]) or page.locator("#contribution-rate").is_visible():
+                    return "miss", "Incorrect 12-month stack", targets[i]
     if family := case.get("checkContributionMenu"):
         menu = page.get_by_role("combobox", name=case["measureLabel"], exact=True)
         scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
@@ -916,6 +948,13 @@ def run_case(page, case, url, *, live=False):
         index = page.get_by_role("combobox", name="Price index", exact=True)
         if index.input_value() != family:
             return "miss", "Incorrect contribution index", index.input_value()
+        for rate in case.get("contributionRates",[]):
+            page.select_option("#contribution-rate", rate, timeout=5000)
+            page.wait_for_function("!document.querySelector('#contribution-rate').disabled")
+            if not page.evaluate("""rate=>chart.data.datasets.every(d=>d.economicRate===rate &&
+                d.data.some(Number.isFinite)) && stackedChartDatasets().length>=4 &&
+                document.documentElement.scrollWidth<=innerWidth""",rate):
+                return "miss", "Contribution rate mismatch", [family,rate]
         scopes[-1:-1] = case["serviceScopes"]
         labels = ["Core", "Supercore", "Goods", "Core goods", "Services", "Core services", "Headline"]
         for label, scope in zip(labels, scopes, strict=True):

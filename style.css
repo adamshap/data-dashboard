@@ -2210,7 +2210,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden]):has(.series-label-toggle[hidden]) {
   display: none;
 }
-#trend-control[hidden], #index-control[hidden], #basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
+#contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section:has(> #treasury-curve.implied-path:not([hidden])) >
   :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint) {
@@ -2580,7 +2580,10 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
   #trend-control { flex-basis: 100%; }
   #index-control { flex: 0 0 32%; }
   #basket-control { flex: 1 0 60%; }
-  #index-control select, #basket-control select { width: 100%; min-width: 0; }
+  .range-options:has(#contribution-rate-control:not([hidden])) #index-control { flex: 0 0 24%; }
+  .range-options:has(#contribution-rate-control:not([hidden])) #basket-control { flex: 1 1 38%; }
+  #contribution-rate-control { flex: 0 0 29%; min-width: 0; }
+  #contribution-rate, #index-control select, #basket-control select { width: 100%; min-width: 0; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
   body[data-dashboard="genie"] .range-options .presets {
     flex: 1 1 auto;
