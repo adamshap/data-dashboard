@@ -5364,7 +5364,6 @@ function chartTitle() {
   if (bands && selected.every(id=>id.startsWith(bands[0].slice(0,-1))))
     return (bands[1]?"Core ":"")+bands[2].toUpperCase()+" inflation breadth · "+
       (bands[3]==="equal"?"equal weighted":"expenditure weighted");
-  if (chartText.sfFed && briefingView?.model.kind==="bars") return briefingView.model.title.replace("trend bar chart","inflation trends");
   if (chartText.sfFed && !briefingView && !chartAnalysis.length && selected.length &&
       selected.every(id=>["cpi","core_cpi","headline","core"].includes(id) &&
         selectedSeriesRate(data.series.find(s=>s.id===id),$("rate").value)==="year")) {

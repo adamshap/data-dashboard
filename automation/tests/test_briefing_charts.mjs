@@ -222,7 +222,7 @@ for (const request of ["Core CPI with forecasts","PCE with no forecasts","CPI wi
   assert.notEqual(parse(request)?.kind,"spfOutlook",request);
 const snapshot=makeModel(headline,inflation,weights);
 assert.equal(snapshot.groups.length,2);
-assert.equal(snapshot.title,"CPI trend bar chart");
+assert.equal(snapshot.title,"CPI by horizon");
 assert.equal(snapshot.labels.length,5);
 const pceSnapshot=makeModel(pce,inflation,weights);
 assert.deepEqual(pceSnapshot.labels,snapshot.labels);

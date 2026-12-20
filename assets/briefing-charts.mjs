@@ -257,7 +257,9 @@ export function makeModel(command,snapshot,extra,recessions) {
       mean(m.rates.year.filter((v,i)=>number(v)&&snapshot.dates[i]>=command.years[0]+"-01"&&snapshot.dates[i]<=command.years[1]+"-12"))]
   }));
   if(groups.some(g=>g.values.at(-1)===null)) throw Error("No observations are available for that benchmark.");
-  return {kind:"bars",title:component?"Core "+command.family.toUpperCase()+" trend bar chart by category":command.family.toUpperCase()+" trend bar chart",
+  const family=command.family.toUpperCase();
+  const subject=component ? "Core "+family+" categories" : command.only ? measures[0].label : family;
+  return {kind:"bars",title:subject+" by horizon",
     subtitle:"Percent, annualized · "+monthLabel(date), date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
     source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
     note:(pceCategories ? "Supercore excludes housing and energy services. "+

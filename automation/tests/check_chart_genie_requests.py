@@ -944,12 +944,12 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
-        for value, labels in [
+        for title, (value, labels) in zip(case["trendTitles"], [
             ("pce", ["Headline PCE", "Core PCE"]), ("pce-core", ["Core PCE"]),
             ("pce-components", case["pceCategories"]),
             ("pce-headline", ["Headline PCE"]), ("components", ["Supercore", "Housing (shelter)", "Core goods"]),
             ("cpi-core", ["Core CPI"]), ("cpi-headline", ["Headline CPI"]), ("cpi", ["Headline CPI", "Core CPI"])
-        ]:
+        ], strict=True):
             menu.select_option(value, timeout=4000)
             page.wait_for_function("""([value, labels]) => {
                 const menu = document.querySelector('#trend-category');
@@ -958,6 +958,9 @@ def run_case(page, case, url, *, live=False):
                     groups.every((g,i) => (Array.isArray(g.label) ? g.label[0] : g.label) === labels[i]
                         && g.values.every(Number.isFinite));
             }""", arg=[value, labels], timeout=5000)
+            actual = page.locator("#briefing-title").text_content()
+            if actual != title:
+                return "miss", f"Expected {title}", actual
     if scopes := case.get("checkInflationTiming"):
         index=page.locator("#contribution-index")
         menu=page.locator("#contribution-basket")
