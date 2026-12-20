@@ -13293,7 +13293,7 @@ function syncInflationBands() {
 }
 async function inflationBandsPreset(reset) {
   const index=$("band-index"), weight=$("band-weight");
-  const basket=reset?"cpi":index.value, method=reset?"weighted":weight.value;
+  const basket=reset?"pce":index.value, method=reset?"weighted":weight.value;
   const colors=["#286ca6","#7cb9cc","#e4b44b","#e27b39","#b33542"];
   const ids=colors.map((_,i)=>`bands_${basket}_${method}_${i}`);
   index.disabled=weight.disabled=true;
@@ -16365,7 +16365,7 @@ function initChartCommands() {
       presetFile(key==="path"?"implied-path":"wti-futures");
       return;
     }
-    const ids=key==="inflation-bands" ? [0,1,2,3,4].map(i=>"bands_cpi_weighted_"+i) :
+    const ids=key==="inflation-bands" ? [0,1,2,3,4].map(i=>"bands_pce_weighted_"+i) :
       key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
       key==="inflation-timing" ? timingSeriesIds("cpiHeadline") :
