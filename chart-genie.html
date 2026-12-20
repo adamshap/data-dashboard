@@ -96,6 +96,9 @@
             <details class="command-guide" name="genie-menu">
               <summary>Help</summary>
               <div class="command-guide-panel">
+                <p>Choose a request, edit it if you like, then press Run. Type “undo” to reverse a change.</p>
+                <button type="button" id="genie-export-cases" hidden></button>
+                <div class="command-help-examples" role="group" aria-label="Chart requests and edits"></div>
                 <div class="tool-group featured-charts">
                   <h3>Featured charts</h3>
                   <button data-preset="gdp" type="button" data-request="Show all contributions to GDP">GDP contributions</button>
@@ -104,9 +107,6 @@
                   <button data-preset="budget" type="button" data-request="Compare CBO and OMB GDP growth projections">CBO vs. OMB GDP</button>
                   <button data-preset="imports" type="button">AI-sensitive imports</button>
                 </div>
-                <p>Choose a request, edit it if you like, then press Run. Type “undo” to reverse a change.</p>
-                <button type="button" id="genie-export-cases" hidden></button>
-                <div class="command-help-examples" role="group" aria-label="Chart requests and edits"></div>
               </div>
             </details>
           </div>

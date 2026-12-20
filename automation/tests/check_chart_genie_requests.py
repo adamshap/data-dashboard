@@ -803,8 +803,8 @@ def run_case(page, case, url, *, live=False):
         if menu.locator("summary").first.inner_text().strip() != case.get("toolMenu",section):
             return "miss", "Wrong menu for chart", section
         menu.locator("summary").first.click()
-        if section=="Featured charts" and menu.locator(".featured-charts h3").inner_text()!="Featured charts":
-            return "miss", "Missing Featured charts in Help", section
+        if section=="Featured charts" and menu.locator(".command-guide-panel > :last-child.featured-charts h3").text_content()!="Featured charts":
+            return "miss", "Expected Featured charts at the bottom of Help", section
         if first := case.get("firstInteractiveCharts"):
             order = page.locator("#menu-interactive .tool-group").first.locator("button").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.preset)")

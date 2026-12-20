@@ -1924,7 +1924,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   .command-heading { justify-content: space-between; }
   .command-heading details summary { font-size: 13px; padding-block: 9px; }
 }
-.featured-charts { padding-bottom: 6px; border-bottom: 1px solid #d6e1e7; margin-bottom: 10px; }
+.featured-charts { padding-top: 6px; border-top: 1px solid #d6e1e7; margin-top: 10px; }
 .featured-charts h3 {
   margin: 0 0 2px;
   padding: 7px 10px;
