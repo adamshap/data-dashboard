@@ -70,7 +70,17 @@ let chicagoLaborForecastEdition;
 const chicagoLaborSource="https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/latest-release";
 let catalogRequest, includeCommandCatalogs=chartGenie, appliedCatalogs=[];
 const downloadPrefix = chartGenie ? "chart-genie" : laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
-const inflationBandColors=["#173d70","#76c5ed","#007960","#a589d6","#f4c643","#a72043"];
+// Discrete shades of the inflation heatmap. Keep the two hottest bands at
+// least 3:1 apart and use darker text on the white chart background.
+const inflationHeatmap=[
+  {fill:"#163e67",text:"#153a61"}, {fill:"#247eb3",text:"#17699e"},
+  {fill:"#8fd5ed",text:"#23637e"}, {fill:"#ffda9c",text:"#885218"},
+  {fill:"#ed794e",text:"#a54218"}, {fill:"#921b31",text:"#8e1630"}
+];
+const inflationBandColors=inflationHeatmap.map(shade=>shade.fill);
+const timingMonths=[1,4,7,10];
+// Newest quarter first. Keep the oldest blue distinct from the total line.
+const timingColors=[5,4,2,1].map(i=>inflationBandColors[i]);
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
 let data,
   chart,
@@ -194,19 +204,32 @@ if(savedView) {
       if (chartStyles[ids[i]]?.color===color) chartStyles[ids[i]].color=inflationBandColors[i];
     });
   }
-  // Refresh the former preset palette without overwriting individually styled bars.
-  if (savedView.bandCount===6 && !savedView.bandPalette) {
-    const previous=["#286ca6","#7cb9cc","#399678","#e4b44b","#e27b39","#b33542"];
+  // Refresh only unchanged preset colors. The stack may have been reordered.
+  if (savedView.bandCount===6 && (savedView.bandPalette || 1)<3) {
+    const previous=savedView.bandPalette===2
+      ? ["#173d70","#76c5ed","#007960","#a589d6","#f4c643","#a72043"]
+      : ["#286ca6","#7cb9cc","#399678","#e4b44b","#e27b39","#b33542"];
     for (const id of selected) {
       const band=id.match(/^bands_(?:core_)?(?:cpi|pce)_(?:weighted|equal)_([0-5])$/)?.[1];
       if (band!==undefined && chartStyles[id]?.color===previous[band]) chartStyles[id].color=inflationBandColors[band];
+    }
+  }
+  if (!savedView.timingPalette && selected.some(id=>id.startsWith("timing_"))) {
+    const previous=["#1261a0","#54a8bb","#e9b04d","#bd604c"];
+    for (const id of selected) {
+      const month=id.match(/^timing_\w+_(1|4|7|10)$/)?.[1];
+      const i=timingMonths.indexOf(Number(month));
+      if (i>=0 && chartStyles[id]?.color===previous[i]) chartStyles[id].color=timingColors[i];
     }
   }
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
 function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-  return {schema:1,selected:[...selected],...(selected[0]?.startsWith("bands_") ? {bandCount:inflationBandColors.length,bandPalette:2} : {}),rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
+  return {schema:1,selected:[...selected],
+    ...(selected[0]?.startsWith("bands_") ? {bandCount:inflationBandColors.length,bandPalette:3} : {}),
+    ...(selected.some(id=>id.startsWith("timing_")) ? {timingPalette:1} : {}),
+    rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
     recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
     range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
@@ -1475,7 +1498,7 @@ const chartReferencePlugin = {
       const x=labelOnRight ? start : Math.min(right,Math.max(chartArea.left+2*padding,point.x));
       ctx.lineWidth=3;
       ctx.strokeStyle="#fff";
-      ctx.fillStyle=dataset.sfTextColor || dataset.borderColor;
+      ctx.fillStyle=dataset.labelInk || dataset.sfTextColor || dataset.borderColor;
       const maxWidth=Math.max(1,labelOnRight ? roomOnRight : x-chartArea.left-padding);
       ctx.strokeText(label,x,baseline,maxWidth);
       ctx.fillText(label,x,baseline,maxWidth);
@@ -3591,7 +3614,7 @@ function stackLabelSpace(ctx,datasets,size) {
   const width=Math.max(...datasets.map(d=>ctx.measureText(
     chartText.seriesLabelText?.["series:"+d.seriesId] || d.directLabel || d.label).width));
   ctx.restore();
-  return Math.ceil(Math.min(width,size*10)+size*2);
+  return Math.ceil(Math.min(width,size*10)+size*(datasets.some(d=>d.labelSwatch) ? 3 : 2));
 }
 const directSeriesLabelsPlugin={
   id:"directSeriesLabels",
@@ -3625,13 +3648,14 @@ const directSeriesLabelsPlugin={
       if(chartText.hiddenSeriesLabels?.[key])return [];
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
       const y=dataset.stack==="contributions" ? (points[i].base+points[i].y)/2 : points[i].y;
-      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.sfTextColor || dataset.borderColor}];
+      return [{key,position,swatch:dataset.labelSwatch,x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.labelInk || dataset.sfTextColor || dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
     let size=options.fontSize || 12;
     const inset=options.fontSize ? 8 : 4;
     const gutter=options.gutter || 0;
-    const width=gutter ? gutter-size*1.5 : Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
+    const marker=gutter && labels.some(label=>label.swatch) ? size : 0;
+    const width=gutter ? gutter-size*1.5-marker : Math.min(right-left-2*inset,Math.max((right-left)*.3,11*size));
     if (width<10) return;
     const setLines=()=>{
       ctx.font="600 "+size+"px Source Sans, sans-serif";
@@ -3660,7 +3684,7 @@ const directSeriesLabelsPlugin={
       const gap=options.fontSize ? 16 : 8;
       const preferredX=label.position ? left+label.position[0]*(right-left) :
         label.x+textWidth+gap+inset<=right ? label.x+gap : label.x-textWidth-gap;
-      const labelX=gutter && !label.position ? right+size :
+      const labelX=gutter && !label.position ? right+size+marker :
         Math.max(left+inset,Math.min(right-textWidth-inset,preferredX));
       const preferredTop=label.position ? top+label.position[1]*(bottom-top) : label.top;
       const labelTop=Math.max(top,Math.min(bottom-labelHeight,preferredTop));
@@ -3669,7 +3693,12 @@ const directSeriesLabelsPlugin={
       ctx.lineWidth=options.fontSize ? 2 : 1;
       if (!label.position) {
         const edge=Math.max(labelX,Math.min(labelX+textWidth,label.x));
-        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(edge,y);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(label.x,label.y);ctx.lineTo(edge-(label.swatch?marker:0),y);ctx.stroke();
+        if (marker && label.swatch) {
+          ctx.fillStyle=label.swatch;
+          ctx.fillRect(labelX-marker,y-size*.35,size*.7,size*.7);
+          ctx.fillStyle=label.color;
+        }
       }
       label.lines.forEach((line,i)=>{
         ctx.strokeStyle="#fff";
@@ -3801,7 +3830,7 @@ function updateTrendMenu(menu) {
   };
 }
 function timingSeriesIds(scope) {
-  return ["total",1,4,7,10].map(key=>"timing_"+scope.toLowerCase()+"_"+key);
+  return ["total",...timingMonths].map(key=>"timing_"+scope.toLowerCase()+"_"+key);
 }
 async function showInflationTiming(scope,initial=false) {
   const ids=timingSeriesIds(scope);
@@ -3809,7 +3838,7 @@ async function showInflationTiming(scope,initial=false) {
       !await changeSelection(ids,{newChart:true,standalone:initial,deferRender:true}))
     return {error:"Could not load the 12-month inflation breakdown.",keepChart:true};
   chartAnalysis.length=0;
-  const palette=["#172f47","#1261a0","#54a8bb","#e9b04d","#bd604c"];
+  const palette=["#172f47",...timingColors];
   ids.forEach((id,i)=>{
     chartRates[id]="reported";
     chartStyles[id]={type:i?"bar":"line",color:palette[i]};
@@ -3911,6 +3940,13 @@ function draw() {
   for (const dataset of datasets) {
     const series=items.find(item=>item.id===dataset.seriesId);
     if (series) dataset.directLabel=stackScope ? contributionDirectLabel(series,stackScope) : legendSeriesName(series);
+    if (series?.measure_type==="inflation_band" || series?.timing_scope) {
+      dataset.labelInk=inflationHeatmap.find(shade=>shade.fill===dataset.borderColor)?.text;
+      if (dataset.stack==="contributions") {
+        if (!chartText.signColors) dataset.labelSwatch=dataset.borderColor;
+        if (chartStyles[series.id]?.barWidth==null) Object.assign(dataset,barWidthOptions(.94));
+      }
+    }
     if (chartGenie && series && scopes.size===1 &&
         (contributionScope(series)===scope || isContributionTotal(series,scope))) {
       const period=dataset.economicRate==="reported"

@@ -385,7 +385,7 @@ def check_bar_width(page):
         return "Bar width did not shrink and reset"
 
 
-def check_contribution_hover(page, names=None, period="y/y"):
+def check_contribution_hover(page, names=None, period="y/y", palette=None):
     # Activate a real Chart.js tooltip at a date with every category present.
     card = page.evaluate("""() => {
         const ds=chart.data.datasets;
@@ -396,6 +396,8 @@ def check_contribution_hover(page, names=None, period="y/y"):
         chart.tooltip.setActiveElements(ds.map((_,datasetIndex)=>({datasetIndex,index})),pos);
         const rows=[...tip.querySelectorAll('.chart-tooltip-row')];
         const result={title:tip.querySelector('strong')?.textContent,
+            colors:ds.map((d,i)=>d.type==="bar" ? chart.getDatasetMeta(i).data[index].options.backgroundColor : d.borderColor),
+            swatches:rows.map(r=>r.firstChild.style.backgroundColor),
             names:rows.map(r=>r.children[1].textContent),
             values:rows.map(r=>r.lastChild.textContent),
             expected:ds.map(d=>format(d.data[index])+(d.unit==="pp"?" pp":"%")),
@@ -409,6 +411,10 @@ def check_contribution_hover(page, names=None, period="y/y"):
             or any(not n or len(n)>18 or "contribution" in n.lower() for n in card["names"])
             or (names and sorted(names) != sorted(card["names"]))):
         return "miss", "Incorrect or verbose contribution hover", card
+    if palette:
+        swatches = ["rgb" + str(tuple(bytes.fromhex(color[1:]))) for color in palette]
+        if card["colors"] != palette or card["swatches"] != swatches:
+            return "miss", "Wrong inflation chart or hover colors", card
 
 
 def check_stack_drag(page):
@@ -995,7 +1001,7 @@ def run_case(page, case, url, *, live=False):
                       document.documentElement.scrollWidth<=innerWidth;
                 }""",targets[i]) or page.locator("#contribution-rate").is_visible():
                     return "miss", "Incorrect 12-month stack", targets[i]
-                if issue := check_contribution_hover(page):
+                if issue := check_contribution_hover(page, palette=case.get("checkInflationPalette")):
                     return issue
     if family := case.get("checkContributionMenu"):
         menu = page.get_by_role("combobox", name=case["measureLabel"], exact=True)
@@ -1232,7 +1238,7 @@ def run_case(page, case, url, *, live=False):
                   chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
                   d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",
                   arg=f"bands_{basket}_{weight}_",timeout=8000)
-                if issue := check_contribution_hover(page):
+                if issue := check_contribution_hover(page, palette=case.get("checkInflationPalette")):
                     return issue
                 if case.get("checkCpiInterpolation") and basket.endswith("cpi"):
                     page.wait_for_function("""() => selected.every(id => {
