@@ -385,6 +385,32 @@ def check_bar_width(page):
         return "Bar width did not shrink and reset"
 
 
+def check_contribution_hover(page, names=None, period="y/y"):
+    # Activate a real Chart.js tooltip at a date with every category present.
+    card = page.evaluate("""() => {
+        const ds=chart.data.datasets;
+        const index=ds[0].data.findLastIndex((_,i)=>ds.every(d=>Number.isFinite(d.data[i])));
+        if (index<0) return null;
+        const tip=document.querySelector('#chart-tooltip');
+        const pos=chart.getDatasetMeta(0).data[index].getCenterPoint();
+        chart.tooltip.setActiveElements(ds.map((_,datasetIndex)=>({datasetIndex,index})),pos);
+        const rows=[...tip.querySelectorAll('.chart-tooltip-row')];
+        const result={title:tip.querySelector('strong')?.textContent,
+            names:rows.map(r=>r.children[1].textContent),
+            values:rows.map(r=>r.lastChild.textContent),
+            expected:ds.map(d=>format(d.data[index])+(d.unit==="pp"?" pp":"%")),
+            fits:!tip.hidden && tip.scrollWidth<=tip.clientWidth && rows.every(r=>
+                r.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(r).lineHeight)))};
+        chart.tooltip.setActiveElements([],pos);
+        return result;
+    }""")
+    if (not card or not card["fits"] or not card["title"].endswith(" · "+period)
+            or card["values"] != card["expected"]
+            or any(not n or len(n)>18 or "contribution" in n.lower() for n in card["names"])
+            or (names and sorted(names) != sorted(card["names"]))):
+        return "miss", "Incorrect or verbose contribution hover", card
+
+
 def check_stack_drag(page):
     snapshot = """() => ({
         legend: [...document.querySelectorAll('#legend [data-stack-id]')].map(c=>c.dataset.stackId),
@@ -841,6 +867,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", "All-data Excel menu still present", case["request"]
         if not all(page.locator(selector).is_visible() for selector in ("#csv", "#png")):
             return "miss", "Individual chart downloads missing", case["request"]
+    if names := case.get("checkContributionHover"):
+        if issue := check_contribution_hover(page, names, "q/q ann." if "Real GDP" in names else "y/y"):
+            return issue
     if case.get("checkBarWidth"):
         if problem := check_bar_width(page):
             return "miss", problem, case["request"]
@@ -941,6 +970,8 @@ def run_case(page, case, url, *, live=False):
                       document.documentElement.scrollWidth<=innerWidth;
                 }""",targets[i]) or page.locator("#contribution-rate").is_visible():
                     return "miss", "Incorrect 12-month stack", targets[i]
+                if issue := check_contribution_hover(page):
+                    return issue
     if family := case.get("checkContributionMenu"):
         menu = page.get_by_role("combobox", name=case["measureLabel"], exact=True)
         scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
@@ -955,6 +986,8 @@ def run_case(page, case, url, *, live=False):
                 d.data.some(Number.isFinite)) && stackedChartDatasets().length>=4 &&
                 document.documentElement.scrollWidth<=innerWidth""",rate):
                 return "miss", "Contribution rate mismatch", [family,rate]
+            if issue := check_contribution_hover(page, period={"monthly":"m/m","three":"3m ann.","year":"y/y"}[rate]):
+                return issue
         scopes[-1:-1] = case["serviceScopes"]
         labels = ["Core", "Supercore", "Goods", "Core goods", "Services", "Core services", "Headline"]
         for label, scope in zip(labels, scopes, strict=True):
@@ -965,6 +998,8 @@ def run_case(page, case, url, *, live=False):
                 contributionBreakdowns[scope].groups.length""", arg=scope, timeout=5000)
             if page.locator("#legend .stack-handle").count() != page.evaluate("stackedChartDatasets().length"):
                 return "miss", "Missing draggable category", label
+            if issue := check_contribution_hover(page):
+                return issue
             if label == "Core services":
                 for choice in ("PCE" if family == "CPI" else "CPI", family):
                     index.select_option(label=choice, timeout=4000)
@@ -1132,6 +1167,8 @@ def run_case(page, case, url, *, live=False):
                   chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
                   d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",
                   arg=f"bands_{basket}_{weight}_",timeout=8000)
+                if issue := check_contribution_hover(page):
+                    return issue
                 if case.get("checkCpiInterpolation") and basket.endswith("cpi"):
                     page.wait_for_function("""() => selected.every(id => {
                         const rates=data.series.find(s=>s.id===id).rates.reported;
@@ -1139,6 +1176,13 @@ def run_case(page, case, url, *, live=False):
                           .every(m=>Number.isFinite(rates[data.dates.indexOf(m)])) &&
                           ["2025-10","2026-10"].every(m=>rates[data.dates.indexOf(m)]===null);
                     })""",timeout=5000)
+        if followup := case.get("hoverFollowup"):
+            response = page.evaluate(SNAPSHOT, followup)
+            expected = {"series":["core","supply_core_pce","demand_core_pce","ambiguous_core_pce"]}
+            if failure := check_result(response, expected):
+                return "miss", "Wrong breakdown after inflation breadth", failure
+            if issue := check_contribution_hover(page, ["Core PCE","Supply-driven","Demand-driven","Ambiguous"]):
+                return issue
     if not problem and case.get("checkJobFlows"):
         grid=page.locator("#flow-grid")
         picker=page.locator("#flow-measure")

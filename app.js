@@ -2354,11 +2354,16 @@ function chartValuesFor(s, rate, projection = chartValueProjection(s,rate)) {
 function chartValueProjection(series, rate) {
   return {divisor:quantityChartDivisor(series), normalized:isLaborView() && laborNormalized(rate,seriesAxis(series))};
 }
+function isContributionTotal(series,scope) {
+  return series.id===contributionTotalId(scope) ||
+    (series.timing_scope && !series.contribution_scope && scope==="timing_"+series.timing_scope);
+}
 function contributionDirectLabel(series,scope) {
-  const config=contributionBreakdowns[scope];
-  if (series.id===contributionTotalId(scope))
-    return ({gdp:"Real GDP",headline:"PCE",cpiHeadline:"CPI",cpiCoreGoods:"Core goods CPI",
-      coreGoods:"Core goods PCE",coreServices:"Core services PCE",cpiCoreServices:"Core services CPI"})[scope] || config?.label;
+  if (isContributionTotal(series,scope)) {
+    const target=series.timing_scope || scope;
+    return ({gdp:"Real GDP",headline:"PCE",cpiHeadline:"CPI",cyclicalCore:"Core PCE",
+      supplyDemandHeadline:"PCE",supplyDemandCore:"Core PCE"})[target] || contributionBreakdowns[target]?.label;
+  }
   if (contributionScope(series)!==scope) return legendSeriesName(series);
   const group=contributionGroup(series);
   if (group==="other") return ({coreGoods:"Core nondurables",cpiGoods:"Core goods",
@@ -2579,7 +2584,12 @@ function tooltipSeriesName(s) {
     .replace(/State & local government/gi,"State/local govt").replace(/Production & nonsupervisory/gi,"Production/nonsup.")
     .replace(/expenditure share/gi,"weighted share").replace(/-year ahead/gi,"y ahead");
 }
-function chartTooltipEntry(c,rate) {
+function tooltipRateName(s,rate) {
+  const quarterly=s.frequency==="Quarterly";
+  return ({year:"y/y",monthly:"m/m",annualized:"1m ann.",three:quarterly ? "q/q ann." : "3m ann.",
+    six:quarterly ? "2q ann." : "6m ann.",quarter:"q/q",quarterAnnualized:"q/q ann."})[rate];
+}
+function chartTooltipEntry(c,rate,sharedPeriod) {
   if (c.dataset.isAnalysis) return {name:c.dataset.label,reading:formatAnalysisValue(c.raw)};
   const s=data.series.find(s=>s.id===c.dataset.seriesId);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
@@ -2595,11 +2605,12 @@ function chartTooltipEntry(c,rate) {
     : c.dataset.unit === "billions" ? raw==null ? "—" : format(raw)+" bn"
     : c.raw==null ? "—" : format(c.raw)+(c.dataset.unit === "pp" ? " pp" : "%");
   value=value.replace(/ thousand/g,"k").replace(/ persons/g,"").replace(/ weeks/g," wk").replace(/ hours/g," h");
-  const rateName={year:"y/y",monthly:"m/m",annualized:"1m ann.",three:s.frequency === "Quarterly" ? "q/q ann." : "3m ann.",six:s.frequency === "Quarterly" ? "2q ann." : "6m ann."}[selectedSeriesRate(s,rate)];
   const monthlyNowcast=s.id==="headline_pce_nowcast" && Number.isFinite(raw)
     ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12))+"% m/m)" : "";
-  const reading=value+monthlyNowcast+(hasSeriesRates(s) && rateName ? " · "+rateName : "");
-  return {name:tooltipSeriesName(s),reading};
+  const part=c.dataset.contributionTooltip;
+  const period=part ? part.period : hasSeriesRates(s) && tooltipRateName(s,selectedSeriesRate(s,rate));
+  const reading=value+monthlyNowcast+(period && period!==sharedPeriod ? " · "+period : "");
+  return {name:part?.name || tooltipSeriesName(s),reading};
 }
 function chartTooltipLines(c,rate,width=window.innerWidth) {
   let {name,reading}=chartTooltipEntry(c,rate);
@@ -2621,9 +2632,13 @@ function showGenieTooltip({chart,tooltip}) {
   const title=document.createElement("strong");
   title.className="chart-tooltip-date";
   title.textContent=chartDateLabel(tooltip.dataPoints[0].label);
+  // Keep different horizons beside their own values when comparing rates.
+  const period=tooltip.dataPoints[0].dataset.contributionTooltip?.period;
+  const sharedPeriod=period && tooltip.dataPoints.every(p=>p.dataset.contributionTooltip?.period===period) ? period : null;
+  if (sharedPeriod) title.textContent+=" · "+sharedPeriod;
   const rate=$("rate").value;
   const rows=tooltip.dataPoints.map(point=>{
-    const {name,reading}=chartTooltipEntry(point,rate);
+    const {name,reading}=chartTooltipEntry(point,rate,sharedPeriod);
     const row=document.createElement("div");
     row.className="chart-tooltip-row";
     const swatch=document.createElement("span");
@@ -3855,9 +3870,20 @@ function draw() {
   const directLabels=chartText.seriesLabels==="direct";
   const stackItem=items.find((_,i)=>datasets[i]?.stack==="contributions");
   const stackScope=stackItem && contributionScope(stackItem);
+  // A short category name is unambiguous only within a single breakdown.
+  // Keep it when the user unstacks the bars or switches to lines.
+  const scopes=new Set(items.map(contributionScope).filter(Boolean));
+  const [scope]=scopes;
   for (const dataset of datasets) {
     const series=items.find(item=>item.id===dataset.seriesId);
     if (series) dataset.directLabel=stackScope ? contributionDirectLabel(series,stackScope) : legendSeriesName(series);
+    if (chartGenie && series && scopes.size===1 &&
+        (contributionScope(series)===scope || isContributionTotal(series,scope))) {
+      const period=dataset.economicRate==="reported"
+        ? (scope==="gdp" ? "q/q ann." : series.measure_type==="inflation_band" || series.timing_scope ? "y/y" : "")
+        : tooltipRateName(series,dataset.economicRate);
+      dataset.contributionTooltip={name:stackScope ? dataset.directLabel : contributionDirectLabel(series,scope),period};
+    }
     if (series && chartText.sfFed && datasets.some(d=>d.stack==="contributions")) {
       const history=chartValuesFor(series,rate).filter((v,i)=>data.dates[i]>="2016-01" && data.dates[i]<="2019-12" && Number.isFinite(v));
       if (history.length) dataset.sfBenchmark=history.reduce((sum,v)=>sum+v,0)/history.length;
@@ -11807,6 +11833,8 @@ function contributionFollowup(input,parsed) {
   if (!data || parsed?.action==="contributions" ||
       /^(?:please\s+)?(?:unstack|stack|reorder|remove|hide|change|label|rename|color|format)\b/i.test(input.trim())) return null;
   if (parsed && !["range","catalogQuestion","select","briefingChart"].includes(parsed.action)) return null;
+  const bySource=input.trim().match(/^(?:(?:show|plot|chart)(?: me)? )?contributions? to (core |headline )?pce(?: inflation)? (?:from|by) supply (?:and|&) demand[.!?]?$/i);
+  if (bySource) return {action:"contributions",target:/^core/i.test(bySource[1]) ? "supplyDemandCore" : "supplyDemandHeadline"};
   const type=/\b(?:as|in) (?:separate )?lines?\b/i.test(input) ? "line" : undefined;
   const plotted=briefingView ? [] : chartSeries();
   const baskets=briefingView ? [] : chartAnalysis.filter(isBasketLine);
@@ -11831,8 +11859,9 @@ function contributionFollowup(input,parsed) {
   if (briefing?.family) scopes.add(briefing.family==="cpi" ?
     (briefing.only==="core" || briefing.kind==="components" ? "cpiCore" : "cpiHeadline") :
     briefing.only==="core" || briefing.kind==="components" ? "core" : "headline");
-  if (baskets.length || scopes.size!==1) return {action:"clarifyContributionScope"};
   const [target]=scopes;
+  // Breadth bands and time windows are stacks, but are not category breakdowns.
+  if (baskets.length || scopes.size!==1 || !contributionBreakdowns[target]) return {action:"clarifyContributionScope"};
   const rate=plotted.length===1 ? selectedSeriesRate(plotted[0],displayRate) : undefined;
   const supported=contributionBreakdowns[target]?.rates || horizons;
   return {action:"contributions",target,type,allSubcategories:true,
