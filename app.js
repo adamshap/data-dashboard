@@ -3821,31 +3821,98 @@ function enableStackLegend(legend,datasets,items) {
 }
 function updateWaterfallControls() {
   const active=briefingView?.model.kind==="waterfall";
-  for (const label of document.querySelectorAll(".waterfall-control")) label.hidden=!active;
+  for (const el of document.querySelectorAll(".waterfall-control")) el.hidden=!active;
+  const picker=$("waterfall-picker");
+  if (picker) picker.hidden=true;
   if (!active) return;
   const {model,command,engine}=briefingView;
-  const controls=["index","measure","from","to"].map(key=>$("waterfall-"+key));
-  const [index,measure,from,to]=controls;
+  const index=$("waterfall-index"),measure=$("waterfall-measure");
+  const from=$("waterfall-from"),to=$("waterfall-to");
+  const shortcuts=[...document.querySelectorAll(".waterfall-recent button")];
+  const controls=[index,measure,from,to,...shortcuts];
   index.value=command.family;
   measure.value=command.only;
-  const fill=(select,dates,value)=>{
-    select.replaceChildren(...dates.map(date=>new Option(model.dateLabels[date],date)));
-    select.value=value;
-  };
-  fill(from,model.dates.slice(0,-1),command.from);
-  fill(to,model.dates.filter(date=>date>command.from),command.to);
-  for (const control of controls) control.onchange=async()=>{
+  const [prev,next]=picker.querySelectorAll(".waterfall-year button");
+  const year=picker.querySelector("select");
+  function close() {
+    picker.hidden=true;
+    for (const button of [from,to]) button.setAttribute("aria-expanded","false");
+  }
+  async function compare(changes) {
     const before=captureChartEdit();
-    const next={...command,family:index.value,only:measure.value,from:from.value,to:to.value,
-      adjustDates:control===index || control===measure};
-    if (next.from>=next.to) next.to=model.dates.at(-1);
+    close();
     controls.forEach(el=>el.disabled=true);
     try {
-      const reply=await executeBriefing(next,engine);
+      const reply=await executeBriefing({...command,adjustDates:false,...changes},engine);
       if (!reply.error) rememberChartEdit(before);
       else updateWaterfallControls();
       document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
-    } finally {controls.forEach(el=>el.disabled=false);}
+    } finally {
+      controls.forEach(el=>el.disabled=el.dataset.unavailable==="true");
+    }
+  }
+  index.onchange=measure.onchange=()=>compare({family:index.value,only:measure.value,adjustDates:true});
+  for (const [key,button,label] of [["from",from,"Start month"],["to",to,"End month"]]) {
+    button.value=model[key];
+    button.textContent=model.dateLabels[model[key]];
+    button.setAttribute("aria-label",label+", "+button.textContent);
+    button.setAttribute("aria-expanded","false");
+    button.onclick=()=>{
+      const wasOpen=button.getAttribute("aria-expanded")==="true";
+      close();
+      if (wasOpen) return;
+      const dates=key==="from"?model.dates.slice(0,-1):model.dates.filter(d=>d>model.from);
+      const years=[...new Set(dates.map(d=>d.slice(0,4)))];
+      year.replaceChildren(...years.map(y=>new Option(y,y)));
+      year.value=model[key].slice(0,4);
+      function showYear() {
+        prev.disabled=year.selectedIndex===0;
+        next.disabled=year.selectedIndex===years.length-1;
+        const notice=$("waterfall-date-note");
+        notice.hidden=key!=="from" || !dates.some(d=>d.startsWith(year.value) && d>=model.to);
+        notice.textContent="Starting in "+model.dateLabels[model.to]+" or later moves the end to "+model.dateLabels[model.dates.at(-1)]+".";
+        $("waterfall-months").replaceChildren(...Array.from({length:12},(_,i)=>{
+          const date=year.value+"-"+String(i+1).padStart(2,"0");
+          const month=document.createElement("button");
+          month.type="button";
+          month.value=date;
+          month.textContent=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][i];
+          month.disabled=!dates.includes(date);
+          month.setAttribute("aria-pressed",String(date===model[key]));
+          month.onclick=()=>{
+            close();
+            button.focus({preventScroll:true});
+            if (date!==model[key]) compare(key==="from" && date>=model.to ? {from:date,to:model.dates.at(-1)} : {[key]:date});
+          };
+          return month;
+        }));
+      }
+      year.onchange=showYear;
+      prev.onclick=()=>{year.selectedIndex--;showYear();};
+      next.onclick=()=>{year.selectedIndex++;showYear();};
+      picker.setAttribute("aria-label",label);
+      picker.hidden=false;
+      button.setAttribute("aria-expanded","true");
+      showYear();
+      year.focus({preventScroll:true});
+    };
+  }
+  const latest=model.dates.at(-1);
+  document.querySelector(".waterfall-recent span").textContent="Compare "+model.dateLabels[latest]+" with";
+  for (const button of shortcuts) {
+    const date=new Date(latest+"-01T00:00:00Z");
+    date.setUTCMonth(date.getUTCMonth()-Number(button.dataset.lag));
+    const start=date.toISOString().slice(0,7);
+    button.disabled=!model.dates.includes(start);
+    button.dataset.unavailable=String(button.disabled);
+    button.setAttribute("aria-pressed",String(model.from===start && model.to===latest));
+    button.onclick=()=>compare({from:start,to:latest});
+  }
+  picker.onkeydown=event=>{
+    if (event.key!=="Escape") return;
+    const opener=from.getAttribute("aria-expanded")==="true"?from:to;
+    close();
+    opener.focus({preventScroll:true});
   };
 }
 function updateTrendMenu(menu) {

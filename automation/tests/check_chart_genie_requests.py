@@ -1019,14 +1019,24 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Incorrect change in inflation contributions", total
         if not page.evaluate("""async ()=>(await createChartPNG()).size>1000"""):
             return "miss", "Empty waterfall PNG", None
-        for key, date in [("to","2025-06"),("from","2024-06")]:
-            page.locator("#waterfall-" + key).select_option(date, timeout=5000)
+        def pick_month(key, date):
+            page.locator("#waterfall-"+key).click()
+            page.locator("#waterfall-picker select").select_option(date[:4])
+            page.locator(f'#waterfall-months button[value="{date}"]').click(timeout=5000)
             page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+        pick_month("to","2025-06")
+        pick_month("from","2024-06")
+        page.locator("#waterfall-to").click()
+        page.locator("#waterfall-picker select").select_option("2024")
         if not page.evaluate("""()=>briefingView.model.from==="2024-06" &&
-                briefingView.model.to==="2025-06" && !document.querySelector('#waterfall-to option[value="2024-06"]')"""):
+                briefingView.model.to==="2025-06" && document.querySelector('#waterfall-months button[value="2024-06"]').disabled"""):
             return "miss", "Waterfall dates did not update", None
-        for key, value in [("to",case["missingCpiMonth"]), ("index","cpi"), ("index","pce")]:
-            page.locator("#waterfall-" + key).select_option(value, timeout=5000)
+        page.keyboard.press("Escape")
+        if page.locator("#waterfall-picker").is_visible():
+            return "miss", "Waterfall picker did not close", None
+        pick_month("to",case["missingCpiMonth"])
+        for key, value in [("index","cpi"), ("index","pce")]:
+            page.locator("#waterfall-index").select_option(value, timeout=5000)
             page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
             if key == "index" and not page.evaluate("""family=>{
                 const {command,model}=briefingView;
@@ -1036,6 +1046,20 @@ def run_case(page, case, url, *, live=False):
                     (family!=="cpi" || document.querySelector(".command-result").textContent.includes("Sep 2025"));
             }""", value):
                 return "miss", "Index switch failed across missing CPI month", value
+        if case.get("checkWaterfallPicker"):
+            pick_month("from","2025-12")
+            if not page.evaluate("briefingView.model.from==='2025-12' && briefingView.model.to===briefingView.model.dates.at(-1)"):
+                return "miss", "Later start should move end to latest month", None
+            for lag in (1,12,36):
+                shortcut=page.locator(f'.waterfall-recent button[data-lag="{lag}"]')
+                shortcut.click()
+                page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+                if not page.evaluate("""lag=>{
+                    const {from,to,dates}=briefingView.model;
+                    const n=d=>Number(d.slice(0,4))*12+Number(d.slice(5));
+                    return to===dates.at(-1) && n(to)-n(from)===lag;
+                }""", lag):
+                    return "miss", "Unexpected recent comparison", lag
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
         for title, (value, labels) in zip(case["trendTitles"], [

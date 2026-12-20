@@ -3019,6 +3019,31 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
   border-radius:8px; height:40px; padding:6px 8px; font:inherit; font-size:16px; margin:0;
 }
 .interactive-controls > label select { width:100%; min-width:0; }
+.waterfall-date { display:grid; gap:5px; color:#234a6a; font-size:14px; min-width:0; }
+#inflation-controls button { font:inherit; color:#174f7c; cursor:pointer; border:1px solid #cbd9e5; background:white; border-radius:8px; }
+#inflation-controls .waterfall-date button {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  background:#f5f8fb; color:#113657; height:40px; font-size:16px; padding:0 12px;
+}
+.waterfall-date button::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
+.waterfall-recent { display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-basis:100%; grid-column:1/-1; color:#506477; font-size:13px; }
+#inflation-controls .waterfall-recent button { padding:6px 10px; border-radius:16px; }
+#waterfall-picker { flex-basis:100%; grid-column:1/-1; background:#f5f8fb; padding:8px; border-radius:12px; }
+.waterfall-year, #waterfall-months { display:grid; gap:5px; max-width:400px; margin:auto; }
+.waterfall-year { grid-template-columns:44px 1fr 44px; margin-bottom:6px; }
+#inflation-controls .waterfall-year button { font-size:24px; }
+.waterfall-year select { text-align:center; border:1px solid #cbd9e5; border-radius:8px; background:white; color:#113657; font-size:16px; }
+#waterfall-months { grid-template-columns:repeat(4,1fr); }
+#waterfall-picker button { min-height:40px; }
+#waterfall-date-note:not([hidden]) { display:block; text-align:center; color:#506477; margin-top:6px; }
+#inflation-controls button:disabled { opacity:.4; cursor:default; }
+#inflation-controls button:enabled:hover, #inflation-controls button[aria-expanded="true"] { background:#e5f1fd; border-color:#3975a5; }
+#inflation-controls button[aria-pressed="true"] { background:#174f7c; color:white; }
+@media(max-width:640px) {
+  .waterfall-recent span { flex-basis:100%; }
+  #inflation-controls .waterfall-recent button { flex:1; padding:8px 2px; font-size:12px; }
+  #inflation-controls .waterfall-date button { padding:0 8px; gap:4px; }
+}
 #flow-count, #flow-latest { align-self:center; }
 #band-cut-control[hidden] { display:none !important; }
 #band-note { margin-top:6px; font-size:13px; color:#506477; }

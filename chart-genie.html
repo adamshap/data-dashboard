@@ -243,8 +243,29 @@
             <label class="waterfall-control" hidden>Measure
               <select id="waterfall-measure"><option value="headline">Headline</option><option value="core">Core</option></select>
             </label>
-            <label class="waterfall-control" hidden>From <select id="waterfall-from"></select></label>
-            <label class="waterfall-control" hidden>To <select id="waterfall-to"></select></label>
+            <div class="waterfall-control waterfall-date" hidden>
+              <span>Start month</span>
+              <button type="button" id="waterfall-from" aria-expanded="false" aria-controls="waterfall-picker"></button>
+            </div>
+            <div class="waterfall-control waterfall-date" hidden>
+              <span>End month</span>
+              <button type="button" id="waterfall-to" aria-expanded="false" aria-controls="waterfall-picker"></button>
+            </div>
+            <div id="waterfall-picker" role="group" hidden>
+              <div class="waterfall-year">
+                <button type="button" aria-label="Previous year">‹</button>
+                <select aria-label="Year"></select>
+                <button type="button" aria-label="Next year">›</button>
+              </div>
+              <div id="waterfall-months"></div>
+              <small id="waterfall-date-note" hidden></small>
+            </div>
+            <div class="waterfall-control waterfall-recent" hidden>
+              <span>Compare latest with</span>
+              <button type="button" data-lag="1">1 month ago</button>
+              <button type="button" data-lag="12">1 year ago</button>
+              <button type="button" data-lag="36">3 years ago</button>
+            </div>
             <label id="trend-control" hidden>Measure
               <select id="trend-category">
                 <optgroup label="CPI">
