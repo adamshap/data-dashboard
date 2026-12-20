@@ -91,7 +91,7 @@ let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData;
 let treasuryCurveChecked=0;
 let recessionComparisonSequence=0;
 let previousRate = "year";
-let seriesFamily = "All";
+let seriesFamily = "All", pickerPage;
 let manufacturingBasis = "real";
 let activityChartStyle = laborView || chartGenie ? "line" : "bar";
 let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false, pendingSelection=null;
@@ -413,7 +413,10 @@ function seriesAxis(s) {
   if (s.measure_type === "momentum") return "ismi";
   const choice=typeof chartAxes !== "undefined" ? chartAxes[s.id] : null;
   if (isIndexMeasure(s)) return choice === "left" ? "sentimentLeft" : "sentiment";
-  if (typeof chartGenie!=="undefined" && chartGenie) return chartUnitAxes().get(s.id) || (choice==="right" ? "right" : "y");
+  // Only plotted series participate in automatic axis assignment. Avoid
+  // rebuilding the selection key for every unplotted entry during search.
+  if (typeof chartGenie!=="undefined" && chartGenie)
+    return (selected.includes(s.id) && chartUnitAxes().get(s.id)) || (choice==="right" ? "right" : "y");
   if (!choice && isActivityLevel(s)) {
     const peers=chartInputIds().map(id=>data.series.find(series=>series.id===id))
       .filter(item=>item && !isIndexMeasure(item) && item.measure_type!=="momentum");
@@ -580,7 +583,7 @@ function chartDateLabel(date) {
   return quarterlyChart() ? `Q${+date.slice(5)/3} ${date.slice(0,4)}` : month(date);
 }
 function laborSeriesName(s, grouped = false) {
-  const exact = {
+  const exact = laborSeriesName.exact ||= {
     sf_fed_weather_payrolls:"Weather-adjusted payrolls (SF Fed)",
     awhi:"Aggregate weekly hours · Production & nonsupervisory",
     jtshir:"Hiring rate",ce16ov:"Household employment",lns12500000:"Household employment · Full-time",lns12600000:"Household employment · Part-time",
@@ -1721,6 +1724,7 @@ function filterPicker() {
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean);
+  if (chartGenie) return data && showPickerPage(terms);
   let shown = 0;
   document.querySelectorAll("#series-menu fieldset").forEach((group) => {
     let found = 0;
@@ -1942,12 +1946,23 @@ function pickerSourceTag(ids) {
   if (sources.every(s=>s.startsWith("Caldara"))) return "Caldara et al.";
   return "";
 }
-function chartGenieGroups(contributionGroups) {
+function chartGenieGroups() {
+  // The command index and the picker share the same ordered, read-only groups.
+  const cache=chartGenieGroups.cache ||= new WeakMap();
+  const cached=cache.get(data.series);
+  if (cached?.size===data.series.length) return cached.groups;
+  const contributionGroups=pickerContributionGroups();
   const originGroups=new Map([["Inflation",[...seriesGroups,...contributionGroups]],
     ...appliedCatalogs.map(({origin,snapshot})=>[origin,snapshot.groups || []])]);
-  const choices=[];
+  const choices=[], sources=new Map();
+  for (const item of data.series) {
+    const origin=item.dashboardOrigin || "Inflation";
+    if (!sources.has(origin)) sources.set(origin,new Map());
+    sources.get(origin).set(item.id,item);
+  }
   for (const [origin,groups] of originGroups) {
-    const available=new Map(data.series.filter(s=>(s.dashboardOrigin || "Inflation")===origin).map(s=>[s.id,s]));
+    const available=sources.get(origin);
+    if (!available) continue;
     const append=(name,ids,family)=>{
       const members=ids.filter(id=>available.delete(id));
       if (members.length) choices.push([name,members,family,undefined,undefined,undefined,origin]);
@@ -1961,20 +1976,192 @@ function chartGenieGroups(contributionGroups) {
     }
     for (const [name,ids] of remainder) append(name,ids);
   }
+  cache.set(data.series,{size:data.series.length,groups:choices});
   return choices;
 }
 function pickerContributionGroups() {
+  const byScope=new Map();
+  for (const s of data.series) {
+    if (s.dashboardOrigin || !s.contribution_scope) continue;
+    if (!byScope.has(s.contribution_scope)) byScope.set(s.contribution_scope,[]);
+    byScope.get(s.contribution_scope).push(s.id);
+  }
   return Object.entries(contributionBreakdowns).flatMap(([scope,config])=>{
-    const ids=data.series.filter(s=>!s.dashboardOrigin && s.contribution_scope===scope).map(s=>s.id);
+    const ids=byScope.get(scope) || [];
     const family=config.family || "PCE";
     return ids.length && scope!=="gdp" ? [[family+" · Contributions to "+config.label,ids,family]] : [];
   });
 }
+function pickerCaption(s) {
+  return pickerSeriesName(s)+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+}
+function pickerDefinition({series:s,parent},title) {
+  return s.name+" "+title+" "+(s.group || "")+" "+s.definition+
+    (parent ? " "+displaySeriesName(seriesWithIds([parent])[0]) : "")+
+    (s.id==="pce_nonhousing_services" ? " supercore" : "")+
+    (s.id==="cpi_oer" ? " OER" : "");
+}
+function pickerOption(row) {
+  const {series:s,depth,parent}=row, id=s.id, title=seriesLabel(s);
+  const label=document.createElement("label"), input=document.createElement("input");
+  label.style.setProperty("--series-depth",depth);
+  if (parent) label.dataset.parent=parent;
+  if (!chartGenie) label.dataset.definition=pickerDefinition(row,title);
+  input.type="checkbox";
+  input.value=id;
+  input.setAttribute("aria-label","Compare "+title);
+  const choice=pendingSelection || selected;
+  input.checked=choice.includes(id);
+  input.disabled=choice.length>=5 && !input.checked;
+  label.append(input,document.createTextNode(pickerCaption(s)));
+  input.addEventListener("change", async () => {
+    const choice=pendingSelection || selected;
+    if (input.checked && choice.length >= 5) {
+      input.checked = false;
+      return;
+    }
+    const before=(scatterView || briefingView || treasuryCurveQuery || recessionQuery) ? captureChartEdit() : null;
+    const changed=await changeSelection(input.checked ? [...choice,id] : choice.filter(item=>item!==id));
+    if (changed && before) {
+      scatterView=undefined;
+      briefingView=undefined;
+      showPrimaryChart();
+      draw();
+      renderSources();
+      rememberChartEdit(before);
+    }
+  });
+  return label;
+}
+
+// Keep a lightweight catalog for this release. Only build checkboxes as the
+// user approaches them, even when a single group has thousands of members.
+function geniePickerGroups() {
+  const source=chartGenieGroups(), cache=geniePickerGroups.cache ||= new WeakMap();
+  if (!cache.has(source)) cache.set(source,source.map(([name,ids,family,,,,origin])=>
+    ({name,ids,family:family || name.split(" · ")[0],origin})));
+  return cache.get(source);
+}
+function* pickerRows(groups,family) {
+  for (const group of groups) {
+    if (family!=="All" && group.origin!==family && group.family!==family) continue;
+    group.rows ||= heatmapHierarchy(seriesWithIds(group.ids));
+    for (const row of group.rows) yield {group,row};
+  }
+}
+function pickerSearchText(group,row) {
+  const s=row.series;
+  return row.search ||= (group.origin+" "+group.name+" "+pickerCaption(s)+" "+
+    pickerDefinition(row,seriesLabel(s))+" "+s.id+" "+(s.code || "")).toLowerCase();
+}
+// Start indexing after opening, without competing with scrolling or a live
+// search. The search can always compute any missing entries on demand.
+function warmPickerSearch(groups) {
+  if (groups.warming || groups.ready) return;
+  const source=data.series, rows=pickerRows(groups,"All");
+  const schedule=()=>typeof scheduler!=="undefined" && scheduler.postTask
+    ? scheduler.postTask(()=>step(),{priority:"background"})
+    : typeof requestIdleCallback==="function" ? requestIdleCallback(step) : setTimeout(step,16);
+  groups.warming=true;
+  function step(deadline) {
+    if (data.series!==source || !$("series-picker").open || $("series-search").value) {
+      groups.warming=false;
+      return;
+    }
+    const end=performance.now()+Math.min(5,deadline?.timeRemaining() ?? 5);
+    while (performance.now()<end) {
+      const {done,value}=rows.next();
+      if (done) {groups.ready=true;return;}
+      pickerSearchText(value.group,value.row);
+    }
+    schedule();
+  }
+  schedule();
+}
+function showPickerPage(terms) {
+  const menu=$("series-menu"), more=$("series-more"), empty=$("series-empty");
+  const list=menu.parentElement;
+  const source=data.series, catalog=geniePickerGroups();
+  if (!terms.length) warmPickerSearch(catalog);
+  const rows=pickerRows(catalog,seriesFamily);
+  let section,fieldset,last,pending,loading=false;
+  menu.replaceChildren();
+  menu.removeAttribute("aria-busy");
+  empty.hidden=true;
+  more.hidden=true;
+  list.scrollTop=0;
+  function appendPage(focus=false) {
+    if (loading) return;
+    loading=true;
+    more.hidden=true;
+    let remaining=40;
+    function append() {
+      if (pickerPage!==appendPage || source!==data.series) return;
+      const end=performance.now()+6;
+      let scanned=0;
+      for (;;) {
+        if (++scanned%128===0 && performance.now()>=end) {
+          menu.setAttribute("aria-busy","true");
+          if (typeof scheduler!=="undefined" && scheduler.yield) scheduler.yield().then(append);
+          else setTimeout(append,0);
+          return;
+        }
+        const {value,done}=pending || rows.next();
+        pending=null;
+        if (done) {
+          empty.hidden=Boolean(menu.firstChild);
+          menu.removeAttribute("aria-busy");
+          return;
+        }
+        const {group,row}=value;
+        if (terms.length) {
+          const text=pickerSearchText(group,row);
+          if (!terms.every(term=>text.includes(term))) continue;
+        }
+        // Do not offer another page unless there is a real match to show.
+        if (!remaining) {pending={value};break;}
+        if (last?.origin!==group.origin) {
+          section=document.createElement("section");
+          section.className="picker-dashboard";
+          const heading=document.createElement("h3");
+          heading.textContent=group.origin;
+          section.append(heading);
+          menu.append(section);
+        }
+        if (last!==group) {
+          fieldset=document.createElement("fieldset");
+          fieldset.dataset.family=group.family;
+          fieldset.dataset.origin=group.origin;
+          const legend=document.createElement("legend");
+          legend.textContent=group.name;
+          fieldset.append(legend);
+          section.append(fieldset);
+          last=group;
+        }
+        const label=pickerOption(row);
+        fieldset.append(label);
+        if (focus) {label.firstElementChild.focus();focus=false;}
+        remaining--;
+      }
+      menu.removeAttribute("aria-busy");
+      loading=false;
+      more.hidden=false;
+    }
+    append();
+  }
+  pickerPage=appendPage;
+  appendPage();
+}
 function renderPicker() {
+  if (chartGenie) {
+    filterPicker();
+    pickerVersion=version;
+    return;
+  }
   $("series-menu").replaceChildren();
   const disclosures=new Map(),families=new Map(),subcategories=new Map(),sections=new Map();
   const contributionGroups=pickerContributionGroups();
-  const groups=chartGenie ? chartGenieGroups(contributionGroups) : laborPickerGroups([...visibleSeriesGroups(),...contributionGroups]);
+  const groups=laborPickerGroups([...visibleSeriesGroups(),...contributionGroups]);
   for (const [name, ids, family, manufacturing, extra, subcategory, origin] of groups) {
     const fieldset = document.createElement("fieldset"),
       legend = document.createElement("legend");
@@ -1990,40 +2177,7 @@ function renderPicker() {
     if (origin) fieldset.dataset.origin=origin;
     fieldset.append(legend);
     const members=ids.map(id=>seriesWithIds([id])[0]).filter(Boolean);
-    for (const {series:s,depth,parent} of heatmapHierarchy(members)) {
-      const id=s.id;
-      const label = document.createElement("label"),
-        input = document.createElement("input");
-      label.style.setProperty("--series-depth",depth);
-      if (parent) label.dataset.parent=parent;
-      label.dataset.definition =
-        s.name + " " + seriesLabel(s) + " " + (s.group || "") + " " + s.definition +
-        (parent ? " " + displaySeriesName(seriesWithIds([parent])[0]) : "") +
-        (id === "pce_nonhousing_services" ? " supercore" : "") +
-        (id === "cpi_oer" ? " OER" : "");
-      input.type = "checkbox";
-      input.value = id;
-      input.setAttribute("aria-label", "Compare " + seriesLabel(s));
-      label.append(input, document.createTextNode(pickerSeriesName(s)+(s.seasonal_adjustment === "NSA" ? " (NSA)" : "")));
-      fieldset.append(label);
-      input.addEventListener("change", async () => {
-        const choice=pendingSelection || selected;
-        if (input.checked && choice.length >= 5) {
-          input.checked = false;
-          return;
-        }
-        const before=(scatterView || briefingView || treasuryCurveQuery || recessionQuery) ? captureChartEdit() : null;
-        const changed=await changeSelection(input.checked ? [...choice,id] : choice.filter(item=>item!==id));
-        if (changed && before) {
-          scatterView=undefined;
-          briefingView=undefined;
-          showPrimaryChart();
-          draw();
-          renderSources();
-          rememberChartEdit(before);
-        }
-      });
-    }
+    for (const row of heatmapHierarchy(members)) fieldset.append(pickerOption(row));
     let host=$("series-menu");
     if (origin) {
       if (!sections.has(origin)) {
@@ -4262,7 +4416,7 @@ function heatmapLegendGradient() {
 }
 function heatmapHierarchy(items) {
   // Explicit accounting relationships, never inferred from similar names.
-  const parents = {
+  const parents = heatmapHierarchy.parents ||= {
     ahetpi:"ces0500000003",ces0600000003:"ces0500000003",ces1000000003:"ces0600000003",ces2000000003:"ces0600000003",ces3000000003:"ces0600000003",
     ces4000000003:"ces0500000003",ces5000000003:"ces0500000003",ces5500000003:"ces0500000003",ces6000000003:"ces0500000003",ces6500000003:"ces0500000003",ces7000000003:"ces0500000003",ces8000000003:"ces0500000003",
     ces0500000030:"ces0500000011",real_ahetpi:"real_ces0500000003",real_ces0500000030:"real_ces0500000011",
@@ -4291,14 +4445,20 @@ function heatmapHierarchy(items) {
     epu_health:"epu_categorical", epu_security:"epu_categorical", epu_entitlements:"epu_categorical",
     epu_regulation:"epu_categorical", epu_financial:"epu_regulation", epu_trade:"epu_categorical", epu_debt:"epu_categorical",
   };
-  for (const basis of ["real", "nominal"]) for (const [child,parent] of [
+  if (!parents.real_durable_orders) for (const basis of ["real", "nominal"]) for (const [child,parent] of [
     ["durable_shipments","manufacturing_shipments"],["core_capital_shipments","durable_shipments"],
     ["durable_orders","manufacturing_orders"],["ex_transport_orders","durable_orders"],["core_capital_orders","durable_orders"],
   ]) parents[basis+"_"+child]=basis+"_"+parent;
-  const present = new Set(items.map(s => s.id)), rows = [];
+  const present = new Set(items.map(s => s.id)), rows = [], children=new Map();
+  for (const item of items) {
+    const parent=parents[item.id];
+    if (!present.has(parent)) continue;
+    if (!children.has(parent)) children.set(parent,[]);
+    children.get(parent).push(item);
+  }
   function append(series, depth) {
     rows.push({series,depth,parent:present.has(parents[series.id]) ? parents[series.id] : null});
-    for (const child of items.filter(s => parents[s.id] === series.id)) append(child,depth+1);
+    for (const child of children.get(series.id) || []) append(child,depth+1);
   }
   for (const series of items.filter(s => !present.has(parents[s.id]))) append(series,0);
   return rows;
@@ -4950,7 +5110,7 @@ function positionPicker() {
   const above = box.top - top - 16;
   const panel = $("series-picker").querySelector(".series-panel");
   const compact = window.innerWidth <= 640;
-  const required=panel.querySelector(".picker-top").offsetHeight+panel.querySelector(".picker-footer").offsetHeight+220;
+  const required=compact ? 0 : panel.querySelector(".picker-top").offsetHeight+panel.querySelector(".picker-footer").offsetHeight+220;
   const roomy = compact || Math.max(below,above) < required;
   if (roomy) {
     const available=Math.min(640,height-24);
@@ -4968,15 +5128,27 @@ function positionPicker() {
   panel.style.bottom=upward ? "calc(100% + 6px)" : "auto";
   panel.style.maxHeight=Math.min(600,upward ? above : below)+"px";
 }
+if ($("series-more")) {
+  const more=$("series-more"), list=more.parentElement;
+  more.onclick=()=>pickerPage?.(true);
+  list.addEventListener("scroll",()=>{
+    if (!more.hidden && list.scrollHeight-list.scrollTop-list.clientHeight<480) pickerPage?.();
+  },{passive:true});
+}
 $("series-picker")?.addEventListener("toggle", () => {
   if (!$("series-picker").open) {
     $("series-search").value = "";
-    filterPicker();
+    if (chartGenie) {
+      pickerPage=null;
+      pickerVersion=null;
+      $("series-menu").replaceChildren();
+      $("series-more").hidden=true;
+    } else filterPicker();
   } else {
     $("source-dates").open=false;
     closeDateRange();
-    if (data && pickerVersion!==version) renderPicker();
     positionPicker();
+    if (data && pickerVersion!==version) renderPicker();
   }
 });
 $("source-dates").addEventListener("toggle",()=>{
@@ -6919,7 +7091,7 @@ function* buildCommandCatalog(source) {
       }
       entries.push({item,aliases,keys});
     }
-    const groups=typeof chartGenie!=="undefined" && chartGenie ? chartGenieGroups(pickerContributionGroups()) :
+    const groups=typeof chartGenie!=="undefined" && chartGenie ? chartGenieGroups() :
       [...seriesGroups,...(typeof appliedCatalogs==="undefined" ? [] : appliedCatalogs.flatMap(({snapshot})=>snapshot.groups || []))];
     const regularEntries=entries.filter(({item})=>!item.quantity_index);
     yield;
@@ -11217,7 +11389,7 @@ function chartFollowupCatalog() {
   if (followupCatalog?.series!==data.series || followupCatalog.count!==data.series.length) {
     const byId=new Map(data.series.map(s=>[s.id,s]));
     const names=new Set(),byGroup=new Map(),exact=new Map();
-    for (const [,members] of chartGenieGroups(pickerContributionGroups())) {
+    for (const [,members] of chartGenieGroups()) {
       const group=members.map(id=>{
         const key=catalogFollowupKey(byId.get(id).name);
         names.add(key);

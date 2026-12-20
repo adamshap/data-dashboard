@@ -940,6 +940,8 @@ button:disabled {
   border-color: #dce5eb;
   color: #254f6a;
 }
+#series-more { width:100%; min-height:40px; margin:6px 0 10px; color:#174f7c; background:#eff5fb; border:0; border-radius:8px; cursor:pointer; }
+#series-more:hover { background:#dfedfa; }
 .picker-options {
   flex: 1 1 auto;
   scrollbar-width: auto;

@@ -197,6 +197,7 @@
   {"group":"Help menu","request":"Job openings per unemployed worker","helpButton":"Job openings per unemployed worker","helpSection":"Example chart requests","result":{"series":["vacancy_unemployment"]}},
   {"group":"Help menu","request":"Real wages since 2019","helpButton":"Real wages since 2019","helpSection":"Example chart requests","result":{"series":["real_ces0500000003"],"start":"2019-01"}},
   {"group":"Help menu","request":"Core CPI vs. core PCE","helpButton":"Core CPI vs. core PCE","helpSection":"Example chart requests","result":{"series":["core_cpi","core"]}},
+  {"group":"Choose series","request":"show CPI","result":{"series":["cpi"]},"checkSeriesPicker":{"search":"WTI","id":"commodity_wti","limit":80}},
   {"group":"Job market flows","request":"Job market flows","toolButton":"Job market flows","toolSection":"Interactive charts","checkDirectPreset":true,"checkFlowCount":true,"checkJobFlows":"toggle","result":{"series":["lns17100000_rate"]}},
   {"group":"Tools menu","request":"Quarterly inflation calculator","toolSection":"Calculators","toolButton":"Quarterly inflation calculator","result":{"calculator":{"measure":"headline","mode":"months"}}},
   {"group":"Tools menu","request":"Okun’s law calibrator","toolSection":"Calculators","checkOkunTerms":true,"toolButton":"Okun’s law calibrator","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},

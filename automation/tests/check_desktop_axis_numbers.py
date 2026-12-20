@@ -1,5 +1,6 @@
 """Click y-axis numbers across the Chart Genie renderers."""
 import argparse
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -131,6 +132,7 @@ def main():
         for mobile, width in ((False, 1366), (True, 390)):
             context = browser.new_context(viewport={"width": width, "height": 850},
                                           is_mobile=mobile, has_touch=mobile)
+            context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)"), lambda r:r.abort())
             context.add_init_script("localStorage.setItem('skipgc','t'); sessionStorage.clear()")
             if args.site:
                 route_site(context, args.site.resolve())
@@ -142,6 +144,7 @@ def main():
             context.close()
         # A real mouse can be present even when the browser reports touch-only capabilities.
         context = browser.new_context(viewport={"width": 1366, "height": 850})
+        context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)"), lambda r:r.abort())
         context.add_init_script("""const media=window.matchMedia.bind(window);
             window.matchMedia=q=>media(q.includes('any-pointer: fine')?'not all':q);
             localStorage.setItem('skipgc','t');""")
@@ -157,12 +160,16 @@ def main():
             ("show core PCE", True),
         ):
             submit(page, command)
-            expect(toggle).to_be_visible()
             assert toggle.is_enabled() == enabled
-            if not enabled:
-                expect(page.locator("#chart-style-hint")).to_be_hidden()
             if "trend bar" in command:
+                expect(toggle).to_be_hidden()
+                expect(page.locator("#chart-style-hint")).to_be_visible()
+                expect(page.locator("#chart-style-hint")).to_contain_text("adjust its width")
                 expect(page.locator(".canvas-wrap.scatter-active")).to_have_count(0)
+            else:
+                expect(toggle).to_be_visible()
+                if not enabled:
+                    expect(page.locator("#chart-style-hint")).to_be_hidden()
             if enabled:
                 toggle.click()
                 expect(toggle).to_have_attribute("aria-pressed", "true")
@@ -176,9 +183,9 @@ def main():
         for special in ("scatter CPI vs unemployment", "PCE trend bar chart"):
             submit(page, special)
             page.locator("#series-picker > summary").click()
+            page.locator("#series-search").fill("WTI")
             checkbox = page.locator('#series-menu input[value="commodity_wti"]').first
-            checkbox.wait_for(state="attached")
-            checkbox.evaluate("el=>el.click()")
+            checkbox.check()
             page.wait_for_function("!scatterView && !briefingView && chart.data.datasets.some(d=>d.seriesId)")
             page.locator("#series-picker > summary").click()
             expect(toggle).to_be_enabled()

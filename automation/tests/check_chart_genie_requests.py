@@ -1050,6 +1050,40 @@ def run_case(page, case, url, *, live=False):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and (picker := case.get("checkSeriesPicker")):
+        summary=page.locator("#series-picker > summary")
+        summary.click()
+        rows=page.locator("#series-menu input")
+        rows.first.wait_for()
+        initial=rows.count()
+        if not 0 < initial <= picker["limit"]:
+            return "miss", "Picker rendered too many rows at open", initial
+        page.locator(".picker-options").evaluate("el=>el.scrollTop=el.scrollHeight")
+        page.wait_for_function("n=>document.querySelectorAll('#series-menu input').length>n",arg=initial)
+        search=page.locator("#series-search")
+        search.fill("no-such-series-xyz")
+        page.locator("#series-empty").wait_for()
+        search.fill(picker["search"])
+        target=page.locator(f'#series-menu input[value="{picker["id"]}"]')
+        target.check()
+        page.wait_for_function("id=>selected.includes(id) && !pendingSelection",arg=picker["id"])
+        page.locator("#series-done").click()
+        summary.click()
+        rows.first.wait_for()
+        if search.input_value() or rows.count()>picker["limit"]:
+            return "miss","Picker failed to reset on reopen",rows.count()
+        page.locator('button[data-family="Labor Market"]').click()
+        page.locator('#series-menu fieldset[data-origin="Labor Market"]').first.wait_for()
+        if page.locator('#series-menu fieldset:not([data-origin="Labor Market"])').count():
+            return "miss","Wrong category after scrolling",None
+        page.locator('button[data-family="All"]').click()
+        search.fill(picker["id"])
+        target.wait_for()
+        if not target.is_checked():
+            return "miss","Picker lost the selected series",picker["id"]
+        target.uncheck()
+        page.wait_for_function("selected.join()==='cpi' && !pendingSelection")
+        page.keyboard.press("Escape")
     if not problem and case.get("checkJobFlows"):
         grid=page.locator("#flow-grid")
         picker=page.locator("#flow-measure")
