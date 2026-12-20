@@ -2204,6 +2204,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
   font-size:.93rem;
 }
 .canvas-wrap.scatter-active { height:clamp(390px,48vw,545px); margin-top:.45rem; }
+.chart-section:has(.waterfall-control:not([hidden])) .canvas-wrap { min-height:420px; }
 .canvas-wrap.spf-outlook { height: clamp(320px, 34vw, 430px); }
 #briefing-heading:not([hidden]) ~ .range-group { display: none; }
 #briefing-heading:not([hidden]) ~ #chart-style-hint { margin-top:8px; }

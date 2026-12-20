@@ -654,13 +654,18 @@ function spfDifferenceConfig(model,exporting) {
 
 function waterfallConfig(model,exporting) {
   const bars=model.bars, size=exporting?28:12;
-  const colors=bars.map(b=>b.total?"#174f7c":b.delta<0?"#008375":"#c44927");
+  const directions=bars.slice(1,-1).map(b=>Math.abs(b.delta)<.005?"flat":b.delta<0?"down":"up");
+  const palette={down:"#006ba6",up:"#b64012",flat:"#687c8d"};
+  const colors=bars.map((b,i)=>b.total?"#13324f":palette[directions[i-1]]);
   const reading=b=>b.total?b.high.toFixed(1)+"%":signedPoints(b.delta);
   const steps={id:"waterfallSteps",afterDatasetsDraw(chart){
     const {ctx,scales:{y}}=chart, rects=chart.getDatasetMeta(0).data;
     ctx.save();
     ctx.textAlign="center";
-    ctx.font="600 "+Math.min(size*1.25,chart.chartArea.width/bars.length/3.3)+"px Source Sans, sans-serif";
+    const slot=chart.chartArea.width/bars.length;
+    const font=Math.min(size*1.35,slot/3);
+    ctx.font="700 "+font+"px Source Sans, sans-serif";
+    ctx.textBaseline="middle";
     bars.forEach((b,i)=>{
       const rect=rects[i],next=rects[i+1],height=y.getPixelForValue(b.high);
       if (next) {
@@ -668,20 +673,37 @@ function waterfallConfig(model,exporting) {
         ctx.moveTo(rect.x+rect.width/2,height);ctx.lineTo(next.x-next.width/2,height);ctx.stroke();
       }
       ctx.fillStyle=colors[i];
-      ctx.fillText(reading(b),rect.x,Math.min(height,y.getPixelForValue(b.low))-size*.5);
+      const direction=directions[i-1];
+      let labelY=Math.min(height,y.getPixelForValue(b.low))-font;
+      if (direction==="up" || direction==="down") {
+        const sign=direction==="up"?-1:1;
+        const length=Math.min(size*1.8,slot*.48);
+        // A filled arrow starts at the outgoing edge, even on very thin bars.
+        ctx.save();
+        ctx.translate(rect.x,height+sign*size*.25);
+        ctx.scale(length,sign*length);
+        ctx.beginPath();
+        ctx.moveTo(-.16,0);ctx.lineTo(.16,0);ctx.lineTo(.16,.48);
+        ctx.lineTo(.44,.48);ctx.lineTo(0,1);ctx.lineTo(-.44,.48);ctx.lineTo(-.16,.48);
+        ctx.closePath();ctx.fill();ctx.restore();
+        labelY=height+sign*(size*.25+length+font*.75);
+      }
+      ctx.strokeStyle="#fff";ctx.lineWidth=size*.29;ctx.setLineDash([]);
+      ctx.strokeText(reading(b),rect.x,labelY,slot*.96);
+      ctx.fillText(reading(b),rect.x,labelY,slot*.96);
     });
     ctx.restore();
   }};
   return {type:"bar",plugins:[steps],data:{labels:bars.map(b=>b.label),datasets:[{
-    data:bars.map(b=>[b.low,b.high]),backgroundColor:colors,barPercentage:.72,categoryPercentage:.96
+    directions,data:bars.map(b=>[b.low,b.high]),backgroundColor:colors,barPercentage:.72,categoryPercentage:.96
   }]},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
-    layout:{padding:{top:size}},plugins:{legend:{display:true,position:"bottom",onClick:()=>{},
+    layout:{padding:{top:size*3.8}},plugins:{legend:{display:true,position:"bottom",onClick:()=>{},
       labels:{boxWidth:size,boxHeight:size,font:{size},padding:size,generateLabels:()=>[
-        {text:"Inflation",fillStyle:"#174f7c"},{text:"Lowered inflation",fillStyle:"#008375"},
-        {text:"Raised inflation",fillStyle:"#c44927"}
+        {text:"Inflation",fillStyle:"#13324f"},{text:"Lowered inflation",fillStyle:palette.down},
+        {text:"Raised inflation",fillStyle:palette.up}
       ].map(item=>({...item,lineWidth:0,fontColor:"#244660"}))}},briefingLabels:{enabled:false},
       tooltip:{callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},
-    scales:{x:{grid:{display:false},ticks:{autoSkip:false,font:{size},callback(value){
+    scales:{x:{grid:{display:false},ticks:{padding:size*3.6,autoSkip:false,font:{size},callback(value){
       const label=this.getLabelForValue(value);
       return this.width<620?label.split(" "):label;
     }}},y:{beginAtZero:true,ticks:{font:{size},maxTicksLimit:7},grid:{color:"#dce7ef"}}}}};

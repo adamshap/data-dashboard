@@ -984,6 +984,9 @@ def run_case(page, case, url, *, live=False):
         controls.locator("button[aria-label^='Remove']").last.click()
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
     if totals := case.get("checkWaterfall"):
+        directions = page.evaluate("chart.data.datasets[0].directions")
+        if directions != case["waterfallDirections"]:
+            return "miss", "Incorrect inflation waterfall arrows", directions
         for total in totals:
             family = "cpi" if "cpi" in total else "pce"
             measure = "core" if total.startswith("core") else "headline"
