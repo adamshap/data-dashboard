@@ -31,7 +31,9 @@ SNAPSHOT = """async text => {
         return Number.isFinite(gap) && okun.querySelector("#ok-gap").value===gap.toFixed(2);
     }
     const rendered = chart.data.datasets.filter(line =>
-        line.data.some(value => Number.isFinite(value) || Number.isFinite(value?.y)));
+        line.data.some(value => Number.isFinite(value) || Number.isFinite(value?.y) ||
+            (briefingView?.model.kind==="waterfall" && Array.isArray(value) &&
+             value.length===2 && value.every(Number.isFinite))));
     return {
         message: reply.message || "", error: reply.error || "",
         calculator: okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
@@ -981,6 +983,41 @@ def run_case(page, case, url, *, live=False):
             briefingView.engine.csvRows(briefingView.model).some(row=>row[2]==="2025-12-04")""", timeout=6000)
         controls.locator("button[aria-label^='Remove']").last.click()
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
+    if totals := case.get("checkWaterfall"):
+        for total in totals:
+            family = "cpi" if "cpi" in total else "pce"
+            measure = "core" if total.startswith("core") else "headline"
+            for key, value in [("index", family), ("measure", measure)]:
+                field = page.locator("#waterfall-" + key)
+                if field.input_value() != value:
+                    field.select_option(value, timeout=5000)
+                    page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+            if not page.evaluate("""([total,family,measure])=>{
+                const {engine,model:m}=briefingView;
+                const read=(id,date)=>data.series.find(s=>s.id===id).rates.year[data.dates.indexOf(date)];
+                const groups=["core_goods","housing","supercore"];
+                if(measure==="headline") groups.unshift("energy","food");
+                const start=read(total,"2022-06"),end=read(total,"2023-06");
+                const changes=m.bars.slice(1,-1);
+                return m.kind==="waterfall" && m.bars[0].high===start && m.bars.at(-1).high===end &&
+                    changes.filter(b=>b.label!=="Residual").length===groups.length &&
+                    groups.every((g,i)=>{
+                        const id=family+"_contrib_"+measure+"_"+g;
+                        return changes[i].delta===read(id,"2023-06")-read(id,"2022-06");
+                    }) && Math.abs(changes.reduce((v,b)=>v+b.delta,start)-end)<.005 &&
+                    engine.csvRows(m).length===m.bars.length &&
+                    chart.getDatasetMeta(0).data.length===m.bars.length &&
+                    document.documentElement.scrollWidth<=innerWidth;
+            }""", [total, family, measure]):
+                return "miss", "Incorrect change in inflation contributions", total
+        if not page.evaluate("""async ()=>(await createChartPNG()).size>1000"""):
+            return "miss", "Empty waterfall PNG", None
+        for key, date in [("to","2025-06"),("from","2024-06")]:
+            page.locator("#waterfall-" + key).select_option(date, timeout=5000)
+            page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+        if not page.evaluate("""()=>briefingView.model.from==="2024-06" &&
+                briefingView.model.to==="2025-06" && !document.querySelector('#waterfall-to option[value="2024-06"]')"""):
+            return "miss", "Waterfall dates did not update", None
     if case.get("checkTrendMenu"):
         menu = page.locator("#trend-category")
         for title, (value, labels) in zip(case["trendTitles"], [

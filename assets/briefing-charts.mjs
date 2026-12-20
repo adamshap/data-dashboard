@@ -172,6 +172,12 @@ const outlookMeasures={
   core:{label:"Core PCE",source:"BEA",color:"#c05a34"}
 };
 export function seriesIds(command) {
+  if (command.kind==="waterfall") {
+    const core=command.only==="core", cpi=command.family==="cpi";
+    const total=cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
+    const groups=[...(core?[]:["energy","food"]),"core_goods","housing","supercore"];
+    return [total,...groups.map(group=>command.family+"_contrib_"+command.only+"_"+group)];
+  }
   if (command.kind==="oilCurve") return [];
   if (command.kind==="spfOutlook") return command.measure ? [command.measure] :
     command.core ? ["core_cpi","core"] : ["cpi","headline"];
@@ -195,7 +201,49 @@ function supercoreRows(snapshot,weights,series) {
   }));
 }
 
+function inflationWaterfall(command,snapshot) {
+  const {from,to,family,only}=command;
+  const rows=seriesIds(command).map(id=>snapshot.series.find(s=>s.id===id)?.rates?.year);
+  const dates=snapshot.dates.filter((date,i)=>rows.every(row=>Number.isFinite(row?.[i])));
+  if (!dates.includes(from) || !dates.includes(to) || from>=to)
+    throw Error("Those months are unavailable for this measure. Choose two different months first.");
+  const short=date=>monthLabel(date).slice(0,3)+" "+date.slice(0,4);
+  const dateLabels=Object.fromEntries(dates.map(d=>[d,short(d)]));
+  const core=only==="core", cpi=family==="cpi";
+  const names=[...(core?[]:["Energy","Food"]),"Core goods",cpi?"Shelter":"Housing","Supercore"];
+  const i=snapshot.dates.indexOf(from), j=snapshot.dates.indexOf(to);
+  const start=rows[0][i], end=rows[0][j], change=end-start;
+  const index=(core?"Core ":"")+family.toUpperCase();
+  const bars=[{label:short(from),low:0,high:start,total:true}];
+  let level=start;
+  function add(label,first,last) {
+    const delta=last-first;
+    bars.push({label,first,last,delta,low:level,high:level+delta});
+    level+=delta;
+  }
+  names.forEach((name,k)=>add(name,rows[k+1][i],rows[k+1][j]));
+  const lead=bars.slice(1).reduce((a,b)=>Math.abs(a.delta)>=Math.abs(b.delta)?a:b);
+  // Published contribution series need not sum to the published inflation rate.
+  const residual=k=>rows.slice(1).reduce((r,row)=>r-row[k],rows[0][k]);
+  const showResidual=Math.abs(end-level)>=.005;
+  if (showResidual) add("Residual",residual(i),residual(j));
+  bars.push({label:short(to),low:0,high:end,total:true});
+  const movement=Math.abs(change)<.005?"was little changed":
+    (change>0?"rose ":"fell ")+Math.abs(change).toFixed(2)+" percentage points";
+  const summary=index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
+    " "+lead.label+" had the largest shift ("+signedPoints(lead.delta)+" pp).");
+  return {kind:"waterfall",title:index+" inflation change · "+short(from)+" to "+short(to),
+    subtitle:"12-month inflation (%) · Contributions to the change in percentage points",
+    from,to,dates,dateLabels,bars,summary,change,
+    note:"Supercore covers core services excluding housing."+(showResidual?
+      " Residual is the portion of the change not accounted for by published categories.":""),
+    source:cpi?"Bureau of Labor Statistics":"Bureau of Economic Analysis"};
+}
+function signedPoints(value) {
+  return (Math.abs(value)<.005?"":value>0?"+":"−")+Math.abs(value).toFixed(2);
+}
 export function makeModel(command,snapshot,extra,recessions) {
+  if (command.kind==="waterfall") return inflationWaterfall(command,snapshot);
   if (command.kind==="oilCurve") {
     const {history=[],...latest}=extra || {};
     const available=[latest,...history];
@@ -292,6 +340,9 @@ function laborModel(command,{dates},series,{compensation,payrolls},recessions) {
 }
 
 export function csvRows(model) {
+  if (model.kind==="waterfall") return [["Category",model.from,model.to,"Change (percentage points)"],
+    [model.title,model.bars[0].high,model.bars.at(-1).high,model.change],
+    ...model.bars.slice(1,-1).map(b=>[b.label,b.first,b.last,b.delta])];
   if (model.kind==="oilCurve") return [["Delivery month","WTI five-day average (USD/barrel)","Period ending","Method","Source"],
     ...model.curves.flatMap(c=>c.points.map(([month,price])=>[month,price,c.asOf,
       c.estimated?"Estimated from archived chart":"Published workbook",model.source]))];
@@ -601,7 +652,42 @@ function spfDifferenceConfig(model,exporting) {
   };
 }
 
+function waterfallConfig(model,exporting) {
+  const bars=model.bars, size=exporting?28:12;
+  const colors=bars.map(b=>b.total?"#174f7c":b.delta<0?"#008375":"#c44927");
+  const reading=b=>b.total?b.high.toFixed(1)+"%":signedPoints(b.delta);
+  const steps={id:"waterfallSteps",afterDatasetsDraw(chart){
+    const {ctx,scales:{y}}=chart, rects=chart.getDatasetMeta(0).data;
+    ctx.save();
+    ctx.textAlign="center";
+    ctx.font="600 "+Math.min(size*1.25,chart.chartArea.width/bars.length/3.3)+"px Source Sans, sans-serif";
+    bars.forEach((b,i)=>{
+      const rect=rects[i],next=rects[i+1],height=y.getPixelForValue(b.high);
+      if (next) {
+        ctx.beginPath();ctx.setLineDash([4,3]);ctx.strokeStyle="#7391a7";ctx.lineWidth=exporting?2:1;
+        ctx.moveTo(rect.x+rect.width/2,height);ctx.lineTo(next.x-next.width/2,height);ctx.stroke();
+      }
+      ctx.fillStyle=colors[i];
+      ctx.fillText(reading(b),rect.x,Math.min(height,y.getPixelForValue(b.low))-size*.5);
+    });
+    ctx.restore();
+  }};
+  return {type:"bar",plugins:[steps],data:{labels:bars.map(b=>b.label),datasets:[{
+    data:bars.map(b=>[b.low,b.high]),backgroundColor:colors,barPercentage:.72,categoryPercentage:.96
+  }]},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
+    layout:{padding:{top:size}},plugins:{legend:{display:true,position:"bottom",onClick:()=>{},
+      labels:{boxWidth:size,boxHeight:size,font:{size},padding:size,generateLabels:()=>[
+        {text:"Inflation",fillStyle:"#174f7c"},{text:"Lowered inflation",fillStyle:"#008375"},
+        {text:"Raised inflation",fillStyle:"#c44927"}
+      ].map(item=>({...item,lineWidth:0,fontColor:"#244660"}))}},briefingLabels:{enabled:false},
+      tooltip:{callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},
+    scales:{x:{grid:{display:false},ticks:{autoSkip:false,font:{size},callback(value){
+      const label=this.getLabelForValue(value);
+      return this.width<620?label.split(" "):label;
+    }}},y:{beginAtZero:true,ticks:{font:{size},maxTicksLimit:7},grid:{color:"#dce7ef"}}}}};
+}
 export function configuration(model,exporting=false) {
+  if (model.kind==="waterfall") return waterfallConfig(model,exporting);
   if (model.kind==="oilCurve") {
     const size=exporting?28:12;
     const multi=model.curves.length>1;

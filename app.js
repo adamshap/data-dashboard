@@ -3442,6 +3442,7 @@ function drawBriefing() {
   header.hidden=!briefingView;
   const trend=$("trend-category");
   if (trend) updateTrendMenu(trend);
+  updateWaterfallControls();
   const outlook=briefingView?.model.kind==="spfOutlook";
   const difference=Boolean(briefingView?.model.difference);
   $("spf-outlook-source").hidden=!outlook || briefingView.model.sourceKey!=="spf" || difference;
@@ -3472,14 +3473,15 @@ function drawBriefing() {
   $("scatter-heading").hidden=true;
   $("chart").parentElement.classList.remove("scatter-active");
   const hint=$("chart-style-hint");
-  hint.hidden=!(model.kind==="bars" || model.kind==="unemploymentHistogram" || (outlook && !difference));
+  hint.hidden=!(model.kind==="waterfall" || model.kind==="bars" || model.kind==="unemploymentHistogram" || (outlook && !difference));
   if (!hint.hidden) hint.textContent="Select a bar to adjust its width.";
   $("legend").hidden=true;
   $("date-slider").hidden=true;
   $("empty-chart").hidden=true;
   $("chart-tooltip").hidden=true;
   $("chart-note").textContent=model.note+" Source: "+model.source+".";
-  $("chart-context-note").hidden=true;
+  $("chart-context-note").hidden=model.kind!=="waterfall";
+  if (model.kind==="waterfall") $("chart-context-note").textContent=$("chart-note").textContent;
   updateChartDownloadControls(true,[]);
   const canvas=$("chart");
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.subtitle+". Values are available in the CSV download.");
@@ -3524,6 +3526,7 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
     if (command.kind==="spfOutlook" || command.kind==="headline") renderSources();
     if (command.kind==="oilCurve")
       return {message:"WTI futures · Five-day averages ending "+model.curves.map(c=>c.through).join(" · ")+".",keepChart:true};
+    if (command.kind==="waterfall") return {message:model.summary,keepChart:true};
     const reading=model.sourceKey && model.sourceKey!=="spf" ? model.barTitle : model.date;
     return {message:model.title+" · "+reading+".",keepChart:true};
   } catch(error) {return {error:error.message,keepChart:true};}
@@ -3807,6 +3810,34 @@ function enableStackLegend(legend,datasets,items) {
     actions.classList.add("beside-total");
     legend.insertBefore(actions,chips[0]);
   } else legend.append(actions);
+}
+function updateWaterfallControls() {
+  const active=briefingView?.model.kind==="waterfall";
+  for (const label of document.querySelectorAll(".waterfall-control")) label.hidden=!active;
+  if (!active) return;
+  const {model,command,engine}=briefingView;
+  const controls=["index","measure","from","to"].map(key=>$("waterfall-"+key));
+  const [index,measure,from,to]=controls;
+  index.value=command.family;
+  measure.value=command.only;
+  const fill=(select,dates,value)=>{
+    select.replaceChildren(...dates.map(date=>new Option(model.dateLabels[date],date)));
+    select.value=value;
+  };
+  fill(from,model.dates.slice(0,-1),command.from);
+  fill(to,model.dates.filter(date=>date>command.from),command.to);
+  for (const control of controls) control.onchange=async()=>{
+    const before=captureChartEdit();
+    const next={...command,family:index.value,only:measure.value,from:from.value,to:to.value};
+    if (next.from>=next.to) next.to=model.dates.at(-1);
+    controls.forEach(el=>el.disabled=true);
+    try {
+      const reply=await executeBriefing(next,engine);
+      if (!reply.error) rememberChartEdit(before);
+      else updateWaterfallControls();
+      document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    } finally {controls.forEach(el=>el.disabled=false);}
+  };
 }
 function updateTrendMenu(menu) {
   const command=briefingView?.command;
@@ -12872,7 +12903,7 @@ async function restoreOpenChartGenieView(saved) {
     if (briefing?.kind==="unemploymentHistogram") {
       await chicagoLaborRequest("Chicago Fed unemployment histogram "+briefing.edition+" "+briefing.date,
         {restoreStyle:true});
-    } else if (["headline","components","labor","spfOutlook"].includes(briefing?.kind)) {
+    } else if (["headline","components","labor","spfOutlook","waterfall"].includes(briefing?.kind)) {
       await executeBriefing(briefing,await briefingModule());
     } else if (curve?.mode==="impliedPath" || ["nominal","real","both","breakeven"].includes(curve?.mode) && Array.isArray(curve.dates)) {
       await showTreasuryCurve(curve);
@@ -13860,6 +13891,9 @@ async function runChartPreset(key) {
   const before=captureChartEdit();
   let outcome;
   switch (key) {
+    case "waterfall":
+      return executeBriefing({kind:"waterfall",family:"cpi",only:"headline",from:"2022-06",to:"2023-06"},
+        await briefingModule(),{newChart:true});
     case "trend":
       return executeBriefing({kind:"headline",family:"cpi",end:null,years:["2016","2019"],only:null},
         await briefingModule(),{newChart:true});

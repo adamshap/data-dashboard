@@ -2210,7 +2210,7 @@ body[data-overview] .inflation-pressure { margin-top:10px; padding-top:2px; }
 body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden]):has(.series-label-toggle[hidden]) {
   display: none;
 }
-#contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
+.waterfall-control[hidden], #contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section:has(> #treasury-curve.implied-path:not([hidden])) >
   :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint,
@@ -2574,7 +2574,7 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
   body[data-dashboard="genie"] .chart-section:has(
     #inflation-builder:not([hidden]), #inflation-bands:not([hidden]), #labor-outcomes:not([hidden]), #job-flows:not([hidden]),
-    #basket-control:not([hidden]), #trend-control:not([hidden]),
+    #basket-control:not([hidden]), #trend-control:not([hidden]), .waterfall-control:not([hidden]),
     #briefing-heading:not([hidden]) #oil-months
   ) > .toolbar > .series-control { display: none; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
@@ -3032,6 +3032,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
   #inflation-controls, #inflation-bands .flow-options { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:6px; }
   #inflation-bands .flow-options { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
   #inflation-controls:has(#contribution-rate-control:not([hidden])) { grid-template-columns:24% minmax(0,1fr) 29%; }
+  #inflation-controls:has(.waterfall-control:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #trend-control { grid-column:1/-1; }
   body[data-dashboard="genie"] .interactive-controls > label select { padding-inline:4px; }
   #job-flows #flow-measure { max-width:100%; }

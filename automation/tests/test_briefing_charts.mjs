@@ -2,6 +2,21 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from "../../assets/briefing-charts.mjs";
 
+{
+  const request={kind:"waterfall",family:"pce",only:"core",from:"2023-06",to:"2024-06"};
+  const ids=seriesIds(request);
+  assert.deepEqual(ids,["core","pce_contrib_core_core_goods","pce_contrib_core_housing","pce_contrib_core_supercore"]);
+  const values=[[2,3],[1,-1],[.5,2],[.5,1.8]];
+  const snapshot={dates:[request.from,request.to],series:ids.map((id,i)=>({id,rates:{year:values[i]}}))};
+  const model=makeModel(request,snapshot);
+  assert.equal(model.change,1);
+  assert.equal(model.bars[1].delta,-2);
+  assert.equal(model.bars.at(-2).label,"Residual");
+  assert.ok(Math.abs(model.bars.at(-2).high-3)<1e-8);
+  assert.throws(()=>makeModel({...request,to:request.from},snapshot),/unavailable/);
+  snapshot.series[1].rates.year[0]=null;
+  assert.throws(()=>makeModel(request,snapshot),/unavailable/);
+}
 const oil=parse("Show the WTI crude oil futures curve");
 assert.deepEqual(oil,{kind:"oilCurve"});
 for (const text of ["oil futures","oil future yield curve","WTI futures prices","crude oil forward curve"])
