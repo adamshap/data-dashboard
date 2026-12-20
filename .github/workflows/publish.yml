@@ -12,11 +12,13 @@ permissions:
   contents: read
   pages: write
   id-token: write
+# Finish the active publication, including live verification. GitHub keeps one
+# pending run, which pins current main when it starts, including intervening pushes.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('dashboard-review-{0}', github.ref) || 'dashboard-publication' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   public-review:
-    concurrency:
-      group: dashboard-review-${{ github.ref }}
-      cancel-in-progress: true
     # Never materialize private sources in a pull request's checkout.
     if: github.event_name == 'pull_request'
     permissions:
@@ -45,11 +47,6 @@ jobs:
 
   prepare:
     if: github.event_name != 'pull_request'
-    # Replace the whole candidate, never just one of its two validation jobs.
-    # Scheduled refreshes coalesce behind a build instead of starving publication.
-    concurrency:
-      group: dashboard-candidate
-      cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     uses: ./.github/workflows/publish-prepare.yml
     secrets:
       ECONHEATMAP_BUILD_KEY: ${{ secrets.ECONHEATMAP_BUILD_KEY }}

@@ -2,13 +2,32 @@ import unittest
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from chart_genie_test_plan import select_cases, load_cases
+from chart_genie_test_plan import select_cases, load_cases, partition_cases
 
 
 class PlanTests(unittest.TestCase):
     def setUp(self):
         self.cases = [{"group": group, "request": f"{group}-{index}", "result": {}}
                       for group in ("labor", "prices", "scatter") for index in range(5)]
+
+    def test_partition_then_shard_covers_each_request_exactly_once(self):
+        for partitions in (1, 2, 4):
+            for workers in (1, 3, 4):
+                seen = []
+                for index in range(partitions):
+                    part, metadata = partition_cases(self.cases, {"selected": len(self.cases)}, index, partitions)
+                    self.assertEqual(len(part), metadata["selected"])
+                    if partitions > 1:
+                        self.assertEqual([case["request"] for case in part], metadata["requests"])
+                        self.assertEqual(metadata["totalSelected"], len(self.cases))
+                    for worker in range(workers):
+                        seen.extend(part[worker::workers])
+                self.assertCountEqual(self.cases, seen)
+
+    def test_invalid_partitions_fail(self):
+        for index, count in ((0, 0), (-1, 2), (2, 2), (15, 16)):
+            with self.assertRaises(ValueError):
+                partition_cases(self.cases, {}, index, count)
 
     def test_quick_covers_every_group(self):
         selected = select_cases(self.cases, self.cases, quick=True)

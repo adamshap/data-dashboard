@@ -32,6 +32,17 @@
 
 ## Deployment and background checks
 
+An active publication finishes before the next one starts. Pending pushes
+share one slot. The next run pins the latest main revision and compares it
+with the live release, so intermediate changes are still covered.
+
+Four runners split the pre-publication request list. Independent browser
+checks use the same audited Pages artifact. Live replay uses two partitions
+per viewport. Each partition reports its own selected requests and the size
+of the full selection. To reproduce one partition locally, add the same
+`--partitions` and zero-based `--partition` arguments to the replay command.
+Omitting both runs the complete selection.
+
 `Publish dashboard` gates publishing on unit/interaction checks and the quick
 browser suite. After deployment it repeats that same selection on desktop and
 mobile against the exact release marker. This verifies the actual rendered

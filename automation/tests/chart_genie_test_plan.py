@@ -43,6 +43,21 @@ def select_cases(cases, previous=None, groups=(), quick=False, affected=()):
     return [case for index, case in enumerate(cases) if index in selected]
 
 
+def partition_cases(cases, selection, partition, partitions):
+    """Split one reviewed selection across runners before local worker sharding."""
+    if not 0 <= partition < partitions:
+        raise ValueError("Require --partitions >= 1 and 0 <= --partition < --partitions")
+    if partitions == 1:
+        return cases, selection
+    part = cases[partition::partitions]
+    if not part:
+        raise ValueError("Empty replay partition")
+    return part, {**selection, "partition": partition, "partitions": partitions,
+                  "totalSelected": len(cases), "selected": len(part),
+                  "groups": sorted({case["group"] for case in part}),
+                  "requests": [case["request"] for case in part]}
+
+
 def load_cases(path, *, quick=False, base="HEAD^", groups=()):
     path = Path(path).resolve()
     cases = json.loads(path.read_text(encoding="utf-8"))

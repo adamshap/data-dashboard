@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
 from playwright.sync_api import Error, TimeoutError as BrowserTimeout, sync_playwright
-from chart_genie_test_plan import load_cases
+from chart_genie_test_plan import load_cases, partition_cases
 
 
 SITE = "https://adamshap.github.io/data-dashboard/"
@@ -1133,7 +1133,7 @@ def run_case(page, case, url, *, live=False):
         }"""):
             return "miss","Comparison date color does not match the corresponding path",None
     if not problem and case.get("checkRateCaption"):
-        if not page.evaluate("""()=>{
+        if not page.evaluate("""decimals=>{
             const instance=treasuryCurveChart, ctx=instance.ctx, stroke=ctx.strokeText;
             const captions=[];
             ctx.strokeText=function(text,...args){
@@ -1142,8 +1142,8 @@ def run_case(page, case, url, *, live=False):
             };
             try { instance.draw(); } finally { ctx.strokeText=stroke; }
             const rate=instance.data.datasets.find(d=>d.label.startsWith("Fed funds ")).data[0].y;
-            return captions.includes("Fed funds today "+rate.toFixed(2)+"%");
-        }"""):
+            return captions.includes("Fed funds today "+rate.toFixed(decimals)+"%");
+        }""", case["checkRateCaption"]["decimals"]):
             return "miss","Missing current rate caption on comparison paths",None
     if not problem and case.get("checkPathRemoval"):
         buttons=page.locator("#path-styles button")
@@ -1996,11 +1996,14 @@ def main():
     parser.add_argument("--quick", action="store_true", help="Safety cases plus every new/edited regression")
     parser.add_argument("--base", default="HEAD^", help="Git baseline for changed request cases; use HEAD locally")
     parser.add_argument("--group", action="append", default=[], help="Replay a complete named group; repeatable")
+    parser.add_argument("--partitions", type=int, default=1, help="Number of CI runners sharing this selection")
+    parser.add_argument("--partition", type=int, default=0, help="Zero-based runner index")
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--shard", type=int, default=0)
     args = parser.parse_args()
     try:
         cases, selection = load_cases(args.cases, quick=args.quick, base=args.base, groups=args.group)
+        cases, selection = partition_cases(cases, selection, args.partition, args.partitions)
     except ValueError as error:
         parser.error(str(error))
     if args.shards < 1 or not 0 <= args.shard < args.shards:
