@@ -70,7 +70,7 @@ let chicagoLaborForecastEdition;
 const chicagoLaborSource="https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/latest-release";
 let catalogRequest, includeCommandCatalogs=chartGenie, appliedCatalogs=[];
 const downloadPrefix = chartGenie ? "chart-genie" : laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
-const inflationBandColors=["#286ca6","#7cb9cc","#399678","#e4b44b","#e27b39","#b33542"];
+const inflationBandColors=["#173d70","#76c5ed","#007960","#a589d6","#f4c643","#a72043"];
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
 let data,
   chart,
@@ -194,11 +194,19 @@ if(savedView) {
       if (chartStyles[ids[i]]?.color===color) chartStyles[ids[i]].color=inflationBandColors[i];
     });
   }
+  // Refresh the former preset palette without overwriting individually styled bars.
+  if (savedView.bandCount===6 && !savedView.bandPalette) {
+    const previous=["#286ca6","#7cb9cc","#399678","#e4b44b","#e27b39","#b33542"];
+    for (const id of selected) {
+      const band=id.match(/^bands_(?:core_)?(?:cpi|pce)_(?:weighted|equal)_([0-5])$/)?.[1];
+      if (band!==undefined && chartStyles[id]?.color===previous[band]) chartStyles[id].color=inflationBandColors[band];
+    }
+  }
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
 function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-  return {schema:1,selected:[...selected],bandCount:selected[0]?.startsWith("bands_") ? inflationBandColors.length : undefined,rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
+  return {schema:1,selected:[...selected],...(selected[0]?.startsWith("bands_") ? {bandCount:inflationBandColors.length,bandPalette:2} : {}),rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
     recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
     range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};

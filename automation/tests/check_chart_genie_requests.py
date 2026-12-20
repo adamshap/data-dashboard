@@ -1205,6 +1205,16 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function("selected.join()==='cpi' && !pendingSelection")
         page.keyboard.press("Escape")
     if not problem and case.get("checkInflationBands"):
+        if case.get("checkBandContrast") and not page.evaluate("""()=>{
+            const colors=stackedChartDatasets().map(d=>d.backgroundColor);
+            const luminance=hex=>hex.slice(1).match(/../g).reduce((sum,pair,i)=>{
+                const v=parseInt(pair,16)/255;
+                return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+            },0);
+            const light=colors.map(luminance);
+            return new Set(colors).size===6 && (light[4]+.05)/(light[5]+.05)>=3;
+        }"""):
+            return "miss","Insufficient separation of the highest inflation bands",None
         for basket in ("cpi","core_cpi","pce","core_pce"):
             page.select_option("#band-index", basket)
             for weight in ("weighted","equal"):
