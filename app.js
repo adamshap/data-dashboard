@@ -303,9 +303,11 @@ function seriesRateControl(s) {
   select.dataset.rateSeries=s.id;select.dataset.rateContext="series";
   select.setAttribute("aria-label","Chart rate: "+s.name);
   const item=quarterlyChart() ? {...s,frequency:"Quarterly"} : s;
+  const compactRate=value=>typeof chartGenie!=="undefined" && chartGenie && item.frequency==="Monthly" &&
+    item.measure_type!=="breadth" && tooltipRateName(item,value);
   const choices=rateChoices(null,[item]).filter(([value])=>value === "change" ? employmentChangeValues(item).some(Number.isFinite) : value === "level" ? item.levels?.some(Number.isFinite) : item.rates[value]?.some(Number.isFinite));
   for (const [value,label] of choices) {
-    const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);
+    const option=document.createElement("option");option.value=value;option.textContent=compactRate(value) || label;select.append(option);
   }
   const current=selectedSeriesRate(item,"series");
   if (isQuarterGrowthRate(current)) {
@@ -326,7 +328,7 @@ function seriesRateControl(s) {
     change: quarterly ? "Qtr. change" : "Mo. change", level: "Level",
   };
   if (s.measure_type==="breadth") return compactSeriesSelect(select, current==="monthly" ? "1 mo. ann." : "YoY");
-  return compactSeriesSelect(select, labels[select.value] || select.selectedOptions[0]?.textContent || "Rate");
+  return compactSeriesSelect(select, compactRate(select.value) || labels[select.value] || select.selectedOptions[0]?.textContent || "Rate");
 }
 function laborUnit(s, rate) {
   rate=selectedSeriesRate(s,rate);
@@ -3809,13 +3811,12 @@ function updateContributionMenu(menu) {
   const currentRate=selectedSeriesRate(parts[0],"series");
   rateMenu.querySelector("[data-extra]")?.remove();
   if (!timing && !Array.from(rateMenu.options).some(o=>o.value===currentRate)) {
-    const extra=new Option(seriesRateLabel(parts[0],"series"),currentRate);
+    const extra=new Option(tooltipRateName(parts[0],currentRate) || seriesRateLabel(parts[0],"series"),currentRate);
     extra.dataset.extra="";
     rateMenu.add(extra);
   }
   rateMenu.value=currentRate;
   index.value=family;
-  $("basket-label").textContent=family+" measure";
   menu.selectedIndex=scopes.indexOf(scope);
   index.onchange=menu.onchange=rateMenu.onchange=async event=>{
     const before=captureChartEdit();
@@ -9619,7 +9620,7 @@ async function showPceBasket(command,edit) {
   const entry={kind:"pceExclusion",ids,quarterly,exclusionRate:rate,sourceUnit:"percent",
     basketBasis:command.basis,basketCategories:categoryIds,exclusionOfficialId:plan.official,
     exclusionSigns:plan.components?.map(({sign})=>sign),
-    label:label+" · "+({monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized",year:"y/y"})[rate],
+    label:label+" · "+tooltipRateName({},rate),
     style:basketLineStyle(command)};
   const inputs=ids.map(id=>snapshot.series.find(s=>s.id===id)).map(s=>quarterly ? asQuarterlySeries(s,data.dates) : s);
   const result=deriveChartValues(entry,inputs,"series");
@@ -9680,17 +9681,17 @@ async function showCpiBasket(command,edit) {
   if (edit && categoryIds.length===edit.categoryIds.length && categoryIds.every(id=>edit.categoryIds.includes(id)))
     return {message:"The requested category is already excluded."};
   const rate=command.rate || "year";
-  const horizons={year:"y/y",monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"};
+  const rateLabel=horizons.includes(rate) && tooltipRateName({},rate);
   const quarterly=scatterView ? scatterQuarterly(scatterAxes(scatterView)) : quarterlyChart();
   // Published exclusions can use the same quarterly aggregation and scatter
   // axes as any other index. Calculated exclusions still use monthly weights.
   if (command.addToChart && !edit && official && (quarterly || scatterView) &&
-      horizons[rate] && !(quarterly && ["monthly","annualized"].includes(rate))) {
+      rateLabel && !(quarterly && ["monthly","annualized"].includes(rate))) {
     const id=ids[0];
     const overlay={...command,action:"select",series:"["+id+"]",rate,seriesRates:{[id]:rate}};
     return scatterView ? addScatterSeries(overlay) : addChartSeries(overlay,"");
   }
-  if (!horizons[rate] || command.addToChart && quarterly)
+  if (!rateLabel || command.addToChart && quarterly)
     return {error:"Choose a monthly CPI chart or a rate based on monthly data."};
   try {await DashboardData.ensure(snapshot,ids);}
   catch {return {error:"Could not load the weighted CPI history. Try again."};}
@@ -9698,7 +9699,7 @@ async function showCpiBasket(command,edit) {
   const label=official ? catalog.get(ids[0]).exclusion_category
     : new Intl.ListFormat("en").format(categoryIds.map(id=>catalog.get(id).exclusion_category || catalog.get(id).price_category));
   const entry={kind:"cpiExclusion",ids,basketCategories:categoryIds,exclusionRate:rate,exclusionOfficial:Boolean(official),
-    sourceUnit:"percent",label:(categoryIds.length?"CPI excluding "+label:"CPI")+" · "+horizons[rate]+" (unadjusted)",
+    sourceUnit:"percent",label:(categoryIds.length?"CPI excluding "+label:"CPI")+" · "+rateLabel+" (unadjusted)",
     style:basketLineStyle(command)};
   const result=deriveChartValues(entry,ids.map(id=>catalog.get(id)),"series");
   const period=edit ? [$("start").value,$("end").value] : command.period || (command.months ? recentCommandPeriod(command.months) : null);
@@ -13517,6 +13518,7 @@ async function customInflationPreset() {
     chips=$("basket-chips"), done=$("basket-done");
   const original=$("basket-original");
   original.checked=false;
+  $("basket-help").open=false;
   const sets={pce:[],cpi:[]}, expanded=new Set();
   let family="pce", change="year", model=inflationChoices(data,family);
   const button=(label,action)=>{
@@ -13605,9 +13607,8 @@ async function customInflationPreset() {
   }
   function originalLine(target,frequency) {
     const cpi=target==="cpi";
-    const horizon={year:"y/y",monthly:"m/m",annualized:"1-month annualized",three:"3-month annualized",six:"6-month annualized"};
     return {kind:"inflationOriginal",ids:[cpi?CpiBasket.totalId:"headline"],sourceUnit:"percent",
-      exclusionRate:frequency, label:(cpi?"Headline CPI (unadjusted)":"Headline PCE")+" · "+horizon[frequency],
+      exclusionRate:frequency, label:(cpi?"Headline CPI (unadjusted)":"Headline PCE")+" · "+tooltipRateName({},frequency),
       style:{type:"line",line:"dashed",color:"#ba6527"}};
   }
   async function prepareOriginal(target,frequency) {

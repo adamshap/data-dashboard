@@ -4,7 +4,7 @@ export {switchOutlook,referenceIds};
 const palette=["#29567c","#53802c","#a66813"];
 const linePalette=["#29567c","#b94f41","#00849a"];
 const benchmark="#a22925";
-const horizons=[["12-month","year"],["6-month","six"],["3-month","three"],["1-month","annualized"]];
+const horizons=[["y/y","year"],["6m ann.","six"],["3m ann.","three"],["1m ann.","annualized"]];
 const monthNames="january february march april may june july august september october november december".split(" ");
 const dateText="(?:\\d{4}-(?:0[1-9]|1[0-2])|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) +\\d{4}|\\d{4})";
 const monthWord="(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
@@ -396,7 +396,7 @@ export function horizonPanel(model,index) {
   const title=[group.label].flat().join(" ");
   const labels=model.labels.map(label=>label.endsWith(" avg")
     ? [label.slice(0,-4).replace(/^(\d\d)(\d\d)–\1(\d\d)$/, "$1$2–$3"),"avg"]
-    : label.replace("-month","m"));
+    : label);
   const low=Math.min(0,...values), high=Math.max(0,...values);
   const gap=(high-low)*.15;
   return {type:"bar",plugins:[briefingLabels],data:{labels,datasets:[{

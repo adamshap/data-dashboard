@@ -238,7 +238,7 @@ const panels=pceHistory.groups.map((group,i)=>horizonPanel(pceHistory,i));
 const download=configuration(pceHistory,true);
 assert.equal(download.data.datasets.length,5);
 for (const [i,panel] of panels.entries()) {
-  assert.deepEqual(panel.data.labels,["12m","6m","3m","1m",["2017–19","avg"]]);
+  assert.deepEqual(panel.data.labels,["y/y","6m ann.","3m ann.","1m ann.",["2017–19","avg"]]);
   const [dataset]=panel.data.datasets;
   assert.equal(dataset.label,pceHistory.groups[i].label);
   assert.deepEqual(dataset.data,csvRows(pceHistory)[i+1].slice(1));

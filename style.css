@@ -2213,7 +2213,8 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 #contribution-rate-control[hidden], #trend-control[hidden], #index-control[hidden], #basket-control[hidden], .range-options .presets[hidden] { display: none !important; }
 .canvas-wrap.briefing-panel { height: 214px; margin-top: 10px; }
 .chart-section:has(> #treasury-curve.implied-path:not([hidden])) >
-  :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint) {
+  :is(.toolbar, .chart-legend-row, .scatter-heading, .canvas-wrap, .date-slider, .range-group, .sources, #chart-style-hint,
+      #inflation-controls, #inflation-builder, #inflation-bands, #job-flows, #labor-outcomes) {
   display: none !important;
 }
 #treasury-curve:not(.implied-path) .path-controls, .path-style .style-chart-types {display:none}
@@ -2572,18 +2573,10 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
   .command-label { font-size: 14px; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
   body[data-dashboard="genie"] .chart-section:has(
-    #inflation-builder:not([hidden]), #labor-outcomes:not([hidden]), #job-flows:not([hidden]),
+    #inflation-builder:not([hidden]), #inflation-bands:not([hidden]), #labor-outcomes:not([hidden]), #job-flows:not([hidden]),
     #basket-control:not([hidden]), #trend-control:not([hidden]),
     #briefing-heading:not([hidden]) #oil-months
   ) > .toolbar > .series-control { display: none; }
-  body[data-dashboard="genie"] .range-options:has(:is(#basket-control, #trend-control):not([hidden])) { flex-wrap: wrap; }
-  #trend-control { flex-basis: 100%; }
-  #index-control { flex: 0 0 32%; }
-  #basket-control { flex: 1 0 60%; }
-  .range-options:has(#contribution-rate-control:not([hidden])) #index-control { flex: 0 0 24%; }
-  .range-options:has(#contribution-rate-control:not([hidden])) #basket-control { flex: 1 1 38%; }
-  #contribution-rate-control { flex: 0 0 29%; min-width: 0; }
-  #contribution-rate, #index-control select, #basket-control select { width: 100%; min-width: 0; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
   body[data-dashboard="genie"] .range-options .presets {
     flex: 1 1 auto;
@@ -2818,11 +2811,8 @@ select.dashboard-select {
 }
 
 #band-note {font-size:13px;color:#506477;margin-top:7px;line-height:1.4}
-#inflation-bands label {display:flex;align-items:center;gap:6px}
 #inflation-bands,#job-flows {margin:6px auto 12px;color:#243c52}
-.flow-options,#job-flows label {display:flex;align-items:center;gap:6px}
 .flow-options {flex-wrap:wrap;gap:6px 22px;font-size:14px}
-#inflation-bands select,#job-flows select {font:inherit;color:inherit;background:white;border:1px solid #cbd7e1;border-radius:8px;padding:7px}
 #flow-latest {margin-left:auto;font-size:13px;color:#506477}
 #flow-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;border:0;padding:0;margin:8px 0;min-width:0}
 #flow-grid button {display:flex;align-items:center;justify-content:space-between;border:1px solid #dce4ed;background:#f6f8fb;color:#465d73;font:inherit;font-size:15px;min-height:42px;padding:6px 14px;border-radius:9px;cursor:pointer;font-variant-numeric:tabular-nums}
@@ -2834,7 +2824,6 @@ select.dashboard-select {
 #flow-status:not(:empty) {display:block;margin-top:4px;color:#085fae}
 @media(max-width:640px) {
   .flow-options {justify-content:space-between;font-size:13px;gap:5px}
-  #job-flows select {max-width:40vw;min-height:38px}
   #flow-latest {width:100%;margin:0}
   #flow-grid button {flex-direction:column;justify-content:center;padding:4px;font-size:14px;min-height:48px}
   .flow-key {font-size:12px}
@@ -3011,4 +3000,44 @@ select.dashboard-select {
 #basket-original { width:18px; height:18px; flex:none; margin:0; accent-color:#0962ad; }
 @media (max-width:640px) {
   .basket-toolbar > .basket-original { grid-column:1/-1; min-height:44px; }
+}
+
+/* Shared Chart Genie controls, above the time-range toolbar. */
+#inflation-controls:not(:has(> label:not([hidden]))) { display:none; }
+#inflation-controls, #labor-outcomes:not([hidden]), .flow-options.interactive-controls {
+  display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px;
+}
+#inflation-controls, #inflation-bands, #job-flows, #labor-outcomes:not([hidden]) { margin:0 0 16px; }
+body[data-dashboard="genie"] .interactive-controls > label:not([hidden]):not(.basket-original),
+.basket-toolbar .basket-picker {
+  display:grid; gap:5px; min-width:0; font-size:14px; color:#234a6a;
+}
+body[data-dashboard="genie"] .interactive-controls > label select,
+body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
+  box-sizing:border-box; background:#f5f8fb; color:#113657; border:1px solid #cbd9e5;
+  border-radius:8px; height:40px; padding:6px 8px; font:inherit; font-size:16px; margin:0;
+}
+.interactive-controls > label select { width:100%; min-width:0; }
+#flow-count, #flow-latest { align-self:center; }
+#band-note { margin-top:6px; font-size:13px; color:#506477; }
+#basket-help { margin:0 0 6px; }
+#basket-help summary { width:fit-content; color:#095a98; cursor:pointer; padding:3px 0; }
+#basket-help p { margin:4px 0 10px; max-width:70ch; line-height:1.45; }
+@media(min-width:641px) {
+  :is(#index-control,#contribution-rate-control,.basket-toolbar > label:not(.basket-original)) { min-width:112px; }
+  #basket-control { min-width:190px; }
+}
+@media(max-width:640px) {
+  #labor-outcomes:not([hidden]) { display:grid; }
+  #inflation-controls, #inflation-bands .flow-options { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:6px; }
+  #inflation-bands .flow-options { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+  #inflation-controls:has(#contribution-rate-control:not([hidden])) { grid-template-columns:24% minmax(0,1fr) 29%; }
+  #trend-control { grid-column:1/-1; }
+  body[data-dashboard="genie"] .interactive-controls > label select { padding-inline:4px; }
+  #job-flows #flow-measure { max-width:100%; }
+}
+@media(max-width:370px) {
+  #inflation-controls:has(#contribution-rate-control:not([hidden])) { grid-template-columns:1fr 1fr; }
+  #inflation-controls:has(#contribution-rate-control:not([hidden])) #basket-control { grid-area:2/1/3/3; }
+  #inflation-bands .flow-options { grid-template-columns:1fr; }
 }

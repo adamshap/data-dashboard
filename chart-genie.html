@@ -128,20 +128,24 @@
           <div class="command-examples" aria-label="Suggested commands"></div>
         </section>
         <section id="inflation-builder" aria-label="Custom inflation" hidden>
-          <div class="basket-toolbar">
+          <details id="basket-help">
+            <summary>Custom inflation help</summary>
+            <p>See what inflation would have been without certain purchases. For example, select PCE, open <strong>Choose categories</strong>, and exclude used cars and health care. Check <strong>Show Headline PCE inflation</strong> to compare your rate with the original.</p>
+          </details>
+          <div class="basket-toolbar interactive-controls">
             <label>Index
               <select id="basket-index">
                 <option value="pce">PCE</option>
                 <option value="cpi">CPI</option>
               </select>
             </label>
-            <label>Change
+            <label>Rate
               <select id="basket-rate">
-                <option value="year">Year over year</option>
-                <option value="monthly">Month over month</option>
-                <option value="annualized">1-month annualized</option>
-                <option value="three">3-month annualized</option>
-                <option value="six">6-month annualized</option>
+                <option value="monthly">m/m</option>
+                <option value="annualized">1m ann.</option>
+                <option value="three">3m ann.</option>
+                <option value="six">6m ann.</option>
+                <option value="year" selected>y/y</option>
               </select>
             </label>
             <div class="basket-picker">
@@ -165,7 +169,7 @@
           <div id="basket-chips" aria-label="Excluded categories"></div>
         </section>
         <section id="inflation-bands" aria-label="Inflation breadth" hidden>
-          <div class="flow-options">
+          <div class="flow-options interactive-controls">
             <label>Index <select id="band-index">
               <option value="cpi">CPI</option><option value="core_cpi">Core CPI</option>
               <option value="pce" selected>PCE</option><option value="core_pce">Core PCE</option>
@@ -177,8 +181,8 @@
           <div id="band-note"></div>
         </section>
         <section id="job-flows" aria-label="Job market flows" hidden>
-          <div class="flow-options">
-            <label>Show <select id="flow-measure">
+          <div class="flow-options interactive-controls">
+            <label>Measure <select id="flow-measure">
               <option value="rate">Transition rates</option>
               <option value="count">People (thousands)</option>
             </select></label>
@@ -189,7 +193,7 @@
           <div class="flow-key"><span>Last month → This month</span> <b>E</b> Employed · <b>U</b> Unemployed · <b>N</b> Not in the labor force</div>
           <span id="flow-status" role="status"></span>
         </section>
-        <div id="labor-outcomes" hidden>
+        <div id="labor-outcomes" class="interactive-controls" hidden>
           <label>Measure
             <select id="labor-measure">
               <option value="lfp">Labor force participation rate</option>
@@ -225,6 +229,43 @@
             </details>
           </div>
           <small hidden id="labor-adjustment">Not seasonally adjusted</small>
+        </div>
+        <div class="interactive-controls" id="inflation-controls">
+            <label id="trend-control" hidden>Measure
+              <select id="trend-category">
+                <optgroup label="CPI">
+                  <option value="cpi">Headline &amp; core CPI</option>
+                  <option value="cpi-headline">Headline CPI</option>
+                  <option value="cpi-core">Core CPI</option>
+                  <option value="components">Core CPI by category</option>
+                </optgroup>
+                <optgroup label="PCE">
+                  <option value="pce">Headline &amp; core PCE</option>
+                  <option value="pce-headline">Headline PCE</option>
+                  <option value="pce-core">Core PCE</option>
+                  <option value="pce-components">Core PCE by category</option>
+                </optgroup>
+              </select>
+            </label>
+            <label id="index-control" hidden>Index
+              <select id="contribution-index">
+                <option>CPI</option><option>PCE</option>
+              </select>
+            </label>
+            <label id="basket-control" hidden>Measure
+              <select id="contribution-basket">
+                <option>Headline</option><option>Core</option><option>Supercore</option>
+                <option>Goods</option><option>Core goods</option>
+                <option>Services</option><option>Core services</option>
+              </select>
+            </label>
+            <label id="contribution-rate-control" hidden>Rate
+              <select id="contribution-rate">
+                <option value="monthly">m/m</option>
+                <option value="three">3m ann.</option>
+                <option value="year" selected>y/y</option>
+              </select>
+            </label>
         </div>
         <p class="chart-pending" role="status">Loading chart…</p>
         <div class="toolbar">
@@ -284,41 +325,6 @@
             </select></label
           >
           <div class="range-options">
-            <label id="trend-control" hidden>Trend
-              <select id="trend-category">
-                <optgroup label="CPI">
-                  <option value="cpi">Headline &amp; core CPI</option>
-                  <option value="cpi-headline">Headline CPI</option>
-                  <option value="cpi-core">Core CPI</option>
-                  <option value="components">Core CPI by category</option>
-                </optgroup>
-                <optgroup label="PCE">
-                  <option value="pce">Headline &amp; core PCE</option>
-                  <option value="pce-headline">Headline PCE</option>
-                  <option value="pce-core">Core PCE</option>
-                  <option value="pce-components">Core PCE by category</option>
-                </optgroup>
-              </select>
-            </label>
-            <label id="index-control" hidden>Price index
-              <select id="contribution-index">
-                <option>CPI</option><option>PCE</option>
-              </select>
-            </label>
-            <label id="basket-control" hidden><span id="basket-label"></span>
-              <select id="contribution-basket">
-                <option>Headline</option><option>Core</option><option>Supercore</option>
-                <option>Goods</option><option>Core goods</option>
-                <option>Services</option><option>Core services</option>
-              </select>
-            </label>
-            <label id="contribution-rate-control" hidden>Rate
-              <select id="contribution-rate">
-                <option value="monthly">m/m</option>
-                <option value="three">3m ann.</option>
-                <option value="year" selected>y/y</option>
-              </select>
-            </label>
             <div class="presets" aria-label="Chart date range">
               <button data-years="1" aria-pressed="false">1Y</button
               ><button data-years="2" aria-pressed="false">2Y</button

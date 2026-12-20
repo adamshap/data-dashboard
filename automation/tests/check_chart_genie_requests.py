@@ -727,7 +727,8 @@ def run_case(page, case, url, *, live=False):
                             "labor-outcomes":!briefingView && !$("labor-outcomes").hidden &&
                                 chart.data.datasets.map(d=>d.seriesId).join()==="lns11300001,lns11300002",
                             inflation:!briefingView && stackedChartDatasets().length===4,
-                            path:treasuryCurveQuery?.mode==="impliedPath",
+                            path:treasuryCurveQuery?.mode==="impliedPath" &&
+                                ![...document.querySelectorAll(".interactive-controls select")].some(s=>s.offsetWidth),
                             "custom-inflation":!briefingView && !treasuryCurveQuery && !$("inflation-builder").hidden &&
                                 chart.data.datasets[0].seriesId==="headline"
                         };
@@ -811,6 +812,16 @@ def run_case(page, case, url, *, live=False):
             toggle.uncheck()
             if page.locator("#basket-comparison-hint").is_visible():
                 return "miss", "Stale headline comparison hint", None
+        if case.get("checkBasketHelp"):
+            help_box=page.locator("#basket-help")
+            if help_box.get_attribute("open") is not None:
+                return "miss","Custom inflation help should start collapsed",None
+            help_box.locator("summary").click()
+            if not help_box.locator("p").is_visible() or "used cars" not in help_box.inner_text():
+                return "miss","Missing exclusion example",None
+            help_box.locator("summary").click()
+            if page.locator("#basket-rate option").all_text_contents()!=["m/m","1m ann.","3m ann.","6m ann.","y/y"]:
+                return "miss","Unexpected custom rate labels",None
         if case.get("checkInflationBuilder"):
             problem = check_inflation_builder(page, case.get("checkOriginalInflation"), case.get("inflationOverlays"))
             if problem:
@@ -983,7 +994,9 @@ def run_case(page, case, url, *, live=False):
         menu = page.get_by_role("combobox", name=case["measureLabel"], exact=True)
         scopes = (["cpiCore", "cpiSupercore", "cpiGoods", "cpiCoreGoods", "cpiHeadline"]
                   if family == "CPI" else ["core", "supercore", "goods", "coreGoods", "headline"])
-        index = page.get_by_role("combobox", name="Price index", exact=True)
+        index = page.get_by_role("combobox", name="Index", exact=True)
+        if page.locator("#contribution-rate option").all_text_contents()!=["m/m","3m ann.","y/y"]:
+            return "miss","Unexpected contribution rate labels",None
         if index.input_value() != family:
             return "miss", "Incorrect contribution index", index.input_value()
         for rate in case.get("contributionRates",[]):
@@ -1011,7 +1024,7 @@ def run_case(page, case, url, *, live=False):
                 for choice in ("PCE" if family == "CPI" else "CPI", family):
                     index.select_option(label=choice, timeout=4000)
                     page.wait_for_function("""choice => !document.querySelector('#contribution-index').disabled &&
-                        document.querySelector('#basket-label').textContent === choice+' measure' &&
+                        document.querySelector('#contribution-index').value === choice &&
                         selected.includes(choice==='CPI' ? 'cpi_services_ex_energy' : 'core_services') &&
                         chart.data.datasets.filter(d=>d.stack==='contributions' && d.data.some(Number.isFinite)).length===2
                     """, arg=choice, timeout=5000)
