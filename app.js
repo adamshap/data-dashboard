@@ -5404,7 +5404,7 @@ function chartTitle() {
     return new Intl.ListFormat("en",{type:"conjunction"}).format(topics);
   }
   const timing=items.find(s=>s.timing_scope)?.timing_scope;
-  if (timing) return contributionBreakdowns[timing].label+" · 12-month inflation by time period";
+  if (timing) return contributionBreakdowns[timing].label+" · 12-month inflation stacked by horizon";
   if (contributionScopes.size===1)
     return contributionBreakdowns[[...contributionScopes][0]].label+" Inflation Contributions";
   if (items.every(s=>s.measure_type === "probability")) return "Price Pressures Measure";
