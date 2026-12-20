@@ -314,12 +314,15 @@ function employmentChangeValues(s) {
   const lag=s.frequency === "Quarterly" ? 3 : 1;
   return s.levels.map((value,i)=>Number.isFinite(value) && Number.isFinite(s.levels[i-lag]) ? value-s.levels[i-lag] : null);
 }
+function isBreadthRate(s) {
+  return s.measure_type==="breadth" || s.measure_type==="inflation_share";
+}
 function hasSeriesRates(s) {
-  if (s.measure_type==="breadth") return Boolean(s.rates.monthly);
+  if (isBreadthRate(s)) return Boolean(s.rates.monthly);
   return isEmploymentCount(s) || s.measure_type==="cpi_detail" && Boolean(s.rates.year) || (!s.rates.reported && s.measure_type !== "labor_level");
 }
 function selectedSeriesRate(s, rate) {
-  if (s.measure_type==="breadth") {
+  if (isBreadthRate(s)) {
     const selected=rate==="series" ? chartRates[s.id] : rate;
     return (selected==="monthly" || selected==="annualized") && s.rates.monthly ? "monthly" : "reported";
   }
@@ -351,7 +354,7 @@ function seriesRateControl(s) {
   select.setAttribute("aria-label","Chart rate: "+s.name);
   const item=quarterlyChart() ? {...s,frequency:"Quarterly"} : s;
   const compactRate=value=>typeof chartGenie!=="undefined" && chartGenie && item.frequency==="Monthly" &&
-    item.measure_type!=="breadth" && tooltipRateName(item,value);
+    !isBreadthRate(item) && tooltipRateName(item,value);
   const choices=rateChoices(null,[item]).filter(([value])=>value === "change" ? employmentChangeValues(item).some(Number.isFinite) : value === "level" ? item.levels?.some(Number.isFinite) : item.rates[value]?.some(Number.isFinite));
   for (const [value,label] of choices) {
     const option=document.createElement("option");option.value=value;option.textContent=compactRate(value) || label;select.append(option);
@@ -374,7 +377,7 @@ function seriesRateControl(s) {
     quarter:"QoQ", quarterAnnualized:"QoQ ann.",
     change: quarterly ? "Qtr. change" : "Mo. change", level: "Level",
   };
-  if (s.measure_type==="breadth") return compactSeriesSelect(select, current==="monthly" ? "1 mo. ann." : "YoY");
+  if (isBreadthRate(s)) return compactSeriesSelect(select, current==="monthly" ? "1 mo. ann." : "YoY");
   return compactSeriesSelect(select, compactRate(select.value) || labels[select.value] || select.selectedOptions[0]?.textContent || "Rate");
 }
 function laborUnit(s, rate) {
@@ -410,7 +413,7 @@ function quantityChartDivisor(s) {
     other.unit==="millions" && seriesAxis(other)===seriesAxis(s)) ? 1000 : 1;
 }
 function valuesFor(s, rate) {
-  if (s.measure_type==="breadth") return s.rates[selectedSeriesRate(s,rate)];
+  if (isBreadthRate(s)) return s.rates[selectedSeriesRate(s,rate)];
   if (["series","heatmap"].includes(rate)) rate=selectedSeriesRate(s,rate);
   if (isQuarterGrowthRate(rate)) return quarterGrowthValues(s,rate,selected);
   if (rate === "change" && isEmploymentCount(s)) return employmentChangeValues(s);
@@ -426,6 +429,7 @@ function plottedUnit(s) {
     return s.horizon || s.unit;
   }
   if (s.unit==="pp") return "Percentage points";
+  if (s.measure_type==="inflation_share") return s.id.includes("_weighted_")?"Share of spending (%)":"Share of categories (%)";
   if (s.measure_type==="breadth") return "Share of categories (%)";
   if (rate==="level" || s.measure_type==="labor_level" || s.measure_type==="real_flow" || s.measure_type==="activity_level")
     return s.level_unit || s.horizon || s.unit || "Level";
@@ -1184,7 +1188,7 @@ function syncRateMode() {
   select.closest("label").hidden=true;
 }
 function rateChoices(forced, items = chartSeries()) {
-  if (items.length && items.every(s=>s.measure_type==="breadth"))
+  if (items.length && items.every(isBreadthRate))
     return [["reported","12-month inflation"],["monthly","1-month inflation (annualized)"]];
   if (isLaborView() || (items.length && items.every(isLaborSeries))) {
     if (items.length === 1 && isEmploymentCount(items[0])) return [["level","Level"],["change",items[0].frequency === "Quarterly" ? "Quarterly change" : "Monthly change"]];
@@ -2440,7 +2444,7 @@ function legendSeriesName(s) {
 }
 function legendRateLabel(s,rate) {
   if (s.measure_type==="inflation_band" || s.timing_scope) return "";
-  if (s.measure_type === "breadth") return selectedSeriesRate(s,rate)==="monthly" ? "1-month annualized" : "12-month";
+  if (isBreadthRate(s)) return selectedSeriesRate(s,rate)==="monthly" ? "1-month annualized" : "12-month";
   if (s.measure_type === "real_flow") return "2017 $bn, SAAR";
   if (s.measure_type === "activity_level") return s.id === "housing_under_construction" ? (quantityChartDivisor(s) === 1 ? "thous., SA" : "mn, SA") : s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
   if (s.measure_type === "probability") return "probability (%)";
@@ -5437,6 +5441,10 @@ function saveChartCSV(rows) {
 };
 function chartTitle() {
   if (chartText.title) return chartText.title;
+  if (selected.length===1 && selected[0].startsWith("above_") && !briefingView && !scatterView) {
+    const item=data.series.find(s=>s.id===selected[0]);
+    if (item) return item.name+" · "+legendRateLabel(item,"series");
+  }
   const bands=selected.length===6 && selected[0].match(/^bands_(core_)?(cpi|pce)_(weighted|equal)_[0-5]$/);
   if (bands && selected.every(id=>id.startsWith(bands[0].slice(0,-1))))
     return (bands[1]?"Core ":"")+bands[2].toUpperCase()+" inflation breadth · "+
@@ -5560,7 +5568,7 @@ function pngDatasetUnits(dataset) {
   const displayed=legendRateLabel(series,"series");
   if (["real_flow","activity_level","probability"].includes(series.measure_type) || rate==="change")
     return {unit:displayed};
-  if (series.measure_type==="breadth") return {unit:"% share",horizon:rate==="monthly" ? "annualized m/m inflation" : "12-month inflation",displayed};
+  if (isBreadthRate(series)) return {unit:"% share",horizon:rate==="monthly" ? "annualized m/m inflation" : "12-month inflation",displayed};
   if (series.measure_type==="published_finance") return {unit:displayed};
   const unit=["zscore","labor_zscore","pp"].includes(dataset.unit) || !horizon ? pngUnitLabel(dataset.unit) : "%";
   return {unit,horizon: horizon || (rate==="reported" ? series.horizon : ""),displayed};
@@ -8138,7 +8146,7 @@ function renderChartEvents() {
   }
 }
 function commandRateChoice(series, rate, quarterly=quarterlyChart()) {
-  if (series.measure_type==="breadth" && ["year","monthly","annualized"].includes(rate))
+  if (isBreadthRate(series) && ["year","monthly","annualized"].includes(rate))
     return selectedSeriesRate(series,rate);
   if(rate==="level" && series.rates.reported?.some(Number.isFinite) &&
       /^jts.*(?:hil|qul|ldl|jol|tsl|osl)$/.test(series.id))return "reported";
@@ -13452,18 +13460,24 @@ const flowId=(code,measure)=>flowSeries[code]+(measure==="rate"?"_rate":"");
 function syncInflationBands() {
   const panel=$("inflation-bands");
   if (!panel) return;
-  const match=selected[0]?.match(/^bands_(core_cpi|core_pce|cpi|pce)_(weighted|equal)_\d$/);
+  const share=selected.length===1 && selected[0]?.match(/^above_(core_cpi|core_pce|cpi|pce)_(weighted|equal)_([2346])$/);
+  const match=share || selected[0]?.match(/^bands_(core_cpi|core_pce|cpi|pce)_(weighted|equal)_\d$/);
   panel.hidden=Boolean(!match || scatterView || briefingView || treasuryCurveQuery || recessionQuery ||
-    selected.length!==inflationBandColors.length || !selected.every(id=>id.startsWith("bands_"+match[1]+"_"+match[2]+"_")));
+    (!share && (selected.length!==inflationBandColors.length || !selected.every(id=>id.startsWith("bands_"+match[1]+"_"+match[2]+"_")))));
   if (panel.hidden) return;
+  $("band-view").value=share?"above":"bands";
+  $("band-cut-control").hidden=!share;
+  $("band-cut").value=share?match[3]:"2";
   $("band-index").value=match[1];
   $("band-weight").value=match[2];
   const method=match[2]==="equal" ? "Each category counts equally." :
     match[1].endsWith("cpi") ? "Uses the latest complete December CPI weights available for each year." :
     "Uses prior-month PCE spending shares.";
-  $("band-note").textContent="Estimated contributions to 12-month inflation. "+method+
+  const period=share && chartRates[selected[0]]==="monthly"?"annualized one-month":"12-month";
+  $("band-note").textContent=(share?"Share with "+period+" inflation strictly above "+match[3]+"%. ":
+    "Estimated contributions to 12-month inflation. ")+method+
     (match[1].endsWith("cpi")?" Single missing CPI category prices are linearly interpolated between observations. Missing releases and their year-over-year comparisons stay blank.":"");
-  $("band-index").onchange=$("band-weight").onchange=async()=>{
+  $("band-view").onchange=$("band-cut").onchange=$("band-index").onchange=$("band-weight").onchange=async()=>{
     const before=captureChartEdit();
     const result=await inflationBandsPreset(false);
     if (result.error) syncInflationBands();
@@ -13475,21 +13489,24 @@ async function inflationBandsPreset(reset) {
   const index=$("band-index"), weight=$("band-weight");
   const basket=reset?"pce":index.value, method=reset?"weighted":weight.value;
   const colors=inflationBandColors;
-  const ids=colors.map((_,i)=>`bands_${basket}_${method}_${i}`);
-  index.disabled=weight.disabled=true;
+  const share=!reset && $("band-view").value==="above";
+  const monthly=share && selected[0]?.startsWith("above_") && chartRates[selected[0]]==="monthly";
+  const ids=share?["above_"+basket+"_"+method+"_"+$("band-cut").value]:
+    colors.map((_,i)=>"bands_"+basket+"_"+method+"_"+i);
+  index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=true;
   try {
     if (!await changeSelection(ids,{newChart:true,standalone:true,preserveDateRange:!reset,deferRender:true}))
       return {error:"Unable to load inflation breadth.",keepChart:true};
     ids.forEach((id,i)=>{
-      chartRates[id]="reported";
-      chartStyles[id]={type:"bar",color:colors[i]};
+      chartRates[id]=monthly?"monthly":"reported";
+      chartStyles[id]=share?{type:"line"}:{type:"bar",color:colors[i]};
       chartAxes[id]="left";
     });
-    contributionStack={key:ids.slice().sort().join(","),enabled:true};
+    contributionStack=share?undefined:{key:ids.slice().sort().join(","),enabled:true};
     draw();
     renderSources();
     return {message:chartTitle()};
-  } finally {index.disabled=weight.disabled=false;}
+  } finally {index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=false;}
 }
 
 function syncJobFlows() {
@@ -14706,6 +14723,11 @@ async function readChartCommand(input,prepared) {
   }
   if (chartGenie && input && prepared?.action!=="chartText") {
     if (/\b(?:pce|cpi|core|headline|inflation|breadth|categories|components|widespread|broad)\b/i.test(input)) {
+      if (/\b(?:share|fraction|proportion|percentage|percent)\b|%/i.test(input) && /\b(?:above|over|higher|exceed\w*|faster|greater|more)\b|>/i.test(input)) {
+        const share=prepared || await interpretChartGenie(input);
+        if (share?.action==="range" && share.series?.startsWith("[above_"))
+          return runChartCommandOnce("",share);
+      }
       const measure=inflationMeasureRequest(input);
       if (measure) return runChartCommandOnce("",measure);
     }

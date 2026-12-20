@@ -1305,6 +1305,23 @@ def run_case(page, case, url, *, live=False):
         target.uncheck()
         page.wait_for_function("selected.join()==='cpi' && !pendingSelection")
         page.keyboard.press("Escape")
+    if not problem and case.get("checkAboveShare"):
+        for key,value in [("weight","weighted"), ("index","cpi"), ("cut","3"), ("cut","4"),
+                          ("index","core_pce"), ("cut","6"), ("index","core_cpi"), ("weight","equal")]:
+            page.select_option("#band-"+key,value,timeout=5000)
+            page.wait_for_function("""()=>{
+                const val=k=>document.getElementById("band-"+k).value;
+                const id=["above",val("index"),val("weight"),val("cut")].join("_");
+                const ds=chart.data.datasets[0];
+                return !document.getElementById("band-view").disabled && ds.seriesId===id &&
+                  ds.type==="line" && ds.data.some(Number.isFinite) &&
+                  ds.data.every(v=>v==null || v>=0 && v<=100) &&
+                  document.documentElement.scrollWidth<=innerWidth;
+            }""",timeout=8000)
+        page.select_option("#band-view","bands")
+        page.wait_for_function("chart.data.datasets.length===6 && document.querySelector('#band-cut-control').hidden")
+        page.select_option("#band-view","above")
+        page.wait_for_function("selected.join()==='above_core_cpi_equal_2' && !document.querySelector('#band-cut-control').hidden")
     if not problem and case.get("checkInflationBands"):
         if case.get("checkBandContrast") and not page.evaluate("""()=>{
             const colors=stackedChartDatasets().map(d=>d.backgroundColor);
