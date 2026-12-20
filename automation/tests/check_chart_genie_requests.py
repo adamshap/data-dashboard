@@ -1093,6 +1093,13 @@ def run_case(page, case, url, *, live=False):
                   chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
                   d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",
                   arg=f"bands_{basket}_{weight}_",timeout=8000)
+                if case.get("checkCpiInterpolation") and basket.endswith("cpi"):
+                    page.wait_for_function("""() => selected.every(id => {
+                        const rates=data.series.find(s=>s.id===id).rates.reported;
+                        return ["2024-06","2024-07","2024-08","2024-09","2025-11","2026-01","2026-02","2026-04"]
+                          .every(m=>Number.isFinite(rates[data.dates.indexOf(m)])) &&
+                          ["2025-10","2026-10"].every(m=>rates[data.dates.indexOf(m)]===null);
+                    })""",timeout=5000)
     if not problem and case.get("checkJobFlows"):
         grid=page.locator("#flow-grid")
         picker=page.locator("#flow-measure")

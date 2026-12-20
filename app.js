@@ -13214,7 +13214,7 @@ function syncInflationBands() {
     match[1].endsWith("cpi") ? "Uses the latest complete December CPI weights available for each year." :
     "Uses prior-month PCE spending shares.";
   $("band-note").textContent="Estimated contributions to 12-month inflation. "+method+
-    (match[1].endsWith("cpi")?" Gaps indicate missing data.":"");
+    (match[1].endsWith("cpi")?" Single missing CPI category prices are linearly interpolated between observations. Missing releases and their year-over-year comparisons stay blank.":"");
   $("band-index").onchange=$("band-weight").onchange=async()=>{
     const before=captureChartEdit();
     const result=await inflationBandsPreset(false);
