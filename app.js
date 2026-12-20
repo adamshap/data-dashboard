@@ -70,6 +70,7 @@ let chicagoLaborForecastEdition;
 const chicagoLaborSource="https://www.chicagofed.org/research/data/chicago-fed-labor-market-indicators/latest-release";
 let catalogRequest, includeCommandCatalogs=chartGenie, appliedCatalogs=[];
 const downloadPrefix = chartGenie ? "chart-genie" : laborView ? "labor-market" : spendingView ? "real-activity" : "inflation";
+const inflationBandColors=["#286ca6","#7cb9cc","#399678","#e4b44b","#e27b39","#b33542"];
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
 let data,
   chart,
@@ -178,11 +179,26 @@ if(savedView) {
   for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && /^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[id]=axis;
   for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
+  // Old saved breadth views used one red bar for all inflation above 4%.
+  const legacy=selected[0]?.match(/^(bands_(?:core_)?(?:pce|cpi)_(?:weighted|equal)_)[0-4]$/);
+  if (legacy && !savedView.bandCount && selected.length===5 &&
+      selected.every(id=>id.startsWith(legacy[1]) && /^[0-4]$/.test(id.slice(legacy[1].length))) && contributionStack?.key===selected.slice().sort().join(",")) {
+    const ids=inflationBandColors.map((_,i)=>legacy[1]+i);
+    selected.splice(selected.indexOf(ids[4])+1,0,ids[5]);
+    contributionStack.key=selected.slice().sort().join(",");
+    chartStyles[ids[5]]={...chartStyles[ids[4]],type:"bar",color:inflationBandColors[5]};
+    chartRates[ids[5]]="reported";
+    chartAxes[ids[5]]=chartAxes[ids[4]] || "left";
+    const previous=["#286ca6","#7cb9cc","#e4b44b","#e27b39","#b33542"];
+    previous.forEach((color,i)=>{
+      if (chartStyles[ids[i]]?.color===color) chartStyles[ids[i]].color=inflationBandColors[i];
+    });
+  }
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
 function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
-  return {schema:1,selected:[...selected],rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
+  return {schema:1,selected:[...selected],bandCount:selected[0]?.startsWith("bands_") ? inflationBandColors.length : undefined,rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
     recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
     range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
@@ -5325,7 +5341,7 @@ function saveChartCSV(rows) {
 };
 function chartTitle() {
   if (chartText.title) return chartText.title;
-  const bands=selected.length===5 && selected[0].match(/^bands_(core_)?(cpi|pce)_(weighted|equal)_[0-4]$/);
+  const bands=selected.length===6 && selected[0].match(/^bands_(core_)?(cpi|pce)_(weighted|equal)_[0-5]$/);
   if (bands && selected.every(id=>id.startsWith(bands[0].slice(0,-1))))
     return (bands[1]?"Core ":"")+bands[2].toUpperCase()+" inflation breadth · "+
       (bands[3]==="equal"?"equal weighted":"expenditure weighted");
@@ -13275,7 +13291,7 @@ function syncInflationBands() {
   if (!panel) return;
   const match=selected[0]?.match(/^bands_(core_cpi|core_pce|cpi|pce)_(weighted|equal)_\d$/);
   panel.hidden=Boolean(!match || scatterView || briefingView || treasuryCurveQuery || recessionQuery ||
-    selected.length!==5 || !selected.every(id=>id.startsWith("bands_"+match[1]+"_"+match[2]+"_")));
+    selected.length!==inflationBandColors.length || !selected.every(id=>id.startsWith("bands_"+match[1]+"_"+match[2]+"_")));
   if (panel.hidden) return;
   $("band-index").value=match[1];
   $("band-weight").value=match[2];
@@ -13295,7 +13311,7 @@ function syncInflationBands() {
 async function inflationBandsPreset(reset) {
   const index=$("band-index"), weight=$("band-weight");
   const basket=reset?"pce":index.value, method=reset?"weighted":weight.value;
-  const colors=["#286ca6","#7cb9cc","#e4b44b","#e27b39","#b33542"];
+  const colors=inflationBandColors;
   const ids=colors.map((_,i)=>`bands_${basket}_${method}_${i}`);
   index.disabled=weight.disabled=true;
   try {
@@ -16366,7 +16382,7 @@ function initChartCommands() {
       presetFile(key==="path"?"implied-path":"wti-futures");
       return;
     }
-    const ids=key==="inflation-bands" ? [0,1,2,3,4].map(i=>"bands_pce_weighted_"+i) :
+    const ids=key==="inflation-bands" ? inflationBandColors.map((_,i)=>"bands_pce_weighted_"+i) :
       key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
       key==="inflation-timing" ? timingSeriesIds("headline") :

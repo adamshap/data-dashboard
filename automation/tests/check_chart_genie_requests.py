@@ -1183,7 +1183,9 @@ def run_case(page, case, url, *, live=False):
             page.select_option("#band-index", basket)
             for weight in ("weighted","equal"):
                 page.select_option("#band-weight", weight)
-                page.wait_for_function("""prefix => chart.data.datasets.length===5 &&
+                page.wait_for_function("""prefix => chart.data.datasets.length===6 &&
+                  chart.data.datasets[4].label.startsWith("4–6%") &&
+                  chart.data.datasets[5].label.startsWith("Above 6%") &&
                   chart.data.datasets.every(d=>d.seriesId.startsWith(prefix) && d.stack==="contributions" &&
                   d.data.some(Number.isFinite)) && !document.getElementById("band-weight").disabled""",
                   arg=f"bands_{basket}_{weight}_",timeout=8000)
