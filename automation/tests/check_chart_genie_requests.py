@@ -946,7 +946,9 @@ def run_case(page, case, url, *, live=False):
     if scopes := case.get("checkInflationTiming"):
         index=page.locator("#contribution-index")
         menu=page.locator("#contribution-basket")
-        for family, targets in (("PCE",scopes[7:]), ("CPI",scopes[:7])):
+        if index.input_value() != "PCE" or menu.input_value() != "Headline":
+            return "miss", "Expected headline PCE on opening", index.input_value()
+        for family, targets in (("CPI",scopes[:7]), ("PCE",scopes[7:])):
             index.select_option(family, timeout=5000)
             page.wait_for_function("!document.querySelector('#contribution-index').disabled")
             for i in (1,2,3,4,5,6,0):
