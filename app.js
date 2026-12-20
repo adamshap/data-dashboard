@@ -5265,8 +5265,10 @@ function saveChartCSV(rows) {
 };
 function chartTitle() {
   if (chartText.title) return chartText.title;
-  if (chartGenie && $("inflation-bands") && !$("inflation-bands").hidden)
-    return $("band-index").selectedOptions[0].text+" inflation breadth · "+$("band-weight").selectedOptions[0].text.toLowerCase();
+  const bands=selected.length===5 && selected[0].match(/^bands_(core_)?(cpi|pce)_(weighted|equal)_[0-4]$/);
+  if (bands && selected.every(id=>id.startsWith(bands[0].slice(0,-1))))
+    return (bands[1]?"Core ":"")+bands[2].toUpperCase()+" inflation breadth · "+
+      (bands[3]==="equal"?"equal weighted":"expenditure weighted");
   if (chartText.sfFed && briefingView?.model.kind==="bars") return briefingView.model.title.replace("trend bar chart","inflation trends");
   if (chartText.sfFed && !briefingView && !chartAnalysis.length && selected.length &&
       selected.every(id=>["cpi","core_cpi","headline","core"].includes(id) &&
