@@ -962,7 +962,7 @@ def run_case(page, case, url, *, live=False):
         for family, targets in (("CPI",scopes[:7]), ("PCE",scopes[7:])):
             index.select_option(family, timeout=5000)
             page.wait_for_function("!document.querySelector('#contribution-index').disabled")
-            for i in (1,2,3,4,5,6,0):
+            for i in [*range(1, len(targets)), 0]:
                 menu.select_option(index=i, timeout=5000)
                 page.wait_for_function("!document.querySelector('#contribution-basket').disabled")
                 if not page.evaluate("""async scope=>{
@@ -1028,6 +1028,32 @@ def run_case(page, case, url, *, live=False):
                         selected.includes(choice==='CPI' ? 'cpi_services_ex_energy' : 'core_services') &&
                         chart.data.datasets.filter(d=>d.stack==='contributions' && d.data.some(Number.isFinite)).length===2
                     """, arg=choice, timeout=5000)
+        if measure := case.get("marketMeasure"):
+            menu.select_option(label=measure, timeout=4000)
+            page.wait_for_function("!document.querySelector('#contribution-basket').disabled")
+            for rate, period in (("monthly","m/m"), ("three","3m ann."), ("year","y/y")):
+                page.select_option("#contribution-rate", rate, timeout=4000)
+                page.wait_for_function("!document.querySelector('#contribution-rate').disabled")
+                if not page.evaluate("""rate=>{
+                    const ds=chart.data.datasets, total=ds.find(d=>d.seriesId==="market");
+                    const parts=ds.filter(d=>d.stack==="contributions");
+                    return total?.type==="line" && parts.length===5 &&
+                        parts.every(d=>d.seriesId.startsWith("pce_contrib_market_")) &&
+                        ds.every(d=>d.economicRate===rate && d.data.some(Number.isFinite)) &&
+                        total.data.every((v,i)=>v==null ? parts.every(d=>d.data[i]==null) :
+                            parts.every(d=>Number.isFinite(d.data[i])) &&
+                            Math.abs(v-parts.reduce((sum,d)=>sum+d.data[i],0))<0.000004) &&
+                        document.querySelector("#chart-context-note").textContent.includes("market-based spending") &&
+                        document.querySelector('.sources [data-source-series*="pce_contrib_market_"]:not([hidden]) a')!==null &&
+                        document.documentElement.scrollWidth<=innerWidth;
+                }""", rate):
+                    return "miss","Incorrect market-based PCE contributions",rate
+                if issue := check_contribution_hover(page, ["Market-based PCE","Housing","Supercore","Core goods","Food","Energy"], period):
+                    return issue
+            index.select_option("CPI")
+            page.wait_for_function("!document.querySelector('#contribution-index').disabled")
+            if menu.input_value()!="Headline" or measure in menu.locator("option").all_text_contents() or not page.evaluate("selected.includes('cpi')"):
+                return "miss","Expected headline CPI after leaving market-based PCE",menu.input_value()
     if case.get("checkMultiplePaths"):
         links = page.locator("#treasury-curve-source a").evaluate_all("items=>items.map(item=>item.href)")
         if "https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" not in links:

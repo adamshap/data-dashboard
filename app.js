@@ -2425,6 +2425,7 @@ const contributionBreakdowns={
   cpiHeadline:{label:"Headline CPI",total:"cpi",family:"CPI",groups:["housing","supercore","core_goods","food_energy"]},
   cpiCore:{label:"Core CPI",total:"core_cpi",family:"CPI",groups:["housing","supercore","core_goods"]},
   headline:{label:"Headline PCE",groups:["food","energy","core_goods","supercore","housing"]},
+  market:{label:"Market-based PCE",groups:["food","energy","core_goods","supercore","housing"]},
   core:{label:"Core PCE",groups:["housing","supercore","core_goods"]},
   cyclicalCore:{label:"Core PCE · Cyclical & acyclical",total:"core",
     title:"Cyclical and Acyclical Contributions to Core PCE Inflation",
@@ -3816,7 +3817,7 @@ function updateContributionMenu(menu) {
   const index=$("contribution-index");
   const baskets={
     CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
-    PCE:["headline","core","supercore","goods","coreGoods","services","coreServices"]
+    PCE:["headline","core","supercore","goods","coreGoods","services","coreServices","market"]
   };
   const scopes=baskets[family] || [];
   const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===parts[0].contribution_scope)
@@ -3833,10 +3834,14 @@ function updateContributionMenu(menu) {
   }
   rateMenu.value=currentRate;
   index.value=family;
+  const marketOption=menu.querySelector('option[value="market"]');
+  if (family==="PCE" && !marketOption) menu.add(new Option(contributionBreakdowns.market.label,"market"));
+  if (family==="CPI") marketOption?.remove();
   menu.selectedIndex=scopes.indexOf(scope);
   index.onchange=menu.onchange=rateMenu.onchange=async event=>{
     const before=captureChartEdit();
-    const target=baskets[index.value][menu.selectedIndex];
+    // Market-based PCE has no CPI counterpart. Switch to headline CPI.
+    const target=baskets[index.value][menu.selectedIndex] || baskets[index.value][0];
     const rate=event.target===rateMenu ? rateMenu.value : currentRate;
     index.disabled=menu.disabled=rateMenu.disabled=true;
     try {
@@ -4015,7 +4020,9 @@ function draw() {
       "CPI gaps reflect missing BLS October 2025 data.";
   if (items.some(s=>s.measure_type==="cpi_contribution"))
     $("chart-note").textContent += " CPI contributions use seasonally adjusted indexes for monthly and annualized rates, and unadjusted indexes for year-over-year rates.";
-  if (items.some(s=>["pce_contribution","cpi_contribution"].includes(s.measure_type)))
+  if (items.some(s=>s.contribution_scope==="market"))
+    $("chart-note").textContent += " Estimated contributions in percentage points use BEA market-based spending shares and are adjusted to sum to market-based PCE inflation.";
+  else if (items.some(s=>["pce_contribution","cpi_contribution"].includes(s.measure_type)))
     $("chart-note").textContent += " Contributions are in percentage points and may differ slightly from the published total.";
   if (!isLaborView() && items.some(s=>s.unit==="pp" && !s.contribution_scope))
     $("chart-note").textContent +=
@@ -11850,13 +11857,15 @@ function contributionFollowup(input,parsed) {
   if (!data || parsed?.action==="contributions" ||
       /^(?:please\s+)?(?:unstack|stack|reorder|remove|hide|change|label|rename|color|format)\b/i.test(input.trim())) return null;
   if (parsed && !["range","catalogQuestion","select","briefingChart"].includes(parsed.action)) return null;
+  if (/^(?:(?:show|plot|chart)(?: me)? )?(?:the )?(?:contributions? (?:to|for) market[- ]based pce(?: inflation)?|market[- ]based pce(?: inflation)? contributions?)[.!?]?$/i.test(input.trim()))
+    return {action:"contributions",target:"market"};
   const bySource=input.trim().match(/^(?:(?:show|plot|chart)(?: me)? )?contributions? to (core |headline )?pce(?: inflation)? (?:from|by) supply (?:and|&) demand[.!?]?$/i);
   if (bySource) return {action:"contributions",target:/^core/i.test(bySource[1]) ? "supplyDemandCore" : "supplyDemandHeadline"};
   const type=/\b(?:as|in) (?:separate )?lines?\b/i.test(input) ? "line" : undefined;
   const plotted=briefingView ? [] : chartSeries();
   const baskets=briefingView ? [] : chartAnalysis.filter(isBasketLine);
   const aggregateScope={real_gdp:"gdp",nominal_gdp:"gdp",cpi:"cpiHeadline",core_cpi:"cpiCore",
-    headline:"headline",core:"core",goods:"goods",services:"services",pce_nonhousing_services:"supercore"};
+    headline:"headline",core:"core",market:"market",goods:"goods",services:"services",pce_nonhousing_services:"supercore"};
   const inputIds=new Set(briefingView ? [] :
     chartAnalysis.filter(item=>!isBasketLine(item) && item.kind!=="exclusionEffect").flatMap(item=>item.ids));
   const inputs=[...plotted,...data.series.filter(item=>inputIds.has(item.id) && !plotted.includes(item))];
