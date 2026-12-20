@@ -3,6 +3,16 @@ const SFFedFormat = (() => {
   const blue="#2d5c86", green="#8fad3c", red="#880000", ink="#222222";
   const palette=[blue,green,"#ffc428","#82cdec","#ad171a","#555555","#6d5398"];
   const heading="#007eb5";
+  // Keep the series hue, but darken light colors to at least 4.5:1 on white.
+  function labelColor(color) {
+    if (!/^#[0-9a-f]{6}$/i.test(color)) return ink;
+    const rgb=color.slice(1).match(/../g).map(hex=>parseInt(hex,16));
+    const linear=v=>v<=10 ? v/3294.6 : ((v/255+.055)/1.055)**2.4;
+    const luminance=()=>.2126*linear(rgb[0])+.7152*linear(rgb[1])+.0722*linear(rgb[2]);
+    while (luminance()>1.05/4.5-.05)
+      for (let i=0;i<3;i++) rgb[i]=Math.floor(rgb[i]*.9);
+    return "#"+rgb.map(v=>v.toString(16).padStart(2,"0")).join("");
+  }
   const name="(?:sf[ .-]*fed|frbsf)";
   const standalone=new RegExp("^(?:(?:please|now|can you|make|change|switch|use|apply|format|show|put|do|it|this|that|the|my|current|chart|graph|plot|one|look|like|into|to|in|as|with|style|format|of) +)*"+name+"(?: +(style|format|formatting|theme|look))?(?: +please)?$","i");
   const suffix=new RegExp("^(.+?) +(?:in|using|with) +(?:the +)?"+name+"(?: +(format|style|formatting|theme))?$","i");
@@ -61,7 +71,7 @@ const SFFedFormat = (() => {
         if (pos<a.top || pos>a.bottom) return;
         const date=c.data.labels[j];
         const stamp=/^\d{4}-\d{2}$/.test(date) ? new Date(date+"-01T00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}) : date;
-        ends.push({pos,color,stamp,value:reading(d,d.data[j])});
+        ends.push({pos,color:d.sfTextColor,stamp,value:reading(d,d.data[j])});
       });
       ends.sort((a,b)=>a.pos-b.pos);
       const gap=28*k;
@@ -94,15 +104,14 @@ const SFFedFormat = (() => {
     const rows=series.map(d=>{
       const percent=d.unit==="percent" || d.pngUnit==="%";
       const fmt=v=>v.toFixed(1)+(percent?"%":"");
-      const label=d.chartLabel || (d.stack==="contributions" ? d.label.split(" · ")[0] : d.directLabel) || d.label.split(" · ")[0];
+      const label=d.chartLabel || d.directLabel || d.label.split(" · ")[0];
       const cells=[label,fmt(d.data[last])];
       if (benchmark || prev!==undefined) {
         const base=benchmark ? d.sfBenchmark : d.data[prev];
         const diff=d.data[last]-base;
         cells.push(fmt(base),(diff>0?"+":"")+diff.toFixed(1)+(percent || d.unit==="pp"?" pp":""));
       }
-      const color=(d.type==="bar" ? d.backgroundColor : d.borderColor);
-      return {cells,color:Array.isArray(color)?color[last]:color};
+      return {cells,color:Array.isArray(d.backgroundColor) ? labelColor(d.backgroundColor[last]) : d.sfTextColor};
     });
     return {header,rows};
   }
@@ -130,7 +139,9 @@ const SFFedFormat = (() => {
         d.borderColor="#171717";d.borderWidth=k;d.borderSkipped=false;
       } else if ((d.type || config.type)==="bar") {
         if (d.sfCombo) {d.borderWidth=0;return;}
-        d.borderColor=stacked?"#fff":"#171717";d.borderWidth=k*(stacked ? .4 : 1);d.borderSkipped=false;
+        // Scope the separator to the Chart.js bar element. The dataset color
+        // also drives the color picker, tooltips and saved stack order.
+        d.barBorderColor=stacked?"#fff":"#171717";d.borderWidth=k*(stacked ? .4 : 1);d.borderSkipped=false;
       } else if (!d.isAnalysis) {
         if (stacked) d.borderColor="#171717";
         else if (briefing && !d.borderDash) d.borderColor=palette[i%palette.length];
@@ -146,7 +157,7 @@ const SFFedFormat = (() => {
           datasets.forEach((d,i)=>c.getDatasetMeta(i).data.forEach((bar,j)=>{
             const v=d.data[j];if (!Number.isFinite(v)) return;
             const y=bar.y+(v<0?13:-16)*k;
-            ctx.fillStyle=d.backgroundColor[j];
+            ctx.fillStyle=labelColor(d.backgroundColor[j]);
             ctx.fillText(d.label,bar.x,y,bar.width-1);
             ctx.fillText(v.toFixed(1)+"%",bar.x,y+11*k,bar.width-1);
           }));
@@ -155,6 +166,7 @@ const SFFedFormat = (() => {
       }
       return config;
     }
+    for (const d of datasets) d.sfTextColor=labelColor(d.borderColor);
     const entries=datasets.filter(d=>d.data.some(Number.isFinite));
     const key=!stacked && !inflation(datasets) && !guide && entries.length>0 && entries.length<=4 &&
       entries.every(d=>d.yAxisID==="y" && !Array.isArray(d.backgroundColor)) && !o.plugins.directSeriesLabels?.enabled;
@@ -183,21 +195,23 @@ const SFFedFormat = (() => {
     }});
     const axis=o.scales.y;
     if (axis?.title?.display && unit) axis.title={...axis.title,display:false};
-    o.layout={padding:{top:Math.round(k*((exporting?0:25)+(key?entries.length*16+(unit?18:0):Math.max(19,tableHeight)))),right:key?74*k:0,bottom:source?19:0}};
+    const gutter=o.plugins.directSeriesLabels?.gutter || 0;
+    o.layout={padding:{top:Math.round(k*((exporting?0:25)+(key?entries.length*16+(unit?18:0):Math.max(19,tableHeight)))),right:key?74*k:gutter,bottom:source?19:0}};
     config.plugins.push({id:"sfFedLayout",afterDraw(c){
       const {ctx,chartArea:a}=c;
+      const width=a.width+gutter;
       ctx.save();ctx.textBaseline="top";ctx.fillStyle=heading;
       if (!exporting) {
         ctx.font='700 18px "Source Sans",sans-serif';
-        ctx.fillText(title,a.left,1,a.width);
+        ctx.fillText(title,a.left,1,width);
       }
       const top=exporting?0:25;
-      const span=Math.min(a.width*.73,Math.max(300*k,a.width*.46));
+      const span=Math.min(width*.73,Math.max(300*k,width*.46));
       ctx.font='400 '+13*k+'px "Source Sans",sans-serif';ctx.fillStyle=ink;
-      if (unit) ctx.fillText(unit,a.left,top,table?a.width-span-4*k:a.width);
+      if (unit) ctx.fillText(unit,a.left,top,table?width-span-4*k:width);
       if (source) {
         ctx.font='12px "Source Sans",sans-serif';
-        ctx.fillText(source,a.left,c.height-16,a.width);
+        ctx.fillText(source,a.left,c.height-16,width);
       }
       if (table) {
         const col=span/(table.header.length+1);
@@ -206,7 +220,7 @@ const SFFedFormat = (() => {
           ctx.fillStyle=color;
           cells.forEach((v,j)=>{
             ctx.textAlign=j?"right":"left";
-            ctx.fillText(v,a.right-span+(j?col*(j+2):0),top+i*14*k,(j?col:col*2)-3*k);
+            ctx.fillText(v,a.right+gutter-span+(j?col*(j+2):0),top+i*14*k,(j?col:col*2)-3*k);
           });
         });
       }

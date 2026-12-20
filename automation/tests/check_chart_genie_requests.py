@@ -1978,8 +1978,22 @@ def run_case(page, case, url, *, live=False):
                     (state["first"] != ["#2d5c86","#8fad3c"] or state["last"] != ["#880000","#880000"]))):
             return "miss", "SF Fed chart format", state
         if preset != "reset":
-            png = page.evaluate("""async () => {
-                const bitmap=await createImageBitmap(await createChartPNG());
+            png = page.evaluate("""async names => {
+                // Inspect what the canvas actually paints, including the offscreen PNG.
+                const screen=[], exported=[];
+                const proto=CanvasRenderingContext2D.prototype, original=proto.fillText;
+                if (names) proto.fillText=function(text,...args) {
+                    if (names.includes(text)) (this.canvas===chart.canvas ? screen : exported).push([text,this.fillStyle]);
+                    return original.call(this,text,...args);
+                };
+                let blob;
+                try {
+                    if (names) chart.draw();
+                    blob=await createChartPNG();
+                } finally {
+                    if (names) proto.fillText=original;
+                }
+                const bitmap=await createImageBitmap(blob);
                 const canvas=document.createElement("canvas");
                 canvas.width=bitmap.width;canvas.height=140;
                 const ctx=canvas.getContext("2d");
@@ -1990,10 +2004,21 @@ def run_case(page, case, url, *, live=False):
                     if(pixels[i]===0 && pixels[i+1]===126 && pixels[i+2]===181) blue++;
                 const ok=bitmap.width===2400 && bitmap.height===1400 && blue>10;
                 bitmap.close();
-                return ok;
-            }""")
-            if not png:
+                return {ok,screen,exported};
+            }""", case.get("checkSFLabels"))
+            if not png["ok"]:
                 return "miss", "SF Fed PNG heading or dimensions", state
+            if names := case.get("checkSFLabels"):
+                for surface in ("screen","exported"):
+                    painted=png[surface]
+                    # Every name appears in both the summary and the direct labels.
+                    if any(sum(text==name for text,_ in painted)<2 for name in names):
+                        return "miss", "Missing SF Fed labels on "+surface, painted
+                    for text,color in painted:
+                        channels=[v/255 for v in bytes.fromhex(color.removeprefix("#"))]
+                        r,g,b=[c/12.92 if c<=.04045 else ((c+.055)/1.055)**2.4 for c in channels]
+                        if 1.05/(.05+.2126*r+.7152*g+.0722*b)<4.5:
+                            return "miss", "Low contrast SF Fed label on "+surface, [text,color]
     if not problem and (grid_state := case.get("checkGridlines")):
         widths = page.evaluate("""() => Object.values(chart.scales).filter(scale=>
             scale.options.display!==false && scale.options.grid.display && scale.options.grid.drawOnChartArea

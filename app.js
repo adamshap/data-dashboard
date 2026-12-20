@@ -1475,7 +1475,7 @@ const chartReferencePlugin = {
       const x=labelOnRight ? start : Math.min(right,Math.max(chartArea.left+2*padding,point.x));
       ctx.lineWidth=3;
       ctx.strokeStyle="#fff";
-      ctx.fillStyle=dataset.borderColor;
+      ctx.fillStyle=dataset.sfTextColor || dataset.borderColor;
       const maxWidth=Math.max(1,labelOnRight ? roomOnRight : x-chartArea.left-padding);
       ctx.strokeText(label,x,baseline,maxWidth);
       ctx.fillText(label,x,baseline,maxWidth);
@@ -3584,7 +3584,7 @@ function enableSeriesLabelDragging(instance) {
 }
 
 function stackLabelSpace(ctx,datasets,size) {
-  if (chartText.seriesLabels!=="direct" || chartText.sfFed ||
+  if (chartText.seriesLabels!=="direct" ||
       !datasets.some(d=>d.stack==="contributions") || datasets.some(d=>d.yAxisID==="right")) return 0;
   ctx.save();
   ctx.font="600 "+size+"px Source Sans, sans-serif";
@@ -3625,7 +3625,7 @@ const directSeriesLabelsPlugin={
       if(chartText.hiddenSeriesLabels?.[key])return [];
       const position=usePositions && (state?.drag?.key===key && state.drag.position || chartText.seriesLabelPositions?.[key]);
       const y=dataset.stack==="contributions" ? (points[i].base+points[i].y)/2 : points[i].y;
-      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.borderColor}];
+      return [{key,position,x:points[i].x,y:Math.min(bottom,Math.max(top,y)),text:chartText.seriesLabelText?.[key] || dataset.directLabel || dataset.label,color:dataset.sfTextColor || dataset.borderColor}];
     }).sort((a,b)=>a.y-b.y);
     if (!labels.length) return;
     let size=options.fontSize || 12;
