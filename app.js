@@ -485,7 +485,7 @@ function selectedChartType() {
     ? typeof activityChartStyle === "undefined" ? "bar" : activityChartStyle
     : "line";
 }
-function seriesColor(s, index) {
+function seriesColor(s, index, stacked=false) {
   const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
   if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
   if (typeof chartText!=="undefined" && chartText.sfFed) {
@@ -495,6 +495,10 @@ function seriesColor(s, index) {
   }
   if (spendingView && s.id === "real_gdp") return "#174f7c";
   if (spendingView && s.id === "real_pce") return "#b56f4d";
+  if (stacked) {
+    const fill = {2:"#006354", 3:"#efb83c", 4:"#c5a6fa"}[index];
+    if (fill) return fill;
+  }
   return colors[index];
 }
 const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
@@ -2571,8 +2575,8 @@ function chartDataset(s,dates,rate,chartType,j) {
     order: type === "bar" ? 1 : 0,
     rawValues: dates.map(x => x.closes ? x.closes[s.id] ?? null : rawValues[x.i]),
     data: visibleValues,
-    borderColor: seriesColor(s, j),
-    backgroundColor: seriesColor(s, j),
+    borderColor: seriesColor(s, j, stacked),
+    backgroundColor: seriesColor(s, j, stacked),
     borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
     borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
     ...(type==="line" && s.projection_base ? {segment:{borderDash:({p1DataIndex})=>
@@ -9897,6 +9901,7 @@ async function switchInflationBasket(target) {
 function plottedColorNames(color) {
   const hex=String(color).toLowerCase();
   const palette={
+    "#006354":"teal green turquoise", "#efb83c":"gold yellow orange", "#c5a6fa":"lavender violet purple",
     "#174f7c":"blue navy", "#8b4857":"red burgundy maroon", "#669c99":"teal green turquoise",
     "#a88340":"ochre gold orange brown yellow", "#6974a0":"violet purple", "#536b85":"slate blue gray",
     "#9c6259":"clay brown red", "#647783":"gray slate", "#243640":"black", "#173861":"navy blue",

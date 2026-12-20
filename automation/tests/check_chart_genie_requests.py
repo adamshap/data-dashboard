@@ -883,6 +883,10 @@ def run_case(page, case, url, *, live=False):
             return "miss", "All-data Excel menu still present", case["request"]
         if not all(page.locator(selector).is_visible() for selector in ("#csv", "#png")):
             return "miss", "Individual chart downloads missing", case["request"]
+    if palette := case.get("checkStackPalette"):
+        fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
+        if fills != palette:
+            return "miss", "Expected contrasting stacked bar colors", fills
     if names := case.get("checkContributionHover"):
         if issue := check_contribution_hover(page, names, "q/q ann." if "Real GDP" in names else "y/y"):
             return issue
