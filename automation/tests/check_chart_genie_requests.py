@@ -986,7 +986,8 @@ def run_case(page, case, url, *, live=False):
     if totals := case.get("checkWaterfall"):
         if page.locator("#waterfall-index").input_value() != "pce":
             return "miss", "Expected PCE on opening", None
-        if page.evaluate("chart.scales.x.options.ticks.font.size") != case["waterfallLabelSize"]:
+        layout = "mobile" if page.viewport_size["width"] < 600 else "desktop"
+        if page.evaluate("chart.scales.x.options.ticks.font.size") != case["waterfallLabelSize"][layout]:
             return "miss", "Incorrect category label size", None
         directions = page.evaluate("chart.data.datasets[0].directions.slice(0,5)")
         if directions != case["waterfallDirections"]:

@@ -717,7 +717,7 @@ function waterfallConfig(model,exporting) {
         {text:"Raised inflation",fillStyle:palette.up}
       ].map(item=>({...item,lineWidth:0,fontColor:"#244660"}))}},briefingLabels:{enabled:false},
       tooltip:{callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},
-    scales:{x:{grid:{display:false},ticks:{padding:size*3.6,autoSkip:false,maxRotation:90,font:{size:exporting?37:16}}},y:{beginAtZero:true,ticks:{font:{size},maxTicksLimit:7},grid:{color:"#dce7ef"}}}}};
+    scales:{x:{grid:{display:false},ticks:{padding:size*3.6,autoSkip:false,maxRotation:90,font:{size:exporting?37:ctx=>ctx.chart.width<groupedBarWidth?12:16}}},y:{beginAtZero:true,ticks:{font:{size},maxTicksLimit:7},grid:{color:"#dce7ef"}}}}};
 }
 export function configuration(model,exporting=false) {
   if (model.kind==="waterfall") return waterfallConfig(model,exporting);
