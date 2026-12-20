@@ -100,7 +100,11 @@ def check_mobile_horizons(page):
                 original.call(this,text,...args);
             };
             try { c.draw(); } finally { c.ctx.fillText=original; }
-            const labels=[group.label,"12m","6m","3m","1m","2016–19","avg",
+            // test_briefing_charts.mjs pins the exact wording. Here verify every
+            // horizon is actually painted, even at narrow widths after rotation.
+            const horizons=briefingView.model.labels.slice(0,4);
+            if (new Set(horizons).size!==4) throw Error("Expected four distinct rate labels");
+            const labels=[group.label,...horizons,"2016–19","avg",
                 ...group.values.map(v=>v.toFixed(1)+"%")];
             for (const text of labels) {
                 const index=drawn.indexOf(text);
