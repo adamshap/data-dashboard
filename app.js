@@ -96,6 +96,13 @@ let scatterView, displayedScatter;
 let briefingView, calculatorView;
 const quarterlyIds=["headline","core","cpi","core_cpi"];
 const quarterlyInflationModule=()=>import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
+async function corePcePathCalculator(measure="core") {
+  const [engine,cpiWeights]=await Promise.all([
+    import("./assets/core-pce-path.mjs?v="+chartCommandParserVersion),
+    presetFile("briefing-cpi-weights").catch(()=>null)
+  ]);
+  return {action:"openCalculator",engine,ids:engine.ids,request:{measure,cpiWeights}};
+}
 const briefingModule=()=>import("./assets/briefing-charts.mjs?v="+chartCommandParserVersion);
 let recessionChart, recessionQuery;
 let treasuryCurveChart, treasuryCurveQuery, treasuryCurveData;
@@ -5163,7 +5170,7 @@ async function load(initial = false) {
   // A returning default chart can paint before unrelated catalogs arrive too.
   const defaultChart=initial && chartGenie && (!savedView ||
     (!chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
-     !savedView.briefing &&
+     !savedView.briefing && savedView.calculator?.type!=="corePcePath" &&
      selected.length && selected.every(id=>defaultSeries.includes(id))));
   const manifest=readDashboardManifest(dataPrefix,initial);
   // Start the primary snapshot first, including when restoring a saved cross-catalog chart.
@@ -5211,7 +5218,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   // A selection can change while the new release is downloading.
   const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),
     ...(chartGenie && briefingView?.model.referenceIds || []),
-    ...(chartGenie && calculatorView?.refresh ? quarterlyIds : [])])];
+    ...(chartGenie && calculatorView?.refresh ? calculatorView.ids ?? quarterlyIds : [])])];
   let selection;
   do {
     const needed=required();
@@ -12992,7 +12999,10 @@ async function restoreOpenChartGenieView(saved) {
       if (command?.action==="recessionCompare") await showRecessionComparison(command,recession);
     }
   } catch (error) {console.error("Unable to restore the open chart",error);}
-  if (saved.calculator?.measure) {
+  if (saved.calculator?.type==="corePcePath") {
+    try {await mountCalculator(await corePcePathCalculator(),saved.calculator);}
+    catch (error) {console.error("Unable to restore the core PCE path",error);}
+  } else if (saved.calculator?.measure) {
     try {
       await mountCalculator({engine:await quarterlyInflationModule(),ids:quarterlyIds,
         request:{measure:"headline",target:null,annualized:true}},saved.calculator);
@@ -13014,6 +13024,12 @@ async function calculatorRequest(input) {
   if (/^(?:(?:open|show|launch|run) (?:the )?)?okun(?:['’]?s)?(?: law)?(?: (?:calc(?:ulator)?|calibrator|calibration))?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
     const engine=await import("./assets/okun.mjs?v="+chartCommandParserVersion);
     return {action:"openCalculator",request:{},engine,ids:["real_gdp","unrate","output_gap"]};
+  }
+  const path=input.trim().toLowerCase().replace(/\s+/g," ").match(/^(?:(?:open|show|launch|run) (?:the )?)?(?:((?:(?:core|headline) )?(?:pce|cpi)) )?(?:inflation )?(?:glide )?path (?:back )?to (?:2\s*%|(?:2|two) percent)(?: (?:for )?((?:(?:core|headline) )?(?:pce|cpi)))?(?: calc(?:ulator)?)?[.!?]*$/);
+  if (path && !(path[1] && path[2])) {
+    const label=path[1] || path[2] || "core pce";
+    return corePcePathCalculator(label.endsWith("cpi") ? (label.startsWith("core")?"core_cpi":"cpi") :
+      (label.startsWith("core")?"core":"headline"));
   }
   if (!/\b(?:calc(?:ulator)?|quarter(?:ly)?|qtr|qoq|q\/q)\b/i.test(input)) return null;
   const engine=await quarterlyInflationModule();

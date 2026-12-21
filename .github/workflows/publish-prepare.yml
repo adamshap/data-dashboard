@@ -87,6 +87,7 @@ jobs:
           node automation/tests/test_residualization_requests.js
           node automation/tests/test_centered_moving_average.mjs
           node automation/tests/test_quarterly_inflation.mjs
+          node automation/tests/test_core_pce_path.mjs
           node automation/tests/test_okun.mjs
           node automation/tests/test_chart_axes.js
           node automation/tests/test_economic_charts.js

@@ -23,6 +23,7 @@ SNAPSHOT = """async text => {
     // A Tools click already ran the request. Inspect that result without running it twice.
     const reply = text===null ? {message:document.querySelector(".command-result").textContent} : await runChartCommand(text);
     const calculator = document.querySelector("#quarterly-inflation");
+    const path = document.querySelector("#core-pce-path");
     const okun = document.querySelector("#okun-calibrator");
     function matchesBaseGap() {
         const q=Number(okun.querySelector("#ok-start").value);
@@ -39,6 +40,10 @@ SNAPSHOT = """async text => {
         calculator: okun?.getClientRects().length && okun.querySelectorAll("#ok-kind option").length===2 ? {
             type: "okun", coefficient: okun.querySelector("#ok-coefficient").value,
             gap: matchesBaseGap() ? "BEA/CBO" : "unexpected gap"
+        } : path?.getClientRects().length && path.querySelector("svg polyline") ? {
+            type: "corePcePath", measure: path.querySelector("#cp-measure").value,
+            months: Number(path.querySelector("#cp-horizon").value),
+            target: path.querySelector("#cp-target").textContent
         } : calculator?.getClientRects().length ? {
             measure: calculator.querySelector("#qi-measure").value,
             mode: calculator.querySelector("#qi-method").value,
@@ -844,6 +849,101 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Recession option does not match the chart", controls
             if page.locator("#chart-style-hint").is_visible() != (controls!="oil"):
                 return "miss", "Bar width hint does not match the chart", controls
+        if case.get("checkPceReference"):
+            path = page.locator("#core-pce-path")
+            if path.locator("select:visible").count() != 2 or not all(path.locator(f"#cp-{key}").is_visible() for key in ("horizon","measure")) or path.locator("#cp-year").count():
+                return "miss", "Expected only the measure and time horizon", None
+            if path.locator("summary:visible").all_text_contents() != case["pathDisclosures"] or path.locator("table:visible, p:visible, details[open]").count():
+                return "miss", "The calculator should start with details tucked away", None
+            if path.locator("#cp-data").count() or "See the numbers" in path.text_content():
+                return "miss", "The old numbers table should be removed", None
+            path.locator("#cp-method > summary").click()
+            path.locator("#cp-break > summary").click()
+            path.locator("#cp-settings > summary").click()
+            measure = path.locator("#cp-measure")
+            inspect_bar = path.locator("#cp-inspect")
+            tip = path.locator("#cp-tip")
+            sliders = path.locator("#cp-sliders input[type=range]")
+            for key,category in (("core_cpi","Shelter"),("cpi","Shelter"),("headline","Housing"),("core","Housing")):
+                measure.select_option(key)
+                label = measure.locator("option:checked").inner_text()
+                expected = case["pathExplanation"].format(measure=label[0].lower() + label[1:])
+                explanation = path.locator("#cp-explain").inner_text()
+                sample = path.locator("#cp-sample").inner_text()
+                if case["pathAdjustment"] not in sample or category.lower() not in sample:
+                    return "miss", "Missing explanation of the shared category adjustment", sample
+                note = path.locator("#cp-range-note").inner_text()
+                if any(case["pathPeriod"] not in text or f'{case["pathSampleSizes"][key]} months' not in text for text in (sample, note)):
+                    return "miss", "Wrong reference period or sample size", [key, note, sample]
+                if case["pathBand"] not in sample or case["pathRangeNote"] not in note or label[0].lower() + label[1:] not in note or "1.8%–2.2%" not in note:
+                    return "miss", "Ranges must use the selected aggregate's near-2% months", note
+                current = float(path.locator("#cp-chart g[data-index='5']").get_attribute("aria-label").split(" · ")[1].split("%")[0].replace("−", "-"))
+                direction = "down" if current > 2 else "up" if current < 2 else "flat"
+                labels = path.locator("#cp-break summary, #cp-break thead th:last-child").all_inner_texts()
+                if labels != case["pathBreakdown"][direction]:
+                    return "miss", "Unexpected inflation breakdown labels", [key, current, labels]
+                inspect_bar.press("End")
+                if not tip.is_visible() or path.locator("#cp-when").inner_text() != case["pathComparison"] or tip.locator("thead th").all_inner_texts() != case["pathHoverColumns"]:
+                    return "miss", "Missing benchmark details on the chart", key
+                reference = tip.inner_text()
+                full = key in ("headline","cpi")
+                if category not in reference or ("Energy" in reference) != full or "2.00%" not in reference or "1.8%" not in sample or explanation != expected:
+                    return "miss", "Wrong inflation mix or missing method", [key, reference, explanation]
+                if sliders.count() != (5 if full else 3) or sliders.evaluate_all("items=>items.some(s=>s.disabled)") or path.locator("#cp-target").text_content() != "2.00%":
+                    return "miss", "All categories should be editable with a 2% default", key
+                inspect_bar.press("Escape")
+                if tip.is_visible():
+                    return "miss", "Could not dismiss chart detail", key
+            bounds = sliders.evaluate_all("items=>items.map(s=>[s.min,s.max])")
+            if bounds != case["pathCoreRanges"]:
+                return "miss", "Wrong historical core PCE ranges", bounds
+            inspect_bar.press("End")
+            assumptions = tip.locator("tbody tr td:nth-child(3)").all_inner_texts()
+            if assumptions != case["pathDefaults"]:
+                return "miss", "Unexpected core PCE assumptions", assumptions
+            inspect_bar.press("ArrowLeft")
+            if tip.locator("tbody tr td:nth-child(3)").all_inner_texts() != assumptions:
+                return "miss", "Default path should end at the 2% mix", None
+            original = path.locator("#cp-result").inner_text()
+            if path.locator("#cp-solve").count() or path.locator("#cp-horizon-name").inner_text() != case["pathHorizon"]:
+                return "miss", "Time horizon must not imply a required endpoint", None
+            for i, (total, *rates) in enumerate(case["pathIndependentRates"]):
+                sliders.nth(i).press("Home" if i == 0 else "End")
+                inspect_bar.press("End")
+                above = float(total.rstrip("%")) > 2
+                mix_label = total + " mix" if above else case["pathComparison"]
+                if path.locator("#cp-mix-label").text_content() != mix_label or path.locator("#cp-when").inner_text() != mix_label:
+                    return "miss", "Final bar and hover should name the same mix", mix_label
+                if above:
+                    if total not in path.locator("#cp-total").inner_text() or tip.locator("tbody tr td:nth-child(3)").all_inner_texts() != rates:
+                        return "miss", "Above 2%, the mix must use the edited category rates", tip.inner_text()
+                    stacks = path.locator("#cp-chart g").evaluate_all("bars => bars.slice(-2).map(g => Array.from(g.querySelectorAll('rect'), r => [r.getAttribute('y'), r.getAttribute('height')]))")
+                    if not stacks[0] or stacks[0] != stacks[1]:
+                        return "miss", "Above 2%, the final bar should match the scenario stack", stacks
+                elif tip.inner_text() != reference:
+                    return "miss", "Keep the 2% comparison at or below target", reference
+                inspect_bar.press("ArrowLeft")
+                if tip.locator("tbody tr td:nth-child(3)").all_inner_texts() != rates:
+                    return "miss", "Each category should change independently", tip.inner_text()
+                if path.locator("#cp-target").text_content() != total or any(total not in path.locator(sel).text_content() for sel in ("#cp-result","#cp-break-title","#cp-total")):
+                    return "miss", "The chart, breakdown and hover should use the scenario total", total
+            base = path.locator("#cp-base")
+            help_button = path.get_by_role("button", name=case["pathBaseHelp"], exact=True)
+            help_tip = path.locator("#cp-base-tip")
+            help_button.click()
+            if not help_tip.is_visible() or case["pathBaseTip"] != help_tip.inner_text() or base.is_checked():
+                return "miss", "Base effects help should explain the option without enabling it", None
+            help_button.press("Escape")
+            if help_tip.is_visible() or not path.is_visible():
+                return "miss", "Escape should dismiss only the base effects explanation", None
+            base.check()
+            if path.locator("#cp-target").text_content() != case["pathIndependentRates"][-1][0]:
+                return "miss", "Base effects changed the endpoint", None
+            path.get_by_role("button", name=case["pathReset"], exact=True).click()
+            if path.locator("#cp-result").inner_text() != original or path.locator("#cp-target").text_content() != "2.00%" or path.locator("#cp-mix-label").text_content() != case["pathComparison"]:
+                return "miss", "Reset did not restore the 2% benchmark", None
+            path.locator("#cp-settings summary").click()
+            path.locator("#cp-method > summary").click()
         if case.get("checkOkunTerms"):
             if page.locator("#annual").is_visible():
                 page.locator("#quarterly").click()
