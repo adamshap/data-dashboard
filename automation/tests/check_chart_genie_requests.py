@@ -874,6 +874,7 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         ready()
         field = page.locator("#chart-command")
         for command, key in zip(overlays, ("core_cpi", "core"), strict=True):
+            reveal_command_box(page)
             field.fill(command)
             page.locator(".chart-commands form button[type=submit]").click()
             page.wait_for_function("key => selected.includes(key) && !document.querySelector('#chart-command').readOnly", arg=key, timeout=25000)
@@ -1239,6 +1240,73 @@ def check_basket_horizons(page):
                 (rate==="monthly" || lines.find(d=>d.seriesId==="core_cpi")?.economicRate==="year");
         }""", rate):
             return "Custom inflation overlay lost its horizon, explicit rate or shared axis at "+rate
+
+
+def reveal_command_box(page):
+    toggle = page.locator('#command-toggle[aria-expanded="false"]')
+    if toggle.is_visible():
+        toggle.click()
+
+
+def check_command_box(page, scenario):
+    narrow = page.viewport_size["width"] <= 640
+    field = page.locator("#chart-command")
+    toggle = page.locator("#command-toggle")
+    run = page.locator(".chart-commands button[type=submit]")
+
+    def layout(compact):
+        return (toggle.is_visible() == compact and field.is_visible() != compact
+                and run.is_visible() != compact and page.locator("#chart-undo").is_visible()
+                and page.locator("#chart-redo").is_visible()
+                and (not compact or toggle.get_attribute("aria-expanded") == "false")
+                and page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+
+    if not layout(narrow):
+        return "Unexpected command box or history controls on the interactive chart"
+    if scenario == "menus":
+        menu = page.locator("#menu-interactive")
+        keys = menu.locator("[data-preset]").evaluate_all("buttons => buttons.map(b=>b.dataset.preset)")
+        for key in keys:
+            if narrow:
+                reveal_command_box(page)
+                if not field.evaluate("el=>el===document.activeElement") or not run.is_visible():
+                    return "Opening the command box must focus the input and show Run"
+            menu.locator("summary").click()
+            button = page.locator(f'[data-preset="{key}"]')
+            expand_chart_topic(page, button)
+            button.click()
+            page.wait_for_function("!$('chart-command').readOnly")
+            if not layout(narrow) or field.input_value() != "unfinished request":
+                return f"Command box or draft incorrect after opening {key}"
+            if not page.locator(".command-result").is_visible():
+                return f"Hidden reply after opening {key}"
+        return
+    if narrow:
+        toggle.click()
+        field.fill("unfinished request")
+        toggle.click()
+        if not layout(True) or field.input_value() != "unfinished request":
+            return "Collapsing the command box lost the draft or left the form open"
+        toggle.click()
+    field.fill("add CPI")
+    run.click()
+    page.wait_for_function("""!$('chart-command').readOnly &&
+        document.querySelector('.command-result').textContent.includes("Close the curve first")""")
+    if not (field.is_visible() and field.input_value() == "add CPI" and page.locator(".command-result").is_visible()):
+        return "A rejected edit must leave the command and reply visible"
+    field.fill("show unemployment rate")
+    field.press("Enter")
+    page.wait_for_function("!$('chart-command').readOnly && selected.join()==='unrate' && !treasuryCurveQuery")
+    if not layout(False):
+        return "Regular charts must restore the full command box"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("treasuryCurveQuery?.mode==='impliedPath' && !historyBusy")
+    if not layout(narrow):
+        return "Undo did not restore the interactive command layout"
+    page.locator("#chart-redo").click()
+    page.wait_for_function("!treasuryCurveQuery && !historyBusy")
+    if not layout(False):
+        return "Redo did not restore the regular command layout"
 
 
 def check_chart_transition(page, scenario, unsupported):
@@ -1764,6 +1832,7 @@ def run_case(page, case, url, *, live=False):
             finally:
                 page.evaluate("window.draw=window.originalDraw")
         field = page.locator("#chart-command")
+        reveal_command_box(page)
         field.fill("unfinished request")
         headings = page.locator(".command-heading details > summary").all_text_contents()
         if headings != ["Interactive charts", "Calculators", "Examples & Help"]:
@@ -2082,6 +2151,9 @@ def run_case(page, case, url, *, live=False):
     if restore_kind:=case.get("checkTabRestore"):
         if issue:=check_tab_restore(page,restore_kind):
             return "miss",issue,restore_kind
+    if scenario := case.get("checkCommandBox"):
+        if issue := check_command_box(page, scenario):
+            return "miss", issue, scenario
     if scenario:=case.get("checkSwitch"):
         if issue:=check_chart_transition(page,scenario,case.get("unsupportedEdits", [])):
             return "miss",issue,scenario
@@ -2133,6 +2205,7 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkOilReturn"):
         page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
         page.wait_for_function("chart.data.datasets.length===2")
+        reveal_command_box(page)
         page.locator("#chart-command").fill("show the Treasury-implied rate path")
         page.locator("#chart-command").press("Enter")
         page.locator("#treasury-curve-close").click(timeout=10000)
@@ -2765,6 +2838,7 @@ def run_case(page, case, url, *, live=False):
         page.locator("#series-done").click()
     if not problem and case.get("checkEventMarker"):
         def marker_command(text):
+            reveal_command_box(page)
             field=page.locator("#chart-command")
             field.fill(text)
             field.press("Enter")
@@ -2821,6 +2895,7 @@ def run_case(page, case, url, *, live=False):
                 window.eventResult=null;
                 window.reportChartSubmission=(command,status,reason)=>{window.eventResult={command,status,reason};};
             }""")
+            reveal_command_box(page)
             field.fill(text)
             field.press("Enter")
             page.wait_for_function("window.eventResult", timeout=30000)

@@ -93,7 +93,7 @@ const chartText = {};
 const chartEvents = [];
 let lastChartPlot, recentEventLine, contributionStack, spendingRankingContext;
 let scatterView, displayedScatter;
-let briefingView, calculatorView;
+let briefingView, calculatorView, syncCommandBox;
 const quarterlyIds=["headline","core","cpi","core_cpi"];
 const quarterlyInflationModule=()=>import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
 const okunIds=["real_gdp","unrate","output_gap"];
@@ -280,6 +280,7 @@ function chartViewSnapshot() {
     range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
 }
 function rememberViewPreferences() {
+  syncCommandBox?.();
   if(restoringView || !data) return;
   try {
     sessionStorage.setItem(viewStorageKey,JSON.stringify({...chartViewSnapshot(),
@@ -15740,6 +15741,11 @@ function plottedReading({date,extreme}) {
 function hiddenSeriesEdit(command,input) {
   if (!command || (!treasuryCurveQuery && !recessionQuery && !briefingView)) return;
   const {action,operation}=command;
+  // A headline/core horizon chart selects its own matching time series.
+  // Other views can cover a completely unrelated selection.
+  if (action==="styleAll" && command.type==="line" && !treasuryCurveQuery && !recessionQuery &&
+      briefingView?.command.kind==="headline" &&
+      briefingView.engine.seriesIds(briefingView.command).join()===selected.join()) return;
   const needsSeries=action==="guidedChart" ?
     ["levels","rates","real","addTen","gap"].includes(operation) || (operation==="points" && !command.id) :
     ["select","addChartSeries","styleAll","rateAll","recessions","deselect","stackPlotted","selectedGap",
@@ -17542,6 +17548,47 @@ function initChartCommands() {
   const input=panel.querySelector("input");
   const followupHint=panel.querySelector(".command-followup-hint");
   const form=panel.querySelector("form");
+  const submit=form.querySelector('button[type="submit"]');
+  if (chartGenie) {
+    const mobile=matchMedia("(max-width: 640px)");
+    const toggle=document.createElement("button");
+    toggle.type="button";
+    toggle.id="command-toggle";
+    toggle.setAttribute("aria-controls",input.id);
+    toggle.hidden=true;
+    form.prepend(toggle);
+    const setOpen=open=>{
+      toggle.setAttribute("aria-expanded",String(open));
+      toggle.textContent=open ? "Hide command" : "Type a command";
+      if (!open && document.activeElement===input) toggle.focus({preventScroll:true});
+    };
+    toggle.onclick=()=>{
+      const opening=toggle.getAttribute("aria-expanded")==="false";
+      setOpen(opening);
+      if (opening) input.focus();
+    };
+    // Use the visible view, including typed requests and restored charts.
+    // An auxiliary chart or calculator can cover another chart's controls.
+    function interactive() {
+      if (calculatorView || recessionQuery || scatterView) return false;
+      if (treasuryCurveQuery) return treasuryCurveQuery.mode==="impliedPath";
+      if (briefingView) return ["headline","components","waterfall","oilCurve"].includes(briefingView.command.kind);
+      return ["inflation-builder","inflation-bands","basket-control","job-flows","labor-outcomes"]
+        .some(id=>$(id)?.hidden===false);
+    }
+    syncCommandBox=(reset=false)=>{
+      const compact=mobile.matches && interactive();
+      if (compact && (toggle.hidden || reset)) {
+        toggle.hidden=false;
+        setOpen(false);
+      } else if (!compact && !toggle.hidden) {
+        toggle.hidden=true;
+        toggle.removeAttribute("aria-expanded");
+      }
+    };
+    mobile.addEventListener("change",()=>syncCommandBox());
+    syncCommandBox();
+  }
   const result=panel.querySelector(".command-result");
   const unanswered=$("unanswered-chart");
   function markUnanswered(value) {
@@ -17796,6 +17843,7 @@ function initChartCommands() {
   function complete(value, prior="") {
     guide.open=false;
     input.value=prior+value;
+    if ($("command-toggle")?.getAttribute("aria-expanded")==="false") $("command-toggle").click();
     input.focus();
     const blank=/\b(?:SERIES|START|END|DATE|LABEL|YEAR|N)\b/.exec(value);
     if(blank) input.setSelectionRange(prior.length+blank.index,prior.length+blank.index+blank[0].length);
@@ -17836,7 +17884,7 @@ function initChartCommands() {
       for (const option of buttons) option.setAttribute("aria-pressed",String(option.dataset.command===field.value));
     };
     run.onclick=()=>{
-      if (input.readOnly || !field.value.trim() || form.querySelector("button").disabled) return;
+      if (input.readOnly || !field.value.trim() || submit.disabled) return;
       guide.open=false;
       guideToggle.focus({preventScroll:true});
       input.value=field.value.trim().replace(/[\r\n]+/g," ");
@@ -18287,7 +18335,6 @@ function initChartCommands() {
   }
   async function submitCommands(parts,choices=new Map(),interpreted=new Map()) {
     if (parts.length>12) {result.textContent="Run up to 12 commands at a time.";return {status:"failed",reason:result.textContent};}
-    const submit=form.querySelector("button");
     if (submit.disabled) return {status:"failed",reason:"Another command is running."};
     clearTimeout(suggestionTimer);
     suggestionRequest?.abort();
@@ -18401,11 +18448,12 @@ function initChartCommands() {
         input.dataset.followup="";
         input.value="";
         syncPrediction();
+        syncCommandBox?.(true);
       }
     }
     return {status,reason,failedStep};
   }
-  form.querySelector('button[type="submit"]').disabled=false;
+  submit.disabled=false;
   updateSuggestions();
 }
 if (!overviewPage) initChartCommands();

@@ -173,6 +173,9 @@ check("PCE trend bar chart 2009-12",{end:"2009-12",years:["2016","2019"]});
 check("Core CPI by horizon as of June 2022",{only:"core",end:"2022-06"});
 check("Headline PCE by horizon June 2022",{only:"headline",end:"2022-06"});
 check("Headline and core PCE by horizon",{only:null});
+assert.deepEqual(seriesIds(parse("Core CPI by horizon")),["core_cpi"]);
+assert.deepEqual(seriesIds(parse("Headline PCE by horizon")),["headline"]);
+assert.deepEqual(seriesIds(parse("Headline and core PCE by horizon")),["headline","core"]);
 check("PCE categories by horizon June 2022",{kind:"components",family:"pce",end:"2022-06"});
 for (const name of ["frequency bar chart","bar chart by frequency"]) {
   check(name,{kind:"headline",family:"pce",end:null});

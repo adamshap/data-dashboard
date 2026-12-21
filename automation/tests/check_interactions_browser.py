@@ -2,6 +2,7 @@
 import argparse
 import json
 import mimetypes
+import re
 from pathlib import Path
 from urllib.parse import unquote,urlsplit
 from playwright.sync_api import sync_playwright
@@ -87,7 +88,8 @@ def main():
         browser=pw.chromium.launch(channel=args.channel)
         context=browser.new_context(viewport={'width':390 if args.viewport=='mobile' else 1280,'height':900})
         context.add_init_script("localStorage.setItem('skipgc','t')")
-        context.route('**/*goatcounter*',lambda r:r.abort());context.route('https://*.workers.dev/**',lambda r:r.abort())
+        context.route(re.compile(r"^https?://(?:[^/]+\.)?(?:gc\.zgo\.at|goatcounter\.com)(?:[:/]|$)"),lambda r:r.abort())
+        context.route('https://*.workers.dev/**',lambda r:r.abort())
         if args.site:
             root=args.site.resolve()
             def staged(route):

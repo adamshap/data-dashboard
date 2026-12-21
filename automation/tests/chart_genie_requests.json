@@ -1,4 +1,9 @@
 [
+  {"group":"Horizon line conversion","setup":["Headline PCE by horizon"],"verifySteps":[{"trendFamily":"pce","selected":["headline"]}],"request":"make it lines","result":{"series":["headline"],"styles":["line"]}},
+  {"group":"Horizon line conversion","setup":["please show PCE frequency bar chart"],"verifySteps":[{"trendFamily":"pce","selected":["headline","core"]}],"request":"please make this a line chart","result":{"series":["headline","core"],"styles":["line","line"]}},
+  {"group":"Horizon line conversion","setup":["Core CPI by horizon"],"verifySteps":[{"trendFamily":"cpi","selected":["core_cpi"]}],"request":"show as lines","result":{"series":["core_cpi"],"styles":["line"]}},
+  {"group":"Mobile command box","request":"Custom inflation","toolButton":"Custom inflation","checkDirectPreset":true,"result":{"series":["headline"]},"checkCommandBox":"menus"},
+  {"group":"Mobile command box","request":"show the Treasury-implied rate path","result":{"impliedPath":"month"},"checkCommandBox":"entry"},
   {"group":"Interactive chart transitions","request":"Custom inflation","toolButton":"Custom inflation","checkDirectPreset":true,"result":{"series":["headline"]},"checkSwitch":"contributions"},
   {"group":"Interactive chart transitions","request":"Custom inflation","toolButton":"Custom inflation","checkDirectPreset":true,"result":{"series":["headline"]},"checkSwitch":"waterfallBack"},
   {"group":"Interactive chart transitions","request":"Job market flows","toolButton":"Job market flows","checkDirectPreset":true,"result":{"series":["lns17100000_rate"]},"checkSwitch":"oilBack"},

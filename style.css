@@ -2866,6 +2866,24 @@ body[data-dashboard="genie"] .chart-section:has(
 @media (max-width: 640px) {
   body[data-dashboard="genie"] .dashboard-navigation { margin-bottom: 10px; }
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
+  .chart-commands:has(#command-toggle[aria-expanded="false"]) { padding-bottom: 2px; }
+  .chart-commands:has(#command-toggle[aria-expanded]) .command-heading { margin-bottom: 0; }
+  .chart-commands form:has(#command-toggle[aria-expanded="true"]) { flex-wrap: wrap; }
+  .chart-commands form #command-toggle:not([hidden]) {
+    display: flex; align-items: center; gap: 8px; flex: 1; min-height: 38px;
+    padding: 0 3px; color: var(--dash-accent); background: transparent;
+    font-size: 14px; font-weight: 600; text-align: left;
+  }
+  .chart-commands form #command-toggle[aria-expanded="true"] { flex-basis: 100%; }
+  #command-toggle::after {
+    content: ""; width: 7px; height: 7px; border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg);
+  }
+  #command-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+  #command-toggle[aria-expanded="false"] ~ :is(.command-field, button[type="submit"]),
+  .chart-commands:has(#command-toggle[aria-expanded="false"]) > :is(.command-assist, .command-examples) {
+    display: none;
+  }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
   body[data-dashboard="genie"] .range-options .presets {

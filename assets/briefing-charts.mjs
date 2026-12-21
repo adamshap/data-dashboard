@@ -190,8 +190,9 @@ export function seriesIds(command) {
   if (command.kind==="spfOutlook") return command.measure ? [command.measure] :
     command.core ? ["core_cpi","core"] : ["cpi","headline"];
   if (command.kind==="components") return command.family==="pce" ? [...pceComponentIds,...pceSpendingIds] : componentIds;
-  return command.kind==="labor" ? laborIds :
-    command.family==="pce" ? ["headline","core"] : ["cpi","core_cpi"];
+  if (command.kind==="labor") return laborIds;
+  const ids=command.family==="pce" ? ["headline","core"] : ["cpi","core_cpi"];
+  return command.only ? [ids[command.only==="core" ? 1 : 0]] : ids;
 }
 
 function supercoreRows(snapshot,weights,series) {
@@ -331,8 +332,8 @@ export function makeModel(command,snapshot,extra,recessions) {
     {label:"Supercore",rates:supercoreRows(snapshot,weights,series),share:w=>w.services-w.housing},
     {label:"Housing (shelter)",rates:series("cpi_shelter").rates,share:w=>w.housing},
     {label:"Core goods",rates:series("cpi_core_goods").rates,share:w=>w.core_goods},
-  ] : ids.map((id,i)=>({label:(i?"Core ":"Headline ")+command.family.toUpperCase(),rates:series(id).rates}))
-    .filter((_,i)=>!command.only||i===(command.only==="core"?1:0));
+  ] : ids.map(id=>({label:(id==="core" || id==="core_cpi" ? "Core " : "Headline ")+command.family.toUpperCase(),
+    rates:series(id).rates}));
   const index=command.end?snapshot.dates.indexOf(command.end):snapshot.dates.findLastIndex((_,i)=>measures.every(m=>horizons.every(([,key])=>number(m.rates[key]?.[i]))));
   if(index<0||measures.some(m=>!horizons.every(([,key])=>number(m.rates[key]?.[index])))) throw Error("The four inflation horizons are unavailable for that month.");
   const date=snapshot.dates[index], weightYear=String(Number(date.slice(0,4))-1), weight=weights?.[weightYear];
