@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=1';
+import {setup} from './okun-entry.mjs?v=2';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -1154,7 +1154,7 @@ export function mount(container,snapshot,request,onClose) {
     gap.focus();
   };
   root.addEventListener("input",e=>{
-    if(!e.target.closest(".ok-workspace"))return;
+    if(!e.target.closest(".ok-workspace,#advanced"))return;
     if (e.target===gap) gapEdit={kind:kind.value,text:gap.value};
     if (useSep && e.target.matches("#ok-long-u,#ok-long-g")) {
       const j=e.target===get("long-g")?0:1;
@@ -1422,7 +1422,7 @@ export function mount(container,snapshot,request,onClose) {
   container.classList.add("show-okun");
   const layout=document.createElement('link');
   layout.rel='stylesheet';
-  layout.href=new URL('./okun-entry.css?v=3',import.meta.url).href;
+  layout.href=new URL('./okun-entry.css?v=4',import.meta.url).href;
   root.append(layout);
   const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter}):null;
   const tableScroll=get("table-scroll");

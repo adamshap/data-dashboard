@@ -14,7 +14,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
 <p id=err role=alert hidden></p>
 <button id=apply>Review quarterly forecast　→</button>
 <details><summary>How are quarters calculated?</summary><p>GDP grows at a constant quarterly rate within each year to reach your Q4 target. Unemployment moves in equal steps between Q4 averages. For a partial year, we use published data and solve for the remaining quarters.</p></details></section>
-<section id=importer>
+<div class="ok-extras"><details id="ok-import"><summary>Paste or import forecast</summary><section id=importer>
 <div class=bar style="justify-content:space-between"><h2>Paste your forecast</h2><button id=choose>Choose file</button></div>
 <input type=file id=upload hidden accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt">
 <p>Paste rows or columns, or choose an Excel or CSV file. Dates and headings help match your data. Files stay on this device.</p>
@@ -28,7 +28,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
 <p id=summary></p><div id=sample></div>
 <label id=ack hidden><input type=checkbox id=agree> I checked the columns, dates and units.</label>
 <button id=commit disabled>Apply forecast</button>
-</div></section>
+</div></section></details></div>
 
 <dialog id=advice><div class=sides><strong id=period></strong><button id=closeTip>Close</button></div><h2 id=reason></h2><p id=details></p><button id=accept></button></dialog><div id=toast hidden role=status></div>
 `,
@@ -552,6 +552,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
       anchor = period(e.target.closest("tr").cells[0].textContent) ?? base + 1;
       raw.value = text;
       check();
+      by("ok-import").open = true;
       by("importer").scrollIntoView();
     },
     true,
@@ -669,6 +670,11 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   );
   for (const key of ["start", "long-u", "long-g"]) by("more").append(by("ok-" + key).closest("label"));
   $(".ok-assumptions").prepend(by("ok-coefficient").closest("label"));
+  $(".ok-path-head").prepend(fitEl);
+  $(".ok-path-actions").insertAdjacentHTML("beforeend",
+    '<span class="ok-direction-key"><span>▲ Too high</span><span>▼ Too low</span></span>');
+  $(".ok-path-actions").append(by("ok-terms"));
+  $(".ok-extras").prepend(by("advanced"), by("ok-gdp-trend"), by("ok-trend"), by("ok-help"));
   const mappingEl = by("mapping");
   mappingEl.insertAdjacentHTML(
     "afterbegin",
@@ -918,7 +924,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   by("back").onclick = () => step(past, future);
   by("forward").onclick = () => step(future, past);
   root.addEventListener("input", (e) => {
-    if (e.target.closest(".ok-workspace,#years") && e.target.matches("input")) track(e.target);
+    if (e.target.closest(".ok-workspace,#advanced,#years") && e.target.matches("input")) track(e.target);
   });
   root.addEventListener("change", (e) => {
     if (e.target.matches("#okun-calibrator select")) track(null);

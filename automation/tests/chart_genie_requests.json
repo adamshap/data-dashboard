@@ -633,7 +633,7 @@
   {"group":"Breadth wording","request":"how many PCE categories rose above 3%?","result":{"series":["pce_breadth_raw_ge3"]}},
   {"group":"Breadth wording","request":"count of CPI components up at least 4 percent","result":{"series":["cpi_breadth_raw_ge4"]}},
   {"group":"Breadth wording","request":"share of PCE categories above 3%","result":{"series":["above_pce_equal_3"]}},
-  {"group":"Okun calibrator","request":"Okun’s law calibrator","checkOkunSep":true,"checkOkunGapPeriod":true,"okunDelta":"Difference is the Okun-implied rate minus your forecast, in percentage points. GDP growth, u* and g* are held fixed.","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
+  {"group":"Okun calibrator","request":"Okun’s law calibrator","checkCompactOkun":true,"checkOkunSep":true,"checkOkunGapPeriod":true,"okunDelta":"Difference is the Okun-implied rate minus your forecast, in percentage points. GDP growth, u* and g* are held fixed.","result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"open Okun’s law calibrator","checkOkunPrimaryFit":true,"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"okun calc","checkOkunPaths":true,"checkOkunCharts":true,"checkOkunGapAlignment":true,"checkOkunGdpAdjustment":{"low":"Too low","high":"Too high"},"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},
   {"group":"Okun calibrator","request":"Okun calculator","checkOkunHelp":{"exclude":"With GDP 1% above potential"},"checkOkunUndo":true,"checkOkunStarAdvice":{"gapTolerance":0.004},"result":{"calculator":{"type":"okun","coefficient":"0.5","gap":"BEA/CBO"}}},

@@ -1725,8 +1725,27 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Rates solved from the quarterly target should stay read-only", None
     if not problem and case.get("group")=="Okun calibrator" and (case.get("result",{}).get("calculator") or {}).get("type")=="okun":
         panel=page.locator("#okun-calibrator")
+        if case.get("checkCompactOkun"):
+            if panel.locator("#raw").is_visible() or not panel.locator("#ok-import > summary").is_visible():
+                return "miss", "Expected a collapsed forecast importer", None
+            panel.locator("#ok-import > summary").click()
+            if not panel.locator("#raw").is_visible():
+                return "miss", "Forecast importer did not open", None
+            panel.locator("#ok-import > summary").click()
+            if panel.locator("#annual").is_visible() and panel.bounding_box()["height"]>800:
+                return "miss", "Annual calculator is too tall on mobile", None
         if panel.locator("#annual").is_visible():
             panel.locator("#quarterly").click()
+        if case.get("checkCompactOkun") and not panel.evaluate("""p=>{
+            const rect=s=>p.querySelector(s).getBoundingClientRect();
+            const mark=p.querySelector('#ok-rows tr.selected .ok-adjustment-label:not([hidden])') ||
+                p.querySelector('#ok-rows .ok-adjustment-label:not([hidden])');
+            if(!mark || !getComputedStyle(mark,'::after').content.match(/[▲▼]/)) return false;
+            return document.documentElement.scrollWidth<=innerWidth && (innerWidth<1190 ||
+                (rect('.ok-setup').bottom<=rect('.ok-path').top && rect('#ok-charts').left>=rect('.ok-path').right &&
+                 rect('.ok-setup').height<120 && rect('.ok-workspace').height<850));
+        }"""):
+            return "miss", "Unexpected compact Okun layout or adjustment markers", None
         if panel.locator("#allq").is_visible():
             panel.locator("#allq").click()
         panel.locator("#advanced summary").click()
