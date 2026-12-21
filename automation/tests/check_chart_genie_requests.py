@@ -2604,8 +2604,22 @@ def run_case(page, case, url, *, live=False):
     if totals := case.get("checkWaterfall"):
         if not page.locator("#briefing-title").inner_text().startswith(case["toolButton"]+" · "):
             return "miss", "Inflation chart title should match the menu", None
-        if page.locator("#waterfall-index").input_value() != "pce":
-            return "miss", "Expected PCE on opening", None
+        menu = page.locator("#waterfall-measure")
+        measures = case["waterfallMeasures"]
+        if (page.locator("#inflation-controls select:visible").count() != 1 or not menu.is_visible()
+                or menu.locator("option").all_text_contents() != list(measures.values())
+                or menu.locator("option:checked").text_content() != measures["headline"]):
+            return "miss", "Expected one inflation measure dropdown defaulting to Headline PCE", None
+        if not menu.evaluate("""menu=>{
+            const m=menu.getBoundingClientRect(), a=document.querySelector("#waterfall-from").getBoundingClientRect(),
+                  b=document.querySelector("#waterfall-to").getBoundingClientRect();
+            return a.top===b.top && a.right<b.left && b.right<=innerWidth &&
+                (innerWidth<=640 ? m.bottom<a.top && Math.abs(m.width-(b.right-a.left))<2 : m.right<a.left);
+        }"""):
+            return "miss", "The waterfall measure and comparison dates should fit together", None
+        def select_waterfall(total):
+            menu.select_option(label=measures[total], timeout=5000)
+            page.wait_for_function("!document.querySelector('#waterfall-measure').disabled")
         layout = "mobile" if page.viewport_size["width"] < 600 else "desktop"
         if page.evaluate("chart.scales.x.options.ticks.font.size") != case["waterfallLabelSize"][layout]:
             return "miss", "Incorrect category label size", None
@@ -2615,11 +2629,8 @@ def run_case(page, case, url, *, live=False):
         for total in totals:
             family = "cpi" if "cpi" in total else "pce"
             measure = "core" if total.startswith("core") else "headline"
-            for key, value in [("index", family), ("measure", measure)]:
-                field = page.locator("#waterfall-" + key)
-                if field.input_value() != value:
-                    field.select_option(value, timeout=5000)
-                    page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+            if menu.locator("option:checked").text_content() != measures[total]:
+                select_waterfall(total)
             if not page.evaluate("""async ([total,family,measure,weightNote])=>{
                 const {engine,model:m}=briefingView;
                 const read=(id,date)=>data.series.find(s=>s.id===id).rates.year[data.dates.indexOf(date)];
@@ -2661,9 +2672,14 @@ def run_case(page, case, url, *, live=False):
             page.locator("#waterfall-"+key).click()
             page.locator("#waterfall-picker select").select_option(date[:4])
             page.locator(f'#waterfall-months button[value="{date}"]').click(timeout=5000)
-            page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+            page.wait_for_function("!document.querySelector('#waterfall-measure').disabled")
         pick_month("to","2025-06")
         pick_month("from","2024-06")
+        for total in ("core_cpi", "headline"):
+            select_waterfall(total)
+            if (menu.locator("option:checked").text_content() != measures[total] or
+                    page.evaluate("[briefingView.model.from, briefingView.model.to]") != ["2024-06", "2025-06"]):
+                return "miss", "Changing the inflation measure should retain available comparison months", total
         page.locator("#waterfall-to").click()
         page.locator("#waterfall-picker select").select_option("2024")
         if not page.evaluate("""()=>briefingView.model.from==="2024-06" &&
@@ -2673,17 +2689,16 @@ def run_case(page, case, url, *, live=False):
         if page.locator("#waterfall-picker").is_visible():
             return "miss", "Waterfall picker did not close", None
         pick_month("to",case["missingCpiMonth"])
-        for key, value in [("index","cpi"), ("index","pce")]:
-            page.locator("#waterfall-index").select_option(value, timeout=5000)
-            page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
-            if key == "index" and not page.evaluate("""family=>{
+        for total, family in (("cpi","cpi"), ("headline","pce")):
+            select_waterfall(total)
+            if not page.evaluate("""family=>{
                 const {command,model}=briefingView;
                 return command.family===family && model.from==="2024-06" &&
                     model.to==="2025-09" && command.to===model.to &&
                     document.querySelector("#waterfall-to").value===model.to &&
                     (family!=="cpi" || document.querySelector(".command-result").textContent.includes("Sep 2025"));
-            }""", value):
-                return "miss", "Index switch failed across missing CPI month", value
+            }""", family):
+                return "miss", "Measure switch failed across missing CPI month", total
         if case.get("checkWaterfallPicker"):
             pick_month("from","2025-12")
             if not page.evaluate("briefingView.model.from==='2025-12' && briefingView.model.to===briefingView.model.dates.at(-1)"):
@@ -2691,7 +2706,7 @@ def run_case(page, case, url, *, live=False):
             for lag in (1,12,36):
                 shortcut=page.locator(f'.waterfall-recent button[data-lag="{lag}"]')
                 shortcut.click()
-                page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
+                page.wait_for_function("!document.querySelector('#waterfall-measure').disabled")
                 if not page.evaluate("""lag=>{
                     const {from,to,dates}=briefingView.model;
                     const n=d=>Number(d.slice(0,4))*12+Number(d.slice(5));

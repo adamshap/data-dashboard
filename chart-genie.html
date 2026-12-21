@@ -276,11 +276,13 @@
           <small hidden id="labor-adjustment">Not seasonally adjusted</small>
         </div>
         <div class="interactive-controls" id="inflation-controls">
-            <label class="waterfall-control" hidden>Index
-              <select id="waterfall-index"><option value="cpi">CPI</option><option value="pce">PCE</option></select>
-            </label>
-            <label class="waterfall-control" hidden>Measure
-              <select id="waterfall-measure"><option value="headline">Headline</option><option value="core">Core</option></select>
+            <label class="waterfall-control" hidden>Inflation measure
+              <select id="waterfall-measure">
+                <option value="pce-headline">Headline PCE</option>
+                <option value="pce-core">Core PCE</option>
+                <option value="cpi-headline">Headline CPI</option>
+                <option value="cpi-core">Core CPI</option>
+              </select>
             </label>
             <div class="waterfall-control waterfall-date" hidden>
               <span>Start month</span>

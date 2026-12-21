@@ -4018,12 +4018,11 @@ function updateWaterfallControls() {
   if (picker) picker.hidden=true;
   if (!active) return;
   const {model,command,engine}=briefingView;
-  const index=$("waterfall-index"),measure=$("waterfall-measure");
+  const measure=$("waterfall-measure");
   const from=$("waterfall-from"),to=$("waterfall-to");
   const shortcuts=[...document.querySelectorAll(".waterfall-recent button")];
-  const controls=[index,measure,from,to,...shortcuts];
-  index.value=command.family;
-  measure.value=command.only;
+  const controls=[measure,from,to,...shortcuts];
+  measure.value=command.family+"-"+command.only;
   const [prev,next]=picker.querySelectorAll(".waterfall-year button");
   const year=picker.querySelector("select");
   function close() {
@@ -4043,7 +4042,10 @@ function updateWaterfallControls() {
       controls.forEach(el=>el.disabled=el.dataset.unavailable==="true");
     }
   }
-  index.onchange=measure.onchange=()=>compare({family:index.value,only:measure.value,adjustDates:true});
+  measure.onchange=()=>{
+    const [family,only]=measure.value.split("-");
+    return compare({family,only,adjustDates:true});
+  };
   for (const [key,button,label] of [["from",from,"Start month"],["to",to,"End month"]]) {
     button.value=model[key];
     button.textContent=model.dateLabels[model[key]];

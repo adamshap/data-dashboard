@@ -3454,7 +3454,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
   #inflation-bands .flow-options:has(#band-cut-control[hidden]) label:last-child { grid-column:1/-1; }
   #inflation-controls:has(#contribution-rate-control:not([hidden])) { grid-template-columns:24% minmax(0,1fr) 29%; }
   #inflation-controls:has(.waterfall-control:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  #trend-control { grid-column:1/-1; }
+  #trend-control, #inflation-controls > label.waterfall-control { grid-column:1/-1; }
   body[data-dashboard="genie"] .interactive-controls > label select { padding-inline:4px; }
   #job-flows #flow-measure { max-width:100%; }
 }
