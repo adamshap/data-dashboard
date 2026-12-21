@@ -32,7 +32,9 @@ const StackAverage=(()=>{
     const result={first,last,expected,count};
     if (!count || recent<0) return result;
     result.comparison={
-      from:range.from,to:range.to,date:visible[recent],count,axis:parts[0].yAxisID,
+      // The picker can carry an earlier start over from a longer series.
+      // Label the bar with the actual endpoints of the common sample.
+      from:dates[indices[0]],to:dates[indices.at(-1)],date:visible[recent],count,axis:parts[0].yAxisID,
       rows:parts.map(p=>({
         id:p.seriesId,name:p.directLabel,color:p.color,
         latest:p.data[recent],

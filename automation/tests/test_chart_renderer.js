@@ -91,6 +91,11 @@ console.log(seen.size + " chart-title and axis-label phrasings passed.");
   assert.equal(stack.compare(dates,parts,{...period,from:"2019-02",to:"2019-02"},visible,false).comparison,undefined);
   const quarter=stack.compare(dates,parts,period,visible,true);
   assert.equal(quarter.count,1);
+  const trimmed=stack.compare(dates,parts,{...period,from:"2019-02",to:"2019-05"},visible,false);
+  assert.equal(trimmed.expected,4);
+  assert.equal(trimmed.count,1);
+  assert.equal(trimmed.comparison.from,"2019-03");
+  assert.equal(trimmed.comparison.to,"2019-03");
   assert.equal(quarter.comparison.rows[0].average,-2);
 }
 const app = contents("app.js");

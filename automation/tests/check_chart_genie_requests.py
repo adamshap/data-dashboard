@@ -705,6 +705,77 @@ def check_stack_edit_sweep(page, mode):
         assert ev(state)==before
 
 
+def check_official_totals(page, spec):
+    def select(field, value):
+        page.select_option("#" + field, value)
+        page.wait_for_function("id => !document.getElementById(id).disabled", arg=field)
+
+    def pick(side, month):
+        page.locator("#stack-" + side).click()
+        page.locator("#stack-picker select").select_option(month[:4])
+        page.locator('#stack-picker [data-month="' + month + '"]').click()
+
+    page.locator("#stack-show").check()
+    pick("from", spec.get("switchFrom", spec["start"]))
+    pick("to", spec["end"])
+    if spec["mode"] == "breadth":
+        select("band-index", ("core_" if spec["basket"] == "Core" else "") + spec["index"].lower())
+        if "switchFrom" in spec:
+            if not page.evaluate("""date=>chart.data.stackAverage?.from===date &&
+                    !$("stack-notice").hidden""", spec["firstAvailable"]):
+                return "A partial comparison should identify the first available CPI month"
+            pick("from", spec["start"])
+        choices = "band-weight", spec["weights"]
+    else:
+        select("contribution-index", spec["index"])
+        select("contribution-basket", spec["basket"])
+        choices = "contribution-rate", spec["rates"]
+    field, options = choices
+    for option in options:
+        select(field, option)
+        rate = "year" if spec["mode"] == "breadth" else option
+        problem = page.evaluate("""async ([spec,rate])=>{
+            const model=chart.data.stackAverage, bars=stackedChartDatasets();
+            // The breadth view only fetches its six bands. Load the independent reference for this assertion.
+            await DashboardData.ensure(data,[spec.target]);
+            const target=data.series.find(s=>s.id===spec.target).rates[rate];
+            if (!target.some(Number.isFinite)) return "No published reference data for "+spec.target;
+            const close=(a,b)=>Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<1e-8;
+            if(!model || model.from!==spec.start || model.to!==spec.end ||
+               model.rows.length!==bars.length || bars.length<3) return "Missing comparison or incorrect dates";
+            const series=bars.map(d=>data.series.find(s=>s.id===d.seriesId));
+            const basis=spec.mode==="breadth" && $("band-weight").value==="equal" ? spec.equalBasis : spec.basis;
+            if (!series.every(s=>s.definition.includes(basis))) return "Missing contribution method: "+basis;
+            const history=bars.map((d,i)=>series[i].rates[d.economicRate]);
+            const split=spec.mode==="breadth" ? 6 : spec.basket==="Core" ? 3 : spec.index==="CPI" ? 4 : 5;
+            if (bars.length!==split) return "Wrong breakdown";
+            for(const [i,date] of data.dates.entries()){
+                const parts=history.map(values=>values[i]);
+                if(parts.every(x=>x==null)) continue;
+                if(!parts.every(Number.isFinite) || !close(parts.reduce((a,b)=>a+b,0), target[i]))
+                    return "Historical total differs from "+spec.target+" ("+rate+") in "+date;
+            }
+            const plotted=chartSeries();
+            const csv=chartCSVRows(plotted,visibleDates(),$("rate").value,false);
+            const columns=bars.map(d=>1+plotted.findIndex(s=>s.id===d.seriesId));
+            for(const [i,date] of chart.data.labels.entries()){
+                const values=bars.map(d=>d.data[i]);
+                if(csv[i+1]?.[0]!==date || values.some((v,j)=>csv[i+1][columns[j]]!==(v??"")))
+                    return "Exported contributions differ from the chart in "+date;
+                if(values.every(x=>x==null)) continue;
+                if (!values.every(Number.isFinite) || !close(values.reduce((a,b)=>a+b,0),target[data.dates.indexOf(date)]))
+                    return "Plotted total differs from "+spec.target+" ("+rate+") in "+date;
+            }
+            const official=target.filter((x,i)=>Number.isFinite(x) && data.dates[i]>=spec.start && data.dates[i]<=spec.end);
+            if(model.count!==official.length || !close(model.rows.reduce((s,r)=>s+r.average,0),
+                    official.reduce((a,b)=>a+b,0)/official.length)) return "Average differs from "+spec.target+" ("+rate+")";
+            if(!close(model.rows.reduce((s,r)=>s+r.latest,0),target[data.dates.indexOf(model.date)]))
+                return "Latest stack differs from "+spec.target+" ("+rate+")";
+        }""", [spec, rate])
+        if problem:
+            return problem
+
+
 def check_stack_average(page, spec):
     toggle = page.locator("#stack-show")
     if not toggle.is_visible() or toggle.is_checked():
@@ -2522,6 +2593,9 @@ def run_case(page, case, url, *, live=False):
             return issue
     if case.get("checkBarWidth"):
         if problem := check_bar_width(page):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkOfficialTotals"):
+        if problem := check_official_totals(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkStackAverage"):
         if problem := check_stack_average(page, spec):

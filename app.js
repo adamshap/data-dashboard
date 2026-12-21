@@ -4455,6 +4455,8 @@ function draw() {
     $("chart-note").textContent += " CPI contributions use seasonally adjusted indexes for monthly and annualized rates, and unadjusted indexes for year-over-year rates.";
   if (items.some(s=>s.contribution_scope==="market"))
     $("chart-note").textContent += " Estimated contributions in percentage points use BEA market-based spending shares and are adjusted to sum to market-based PCE inflation.";
+  else if (items.some(s=>["headline","core","cpiHeadline","cpiCore"].includes(s.contribution_scope)))
+    $("chart-note").textContent += " Estimated contributions are in percentage points. The full breakdown sums to published inflation before rounding.";
   else if (items.some(s=>["pce_contribution","cpi_contribution"].includes(s.measure_type)))
     $("chart-note").textContent += " Contributions are in percentage points and may differ slightly from the published total.";
   if (!isLaborView() && items.some(s=>s.unit==="pp" && !s.contribution_scope))
@@ -14500,15 +14502,16 @@ function syncInflationBands() {
   }
   $("band-index").value=match[1];
   $("band-weight").value=match[2];
-  const method=match[2]==="equal" ? "Each category counts equally." :
-    match[1].endsWith("cpi") ? "Uses the latest complete December CPI weights available for each year." :
-    "Uses prior-month PCE spending shares.";
+  const method=match[2]==="equal" ? (share ? "Each category counts equally." : "Equal category weights before adjustment.") :
+    match[1].endsWith("cpi") ? (share ? "Uses the latest complete December CPI weights available for each year." :
+      "Uses December CPI weights and changes in category prices.") :
+    share ? "Uses prior-month PCE spending shares." : "Uses monthly Fisher weights from BEA spending and prices.";
   const monthly=share && panel.shareRate==="monthly";
   const period=monthly?"annualized one-month":"12-month";
   const gap=monthly ? "A missing release leaves that month and the following month blank." :
     "Missing releases and their year-over-year comparisons stay blank.";
   $("band-note").textContent=(share?"Share with "+period+" inflation strictly above "+match[3]+"%. ":
-    "Estimated contributions to 12-month inflation. ")+method+
+    "Estimated contributions sum to published 12-month inflation. ")+method+
     (match[1].endsWith("cpi")?" Single missing CPI category prices are linearly interpolated between observations. "+gap:"");
   const source=document.createElement("p"),link=document.createElement("a");
   const cpi=match[1].endsWith("cpi");
@@ -14516,7 +14519,9 @@ function syncInflationBands() {
   link.textContent=cpi?"BLS CPI category indexes":"BEA PCE category indexes";
   link.href=cpi?"https://www.bls.gov/cpi/data.htm":"https://www.bea.gov/itable/national-gdp-and-personal-income";
   source.append(link,". ",method);
-  if (!share) source.append(" Contributions are in percentage points and may not sum to published inflation.");
+  if (!share) source.append(match[2]==="equal" ?
+    " The gap with published inflation is allocated by category count without reversing band signs." :
+    " Estimated contributions are adjusted to sum to published inflation before rounding.");
   $("source-help").after(source);
   $("band-view").onchange=$("band-cut").onchange=$("band-index").onchange=$("band-weight").onchange=async()=>{
     const before=captureChartEdit();
