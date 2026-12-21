@@ -1545,18 +1545,23 @@ const chartEventPlugin = {
   id: "chartEvents",
   afterDatasetsDraw(instance, _args, options) {
     const {ctx,chartArea:area,scales}=instance;
+    instance.eventHits=[];
     if (!area || !scales.x || !options.events?.length) return;
     const dates=instance.data.labels;
     const x=scales.x;
     const pixel=index=>x.getPixelForValue(index);
     const halfStep=dates.length>1 ? Math.abs(pixel(1)-pixel(0))/2 : area.width/2;
-    const fontSize=options.fontSize;
-    const rows=[-Infinity,-Infinity,-Infinity];
+    const scale=options.fontSize/12;
+    const events=Array.from(options.events,(event,index)=>({event,index}));
+    const labelSize=event=>Number.isFinite(event.fontSize) && event.fontSize>=10 && event.fontSize<=24 ? event.fontSize*scale : options.fontSize;
+    const rowHeight=Math.max(...events.map(({event})=>labelSize(event)))+7;
+    const topRows=Array(3).fill(-Infinity),bottomRows=Array(3).fill(-Infinity);
     ctx.save();
     ctx.beginPath();ctx.rect(area.left,area.top,area.width,area.height);ctx.clip();
-    ctx.font="600 "+fontSize+"px Source Sans, sans-serif";
     ctx.textBaseline="middle";
-    for (const event of [...options.events].sort((a,b)=>a.period[0].localeCompare(b.period[0]))) {
+    for (const {event,index} of events.sort((a,b)=>a.event.period[0].localeCompare(b.event.period[0]))) {
+      const fontSize=labelSize(event);
+      ctx.font="600 "+fontSize+"px Source Sans, sans-serif";
       const [start,end]=event.period;
       const marker=start===end && !event.shaded;
       const anchor=date=>options.quarterly
@@ -1566,10 +1571,12 @@ const chartEventPlugin = {
       if (first<0) continue;
       const last=marker ? first : dates.findLastIndex(date=>date>=firstDate && date<=lastDate);
       const px=pixel(first);
+      const hit={index,x:px};
       if (marker) {
-        ctx.strokeStyle="#866b48";
-        ctx.lineWidth=options.fontSize>20 ? 2 : 1;
-        ctx.setLineDash([4,4]);
+        instance.eventHits.push(hit);
+        ctx.strokeStyle=/^#[0-9a-f]{6}$/i.test(event.color)?event.color:"#866b48";
+        ctx.lineWidth=(Number.isFinite(event.width) && event.width>=1 && event.width<=6 ? event.width : 1)*scale;
+        ctx.setLineDash(event.style==="solid"?[]:event.style==="dotted"?[scale,4*scale]:[5*scale,4*scale]);
         ctx.beginPath();ctx.moveTo(px,area.top);ctx.lineTo(px,area.bottom);ctx.stroke();
       } else {
         const left=Math.max(area.left,px-halfStep);
@@ -1584,12 +1591,15 @@ const chartEventPlugin = {
       while(label.length>1 && ctx.measureText(label).width>maxWidth-8) label=label.slice(0,-2)+"…";
       const w=Math.min(maxWidth,ctx.measureText(label).width+8);
       const left=Math.max(area.left+2,Math.min(px+4,area.right-w-2));
+      const bottom=event.position==="bottom" || (!event.position && options.fontSize>20);
+      const rows=bottom?bottomRows:topRows;
       const row=rows.findIndex(right=>right+4<=left);
       if(row<0) continue;
       rows[row]=left+w;
-      const top=fontSize>20 ? area.bottom-fontSize-9-(fontSize+7)*row : area.top+4+(fontSize+7)*row;
+      const top=bottom ? area.bottom-fontSize-9-rowHeight*row : area.top+4+rowHeight*row;
+      hit.box={left,top,right:left+w,bottom:top+fontSize+5};
       ctx.fillStyle="rgba(255,255,255,.94)";ctx.fillRect(left,top,w,fontSize+5);
-      ctx.fillStyle="#624d34";ctx.fillText(label,left+4,top+(fontSize+5)/2);
+      ctx.fillStyle=/^#[0-9a-f]{6}$/i.test(event.labelColor)?event.labelColor:"#624d34";ctx.fillText(label,left+4,top+(fontSize+5)/2);
     }
     ctx.restore();
   },
@@ -4344,6 +4354,8 @@ function draw() {
         );
       },
       onClick: (event, elements, instance) => {
+        const marker=chartGenie ? eventAtPoint(instance,event) : undefined;
+        if (marker!==undefined) return openEventEditor(chartEvents[marker]);
         const compact=!desktopChartStyling() || event.native?.pointerType==="touch";
         const bar=compact && barAtClick(instance,event);
         if (compact && !bar) return;
@@ -8344,6 +8356,105 @@ function renderChartAnalysis(overlays) {
 const eventPeriodLabel = ([first,last]) => first===last ? month(first)
   : first.slice(0,4)===last.slice(0,4) && first.endsWith("-01") && last.endsWith("-12")
     ? first.slice(0,4) : month(first)+"–"+month(last);
+function eventAtPoint(instance,{x,y,native}) {
+  const hits=instance.eventHits || [];
+  const pad=native?.pointerType==="touch" || !desktopChartStyling() ? 10 : 5;
+  const label=hits.findLast(h=>h.box && x>=h.box.left-2 && x<=h.box.right+2 && y>=h.box.top-pad/2 && y<=h.box.bottom+pad/2);
+  if (label) return label.index;
+  if (y<instance.chartArea.top || y>instance.chartArea.bottom) return;
+  return hits.filter(h=>Math.abs(h.x-x)<=pad).sort((a,b)=>Math.abs(a.x-x)-Math.abs(b.x-x))[0]?.index;
+}
+function editEvent(event,patch) {
+  const error=message=>({error:message,keepChart:true});
+  if (!event || !chartEvents.includes(event)) return error("Select an event line first.");
+  if (patch.label!==undefined && (!patch.label.trim() || patch.label.length>80))
+    return error("Use a label between 1 and 80 characters.");
+  if (patch.width!==undefined && !(patch.width>=1 && patch.width<=6)) return error("Choose a line width from 1 to 6 px.");
+  if (patch.fontSize!==undefined && !(patch.fontSize>=10 && patch.fontSize<=24)) return error("Choose a label size from 10 to 24 px.");
+  const before=captureChartEdit();
+  if (patch.period && !/^\d{4}-(0[1-9]|1[0-2])$/.test(patch.period[0])) return error("Enter a month and year.");
+  if (patch.period && !showEventPeriod(patch.period)) return error("That event is outside the available chart dates.");
+  Object.assign(event,patch);
+  recentEventLine=event;
+  draw();
+  rememberChartEdit(before);
+  return {message:"Updated "+event.label+" · "+eventPeriodLabel(event.period)+".",eventLine:event};
+}
+function openEventEditor(event) {
+  if (document.querySelector(".event-editor[open]")) return;
+  $("chart-tooltip").hidden=true;
+  const dialog=document.createElement("dialog");
+  dialog.className="event-editor";
+  dialog.setAttribute("aria-labelledby","event-heading");
+  dialog.innerHTML=`<form>
+    <div class="style-menu-heading"><h3 id="event-heading">Edit event</h3><button type="button" aria-label="Cancel">×</button></div>
+    <label>Label<input name="label" required maxlength="80"></label>
+    <label>Month<input name="date" type="month" required pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="YYYY-MM"></label>
+    <div class="event-fields">
+      <label>Line style<select name="style"><option value="dashed">Dashed</option><option value="solid">Solid</option><option value="dotted">Dotted</option></select></label>
+      <label>Width (px)<input name="width" type="number" required min="1" max="6" step="0.5"></label>
+      <label>Line color<input name="color" type="color"></label>
+      <label>Label color<input name="labelColor" type="color"></label>
+      <label>Label size (px)<input name="fontSize" type="number" required min="10" max="24"></label>
+      <label>Label position<select name="position"><option value="top">Top</option><option value="bottom">Bottom</option></select></label>
+    </div>
+    <div role="alert"></div><button type="submit">Apply changes</button>
+  </form>`;
+  document.body.append(dialog);
+  const form=dialog.querySelector("form"), fields=form.elements;
+  const values={label:event.label,date:event.period[0],position:event.position || "top",style:event.style || "dashed",width:event.width || 1,
+    color:event.color || "#866b48",labelColor:event.labelColor || "#624d34",fontSize:event.fontSize || 12};
+  for (const [name,value] of Object.entries(values)) fields.namedItem(name).value=value;
+  fields.namedItem("date").min=$("start").min;
+  fields.namedItem("date").max=latest();
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelector("button").onclick=()=>dialog.close();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const {date,label,width,fontSize,...style}=Object.fromEntries(new FormData(form));
+    const reply=editEvent(event,{...style,label:label.trim(),period:[date,date],width:Number(width),fontSize:Number(fontSize)});
+    if (reply.error) {dialog.querySelector('[role="alert"]').textContent=reply.error;return;}
+    dialog.close();
+    document.querySelector(".chart-commands .command-result").textContent=reply.message;
+  };
+  dialog.showModal();
+}
+function eventEditRequest(input) {
+  const text=input.trim().replace(/^(?:please|can you|could you)\s+/i,"").replace(/[.!?]$/,"");
+  const match=text.match(/^(edit|rename|relabel|change|set|make|move|update) (?:the )?(?:[“"]([^"”]+)[”"] )?event(?: (line|label|text))?(?: (?:for |named |called )?["“]([^"”]+)["”])?(?: (.*))?$/i);
+  if (!match) return;
+  const [,verb,first,part,last,rest=""]=match;
+  const name=first || last;
+  const entries=chartEvents.filter(e=>!e.shaded && e.period[0]===e.period[1] && (!name || e.label.toLowerCase()===name.toLowerCase()));
+  const event=entries.length===1 ? entries[0] : !name && entries.includes(recentEventLine) ? recentEventLine : null;
+  const fail=error=>({error,keepChart:true});
+  if (!entries.length) return /^move$/i.test(verb)?undefined:fail("No matching event line. Add an event with a month and a label first.");
+  if (!event) return fail('Specify the event by name, for example: Make the “Peak” event line red.');
+  if (!rest && /^edit$/i.test(verb)) {openEventEditor(event);return {message:"Editing "+event.label+".",keepChart:true};}
+  const isLabel=/label|text/i.test(part || "");
+  const value=rest.replace(/^(?:(?:colou?r|style|width|size|font size|thickness|position|text) )?(?:to |as |is )?/i,"").trim();
+  const position=isLabel && value.match(/^(?:the )?(top|bottom)$/i);
+  if (position) return editEvent(event,{position:position[1].toLowerCase()});
+  if (/^move$/i.test(verb)) {
+    const date=ChartCommands.eventPeriod(value)?.[0];
+    if (!date && !name && !/^to /i.test(rest)) return;
+    return date?editEvent(event,{period:[date,date]}):fail("Choose a month, such as May 2020.");
+  }
+  if (/^(rename|relabel)$/i.test(verb) || (isLabel && /^(?:text )?to /i.test(rest) && !ChartCommands.commandColor(value)))
+    return editEvent(event,{label:value.replace(/^["“]|["”]$/g,"")});
+  const size=value.match(/^(\d+(?:\.\d+)?)\s*(?:px|pixels?|points?)?$/i);
+  if (size) return editEvent(event,{[isLabel?"fontSize":"width"]:Number(size[1])});
+  if (/^(bigger|larger|smaller|thicker|thinner)$/i.test(value)) {
+    const delta=/smaller|thinner/i.test(value)?-1:1;
+    return editEvent(event,isLabel?{fontSize:(event.fontSize || 12)+2*delta}:{width:(event.width || 1)+delta});
+  }
+  const style=!isLabel && value.match(/\b(solid|dashed|dotted)\b/i);
+  const colorText=style?value.replace(style[0],"").replace(/\band\b/i,"").trim():value;
+  const color=colorText && ChartCommands.commandColor(colorText);
+  if (colorText && !color) return fail('Try “Make the event line red” or “Rename the event to Peak”.');
+  if (style || color) return editEvent(event,{...(style?{style:style[1].toLowerCase()}:{}),...(color?{[isLabel?"labelColor":"color"]:color}:{})});
+}
+
 function renderChartEvents() {
   const list=$("chart-event-legend");
   if (!list) return;
@@ -8351,16 +8462,24 @@ function renderChartEvents() {
   list.hidden=!chartEvents.length;
   for (const [i,event] of chartEvents.entries()) {
     const item=document.createElement("li");
-    const label=document.createElement("span");
+    const editable=!event.shaded && event.period[0]===event.period[1];
+    const label=document.createElement(editable?"button":"span");
+    if (editable) {
+      label.type="button";
+      label.setAttribute("aria-label","Edit event "+event.label);
+      label.onclick=()=>openEventEditor(event);
+    }
     label.textContent=event.label+" · "+eventPeriodLabel(event.period);
     const remove=document.createElement("button");
     remove.type="button";
     remove.textContent="×";
     remove.setAttribute("aria-label","Remove event "+event.label);
     remove.onclick=()=>{
+      const before=captureChartEdit();
       chartEvents.splice(i,1);
       draw();
-      (list.querySelector("button") || document.querySelector(".chart-commands > summary")).focus({preventScroll:true});
+      rememberChartEdit(before);
+      (list.querySelector("button") || $("chart-command")).focus({preventScroll:true});
     };
     item.append(label,remove);
     list.append(item);
@@ -14662,6 +14781,8 @@ function cpsLaborRequest(input,current,catalog) {
 
 async function runChartRequest(input,prepared) {
   if (!chartGenie || typeof input!=="string") return dispatchChartRequest(input,prepared);
+  const eventEdit=eventEditRequest(input);
+  if (eventEdit) return eventEdit;
   const text=requestWording(input);
   const agePlan=attainmentShareRequest(text,selected) || ageParticipationRequest(text,selected) || cpsLaborRequest(text,selected,data?.series);
   if (agePlan && data && !prepared?.addToChart && !prepared?.analysis)
@@ -16925,6 +17046,9 @@ function initChartCommands() {
       helpOption("Go back to January 2020","Start"),
       helpOption("Add recession bars","Recession bars"),
       helpOption("Add an event in March 2020 labeled Early pandemic","Add an event"),
+      helpOption("Edit the event line","Edit event"),
+      helpOption("Rename the event to LABEL","Rename event"),
+      helpOption("Make the event line blue","Event line color"),
       helpOption("Shade from March 2020 to June 2020 and label it Early pandemic","Shade"),
     ]],
     ["Chart style",[

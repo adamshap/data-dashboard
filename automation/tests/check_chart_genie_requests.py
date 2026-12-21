@@ -1668,6 +1668,55 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Wrong breakdown after inflation breadth", failure
             if issue := check_contribution_hover(page, ["Core PCE","Supply-driven","Demand-driven","Ambiguous"]):
                 return issue
+    if not problem and case.get("checkEventMarker"):
+        def marker_command(text):
+            field=page.locator("#chart-command")
+            field.fill(text)
+            field.press("Enter")
+            page.wait_for_function("document.querySelector('#chart-command').value==='' && !document.querySelector('#chart-command').readOnly",timeout=7000)
+        def click_event(label):
+            point=page.evaluate("""label=>{
+                const hit=chart.eventHits[0], b=hit.box;
+                return label ? {x:(b.left+b.right)/2,y:(b.top+b.bottom)/2} :
+                    {x:hit.x,y:(chart.chartArea.top+chart.chartArea.bottom)/2};
+            }""",label)
+            page.locator("#chart").click(position=point,timeout=5000)
+            page.locator(".event-editor[open]").wait_for(timeout=4000)
+        if not page.evaluate("""chartEvents[0].style==='solid' && chartEvents[0].color===ChartCommands.commandColor('red')"""):
+            return "miss","Event line command failed",None
+        click_event(False)
+        editor=page.locator(".event-editor")
+        editor.locator("input[name=label]").fill("Shutdown")
+        editor.locator("input[name=date]").fill("2020-04")
+        editor.locator("select[name=style]").select_option("dotted")
+        editor.locator("input[name=width]").fill("3")
+        editor.get_by_role("button",name="Apply changes").click()
+        if not page.evaluate("""chartEvents[0].label==='Shutdown' && chartEvents[0].style==='dotted' &&
+                chartEvents[0].period[0]==='2020-04' && chartEvents[0].width===3"""):
+            return "miss","Event editor did not apply changes",None
+        click_event(True)
+        editor.locator("input[name=label]").fill("Discard me")
+        page.keyboard.press("Escape")
+        marker_command("Make the event label blue")
+        marker_command("Set the event label size to 18")
+        if not page.evaluate("""chartEvents[0].label==='Shutdown' && chartEvents[0].fontSize===18 &&
+                chartEvents[0].labelColor===ChartCommands.commandColor('blue')"""):
+            return "miss","Event label commands or cancel failed",page.evaluate("chartEvents")
+        marker_command("Undo")
+        if page.evaluate("chartEvents[0].fontSize===18"):
+            return "miss","Could not undo event style",None
+        marker_command("Move the event label to the bottom")
+        marker_command("Move the event line to May 2020")
+        if not page.evaluate("""chartEvents[0].period[0]==='2020-05' &&
+                chart.eventHits[0].box.top>chart.chartArea.top+chart.chartArea.height/2"""):
+            return "miss","Event date or label position did not update",None
+        marker_command("Add an event in January 2022 labeled Peak")
+        marker_command('Rename the "Shutdown" event to Early pandemic')
+        if not page.evaluate("""chartEvents.length===2 && chartEvents[0].label==='Early pandemic' &&
+                chartEvents[1].label==='Peak'"""):
+            return "miss","Named edit changed the wrong event",page.evaluate("chartEvents")
+        if not page.evaluate("""async ()=>(await createChartPNG()).size>1000"""):
+            return "miss","Empty event chart PNG",None
     if not problem and case.get("checkJobFlows"):
         grid=page.locator("#flow-grid")
         picker=page.locator("#flow-measure")
