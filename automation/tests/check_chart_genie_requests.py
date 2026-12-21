@@ -960,6 +960,8 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-heading details[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if case.get("calculatorIntro") and page.locator("#cp-intro-text").inner_text()!=case["calculatorIntro"]:
+            return "miss", "Wrong calculator introduction", None
         if case.get("calculatorTitle") and page.locator("#cp-title").inner_text()!=case["calculatorTitle"]:
             return "miss", "Wrong calculator title", None
         if controls := case.get("briefingControls"):
@@ -975,7 +977,7 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Expected only the measure and time horizon", None
             breakdown = path.locator("#cp-break-title").text_content()
             disclosures = [title.format(breakdown=breakdown) for title in case["pathDisclosures"]]
-            if path.locator("summary:visible").all_text_contents() != disclosures or path.locator("table:visible, p:visible, details[open]").count():
+            if path.locator("summary:visible").all_text_contents() != disclosures or path.locator("table:visible, p:visible:not(#cp-intro-text), details[open]").count():
                 return "miss", "The calculator should start with details tucked away", None
             if path.locator("#cp-method, #cp-explain, #cp-sample").count() or "How we get to 2%" in path.text_content():
                 return "miss", "Unexpected methodology section in the inflation path calculator", None

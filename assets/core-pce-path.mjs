@@ -191,6 +191,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   root.setAttribute("aria-labelledby","cp-title");
   root.innerHTML=`
     <header><h3 id="cp-title">Inflation path to 2% calculator</h3><button type="button" id="cp-close">Back to chart</button></header>
+    <p id="cp-intro-text">Assess how each category could help inflation reach the 2% target.</p>
     <p id="cp-error" role="status" hidden>The selected index is missing rates or weights for this release.</p>
     <div class="cp-controls cp-intro">${choice("measure")}${choice("horizon")}</div>
     <div id="cp-main">

@@ -2339,6 +2339,7 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 .cp-controls {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 16px}
 .cp-controls label,.cp-controls>div {display:grid;gap:4px;min-width:0;align-content:start;color:#425e74}
 .cp-controls select {width:100%;max-width:100%;min-width:0;font-size:16px;margin:0;padding:7px}
+#cp-intro-text {margin:6px 0 14px;font-size:16px;color:var(--cp-secondary);line-height:1.4}
 .cp-intro {grid-template-columns:repeat(2,minmax(0,1fr));max-width:970px;align-items:end;margin:14px auto 0}
 .cp-actions {display:flex;flex-wrap:wrap;gap:8px 22px;border-top:1px solid #dce5eb;padding-top:10px}
 .cp-actions>details {min-width:0}
