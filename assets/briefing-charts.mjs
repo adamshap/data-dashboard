@@ -37,8 +37,12 @@ function normalizedRequest(text) {
     .replace(/\bthru\b/g,"through");
 }
 function benchmarkMatch(q) {
-  return q.match(new RegExp(yearRange+"\\s+(?:average|avg|mean|baseline|benchmark)\\b"))
-    || q.match(new RegExp("\\b(?:baseline|benchmark|average|avg|vs\\.?|v\\.)\\s+(?:(?:of|to|is)\\s+)?"+yearRange+"(?![\\d-])"));
+  const suffix=q.match(new RegExp(yearRange+"\\s+(?:average|avg|mean|baseline|benchmark)\\b"));
+  const prefix=q.match(new RegExp("\\b(?:baseline|benchmark|average|avg|vs\\.?|v\\.)\\s+(?:(?:of|to|is)\\s+)?"+yearRange+"(?![\\d-])"));
+  // In "2020-04 benchmark 2016-2019" the ISO month belongs to the chart.
+  if (prefix && suffix && /^\d{4}-(?:0[1-9]|1[0-2])\s/.test(suffix[0]) &&
+      prefix.index===suffix.index+suffix[0].search(/[a-z]/)) return prefix;
+  return suffix || prefix;
 }
 
 export function parse(text, previous) {

@@ -3606,8 +3606,11 @@ function barAtClick(instance,event) {
   for (const meta of instance.getSortedVisibleDatasetMetas()) {
     if (meta.type!=="bar") continue;
     const dataset=instance.data.datasets[meta.index];
-    if (meta.data.some((bar,i)=>Number.isFinite(dataset.data[i]) && bar.y!==bar.base &&
-        bar.inRange(event.x,event.y,false))) return dataset;
+    if (meta.data.some((bar,i)=>{
+      const v=dataset.data[i];
+      const valid=Number.isFinite(v) || (Array.isArray(v) && v.length===2 && v.every(Number.isFinite));
+      return valid && bar.y!==bar.base && bar.inRange(event.x,event.y,false);
+    })) return dataset;
   }
 }
 function drawBriefing() {
@@ -4152,17 +4155,28 @@ function inflationRateGroup(series) {
 function timingSeriesIds(scope) {
   return ["total",...timingMonths].map(key=>"timing_"+scope.toLowerCase()+"_"+key);
 }
+// Only a horizontal reference can be reused without fitting the new series.
+function replaceStackAnalysis(range,total) {
+  const references=range ? chartAnalysis.filter(line=>line.kind==="reference" &&
+    (selected.includes(line.ids[0]) || (total && line.sourceUnit==="percent")))
+    .map(line=>selected.includes(line.ids[0]) ? line : {...line,ids:[total]}) : [];
+  chartAnalysis.splice(0,chartAnalysis.length,...references);
+}
 async function showInflationTiming(scope,initial=false,range,comparisons=[]) {
   const ids=timingSeriesIds(scope);
-  const next=[...new Set([...ids,...comparisons])];
+  const previous=range && chartSeries().find(s=>s.timing_scope)?.timing_scope;
+  const prior=previous ? timingSeriesIds(previous) : [];
+  const order=selected.filter(id=>prior.includes(id)).map(id=>ids[prior.indexOf(id)]);
+  const next=[...new Set([...(order.length===ids.length ? order : ids),...comparisons])];
   if (seriesWithIds(ids).length!==ids.length ||
       !await changeSelection(next,{newChart:!range,standalone:initial,deferRender:true}))
     return {error:"Could not load the 12-month inflation breakdown.",keepChart:true};
-  chartAnalysis.length=0;
+  replaceStackAnalysis(range,ids[0]);
   const palette=["#172f47",...timingColors];
   ids.forEach((id,i)=>{
     chartRates[id]="reported";
-    chartStyles[id]={type:i?"bar":"line",color:palette[i]};
+    const style=prior.length ? chartStyles[prior[i]] : null;
+    chartStyles[id]={type:i?"bar":"line",color:palette[i],...style};
     chartAxes[id]="left";
   });
   contributionStack={key:ids.slice(1).sort().join(","),enabled:true};
@@ -4244,7 +4258,7 @@ function syncStackAverage(datasets,items,rate,dates) {
     draw();
     rememberChartEdit(before);
   },()=>({
-    dates:data.dates,labels:dates.map(d=>d.d),quarterly:quarterlyChart(),
+    dates:data.dates,labels:dates.map(d=>d.d),quarterly:quarterlyChart(),bounds:chartYBounds[bars[0].yAxisID],
     parts:bars.map(d=>{
       const series=items.find(s=>s.id===d.seriesId);
       return {...d,color:d.borderColor,history:chartValuesFor(series,rate)};
@@ -5920,22 +5934,24 @@ function saveChartCSV(rows,suffix="chart") {
 };
 function chartTitle() {
   if (chartText.title) return chartText.title;
+  // An interactive chart can cover a saved time series until the user goes back.
+  if (typeof briefingView!=="undefined" && briefingView) return briefingView.model.title;
+  if (displayedScatter) return displayedScatter.title;
   if (selected.length===1 && selected[0].startsWith("above_") && !briefingView && !scatterView) {
     const item=data.series.find(s=>s.id===selected[0]);
     if (item) return item.name+" · "+legendRateLabel(item,"series");
   }
-  const bands=selected.length===6 && selected[0].match(/^bands_(core_)?(cpi|pce)_(weighted|equal)_[0-5]$/);
+  const bands=selected[0]?.match(/^bands_(core_)?(cpi|pce)_(weighted|equal)_[0-5]$/);
   if (bands && selected.every(id=>id.startsWith(bands[0].slice(0,-1))))
     return (bands[1]?"Core ":"")+bands[2].toUpperCase()+" inflation breadth · "+
-      (bands[3]==="equal"?"equal weighted":"expenditure weighted");
+      (bands[3]==="equal"?"equal weighted":"expenditure weighted")+
+      (selected.length===inflationBandColors.length?"":" · selected bands");
   if (chartText.sfFed && !briefingView && !chartAnalysis.length && selected.length &&
       selected.every(id=>["cpi","core_cpi","headline","core"].includes(id) &&
         selectedSeriesRate(data.series.find(s=>s.id===id),$("rate").value)==="year")) {
     const family=selected.every(id=>id.includes("cpi"))?"CPI":selected.every(id=>!id.includes("cpi"))?"PCE":"CPI and PCE";
     return "12-month "+(selected.every(id=>id.startsWith("core"))?"core ":"")+family+" inflation";
   }
-  if (typeof briefingView!=="undefined" && briefingView) return briefingView.model.title;
-  if (displayedScatter) return displayedScatter.title;
   const items=selected.map(id=>data.series.find(s=>s.id===id));
   if (typeof chartGenie!=="undefined" && chartGenie && !chartAnalysis.length) {
     const ids=items.map(item=>item.id);
@@ -5972,8 +5988,10 @@ function chartTitle() {
   }
   const timing=items.find(s=>s.timing_scope)?.timing_scope;
   if (timing) return contributionBreakdowns[timing].label+" · 12-month inflation stacked by horizon";
-  if (contributionScopes.size===1)
-    return contributionBreakdowns[[...contributionScopes][0]].label+" Inflation Contributions";
+  // Band stacks have a contribution scope but no category breakdown. This
+  // also applies when a line has been added to a subset of the bands.
+  const breakdown=contributionScopes.size===1 && contributionBreakdowns[[...contributionScopes][0]];
+  if (breakdown) return breakdown.label+" Inflation Contributions";
   if (items.every(s=>s.measure_type === "probability")) return "Price Pressures Measure";
   if (items.every(s=>s.measure_type === "breadth")) return "Inflation Breadth";
   if (items.every(s=>s.measure_type === "expectation")) return "Inflation Expectations";
@@ -10240,7 +10258,7 @@ async function showContributions(command,intent,interactiveRange,comparisons=[])
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
   if (!await changeSelection(next,{newChart:intent==="replace" && !interactiveRange,deferRender:true})) return {error:"Could not load the requested contributions."};
-  if (intent==="replace") chartAnalysis.length=0;
+  if (intent==="replace") replaceStackAnalysis(interactiveRange,defaultLines[0]);
   for (const id of [...defaultLines,...partIds]) {
     chartRates[id]=rate;
     chartAxes[id]="left";
@@ -11675,7 +11693,7 @@ async function pathCommand(input,prepared) {
     delete base.styles;delete base.title;delete base.bounds;delete base.titleSizes;
   }
   const labels=directSeriesLabelRequest(input) ||
-    (/^(?:label|show labels for) (?:the |all )?(?:paths|lines|series)$/.test(q) ? "direct" :
+    (/^(?:(?:label|labels for) (?:the |all )?(?:paths|lines|series)|(?:line|path|series) labels)$/.test(q) ? "direct" :
      /^(?:hide|remove|turn off) (?:the )?(?:(?:series|path|line|direct|on chart) )?labels$/.test(q) ? "legend" : null);
   if (labels) return {...treasuryCurveQuery,directLabels:labels==="direct"};
   if (/^(?:over time|history)$/.test(q)) return {...base,history:true};
@@ -11700,8 +11718,14 @@ function pathStyleButtons() {
   $("path-dates").querySelectorAll("span input").forEach((date,i)=>{
     date.style.borderLeft="4px solid "+datasets[i+1].borderColor;
   });
-  const labels=datasets.filter(d=>!d.hidden).map(d=>d.label);
-  canvas.setAttribute("aria-label",$("treasury-curve-title").textContent+" · "+labels.join(", "));
+  const visible=datasets.filter(d=>!d.hidden);
+  const sources=[];
+  if (visible.some(d=>!d.pathMarker)) sources.push('Expected average short-term rates from Treasury yields, with the term premium removed. '+
+    '<a href="https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" target="_blank" rel="noopener">New York Fed ACM model</a>');
+  if (visible.some(d=>d.pathKey===2)) sources.push('<a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener">Effective fed funds rate</a>');
+  if (visible.some(d=>d.pathKey===3)) sources.push('<a href="https://fred.stlouisfed.org/series/FEDTARMD" target="_blank" rel="noopener">FOMC year-end medians</a>');
+  $("treasury-curve-source").innerHTML=sources.join(" · ");
+  canvas.setAttribute("aria-label",$("treasury-curve-title").textContent+" · "+visible.map(d=>d.label).join(", "));
   datasets.forEach((line,i)=>{
     if (line.hidden) return;
     const button=document.createElement("button");
@@ -12081,10 +12105,6 @@ async function showImpliedPath(query) {
   $("path-labels").checked=direct;
   pathDateControls(query,daily,previous);
   $("treasury-curve-title").textContent=query.title || title;
-  $("treasury-curve-source").innerHTML='Expected average short-term rates from Treasury yields, with the term premium removed. '+
-    '<a href="https://www.newyorkfed.org/research/data_indicators/term-premia-tabs" target="_blank" rel="noopener">New York Fed ACM model</a>'+
-    (history?"":' · <a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener">Effective fed funds rate</a>')+
-    (sep?' · <a href="https://fred.stlouisfed.org/series/FEDTARMD" target="_blank" rel="noopener">FOMC year-end medians</a>':"");
   const canvas=$("treasury-curve-canvas");
   treasuryCurveChart?.destroy();
   Chart.Interaction.modes.treasuryStep=pathStepHit;
@@ -14432,6 +14452,30 @@ const flowSeries={
 };
 const flowLabel=code=>code[0]+" → "+code[1];
 const flowId=(code,measure)=>flowSeries[code]+(measure==="rate"?"_rate":"");
+function breadthThresholdNotice() {
+  return {error:"Available inflation share thresholds are 2%, 3%, 4% and 6%.",
+    clarification:true,keepChart:true,noSuggestions:true};
+}
+async function editInflationBreadth(input) {
+  if (!$("inflation-bands") || $("inflation-bands").hidden || chartAnalysis.length || $("band-view").disabled) return;
+  const text=input.trim().toLowerCase().replace(/[.!?]$/,"");
+  const cut=text.match(/^(?:(?:change|set) (?:the )?(?:threshold|cutoff) to |above |use )(\d+(?:\.\d+)?)\s*(?:%|percent)(?: instead)?$/);
+  const key=text.match(/^(?:switch to|use) ((?:core )?(?:pce|cpi))(?: instead)?$/)?.[1] ||
+    text.match(/^(?:switch to|show|use) (equal weights?|(?:expenditure|spending) weights?|bands|contributions|share above)(?: instead)?$/)?.[1];
+  if (!cut && !key) return;
+  if (cut && ![2,3,4,6].includes(Number(cut[1]))) return breadthThresholdNotice();
+  const range=chartViewSnapshot().range;
+  if (cut) {
+    $("band-cut").value=String(Number(cut[1]));
+    $("band-view").value="above";
+  } else if (key.endsWith("cpi") || key.endsWith("pce")) $("band-index").value=key.replace(" ","_");
+  else if (key.includes("weight")) $("band-weight").value=key.startsWith("equal")?"equal":"weighted";
+  else $("band-view").value=key==="share above"?"above":"bands";
+  const result=await inflationBandsPreset(false,range);
+  if (result.error) syncInflationBands();
+  return {...result,keepDateRange:true};
+}
+
 function syncInflationBands() {
   const panel=$("inflation-bands");
   if (!panel) return;
@@ -14574,8 +14618,9 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
   const latest=snapshot.dates.findLastIndex((_,i)=>series.every(s=>Number.isFinite(s.rates.reported[i])));
   if (latest<0) return {error:"No common month for the nine flows.",keepChart:true};
   const rate=measure==="rate";
+  const period=range && !range.followLatest ? [range.start,range.end] : undefined;
   const renderFlows=()=>{
-    restoreInflationRange(range);
+    if (!period) restoreInflationRange(range);
     panel.flowCodes=new Map(entries);
     panel.shortLabels=new Map(entries.map(([id,c])=>[id,flowLabel(c)]));
     panel.hidden=false;
@@ -14623,9 +14668,9 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
     };
   };
   if (controlsOnly) {renderFlows();return {};}
-  const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"},renderFlows);
+  const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line",period},renderFlows);
   if (!result.error) {
-    result.message=jobFlowCaption(codes);
+    result.message=jobFlowCaption(codes)+(result.dateWindow?.notice ? ". "+result.dateWindow.notice : "");
     document.querySelector(".chart-commands .command-result").textContent=result.message;
   }
   return result;
@@ -14678,6 +14723,7 @@ async function laborOutcomesPreset(reset=false,changedState,saved,range) {
     panel.onchange=async event=>{
       const before=captureChartEdit();
       const list=picker.querySelector("fieldset");
+      const box=event.target.type==="checkbox" && event.target===document.activeElement ? event.target : null;
       measure.disabled=compare.disabled=within.disabled=list.disabled=true;
       try {
         const reply=await laborOutcomesPreset(false,event.target.type==="checkbox"?event.target:null,null,before?.range);
@@ -14688,7 +14734,11 @@ async function laborOutcomesPreset(reset=false,changedState,saved,range) {
           picker.sync(picker.codes);
         } else rememberChartEdit(before);
         document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
-      } finally {measure.disabled=compare.disabled=within.disabled=list.disabled=false;}
+      } finally {
+        measure.disabled=compare.disabled=within.disabled=list.disabled=false;
+        if (box && document.activeElement===document.body && picker.querySelector("details").open)
+          (box.disabled ? picker.querySelector("input[type=search]") : box).focus({preventScroll:true});
+      }
     };
   };
   if (saved) {renderLabor();return {};}
@@ -14985,7 +15035,12 @@ async function customInflationPreset(savedBasket) {
         exclude:groups.map(group=>group.text).join(", ")};
       if (ids.length>1 && ids.some(id=>next.nodes.get(id).single))
         reply={error:"This CPI group has no published overlap detail. Clear other exclusions to use it alone."};
-      else if (target==="cpi") reply=await showCpiBasket(command);
+      else if (target==="cpi") {
+        // Validate the requested window before replacing the chart. A category
+        // with data today may not have CPI weights for those historical dates.
+        if (range && !range.followLatest) command.period=[range.start,range.end];
+        reply=await showCpiBasket(command);
+      }
       else if (ids.length) reply=await showPceBasket(command);
       else reply=await showBriefingChart({action:"briefingChart",broadTopics:["headline"],rate:frequency,type:"line"});
       if (!reply.error) {
@@ -16008,6 +16063,8 @@ async function readChartCommand(input,prepared) {
     if(axis)return runChartCommandOnce(input,axis);
   }
   if (chartGenie && input && prepared?.action!=="chartText") {
+    const breadthEdit=await editInflationBreadth(input);
+    if (breadthEdit) return breadthEdit;
     if (!$("inflation-bands").hidden && $("band-view").value==="above" &&
         /^(?:monthly|m\/m|mom|year[ -]over[ -]year|y\/y|yoy)[.!?]?$/i.test(input.trim())) {
       // Switch the inflation horizon, not the growth rate of the share itself.
@@ -16019,10 +16076,26 @@ async function readChartCommand(input,prepared) {
     if (/\b(?:pce|cpi|core|headline|inflation|breadth|categories|components|widespread|broad|consumer price index|personal consumption expenditures?|consumer spending)\b/i.test(input)) {
       if (/\b(?:above|over|higher|hotter|exceed\w*|faster|greater|more)\b|>/i.test(input) &&
           /\b(?:share|fraction|proportion|portion|percentage|percent|breadth|how much)\b|%/i.test(input)) {
-        const subject=input.replace(/\s+(?:based on |using )?(?:annualized )?monthly(?: inflation)?[.?!]?\s*$/i,"");
-        const share=subject!==input ? await interpretChartGenie(subject) : prepared || await interpretChartGenie(input);
-        if (share?.action==="range" && share.series?.startsWith("[above_"))
-          return runChartCommandOnce("",subject===input ? share : {...share,rate:"monthly"});
+        // Reuse the parser's range handling for both fixed dates and rolling
+        // windows. A bare share phrase sometimes needs the explicit chart verb.
+        let parsed=prepared || await interpretChartGenie(input);
+        if (!parsed && /\b(?:last|past|previous|trailing|most recent)\b/i.test(input))
+          parsed=await interpretChartGenie("show "+input);
+        const dated=parsed?.action==="range" && (parsed.period || parsed.months) && typeof parsed.series==="string";
+        const raw=dated ? parsed.series : input;
+        const subject=raw.replace(/\s+(?:(?:based on |using )?(?:annualized )?(?:monthly|m\/m|mom|month[ -]over[ -]month)(?: inflation)?|on a monthly basis)[.?!]?\s*$/i,"");
+        const needsLookup=(dated && !raw.startsWith("[above_")) || subject!==raw;
+        const share=needsLookup ? await interpretChartGenie(subject) : parsed;
+        if (share?.action==="range" && share.series?.startsWith("[above_")) {
+          const rate=subject!==raw ? "monthly" : share.rate;
+          return runChartCommandOnce("",{...(dated ? parsed : {}),...share,rate});
+        }
+        // Only intercept unsupported cutoffs if the rest names an actual share.
+        const cutoff=subject.match(/(?:\b(?:above|over|exceeding|(?:higher|greater|more|faster|hotter) than)\s+|>\s*)(\d+(?:\.\d+)?)\s*(?:%|percent\b)[.?!]?\s*$/i);
+        if (cutoff && ![2,3,4,6].includes(Number(cutoff[1]))) {
+          const probe=await interpretChartGenie(subject.slice(0,cutoff.index).trimEnd()+" above 2%");
+          if (probe?.series?.startsWith("[above_")) return breadthThresholdNotice();
+        }
       }
       const measure=inflationMeasureRequest(input);
       if (measure) return runChartCommandOnce("",measure);
@@ -16977,6 +17050,22 @@ async function executeChartCommand(input,prepared,proof={}) {
     const series=findCommandSeries(input,data.series);
     if (series.error) return series.candidates?.length ? series : {error:"I didn’t recognize that request.",suggestions:series.suggestions};
     command={action:"range",series:input};
+  }
+  // A stack often has a total line before its bars. Ordinals with an
+  // explicit type count only that type, in the order actually drawn.
+  if (["color","linePattern","deselect","style","axis","labelSeries"].includes(command.action) &&
+      ChartCommands.plottedPosition(command.series,selected.length)!==undefined && stackedChartDatasets().length) {
+    const typed=input.match(/\b(?:first|second|third|fourth|fifth|last|final|[1-5](?:st|nd|rd|th)?)\s+(bar|line)s?\b/i);
+    if (typed) {
+      const kind=typed[1].toLowerCase();
+      const targets=plottedStyleTargets().filter(t=>t.dataset.type===kind);
+      const target=targets[ChartCommands.plottedPosition(command.series,targets.length)];
+      if (!target) return {error:"There is no plotted "+kind+" at that position.",keepChart:true};
+      if (target.id) command={...command,series:"["+target.id+"]"};
+      proof.command=command;
+      if (command.action!=="style") return applyPlotStyleRequest(command,target);
+      if (target.analysis) return applyAnalysisSeriesCommand(command,chartAnalysis.indexOf(target.analysis));
+    }
   }
   proof.command=command;
   if (command.action==="style" && command.series) {

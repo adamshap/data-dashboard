@@ -118,9 +118,19 @@ const StackAverage=(()=>{
     toggle.onchange=()=>change({...state,enabled:toggle.checked});
     notice.hidden=true;
     if (!state.enabled) return;
-    const {dates:all,parts,labels,quarterly}=input();
+    const {dates:all,parts,labels,quarterly,bounds}=input();
     const {first,last,count,expected,comparison}=compare(all,parts,state,labels,quarterly);
     controls(state,first,last,change);
+    // A fixed chart scale is a deliberate zoom. The side stacks have their own
+    // drawing area, so Chart.js cannot clip them to the historical plot for us.
+    if (comparison && bounds && ["latest","average"].some(key=>{
+      const {min,max}=limits(comparison,key);
+      return min<bounds.min || max>bounds.max;
+    })) {
+      notice.textContent="Widen the y-axis range to show both comparison bars.";
+      notice.hidden=false;
+      return;
+    }
     const unit=quarterly?"quarters":"months";
     notice.textContent=!count ? "No complete "+unit+" in this period. Choose different dates." :
       !comparison ? "No complete stack in the displayed range." :

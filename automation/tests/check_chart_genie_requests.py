@@ -361,7 +361,10 @@ def check_view_resume(page, kind):
 
 def check_bar_width(page):
     bars = """() => chart.getSortedVisibleDatasetMetas().filter(m=>m.type==='bar').map(m=>{
-        const b=m.data.filter((p,i)=>Number.isFinite(chart.data.datasets[m.index].data[i]) && !p.skip)
+        const b=m.data.filter((p,i)=>{
+            const v=chart.data.datasets[m.index].data[i];
+            return !p.skip && (Number.isFinite(v) || (Array.isArray(v) && v.length===2 && v.every(Number.isFinite)));
+        })
             .sort((a,b)=>Math.abs(b.y-b.base)-Math.abs(a.y-a.base))[0];
         return {x:b.x,y:(b.y+b.base)/2,width:b.width};
     })"""
@@ -641,6 +644,67 @@ def check_published_pce_basket_rate(page, rate, *, reopen=False):
         return "Custom inflation offers index levels that its rate control cannot represent"
 
 
+def check_stack_edit_sweep(page, mode):
+    ev=page.evaluate
+    def edit(command):
+        return ev(SNAPSHOT, command)
+    def select(field,value):
+        page.locator("#contribution-"+field).select_option(value)
+        page.wait_for_function("!$('contribution-index').disabled")
+    def undo():
+        ev("async()=>await undoChartEdit()")
+    rows="chart.data.datasets.map(d=>[d.seriesId,d.type,d.borderColor])"
+    if mode == "breadth":
+        initial = ev(rows)
+        for command, position in [("remove the second bar", 1), ("remove the last bar", 5)]:
+            result = edit(command)
+            assert not result.get("error") and "PCE inflation breadth" in result["title"], result.get("error")
+            assert [r[0] for r in ev(rows)] == [r[0] for j, r in enumerate(initial) if j != position]
+            assert ev("async()=> (await createChartPNG()).size > 0")
+            undo()
+            assert ev(rows) == initial and page.locator("#band-index").is_visible()
+        return
+    select("index","CPI")
+    select("basket","Core")
+    if mode=="typed":
+        initial=ev(rows)
+        first=next(row[0] for row in initial if row[1]=="bar")
+        edit("make the first bar purple")
+        expected=[[i,t,"#6974a0" if i==first else c] for i,t,c in initial]
+        assert ev(rows)==expected, ("wrong bar colored",ev(rows))
+        undo()
+        assert ev(rows)==initial
+        edit("make the second line dashed")
+        assert ev(rows)==initial, "nonexistent second line mutated a bar"
+        edit("remove the first bar")
+        assert ev("selected.includes("+repr(initial[0][0])+") && !selected.includes("+repr(first)+")")
+        undo()
+        assert ev(rows)==initial
+    elif mode=="reference":
+        edit("add a horizontal line at 2%")
+        visible="""chart.data.datasets.some(d=>d.isAnalysis && d.seriesId===selected[0] &&
+            d.data.some(v=>v===2) && d.data.every(v=>v==null||v===2))"""
+        assert ev(visible), "setup did not show 2% reference"
+        select("index","PCE")
+        assert ev(visible), "index dropped reference"
+        select("basket","Headline")
+        assert ev(visible), "measure dropped reference"
+        undo()
+        assert ev(visible) and ev("$('contribution-basket').value==='Core'")
+    elif mode=="order":
+        edit("reverse the stack")
+        edit("make the first line purple")
+        state="chart.data.datasets.map(d=>[d.seriesId.split('_').at(-1),d.borderColor])"
+        before=ev(state)
+        assert [x[0] for x in before]==["total","10","7","4","1"] and before[0][1]=="#6974a0"
+        select("basket","Headline")
+        assert ev(state)==before, "measure reset horizon order or colors"
+        select("index","PCE")
+        assert ev(state)==before
+        undo()
+        assert ev(state)==before
+
+
 def check_stack_average(page, spec):
     toggle = page.locator("#stack-show")
     if not toggle.is_visible() or toggle.is_checked():
@@ -670,6 +734,17 @@ def check_stack_average(page, spec):
 
     if not correct(spec["start"], spec["end"]):
         return "Stack labels or common-sample averages do not match the underlying series"
+    if bounds := spec.get("clippedAxis"):
+        if not page.evaluate("""([min,max])=>{
+            const result=setChartYAxisBounds({axis:"left",min,max});
+            return !result.error && chart.scales.y.min===min && chart.scales.y.max===max &&
+                !chart.data.stackAverage && $("stack-readings").hidden && !$("stack-notice").hidden &&
+                $("stack-notice").textContent.includes("axis") && $("stack-show").checked;
+        }""", bounds):
+            return "A fixed scale must not paint the comparison bars over the date labels"
+        page.evaluate('setChartYAxisBounds({axis:"left",reset:true})')
+        if page.locator("#stack-notice").is_visible() or not correct(spec["start"], spec["end"]):
+            return "The comparison did not return after resetting the y-axis"
     label = page.locator("#stack-readings button").last
     label.click()
     if label.get_attribute("aria-pressed") != "true":
@@ -710,6 +785,54 @@ def check_stack_average(page, spec):
     toggle.uncheck()
     if page.locator("#stack-readings").is_visible() or page.evaluate("!!chart.data.stackAverage"):
         return "Disabling the average left comparison labels on the chart"
+
+
+def check_fixed_cpi_basket_window(page):
+    def ready():
+        page.wait_for_function("!$('inflation-builder').busy && !$('inflation-builder').hidden")
+
+    def cars():
+        page.locator("#basket-choices summary").click()
+        page.locator('#basket-tree input[value="cpi_detail_seta02"]').first.click()
+        ready()
+
+    ready()
+    page.locator("#basket-index").select_option("cpi")
+    ready()
+    page.evaluate("() => runChartCommand('from 1980 to 1989')")
+    snapshot = """() => JSON.stringify([$('start').value,$('end').value,chartAnalysis,chart.data.datasets.map(d=>d.data)])"""
+    before = page.evaluate(snapshot)
+    if not page.evaluate("""$('start').value==='1980-01' && $('end').value==='1989-12' &&
+            chart.data.datasets[0].data.filter(Number.isFinite).length===120"""):
+        return "Could not establish the historical CPI window"
+    cars()
+    if (before != page.evaluate(snapshot) or page.locator("#basket-chips button").count()
+            or "no weighted CPI data" not in page.locator("#basket-warning").inner_text()):
+        return "Unavailable CPI exclusion must retain all 120 points and dates, reject the chip and explain why"
+    page.locator("#basket-done").click()
+    page.evaluate("() => runChartCommand('from 2018 to 2019')")
+    cars()
+    page.locator("#basket-done").click()
+    page.locator("#basket-rate").select_option("six")
+    ready()
+    if not page.evaluate("""() => {
+        const values=data.series.find(s=>s.id==='cpi_detail_seta02').rates.exclusion_six;
+        const points=chart.data.datasets[0]?.data;
+        return !$('basket-warning').textContent && $('start').value==='2018-01' && $('end').value==='2019-12' &&
+          points?.length===24 && points.every((v,i)=>Number.isFinite(v) && v===values[data.dates.indexOf(chart.data.labels[i])]);
+    }"""):
+        return "A supported 2018-19 exclusion should plot the 24 correct six-month rates"
+    page.locator("#basket-rate").select_option("monthly")
+    ready()
+    page.evaluate("() => runChartCommand('from January 2012 to June 2012')")
+    before = page.evaluate(snapshot)
+    if not page.evaluate("chart.data.datasets[0].data.filter(Number.isFinite).length===6"):
+        return "Expected six supported monthly observations at the start of 2012"
+    page.locator("#basket-rate").select_option("year")
+    ready()
+    if (page.evaluate(snapshot) != before or page.locator("#basket-rate").input_value() != "monthly"
+            or "no weighted CPI data" not in page.locator(".command-result").inner_text()):
+        return "An unsupported annual rate should keep the six monthly values and show a date warning"
 
 
 def check_breadth_interaction(page, scenario):
@@ -1086,6 +1209,53 @@ def check_market_curve_controls(page, check):
                     return "Treasury comparison dates were clipped after resizing"
         finally:
             page.set_viewport_size(original)
+
+
+def check_market_export(page, check):
+    if check=="labels":
+        if not page.evaluate("""$("path-labels").checked && !treasuryCurveChart.legend.options.display"""):
+            return "Show line labels did not restore direct labels"
+        return
+    if check=="oil":
+        menu=page.locator("#menu-interactive")
+        if not menu.evaluate("el=>el.open"):
+            menu.locator("summary").first.click()
+        item=page.locator('[data-preset="oil"]')
+        topic=menu.locator(".chart-topic").filter(has=item)
+        toggle=topic.locator(".topic-toggle[aria-expanded=false]")
+        if toggle.is_visible():
+            toggle.click()
+        item.click()
+        page.wait_for_function("briefingView?.model.kind==='oilCurve'")
+        page.locator("#oil-months select").first.select_option("2025-03-06")
+        page.wait_for_function("briefingView?.model.date==='2025-03-06'")
+        if not page.evaluate("""$("briefing-title").textContent==="WTI crude oil futures curve" &&
+            chart.data.datasets[0].data[0]===67.402 &&
+            briefingView.engine.csvRows(briefingView.model)[1].slice(0,3).join()==="2025-05,67.402,2025-03-06" """):
+            return "March 2025 WTI title, first delivery or CSV mismatch"
+    capture=page.evaluate("""async()=>{
+        const proto=CanvasRenderingContext2D.prototype,original=proto.fillText,text=[];
+        proto.fillText=function(s,...args){
+            if (!this.canvas.isConnected) text.push(String(s));
+            return original.call(this,s,...args);
+        };
+        try { const blob=await createChartPNG();return [blob.size,text]; }
+        finally {proto.fillText=original;}
+    }""")
+    size,text=capture
+    if not size or not text:
+        return "Empty PNG"
+    if check=="oil":
+        if text[0]!="WTI crude oil futures curve" or "Mar 6, 2025" not in text[1]:
+            return "Wrong WTI PNG heading or price date "+str(text[:2])
+    if check=="sources":
+        caption=page.locator("#treasury-curve-source").inner_text()
+        for value in [caption," ".join(text)]:
+            if "New York Fed ACM model" not in value or "FOMC" in value or "Effective fed funds rate" in value:
+                return "Hidden path markers remain in source caption or PNG "+value
+        if not page.evaluate("""pathCSVRows(treasuryCurveChart,false).length===21 &&
+            treasuryCurveChart.getVisibleDatasetCount()===2"""):
+            return "Expected only two dated paths in CSV and chart"
 
 
 def check_plot_values(page, case):
@@ -1492,6 +1662,42 @@ def check_tab_restore(page, kind):
     if kind=="okun" and (not page.locator("#okun-calibrator").is_visible() or
                         float(page.locator("#ok-long-u").input_value())!=6):
         return "Reload lost the open Okun calculator or edited assumption"
+
+
+def check_labor_sweep(page, scenario):
+    if scenario == "stateFocus":
+        page.locator("#labor-compare").select_option("state")
+        page.wait_for_function("!$('labor-measure').disabled")
+        picker = page.locator("#labor-states")
+        picker.locator("summary").click()
+        search = picker.locator('input[type="search"]')
+        search.fill("New York")
+        search.press("Tab")
+        page.keyboard.press("Space")
+        page.wait_for_function("!$('labor-measure').disabled && $('labor-states').codes.includes('ny')")
+        focused = picker.locator('input[value="ny"]:focus').count()
+        page.keyboard.press("Escape")
+        if not focused or picker.locator("details[open]").count() or not picker.locator("summary:focus").count():
+            return "State selection lost keyboard focus and Escape could not close the list"
+        return
+    flow = page.locator('#flow-grid [data-flow="NU"]')
+    flow.press("Space")
+    page.wait_for_function("!$('flow-grid').disabled && selected.includes('lns17600000_rate')")
+    page.locator("#slider-start-button").click()
+    for month in ["2025-10","2025-11"]:
+        page.locator("#range-year").select_option("2025")
+        page.locator(f'#range-months [data-month="{month}"]').click()
+    page.locator("#range-apply").click()
+    page.locator("#flow-measure").select_option("count")
+    page.wait_for_function("!$('flow-grid').disabled")
+    state = page.evaluate("""() => [selected, chart.data.datasets.every(d => d.data.some(Number.isFinite)),
+        document.querySelector('.command-result').textContent, $('flow-status').textContent]""")
+    if state[0] != ["lns17100000","lns17600000"] or not state[1] or "No data for the requested dates" not in state[2] or state[3]:
+        return f"Missing October–November 2025 flow data left an unexplained empty chart: {state}"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("$('flow-measure').value === 'rate'")
+    if page.evaluate("[$('start').value,$('end').value,selected]") != ["2025-10","2025-11",["lns17100000_rate","lns17600000_rate"]]:
+        return "Undo skipped the unit change"
 
 
 def check_demographic_interaction(page, scenario):
@@ -2252,6 +2458,9 @@ def run_case(page, case, url, *, live=False):
             if any(("thousand" if key.endswith("jol") else "%") not in name.lower() for name in labels):
                 return "miss", "Job opening rates and levels need units", [key,labels]
         page.keyboard.press("Escape")
+    if scenario := case.get("checkLaborSweep"):
+        if issue := check_labor_sweep(page, scenario):
+            return "miss", issue, scenario
     if case.get("checkDemographicInteraction"):
         issue=check_demographic_interaction(page,case["checkDemographicInteraction"])
         if issue:
@@ -2317,6 +2526,11 @@ def run_case(page, case, url, *, live=False):
     if spec := case.get("checkStackAverage"):
         if problem := check_stack_average(page, spec):
             return "miss", problem, case["request"]
+    if mode := case.get("checkStackEditSweep"):
+        try:
+            check_stack_edit_sweep(page, mode)
+        except AssertionError as exc:
+            return "miss", "Stack edit failed in " + mode, str(exc)
     if edit := case.get("checkStackedInflationEdits"):
         if problem := check_stacked_inflation_edits(page, edit):
             return "miss", problem, case["request"]
@@ -2371,6 +2585,9 @@ def run_case(page, case, url, *, live=False):
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
     if scenario := case.get("checkCustomInflation"):
         if issue := check_custom_inflation_controls(page, scenario):
+            return "miss", issue, case["request"]
+    if case.get("checkFixedCpiBasketWindow"):
+        if issue := check_fixed_cpi_basket_window(page):
             return "miss", issue, case["request"]
     if rate := case.get("checkPublishedPceRate"):
         if issue := check_published_pce_basket_rate(page, rate):
@@ -3082,6 +3299,9 @@ def run_case(page, case, url, *, live=False):
             return "miss","Removing a legend entry left a stale flow button",None
         if page.evaluate("document.documentElement.scrollWidth>window.innerWidth"):
             return "miss","Flow matrix overflows the viewport",None
+    if not problem and case.get("checkMarketExport"):
+        if issue := check_market_export(page, case["checkMarketExport"]):
+            return "miss", issue, case["request"]
     if not problem and case.get("checkMarketCurve"):
         if issue := check_market_curve_controls(page, case["checkMarketCurve"]):
             return "miss", issue, case["request"]

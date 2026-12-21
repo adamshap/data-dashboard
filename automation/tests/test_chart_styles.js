@@ -9,6 +9,7 @@ for (const [hue,color] of ["#ff0000","#ffff00","#00ff00","#00ffff","#0000ff","#f
   assert.equal(ctx.spectrumColor(hue*60,1,1),color);
 assert.equal(ctx.spectrumColor(180,0,.5),"#808080");
 assert.equal(ctx.spectrumColor(240,.5,0),"#000000");
+vm.runInContext(slice("const inflationHeatmap=","const timingMonths="),ctx);
 vm.runInContext(slice("function seriesColor(","function quarterlyChart(")+slice("function chartTitle()","async function createChartPNG("),ctx);
 for (const [fine, hover] of [[false,false],[true,false],[false,true],[true,true]]) {
   ctx.matchMedia=query=>{
@@ -56,6 +57,8 @@ assert.equal(ctx.seriesAtChartClick(mixedChart,{x:30,y:30}),0,"The first analysi
 assert.equal(ctx.chartTitle(),"PCE Inflation");
 ctx.selected=[0,1,2,3,4,5].map(i=>"bands_core_cpi_equal_"+i);
 assert.equal(ctx.chartTitle(),"Core CPI inflation breadth · equal weighted");
+ctx.selected.splice(1,1);
+assert.equal(ctx.chartTitle(),"Core CPI inflation breadth · equal weighted · selected bands");
 ctx.selected=["headline","core"];
 assert.equal(ctx.chartTitle(),"PCE Inflation");
 const originalSeries=ctx.data.series;
