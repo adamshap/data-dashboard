@@ -1714,6 +1714,7 @@ dialog.event-editor { width:min(340px,calc(100vw - 24px)); max-height:90dvh; box
 .event-editor :is(input,select) { width:100%; box-sizing:border-box; min-width:0; height:40px; font-size:16px; color:inherit; padding:5px 8px; background:#f6f9fc; border:1px solid #cbd9e5; border-radius:8px; }
 .event-editor [role=alert] { color:#963021; }
 .event-editor [role=alert]:empty { display:none; }
+.event-editor .event-delete {background:white;color:#a12d24;border:1px solid #dcb6b1;border-radius:9px;padding:10px 4px;cursor:pointer}
 .event-editor button[type=submit] { background:#075b9e; color:white; border:none; padding:11px; border-radius:9px; cursor:pointer; }
 #chart-event-legend button[aria-label^="Edit event"] { color:#105d92; text-align:left; cursor:pointer; }
 .chart-style-menu { position:fixed; width:300px; box-sizing:border-box; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; margin:0; padding:16px; border:1px solid #dce4e8; border-radius:14px; color:#243640; background:#fff; box-shadow:0 8px 30px #24364024; }

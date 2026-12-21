@@ -2653,7 +2653,7 @@ function chartDataset(s,dates,rate,chartType,j) {
     pointRadius,
     pointHoverRadius: pointRadius,
     skipNull: false,
-    ...barWidthOptions(typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.barWidth),
+    ...barWidthOptions((typeof chartStyles==="undefined" ? undefined : chartStyles[s.id]?.barWidth) ?? (contributionScope(s) ? .85 : undefined)),
     categoryPercentage: .9,
     pointHitRadius: 12,
     tension: 0,
@@ -4097,7 +4097,6 @@ function draw() {
       dataset.labelInk=inflationHeatmap.find(shade=>shade.fill===dataset.borderColor)?.text;
       if (dataset.stack==="contributions") {
         if (!chartText.signColors) dataset.labelSwatch=dataset.borderColor;
-        if (chartStyles[series.id]?.barWidth==null) Object.assign(dataset,barWidthOptions(.94));
       }
     }
     if (chartGenie && series && scopes.size===1 &&
@@ -8380,6 +8379,15 @@ function editEvent(event,patch) {
   rememberChartEdit(before);
   return {message:"Updated "+event.label+" · "+eventPeriodLabel(event.period)+".",eventLine:event};
 }
+function deleteChartEvent(event) {
+  const index=chartEvents.indexOf(event);
+  if (index<0) return;
+  const before=captureChartEdit();
+  chartEvents.splice(index,1);
+  if (recentEventLine===event) recentEventLine=undefined;
+  draw();
+  rememberChartEdit(before);
+}
 function openEventEditor(event) {
   if (document.querySelector(".event-editor[open]")) return;
   $("chart-tooltip").hidden=true;
@@ -8398,7 +8406,11 @@ function openEventEditor(event) {
       <label>Label size (px)<input name="fontSize" type="number" required min="10" max="24"></label>
       <label>Label position<select name="position"><option value="top">Top</option><option value="bottom">Bottom</option></select></label>
     </div>
-    <div role="alert"></div><button type="submit">Apply changes</button>
+    <div role="alert"></div>
+    <div class="event-fields">
+      <button type="button" class="event-delete">Delete event</button>
+      <button type="submit">Apply changes</button>
+    </div>
   </form>`;
   document.body.append(dialog);
   const form=dialog.querySelector("form"), fields=form.elements;
@@ -8409,6 +8421,11 @@ function openEventEditor(event) {
   fields.namedItem("date").max=latest();
   dialog.onclose=()=>dialog.remove();
   dialog.querySelector("button").onclick=()=>dialog.close();
+  dialog.querySelector(".event-delete").onclick=()=>{
+    dialog.close();
+    deleteChartEvent(event);
+    document.querySelector(".chart-commands .command-result").textContent="Deleted "+event.label+".";
+  };
   form.onsubmit=e=>{
     e.preventDefault();
     const {date,label,width,fontSize,...style}=Object.fromEntries(new FormData(form));
@@ -8460,7 +8477,7 @@ function renderChartEvents() {
   if (!list) return;
   list.replaceChildren();
   list.hidden=!chartEvents.length;
-  for (const [i,event] of chartEvents.entries()) {
+  for (const event of chartEvents) {
     const item=document.createElement("li");
     const editable=!event.shaded && event.period[0]===event.period[1];
     const label=document.createElement(editable?"button":"span");
@@ -8475,10 +8492,7 @@ function renderChartEvents() {
     remove.textContent="×";
     remove.setAttribute("aria-label","Remove event "+event.label);
     remove.onclick=()=>{
-      const before=captureChartEdit();
-      chartEvents.splice(i,1);
-      draw();
-      rememberChartEdit(before);
+      deleteChartEvent(event);
       (list.querySelector("button") || $("chart-command")).focus({preventScroll:true});
     };
     item.append(label,remove);
@@ -16098,6 +16112,7 @@ async function executeChartCommand(input,prepared,proof={}) {
   }
   if (command.action==="clearEvents") {
     chartEvents.length=0;
+    recentEventLine=undefined;
     draw();
     return {message:"Cleared event markers."};
   }

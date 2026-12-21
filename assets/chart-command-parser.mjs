@@ -3407,7 +3407,7 @@ var require_chart_commands = __commonJS({
         if (anchored) return anchored;
         if (reverseGap.test(text)) return { action: "flipGap" };
         if (clearSeriesOnly.test(text)) return { action: "clearSeries" };
-        if (/^(?:clear|remove) (?:all )?(?:events|event (?:bars|markers|annotations))$/i.test(text))
+        if (/^(?:clear|remove) (?:all )?(?:events?|event (?:bars|markers|annotations))$/i.test(text))
           return { action: "clearEvents" };
         const removeEvent = raw.match(/^(?:please |(?:could|can|would) you )?remove (?:the )?event(?: (?:bar|line|marker))? (.+)$/i);
         if (removeEvent) return { action: "removeEvent", label: cleanLabel(removeEvent[1]) };

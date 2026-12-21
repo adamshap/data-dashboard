@@ -1175,6 +1175,11 @@ def run_case(page, case, url, *, live=False):
             return "miss", "All-data Excel menu still present", case["request"]
         if not all(page.locator(selector).is_visible() for selector in ("#csv", "#png")):
             return "miss", "Individual chart downloads missing", case["request"]
+    if width := case.get("defaultBarWidth"):
+        widths = page.evaluate("""() => chart.data.datasets.filter(d=>(d.type || chart.config.type)==="bar")
+            .map(d=>d.barPercentage*100)""")
+        if not widths or any(value != width for value in widths):
+            return "miss", "Unexpected default contribution bar width", widths
     if palette := case.get("checkStackPalette"):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
@@ -1717,6 +1722,45 @@ def run_case(page, case, url, *, live=False):
             return "miss","Named edit changed the wrong event",page.evaluate("chartEvents")
         if not page.evaluate("""async ()=>(await createChartPNG()).size>1000"""):
             return "miss","Empty event chart PNG",None
+    if not problem and (target := case.get("deleteEvent")):
+        field = page.locator("#chart-command")
+        def event_command(text):
+            field.fill(text)
+            field.press("Enter")
+            page.wait_for_function("!document.querySelector('#chart-command').readOnly && !document.querySelector('#chart-command').value", timeout=8000)
+        interactive = bool(case.get("checkInflationTiming"))
+        if interactive:
+            event_command("Add an event in May 2025 labeled " + target)
+        before = page.evaluate("chartEvents.map(e=>e.label)")
+        point = page.evaluate("""target=>{
+            const hit=chart.eventHits.find(h=>chartEvents[h.index].label===target);
+            if (!hit) return null;
+            const b=hit.box;
+            return b ? {x:(b.left+b.right)/2,y:(b.top+b.bottom)/2} :
+                {x:hit.x,y:(chart.chartArea.top+chart.chartArea.bottom)/2};
+        }""", target)
+        if not point:
+            return "miss", "Event is missing from plot", before
+        page.locator("#chart").click(position=point,timeout=5000)
+        page.get_by_role("button",name="Delete event",exact=True).click(timeout=4000)
+        if page.evaluate("chartEvents.map(e=>e.label)") != [name for name in before if name!=target]:
+            return "miss", "Deleted wrong event", before
+        if interactive and not page.locator("#contribution-index").is_visible():
+            return "miss", "Event deletion closed interactive controls", None
+        event_command("Undo")
+        if page.evaluate("chartEvents.map(e=>e.label)") != before:
+            return "miss", "Undo did not restore event", before
+        if command := case.get("clearEventCommand"):
+            event_command("Add an event in June 2025 labeled Second marker")
+            snapshot = page.evaluate("({labels:chartEvents.map(e=>e.label),series:selected.slice()})")
+            event_command(command)
+            if len(snapshot["labels"])<2 or page.evaluate("chartEvents.length || chart.eventHits.length") or page.evaluate("selected")!=snapshot["series"]:
+                return "miss", "Remove event should clear all markers and preserve the series", snapshot
+            if interactive and not page.locator("#contribution-index").is_visible():
+                return "miss", "Clearing events closed interactive controls", None
+            event_command("Undo")
+            if page.evaluate("chartEvents.map(e=>e.label)")!=snapshot["labels"]:
+                return "miss", "Undo did not restore all events", snapshot
     if not problem and case.get("checkJobFlows"):
         grid=page.locator("#flow-grid")
         picker=page.locator("#flow-measure")

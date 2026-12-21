@@ -731,7 +731,7 @@ function waterfallConfig(model,exporting) {
     ctx.restore();
   }};
   return {type:"bar",plugins:[steps],data:{labels:bars.map(b=>b.label),datasets:[{
-    directions,data:bars.map(b=>[b.low,b.high]),backgroundColor:colors,barPercentage:.72,categoryPercentage:.96
+    directions,data:bars.map(b=>[b.low,b.high]),backgroundColor:colors,barPercentage:.85,categoryPercentage:.96
   }]},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
     layout:{padding:{top:size*3.8}},plugins:{legend:{display:true,position:"bottom",onClick:()=>{},
       labels:{boxWidth:size,boxHeight:size,font:{size},padding:size,generateLabels:()=>[
