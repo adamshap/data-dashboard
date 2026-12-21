@@ -14,6 +14,10 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from 
   })};
   const model=makeModel(request,snapshot);
   assert.equal(model.change,1);
+  assert.deepEqual(edit("through April 2024",request),{...request,to:"2024-04"});
+  assert.throws(()=>makeModel(edit("through June 2023",request),snapshot),/unavailable/);
+  assert.deepEqual(makeModel(edit("latest",{...request,to:"2023-12"}),snapshot),model);
+  assert.match(edit("benchmark 2015-2019",request).error,/benchmark/);
   assert.deepEqual(model.bars.slice(1,-1).map(b=>b.label),["Core goods","Housing","Supercore"]);
   const expected=[[.85,-.96],[.4,2.02],[.75,1.94]];
   expected.forEach(([a,b],i)=>{
@@ -163,6 +167,13 @@ for (const lead of leads) for (const form of forms) for (const cue of cues) for 
 }
 assert.equal(names.size,10000);
 const headline=parse("CPI inflation trends Sep 2026");
+check("PCE trend bar chart vs 2009-12 average",{end:null,years:["2009","2012"]});
+check("PCE trend bar chart vs 2009-12 average April 2020",{end:"2020-04",years:["2009","2012"]});
+check("PCE trend bar chart 2009-12",{end:"2009-12",years:["2016","2019"]});
+check("Core CPI by horizon as of June 2022",{only:"core",end:"2022-06"});
+check("Headline PCE by horizon June 2022",{only:"headline",end:"2022-06"});
+check("Headline and core PCE by horizon",{only:null});
+check("PCE categories by horizon June 2022",{kind:"components",family:"pce",end:"2022-06"});
 for (const name of ["frequency bar chart","bar chart by frequency"]) {
   check(name,{kind:"headline",family:"pce",end:null});
   check("show me the "+name,{kind:"headline",family:"pce",end:null});
@@ -315,6 +326,12 @@ for (const [i,id] of ["pce_nonhousing_services","housing","core_goods"].entries(
     ["year","six","three","annualized"].map(k=>rates[k][inflation.dates.indexOf("2026-09")]));
 }
 const categories=makeModel(parse("CPI components September 2026"),inflation,weights);
+assert.doesNotMatch(categories.subtitle,/Partial benchmark/);
+const sparseWeights={...weights};
+delete sparseWeights["2015"];
+const partial=makeModel(parse("CPI components September 2026"),inflation,sparseWeights);
+assert.match(partial.subtitle,/Partial benchmark · Supercore 36 of 48 months/);
+assert.deepEqual(partial.groups.slice(1),categories.groups.slice(1));
 assert.equal(categories.groups.length,3);
 assert.ok(categories.groups[2].values.every(Number.isFinite));
 assert.equal(csvRows(categories).length,4);

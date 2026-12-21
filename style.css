@@ -2395,6 +2395,9 @@ body[data-dashboard="genie"] .chart-commands {
 .chart-section:has(.waterfall-control:not([hidden])) .canvas-wrap { min-height:420px; }
 .canvas-wrap.spf-outlook { height: clamp(320px, 34vw, 430px); }
 #briefing-heading:not([hidden]) ~ .range-group { display: none; }
+.chart-section:has(> #briefing-heading:not([hidden])) > :is(#inflation-builder, #job-flows, #labor-outcomes) {
+  display:none !important;
+}
 #briefing-heading:not([hidden]) ~ #chart-style-hint { margin-top:8px; }
 body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden]):has(.series-label-toggle[hidden]) {
   display: none;

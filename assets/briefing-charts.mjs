@@ -36,10 +36,9 @@ function normalizedRequest(text) {
     .replace(/\b(since|from|through|thru) +'(\d{2})\b/g,(_,word,year)=>word+" "+fullYear(year))
     .replace(/\bthru\b/g,"through");
 }
-function benchmarkYears(q) {
-  const match=q.match(new RegExp(yearRange+"\\s+(?:average|avg|mean|baseline|benchmark)\\b"))
+function benchmarkMatch(q) {
+  return q.match(new RegExp(yearRange+"\\s+(?:average|avg|mean|baseline|benchmark)\\b"))
     || q.match(new RegExp("\\b(?:baseline|benchmark|average|avg|vs\\.?|v\\.)\\s+(?:(?:of|to|is)\\s+)?"+yearRange+"(?![\\d-])"));
-  return match?.slice(1,3).map(fullYear);
 }
 
 export function parse(text, previous) {
@@ -82,22 +81,26 @@ export function parse(text, previous) {
   const horizonsRequest=trendBars || barsByHorizon || frequencyChart ||
     /\b(?:(?:inflation|cpi|pce) trends|momentum|horizons?|snap(?:shot)?|scorecard|report card|quick[ -]?look|grouped bars|run rates?|rates? at a glance|pulse|dashboard bars|1m\/3m\/6m\/12m|2016\s*-\s*19 average)\b/.test(q)
     || horizonCount>=2 || /\b(?:(?:1\s*[,/]\s*3\s*[,/]\s*6\s*(?:[,/&]|and)\s*12)|(?:12\s*[,/]\s*6\s*[,/]\s*3\s*(?:[,/&]|and)\s*1))\b/.test(q);
-  const allDates=[...q.matchAll(new RegExp("\\b"+dateText+"\\b","g"))].map(m=>m[0]);
+  const benchmark=benchmarkMatch(q);
+  // A benchmark such as "2009-12 average" is not a December 2009 reading.
+  const dated=labor||!benchmark?q:q.replace(benchmark[0]," ");
+  const allDates=[...dated.matchAll(new RegExp("\\b"+dateText+"\\b","g"))].map(m=>m[0]);
   const comparisonSnapshot=/\bheadline\s*[/+&]\s*core\s+(?:cpi|pce)\b/.test(q)&&allDates.some(d=>!/^\d{4}$/.test(d));
-  const years=benchmarkYears(q)||(labor?["2018","2019"]:["2016","2019"]);
+  const years=benchmark?.slice(1,3).map(fullYear)||(labor?["2018","2019"]:["2016","2019"]);
   if (!labor && !(ownsCpi&&(group||horizonsRequest||comparisonSnapshot) ||
                   ownsPce&&(horizonsRequest||comparisonSnapshot||/\bcore pce by category\b/.test(q)) || trio&&!ownsPce)) return null;
   const family=ownsPce&&!ownsCpi ? "pce" : "cpi";
   const start=q.match(new RegExp("(?:since|from|starting in) ("+dateText+")"))?.[1] || q.match(/\b((?:19|20)\d{2})(?:\+|\s*-\s*(?:now|today|present))/)?.[1];
-  const end=q.match(new RegExp("(?:as of|as-of|through|ending(?: in)?|(?:snapshot|bars|trends) (?:for|in)|for) ("+dateText+")"))?.[1]
-    || q.match(new RegExp("from "+dateText+" to ("+dateText+")"))?.[1];
+  const end=dated.match(new RegExp("(?:as of|as-of|through|ending(?: in)?|(?:snapshot|bars|trends) (?:for|in)|for) ("+dateText+")"))?.[1]
+    || dated.match(new RegExp("from "+dateText+" to ("+dateText+")"))?.[1];
   const names=Object.entries({ces:/\bces\b|\bpayroll earnings\b/,eci:/\beci\b|employment cost index/,nipa:/\bnipa\b|\bbea compensation\b/}).filter(([,re])=>re.test(q)).map(([name])=>name);
   if (labor) return {kind:"labor",start:start?dateKey(start):"2018-01",end:end?dateKey(end,true):null,years,names:names.length?names:null};
   const snapshotEnd=end || allDates.find(d=>!/^\d{4}$/.test(d));
-  const single=/\b(?:only|just)\b/.test(q);
-  const byCategory=/\bcore pce by category\b/.test(q)||trendBars&&/\bby (?:category|component|sector)\b/.test(q);
-  return {kind:group||byCategory?"components":"headline",family,
-    end:snapshotEnd?dateKey(snapshotEnd,true):null,years,only:single?(/\bheadline\b/.test(q)?"headline":/\bcore\b/.test(q)?"core":null):null};
+  const byCategory=group || /\bcore pce by category\b/.test(q) ||
+    horizonsRequest && /\b(?:by (?:category|component|sector)|pce (?:categories|components))\b/.test(q);
+  const headline=/\bheadline\b/.test(q), core=/\bcore\b/.test(q);
+  return {kind:byCategory?"components":"headline",family,
+    end:snapshotEnd?dateKey(snapshotEnd,true):null,years,only:byCategory||headline===core?null:core?"core":"headline"};
 }
 
 // Only a measure substitution is contextual. Explicit transformations,
@@ -149,15 +152,19 @@ export function edit(text,previous) {
   if (previous.kind==="oilCurve") return null;
   if (previous.kind==="spfOutlook") return switchOutlook(q,previous);
   const date=q.match(new RegExp("^(?:(?:use|same|set (?:the )?month to|switch to|as of|through) )?("+dateText+")$"));
-  if (date && previous.kind!=="labor") return {...previous,end:dateKey(date[1],true)};
+  if (previous.kind!=="labor" && (date || /^(?:use )?(?:latest|last print|latest month)$/.test(q))) {
+    const end=date?dateKey(date[1],true):null;
+    return previous.kind==="waterfall" ? {...previous,to:end} : {...previous,end};
+  }
   const window=q.match(new RegExp("^(since|from|through|as of) ("+dateText+")$"));
   if (window && previous.kind==="labor") {
     return /^(?:since|from)$/.test(window[1]) ? {...previous,start:dateKey(window[2])} : {...previous,end:dateKey(window[2],true)};
   }
-  if (previous.kind!=="labor"&&/^(?:use )?(?:latest|last print|latest month)$/.test(q)) return {...previous,end:null};
   if (!/^(?:(?:use|change|set) (?:the )?)?(?:baseline|benchmark|average|avg|vs\.?|v\.)\s+/.test(q)
       && !new RegExp("^"+yearRange+" (?:average|avg|mean|baseline|benchmark)$").test(q)) return null;
-  const years=benchmarkYears(q);
+  const years=benchmarkMatch(q)?.slice(1,3).map(fullYear);
+  if (years && previous.kind==="waterfall")
+    return {error:"This chart compares two months. Use Inflation by Horizon for a benchmark average."};
   return years ? {...previous,years} : null;
 }
 
@@ -235,6 +242,7 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   }
   const values=snapshot.dates.map((_,i)=>contributions(i));
   const dates=snapshot.dates.filter((_,i)=>values[i]);
+  if (to===null) to=dates.at(-1);
   if (command.adjustDates && dates.length>=2 && from<to) {
     // Preserve available endpoints. Prefer the earlier month on an equal-distance tie.
     const nearest=(target,choices)=>choices.reduce((best,d)=>
@@ -264,7 +272,7 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   bars.push({label:short(to),low:0,high:end,total:true});
   const movement=Math.abs(change)<.005?"was little changed":
     (change>0?"rose ":"fell ")+Math.abs(change).toFixed(2)+" percentage points";
-  const notice=from!==command.from || to!==command.to
+  const notice=from!==command.from || (command.to!==null && to!==command.to)
     ? "Dates adjusted to available data: "+short(from)+" to "+short(to)+". " : "";
   const summary=notice+index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
     " "+lead.label+" had the largest shift ("+signedPoints(lead.delta)+" pp).");
@@ -335,16 +343,22 @@ export function makeModel(command,snapshot,extra,recessions) {
     if ([total,housing,goods,services].every(v=>number(v)&&v>0) && services>housing)
       shares=[services-housing,housing,goods].map(value=>100*value/total);
   }
+  const months=12*(command.years[1]-command.years[0]+1), partial=[];
+  const averages=measures.map(m=>{
+    const sample=m.rates.year.filter((v,i)=>number(v)&&snapshot.dates[i]>=command.years[0]+"-01"&&snapshot.dates[i]<=command.years[1]+"-12");
+    if (sample.length<months) partial.push(m.label+" "+sample.length+" of "+months+" months");
+    return mean(sample);
+  });
   const groups=measures.map((m,i)=>({
     label:shares ? [m.label,"("+shares[i].toFixed(1)+"% share)"] : m.share&&weight ? [m.label,"("+m.share(weight).toFixed(1)+"% share)"] : m.label,
-    values:[...horizons.map(([,key])=>m.rates[key][index]),
-      mean(m.rates.year.filter((v,i)=>number(v)&&snapshot.dates[i]>=command.years[0]+"-01"&&snapshot.dates[i]<=command.years[1]+"-12"))]
+    values:[...horizons.map(([,key])=>m.rates[key][index]),averages[i]]
   }));
   if(groups.some(g=>g.values.at(-1)===null)) throw Error("No observations are available for that benchmark.");
   const family=command.family.toUpperCase();
   const subject=component ? "Core "+family+" categories" : command.only ? measures[0].label : family;
   return {kind:"bars",title:subject+" by horizon",
-    subtitle:"Percent, annualized · "+monthLabel(date), date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
+    subtitle:"Percent, annualized · "+monthLabel(date)+(partial.length?" · Partial benchmark · "+partial.join(", "):""),
+    date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
     source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
     note:(pceCategories ? "Supercore excludes housing and energy services. "+
       (shares?"Shares are of total nominal PCE for the selected month. ":"") :
@@ -796,9 +810,11 @@ export function configuration(model,exporting=false) {
   })) : model.lines.map((line,i)=>({label:line.label,data:line.values,borderColor:linePalette[i],borderWidth:exporting?5:2.6,pointRadius:0,pointStyle:"line",spanGaps:true}));
   if(!bar&&number(model.baseline))datasets.push({label:model.baselineLabel,data:model.dates.map(()=>model.baseline),borderColor:"#626b72",borderDash:[8,6],pointRadius:0,pointStyle:"line",borderWidth:exporting?4:2});
   const multiYear=!bar&&model.dates.length>24;
+  // Negative horizon readings have two lines below the bar, above the x ticks.
+  const negativeBars=bar && model.groups.some(group=>group.values.some(value=>value<0));
   return {type:bar?"bar":"line",plugins:[briefingLabels,briefingRecessions],data:{labels:bar?model.groups.map(g=>g.label):model.dates,datasets},options:{
     responsive:!exporting,maintainAspectRatio:false,devicePixelRatio:exporting?1:undefined,animation:false,
-    layout:{padding:{top:bar?(exporting?75:34):8,bottom:bar?20:0,left:8,right:12}},
+    layout:{padding:{top:bar?(exporting?75:34):8,bottom:bar&&!negativeBars?20:0,left:8,right:12}},
     interaction:{mode:"nearest",intersect:false},
     plugins:{legend:{display:!bar,labels:{usePointStyle:true,boxWidth:exporting?38:24,font:{size:exporting?29:13}}},
       briefingLabels:{enabled:bar,exporting},briefingRecessions:{flags:bar?null:model.recessions},
@@ -812,6 +828,7 @@ export function configuration(model,exporting=false) {
         });
       }
     },ticks:{autoSkip:!bar&&!multiYear,autoSkipPadding:exporting?40:10,maxTicksLimit:10,maxRotation:0,font:{size:exporting?29:12},
+      padding:negativeBars?(exporting?50:22):3,
       callback(value){
         const label=this.getLabelForValue(value);
         return bar?label:multiYear?label.slice(0,4):label;
