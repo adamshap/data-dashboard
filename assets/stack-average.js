@@ -181,11 +181,15 @@ const StackAverage=(()=>{
     const {ctx}=chart;
     ctx.save();
     ctx.font=labelFont;
-    const names=Math.ceil(Math.max(...model.rows.map(r=>ctx.measureText(reading(r)).width)));
+    // Breadth labels end in a percentage. Give their readings a separate
+    // numeric column so even the longest label has room before the value.
+    const bands=model.rows.every(r=>r.id.startsWith("bands_"));
+    const widest=label=>Math.max(...model.rows.map(r=>ctx.measureText(label(r)).width));
+    const names=Math.ceil(bands?widest(r=>r.name)+12+widest(r=>number(r.latest)):widest(reading));
     ctx.restore();
     // Only the average is an extra bar. Reserve its value labels on the far right.
     const bw=32,edge=52+bw/2;
-    return {k,small,bw,edge,width:Math.ceil((edge+bw/2+names+40)*k)};
+    return {k,small,bw,edge,bands,names,width:Math.ceil((edge+bw/2+names+40)*k)};
   }
 
   function periodLabel(model,small) {
@@ -201,7 +205,7 @@ const StackAverage=(()=>{
 
   function drawComparison(chart,model) {
     const {ctx,chartArea}=chart,scale=chart.scales[model.axis];
-    const {k,small,bw,edge}=dimensions(chart,model);
+    const {k,small,bw,edge,bands,names}=dimensions(chart,model);
     const w=chart.width/k,top=chartArea.top/k,bottom=chartArea.bottom/k;
     const right=chartArea.right/k,avg=w-edge;
     const pixel=v=>scale.getPixelForValue(v)/k;
@@ -281,7 +285,12 @@ const StackAverage=(()=>{
       for (const p of spread(latest,gap,top+gap/2,bottom-gap/2)) {
         emphasis(p.i);
         line(p.x,p.y,labelX-4,p.labelY,p.color);
-        text(reading(p.row),labelX,p.labelY,14,p.ink,"left",avg-bw/2-labelX-10);
+        if (bands) {
+          text(p.row.name,labelX,p.labelY,14,p.ink,"left");
+          text(number(p.row.latest),labelX+names,p.labelY,14,p.ink,"right");
+        } else {
+          text(reading(p.row),labelX,p.labelY,14,p.ink,"left",avg-bw/2-labelX-10);
+        }
         boxes.push({i:p.i,y:p.labelY,height:gap,left:right,width:avg-bw/2-right});
       }
       for (const p of spread(average,gap,top+gap/2,bottom-gap/2)) {

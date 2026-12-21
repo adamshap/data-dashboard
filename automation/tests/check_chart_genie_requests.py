@@ -783,7 +783,7 @@ def check_stack_average(page, spec):
     toggle.check()
 
     def correct(start, end):
-        return page.evaluate("""([start,end,size,inline])=>{
+        return page.evaluate("""([start,end,size,inline,minGap])=>{
             const model=chart.data.stackAverage, bars=stackedChartDatasets();
             const names=[...document.querySelectorAll("#stack-readings button")];
             if (model?.from!==start || model?.to!==end || model.rows.length!==size ||
@@ -797,7 +797,7 @@ def check_stack_average(page, spec):
                 const {ctx,chartArea:area}=chart, text=ctx.fillText, fill=ctx.fillRect;
                 const labels=[], slices=[];
                 ctx.fillText=function(label,x,y,...args){
-                    labels.push({label,x,y});
+                    labels.push({label,x,y,width:ctx.measureText(label).width,align:ctx.textAlign});
                     return text.call(this,label,x,y,...args);
                 };
                 ctx.fillRect=function(x,y,w,h){
@@ -826,7 +826,17 @@ def check_stack_average(page, spec):
                 } else {
                     const values=labels.filter(t=>t.x>avg && t.y<=area.bottom).map(t=>t.label).sort();
                     if (values.join()!==model.rows.map(r=>fmt(r.average)).sort().join()) return false;
-                    if (!model.rows.every(r=>labels.some(t=>t.label===r.name+" "+fmt(r.latest) &&
+                    if (minGap) {
+                        const readings=labels.filter(t=>t.x>area.right && t.x<slices[0].x);
+                        let column;
+                        for (const r of model.rows) {
+                            const name=readings.find(t=>t.label===r.name && t.align==="left");
+                            const value=readings.find(t=>t.y===name?.y && t.label===fmt(r.latest) && t.align==="right");
+                            if (!name || !value || value.x-value.width-name.x-name.width<minGap-.01) return false;
+                            column??=value.x;
+                            if (value.x!==column) return false;
+                        }
+                    } else if (!model.rows.every(r=>labels.some(t=>t.label===r.name+" "+fmt(r.latest) &&
                             t.x>area.right && t.x<slices[0].x))) return false;
                 }
             }
@@ -838,7 +848,7 @@ def check_stack_average(page, spec):
                 return Math.abs(row.average-mean)<1e-9 && row.latest===bars[j].data[recent] &&
                     row.color===bars[j].backgroundColor && names[i].title.includes(row.name);
               });
-        }""", [start, end, spec["parts"], spec.get("inlineValues", False)])
+        }""", [start, end, spec["parts"], spec.get("inlineValues", False), spec.get("minLabelGap")])
 
     if not correct(spec["start"], spec["end"]):
         return "Stack labels or common-sample averages do not match the underlying series"
@@ -4142,11 +4152,22 @@ def run_case(page, case, url, *, live=False):
         short = history_state()
         if short[2] == styled[2] or redo.is_enabled():
             return "miss", "Range edit did not invalidate redo", short
-        page.locator("#slider-start").press("ArrowRight")
+        if page.viewport_size["width"]<=640:
+            # The mobile layout replaces the track with the From month picker.
+            page.locator("#slider-start-button").click()
+            page.locator('#range-months [aria-pressed="true"]').press("ArrowRight")
+            page.keyboard.press("Enter")
+        else:
+            page.locator("#slider-start").press("ArrowRight")
         moved = history_state()
+        if case.get("checkFromMonthStep"):
+            year,month=map(int,short[2].split("-"))
+            next_month=f"{year+month//12}-{month%12+1:02d}"
+            if moved!=[*short[:2],next_month,*short[3:]]:
+                return "miss", "From should advance one month without changing To", moved
         undo.click()
         if moved == short or history_state() != short:
-            return "miss", "Undo slider edit", history_state()
+            return "miss", "Undo start date edit", history_state()
         undo.click()
         if history_state() != styled:
             return "miss", "Undo date preset", history_state()
