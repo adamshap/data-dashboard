@@ -55,6 +55,7 @@ def main():
                 chart.data.datasets.some(d=>d.seriesId==='ner_pulse' && d.data.some(Number.isFinite))""",lead=='add ')
         example='CPI and PCE with forecasts'
         page.locator('.command-guide summary').click()
+        page.get_by_role('tab',name='Featured',exact=True).click()
         page.locator('.featured-charts').get_by_role('button',name=example,exact=True).click()
         page.wait_for_function("briefingView?.model.kind==='spfOutlook' && !document.querySelector('#chart-command').readOnly")
         assert page.evaluate("briefingView?.model.kind==='spfOutlook' && selected.join()==='cpi,headline' && chart.data.datasets.length===4")

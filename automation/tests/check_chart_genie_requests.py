@@ -745,6 +745,25 @@ def run_case(page, case, url, *, live=False):
         return "correct", None, None
     if case.get("helpButton"):
         page.locator(".command-guide summary").click()
+        if names := case.get("helpTabs"):
+            tabs = page.locator(".command-guide").get_by_role("tab")
+            if tabs.all_text_contents() != names or not page.evaluate("""()=>{
+                const rect=q=>document.querySelector(q).getBoundingClientRect();
+                const calc=rect("#menu-calculators summary"),help=rect(".command-guide summary");
+                const panel=rect(".command-guide-panel"),row=rect(".command-heading");
+                return help.left>=calc.right && help.left-calc.right<=30 && Math.abs(help.top-calc.top)<=1 &&
+                    panel.left>=row.left-1 && panel.right<=row.right+1;
+            }"""):
+                return "miss", "Help must sit beside Calculators and stay inside the chart", None
+            tabs.first.press("ArrowRight")
+            if page.locator("#help-edits h3:visible").all_text_contents() != case["helpTopics"]:
+                return "miss", "Missing grouped chart edits", None
+            tabs.nth(1).press("ArrowRight")
+            if page.locator(".featured-charts button:visible").count()!=5:
+                return "miss", "Missing featured charts in Help", None
+            tabs.last.press("Home")
+            if page.locator('.command-guide [role=tabpanel]:visible').count()!=1:
+                return "miss", "Show one Help section at a time", None
         button = page.locator(".command-help-examples").get_by_role("button", name=case["helpButton"], exact=True)
         section = button.evaluate("b => b.closest('section')?.querySelector('h3')?.textContent")
         if section != case["helpSection"]:
@@ -816,8 +835,10 @@ def run_case(page, case, url, *, live=False):
         if menu.locator("summary").first.inner_text().strip() != case.get("toolMenu",section):
             return "miss", "Wrong menu for chart", section
         menu.locator("summary").first.click()
-        if section=="Featured charts" and menu.locator(".command-guide-panel > :last-child.featured-charts h3").text_content()!="Featured charts":
-            return "miss", "Expected Featured charts at the bottom of Help", section
+        if section=="Featured charts":
+            menu.get_by_role("tab",name="Featured",exact=True).click()
+            if menu.locator(".command-guide-panel > :last-child.featured-charts h3").text_content()!="Featured charts":
+                return "miss", "Expected Featured charts at the bottom of Help", section
         if first := case.get("firstInteractiveCharts"):
             order = page.locator("#menu-interactive .tool-group").first.locator("button").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.preset)")
@@ -853,12 +874,20 @@ def run_case(page, case, url, *, live=False):
             path = page.locator("#core-pce-path")
             if path.locator("select:visible").count() != 2 or not all(path.locator(f"#cp-{key}").is_visible() for key in ("horizon","measure")) or path.locator("#cp-year").count():
                 return "miss", "Expected only the measure and time horizon", None
-            if path.locator("summary:visible").all_text_contents() != case["pathDisclosures"] or path.locator("table:visible, p:visible, details[open]").count():
+            breakdown = path.locator("#cp-break-title").text_content()
+            disclosures = [title.format(breakdown=breakdown) for title in case["pathDisclosures"]]
+            if path.locator("summary:visible").all_text_contents() != disclosures or path.locator("table:visible, p:visible, details[open]").count():
                 return "miss", "The calculator should start with details tucked away", None
+            if not path.evaluate("""root => {
+                const actions = root.querySelector(".cp-actions");
+                const method = root.querySelector("#cp-main > #cp-method:last-child");
+                return method && method.getBoundingClientRect().top >= actions.getBoundingClientRect().bottom;
+            }"""):
+                return "miss", "How we get to 2% should be below the calculator controls and breakdown", None
             if path.locator("#cp-data").count() or "See the numbers" in path.text_content():
                 return "miss", "The old numbers table should be removed", None
-            path.locator("#cp-method > summary").click()
             path.locator("#cp-break > summary").click()
+            path.locator("#cp-method > summary").click()
             path.locator("#cp-settings > summary").click()
             measure = path.locator("#cp-measure")
             inspect_bar = path.locator("#cp-inspect")
@@ -906,7 +935,7 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Default path should end at the 2% mix", None
             original = path.locator("#cp-result").inner_text()
             if path.locator("#cp-solve").count() or path.locator("#cp-horizon-name").inner_text() != case["pathHorizon"]:
-                return "miss", "Time horizon must not imply a required endpoint", None
+                return "miss", "Missing hypothetical time label or unexpected forced endpoint", None
             for i, (total, *rates) in enumerate(case["pathIndependentRates"]):
                 sliders.nth(i).press("Home" if i == 0 else "End")
                 inspect_bar.press("End")
@@ -943,6 +972,7 @@ def run_case(page, case, url, *, live=False):
             if path.locator("#cp-result").inner_text() != original or path.locator("#cp-target").text_content() != "2.00%" or path.locator("#cp-mix-label").text_content() != case["pathComparison"]:
                 return "miss", "Reset did not restore the 2% benchmark", None
             path.locator("#cp-settings summary").click()
+            path.locator("#cp-break > summary").click()
             path.locator("#cp-method > summary").click()
         if case.get("checkOkunTerms"):
             if page.locator("#annual").is_visible():
@@ -1107,23 +1137,40 @@ def run_case(page, case, url, *, live=False):
                 if field.input_value() != value:
                     field.select_option(value, timeout=5000)
                     page.wait_for_function("!document.querySelector('#waterfall-index').disabled")
-            if not page.evaluate("""([total,family,measure])=>{
+            if not page.evaluate("""async ([total,family,measure,weightNote])=>{
                 const {engine,model:m}=briefingView;
                 const read=(id,date)=>data.series.find(s=>s.id===id).rates.year[data.dates.indexOf(date)];
                 const groups=["core_goods","housing","supercore"];
                 if(measure==="headline") groups.unshift("energy","food");
                 const start=read(total,"2022-06"),end=read(total,"2023-06");
                 const changes=m.bars.slice(1,-1);
+                const weights=family==="cpi"?await presetFile("briefing-cpi-weights"):null;
+                const adjusted=date=>{
+                    const pos=data.dates.indexOf(date.slice(0,4)+"-05");
+                    const dollars=n=>data.series.find(s=>s.id==="pce_detail_nominal_"+n).levels[pos];
+                    const w=weights?.[Number(date.slice(0,4))-1];
+                    const shares=w?[w.core_goods,w.housing,w.services-w.housing]:
+                        [dollars(375),dollars(153),dollars(376)-dollars(153)];
+                    if (measure==="headline") shares.unshift(...(w?[w.energy,w.food]:[dollars(371),dollars(73)]));
+                    const sum=a=>a.reduce((s,v)=>s+v,0);
+                    const raw=groups.map(g=>read(family+"_contrib_"+measure+"_"+g,date));
+                    const gap=read(total,date)-sum(raw);
+                    return raw.map((v,k)=>v+gap*shares[k]/sum(shares));
+                };
+                const first=adjusted("2022-06"),last=adjusted("2023-06");
+                const csv=engine.csvRows(m);
+                const near=(a,b)=>Math.abs(a-b)<1e-9;
                 return m.kind==="waterfall" && m.bars[0].high===start && m.bars.at(-1).high===end &&
-                    changes.filter(b=>b.label!=="Residual").length===groups.length &&
-                    groups.every((g,i)=>{
-                        const id=family+"_contrib_"+measure+"_"+g;
-                        return changes[i].delta===read(id,"2023-06")-read(id,"2022-06");
-                    }) && Math.abs(changes.reduce((v,b)=>v+b.delta,start)-end)<.005 &&
-                    engine.csvRows(m).length===m.bars.length &&
+                    m.note.includes(weightNote) && changes.length===groups.length &&
+                    changes.every((bar,i)=>bar.label!=="Residual" && near(bar.first,first[i]) &&
+                        near(bar.last,last[i]) && near(bar.delta,last[i]-first[i]) &&
+                        csv[i+2][0]===bar.label && near(csv[i+2][1],first[i]) &&
+                        near(csv[i+2][2],last[i]) && near(csv[i+2][3],bar.delta)) &&
+                    near(changes.reduce((v,b)=>v+b.delta,start),end) && near(changes.at(-1).high,end) &&
+                    csv.length===m.bars.length &&
                     chart.getDatasetMeta(0).data.length===m.bars.length &&
                     document.documentElement.scrollWidth<=innerWidth;
-            }""", [total, family, measure]):
+            }""", [total, family, measure, case["waterfallWeights"][family]]):
                 return "miss", "Incorrect change in inflation contributions", total
         if not page.evaluate("""async ()=>(await createChartPNG()).size>1000"""):
             return "miss", "Empty waterfall PNG", None

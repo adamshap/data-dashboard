@@ -224,17 +224,17 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
             <button type="button" id="cp-reset">Reset to 2%</button>
           </div>
         </details>
-        <details id="cp-method">
-          <summary>How we get to 2%</summary>
-          <p id="cp-explain"></p>
-          <p id="cp-sample" class="cp-caption"></p>
-          <div id="cp-source" class="cp-caption"></div>
-          <details id="cp-break">
-            <summary id="cp-break-title"></summary>
-            <table aria-labelledby="cp-break-title"><thead><tr><th>Category</th><th>Change (pp)</th><th id="cp-share-title"></th></tr></thead><tbody id="cp-changes"></tbody></table>
-          </details>
+        <details id="cp-break">
+          <summary id="cp-break-title"></summary>
+          <table aria-labelledby="cp-break-title"><thead><tr><th>Category</th><th>Change (pp)</th><th id="cp-share-title"></th></tr></thead><tbody id="cp-changes"></tbody></table>
         </details>
       </div>
+      <details id="cp-method">
+        <summary>How we get to 2%</summary>
+        <p id="cp-explain"></p>
+        <p id="cp-sample" class="cp-caption"></p>
+        <div id="cp-source" class="cp-caption"></div>
+      </details>
     </div>`;
   const get=key=>root.querySelector("#cp-"+key);
   const options=(key,items,selected)=>{
@@ -247,7 +247,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   const settings=()=>({measure:get("measure").value,horizon:get("horizon").value,
     base:get("base").checked,targets:targets.slice()});
   get("measure-name").textContent="Inflation measure";
-  get("horizon-name").textContent="Time horizon";
+  get("horizon-name").textContent="Hypothetical time to reach target";
   const plotBox=get("plot"),inspect=get("inspect"),tip=get("tip");
   function dismiss(){
     if (active<0) return;

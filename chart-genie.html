@@ -97,11 +97,26 @@
             <details class="command-guide" name="genie-menu">
               <summary>Help</summary>
               <div class="command-guide-panel">
-                <p>Choose a request, edit it if you like, then press Run. Type “undo” to reverse a change.</p>
+                <div class="help-tabs" role="tablist" aria-label="Chart Genie help">
+                  <button type="button" role="tab" id="tab-examples" aria-selected="true" aria-controls="help-examples">Examples</button>
+                  <button type="button" role="tab" id="tab-edits" aria-selected="false" aria-controls="help-edits" tabindex="-1">Chart edits</button>
+                  <button type="button" role="tab" id="tab-featured" aria-selected="false" aria-controls="help-featured" tabindex="-1">Featured</button>
+                </div>
                 <button type="button" id="genie-export-cases" hidden></button>
-                <div class="command-help-examples" role="group" aria-label="Chart requests and edits"></div>
-                <div class="tool-group featured-charts">
-                  <h3>Featured charts</h3>
+                <div class="command-help-examples">
+                  <section id="help-examples" role="tabpanel" aria-labelledby="tab-examples">
+                    <h3 class="command-label">Example chart requests</h3>
+                    <p>Pick an example, edit it, then press <strong>Run</strong>.</p>
+                    <div class="command-examples"></div>
+                  </section>
+                  <section id="help-edits" role="tabpanel" aria-labelledby="tab-edits" hidden>
+                    <p>Choose an edit, then press <strong>Run</strong>. Type <strong>undo</strong> to reverse a change.</p>
+                    <div class="help-edit-groups"></div>
+                  </section>
+                </div>
+                <div class="tool-group featured-charts" id="help-featured" role="tabpanel" aria-labelledby="tab-featured" hidden>
+                  <h3 class="command-label">Featured charts</h3>
+                  <p>Choose a chart to open it.</p>
                   <button data-preset="gdp" type="button" data-request="Show all contributions to GDP">GDP contributions</button>
                   <button data-preset="forecast" type="button">CPI and PCE with forecasts</button>
                   <button data-preset="histogram" type="button" data-request="Chicago Fed final unemployment histogram">Unemployment forecast histogram</button>

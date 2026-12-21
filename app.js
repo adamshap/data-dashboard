@@ -98,7 +98,7 @@ const quarterlyIds=["headline","core","cpi","core_cpi"];
 const quarterlyInflationModule=()=>import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
 const okunIds=["real_gdp","unrate","output_gap"];
 const okunModule=()=>import("./assets/okun.mjs?v="+chartCommandParserVersion);
-const inflationPathModule=()=>import("./assets/core-pce-path.mjs?v="+chartCommandParserVersion);
+const inflationPathModule=()=>import("./assets/core-pce-path.mjs?v=2&app="+chartCommandParserVersion);
 // Use the small, release-specific calibration only for the snapshots it was built from.
 // Later data refreshes and local builds can always use the original series.
 function inflationPathInputs(snapshot=data,catalogs=appliedCatalogs) {
@@ -3533,10 +3533,11 @@ async function executeBriefing(command,engine,{newChart=false}={}) {
   try {
     if (command.error) return {error:command.error,keepChart:true,clarification:true};
     const references=command.kind==="spfOutlook" ? engine.referenceIds(command) : [];
-    const source=command.kind==="oilCurve"?"wti-futures":command.kind==="components" && command.family==="cpi"?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
+    const needsCpiWeights=command.family==="cpi" && ["components","waterfall"].includes(command.kind);
+    const source=command.kind==="oilCurve"?"wti-futures":needsCpiWeights?"briefing-cpi-weights":command.kind==="labor"?"briefing-labor":"";
     const [,extra]=await Promise.all([
       DashboardData.ensure(snapshot,[...engine.seriesIds(command),...references]),
-      source ? presetFile(source) : null
+      needsCpiWeights ? inflationPathInputs()?.cpiWeights ?? presetFile(source) : source ? presetFile(source) : null
     ]);
     if (snapshot!==data) return {error:"The data just updated. Try the chart again.",keepChart:true};
     const model=engine.makeModel(command,snapshot,extra,date=>Boolean(snapshot.recessions?.periods.some(p=>p.start<=date&&date<p.end)));
@@ -16390,7 +16391,7 @@ function initChartCommands() {
     document.body.classList.toggle("unanswered-chart",value);
   }
   unanswered?.querySelector("button").addEventListener("click",()=>markUnanswered(false));
-  const suggestions=panel.querySelector(".command-examples");
+  const suggestions=panel.querySelector(":scope > .command-examples");
   const guide=panel.querySelector(".command-guide");
   const exportCases=$("genie-export-cases");
   if (exportCases) {
@@ -16643,23 +16644,29 @@ function initChartCommands() {
     button.onclick=()=>complete(value,prior);
     return button;
   }
-  const helpExamples=guide.querySelector(".command-help-examples");
-  function helpSection(title,buttons) {
-    const heading=document.createElement("h3");
-    heading.textContent=title;
-    const section=document.createElement("section");
-    section.className="command-help-section";
-    section.append(heading);
-    if (buttons) {
-      const list=document.createElement("div");
-      list.className="command-examples";
-      list.append(...buttons);
-      section.append(list);
+  const helpPanel=guide.querySelector(".command-guide-panel");
+  const helpTabs=[...helpPanel.querySelectorAll('[role="tab"]')];
+  function showHelpTab(active) {
+    for (const tab of helpTabs) {
+      tab.setAttribute("aria-selected",String(tab===active));
+      tab.tabIndex=tab===active ? 0 : -1;
+      $(tab.getAttribute("aria-controls")).hidden=tab!==active;
     }
-    helpExamples.append(section);
-    return section;
+    helpPanel.scrollTop=0;
   }
-  helpSection("Example chart requests",[
+  guide.addEventListener("toggle",()=>{if (!guide.open) showHelpTab(helpTabs[0]);});
+  helpTabs.forEach((tab,index)=>{
+    tab.onclick=()=>showHelpTab(tab);
+    tab.onkeydown=event=>{
+      const next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:helpTabs.length-1}[event.key];
+      if (next===undefined) return;
+      event.preventDefault();
+      const active=helpTabs[(next+helpTabs.length)%helpTabs.length];
+      showHelpTab(active);
+      active.focus({preventScroll:true});
+    };
+  });
+  guide.querySelector("#help-examples .command-examples").append(
     buttonFor("PCE less used cars",""),
     buttonFor("CPI vs unemployment since 2019",""),
     buttonFor("Real GDP since 2000",""),
@@ -16670,13 +16677,19 @@ function initChartCommands() {
     buttonFor("Job openings per unemployed worker",""),
     buttonFor("Real wages since 2019",""),
     buttonFor("Core CPI vs. core PCE",""),
-  ]);
+  );
   const menus=panel.querySelectorAll(".command-heading details");
   // Share menu preparation with the click. Never prime the full path archive.
   let hoverTimer;
   function warmPreset(button) {
     if (!data || !button?.closest("details[open]") || presetLoading || navigator.connection?.saveData) return;
     const key=button.dataset.preset;
+    if (key==="waterfall") {
+      const snapshot=data;
+      briefingModule().then(engine=>DashboardData.ensure(snapshot,
+        engine.seriesIds({kind:"waterfall",family:"pce",only:"headline"}))).catch(()=>{});
+      return;
+    }
     if (key==="path" || key==="oil") {
       if (key==="oil") presetFile("wti-futures");
       else if ($("genie-path-inputs")) presetFile("implied-path-recent");
@@ -16686,7 +16699,7 @@ function initChartCommands() {
       key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
       key==="inflation-timing" ? timingSeriesIds("headline") :
-      key==="inflation" || key==="waterfall" ? ["headline",...contributionBreakdowns.headline.groups.map(g=>"pce_contrib_headline_"+g)] :
+      key==="inflation" ? ["headline",...contributionBreakdowns.headline.groups.map(g=>"pce_contrib_headline_"+g)] :
       key==="trend" ? ["cpi","core_cpi"] : null;
     if (ids) DashboardData.ensure(data,ids).catch(()=>{});
   }
@@ -16730,7 +16743,7 @@ function initChartCommands() {
       syncPrediction();
     });
   }
-  const edits=helpSection("Edit the current chart");
+  const edits=guide.querySelector(".help-edit-groups");
   for (const [topic,buttons] of [
     ["Dates and annotations",[
       buttonFor("Show the last 5 years","","Last 5 years"),
@@ -16762,7 +16775,7 @@ function initChartCommands() {
     examples.className="command-examples";
     examples.append(...buttons);
     const group=document.createElement("section");
-    const heading=document.createElement("h4");
+    const heading=document.createElement("h3");
     heading.textContent=topic;
     group.append(heading,examples);
     edits.append(group);

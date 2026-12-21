@@ -176,7 +176,8 @@ export function seriesIds(command) {
     const core=command.only==="core", cpi=command.family==="cpi";
     const total=cpi ? (core?"core_cpi":"cpi") : (core?"core":"headline");
     const groups=[...(core?[]:["energy","food"]),"core_goods","housing","supercore"];
-    return [total,...groups.map(group=>command.family+"_contrib_"+command.only+"_"+group)];
+    const spending=cpi?[]:[...(core?[]:[371,73]),375,153,376].map(line=>"pce_detail_nominal_"+line);
+    return [total,...groups.map(group=>command.family+"_contrib_"+command.only+"_"+group),...spending];
   }
   if (command.kind==="oilCurve") return [];
   if (command.kind==="spfOutlook") return command.measure ? [command.measure] :
@@ -201,14 +202,41 @@ function supercoreRows(snapshot,weights,series) {
   }));
 }
 
-function inflationWaterfall(command,snapshot) {
+function inflationWaterfall(command,snapshot,cpiWeights) {
   const {family,only}=command;
   let {from,to}=command;
-  const rows=seriesIds(command).map(id=>snapshot.series.find(s=>s.id===id)?.rates?.year);
-  const dates=snapshot.dates.filter((date,i)=>rows.every(row=>Number.isFinite(row?.[i])));
+  const core=only==="core", cpi=family==="cpi";
+  const names=[...(core?[]:["Energy","Food"]),"Core goods",cpi?"Shelter":"Housing","Supercore"];
+  const items=seriesIds(command).map(id=>snapshot.series.find(s=>s.id===id));
+  const rows=items.slice(0,names.length+1).map(s=>s?.rates?.year);
+  const spending=items.slice(names.length+1);
+  const month=d=>Number(d.slice(0,4))*12+Number(d.slice(5));
+  // Reconcile each month independently so the same date always has the same
+  // contributions, including when it is used in a different comparison.
+  function contributions(i) {
+    if (!rows.every(row=>Number.isFinite(row?.[i]))) return null;
+    const date=snapshot.dates[i];
+    let amounts;
+    if (cpi) {
+      const w=cpiWeights?.[Number(date.slice(0,4))-1];
+      if (!w) return null;
+      amounts=[...(core?[]:[w.energy,w.food]),w.core_goods,w.housing,w.services-w.housing];
+    } else {
+      if (!i || month(date)-month(snapshot.dates[i-1])!==1) return null;
+      amounts=spending.map(s=>s?.levels?.[i-1]);
+      // BEA services excluding energy includes housing.
+      amounts[amounts.length-1]-=amounts.at(-2);
+    }
+    if (!amounts.every(x=>Number.isFinite(x) && x>0)) return null;
+    const total=amounts.reduce((a,b)=>a+b,0);
+    const raw=rows.slice(1).map(row=>row[i]);
+    const gap=rows[0][i]-raw.reduce((a,b)=>a+b,0);
+    return raw.map((value,k)=>value+gap*amounts[k]/total);
+  }
+  const values=snapshot.dates.map((_,i)=>contributions(i));
+  const dates=snapshot.dates.filter((_,i)=>values[i]);
   if (command.adjustDates && dates.length>=2 && from<to) {
     // Preserve available endpoints. Prefer the earlier month on an equal-distance tie.
-    const month=d=>Number(d.slice(0,4))*12+Number(d.slice(5));
     const nearest=(target,choices)=>choices.reduce((best,d)=>
       Math.abs(month(d)-month(target))<Math.abs(month(best)-month(target))?d:best);
     if (!dates.includes(from) || from===dates.at(-1)) {
@@ -221,24 +249,18 @@ function inflationWaterfall(command,snapshot) {
     throw Error("Those months are unavailable for this measure. Choose two different months first.");
   const short=date=>monthLabel(date).slice(0,3)+" "+date.slice(0,4);
   const dateLabels=Object.fromEntries(dates.map(d=>[d,short(d)]));
-  const core=only==="core", cpi=family==="cpi";
-  const names=[...(core?[]:["Energy","Food"]),"Core goods",cpi?"Shelter":"Housing","Supercore"];
   const i=snapshot.dates.indexOf(from), j=snapshot.dates.indexOf(to);
   const start=rows[0][i], end=rows[0][j], change=end-start;
   const index=(core?"Core ":"")+family.toUpperCase();
   const bars=[{label:short(from),low:0,high:start,total:true}];
   let level=start;
-  function add(label,first,last) {
+  names.forEach((label,k)=>{
+    const first=values[i][k], last=values[j][k];
     const delta=last-first;
     bars.push({label,first,last,delta,low:level,high:level+delta});
     level+=delta;
-  }
-  names.forEach((name,k)=>add(name,rows[k+1][i],rows[k+1][j]));
+  });
   const lead=bars.slice(1).reduce((a,b)=>Math.abs(a.delta)>=Math.abs(b.delta)?a:b);
-  // Published contribution series need not sum to the published inflation rate.
-  const residual=k=>rows.slice(1).reduce((r,row)=>r-row[k],rows[0][k]);
-  const showResidual=Math.abs(end-level)>=.005;
-  if (showResidual) add("Residual",residual(i),residual(j));
   bars.push({label:short(to),low:0,high:end,total:true});
   const movement=Math.abs(change)<.005?"was little changed":
     (change>0?"rose ":"fell ")+Math.abs(change).toFixed(2)+" percentage points";
@@ -249,15 +271,15 @@ function inflationWaterfall(command,snapshot) {
   return {kind:"waterfall",title:index+" inflation change · "+short(from)+" to "+short(to),
     subtitle:"12-month inflation (%) · Contributions to the change in percentage points",
     from,to,dates,dateLabels,bars,summary,change,
-    note:"Supercore covers core services excluding housing."+(showResidual?
-      " Residual is the portion of the change not accounted for by published categories.":""),
+    note:"Supercore covers core services excluding "+(cpi?"shelter":"housing")+
+      ". We distribute any gap from published inflation using "+(cpi?"prior December CPI weights":"prior-month spending shares")+".",
     source:cpi?"Bureau of Labor Statistics":"Bureau of Economic Analysis"};
 }
 function signedPoints(value) {
   return (Math.abs(value)<.005?"":value>0?"+":"−")+Math.abs(value).toFixed(2);
 }
 export function makeModel(command,snapshot,extra,recessions) {
-  if (command.kind==="waterfall") return inflationWaterfall(command,snapshot);
+  if (command.kind==="waterfall") return inflationWaterfall(command,snapshot,extra);
   if (command.kind==="oilCurve") {
     const {history=[],...latest}=extra || {};
     const available=[latest,...history];

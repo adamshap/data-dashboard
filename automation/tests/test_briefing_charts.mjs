@@ -5,22 +5,50 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from 
 {
   const request={kind:"waterfall",family:"pce",only:"core",from:"2023-06",to:"2024-06"};
   const ids=seriesIds(request);
-  assert.deepEqual(ids,["core","pce_contrib_core_core_goods","pce_contrib_core_housing","pce_contrib_core_supercore"]);
-  const values=[[2,3],[1,-1],[.5,2],[.5,1.8]];
-  const snapshot={dates:[request.from,request.to],series:ids.map((id,i)=>({id,rates:{year:values[i]}}))};
+  assert.deepEqual(ids,["core","pce_contrib_core_core_goods","pce_contrib_core_housing","pce_contrib_core_supercore",
+    "pce_detail_nominal_375","pce_detail_nominal_153","pce_detail_nominal_376"]);
+  const values=[[2,3],[1,-1],[.5,2],[1,1.8],[3,2],[2,1],[7,8]];
+  const snapshot={dates:["2023-05",request.from,"2024-05",request.to],series:ids.map((id,i)=>{
+    const [a,b]=values[i];
+    return i<4?{id,rates:{year:[null,a,null,b]}}:{id,levels:[a,99,b,99]};
+  })};
   const model=makeModel(request,snapshot);
   assert.equal(model.change,1);
-  assert.equal(model.bars[1].delta,-2);
-  assert.equal(model.bars.at(-2).label,"Residual");
+  assert.deepEqual(model.bars.slice(1,-1).map(b=>b.label),["Core goods","Housing","Supercore"]);
+  const expected=[[.85,-.96],[.4,2.02],[.75,1.94]];
+  expected.forEach(([a,b],i)=>{
+    const step=model.bars[i+1];
+    assert.ok(Math.abs(step.first-a)<1e-10 && Math.abs(step.last-b)<1e-10);
+    assert.ok(Math.abs(step.delta-(b-a))<1e-10);
+    assert.deepEqual(csvRows(model)[i+2],[step.label,step.first,step.last,step.delta]);
+  });
   assert.ok(Math.abs(model.bars.at(-2).high-3)<1e-8);
   assert.throws(()=>makeModel({...request,to:request.from},snapshot),/unavailable/);
   for (const [from,to] of [["2023-06","2024-07"],["2025-01","2025-02"],["2020-01","2020-02"]]) {
     const switched=makeModel({...request,from,to,adjustDates:true},snapshot);
-    assert.deepEqual([switched.from,switched.to],snapshot.dates);
+    assert.deepEqual([switched.from,switched.to],[request.from,request.to]);
     assert.match(switched.summary,/Dates adjusted/);
   }
-  snapshot.series[1].rates.year[0]=null;
+  snapshot.series[1].rates.year[1]=null;
   assert.throws(()=>makeModel(request,snapshot),/unavailable/);
+  snapshot.series[1].rates.year[1]=1;
+  snapshot.series.at(-1).levels[0]=null;
+  assert.throws(()=>makeModel(request,snapshot),/unavailable/);
+}
+{
+  const cmd={kind:"waterfall",family:"cpi",only:"headline",from:"2022-12",to:"2023-01"};
+  const data={dates:[cmd.from,cmd.to],series:seriesIds(cmd).map((id,k)=>({id,rates:{year:k?[.2,.8]:[2,3]}}))};
+  const weights={2021:{energy:5,food:15,core_goods:20,housing:20,services:60},
+    2022:{energy:10,food:10,core_goods:20,housing:25,services:60}};
+  const model=makeModel(cmd,data,weights);
+  const steps=model.bars.slice(1,-1);
+  assert.deepEqual(steps.map(b=>b.label),["Energy","Food","Core goods","Shelter","Supercore"]);
+  steps.forEach((bar,k)=>{
+    assert.ok(Math.abs(bar.first-[.25,.35,.4,.4,.6][k])<1e-10);
+    assert.ok(Math.abs(bar.last-[.7,.7,.6,.55,.45][k])<1e-10);
+  });
+  assert.ok(Math.abs(steps.at(-1).high-3)<1e-10);
+  assert.throws(()=>makeModel(cmd,data,{}),/unavailable/);
 }
 const oil=parse("Show the WTI crude oil futures curve");
 assert.deepEqual(oil,{kind:"oilCurve"});
