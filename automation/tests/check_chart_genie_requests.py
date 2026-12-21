@@ -2231,7 +2231,29 @@ def run_case(page, case, url, *, live=False):
             }"""):
                 return "miss", "Expected two columns on desktop and collapsed topics on mobile", None
         if section=="Interactive charts":
+            probe = case.get("checkFlowWarmup") and menu.locator(".topic-toggle").first.is_visible()
+            if probe:
+                page.evaluate("""() => {
+                    const ensure=DashboardData.ensure;
+                    window.flowProbe={ensure,ids:new Set()};
+                    DashboardData.ensure=(snapshot,ids)=>{
+                        for (const id of ids) window.flowProbe.ids.add(id);
+                        return ensure(snapshot,ids);
+                    };
+                }""")
             expand_chart_topic(page, page.get_by_text(case["toolButton"], exact=True))
+            if probe:
+                ready=page.evaluate("""async () => {
+                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    const {ensure,ids}=window.flowProbe;
+                    DashboardData.ensure=ensure;
+                    delete window.flowProbe;
+                    const constrained=navigator.connection?.saveData ||
+                        ["slow-2g","2g","3g"].includes(navigator.connection?.effectiveType);
+                    return Object.keys(flowSeries).every(code=>ids.has(flowId(code,"rate"))===!constrained);
+                }""")
+                if not ready:
+                    return "miss", "Labor topic should prepare all nine flow rates only on unconstrained connections", None
         if case.get("checkDirectPreset"):
             page.evaluate("""() => {
                 window.presetSearchCalls=[];

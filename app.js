@@ -1989,7 +1989,7 @@ async function removeChartItem(target,label) {
 }
 function changeSelection(next,options) {
   const request=++selectionRequest, snapshot=data;
-  if (snapshot?.browser_schema===1 && next.some(id=>snapshot.series.some(s=>s.id===id && !s.historyLoaded))) {
+  if (snapshot?.browser_schema===1 && seriesWithIds(next).some(s=>!s.historyLoaded)) {
     pendingSelection=next;
     syncPicker();
     $("chart-feedback").textContent="Loading series…";
@@ -4628,6 +4628,8 @@ function draw() {
           stacked: hasContributionStack,
           grid: { display: false },
           ticks: {
+            // Measure a representative set before Chart.js skips hidden dates.
+            sampleSize: chartGenie ? 24 : undefined,
             maxTicksLimit: responsiveTickLimit(window.innerWidth),
             maxRotation: 0,
             font: { family: "Source Sans", size: chartText.dateLabelSize || 12 },
@@ -13363,7 +13365,7 @@ async function prepareChartRequests() {
 // After the first chart is up, and again after each data refresh, use idle time
 // to load the request parser and build the name index, so a request does not
 // wait for them.
-let chartRequestWarmup=false, chartParserWarm=false, presetLoading=false;
+let chartRequestWarmup=false, chartParserWarm=false, presetLoading=false, resumeSearchAt=0;
 function warmChartRequests() {
   if (!chartGenie || typeof requestIdleCallback!=="function" || chartRequestWarmup) return;
   if (!chartParserWarm) {chartParserWarm=true;parserCall("warm").catch(()=>{});}
@@ -13372,7 +13374,7 @@ function warmChartRequests() {
     ? scheduler.postTask(()=>step(),{priority:"background"})
     : requestIdleCallback(step,{timeout:250});
   function step(deadline) {
-    if (presetLoading || document.querySelector(".command-tools[open]")) {setTimeout(schedule,80);return;}
+    if (presetLoading || performance.now()<resumeSearchAt || document.querySelector(".command-tools[open]")) {setTimeout(schedule,80);return;}
     // Idle deadlines may be long on a still page. Bound each slice independently.
     const end=performance.now()+Math.min(6,Math.max(1,(deadline?.timeRemaining() ?? 7)-1));
     let done=true;
@@ -18141,6 +18143,16 @@ function initChartCommands() {
         for (const toggle of group.querySelectorAll(".topic-toggle"))
           toggle.setAttribute("aria-expanded",String(expand && button===toggle));
         group.scrollIntoView({block:"nearest"});
+        // Touch users choose a topic before a chart and have no hover lead time.
+        // Share pending requests with the normal click path. Avoid speculative
+        // transfers on constrained connections or after the topic has closed.
+        if (expand && !navigator.connection?.saveData && !["slow-2g","2g","3g"].includes(navigator.connection?.effectiveType)) {
+          const topic=button.closest(".chart-topic");
+          requestAnimationFrame(()=>{
+            if (!tools.open || button.getAttribute("aria-expanded")!=="true") return;
+            for (const item of topic.querySelectorAll("[data-preset]")) warmPreset(item);
+          });
+        }
         return;
       }
       if (!button || input.readOnly) return;
@@ -18156,7 +18168,11 @@ function initChartCommands() {
       const commands=direct ? new Map([[request,direct]]) : undefined;
       presetLoading=Boolean(direct);
       try {await submitCommands([request],undefined,commands);}
-      finally {presetLoading=false;}
+      finally {
+        presetLoading=false;
+        // Leave the first paint and initial interactions free of background indexing.
+        if (direct) resumeSearchAt=performance.now()+180;
+      }
       input.value=draft;
       syncPrediction();
     });
