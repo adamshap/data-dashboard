@@ -11013,6 +11013,40 @@ function normalizeRequestPhrasing(text) {
 }
 var wordNumbers = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 var periodStart = /^(?:\d{4}\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{4}\b|(?:the )?(?:last|past) \d+ (?:years?|months?|quarters?)\b)/i;
+var indexTypos = relationMisspellings("index", ["idx"]);
+function priceIndexIntent(q) {
+  if (!/\b(?:cpiu?|cip|cpii|pce|ppi|consumer|producer|personal consumption|gdp price|import price|c\.p\.i)\b/.test(q)) return;
+  let subject = q.replace(/^(?:pull up|give me|i want to see|(?:a )?(?:chart|graph|plot) of|show me|shwo) (?:the )?/, "").replace(/^(?:u\.?s\.? |us )/, "").replace(/\bc\.p\.i\.?/g, "cpi").replace(/\b(?:cip|cpii|cpi ?u)\b/g, "cpi").replace(/\b[a-z]{3,6}\b/g, (word) => indexTypos.has(word) && !knownWords.has(word) ? "index" : word).replace(/\b(?:prcie|pirce|pric|pice|priice)\b/g, "price").replace(/\b(?:coree|coer|ocre|cor)\b/g, "core");
+  let period;
+  const dates = subject.match(/ (?:since|from|between|starting in|going back to) (.+)$/);
+  if (dates) {
+    const window = import_chart_commands2.default.parse("show CPI" + dates[0].replace(/(\d{4}) (\d\d)\b/g, "$1-$2"));
+    if (window?.action !== "range" || window.series !== "CPI" || !window.period) return;
+    period = window.period;
+    subject = subject.slice(0, dates.index);
+  }
+  const prefix2 = /^(?:(?:price )?(?:index|levels?)|(?:price )?index levels?) (?:of|for) (?:the )?/;
+  const explicit = prefix2.test(subject) || / (?:not (?:percent change|inflation)|as (?:an? )?(?:price )?index)$/.test(subject);
+  subject = subject.replace(prefix2, "").replace(/,? (?:not (?:percent change|inflation)|as (?:an? )?(?:price )?index)$/, "").replace(/\bconsumer price index\b/, "cpi index").replace(/\bpersonal consumption expenditures\b/, "pce").replace(/\bproducer price index\b/, "ppi index").replace(/^cpi(?: price)? index (?:excluding|ex|less|without) food (?:and|&) energy$/, "core cpi index");
+  const { name, rate, conflictingRates } = import_chart_commands2.default.seriesQuery(subject);
+  if (conflictingRates) return;
+  const match = name.match(/^(?:(headline|overall|all items|total|core) )?(cpi|pce|ppi|gdp|import)(?: (price index|index|price|prices))?$/);
+  if (!match) return;
+  const [, modifier, family, measure] = match;
+  if (!explicit && rate !== "level" && !measure?.endsWith("index")) return;
+  const core = modifier === "core";
+  const unit = rate || "level";
+  const span = period ? { period } : {};
+  if (family === "ppi" || family === "gdp" || family === "import") {
+    if (unit !== "level" || family !== "ppi" && (core || !measure || !explicit && !rate)) return;
+    const label = family === "ppi" ? core ? "Core PPI" : "PPI" : family === "gdp" ? "GDP price" : "Import price";
+    return { action: "guidedChart", operation: "decline", reason: label + " index levels are unavailable. Try " + label + " inflation." };
+  }
+  const levels = family === "cpi" ? ["cpi", "cpi_detail_sa0l1e"] : ["pce_detail_price_1", "pce_detail_price_374"];
+  const rates = family === "cpi" ? ["cpi", "core_cpi"] : ["headline", "core"];
+  const id = (unit === "level" ? levels : rates)[core ? 1 : 0];
+  return { action: "guidedChart", operation: "plot", id, rate: unit, ...span };
+}
 function chartIntent(text) {
   if (!text || /["“”]/.test(text)) return;
   const q = text.trim().toLowerCase().replace(/[’']/g, "").replace(/[‐‑–—-]/g, " ").replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^(?:please |(?:can|could|would) (?:you|u) )+/, "").replace(/^(?:show|plot|graph|chart|display)(?: me)? /, "").replace(/^the /, "").replace(/ please$/, "");
@@ -11023,8 +11057,8 @@ function chartIntent(text) {
   const plot = (id, rate, options) => plan("plot", { id, rate, ...options });
   if (/^(?:in )?real terms$/.test(q)) return plan("real");
   if (/^consumer price index for all urban consumers(?: \(cpi u\))?$/.test(q)) return plot("cpi", "year");
-  const level = q.match(/^(?:headline )?cpi(?: price)?(?: index)? (?:level|in levels|not percent change)(?: since ((?:19|20)\d{2}))?$/);
-  if (level) return plot("cpi", "level", level[1] ? { period: [level[1], null] } : void 0);
+  const priceIndex = priceIndexIntent(q);
+  if (priceIndex) return priceIndex;
   if (/^(?:(?:whats|what is) (?:the )?)?(?:us )?(?:fed|feds|federal reserve|federal reserves|fomc|fomcs) (?:longer run )?inflation (?:target|goal|objective)$/.test(q))
     return plot("headline", "year", { analysis: { kind: "reference", level: 2, target: true } });
   if (/^(?:(?:us|cbo|real) )*potential (?:real )?(?:gdp|gross domestic product)(?: level)?$/.test(q))
@@ -11082,6 +11116,8 @@ function everydayPhrasing(text) {
   const body = text.trim().replace(tail2, "").replace(/\s+/g, " ").replace(/^(?:(?:now|then|ok|okay|and|but|please|pls|plz|(?:can|could|would) (?:you|u))[,]? )+/i, "");
   const dated = namedPeriods(body);
   if (dated !== body) return everydayPhrasing(dated);
+  if (/^(?:(?:show|plot|display|use|switch to|change to)(?: me)? )?(?:the )?(?:price levels?(?: instead)?|prices instead)$/i.test(body))
+    return "change to levels";
   if (/^(?:(?:show|plot|give) (?:me )?)?(?:the )?changes?$/i.test(body)) return "change it";
   if (/^(?:(?:show|add|take|use|plot|give) (?:me )?)?(?:the |a )?(?:yoy|y\/y|year[- ]over[- ]year|year[- ]on[- ]year|annual|12[- ]month|one[- ]year) changes?$|^(?:(?:show|plot) )?(?:the )?changes? (?:from|over|since|vs\.?|versus|relative to|compared (?:to|with)) (?:a|one|the (?:past|last|previous|prior)|last) year(?: ago| earlier)?$/i.test(body))
     return "12 month change";

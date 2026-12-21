@@ -469,6 +469,67 @@ def check_stack_drag(page):
         return "Reset did not restore the default contribution order"
 
 
+def check_phone_basket(page, size):
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size(size)
+        page.evaluate("window.scrollTo(0,0)")
+        menu = page.locator("#menu-interactive")
+        menu.locator("summary").click()
+        if not menu.evaluate("""menu=>{
+            const panel=menu.querySelector(".command-tools-panel").getBoundingClientRect();
+            const buttons=[...menu.querySelectorAll(".topic-toggle")];
+            return buttons.length===3 && buttons.every(button=>{
+                const r=button.getBoundingClientRect();
+                return button.getAttribute("aria-expanded")==="false" && r.height>=44 &&
+                    r.top>=Math.max(0,panel.top) && r.bottom<=Math.min(innerHeight,panel.bottom);
+            });
+        }"""):
+            return "All three topic headings should be visible and collapsed when reopening on a phone"
+        for topic in ("topic-markets", "topic-labor"):
+            toggle = menu.locator(f'[aria-controls="{topic}"]')
+            toggle.click()
+            if (toggle.get_attribute("aria-expanded")!="true" or not menu.locator("#"+topic).is_visible()
+                    or menu.locator(".topic-charts:visible").count()!=1):
+                return "Only the chosen chart topic should expand"
+        menu.locator("summary").click()
+        page.locator("#basket-choices summary").click()
+        # Common exclusions fit without scrolling. Expand Goods to exercise the long list.
+        page.locator('#basket-tree [data-branch="2"]').click()
+        if not page.locator("#basket-tree").evaluate("""tree=>{
+            const done=document.querySelector("#basket-done");
+            const before=done.getBoundingClientRect();
+            tree.scrollTop=tree.scrollHeight;
+            const after=done.getBoundingClientRect();
+            return tree.clientHeight>=100 && tree.scrollTop>0 && before.top===after.top &&
+                after.top>=tree.getBoundingClientRect().bottom && after.bottom<=innerHeight &&
+                document.elementFromPoint(after.x+after.width/2,after.y+after.height/2)===done;
+        }"""):
+            return "Done must stay visible and tappable while the category list scrolls"
+        page.locator("#basket-done").click()
+        if not page.locator("#basket-choices").evaluate("p=>!p.open && p.querySelector('summary')===document.activeElement"):
+            return "Done should close the categories and restore focus"
+    finally:
+        page.set_viewport_size(viewport)
+
+
+def edit_inflation_rate(page, rate, name=None):
+    chips = page.locator("#legend .series-choice")
+    if name:
+        chips = chips.filter(has=page.get_by_text(name, exact=True))
+    chips.first.locator(".series-options").click(timeout=5000)
+    page.locator("#series-editor .series-rate").select_option(rate)
+    page.locator("#series-editor").get_by_role("button", name="Done").click()
+
+
+def inflation_range_matches(page, years):
+    return page.evaluate("""years=>{
+        const end=latest(), start=String(Number(end.slice(0,4))-Number(years))+end.slice(4);
+        return $("end").value===end && $("start").value===start &&
+            document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years===years;
+    }""", years)
+
+
 def check_inflation_builder(page, check_original, overlays, compact_labels):
     panel = page.locator("#inflation-builder")
     tree = panel.locator("#basket-tree")
@@ -733,6 +794,39 @@ def run_case(page, case, url, *, live=False):
             if problem:
                 return "miss", f"step {index + 1}: {problem}", request
 
+    if dashboard := case.get("dashboardDefinition"):
+        # Navigate with a saved chart in this tab. Follow the actual definition link.
+        genie = page.url.split("?")[0]
+        page.goto(genie.rsplit("/", 1)[0] + "/" + dashboard, wait_until="domcontentloaded")
+        page.wait_for_selector("#heatmap-body .heatmap-row:not([inert])")
+        page.select_option("#heatmap-rate", case.get("growth", "year"))
+        series = case["result"]["series"][0]
+        for key in [*case.get("noDefinitionLink", []), series]:
+            panel = "definition-heatmap-" + key
+            page.locator(f'[aria-controls="{panel}"]').click()
+            meta = page.locator(f"#{panel} .definition-meta")
+            meta.wait_for()
+            link = meta.get_by_role("link", name="Open in Chart Genie", exact=True)
+            if key != series:
+                if link.count():
+                    return "miss", "unrelated benchmark offered for dashboard-only measure", key
+                continue
+            if not link.is_visible() or not meta.locator("a[target=_blank]").is_visible():
+                return "miss", "missing Chart Genie or Source link", key
+            link.click()
+        page.wait_for_url("**/chart-genie.html?**", wait_until="domcontentloaded")
+        page.evaluate("() => initialReleaseCheck")
+        result = page.evaluate(SNAPSHOT, None)
+        if problem := check_result(result, case["result"]):
+            return "miss", problem, result["plottedRates"]
+        if case.get("checkMissingDefinition"):
+            page.goto(genie + "?series=missing_dashboard_measure&rate=year", wait_until="domcontentloaded")
+            page.evaluate("() => initialReleaseCheck")
+            if (not page.evaluate("() => !selected.length && !chart.data.datasets.length") or
+                    "unavailable" not in page.locator("#chart-feedback").inner_text()):
+                return "miss", "unavailable link silently substituted another chart", None
+        return "correct", None, None
+
     if case.get("checkSpfSuggestion"):
         field = page.locator("#chart-command")
         field.fill(case["request"])
@@ -803,10 +897,8 @@ def run_case(page, case, url, *, live=False):
         page.locator(".command-guide summary").click()
         if names := case.get("helpTabs"):
             tabs = page.locator(".command-guide").get_by_role("tab")
-            if (not page.locator("#help-edits").is_visible() or
-                    page.locator("#tab-edits").get_attribute("aria-selected")!="true" or
-                    page.locator("#help-edits button[data-command]:visible").count()!=case["helpEditCount"]):
-                return "miss", "Help must open to the full Chart edits menu", None
+            if not page.locator("#help-examples").is_visible() or page.locator("#tab-examples").get_attribute("aria-selected")!="true":
+                return "miss", "Examples & Help must open to Examples", None
             if page.locator(".command-guide-panel h3.sr-only").all_text_contents() != case["helpHeadings"]:
                 return "miss", "Missing accessible Help section headings", None
             if tabs.all_text_contents() != names or not page.evaluate("""()=>{
@@ -820,6 +912,9 @@ def run_case(page, case, url, *, live=False):
             tabs.first.press("ArrowRight")
             if page.locator("#help-edits h3:visible").all_text_contents() != case["helpTopics"]:
                 return "miss", "Missing grouped chart edits", None
+            edits = page.locator("#help-edits button[data-command]:visible").all_text_contents()
+            if edits!=case["helpEdits"]:
+                return "miss", "Unexpected Chart edits menu", edits
             tabs.nth(1).press("ArrowRight")
             if page.locator(".featured-charts button:visible").count()!=5:
                 return "miss", "Missing featured charts in Help", None
@@ -899,7 +994,7 @@ def run_case(page, case, url, *, live=False):
         field = page.locator("#chart-command")
         field.fill("unfinished request")
         headings = page.locator(".command-heading details > summary").all_text_contents()
-        if headings != ["Interactive charts", "Calculators", "Help"]:
+        if headings != ["Interactive charts", "Calculators", "Examples & Help"]:
             return "miss", "Unexpected chart menu order", headings
         if case.get("checkMenuVisibility") and not page.evaluate("""()=>{
             return [...document.querySelectorAll(".command-heading details > summary")].every(el=>{
@@ -912,13 +1007,13 @@ def run_case(page, case, url, *, live=False):
         section = case.get("toolSection", "Interactive charts")
         menu = page.locator({"Interactive charts":"#menu-interactive", "Calculators":"#menu-calculators",
                              "Featured charts":".command-guide"}[section])
-        if menu.locator("summary").first.inner_text().strip() != case.get("toolMenu",section):
+        if menu.locator("summary").first.text_content().strip() != case.get("toolMenu",section):
             return "miss", "Wrong menu for chart", section
         menu.locator("summary").first.click()
         if section=="Featured charts":
             menu.get_by_role("tab",name="Featured",exact=True).click()
-            if menu.locator(".command-guide-panel > :last-child.featured-charts h3").text_content()!="Featured charts":
-                return "miss", "Expected Featured charts at the bottom of Help", section
+            if menu.locator(".featured-charts button:visible").count()!=5 or menu.locator(".featured-charts h3").text_content()!="Featured charts":
+                return "miss", "Expected five charts in the Featured tab", section
         if first := case.get("firstInteractiveCharts"):
             order = page.locator("#menu-interactive .tool-group").first.locator("button[data-preset]").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.preset)")
@@ -935,10 +1030,10 @@ def run_case(page, case, url, *, live=False):
                 const topics=[...menu.querySelectorAll(".chart-topic")];
                 const [a,b,c]=topics.map(t=>t.getBoundingClientRect());
                 return menu.querySelector(".topic-toggle").offsetWidth ?
-                    topics.filter(t=>t.querySelector(".topic-charts").offsetWidth).length===1 :
+                    topics.every(t=>!t.querySelector(".topic-charts").offsetWidth) :
                     a.right<=b.left && b.bottom<=c.top && Math.abs(a.top-b.top)<1;
             }"""):
-                return "miss", "Expected two columns on desktop and one expanded topic on mobile", None
+                return "miss", "Expected two columns on desktop and collapsed topics on mobile", None
         if section=="Interactive charts":
             expand_chart_topic(page, page.get_by_text(case["toolButton"], exact=True))
         if case.get("checkDirectPreset"):
@@ -1114,6 +1209,22 @@ def run_case(page, case, url, *, live=False):
             help_box.locator("summary").click()
             if page.locator("#basket-rate option").all_text_contents()!=["m/m","1m ann.","3m ann.","6m ann.","y/y"]:
                 return "miss","Unexpected custom rate labels",None
+        if size := case.get("phoneBasket"):
+            if page.viewport_size["width"]<=640 and (problem := check_phone_basket(page,size)):
+                return "miss", problem, size
+        if rate := case.get("basketSwitchRate"):
+            page.locator('[data-years="3"]').click()
+            edit_inflation_rate(page, rate)
+            for family in ("cpi", "pce"):
+                page.select_option("#basket-index", family)
+                page.wait_for_function("!$('basket-index').disabled")
+                if not inflation_range_matches(page, "3") or not page.evaluate("""([family,rate])=>
+                    $("basket-index").value===family && $("basket-rate").value===rate &&
+                    (family==="cpi" ? chartAnalysis[0]?.exclusionRate : chart.data.datasets[0].economicRate)===rate
+                """, [family, rate]):
+                    return "miss", "Custom inflation lost the rate or horizon", family
+            page.select_option("#basket-rate", "year")
+            page.wait_for_function("!$('basket-rate').disabled")
         if case.get("checkInflationBuilder"):
             problem = check_inflation_builder(page, case.get("checkOriginalInflation"), case.get("inflationOverlays"), case.get("checkBasketLabels"))
             if problem:
@@ -1355,7 +1466,34 @@ def run_case(page, case, url, *, live=False):
             actual = page.locator("#briefing-title").text_content()
             if actual != title:
                 return "miss", f"Expected {title}", actual
+    if target := case.get("exitHorizon"):
+        page.select_option("#trend-category", target)
+        page.wait_for_function("!$('trend-category').disabled && briefingView.model.title.includes('PCE')")
+        page.locator("#briefing-exit").click()
+        message = page.locator(".chart-commands .command-result").inner_text()
+        if "CPI" not in message or "PCE" in message or not page.evaluate("""()=>
+            !briefingView && chart.data.datasets.map(d=>d.seriesId).join()==="cpi,core_cpi"
+        """):
+            return "miss", "Horizon exit must describe the restored CPI lines", message
+    if steps := case.get("linkedContributionRates"):
+        page.select_option("#contribution-basket", label="Core")
+        page.wait_for_function("!$('contribution-basket').disabled")
+        page.locator('[data-years="3"]').click()
+        for name, rate in steps:
+            edit_inflation_rate(page, rate, name)
+            if rate=="three":
+                page.select_option("#contribution-index", "CPI")
+                page.wait_for_function("!$('contribution-index').disabled")
+            if not inflation_range_matches(page, "3") or not page.evaluate("""rate=>{
+                const ds=chart.data.datasets;
+                return $("contribution-rate").value===rate && ds.length===4 &&
+                    ds.filter(d=>d.stack==="contributions").length===3 &&
+                    ds.every(d=>d.economicRate===rate && d.data.some(Number.isFinite));
+            }""", rate):
+                return "miss", "Total and components must share the rate and horizon", [name,rate]
     if scopes := case.get("checkInflationTiming"):
+        if years := case.get("timingRange"):
+            page.locator(f'[data-years="{years}"]').click()
         index=page.locator("#contribution-index")
         menu=page.locator("#contribution-basket")
         if index.input_value() != "PCE" or menu.input_value() != "Headline":
@@ -1363,6 +1501,8 @@ def run_case(page, case, url, *, live=False):
         for family, targets in (("CPI",scopes[:7]), ("PCE",scopes[7:])):
             index.select_option(family, timeout=5000)
             page.wait_for_function("!document.querySelector('#contribution-index').disabled")
+            if years and not inflation_range_matches(page, years):
+                return "miss", "Index change shifted the timing chart horizon", family
             for i in [*range(1, len(targets)), 0]:
                 menu.select_option(index=i, timeout=5000)
                 page.wait_for_function("!document.querySelector('#contribution-basket').disabled")
@@ -1505,6 +1645,15 @@ def run_case(page, case, url, *, live=False):
             return "miss", "Path edits or exports failed", str(result["message"])
     if prior is not None and prior != page.evaluate(state):
         return "miss", "clarification changed the existing chart", case["request"]
+    if categories := case.get("compareBasket"):
+        if not page.evaluate("""categories => {
+            const [adjusted, original] = chartAnalysis;
+            return chartAnalysis.length===2 && adjusted.basketCategories?.join()===categories.join() &&
+                original.kind==="inflationOriginal" && adjusted.exclusionRate===original.exclusionRate &&
+                chart.data.datasets.length===2 && chart.data.datasets.every((line,i)=>
+                    chart.isDatasetVisible(i) && line.analysisIndex===i && line.data.some(Number.isFinite));
+        }""", categories):
+            return "miss", "missing adjusted or matching original inflation line", result
     if case.get("checkOutlookBars"):
         after_history = page.evaluate("() => [briefingView?.model.dates,briefingView?.model.lines]")
         if before_history != after_history:
@@ -1521,17 +1670,30 @@ def run_case(page, case, url, *, live=False):
                 field.fill(case["request"])
                 field.press("Enter")
                 page.get_by_text(clarification["question"], exact=False).first.wait_for(timeout=15_000)
+            if case["group"] == "Contextual chart follow-ups":
+                buttons = page.locator(".chart-commands > .command-examples button")
+                if buttons.all_text_contents() != clarification["choices"] or page.evaluate(state) != prior:
+                    return "miss", "unexpected suggestions or changed chart", buttons.all_text_contents()
             if choice := case.get("choose"):
                 choices = page.locator(".command-series-choices")
                 if series_id := choice.get("id"):
                     choices.locator(f'button[data-series-id="{series_id}"]').click()
                 else:
                     choices.get_by_role("button", name=choice["label"], exact=True).click()
+                if basket := choice.get("basket"):
+                    page.wait_for_function("""([kind, category]) => !selected.length && chartAnalysis.length===1 &&
+                        chartAnalysis[0].kind===kind && chartAnalysis[0].basketCategories?.length===1 &&
+                        chartAnalysis[0].basketCategories[0]===category && chart.data.datasets.length===1 &&
+                        chart.data.datasets[0].data.some(Number.isFinite)""", arg=basket, timeout=15_000)
+                    return "clarification", None, None
                 page.wait_for_function(
                     "ids => ids.every(id => selected.includes(id) && chart.data.datasets.some"
                     "(line => line.seriesId === id && line.data.some(Number.isFinite)))",
                     arg=choice["series"], timeout=15_000,
                 )
+                if case["group"] == "Contextual chart follow-ups":
+                    if problem := check_result(page.evaluate(SNAPSHOT, None), {"series": choice["series"]}):
+                        return "miss", problem, choice
                 for edge in ("start", "end"):
                     if edge in choice and page.locator("#" + edge).input_value() != choice[edge]:
                         return "miss", "choice lost requested date", page.locator("#" + edge).input_value()
@@ -1571,6 +1733,14 @@ def run_case(page, case, url, *, live=False):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and case.get("checkMobileSeriesTargets") and page.viewport_size["width"]<=640:
+        if not page.locator("#legend .series-choice").evaluate_all("""chips=>chips.length===2 && chips.every(chip=>{
+            const edit=chip.querySelector(".series-options").getBoundingClientRect();
+            const remove=chip.querySelector(".remove-series").getBoundingClientRect();
+            return Math.min(edit.height,edit.width,remove.height,remove.width)>=40 &&
+                remove.left-edit.right>=6 && remove.right<=innerWidth;
+        })"""):
+            return "miss", "Mobile edit and remove targets are too small or too close", None
     if not problem and (case.get("checkCompactToolbar") or case.get("checkCompactSingle")):
         problem = check_compact_toolbar(page, bool(case.get("checkCompactSingle")))
     if not problem and case.get("checkPickerAfterBriefing"):
@@ -1632,10 +1802,24 @@ def run_case(page, case, url, *, live=False):
                   ds.data.every(v=>v==null || v>=0 && v<=100) &&
                   document.documentElement.scrollWidth<=innerWidth;
             }""",timeout=8000)
-        page.select_option("#band-view","bands")
-        page.wait_for_function("chart.data.datasets.length===6 && document.querySelector('#band-cut-control').hidden")
-        page.select_option("#band-view","above")
-        page.wait_for_function("selected.join()==='above_core_cpi_equal_2' && !document.querySelector('#band-cut-control').hidden")
+        keep = case["retainShare"]
+        years = keep["years"]
+        page.locator(f'[data-years="{years}"]').click()
+        edit_inflation_rate(page, keep["rate"])
+        for key, value in [("view","bands"), ("index","core_pce"), ("view","above"), ("index","core_cpi")]:
+            page.select_option("#band-"+key, value)
+            page.wait_for_function("!$('band-view').disabled")
+            if not inflation_range_matches(page, years):
+                return "miss", "Breadth lost the date horizon", [key, value]
+            if not page.evaluate("""keep=>{
+                const id="above_"+$("band-index").value+"_equal_"+keep.threshold;
+                if ($("band-view").value==="bands")
+                    return chart.data.datasets.length===6 && $("band-cut-control").hidden;
+                return selected.join()===id && !$("band-cut-control").hidden &&
+                    $("band-cut").value===keep.threshold && chartRates[id]===keep.rate &&
+                    chart.data.datasets[0].data.some(Number.isFinite);
+            }""", keep):
+                return "miss", "Breadth lost the share threshold or rate", [key, value]
     if not problem and case.get("checkInflationBands"):
         if case.get("checkBandContrast") and not page.evaluate("""()=>{
             const colors=stackedChartDatasets().map(d=>d.backgroundColor);
@@ -1673,6 +1857,32 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Wrong breakdown after inflation breadth", failure
             if issue := check_contribution_hover(page, ["Core PCE","Supply-driven","Demand-driven","Ambiguous"]):
                 return issue
+    if not problem and case.get("mixedLabelRates"):
+        # Inspect the text actually drawn by the export, including wrapped rate suffixes.
+        text = page.evaluate("""async () => {
+            const proto=CanvasRenderingContext2D.prototype, draw=proto.fillText, lines=[];
+            proto.fillText=function(...args){lines.push(String(args[0]));return draw.apply(this,args);};
+            try {await createChartPNG(); return lines.join(" ");} finally {proto.fillText=draw;}
+        }""")
+        if any(rate not in text for rate in case["mixedLabelRates"]):
+            return "miss", "Missing direct label rates on PNG", text[:500]
+    if not problem and case.get("sharePNG"):
+        share=page.locator("#share")
+        if share.inner_text()!="Share PNG":
+            return "miss", "Missing PNG format on share button", share.inner_text()
+        share.click()
+        if page.locator("#png-title-heading").inner_text()!="Share chart as PNG":
+            return "miss", "Missing PNG format in share dialog", None
+        page.keyboard.press("Escape")
+    if not problem and case.get("clearPicker"):
+        page.locator("#series-picker summary").click()
+        page.locator("#series-clear").click()
+        page.wait_for_function("!selected.length && !chartAnalysis.length && !document.querySelector('#empty-chart').hidden")
+        if not page.locator("#series-picker[open] #series-search").is_visible():
+            return "miss", "Clear all must leave the picker ready to choose series", None
+        page.locator("#series-reset").click()
+        page.wait_for_function("selected.join() === defaultSeries.join()")
+        page.locator("#series-done").click()
     if not problem and case.get("checkEventMarker"):
         def marker_command(text):
             field=page.locator("#chart-command")
@@ -1725,9 +1935,18 @@ def run_case(page, case, url, *, live=False):
     if not problem and (target := case.get("deleteEvent")):
         field = page.locator("#chart-command")
         def event_command(text):
+            # Wait for the submitted command itself, not an empty field. A rejection
+            # leaves the original input in place and should report its actual reply.
+            page.evaluate("""() => {
+                window.eventResult=null;
+                window.reportChartSubmission=(command,status,reason)=>{window.eventResult={command,status,reason};};
+            }""")
             field.fill(text)
             field.press("Enter")
-            page.wait_for_function("!document.querySelector('#chart-command').readOnly && !document.querySelector('#chart-command').value", timeout=8000)
+            page.wait_for_function("window.eventResult", timeout=30000)
+            reply=page.evaluate("window.eventResult")
+            if reply["command"]!=text or reply["status"]!="worked" or field.input_value() or field.is_editable() is False:
+                raise Error(f"Event command {text!r} did not complete: {reply}")
         interactive = bool(case.get("checkInflationTiming"))
         if interactive:
             event_command("Add an event in May 2025 labeled " + target)
@@ -1893,6 +2112,13 @@ def run_case(page, case, url, *, live=False):
             const source=data.series.find(s=>s.id===line.seriesId);
             if (!source || line.data.length!==dates.length) return false;
             if (kind==="points" && line.unit!=="pp") return false;
+            if (kind==="priceIndex") {
+                const levels=source.normalizationLevels || source.levels;
+                if (line.economicRate!=="level" || !/^Index/i.test(line.unit) || !levels) return false;
+                return line.data.some(Number.isFinite) && dates.every(({i},j)=>
+                    Number.isFinite(levels[i]) ? Number.isFinite(line.data[j]) && Math.abs(line.data[j]-levels[i])<1e-5 :
+                        !Number.isFinite(line.data[j]));
+            }
             if (kind==="base") {
                 const i=dates.findIndex(({d})=>d===chartAnalysis[0].base);
                 return Math.abs(line.data[i]-100)<1e-6;
@@ -2430,6 +2656,52 @@ def run_case(page, case, url, *, live=False):
         current_size = page.evaluate("() => [chart.chartArea.width, chart.chartArea.height]")
         if any(abs(before - after) > 1 for before, after in zip(plot_size, current_size)):
             problem = f"plot resized from {plot_size} to {current_size}"
+    if not problem and case.get("checkChartHistory"):
+        undo = page.get_by_role("button", name="Undo chart edit", exact=True)
+        redo = page.get_by_role("button", name="Redo chart edit", exact=True)
+        if not undo.is_visible() or not undo.is_enabled() or not redo.is_visible() or redo.is_enabled():
+            return "miss", "Incorrect history controls after redo", None
+        def history_state():
+            return page.evaluate("""() => [selected.join(),chart.data.datasets[0]?.borderDash?.length>0,
+                $("start").value,$("end").value,$("recessions").checked]""")
+        page.locator("#legend .series-options").first.click()
+        page.locator("#series-editor .series-line").select_option("dashed")
+        page.locator("#series-editor button").click()
+        styled = history_state()
+        page.locator("#legend .remove-series").last.click()
+        removed = history_state()
+        if not styled[1] or removed[0] != "cpi" or not page.locator("#chart-history-feedback button").is_visible():
+            return "miss", "Missing removal feedback or incorrect series", removed
+        page.locator("#chart-history-feedback button").click()
+        if history_state() != styled:
+            return "miss", "Undo removal also changed the preceding style", history_state()
+        redo.click()
+        if history_state() != removed:
+            return "miss", "Redo removal", history_state()
+        undo.click()
+        page.locator('[data-years="1"]').click()
+        short = history_state()
+        if short[2] == styled[2] or redo.is_enabled():
+            return "miss", "Range edit did not invalidate redo", short
+        page.locator("#slider-start").press("ArrowRight")
+        moved = history_state()
+        undo.click()
+        if moved == short or history_state() != short:
+            return "miss", "Undo slider edit", history_state()
+        undo.click()
+        if history_state() != styled:
+            return "miss", "Undo date preset", history_state()
+        page.locator("#recessions").click()
+        if history_state()[4] == styled[4]:
+            return "miss", "Recession shading did not toggle", history_state()
+        undo.click()
+        if history_state() != styled:
+            return "miss", "Undo shading", history_state()
+        page.locator("#chart-command").fill("redo")
+        page.locator("#chart-command").press("Enter")
+        page.wait_for_function('() => !$("chart-command").value && !$("chart-command").readOnly', timeout=10000)
+        if history_state()[4] == styled[4]:
+            return "miss", "Typed redo shading", history_state()
     if not problem and case.get("checkDirectLabelEdit") and page.evaluate("desktopChartStyling()"):
         label = page.evaluate("""() => {
             const {x, y, right, bottom, key, text} = seriesLabelInteractions.get(chart).boxes.at(-1);

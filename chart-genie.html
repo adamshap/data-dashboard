@@ -76,7 +76,7 @@
               <div class="command-tools-panel tool-group">
                 <section class="chart-topic">
                   <h3>Inflation</h3>
-                  <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="true">Inflation<span aria-hidden="true">6</span></button>
+                  <button class="topic-toggle" type="button" aria-controls="topic-inflation" aria-expanded="false">Inflation<span aria-hidden="true">6</span></button>
                   <div class="topic-charts" id="topic-inflation">
                     <button data-preset="inflation" type="button" data-request="Contributions to headline PCE"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation"/></svg>Inflation contributions</button>
                     <button data-preset="waterfall" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#waterfall"/></svg>Inflation change by category</button>
@@ -113,21 +113,21 @@
               </div>
             </details>
             <details class="command-guide" name="genie-menu">
-              <summary><svg aria-hidden="true"><use href="assets/genie-menu.svg#help"/></svg>Help</summary>
+              <summary><svg aria-hidden="true"><use href="assets/genie-menu.svg#help"/></svg><span><span class="menu-long">Examples &amp; </span>Help</span></summary>
               <div class="command-guide-panel">
                 <div class="help-tabs" role="tablist" aria-label="Chart Genie help">
-                  <button type="button" role="tab" id="tab-examples" aria-selected="false" tabindex="-1" aria-controls="help-examples">Examples</button>
-                  <button type="button" role="tab" id="tab-edits" aria-selected="true" aria-controls="help-edits">Chart edits</button>
+                  <button type="button" role="tab" id="tab-examples" aria-selected="true" aria-controls="help-examples">Examples</button>
+                  <button type="button" role="tab" id="tab-edits" aria-selected="false" tabindex="-1" aria-controls="help-edits">Chart edits</button>
                   <button type="button" role="tab" id="tab-featured" aria-selected="false" aria-controls="help-featured" tabindex="-1">Featured</button>
                 </div>
                 <button type="button" id="genie-export-cases" hidden></button>
                 <div class="command-help-examples">
-                  <section id="help-examples" role="tabpanel" aria-labelledby="tab-examples" hidden>
+                  <section id="help-examples" role="tabpanel" aria-labelledby="tab-examples">
                     <h3 class="sr-only">Example chart requests</h3>
                     <p>Pick an example, edit it, then press <strong>Run</strong>.</p>
                     <div class="command-examples"></div>
                   </section>
-                  <section id="help-edits" role="tabpanel" aria-labelledby="tab-edits">
+                  <section id="help-edits" role="tabpanel" aria-labelledby="tab-edits" hidden>
                     <p>Choose an edit, then press <strong>Run</strong>. Type <strong>undo</strong> to reverse a change.</p>
                     <div class="help-edit-groups"></div>
                   </section>
@@ -146,13 +146,17 @@
           </div>
           <form>
             <div class="command-field">
-              <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Describe the chart you want…" aria-describedby="command-help">
+              <input id="chart-command" type="text" maxlength="600" autocomplete="off" enterkeyhint="go" placeholder="Describe a chart…" aria-describedby="command-help">
               <span class="command-followup-hint" aria-hidden="true"></span>
               <div class="command-ghost" aria-hidden="true" hidden>
                 <span class="command-ghost-text"><span class="command-ghost-prefix"></span><span class="command-ghost-suffix"></span></span>
               </div>
             </div>
             <button type="submit" disabled>Run</button>
+            <div class="chart-history" role="group" aria-label="Chart history">
+              <button id="chart-undo" type="button" aria-label="Undo chart edit" title="Undo chart edit" disabled>↶</button>
+              <button id="chart-redo" type="button" aria-label="Redo chart edit" title="Redo chart edit" disabled>↷</button>
+            </div>
           </form>
           <div class="command-assist">
             <button type="button" class="command-complete" aria-label="Complete suggestion" hidden>Complete</button>
@@ -355,7 +359,7 @@
                     autocomplete="off"
                   />
 
-                  <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><p>Selected</p><div id="picker-selected-list"></div></section>
+                  <section id="picker-selected" class="picker-selected" aria-label="Selected series" hidden><button id="series-clear" type="button">Clear all</button><p>Selected</p><div id="picker-selected-list"></div></section>
                   <div class="series-categories" role="group" aria-label="Dashboard series categories">
                     <button type="button" data-family="All" aria-pressed="true">All</button>
                     <button type="button" data-family="Inflation" aria-pressed="false">Inflation</button>
@@ -423,6 +427,7 @@
           <div id="legend" aria-label="Selected indicators"></div>
           <div id="series-editor" role="group" hidden></div>
         </div>
+        <p id="chart-history-feedback" role="status"></p>
         <p class="chart-feedback" id="chart-feedback" role="status"></p>
         <section id="briefing-heading" class="scatter-heading" aria-label="Briefing chart" hidden>
           <div class="scatter-info">
@@ -659,7 +664,7 @@
         <div class="chart-actions">
           <button id="csv">Chart data <span>CSV ↓</span></button>
           <button id="png" type="button">Save chart <span>PNG ↓</span></button>
-          <button id="share" type="button">Share this chart</button>
+          <button id="share" type="button">Share PNG</button>
         </div>
         <p id="share-status" class="note" role="status" hidden></p>
       </section>
