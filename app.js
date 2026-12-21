@@ -81,6 +81,7 @@ const inflationBandColors=inflationHeatmap.map(shade=>shade.fill);
 const timingMonths=[1,4,7,10];
 // Newest quarter first. Keep the oldest blue distinct from the total line.
 const timingColors=[5,4,2,1].map(i=>inflationBandColors[i]);
+const timingPalette=["#172f47",...timingColors];
 const colors = ["#174f7c", "#8b4857", "#669c99", "#a88340", "#6974a0", "#536b85", "#9c6259"];
 let data,
   chart,
@@ -287,6 +288,7 @@ function rememberViewPreferences() {
   if(restoringView || !data) return;
   try {
     sessionStorage.setItem(viewStorageKey,JSON.stringify({...chartViewSnapshot(),
+      contributionPalette:chartGenie?1:undefined,
       briefing:briefingView?.command, calculator:calculatorView?.snapshot?.()}));
   } catch {} // Private browsing or full storage must never prevent the data from loading.
 }
@@ -2649,6 +2651,27 @@ const supplyDemandPart=/^(supply|demand|ambiguous)_(headline|core)_pce$/;
 const contributionScope=s=>s.contribution_scope || ({headline:"supplyDemandHeadline",core:"supplyDemandCore"})[s.id.match(supplyDemandPart)?.[2]];
 const contributionGroup=s=>s.contribution_group || s.id.match(supplyDemandPart)?.[1];
 const contributionTotalId=scope=>contributionBreakdowns[scope]?.total || scope;
+function resetReopenedContributionColors(view,series) {
+  // A browser can restore sessionStorage along with closed tabs. Keep current
+  // edits on a normal reload, but retire overrides saved before this change.
+  if (view.contributionPalette===1 && window.performance?.getEntriesByType?.("navigation")?.[0]?.type==="reload") return;
+  for (const s of series) {
+    const style=chartStyles[s.id];
+    if (!style && !selected.includes(s.id)) continue;
+    const scope=contributionScope(s);
+    if (scope && selected.includes(s.id)) {
+      delete chartText.signColors;
+      const total=chartStyles[contributionTotalId(scope)];
+      if (total) delete total.color;
+    }
+    if (!style) continue;
+    // Breadth and timing encode the band or quarter in the color. Rebuild
+    // those colors by identity so a reordered stack keeps its meaning.
+    if (s.timing_scope) style.color=timingPalette[timingSeriesIds(s.timing_scope).indexOf(s.id)];
+    else if (scope && s.measure_type==="inflation_band") style.color=inflationBandColors[s.contribution_group];
+    else if (scope) delete style.color;
+  }
+}
 function quarterGrowthValues(series,rate,ids) {
   const scope=contributionScope(series);
   const total=scope ? data.series.find(item=>item.id===contributionTotalId(scope)) : null;
@@ -4131,11 +4154,10 @@ async function showInflationTiming(scope,initial=false,range,comparisons=[]) {
       !await changeSelection(next,{newChart:!range,standalone:initial,deferRender:true}))
     return {error:"Could not load the 12-month inflation breakdown.",keepChart:true};
   replaceStackAnalysis(range,ids[0]);
-  const palette=["#172f47",...timingColors];
   ids.forEach((id,i)=>{
     chartRates[id]="reported";
     const style=prior.length ? chartStyles[prior[i]] : null;
-    chartStyles[id]={type:i?"bar":"line",color:palette[i],...style};
+    chartStyles[id]={type:i?"bar":"line",color:timingPalette[i],...style};
     chartAxes[id]="left";
   });
   contributionStack={key:ids.slice(1).sort().join(","),enabled:true};
@@ -5584,6 +5606,7 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
     const ids=new Set(next.series.map(s=>s.id)),hadSelection=selected.length>0;
     selected=selected.filter(id=>ids.has(id));
     if(hadSelection && !selected.length && !savedView?.fromDefinition) selected=defaultSeries.filter(id=>ids.has(id));
+    if(chartGenie && savedView && !savedView.fromDefinition) resetReopenedContributionColors(savedView,next.series);
   }
   // A selection can change while the new release is downloading.
   const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),

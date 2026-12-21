@@ -1748,6 +1748,18 @@ def check_tab_restore(page, kind):
         page.locator("#ok-long-u").press("Tab")
     elif kind=="stocks":
         page.evaluate(SNAPSHOT,"make the first line dashed")
+    elif kind=="contributionColors":
+        colors="()=>Object.fromEntries(chart.data.datasets.map(d=>[d.seriesId,d.borderColor]))"
+        defaults=page.evaluate(colors)
+        page.locator('[data-years="5"]').first.click()
+        page.locator("#stack-show").check()
+        page.evaluate("""()=>{
+            for (const d of chart.data.datasets)
+                chartStyles[d.seriesId]={...chartStyles[d.seriesId],color:"#ad048e",barWidth:.6};
+            draw();
+        }""")
+        if set(page.evaluate(colors).values())!={"#ad048e"}:
+            return "Could not set the contribution colors before reopening"
     capture="""()=>[selected,$("start").value,$("end").value,chart.data.labels,
         chart.data.datasets.map(d=>[d.label,d.data,d.borderDash,d.yAxisID])]"""
     before=page.evaluate(capture)
@@ -1755,6 +1767,18 @@ def check_tab_restore(page, kind):
     page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
     if page.evaluate(capture)!=before:
         return "Reload changed chart dates, series, styling or plotted values"
+    if kind=="contributionColors":
+        if set(page.evaluate(colors).values())!={"#ad048e"}:
+            return "Ordinary reload lost custom contribution colors"
+        # A new navigation with the restored tab's sessionStorage must start
+        # with the default palette, even when the old chart is still selected.
+        page.goto(page.url,wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20_000)
+        if page.evaluate(colors)!=defaults:
+            return "Reopened chart retained custom colors or lost its preset palette"
+        if page.evaluate(capture)!=before or not page.evaluate("""()=>chart.data.stackAverage &&
+                stackedChartDatasets().every(d=>d.barPercentage===.6)"""):
+            return "Resetting colors changed the stack, date range, average or bar widths"
     if kind in ("pce","cpi"):
         if (not page.locator("#inflation-builder").is_visible() or
                 page.locator("#basket-index").input_value()!=kind or

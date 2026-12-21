@@ -172,5 +172,32 @@ for (const method of ["mouse","touch","keyboard"]) {
   actions.share.onclick(event);
 }
 assert.deepEqual(exportModes,["download","share","download","share","download","share"]);
+{
+  const series=[
+    {id:"real_gdp"},{id:"gdp_contrib_investment",contribution_scope:"gdp"},
+    {id:"supply_core_pce"},{id:"cpi_contrib_core_housing",contribution_scope:"cpiCore"},
+    {id:"bands_pce_weighted_5",contribution_scope:"bands_pce_weighted",measure_type:"inflation_band",contribution_group:"5"},
+    {id:"timing_core_10",timing_scope:"core",contribution_scope:"timing_core"},
+    {id:"timing_core_total",timing_scope:"core"},{id:"unrate"}
+  ];
+  const custom="#123456", styles=Object.fromEntries(series.map(s=>[s.id,{color:custom,barWidth:.6}]));
+  const state={chartStyles:styles,chartText:{signColors:true},selected:["real_gdp","gdp_contrib_investment"],
+    window:{performance:{getEntriesByType:()=>[{type:"reload"}]}}};
+  vm.runInNewContext(slice("const inflationHeatmap=","const colors = ")+
+    slice("const contributionBreakdowns=","function quarterGrowthValues(")+
+    slice("function timingSeriesIds(","// Only a horizontal reference"),state);
+  state.resetReopenedContributionColors({contributionPalette:1},series);
+  assert.ok(series.every(s=>styles[s.id].color===custom),"Reload preserves edits from the current palette");
+  state.resetReopenedContributionColors({},series);
+  assert.equal(state.chartText.signColors,undefined);
+  assert.deepEqual(series.map(s=>styles[s.id].color),
+    [undefined,undefined,undefined,undefined,"#921b31","#247eb3","#172f47",custom],
+    "Stale component and total colors reset, preserving heat scales and unrelated series");
+  assert.ok(series.every(s=>styles[s.id].barWidth===.6));
+  styles.gdp_contrib_investment.color=custom;
+  state.window.performance.getEntriesByType=()=>[{type:"back_forward"}];
+  state.resetReopenedContributionColors({contributionPalette:1},series);
+  assert.equal(styles.gdp_contrib_investment.color,undefined,"Restoring a closed tab resets contribution colors");
+}
 console.log("Chart styles stay independent; formal titles and inset legends preserve labels and dash styles.");
 
