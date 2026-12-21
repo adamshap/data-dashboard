@@ -8742,10 +8742,10 @@ function openEventEditor(event) {
     <label>Month<input name="date" type="month" required pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="YYYY-MM"></label>
     <div class="event-fields">
       <label>Line style<select name="style"><option value="dashed">Dashed</option><option value="solid">Solid</option><option value="dotted">Dotted</option></select></label>
-      <label>Width (px)<input name="width" type="number" required min="1" max="6" step="0.5"></label>
+      <label>Width (px)<input name="width" type="number" required min="1" max="6" step="any"></label>
       <label>Line color<input name="color" type="color"></label>
       <label>Label color<input name="labelColor" type="color"></label>
-      <label>Label size (px)<input name="fontSize" type="number" required min="10" max="24"></label>
+      <label>Label size (px)<input name="fontSize" type="number" required min="10" max="24" step="any"></label>
       <label>Label position<select name="position"><option value="top">Top</option><option value="bottom">Bottom</option></select></label>
     </div>
     <div role="alert"></div>
@@ -8794,6 +8794,9 @@ function eventEditRequest(input) {
   if (!rest && /^edit$/i.test(verb)) {openEventEditor(event);return {message:"Editing "+event.label+".",keepChart:true};}
   const isLabel=/label|text/i.test(part || "");
   const value=rest.replace(/^(?:(?:colou?r|style|width|size|font size|thickness|position|text) )?(?:to |as |is )?/i,"").trim();
+  // Explicit renames preserve text that also happens to be a style, color or size.
+  const rename=()=>editEvent(event,{label:value.replace(/^["“]|["”]$/g,"")});
+  if (/^(rename|relabel)$/i.test(verb) || (isLabel && /^text (?:to|as) /i.test(rest))) return rename();
   const position=isLabel && value.match(/^(?:the )?(top|bottom)$/i);
   if (position) return editEvent(event,{position:position[1].toLowerCase()});
   if (/^move$/i.test(verb)) {
@@ -8801,10 +8804,10 @@ function eventEditRequest(input) {
     if (!date && !name && !/^to /i.test(rest)) return;
     return date?editEvent(event,{period:[date,date]}):fail("Choose a month, such as May 2020.");
   }
-  if (/^(rename|relabel)$/i.test(verb) || (isLabel && /^(?:text )?to /i.test(rest) && !ChartCommands.commandColor(value)))
-    return editEvent(event,{label:value.replace(/^["“]|["”]$/g,"")});
-  const size=value.match(/^(\d+(?:\.\d+)?)\s*(?:px|pixels?|points?)?$/i);
-  if (size) return editEvent(event,{[isLabel?"fontSize":"width"]:Number(size[1])});
+  const size=value.match(/^(\d+(?:\.\d+)?)\s*(px|pixels?|points?|pt)?$/i);
+  if (size && (size[2] || !isLabel || !/^to /i.test(rest)))
+    return editEvent(event,{[isLabel?"fontSize":"width"]:Number(size[1])});
+  if (isLabel && /^to /i.test(rest) && !ChartCommands.commandColor(value)) return rename();
   if (/^(bigger|larger|smaller|thicker|thinner)$/i.test(value)) {
     const delta=/smaller|thinner/i.test(value)?-1:1;
     return editEvent(event,isLabel?{fontSize:(event.fontSize || 12)+2*delta}:{width:(event.width || 1)+delta});

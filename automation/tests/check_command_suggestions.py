@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
-from check_chart_genie_requests import open_chart,SITE,route_site,wait_for_release
+from check_chart_genie_requests import open_chart,SITE,route_site,wait_for_release,reveal_command_box
 
 
 def main():
@@ -89,6 +89,7 @@ def main():
         assert page.evaluate("selected.includes('cpi')&&selected.includes('jtsjol')")
         submit('make core PCE contributions')
         assert page.evaluate("selected.includes('core')&&selected.includes('pce_contrib_core_housing')")
+        reveal_command_box(page)
         field.fill('LFP of Women \u00b7 High');page.wait_for_timeout(300)
         page.get_by_role('button',name='LFP of Women \u00b7 High school, no college',exact=True).click();submit()
         assert page.evaluate("selected.includes('cps_participation_women_high_school')")

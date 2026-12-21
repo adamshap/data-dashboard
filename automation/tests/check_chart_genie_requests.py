@@ -1263,6 +1263,13 @@ def check_command_box(page, scenario):
 
     if not layout(narrow):
         return "Unexpected command box or history controls on the interactive chart"
+    if scenario == "contributions":
+        reveal_command_box(page)
+        if not field.is_visible() or not run.is_visible():
+            return "Cannot enter a follow-up after a contributions request"
+        field.fill("LFP of Women · High")
+        page.get_by_role("button",name="LFP of Women · High school, no college",exact=True).wait_for(timeout=7000)
+        return
     if scenario == "menus":
         menu = page.locator("#menu-interactive")
         keys = menu.locator("[data-preset]").evaluate_all("buttons => buttons.map(b=>b.dataset.preset)")
@@ -2874,6 +2881,19 @@ def run_case(page, case, url, *, live=False):
         marker_command("Undo")
         if page.evaluate("chartEvents[0].fontSize===18"):
             return "miss","Could not undo event style",None
+        if case.get("checkEventWording"):
+            marker_command("Change the event label to 18 px")
+            if not page.evaluate("chartEvents[0].fontSize===18 && chartEvents[0].label==='Shutdown'"):
+                return "miss","A size command replaced the label",None
+            marker_command("Rename the event label to Bottom")
+            if not page.evaluate("chartEvents[0].label==='Bottom' && chartEvents[0].position!=='bottom'"):
+                return "miss","Explicit rename was treated as placement",None
+            marker_command("Set the event line width to 1.25 px")
+            click_event(False)
+            if not editor.locator("form").evaluate("f=>f.checkValidity()"):
+                return "miss","Typed line width prevents subsequent edits",None
+            editor.locator("input[name=label]").fill("Shutdown")
+            editor.get_by_role("button",name="Apply changes").click()
         marker_command("Move the event label to the bottom")
         marker_command("Move the event line to May 2020")
         if not page.evaluate("""chartEvents[0].period[0]==='2020-05' &&

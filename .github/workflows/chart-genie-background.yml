@@ -29,8 +29,12 @@ jobs:
   full-candidate:
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
-    # The full 1,491-case browser replay exceeded 45 minutes on standard runners.
-    timeout-minutes: 75
+    # The 2,000-case replay exceeded 75 minutes on one runner.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [0, 1]
     steps:
       - uses: actions/checkout@v7
       - run: python automation/chart_genie_parser.py --restore-locked
@@ -44,11 +48,11 @@ jobs:
       - run: pip install -r automation/preview-requirements.txt -r automation/chart-genie-test-requirements.txt
       - run: python automation/package_site.py --output _site
       - name: Full reviewed browser suite (no sampling)
-        run: python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --output chart-genie-full.json
+        run: python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --site _site --partitions 2 --partition ${{ matrix.partition }} --output chart-genie-full.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: chart-genie-full-candidate
+          name: chart-genie-full-candidate-${{ matrix.partition }}
           path: chart-genie-full.json
   generated:
     if: github.event_name != 'workflow_run'
@@ -71,11 +75,12 @@ jobs:
   full-live:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
         viewport: [desktop, mobile]
+        partition: [0, 1]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -105,9 +110,9 @@ jobs:
         run: |
           cd published
           python automation/tests/check_chart_genie_requests_parallel.py --channel chrome --release "$RELEASE" \
-            --viewport "$VIEWPORT" --output chart-genie-full-live.json
+            --viewport "$VIEWPORT" --partitions 2 --partition ${{ matrix.partition }} --output chart-genie-full-live.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: chart-genie-full-live-${{ matrix.viewport }}
+          name: chart-genie-full-live-${{ matrix.viewport }}-${{ matrix.partition }}
           path: published/chart-genie-full-live.json

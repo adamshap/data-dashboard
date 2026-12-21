@@ -62,8 +62,8 @@ def context():
         seen = set()
         for item in sorted(artifacts, key=lambda a: a["id"], reverse=True):
             name = item["name"]
-            if name in seen or name not in ("chart-genie-full-candidate",
-                    "chart-genie-full-live-mobile", "chart-genie-full-live-desktop"):
+            suites = ("chart-genie-full-candidate", "chart-genie-full-live-mobile", "chart-genie-full-live-desktop")
+            if name in seen or name not in {prefix + suffix for prefix in suites for suffix in ("", "-0", "-1")}:
                 continue
             seen.add(name)
             if item["expired"] or item["size_in_bytes"] > 8000000:
