@@ -375,22 +375,28 @@ function seriesRateControl(s) {
   select.dataset.rateSeries=s.id;select.dataset.rateContext="series";
   select.setAttribute("aria-label","Chart rate: "+s.name);
   const item=quarterlyChart() ? {...s,frequency:"Quarterly"} : s;
-  const compactRate=value=>typeof chartGenie!=="undefined" && chartGenie && item.frequency==="Monthly" &&
-    !isBreadthRate(item) && tooltipRateName(item,value);
+  const compactRate=value=>chartGenie && seriesRateSummary(item,value);
   const choices=rateChoices(null,[item]).filter(([value])=>value === "change" ? employmentChangeValues(item).some(Number.isFinite) : value === "level" ? item.levels?.some(Number.isFinite) : item.rates[value]?.some(Number.isFinite));
   for (const [value,label] of choices) {
-    const option=document.createElement("option");option.value=value;option.textContent=compactRate(value) || label;select.append(option);
+    const option=document.createElement("option");option.value=value;option.textContent=compactRate(value) || label;option.title=label;select.append(option);
   }
   const current=selectedSeriesRate(item,"series");
   if (isQuarterGrowthRate(current)) {
-    const option=document.createElement("option");option.value=current;option.textContent=seriesRateLabel(item,current);select.append(option);
+    const option=document.createElement("option");option.value=current;option.textContent=compactRate(current) || seriesRateLabel(item,current);select.append(option);
   }
   select.value=current;
 
   select.addEventListener("change",()=>{
+    const before=chartGenie && captureChartEdit();
     chartRates[s.id]=select.value;renderSources();draw();
+    if (before) rememberChartEdit(before);
     document.querySelector(`select[data-rate-series="${CSS.escape(s.id)}"]`)?.focus({preventScroll:true});
   });
+  if (chartGenie) return select;
+  return compactSeriesSelect(select, seriesRateSummary(item,select.value) || select.selectedOptions[0]?.textContent || "Rate");
+}
+function seriesRateSummary(item,current) {
+  if (isBreadthRate(item)) return current==="monthly" ? "1 mo. ann." : "YoY";
   const quarterly = item.frequency === "Quarterly";
   const labels = {
     year: "YoY", monthly: "MoM", annualized: "1 mo. ann.",
@@ -399,8 +405,7 @@ function seriesRateControl(s) {
     quarter:"QoQ", quarterAnnualized:"QoQ ann.",
     change: quarterly ? "Qtr. change" : "Mo. change", level: "Level",
   };
-  if (isBreadthRate(s)) return compactSeriesSelect(select, current==="monthly" ? "1 mo. ann." : "YoY");
-  return compactSeriesSelect(select, compactRate(select.value) || labels[select.value] || select.selectedOptions[0]?.textContent || "Rate");
+  return labels[current];
 }
 function laborUnit(s, rate) {
   rate=selectedSeriesRate(s,rate);
@@ -524,9 +529,12 @@ function seriesAxisControl(s) {
   select.value=axisSide(s);select.disabled=s.measure_type === "momentum";
   select.title=select.disabled ? "ISMI always uses its separate share axis." : "Choose the left or right axis for this series.";
   select.addEventListener("change",()=>{
+    const before=chartGenie && captureChartEdit();
     chartAxes[s.id]=select.value;renderSources();draw();
+    if (before) rememberChartEdit(before);
     document.querySelector(`select[data-axis-series="${CSS.escape(s.id)}"]`)?.focus({preventScroll:true});
   });
+  if (chartGenie) return select;
   return compactSeriesSelect(select, select.value === "right" ? "Right axis" : "Left axis");
 }
 function selectedChartType() {
@@ -4041,6 +4049,7 @@ function draw() {
   if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
   if (chartGenie && (drawBriefing() || drawScatter())) {
+    closeSeriesEditor();
     rememberViewPreferences();
     if (labelToggle) {
       labelToggle.hidden=Boolean(briefingView) || !desktopChartStyling();
@@ -4118,7 +4127,7 @@ function draw() {
   if (typeof chartGenie!=="undefined" && chartGenie) assignAnalysisUnits(datasets,overlays);
   const hasDatasets=Boolean(datasets.length || overlays.length);
   if (labelToggle) {
-    labelToggle.hidden=!desktopChartStyling();
+    labelToggle.hidden=!chartGenie && !desktopChartStyling();
     labelToggle.disabled=!hasDatasets;
     labelToggle.removeAttribute("title");
     labelToggle.setAttribute("aria-pressed",String(directLabels));
@@ -4128,13 +4137,17 @@ function draw() {
   renderChartAnalysis(overlays);
   renderChartEvents();
   const hasBars = [...datasets,...overlays].some(d => d.type === "bar");
-  $("legend").replaceChildren();
+  const legend=$("legend");
+  legend.replaceChildren();
+  const compact=chartGenie && Boolean($("series-editor"));
+  const editable=compact || desktopChartStyling();
+  if (compact && (directLabels || !datasets.some(d=>d.seriesId===editingSeries))) closeSeriesEditor();
   datasets.forEach(d => {
     const chip = document.createElement("span"),
-      swatch = document.createElement(desktopChartStyling() ? "button" : "i"),
+      swatch = document.createElement(editable ? "button" : "i"),
       remove = document.createElement("button");
     swatch.className = "swatch";
-    if (desktopChartStyling()) {
+    if (editable) {
       configureStyleTrigger(swatch,d,d.seriesId,displaySeriesName(items.find(s=>s.id===d.seriesId)));
     } else swatch.style.background = d.borderColor;
     remove.className = "remove-series";
@@ -4153,15 +4166,20 @@ function draw() {
       name.title=name.textContent;
       name.textContent=brief;
     }
+    chip.className="series-choice";
+    const fixed=s.timing_scope || (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden);
+    if (compact) {
+      compactSeriesChip(chip,swatch,name,remove,s,d,fixed);
+      legend.append(chip);
+      return;
+    }
     const heading=document.createElement("span");
     heading.className="series-heading";
     heading.append(name,remove);
     const controls=document.createElement("div");controls.className="series-controls";
     if (hasSeriesRates(s)) controls.append(seriesRateControl(s));
     controls.append(seriesAxisControl(s));
-    if (brief) controls.dataset.axis=axisSide(s)==="right"?"R":"L";
-    chip.className="series-choice";
-    if (s.timing_scope || (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden))
+    if (fixed)
       chip.append(swatch,heading);
     else chip.append(swatch,heading,controls);
     $("legend").append(chip);
@@ -4170,7 +4188,7 @@ function draw() {
   const styleHint=$("chart-style-hint");
   $("legend").hidden=directLabels;
   styleHint.textContent=directLabels && chartGenie ? "Click a label to edit it or drag it to move it." : "Click a series to change its style.";
-  styleHint.hidden = (directLabels && !chartGenie) || !desktopChartStyling() || !hasDatasets;
+  styleHint.hidden = (chartGenie ? !directLabels : directLabels) || !desktopChartStyling() || !hasDatasets;
   $("empty-chart").hidden = hasDatasets;
   $("chart-note").textContent =
     selected.includes("trimmed") && selectedSeriesRate(data.series.find(s=>s.id==="trimmed"),rate) === "three"
@@ -6355,14 +6373,13 @@ function initChartStyleMenu() {
   chartStyleMenu.querySelectorAll("[data-chart-style]").forEach(button => {
     button.onclick = () => setChartStyle({type:button.dataset.chartStyle});
   });
-  const colorNames=["Blue","Burgundy","Teal","Ochre","Violet","Slate","Clay","Green"];
-  [...colors,"#447457"].forEach((color,i)=>{
+  for (const [color,name] of seriesPalette()) {
     const button=document.createElement("button");button.type="button";
-    button.setAttribute("aria-label",colorNames[i]);button.dataset.color=color;
+    button.setAttribute("aria-label",name);button.dataset.color=color;
     button.style.setProperty("--option-color",color);
     button.onclick=()=>setChartStyle({color});
     chartStyleMenu.querySelector(".style-colors").append(button);
-  });
+  }
   styleColorPicker=bindStyleColorPicker(chartStyleMenu.querySelector(".style-custom-color"));
   for (const line of ["regular","bold","dashed","dotted"]) {
     const button=document.createElement("button");button.type="button";button.dataset.line=line;
@@ -6383,6 +6400,112 @@ function initChartStyleMenu() {
   document.body.append(chartStyleMenu);
 }
 let styleTriggerLabel=null;
+function seriesPalette() {
+  const names=["Blue","Burgundy","Teal","Ochre","Violet","Slate","Clay","Green"];
+  return [...colors,"#447457"].map((color,i)=>[color,names[i]]);
+}
+
+// The open editor follows the series ID, never a position in a reordered chart.
+let editingSeries;
+function closeSeriesEditor(restoreFocus=false) {
+  const editor=$("series-editor");
+  if (!editor || editor.hidden) return;
+  const trigger=$("legend").querySelector('.series-options[aria-expanded="true"]');
+  trigger?.setAttribute("aria-expanded","false");
+  editingSeries=undefined;
+  editor.hidden=true;
+  editor.replaceChildren();
+  if (restoreFocus) trigger?.focus({preventScroll:true});
+}
+function compactSeriesChip(chip,swatch,name,remove,series,dataset,fixed) {
+  const trigger=document.createElement("button");
+  trigger.type="button";
+  trigger.className="series-options";
+  trigger.setAttribute("aria-controls","series-editor");
+  trigger.setAttribute("aria-expanded",String(editingSeries===series.id));
+  chip.append(swatch);
+  // Dragging a contribution name must never open its settings.
+  if (dataset.stack==="contributions") chip.append(name);
+  else trigger.append(name);
+  const info=[];
+  if (!fixed && hasSeriesRates(series)) {
+    const item=quarterlyChart() ? {...series,frequency:"Quarterly"} : series;
+    const rate=seriesRateSummary(item,selectedSeriesRate(item,"series"));
+    if (rate) info.push(rate);
+  }
+  if (!fixed && axisSide(series)==="right") info.push("Right");
+  if (info.length) {
+    const summary=document.createElement("span");
+    summary.className="series-summary";
+    summary.textContent=info.join(" · ");
+    trigger.append(summary);
+  }
+  trigger.setAttribute("aria-label",["Edit "+name.textContent,...info].join(", "));
+  chip.append(trigger,remove);
+  const show=()=>renderSeriesEditor(series,dataset,name.textContent,fixed,swatch);
+  if (editingSeries===series.id) show();
+  trigger.onclick=()=>{
+    const wasOpen=editingSeries===series.id;
+    closeSeriesEditor();
+    if (wasOpen) return;
+    editingSeries=series.id;
+    trigger.setAttribute("aria-expanded","true");
+    show();
+    $("series-editor").querySelector("select:enabled")?.focus({preventScroll:true});
+    $("series-editor").scrollIntoView({block:"nearest"});
+  };
+}
+function renderSeriesEditor(series,dataset,name,fixed,swatch) {
+  const editor=$("series-editor");
+  editor.replaceChildren();
+  editor.hidden=false;
+  editor.setAttribute("aria-label","Edit "+name);
+  const field=(caption,control)=>{
+    const label=document.createElement("label");
+    label.append(caption,control);
+    editor.append(label);
+  };
+  if (!fixed) {
+    if (hasSeriesRates(series)) field("Rate",seriesRateControl(series));
+    field("Axis",seriesAxisControl(series));
+  }
+  const style=(key,caption,choices,value,change)=>{
+    const select=document.createElement("select");
+    select.className=key;
+    for (const [id,text] of choices) select.add(new Option(text,id));
+    select.value=value;
+    select.onchange=()=>{
+      if (select.value==="custom") {
+        select.value=value;
+        swatch.click();
+        return;
+      }
+      const before=captureChartEdit();
+      chartStyles[series.id]={...chartStyles[series.id],...change(select.value)};
+      draw();
+      renderSources();
+      rememberChartEdit(before);
+      editor.querySelector("."+key)?.focus({preventScroll:true});
+    };
+    field(caption,select);
+  };
+  const line=dataset.type==="bar" ? "bar" : chartStyles[series.id]?.line || datasetLinePattern(dataset);
+  style("series-line","Style",[["regular","Solid"],["dashed","Dashed"],["dotted","Dotted"],["bold","Bold"],["bar","Bars"]],line,
+    value=>value==="bar" ? {type:"bar"} : {type:"line",line:value,width:undefined});
+  const palette=seriesPalette();
+  const color=dataset.borderColor;
+  if (!palette.some(([id])=>id===color)) palette.push([color,"Current"]);
+  palette.push(["custom","Custom…"]);
+  style("series-color","Color",palette,color,value=>({color:value}));
+  const done=document.createElement("button");
+  done.type="button";
+  done.textContent="Done";
+  done.onclick=()=>closeSeriesEditor(true);
+  editor.append(done);
+  editor.onkeydown=event=>{
+    if (event.key==="Escape") {event.preventDefault();closeSeriesEditor(true);}
+  };
+}
 function configureStyleTrigger(button,dataset,target,label) {
   button.classList.add("series-style-trigger");
   button.type="button";
@@ -6421,7 +6544,7 @@ function refreshChartStyleMenu() {
   return true;
 }
 function openChartStyle(target,box,widthOnly=false) {
-  if (!widthOnly && !desktopChartStyling() && target?.pathIndex===undefined) return;
+  if (!widthOnly && !chartGenie && !desktopChartStyling() && target?.pathIndex===undefined) return;
   styledSeries=target;
   chartStyleMenu.classList.toggle("width-only",widthOnly);
   if (widthOnly) {
@@ -8181,7 +8304,7 @@ function renderChartAnalysis(overlays) {
   for (const [i,command] of chartAnalysis.entries()) {
     const item=document.createElement("li");
     const overlay=overlays.find(d=>d.analysisIndex===i);
-    const editable=overlay && desktopChartStyling();
+    const editable=overlay && (chartGenie || desktopChartStyling());
     const line=document.createElement(editable ? "button" : "span");
     if (editable) {
       configureStyleTrigger(line,overlay,i,overlay.label);
@@ -8193,11 +8316,18 @@ function renderChartAnalysis(overlays) {
         line.style.borderBottomStyle=overlay.borderDash[0] === 2 ? "dotted" : overlay.borderDash.length ? "dashed" : "solid";
       }
     }
-    const label=document.createElement("span");
+    const label=document.createElement(chartGenie && editable ? "button" : "span");
     label.textContent=overlay?.basketLabel || overlay?.label || command.label+" · outside view or unavailable";
     if (overlay?.basketLabel) label.title=command.label;
+    if (chartGenie && editable) {
+      label.type="button";
+      label.className="series-options";
+      label.setAttribute("aria-haspopup","dialog");
+      label.onclick=()=>openChartStyle(i,label.getBoundingClientRect());
+    }
     const remove=document.createElement("button");
     remove.type="button";
+    remove.className="remove-series";
     remove.textContent="×";
     remove.setAttribute("aria-label","Remove "+command.label);
     remove.onclick=()=>{

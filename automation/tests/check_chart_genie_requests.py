@@ -648,6 +648,55 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         return "Custom inflation overflow"
 
 
+def check_compact_toolbar(page, single):
+    chips = page.locator("#legend .series-choice")
+    editor = page.locator("#series-editor")
+    if editor.is_visible() or page.locator("#chart-style-hint,#series-badge").filter(visible=True).count():
+        return "Compact toolbar should start with its editor, instructions and count hidden"
+    if chips.count() != (1 if single else 2) or chips.locator("select").count():
+        return "Expected one compact control per series"
+    if not single:
+        if chips.locator(".series-summary").all_text_contents()!=["YoY","YoY"]:
+            return "Missing the compact rate for each PCE series"
+        if page.viewport_size["width"]>=640:
+            first,second = [chips.nth(i).bounding_box() for i in range(2)]
+            gap = second["x"]-first["x"]-first["width"]
+            if not 0<=gap<=16 or abs(first["y"]-second["y"])>1:
+                return "The PCE controls must sit next to each other"
+    chips.first.locator(".series-options").click()
+    if not editor.is_visible() or editor.locator("select.series-rate").count()!=int(not single):
+        return "Missing editor or incorrect rate choices for published units"
+    if single:
+        page.keyboard.press("Escape")
+        if editor.is_visible() or not chips.first.locator(".series-options").evaluate("el=>el===document.activeElement"):
+            return "Escape should close the editor and restore focus"
+        return
+    editor.locator(".series-rate").select_option("monthly")
+    editor.locator(".series-axis").select_option("right")
+    editor.locator(".series-line").select_option("dashed")
+    editor.locator(".series-color").select_option("#669c99")
+    if not page.evaluate("""()=>{
+        const [a,b]=chart.data.datasets;
+        return a.seriesId==="headline" && a.economicRate==="monthly" && a.yAxisID==="right" &&
+            a.borderDash.length && a.borderColor==="#669c99" && b.seriesId==="core" &&
+            b.economicRate==="year" && b.yAxisID==="y" && !b.borderDash.length && b.borderColor!=="#669c99" &&
+            document.documentElement.scrollWidth<=innerWidth;
+    }"""):
+        return "Per-series edits must affect only the chosen line"
+    editor.get_by_role("button",name="Done").click()
+    if editor.is_visible() or chips.first.locator(".series-summary").inner_text()!="MoM · Right":
+        return "The closed editor should show the new rate and right axis"
+    toggle = page.locator("#series-label-toggle")
+    toggle.click()
+    if chips.first.is_visible() or toggle.get_attribute("aria-pressed")!="true":
+        return "Direct labels should replace the legend"
+    toggle.click()
+    chips.last.locator(".remove-series").click()
+    page.wait_for_function("selected.join()==='headline' && chart.data.datasets.length===1",timeout=5000)
+    if editor.is_visible() or chips.count()!=1:
+        return "Removing a series left a stale editor or legend"
+
+
 def expand_chart_topic(page, chart):
     topic = page.locator("#menu-interactive .chart-topic").filter(has=chart)
     toggle = topic.locator(".topic-toggle[aria-expanded=false]")
@@ -1498,6 +1547,8 @@ def run_case(page, case, url, *, live=False):
     if correct is None:
         return "miss", "expected clarification", result["message"]
     problem = check_result(result, correct)
+    if not problem and (case.get("checkCompactToolbar") or case.get("checkCompactSingle")):
+        problem = check_compact_toolbar(page, bool(case.get("checkCompactSingle")))
     if not problem and (picker := case.get("checkSeriesPicker")):
         summary=page.locator("#series-picker > summary")
         summary.click()
