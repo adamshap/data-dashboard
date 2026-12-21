@@ -229,12 +229,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
           <table aria-labelledby="cp-break-title"><thead><tr><th>Category</th><th>Change (pp)</th><th id="cp-share-title"></th></tr></thead><tbody id="cp-changes"></tbody></table>
         </details>
       </div>
-      <details id="cp-method">
-        <summary>How we get to 2%</summary>
-        <p id="cp-explain"></p>
-        <p id="cp-sample" class="cp-caption"></p>
-        <div id="cp-source" class="cp-caption"></div>
-      </details>
+      <div id="cp-source" class="cp-caption"></div>
     </div>`;
   const get=key=>root.querySelector("#cp-"+key);
   const options=(key,items,selected)=>{
@@ -380,12 +375,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     get("caption").textContent=missing.length?"No annual reading for "+list.format(missing)+".":"";
     const label=name[0].toLowerCase()+name.slice(1);
     get("range-note").textContent=`Range for each category in the ${count} months when ${label} inflation was 1.8%–2.2% (${model.period}).`;
-    get("explain").textContent=`We use average inflation rates from months when ${label} was near 2%.`;
-    get("sample").textContent=`To reach 2%, we adjust core goods, ${names[1].toLowerCase()}, and supercore by the same number of percentage points. `+
-      (headline?"Food and energy stay at their historical averages rounded to one decimal place. ":"")+
-      `The ranges show the middle third of each category’s rates in the ${count} months from ${model.period} when annual ${label} inflation was between 1.8% and 2.2%. `+
-      (isCpi?`We estimate supercore by removing shelter from services excluding energy using ${model.weightDate} weights. `:"Supercore excludes housing and energy from services. ")+
-      "Fixed weights can make the bars differ slightly from published inflation.";
     const delta=end-mean(current,w);
     const unchanged=Math.abs(delta)<.005;
     const endpoint=to==="2.00%"?"2%":to;

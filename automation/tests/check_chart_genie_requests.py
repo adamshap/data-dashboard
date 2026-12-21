@@ -977,16 +977,11 @@ def run_case(page, case, url, *, live=False):
             disclosures = [title.format(breakdown=breakdown) for title in case["pathDisclosures"]]
             if path.locator("summary:visible").all_text_contents() != disclosures or path.locator("table:visible, p:visible, details[open]").count():
                 return "miss", "The calculator should start with details tucked away", None
-            if not path.evaluate("""root => {
-                const actions = root.querySelector(".cp-actions");
-                const method = root.querySelector("#cp-main > #cp-method:last-child");
-                return method && method.getBoundingClientRect().top >= actions.getBoundingClientRect().bottom;
-            }"""):
-                return "miss", "How we get to 2% should be below the calculator controls and breakdown", None
+            if path.locator("#cp-method, #cp-explain, #cp-sample").count() or "How we get to 2%" in path.text_content():
+                return "miss", "Unexpected methodology section in the inflation path calculator", None
             if path.locator("#cp-data").count() or "See the numbers" in path.text_content():
                 return "miss", "The old numbers table should be removed", None
             path.locator("#cp-break > summary").click()
-            path.locator("#cp-method > summary").click()
             path.locator("#cp-settings > summary").click()
             measure = path.locator("#cp-measure")
             inspect_bar = path.locator("#cp-inspect")
@@ -995,15 +990,13 @@ def run_case(page, case, url, *, live=False):
             for key,category in (("core_cpi","Shelter"),("cpi","Shelter"),("headline","Housing"),("core","Housing")):
                 measure.select_option(key)
                 label = measure.locator("option:checked").inner_text()
-                expected = case["pathExplanation"].format(measure=label[0].lower() + label[1:])
-                explanation = path.locator("#cp-explain").inner_text()
-                sample = path.locator("#cp-sample").inner_text()
-                if case["pathAdjustment"] not in sample or category.lower() not in sample:
-                    return "miss", "Missing explanation of the shared category adjustment", sample
+                sources = path.locator("#cp-source a[href]:visible").all_inner_texts()
+                if sources != case["pathSources"]["cpi" if key.endswith("cpi") else "pce"]:
+                    return "miss", "Wrong inflation path source links", [key, sources]
                 note = path.locator("#cp-range-note").inner_text()
-                if any(case["pathPeriod"] not in text or f'{case["pathSampleSizes"][key]} months' not in text for text in (sample, note)):
-                    return "miss", "Wrong reference period or sample size", [key, note, sample]
-                if case["pathBand"] not in sample or case["pathRangeNote"] not in note or label[0].lower() + label[1:] not in note or "1.8%–2.2%" not in note:
+                if case["pathPeriod"] not in note or f'{case["pathSampleSizes"][key]} months' not in note:
+                    return "miss", "Wrong reference period or sample size", [key, note]
+                if case["pathRangeNote"] not in note or label[0].lower() + label[1:] not in note or "1.8%–2.2%" not in note:
                     return "miss", "Ranges must use the selected aggregate's near-2% months", note
                 current = float(path.locator("#cp-chart g[data-index='5']").get_attribute("aria-label").split(" · ")[1].split("%")[0].replace("−", "-"))
                 direction = "down" if current > 2 else "up" if current < 2 else "flat"
@@ -1015,8 +1008,8 @@ def run_case(page, case, url, *, live=False):
                     return "miss", "Missing benchmark details on the chart", key
                 reference = tip.inner_text()
                 full = key in ("headline","cpi")
-                if category not in reference or ("Energy" in reference) != full or "2.00%" not in reference or "1.8%" not in sample or explanation != expected:
-                    return "miss", "Wrong inflation mix or missing method", [key, reference, explanation]
+                if category not in reference or ("Energy" in reference) != full or "2.00%" not in reference:
+                    return "miss", "Wrong inflation mix", [key, reference]
                 if sliders.count() != (5 if full else 3) or sliders.evaluate_all("items=>items.some(s=>s.disabled)") or path.locator("#cp-target").text_content() != "2.00%":
                     return "miss", "All categories should be editable with a 2% default", key
                 inspect_bar.press("Escape")
@@ -1072,7 +1065,6 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Reset did not restore the 2% benchmark", None
             path.locator("#cp-settings summary").click()
             path.locator("#cp-break > summary").click()
-            path.locator("#cp-method > summary").click()
         if case.get("checkOkunTerms"):
             if page.locator("#annual").is_visible():
                 page.locator("#quarterly").click()
