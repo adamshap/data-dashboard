@@ -531,6 +531,53 @@ def inflation_range_matches(page, years):
     }""", years)
 
 
+def check_published_pce_basket_rate(page, rate, *, reopen=False):
+    # Excluding all goods yields a directly published series with its own legend editor.
+    page.locator("#basket-choices summary").click()
+    page.locator('#basket-tree input[value="2"]').check()
+    page.wait_for_function("!$('inflation-builder').busy && selected[0]==='pce_detail_price_150'")
+    page.locator("#basket-done").click()
+    page.locator("#basket-original").check()
+    page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+    if reopen:
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+        if not page.locator("#inflation-builder").is_visible() or not page.locator("#basket-original").is_checked():
+            return "Reload dropped the published PCE basket or its headline comparison"
+    page.locator("#legend .series-options").first.click()
+    editor = page.locator('#series-editor [data-rate-series="pce_detail_price_150"]')
+    editor.select_option(rate)
+    if not page.evaluate("""rate=>{
+        const lines=chart.data.datasets;
+        return $('basket-rate').value===rate && lines.length===2 &&
+          ['headline','pce_detail_price_150'].every(id=>{
+            const line=lines.find(d=>d.seriesId===id), values=data.series.find(s=>s.id===id).rates[rate];
+            return line?.economicRate===rate && line.data.some(Number.isFinite) &&
+              line.data.every((v,i)=>v===values[data.dates.indexOf(chart.data.labels[i])]);
+          });
+    }""", rate):
+        return "Published PCE basket and headline comparison must follow the same legend rate"
+    if editor.locator('option[value="level"]').count():
+        return "Custom inflation offers index levels that its rate control cannot represent"
+
+
+def check_cpi_breadth_gap(page, month):
+    for field, value in [("view","above"), ("index","cpi"), ("weight","equal"), ("cut","4")]:
+        page.locator("#band-"+field).select_option(value)
+        page.wait_for_function("!$('band-view').disabled")
+    page.locator("#legend .series-options").first.click()
+    for rate, phrase in [("monthly","following month"), ("reported","year-over-year")]:
+        page.locator("#series-editor .series-rate").select_option(rate)
+        if not page.evaluate("""([date,rate,phrase])=>{
+            const d=chart.data.datasets[0], i=chart.data.labels.indexOf(date);
+            const [gap,available]=rate==="monthly"?[1,12]:[12,1];
+            return d.seriesId==="above_cpi_equal_4" && d.economicRate===rate &&
+              i>=0 && d.data[i]===null && d.data[i+gap]===null &&
+              Number.isFinite(d.data[i+available]) && $('band-note').textContent.includes(phrase);
+        }""", [month,rate,phrase]):
+            return "CPI breadth gap note and plotted observations disagree for "+rate
+
+
 def check_inflation_builder(page, check_original, overlays, compact_labels):
     panel = page.locator("#inflation-builder")
     tree = panel.locator("#basket-tree")
@@ -794,6 +841,61 @@ def check_plot_values(page, case):
         return "Edit dismissed the curve or modified the time series behind it"
 
 
+def check_calculator_review(page, review):
+    field = page.locator
+    if review in ("quarterlyConversion", "quarterlyReset"):
+        method, target = field("#qi-method"), field("#qi-target")
+        method.select_option("target")
+        if review == "quarterlyConversion":
+            if not target.evaluate("e => e.value && e.validity.valid"):
+                return "The implied quarterly target fails its own input validation"
+            target.fill("2")
+            field("#qi-unit").select_option("quarterly")
+            if target.input_value() != "0.4963" or not target.evaluate("e => e.validity.valid"):
+                return "The Q/Q equivalent of 2% annualized should be a valid 0.4963%"
+            method.select_option("months")
+            if field("#qi-rows input:invalid").count():
+                return "Solved monthly rates should be valid forecast inputs"
+        else:
+            target.fill("9")
+            field("#qi-reset").click()
+            field("#qi-rows input").first.fill("")
+            method.select_option("target")
+            if target.input_value() or not field("#qi-validation").is_visible():
+                return "An incomplete forecast restored a discarded target after Reset"
+        field("#qi-reset").click()
+    elif review == "pathBounds":
+        field("#cp-settings summary").click()
+        if "middle third" not in field("#cp-range-note").inner_text():
+            return "The category ranges should identify the middle third of historical rates"
+        rate = field("#cp-value-0")
+        before = rate.input_value()
+        rate.fill(str(float(rate.get_attribute("max")) + 1))
+        rate.press("Tab")
+        warning = field("#cp-outside-0")
+        if rate.input_value() != before or not warning.is_visible() or "Not applied" not in warning.inner_text():
+            return "An out-of-bounds rate should explain why the previous rate was retained"
+        field("#cp-reset").click()
+        if "Not applied" in warning.text_content():
+            return "Reset did not clear the category warning"
+    elif review == "okunRestore":
+        if field("#annual").is_visible():
+            field("#quarterly").click()
+        kind, gap = field("#ok-kind"), field("#ok-gap")
+        kind.select_option("unemployment")
+        gap.fill("0.1")
+        field("#ok-coefficient").fill("0.7")
+        restore = field("#ok-reset-gap")
+        label = restore.inner_text()
+        restore.click()
+        if not gap.input_value() or f"({gap.input_value()} pp)" not in label:
+            return "Restore should advertise the unemployment gap it actually applies, in pp"
+        kind.select_option("output")
+        field("#ok-coefficient").fill("0.5")
+    else:
+        return f"Unknown calculator review {review}"
+
+
 def check_calculator_consistency(page, case):
     if case.get("checkEquivalentAnnual"):
         if page.locator("#annual").is_visible():
@@ -865,6 +967,62 @@ def check_basket_horizons(page):
             return "Custom inflation overlay lost its horizon, explicit rate or shared axis at "+rate
 
 
+def check_tab_restore(page, kind):
+    if kind=="publishedPce":
+        return check_published_pce_basket_rate(page,"three",reopen=True)
+    def ready():
+        page.wait_for_function("document.querySelector('#inflation-builder').getAttribute('aria-busy')==='false'")
+    if kind in ("pce","cpi"):
+        ready()
+        if kind=="cpi":
+            page.locator("#basket-index").select_option(kind)
+            ready()
+        page.locator("#basket-choices summary").click()
+        for key in (("12","172") if kind=="pce" else ("cpi_detail_seta02","cpi_detail_sam")):
+            page.locator(f'#basket-tree input[value="{key}"]').first.click()
+            ready()
+        page.locator("#basket-done").click()
+        page.locator("#basket-original").check()
+        ready()
+        page.locator("#basket-rate").select_option("monthly")
+        ready()
+        if kind=="pce":
+            page.evaluate(SNAPSHOT,"add Core PCE")
+        if not page.evaluate("""family=>chartAnalysis[0]?.kind===family+"Exclusion" &&
+                chartAnalysis[0].basketCategories.length===2 && chartAnalysis[1]?.kind==="inflationOriginal" """,kind):
+            return "Expected both exclusions and the headline comparison before reload"
+    elif kind=="okun":
+        if page.locator("#annual").is_visible():
+            page.locator("#quarterly").click()
+        page.locator("#advanced summary").click()
+        page.locator("#ok-long-u").fill("6")
+        page.locator("#ok-long-u").press("Tab")
+    elif kind=="stocks":
+        page.evaluate(SNAPSHOT,"make the first line dashed")
+    capture="""()=>[selected,$("start").value,$("end").value,chart.data.labels,
+        chart.data.datasets.map(d=>[d.label,d.data,d.borderDash,d.yAxisID])]"""
+    before=page.evaluate(capture)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("body:not([data-chart-loading])",timeout=20000)
+    if page.evaluate(capture)!=before:
+        return "Reload changed chart dates, series, styling or plotted values"
+    if kind in ("pce","cpi"):
+        if (not page.locator("#inflation-builder").is_visible() or
+                page.locator("#basket-index").input_value()!=kind or
+                page.locator("#basket-rate").input_value()!="monthly" or
+                not page.locator("#basket-original").is_checked()):
+            return "Reload lost the custom inflation controls"
+        page.locator("#basket-rate").select_option("three")
+        ready()
+        if not page.evaluate("""family=>chartAnalysis.length===2 &&
+                chartAnalysis.every(a=>a.exclusionRate==="three") &&
+                (family!=="pce" || (selected.includes("core") && chartRates.core==="three"))""",kind):
+            return "Restored rate control did not update the custom comparison"
+    if kind=="okun" and (not page.locator("#okun-calibrator").is_visible() or
+                        float(page.locator("#ok-long-u").input_value())!=6):
+        return "Reload lost the open Okun calculator or edited assumption"
+
+
 def check_interactive_restore(page, case):
     restore=case.get("checkInteractiveRestore")
     if case.get("checkNewPathDate") or restore=="undoFlow":
@@ -919,6 +1077,71 @@ def check_interactive_restore(page, case):
         return "Reload changed the comparison, its controls or its data"
 
 
+def check_chart_interaction_review(page, scenario):
+    original = page.viewport_size
+    try:
+        if scenario == "pickerTab":
+            page.set_viewport_size({"width": 360, "height": 640})
+            page.locator("#series-picker > summary").click()
+            page.locator("#series-done").press("Tab")
+            if not page.evaluate("""() => {
+                const e = document.activeElement, r = e.getBoundingClientRect();
+                return !document.querySelector('#series-picker').open && e !== document.body &&
+                    e.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+            }"""):
+                return "Tab past Done must leave the picker and expose the next focused control"
+        elif scenario == "customColorFocus":
+            page.locator("#legend .series-options").first.click()
+            color = page.locator("#series-editor .series-color")
+            color.focus()
+            color.select_option("custom")
+            page.locator('dialog[open] [data-color="#669c99"]').click()
+            page.keyboard.press("Escape")
+            page.wait_for_function("document.activeElement === document.querySelector('#series-editor .series-color')", timeout=3000)
+            page.keyboard.press("Escape")
+            if page.locator("#series-editor").is_visible() or not page.locator("#legend .series-options").first.evaluate("e=>e===document.activeElement"):
+                return "Escape from Custom color must return through the editor to the same series"
+        elif scenario == "landscapeTopics":
+            page.set_viewport_size({"width": 568, "height": 320})
+            page.locator("#menu-interactive summary").click()
+            page.locator('[aria-controls="topic-inflation"]').click()
+            page.wait_for_function("""() => {
+                const topic = document.querySelector('#topic-inflation');
+                const box = topic.getBoundingClientRect(), first = topic.querySelector('button').getBoundingClientRect();
+                const panel = topic.closest('.command-tools-panel').getBoundingClientRect();
+                return first.height && first.top >= box.top-1 && first.bottom <= box.bottom+1 &&
+                    panel.top >= 0 && panel.bottom <= innerHeight+1;
+            }""", timeout=3000)
+            page.keyboard.press("Escape")
+        elif scenario in ("styleRotation", "labelResize"):
+            if scenario == "styleRotation":
+                page.set_viewport_size({"width": 360, "height": 780})
+                page.locator("#legend .series-style-trigger").first.click()
+            else:
+                if not page.evaluate("desktopChartStyling()"):
+                    return
+                page.set_viewport_size({"width": 1366, "height": 850})
+                page.locator("#chart").scroll_into_view_if_needed()
+                page.wait_for_function("chart.width > 600 && seriesLabelInteractions.get(chart)?.boxes.length")
+                point = page.evaluate("""() => {
+                    const b=seriesLabelInteractions.get(chart).boxes.at(-1), r=chart.canvas.getBoundingClientRect();
+                    return [r.left+(b.x+b.right)/2, r.top+(b.y+b.bottom)/2];
+                }""")
+                page.mouse.click(*point)
+                page.get_by_role("dialog", name="Edit series label").wait_for(timeout=3000)
+            page.locator("dialog.chart-style-menu[open]").wait_for(timeout=3000)
+            page.set_viewport_size({"width": 568, "height": 320})
+            page.wait_for_function("""() => {
+                const r = document.querySelector('dialog.chart-style-menu[open]')?.getBoundingClientRect();
+                return r && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+            }""", timeout=3000)
+            page.keyboard.press("Escape")
+        else:
+            raise ValueError(f"Unknown chart interaction: {scenario}")
+    finally:
+        page.set_viewport_size(original)
+
+
 def check_narrow_picker(page):
     original=page.viewport_size
     try:
@@ -957,7 +1180,7 @@ def run_case(page, case, url, *, live=False):
             sessionStorage.clear();
         }""")
     open_chart(page, url, live=live)
-    if case.get("group")=="Okun calibrator" or case.get("checkEquivalentAnnual"):
+    if case.get("group")=="Okun calibrator" or case.get("checkEquivalentAnnual") or case.get("checkTabRestore")=="okun":
         page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('eh.okun.')).forEach(k=>localStorage.removeItem(k))")
     steps = case.get("setup", [])
     checks = case.get("verifySteps")
@@ -1246,6 +1469,9 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Recession option does not match the chart", controls
             if page.locator("#chart-style-hint").is_visible() != (controls!="oil"):
                 return "miss", "Bar width hint does not match the chart", controls
+        if review := case.get("calculatorReview"):
+            if issue := check_calculator_review(page, review):
+                return "miss", issue, review
         if case.get("checkPceReference"):
             path = page.locator("#core-pce-path")
             if path.locator("select:visible").count() != 2 or not all(path.locator(f"#cp-{key}").is_visible() for key in ("horizon","measure")) or path.locator("#cp-year").count():
@@ -1484,9 +1710,16 @@ def run_case(page, case, url, *, live=False):
             issue=check_narrow_picker(page)
         if issue:
             return "miss",issue,case["request"]
+    if restore_kind:=case.get("checkTabRestore"):
+        if issue:=check_tab_restore(page,restore_kind):
+            return "miss",issue,restore_kind
     if case.get("checkMainChartFocus"):
         if page.locator(".recession-comparison:visible").count() or not page.locator("#chart").is_visible():
             return "miss", "The previous chart obscures the new request", case["request"]
+    if interaction := case.get("checkChartInteraction"):
+        issue = check_chart_interaction_review(page, interaction)
+        if issue:
+            return "miss", issue, interaction
     if case.get("checkVacancyLabels"):
         page.locator("#series-picker summary").first.click()
         page.locator("#series-search").fill("job openings")
@@ -1603,6 +1836,12 @@ def run_case(page, case, url, *, live=False):
             briefingView.engine.csvRows(briefingView.model).some(row=>row[2]==="2025-12-04")""", timeout=6000)
         controls.locator("button[aria-label^='Remove']").last.click()
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
+    if rate := case.get("checkPublishedPceRate"):
+        if issue := check_published_pce_basket_rate(page, rate):
+            return "miss", issue, case["request"]
+    if month := case.get("checkCpiBreadthGap"):
+        if issue := check_cpi_breadth_gap(page, month):
+            return "miss", issue, case["request"]
     if totals := case.get("checkWaterfall"):
         if not page.locator("#briefing-title").inner_text().startswith(case["toolButton"]+" · "):
             return "miss", "Inflation chart title should match the menu", None

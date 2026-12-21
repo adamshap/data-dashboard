@@ -38,6 +38,28 @@ for (const [measure,code,ppi] of [
   assert.equal(ctx.fredSeriesUrl(rows.get('real_'+measure).deflator_code),fred+ppi,measure);
 }
 assert.equal(ctx.seriesSourceWebsite(rows.get('nominal_pce'),spending),'https://www.bea.gov/data/consumer-spending/main');
+const prices=JSON.parse(fs.readFileSync(path.join(root,'data.json'),'utf8'));
+const priceRow=id=>prices.series.find(s=>s.id===id);
+for (const [id,key] of [
+  ['headline','BEA'],['pce_breadth_raw_ge3','BEA'],['pce_nonhousing_services','BEA nonhousing services'],
+  ['pce_ex_food_energy_housing','BEA nonhousing services'],['cpi_breadth_raw_ge3','BLS · CPI breadth'],
+  ['cpi_breadth_weighted_lt0','BLS · CPI breadth']
+]) for (const rate of ['heatmap','monthly']) {
+  const link=ctx.heatmapDefinitionSource(priceRow(id),prices,rate);
+  assert.equal(link,prices.sources[key],id);
+  assert.doesNotMatch(link,/news\/schedule|CPIAUCSL/);
+}
+assert.equal(ctx.heatmapDefinitionSource(priceRow('cpi'),prices,'monthly'),fred+'CPIAUCSL');
+for (const id of ['exp_market_1','exp_market_5','exp_market_10','exp_market_5_5'])
+  assert.match(ctx.briefSeriesDefinition(priceRow(id)),/inflation compensation.*risk and liquidity/i,id);
+const labor=JSON.parse(fs.readFileSync(path.join(root,'labor-data.json'),'utf8'));
+for (const [id,stat] of [
+  ['wgt_data_overall_job_switcher','3-month moving average of the median'],
+  ['wgt_job_switcher_job_switcher','12-month moving average of the median'],
+  ['wgt_data_chart2_overall_mean','3-month moving average of the mean'],
+  ['wgt_data_chart2_overall_25th_percentile','3-month moving average of the 25th percentile'],
+  ['wgt_data_overall_overall_25_20_trimmed_mean','3-month moving average of the 25/20 trimmed mean']
+]) assert.ok(ctx.briefSeriesDefinition(labor.series.find(s=>s.id===id)).includes(stat),id);
 const raw='Supply/demand series are contributions, in percentage points. Their 3- and 6-month views are unavailable. CPI gaps reflect missing BLS October 2025 data. Quarterly view; incomplete quarters omitted.';
 const condensed=ctx.chartContextNote(raw);
 assert.ok(!condensed.includes('contributions, in percentage points'));

@@ -456,7 +456,8 @@ export function chartPath(snapshot,from,baseU,path,fitResult,{history,gap,kind,b
 }
 
 const quarter=q=>"Q"+(q%4+1)+" "+Math.floor(q/4);
-const fmt=x=>Number(x.toFixed(2)).toFixed(2)+"%";
+const twoDecimals=x=>Number(x.toFixed(2)).toFixed(2);
+const fmt=x=>twoDecimals(x)+"%";
 const signed=x=>(Math.abs(x)<.005?"":x<0?"−":"+")+Math.abs(x).toFixed(2);
 const adviceGapTolerance=.004;
 const forecastDisplay=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
@@ -823,7 +824,6 @@ export function mount(container,snapshot,request,onClose) {
     get("gap-period").textContent="Base quarter · "+quarter(q);
     defaultGap=startingGap(snapshot,q);
     gapEdit=null;
-    get("reset-gap").textContent=defaultGap===null?"":"Restore BEA/CBO gap ("+fmt(defaultGap)+")";
   }
   function displayGap(beta) {
     gap.setAttribute("aria-label",kind.value==="output"?"Output gap, percent":
@@ -835,11 +835,17 @@ export function mount(container,snapshot,request,onClose) {
     const convert=kind.value!==from;
     const shown=convert?convertGap(value,from,beta):value;
     const text=!convert && gapEdit?gapEdit.text:
-      Number.isFinite(shown)?Number(shown.toFixed(2)).toFixed(2):"";
+      Number.isFinite(shown)?twoDecimals(shown):"";
     if (gap.value!==text) gap.value=text;
     gap.title=convert && text?"Implied by the "+from+" gap and Okun coefficient":
       !gapEdit && defaultGap!==null && !convert?"BEA real GDP and CBO potential GDP · "+quarter(Number(start.value)):"";
-    get("reset-gap").hidden=defaultGap===null || !gapEdit;
+    const reset=get("reset-gap");
+    reset.hidden=defaultGap===null || !gapEdit;
+    if (!reset.hidden) {
+      const output=kind.value==="output";
+      const restored=output?defaultGap:convertGap(defaultGap,"output",beta);
+      reset.textContent="Restore BEA/CBO gap"+(restored===null?"":" ("+twoDecimals(restored)+(output?"%":" pp")+")");
+    }
     return {gap:value,kind:from};
   }
   get("reset-gap").onclick=()=>{selectGap();update();};

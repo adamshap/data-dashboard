@@ -176,7 +176,7 @@
     };
     show(pinned<0?last:pinned);
   }
-  function dialControls(root,inflation) {
+  function dialControls(root) {
     const history=root.querySelector(".barometer-history");
     const dial=root.querySelector(".barometer-dial");
     const make=(tag,text,cls)=>{
@@ -213,7 +213,7 @@
     dial.setAttribute("aria-description","What moved the needle? Activate for details.");
     function toggleMovement() {
       // The dial describes today's reading even if an earlier update is pinned.
-      if (inflation && selectedStamp!==null && selectedStamp!==lastVerified?.updates.at(-1)?.[0]) {
+      if (selectedStamp!==null && selectedStamp!==lastVerified?.updates.at(-1)?.[0]) {
         renderedHistory=null;
         selectUpdate(null,true);
         return;
@@ -595,11 +595,12 @@
   const wage = root.id === "wage-barometer", tightness = root.id === "tightness-barometer", labor = wage || tightness || employment || unemployment;
   const barometerName = forecast ? forecastName : employment ? "Employment Nowcast" : unemployment ? "Unemployment Rate Nowcast" : wage ? "Wage Pressure Barometer" : tightness ? "Labor Market Tightness Barometer" : activity ? "GDP Nowcast" : "Inflation Barometer";
   const inflation = !gdp && !labor;
-  const updateControls=document.createElement ? dialControls(root,inflation) : ()=>{};
+  const updateControls=document.createElement ? dialControls(root) : ()=>{};
   const displayValue = value => employment ? (value > 0 ? "+" : "") + Math.round(value).toLocaleString("en-US") + "k" : tenth(value) + (tightness ? " V/U" : "%");
   const referenceText = value => employment ? "Estimated breakeven: " + Math.round(value).toLocaleString("en-US") + "k jobs/month" : tightness ? "Reference: V/U = 1" : unemployment ? "SEP longer-run median: "+tenth(value)+"%" : (wage ? "Nominal wage target: " : "CBO potential growth: ") + displayValue(value);
   const ns = "http://www.w3.org/2000/svg";
   let request = 0, historyData = [], sourceVersion;
+  const historyLabel=root.querySelector(".barometer-history-chart").getAttribute("aria-label");
   const desktop = window.matchMedia("(min-width: 1024px)");
   desktop.addEventListener("change", () => {
     if (historyData.length) renderHistory(historyData);
@@ -611,10 +612,10 @@
     return el;
   };
   function renderHistory(readings) {
-    // Give missing inflation months their own hover and keyboard positions.
+    // History dates are monthly even when the forecast targets a quarter.
     const history=[];
     for (const row of readings) {
-      if (inflation && history.length) {
+      if (history.length) {
         const cursor=new Date(history.at(-1).date+"-01T00:00:00Z");
         while (cursor.setUTCMonth(cursor.getUTCMonth()+1)<Date.parse(row.date+"-01T00:00:00Z"))
           history.push({date:cursor.toISOString().slice(0,7),missing:true});
@@ -644,8 +645,10 @@
     const title = "Historical " + (inflation
       ? measureName() + " " + (nowcast ? "monthly nowcast" : horizon + "-month forecast")
       : barometerName) + " readings";
-    if (inflation) svg.setAttribute("aria-label", title + ". Use the left and right arrow keys to inspect months."+
-      (runs.length>1 ? " Gaps indicate months without an estimate." : ""));
+    const label=inflation || !historyLabel
+      ? title + ". Use the left and right arrow keys to inspect months. Home and End select the first and last readings."
+      : historyLabel;
+    svg.setAttribute("aria-label",label+(runs.length>1 ? " Gaps indicate months without an estimate." : ""));
     const marks = [node("title", {}, title),defs];
     const lines=[];
     for (const points of runs) {
@@ -668,10 +671,16 @@
     function show(index) {
       active = Math.max(0,Math.min(history.length-1,index));
       const row = history[active], px = x(time[active]);
-      tooltip.querySelector(".barometer-tooltip-date").textContent = formatDate(row.date) + (labor ? " · for "+(wage ? row.target_period.replace("Q"," Q") : formatDate(row.target_period)) : forecast ? " · for "+row.target_period.replace("Q"," Q") : activity ? " · Q"+Math.ceil(Number(row.date.slice(5))/3) : "") + (active === history.length-1 && !nowcast ? " · Current" : "");
+      let date=formatDate(row.date);
+      if (!row.missing) {
+        if (labor || forecast) date+=" · for "+(wage || forecast ? row.target_period.replace("Q"," Q") : formatDate(row.target_period));
+        else if (activity) date+=" · Q"+Math.ceil(Number(row.date.slice(5))/3);
+        if (active===history.length-1 && !nowcast) date+=" · Current";
+      }
+      tooltip.querySelector(".barometer-tooltip-date").textContent = date;
       const value = Math.abs(row.value) < .005 ? 0 : row.value;
       tooltip.querySelector(".barometer-tooltip-value").textContent = row.missing ? "No estimate" : displayValue(value);
-      if (gdp || labor) tooltip.querySelector(".barometer-tooltip-reference").textContent = referenceText(row.benchmark);
+      if (gdp || labor) tooltip.querySelector(".barometer-tooltip-reference").textContent = row.missing ? "" : referenceText(row.benchmark);
       tooltip.hidden = false;
       const box = svg.getBoundingClientRect(), bounds = host.getBoundingClientRect();
       tooltip.style.left = Math.max(0,Math.min(bounds.width-tooltip.offsetWidth,box.left-bounds.left+px/width*box.width-tooltip.offsetWidth/2)) + "px";
@@ -729,7 +738,7 @@
         root.querySelector(".barometer-dial").setAttribute("aria-label",
           measureName() + " monthly nowcast, " + period.textContent + ", " + displayValue(estimate.monthly) +
           " month over month, " + displayValue(estimate.value) + " annualized, relative to the " + reference + ".");
-      }
+      } else instrument.removeAttribute("data-reading-ready");
       root.querySelector(".barometer-history-tooltip span:last-child").textContent =
         measureName() + " · monthly annualized";
       historyData = estimate?.history || [];
@@ -872,7 +881,14 @@
       updateControls(null);
       if (inflation) files.delete(file);
       shown = null;
-      root.querySelector(".barometer-instrument").setAttribute("hidden", "");
+      // A failed switch must not leave the previous measure's dates on screen.
+      const period=root.querySelector(".barometer-period");
+      period.textContent="";
+      period.removeAttribute("title");
+      const instrument=root.querySelector(".barometer-instrument");
+      instrument.removeAttribute("data-reading-ready");
+      instrument.setAttribute("hidden", "");
+      historyData=[];
       root.querySelector(".barometer-history").hidden = true;
       root.querySelector(".barometer-status").textContent = "Barometer updating. Please check again shortly.";
       root.querySelector(".barometer-status").hidden = false;

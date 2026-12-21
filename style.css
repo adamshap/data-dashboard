@@ -2051,6 +2051,11 @@ body[data-dashboard="genie"] .chart-commands {
   .chart-topic .topic-toggle[aria-expanded=true]::after { transform: rotate(225deg); }
   .topic-toggle[aria-expanded=false] + .topic-charts { display: none; }
 }
+@media (max-width: 660px) and (max-height: 420px) {
+  /* Leave space for the menu heading and two complete chart options. */
+  #menu-interactive .command-tools-panel { max-height: calc(100dvh - 60px); }
+  #menu-interactive .topic-toggle { min-height: 40px; }
+}
 @media (max-width: 370px) {
   .command-heading { column-gap: 8px; }
   .command-heading summary { font-size: 14px; gap: 4px; }

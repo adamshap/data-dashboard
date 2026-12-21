@@ -196,7 +196,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
         <div class="qi-summary">
           <div id="qi-period"></div>
           <div id="qi-target-row" hidden>
-            <label class="qi-field"><input type="number" step="0.01" id="qi-target" aria-label="Quarterly target, percent"><span>%</span></label>
+            <label class="qi-field"><input type="number" step="0.0001" id="qi-target" aria-label="Quarterly target, percent"><span>%</span></label>
             <select id="qi-unit" aria-label="Target units">
               <option value="annualized">Q/Q annualized</option><option value="quarterly">Q/Q</option>
             </select>
@@ -344,7 +344,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       const label=actual?"Published":required?"Required":"Your forecast (m/m)";
       const value=actual?`<span>${format(100*(period.levels[i+3]/period.levels[i+2]-1),2)}%</span>`:
         required?`<output data-index="${i}" aria-label="Required ${name} change"></output>`:
-        `<label class="qi-field"><input type="number" step="0.01" data-index="${i}" data-month="${period.dates[i]}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></label>`;
+        `<label class="qi-field"><input type="number" step="0.0001" data-index="${i}" data-month="${period.dates[i]}" aria-label="${name} monthly change, percent" value="${inputValue(assumptions[i])}"><span>%</span></label>`;
       return cell(name,label,value);
     }).join("");
     renderReferences(id);
@@ -357,9 +357,10 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   });
   target.addEventListener("input",update);
   method.addEventListener("change",()=>{
-    if (lastResult && period) {
-      if (method.value==="target") target.value=format(lastResult[unit.value],4);
-      else for (let i=period.count;i<3;i++) assumptions[i]=Number(lastResult.rates[i].toFixed(4));
+    if (method.value==="target") {
+      target.value=lastResult?format(lastResult[unit.value],4):"";
+    } else if (lastResult && period) {
+      for (let i=period.count;i<3;i++) assumptions[i]=Number(lastResult.rates[i].toFixed(4));
     }
     render();
   });
@@ -374,6 +375,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   get("reset").onclick=()=>{
     if (!period) return;
     scenarios.delete(measure.value+period.label);
+    target.value="";
     method.value="months";
     solve.value="equal";
     unit.value="annualized";

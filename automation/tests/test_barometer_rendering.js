@@ -73,30 +73,48 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   assert.equal(tooltip.querySelector('.barometer-tooltip-date').textContent,month);
   assert.equal(tooltip.querySelector('.barometer-tooltip-value').textContent,value);
  }
- // Pin the prior revision, hide the plot, then ask the dial for its latest change.
- const history=card.querySelector('.barometer-history'),dial=card.querySelector('.barometer-dial');
- const [views,updates]=history.querySelector('summary').following;
+ // Missing months have no target or benchmark, including in labor and GDP histories.
+ for(const kind of ['employment','wage','activity','gdp-forecast']){
+  const root=roots[kinds.indexOf(kind)], svg=root.querySelector('.barometer-history-chart');
+  const tip=root.querySelector('.barometer-history-tooltip');
+  svg.onkeydown({key:'ArrowLeft',preventDefault(){}});
+  assert.equal(tip.querySelector('.barometer-tooltip-date').textContent,'Nov 2026');
+  assert.equal(tip.querySelector('.barometer-tooltip-value').textContent,'No estimate');
+  assert.equal(tip.querySelector('.barometer-tooltip-reference').textContent,'');
+  svg.onkeydown({key:'End',preventDefault(){}});
+  assert.ok(tip.querySelector('.barometer-tooltip-reference').textContent);
+ }
+ // Pin the prior revision, hide the plot, then ask each dial for its latest change.
  const fetchReading=ctx.fetch;
- ctx.fetch=async()=>({ok:true,json:async()=>({'headline/3':{
-  date:'2026-12',period:'2027-03',value:4.1,unit:'pp',drivers:[['Oil prices',-.1]],
-  updates:[['2026-12-14T18:00:00Z',4],['2026-12-15T18:00:00Z',4.2],['2026-12-18T18:00:00Z',4.1]]
- }})});
- history.open=true;
- history.events.toggle();
- await new Promise(resolve=>setImmediate(resolve));
+ const targets={'inflation-3':'2027-03','gdp-forecast':'2027Q1',wage:'2026Q4'};
+ const details={};
+ for(const [kind,period] of Object.entries(targets)){
+  const key=kind==='inflation-3'?'headline/3':kind+'-barometer';
+  details[key]={date:'2026-12',period,value:4.1,unit:'pp',drivers:[['Oil prices',-.1]],
+   updates:[['2026-12-14T18:00:00Z',4],['2026-12-15T18:00:00Z',4.2],['2026-12-18T18:00:00Z',4.1]]};
+ }
+ ctx.fetch=async()=>({ok:true,json:async()=>details});
+ for(const kind of Object.keys(targets)){
+  const root=roots[kinds.indexOf(kind)];
+  const history=root.querySelector('.barometer-history'),dial=root.querySelector('.barometer-dial');
+  const [views,updates]=history.querySelector('summary').following;
+  history.open=true;
+  history.events.toggle();
+  await new Promise(resolve=>setImmediate(resolve));
+  updates.children[0].onkeydown({key:'ArrowLeft',preventDefault(){}});
+  assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 15/);
+  views.children[1].onclick();
+  dial.events.click();
+  const movement=history.children.find(n=>n.className==='dial-movement');
+  assert.ok(movement.open);
+  assert.equal(movement.children[1].children[0].children[2].children[0].textContent,'Dec 18',kind);
+  views.children[0].onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 18/);
+  history.open=false;
+  history.events.toggle();
+ }
  ctx.fetch=fetchReading;
- updates.children[0].onkeydown({key:'ArrowLeft',preventDefault(){}});
- assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 15/);
- views.children[1].onclick();
- dial.events.click();
- const movement=history.children.find(n=>n.className==='dial-movement');
- assert.ok(movement.open);
- assert.equal(movement.children[1].children[0].children[2].children[0].textContent,'Dec 18');
- views.children[0].onclick();
- await new Promise(resolve=>setImmediate(resolve));
- assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 18/);
- history.open=false;
- history.events.toggle();
  assert.equal(versions.length,8);
  await Promise.all(versions.map(notify=>notify({detail:{version:"v1"}})));
  assert.equal(polls.length,6);
@@ -121,5 +139,18 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
  ctx.fetch=async()=>({ok:false});
  await check({"activity-barometer":"r3"});
  for (const root of roots) assert.equal(root.querySelector('.barometer-instrument').attrs.hidden,undefined);
+ // A new, unavailable reading must not carry the old window or readiness flag.
+ ctx.clearTimeout=()=>{};
+ ctx.setTimeout=()=>0;
+ const update=()=>versions[0]({detail:{version:'v2'}});
+ await update();
+ assert.equal(card.querySelector('.barometer-period').textContent,'');
+ assert.equal(card.querySelector('.barometer-instrument').attrs['data-reading-ready'],undefined);
+ assert.equal(card.querySelector('.barometer-history').hidden,true);
+ ctx.fetch=async()=>({ok:true,json:async()=>({...payload('inflation-3'),version:'v2',as_of:'2026-12',target_end:'2027-03'})});
+ await update();
+ assert.equal(card.querySelector('.barometer-period').textContent,'Jan 2027 – Mar 2027');
+ assert.equal(card.querySelector('.barometer-instrument').attrs['data-reading-ready'],'');
+ assert.equal(card.querySelector('.barometer-history').hidden,false);
  console.log('Dials render independently and refresh without a heat map change.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

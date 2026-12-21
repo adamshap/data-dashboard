@@ -117,6 +117,7 @@ jobs:
           node automation/tests/test_series_rates.js
           node automation/tests/test_rate_exports.js
           node automation/tests/test_analyst_requests.js
+          node automation/tests/test_market_data.js
       - name: Check every source, snapshot, export and forecast in a clean environment
         env:
           FRED_API_KEY: ""

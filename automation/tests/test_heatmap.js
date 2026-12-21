@@ -198,3 +198,27 @@ assert.equal(nowcast.totals.get("gdpnow_atlanta"),.69);
 const gdpQuarter={frequency:"Quarterly",source_period:"2026 Q3"};
 assert.equal(ctx.heatmapPeriod(gdpQuarter,"2026-09",true,2.3),"2026 Q3");
 assert.equal(ctx.heatmapPeriod(gdpQuarter,"2026-06",false,0),"2026 Q2");
+
+const market={source_as_of:"2026-12-18",horizon:"Average inflation over next 5 years"};
+assert.equal(ctx.heatmapMarketRateLabel(market,"2026-12"),"Monthly average through 2026-12-18 · "+market.horizon);
+for (const date of ["2026-11",undefined])
+  assert.equal(ctx.heatmapMarketRateLabel(market,date),"Monthly average · "+market.horizon);
+
+// Every monthly payroll change has the same parent as its industry level.
+const payroll=JSON.parse(fs.readFileSync(path.join(__dirname,"../../labor-data.json"),"utf8")).series
+  .filter(s=>s.group==="Employment · Monthly job changes" && s.id.endsWith("_change"));
+const changeParents=new Map(ctx.heatmapHierarchy(payroll).map(r=>[r.series.id,r.parent]));
+for (const [parent,children] of Object.entries({
+  payems:["uspriv","usgovt"],uspriv:["usmine","usinfo","usfire","usserv","usehs"],
+  usehs:["ces6562000001","ces6561000001"],usgovt:["ces9091000001","ces9092000001","ces9093000001"]
+})) for (const id of children) assert.equal(changeParents.get(id+"_change"),parent+"_change",id);
+
+// Native focus may land underneath either sticky heading. Scroll only enough to reveal the cell.
+vm.runInContext(source.slice(source.indexOf("function revealHeatmapCell("),source.indexOf("function focusHeatmapCell(")),ctx);
+ctx.$=()=>({querySelector:()=>({getBoundingClientRect:()=>({right:159,bottom:200})})});
+const scroller={scrollLeft:552,scrollTop:319,scrollHeight:3000,clientHeight:560};
+const reveal=(left,top)=>ctx.revealHeatmapCell({closest:()=>scroller,getBoundingClientRect:()=>({left,top})});
+reveal(110,160.5);
+assert.deepEqual([scroller.scrollLeft,scroller.scrollTop],[503,279]);
+reveal(210,275);
+assert.deepEqual([scroller.scrollLeft,scroller.scrollTop],[503,279]);

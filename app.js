@@ -132,12 +132,20 @@ let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false,
 const viewStorageKey="economic-dashboard:view:"+downloadPrefix+":v1";
 try {localStorage.removeItem(viewStorageKey);} catch {} // Remove the previous persistent preference, leaving analytics and data caches intact.
 let restoringView=true;
+// Stock indexes use uppercase identifiers. Preserve their exact spelling in
+// selections, underlying analysis inputs and presentation settings.
+function validViewId(id) {
+  return typeof id==="string" && /^[a-z0-9_]{1,120}$/i.test(id);
+}
+function isBasketLine(entry) {
+  return entry.kind==="pceExclusion" || entry.kind==="cpiExclusion";
+}
 function readViewPreferences() {
   try {
     const raw=sessionStorage.getItem(viewStorageKey);
     if(!raw || raw.length>20000) return null;
     const saved=JSON.parse(raw);
-    if(saved?.schema!==1 || !Array.isArray(saved.selected) || saved.selected.length>7 || saved.selected.some(id=>typeof id!=="string" || !/^[a-z0-9_]+$/.test(id))) return null;
+    if(saved?.schema!==1 || !Array.isArray(saved.selected) || saved.selected.length>7 || !saved.selected.every(validViewId)) return null;
     return saved;
   } catch {return null;}
 }
@@ -147,7 +155,7 @@ function linkedDefinitionView() {
   const params=new URLSearchParams(window.location.search);
   if (!params.has("series")) return null;
   const id=params.get("series"),rate=params.get("rate");
-  const valid=/^[a-z0-9_]{1,120}$/.test(id) && ["year","monthly","reported"].includes(rate);
+  const valid=validViewId(id) && ["year","monthly","reported"].includes(rate);
   return {fromDefinition:true,selected:valid ? [id] : [],rates:valid ? {[id]:rate} : {}};
 }
 const savedView=linkedDefinitionView() || readViewPreferences();
@@ -163,17 +171,18 @@ if(savedView) {
     contributionStack=savedView.contributionStack;
   selected=[...new Set(savedView.selected)];
   if (Array.isArray(savedView.analysis)) chartAnalysis.push(...savedView.analysis.slice(0,12).filter(entry=>
-    entry && typeof entry.label==="string" && entry.label.length<=300 && Array.isArray(entry.ids) &&
+    entry && typeof entry.label==="string" && entry.label.length<=(isBasketLine(entry)?4000:300) && Array.isArray(entry.ids) &&
     entry.ids.length>=1 && (entry.kind==="pceExclusion" ? entry.ids.length<=800 && entry.ids.length%2===0 :
+      entry.kind==="cpiExclusion" ? entry.ids.length<=800 && entry.ids.every(id=>typeof id==="string" && id.startsWith("cpi_detail_")) :
       entry.kind==="exclusionEffect" ? entry.ids.length<=801 && isBasketLine(entry.basketInput || {}) &&
         Array.isArray(entry.basketInput.ids) && entry.basketInput.ids.every(id=>entry.ids.includes(id)) :
       entry.kind==="residualized" ? entry.ids.length>=2 && Array.isArray(entry.sourceRates) && entry.sourceRates.length===entry.ids.length :
-      entry.ids.length<=2) && entry.ids.every(id=>typeof id==="string" && /^[a-z0-9_]+$/.test(id))));
+      entry.ids.length<=2) && entry.ids.every(validViewId)));
   if (Array.isArray(savedView.events)) chartEvents.push(...savedView.events.slice(0,12).filter(event=>
     event && typeof event.label==="string" && event.label.length<=80 && Array.isArray(event.period) &&
     event.period.length===2 && event.period.every(date=>typeof date==="string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date))));
   if (Number.isInteger(savedView.eventLineIndex)) recentEventLine=chartEvents[savedView.eventLineIndex];
-  for(const [id,rate] of Object.entries(savedView.rates || {})) if(/^[a-z0-9_]+$/.test(id) && [...horizons,"level","change","quarter","quarterAnnualized"].includes(rate)) chartRates[id]=rate;
+  for(const [id,rate] of Object.entries(savedView.rates || {})) if(validViewId(id) && [...horizons,"reported","level","change","quarter","quarterAnnualized"].includes(rate)) chartRates[id]=rate;
   for (const [id,bounds] of Object.entries(savedView.yBounds || {})) {
     if (!["y","right","analysis","sentiment","sentimentLeft","ismi"].includes(id) || !bounds || typeof bounds!=="object") continue;
     const {min,max}=bounds;
@@ -217,8 +226,8 @@ if(savedView) {
   const hiddenTitles=Object.entries(savedView.chartText?.hiddenAxisTitles || {}).filter(([key,value])=>
     /^(?:x|y|right|sentiment|sentimentLeft|ismi|analysis|unit\d+|path:[xy]|(?:treasury|recession):y)$/.test(key) && value===true);
   if(hiddenTitles.length)chartText.hiddenAxisTitles=Object.fromEntries(hiddenTitles);
-  for(const [id,axis] of Object.entries(savedView.axes || {})) if(/^[a-z0-9_]+$/.test(id) && /^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[id]=axis;
-  for(const [id,style] of Object.entries(savedView.styles || {})) if(/^[a-z0-9_]+$/.test(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
+  for(const [id,axis] of Object.entries(savedView.axes || {})) if(validViewId(id) && /^(?:left|right|unit[3-9])$/.test(axis)) chartAxes[id]=axis;
+  for(const [id,style] of Object.entries(savedView.styles || {})) if(validViewId(id) && style && typeof style==="object") chartStyles[id]={color:/^#[0-9a-f]{6}$/i.test(style.color)?style.color:undefined,line:["regular","bold","dashed","dotted"].includes(style.line)?style.line:undefined,width:Number.isFinite(style.width) && style.width>=1 && style.width<=10 ? style.width : undefined,barWidth:Number.isFinite(style.barWidth) && style.barWidth>=.15 && style.barWidth<=1 ? style.barWidth : undefined,type:["bar","line"].includes(style.type)?style.type:undefined,chartLabel:typeof style.chartLabel==="string" ? style.chartLabel.slice(0,120) : undefined};
   if(["bar","line"].includes(savedView.chartType)) activityChartStyle=savedView.chartType;
   // Old saved breadth views used one red bar for all inflation above 4%.
   const legacy=selected[0]?.match(/^(bands_(?:core_)?(?:pce|cpi)_(?:weighted|equal)_)[0-4]$/);
@@ -258,7 +267,9 @@ if(savedView) {
 function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
   const flow=chartGenie && $("job-flows"), labor=chartGenie && $("labor-outcomes");
+  const basket=chartGenie && $("inflation-builder");
   return {schema:1,selected:[...selected],
+    basket:basket && !basket.hidden ? basket.historyState?.() : undefined,
     flow:flow && !flow.hidden ? {codes:flow.codes,measure:flow.dataset.measure} : undefined,
     labor:labor && !labor.hidden ? {...labor.dataset,codes:laborStatePicker().codes} : undefined,
     ...(selected[0]?.startsWith("bands_") ? {bandCount:inflationBandColors.length,bandPalette:3} : {}),
@@ -889,7 +900,13 @@ function briefSeriesDefinition(s, rate) {
   if (code.startsWith("LNS140")) return "Unemployed people as a share of the civilian labor force within the named group.";
   if (code.startsWith("LNS123") || code === "EMRATIO") return "Employed people as a share of the civilian noninstitutional population within the named group.";
   if (code.startsWith("LNS113") || code === "CIVPART") return "Employed plus unemployed people as a share of the civilian noninstitutional population within the named group.";
-  if (id.startsWith("wgt_")) return name.includes("zero wage") ? "Share of matched workers with no wage change over 12 months." : "Individual 12-month hourly wage changes for matched workers; group and statistic are shown in the full name.";
+  if (id.startsWith("wgt_")) {
+    if (name.includes("zero wage")) return "Share of matched workers with no wage change over 12 months.";
+    const smoothing=s.horizon?.match(/^\d+-month moving average/)?.[0];
+    const statistic=name.match(/25\/20 trimmed mean|\d+th percentile|mean\b/)?.[0] || "median";
+    return (smoothing ? smoothing+" of the "+statistic : statistic[0].toUpperCase()+statistic.slice(1))+
+      " of matched workers’ 12-month wage changes.";
+  }
   if (id.startsWith("adp_")) return "Median 12-month change in matched workers’ pay in ADP payroll records.";
   if (id.startsWith("indeed_")) return "Year-over-year posted-wage growth, adjusted for job mix.";
   if (s.group?.includes("Employment cost index")) return "Employer "+(name.includes("benefit") ? "benefit" : name.includes("wage") ? "wage and salary" : "total compensation")+" costs for the named worker group.";
@@ -921,6 +938,7 @@ function briefSeriesDefinition(s, rate) {
         " (missing year-ago price)." : "Uses 64 categories, or 63 when one year-earlier price is missing.");
   }
   if (s.measure_type === "breadth") return (s.id.includes("_weighted_") ? "Expenditure-weighted" : "Equal-weighted")+" share of "+(s.family === "PCE" ? "128 PCE" : "64 CPI")+" categories with the stated 12-month inflation. Measured in percent.";
+  if (id.startsWith("exp_market_")) return "Monthly average of Treasury inflation compensation, including risk and liquidity premiums. "+s.horizon+".";
   if (s.measure_type === "expectation") return "Expected inflation: "+s.horizon+".";
   if (s.price_basis) return s.price_basis === "Nominal" ? "Published manufacturers’ shipments or orders, in current dollars." : "Shipments or orders deflated using PPI; a volume estimate, not an official real series.";
   if (id.startsWith("productivity_")) return "Real output per hour worked in the named sector.";
@@ -937,6 +955,16 @@ function briefSeriesDefinition(s, rate) {
     brief=brief.split(" Monthly and annualized rates")[0].trim();
   else brief=brief.split(/(?<=[.!?])(?<!\bU\.S\.)(?<!\bSt\.)\s/)[0].trim();
   return brief.length <= 180 && brief ? brief : "Published measure for the named category. Full name and source are available below.";
+}
+function heatmapDefinitionSource(series,snapshot,rate) {
+  // The release calendar and all-items CPI series are not the category data.
+  if (series.source==="BEA" || series.source==="BLS · CPI breadth") {
+    const key=["pce_nonhousing_services","pce_ex_food_energy_housing"].includes(series.id)
+      ? "BEA nonhousing services" : series.source;
+    const url=snapshot.sources?.[key];
+    if (url?.startsWith("https://")) return url;
+  }
+  return seriesSourceWebsite(series,snapshot,rate);
 }
 function closeDefinitions(restoreFocus=false) {
   const buttons=Array.from(document.querySelectorAll('.measure-name[aria-expanded="true"]'));
@@ -973,7 +1001,8 @@ function definitionButton(s, text, row, columns, context, rate) {
     const meta=document.createElement("div");meta.className="definition-meta";
     const full=document.createElement("details"),summary=document.createElement("summary"),name=document.createElement("p");
     full.className="definition-fullname";summary.textContent="Full name";name.textContent=s.provider_name || s.name;full.append(summary,name);meta.append(full);
-    const url=seriesSourceWebsite(s,data,rate),ppi=fredSeriesUrl(s.deflator_code);
+    const url=context==="heatmap" ? heatmapDefinitionSource(s,data,rate) : seriesSourceWebsite(s,data,rate);
+    const ppi=fredSeriesUrl(s.deflator_code);
     for (const [label,href] of [[ppi ? "Nominal source" : "Source",url],["PPI",ppi]]) {
       if (!href) continue;
       const a=document.createElement("a");a.textContent=label+" ↗";a.href=href;a.target="_blank";a.rel="noopener noreferrer";meta.append(a);
@@ -1834,19 +1863,22 @@ const tenthDisplay = new Intl.NumberFormat("en-US", {
   minimumFractionDigits:1, maximumFractionDigits:1, useGrouping:false, signDisplay:"negative"
 });
 const format = v => Number.isFinite(v) ? tenthDisplay.format(v) : "—";
-function visibleDates() {
-  const items=chartSeries();
-  if (items.length && items.every(s=>s.stock_closes) && !quarterlyChart() && !chartAnalysis.length) {
-    const days=new Map(),start=$("start").value,end=$("end").value;
-    for (const s of items) for (const [day,value] of s.stock_closes) {
-      const period=day.slice(0,7);
-      if (period<start || period>end) continue;
-      if (!days.has(day)) days.set(day,{d:day,closes:{}});
-      days.get(day).closes[s.id]=value;
-    }
-    return [...days.values()].sort((a,b)=>a.d.localeCompare(b.d));
+function stockCloseDates(items,start,end) {
+  const days=new Map();
+  for (const s of items) for (const [day,value] of s.stock_closes) {
+    const period=day.slice(0,7);
+    if (period<start || period>end) continue;
+    if (!days.has(day)) days.set(day,{d:day,closes:{}});
+    days.get(day).closes[s.id]=value;
   }
+  return [...days.values()].sort((a,b)=>a.d.localeCompare(b.d));
+}
+function visibleDates() {
   const start=$("start").value,end=$("end").value,quarterly=quarterlyChart();
+  if (!quarterly && chartAnalysis.every(line=>line.selectedGap && line.kind==="subtract")) {
+    const items=chartSeries(chartInputIds());
+    if (items.length && items.every(s=>s.stock_closes)) return stockCloseDates(items,start,end);
+  }
   return data.dates
     .map((d, i) => ({ d, i }))
     .filter((x) => x.d >= start && x.d <= end && (!quarterly || +x.d.slice(5) % 3 === 0));
@@ -4097,6 +4129,12 @@ function restoreInflationRange(range) {
   else setCommandDateRange([range.start,range.followLatest ? latest() : range.end]);
 }
 function inflationRateGroup(series) {
+  const builder=$("inflation-builder");
+  if (builder && !builder.hidden && builder.isPublishedBase?.(series.id)) {
+    // The basket accepts inflation rates only. Keep explicitly chosen overlay rates independent.
+    return [series,...seriesWithIds(selected).filter(s=>s.id!==series.id &&
+      builder.linkedRates.has(s.id) && chartRates[s.id]===$("basket-rate").value)];
+  }
   const menu=$("contribution-basket");
   if (!menu || menu.parentElement.hidden) return null;
   const items=chartSeries(), scope=items.find(s=>s.contribution_scope)?.contribution_scope;
@@ -4176,7 +4214,7 @@ function draw() {
   if (chartGenie) {syncJobFlows();syncInflationBands();}
   const builder=chartGenie && $("inflation-builder");
   if (builder && !builder.hidden && !builder.busy &&
-      (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !builder.matchesPlot()))
+      (briefingView || scatterView || !builder.matchesPlot()))
     builder.hidden=true;
   if (builder && !builder.hidden && !builder.busy) builder.syncRate?.();
   if (chartGenie && $("labor-outcomes") && !$("labor-outcomes").hidden &&
@@ -4872,9 +4910,6 @@ function heatmapHierarchy(items) {
     ces0500000030:"ces0500000011",real_ahetpi:"real_ces0500000003",real_ces0500000030:"real_ces0500000011",
     wgt_data_overall_job_stayer:"wgt_data_overall_overall",wgt_data_overall_job_switcher:"wgt_data_overall_overall",
     adp_worker_type_job_stayers_gross:"adp_worker_type_all_workers_gross",adp_worker_type_job_changers_gross:"adp_worker_type_all_workers_gross",
-    uspriv:"payems",usgovt:"payems",manemp:"uspriv",uscons:"uspriv",ustpu:"uspriv",uspbs:"uspriv",usehs:"uspriv",uslah:"uspriv",usmine:"uspriv",usinfo:"uspriv",usfire:"uspriv",usserv:"uspriv",temphelps:"uspbs",
-    dmanemp:"manemp",ndmanemp:"manemp",uswtrade:"ustpu",ustrade:"ustpu",ces6562000001:"usehs",ces6561000001:"usehs",ces9091000001:"usgovt",ces9092000001:"usgovt",ces9093000001:"usgovt",
-    uspriv_change:"payems_change",usgovt_change:"payems_change",manemp_change:"uspriv_change",uscons_change:"uspriv_change",ustpu_change:"uspriv_change",uspbs_change:"uspriv_change",usehs_change:"uspriv_change",uslah_change:"uspriv_change",temphelps_change:"uspbs_change",dmanemp_change:"manemp_change",ndmanemp_change:"manemp_change",uswtrade_change:"ustpu_change",ustrade_change:"ustpu_change",
     core:"headline", market_core:"market", core_goods:"goods", durables:"goods", nondurables:"goods",
     core_services:"services", pce_nonhousing_services:"core_services", housing:"services", health:"services",
     core_cpi:"cpi", cpi_ex_shelter:"cpi", cpi_rent:"cpi_shelter", cpi_oer:"cpi_shelter",
@@ -4895,6 +4930,16 @@ function heatmapHierarchy(items) {
     epu_health:"epu_categorical", epu_security:"epu_categorical", epu_entitlements:"epu_categorical",
     epu_regulation:"epu_categorical", epu_financial:"epu_regulation", epu_trade:"epu_categorical", epu_debt:"epu_categorical",
   };
+  // Use the same industry tree for payroll levels and monthly changes.
+  if (!parents.uspriv) for (const [child,parent] of Object.entries({
+    uspriv:"payems",usgovt:"payems",manemp:"uspriv",uscons:"uspriv",ustpu:"uspriv",uspbs:"uspriv",usehs:"uspriv",uslah:"uspriv",
+    usmine:"uspriv",usinfo:"uspriv",usfire:"uspriv",usserv:"uspriv",temphelps:"uspbs",
+    dmanemp:"manemp",ndmanemp:"manemp",uswtrade:"ustpu",ustrade:"ustpu",ces6562000001:"usehs",ces6561000001:"usehs",
+    ces9091000001:"usgovt",ces9092000001:"usgovt",ces9093000001:"usgovt"
+  })) {
+    parents[child]=parent;
+    parents[child+"_change"]=parent+"_change";
+  }
   if (!parents.real_durable_orders) for (const basis of ["real", "nominal"]) for (const [child,parent] of [
     ["durable_shipments","manufacturing_shipments"],["core_capital_shipments","durable_shipments"],
     ["durable_orders","manufacturing_orders"],["ex_transport_orders","durable_orders"],["core_capital_orders","durable_orders"],
@@ -5064,6 +5109,11 @@ function heatmapPeriod(s,date,current,value) {
   return month(date);
 }
 
+function heatmapMarketRateLabel(s,date) {
+  const cutoff=s.source_as_of?.length===10 && s.source_as_of.slice(0,7)===date ? " through "+observationLabel(s) : "";
+  return "Monthly average"+cutoff+" · "+s.horizon;
+}
+
 function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
@@ -5175,6 +5225,7 @@ function renderHeatmap() {
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(1)} standard deviations` : "",
           rateLabel = monthlyBreadth ? "Share (%) based on annualized one-month inflation" :
             s.id==="ismi" ? "Momentum index · share" :
+            s.id.startsWith("exp_market_") ? heatmapMarketRateLabel(s,date) :
             oil ? oilRateLabel(s,rate,current,average,date) :
             rate==="monthly" ? "Month-over-month change" : seriesRateLabel(s,rate),
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
@@ -5244,7 +5295,7 @@ function syncHeatmapView() {
   document.querySelectorAll("[data-heatmap-view]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
-  document.querySelectorAll(".heatmap-group th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
+  document.querySelectorAll(".heatmap-group th, .heatmap-family th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
   document.querySelector(".heatmap-hint").textContent = compact
     ? (currentOnly ? "" : "Swipe right for earlier months. ") + "Tap names for definitions; values for details."
     : isLaborView() ? "Select names for definitions; values for details."
@@ -5269,6 +5320,17 @@ document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEve
 }));
 window.matchMedia("(max-width: 640px)").addEventListener("change", syncHeatmapView);
 window.matchMedia("(min-width: 1024px)").addEventListener("change", syncHeatmapView);
+function revealHeatmapCell(button) {
+  // Native focus scrolling treats cells under the sticky row and column headings as visible.
+  const scroller=button.closest(".heatmap-scroll"), corner=$("heatmap-head").querySelector("th").getBoundingClientRect();
+  const rect=button.getBoundingClientRect();
+  if (rect.left<corner.right) scroller.scrollLeft-=Math.ceil(corner.right-rect.left);
+  if (rect.top<corner.bottom) {
+    const dy=Math.ceil(corner.bottom-rect.top);
+    if (scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop-=dy;
+    else window.scrollBy(0,-dy);
+  }
+}
 function focusHeatmapCell(button) {
   $("heatmap-body").querySelectorAll('.heatmap-cell[tabindex="0"]').forEach(cell => cell.tabIndex = -1);
   button.tabIndex = 0;
@@ -5281,7 +5343,11 @@ $("heatmap-body")?.addEventListener("click", event => {
   if (button) focusHeatmapCell(button);
 });
 $("heatmap-body")?.addEventListener("focusin", event => {
-  if (event.target.matches(".heatmap-cell")) focusHeatmapCell(event.target);
+  if (!event.target.matches(".heatmap-cell")) return;
+  focusHeatmapCell(event.target);
+  requestAnimationFrame(()=>{
+    if (document.activeElement===event.target) revealHeatmapCell(event.target);
+  });
 });
 $("heatmap-body")?.addEventListener("keydown", event => {
   const button = event.target.closest(".heatmap-cell");
@@ -5389,7 +5455,7 @@ async function load(initial = false) {
   // A returning default chart can paint before unrelated catalogs arrive too.
   const defaultChart=initial && chartGenie && (!savedView ||
     (!chartAnalysis.length && !scatterView && !savedView.treasuryCurveQuery && !savedView.recessionQuery &&
-     !savedView.briefing && savedView.calculator?.type!=="corePcePath" &&
+     !savedView.briefing && !savedView.basket && !["corePcePath","okun"].includes(savedView.calculator?.type) &&
      selected.length && selected.every(id=>defaultSeries.includes(id))));
   const manifest=readDashboardManifest(dataPrefix,initial);
   // Start the primary snapshot first, including when restoring a saved cross-catalog chart.
@@ -5675,9 +5741,9 @@ if (overviewPage && typeof IntersectionObserver!=="undefined") {
 }
 window.addEventListener("resize", positionPicker);
 window.visualViewport?.addEventListener("resize", positionPicker);
-document.addEventListener("click", (e) => {
-  if ($("series-picker") && !$("series-picker").contains(e.target))
-    $("series-picker").removeAttribute("open");
+for (const event of ["click","focusin"]) document.addEventListener(event, ({target}) => {
+  const picker = $("series-picker");
+  if (picker?.open && !picker.contains(target)) picker.open = false;
 });
 $("series-picker")?.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -6366,6 +6432,22 @@ setInterval(refreshVisibleDashboard,300000);
 
 
 let chartStyleMenu, styledSeries, styleColorPicker, gridlineMenu, axisEditMenu;
+function positionChartMenu(menu,anchor) {
+  const viewport=window.visualViewport;
+  const left=viewport?.offsetLeft || 0, top=viewport?.offsetTop || 0;
+  const width=viewport?.width || innerWidth, height=viewport?.height || innerHeight;
+  menu.style.maxHeight=Math.max(0,height-24)+"px";
+  menu.style.maxWidth=Math.max(0,width-24)+"px";
+  const box=menu.getBoundingClientRect();
+  menu.style.left=Math.max(left+12,Math.min(anchor?.left ?? box.left,left+width-box.width-12))+"px";
+  menu.style.top=Math.max(top+12,Math.min(anchor ? anchor.bottom+8 : box.top,top+height-box.height-12))+"px";
+}
+function fitOpenChartMenus() {
+  for (const menu of [chartStyleMenu,gridlineMenu,axisEditMenu])
+    if (menu?.open) positionChartMenu(menu);
+}
+window.addEventListener("resize",fitOpenChartMenus);
+window.visualViewport?.addEventListener("resize",fitOpenChartMenus);
 function openChartEditMenu(target,anchor,instance) {
   if (!axisEditMenu) {
     axisEditMenu=document.createElement("dialog");
@@ -6450,8 +6532,7 @@ function openChartEditMenu(target,anchor,instance) {
     };
   }
   axisEditMenu.showModal();
-  axisEditMenu.style.left=Math.max(12,Math.min(anchor.left,innerWidth-axisEditMenu.offsetWidth-12))+"px";
-  axisEditMenu.style.top=Math.max(12,Math.min(anchor.bottom+8,innerHeight-axisEditMenu.offsetHeight-12))+"px";
+  positionChartMenu(axisEditMenu,anchor);
   axisEditMenu.querySelector("input")?.select();
 }
 function openGridlineMenu(anchor) {
@@ -6470,8 +6551,7 @@ function openGridlineMenu(anchor) {
     document.body.append(gridlineMenu);
   }
   gridlineMenu.showModal();
-  gridlineMenu.style.left=Math.max(12,Math.min(anchor.left,innerWidth-gridlineMenu.offsetWidth-12))+"px";
-  gridlineMenu.style.top=Math.max(12,Math.min(anchor.bottom+8,innerHeight-gridlineMenu.offsetHeight-12))+"px";
+  positionChartMenu(gridlineMenu,anchor);
 }
 function spectrumColor(hue,saturation,brightness) {
   const channel=offset=>{
@@ -6645,15 +6725,15 @@ function initChartStyleMenu() {
     const box=chartStyleMenu.getBoundingClientRect();
     if (event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) chartStyleMenu.close();
   });
-  // A style change redraws the legend, so the button that opened the menu is gone; return focus to its replacement.
+  // A style change rebuilds both the legend and the inline color selector.
   chartStyleMenu.addEventListener("close",()=>setTimeout(()=>{
     const focused=document.activeElement;
-    if (!styleTriggerLabel || chartStyleMenu.open || (focused && focused!==document.body && !chartStyleMenu.contains(focused))) return;
-    [...document.querySelectorAll(".series-style-trigger")].find(button=>button.getAttribute("aria-label")===styleTriggerLabel)?.focus();
+    if (!styleFocusSelector || chartStyleMenu.open || (focused && focused!==document.body && !chartStyleMenu.contains(focused))) return;
+    document.querySelector(styleFocusSelector)?.focus();
   }));
   document.body.append(chartStyleMenu);
 }
-let styleTriggerLabel=null;
+let styleFocusSelector=null;
 function seriesPalette() {
   const names=["Blue","Burgundy","Teal","Ochre","Violet","Slate","Clay","Green"];
   return [...colors,"#447457"].map((color,i)=>[color,names[i]]);
@@ -6805,10 +6885,11 @@ function openChartStyle(target,box,widthOnly=false) {
     chartStyleMenu.querySelector("h3").textContent="Bar style";
     syncBarWidthControl();
   } else if (!refreshChartStyleMenu()) return;
-  styleTriggerLabel=document.activeElement?.classList.contains("series-style-trigger") ? document.activeElement.getAttribute("aria-label") : null;
-  chartStyleMenu.style.left=Math.max(12,Math.min(box.left,innerWidth-312))+"px";
+  const trigger=document.activeElement;
+  styleFocusSelector=trigger?.matches("#series-editor .series-color") ? "#series-editor .series-color" :
+    trigger?.matches(".series-style-trigger") ? '.series-style-trigger[aria-label="'+CSS.escape(trigger.getAttribute("aria-label"))+'"]' : null;
   chartStyleMenu.showModal();
-  chartStyleMenu.style.top=Math.max(12,Math.min(box.bottom+8,innerHeight-chartStyleMenu.offsetHeight-12))+"px";
+  positionChartMenu(chartStyleMenu,box);
 }
 function setChartStyle(change,record=true) {
   if (styledSeries?.pathIndex!==undefined) {
@@ -6825,8 +6906,7 @@ function setChartStyle(change,record=true) {
   }
   draw();renderSources();refreshChartStyleMenu();
   if (before) rememberChartEdit(before);
-  const top = chartStyleMenu.getBoundingClientRect().top;
-  chartStyleMenu.style.top = Math.max(12, Math.min(top, innerHeight - chartStyleMenu.offsetHeight - 12)) + "px";
+  positionChartMenu(chartStyleMenu);
 }
 
 if (!overviewPage) initChartStyleMenu();
@@ -8464,7 +8544,8 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     if (!primary) return [];
     const original=datasets.find(dataset=>dataset.seriesId===primary.id)
       || chartDataset(primary,visible,rate,selectedChartType(),command.colorIndex || 0);
-    const derived=deriveChartValues(command,items,rate);
+    const derived=visible[0]?.closes && command.kind==="subtract"
+      ? stockCloseGap(command,visible) : deriveChartValues(command,items,rate);
     if (!derived) return [];
     const byDate=new Map(derived.input.dates.map((date,j)=>[date,derived.values[j]]));
     const values=visible.map(point=>byDate.get(point.d) ?? null);
@@ -10301,9 +10382,6 @@ function pceBasketCategories(text,snapshot) {
   return {rows,categories:search(text)};
 }
 
-function isBasketLine(entry) {
-  return entry.kind==="pceExclusion" || entry.kind==="cpiExclusion";
-}
 const publishedPceExclusions={
   pce_detail_price_2:["headline",[150]],pce_detail_price_150:["headline",[2]],
   pce_detail_price_372:["headline",[73]],pce_detail_price_373:["headline",[371]],
@@ -10696,6 +10774,8 @@ function plottedSubtraction(text) {
   if (!parts) return;
   const operands=parts.map(part=>{
     const name=part.replace(/^the /,"").replace(/ (?:line|series|curve|bars?)$/,"").replace(/^grey$/,"gray");
+    const position=({first:0,"1st":0,second:1,"2nd":1,third:2,"3rd":2})[name];
+    if (Number.isInteger(position)) return {name,position};
     const flow=name.match(/^(u|e|n|nilf|employed|unemployed) *(?:\bto\b|->|→) *(u|e|n|nilf|employed|unemployed)(?: (rates?|counts?))?$/);
     if (flow) {
       const state=s=>({u:"unemployed",e:"employed",n:"not in labor force",nilf:"not in labor force"}[s]||s);
@@ -10715,9 +10795,10 @@ async function subtractPlottedLines(operands) {
   // An unnamed spread uses the two visible lines in chart order.
   const pair=operands.length ? [] : lines;
   if (!operands.length && lines.length!==2) return ask("Which two series should I subtract, and in what order?");
-  for (const {name,color,flow,unit} of operands) {
+  for (const {name,color,flow,unit,position} of operands) {
     const count=flow && data.series.find(s=>s.name?.toLowerCase()===flow);
-    const matches=lines.filter(d=>{
+    const matches=lines.filter((d,i)=>{
+      if (position!==undefined) return i===position;
       if (color) return plottedColorNames(d.borderColor).includes(color);
       if (!count || d.isAnalysis) return false;
       return (!unit?.startsWith("rate") && d.seriesId===count.id) ||
@@ -10766,6 +10847,13 @@ function catalogSubtraction(command,input) {
   if (operands.some(name=>/\bpotential\b/i.test(name)) &&
       operands.every(name=>/\b(?:gdp|gross domestic product)\b/i.test(name)))
     return {...command,action:"namedGap"};
+}
+function stockCloseGap({ids:[left,right],period},days) {
+  const values=days.map(({d,closes})=>{
+    if (period && (d.slice(0,7)<period[0] || d.slice(0,7)>period[1])) return null;
+    return Number.isFinite(closes[left]) && Number.isFinite(closes[right]) ? closes[left]-closes[right] : null;
+  });
+  return {input:{dates:days.map(day=>day.d)},values};
 }
 async function showGap(command) {
   const snapshot=data;
@@ -10824,7 +10912,8 @@ async function showGap(command) {
   const gap={kind:"subtract",ids,quarterly,sourceRates,period,selectedGap:true,
     sourceUnit:realGap ? "billions" : units[0]!==units[1] ? "difference" : units[0]==="percent" ? "pp" : units[0],
     projections:items.map(item=>realGap ? {divisor:item.id==="real_gdp" ? 1000 : 1,normalized:false} : chartValueProjection(item,"series"))};
-  const derived=deriveChartValues(gap,items,"series");
+  const derived=items.every(s=>s.stock_closes)
+    ? stockCloseGap(gap,stockCloseDates(items,period?.[0],period?.[1])) : deriveChartValues(gap,items,"series");
   if (!derived?.values.some(Number.isFinite)) return {error:"The two series have no overlapping values in that range."};
   gap.label=analysisLabel(gap,items.map(legendSeriesName),period);
   if (command.addToChart) {
@@ -12048,9 +12137,7 @@ function recordChartEdit(before) {
 function chartHistoryState() {
   const view=chartViewSnapshot();
   if (typeof chartGenie==="undefined" || !chartGenie) return view;
-  const basket=$("inflation-builder");
-  return {...view,automaticRange,briefing:briefingView?.command,
-    basket:basket && !basket.hidden ? basket.historyState?.() : undefined};
+  return {...view,automaticRange,briefing:briefingView?.command};
 }
 function historyCommand(text) {
   return /^(?:please )?(undo|redo)(?: (?:that|the last)(?: change| edit| switch| removal)?)?[.!?]*$/i.exec(text.trim())?.[1].toLowerCase();
@@ -13665,6 +13752,8 @@ async function mountCalculator({engine,ids,request},saved) {
   closeCalculator();
   calculatorView=engine.mount(document.querySelector(".chart-section"),snapshot,request,closeCalculator,
     {saved,onChange:rememberViewPreferences});
+  // Okun saves the draft locally. Only the open calculator belongs to the tab.
+  if (ids===okunIds) calculatorView.snapshot=()=>({type:"okun"});
   rememberViewPreferences();
 }
 async function restoreOpenChartGenieView(saved) {
@@ -13677,6 +13766,8 @@ async function restoreOpenChartGenieView(saved) {
       const reply=await executeBriefing(briefing,await briefingModule());
       if (briefing.kind==="oilCurve" && !curve && !recession)
         document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    } else if (saved.basket) {
+      await customInflationPreset(saved.basket);
     } else if (saved.flow || saved.labor) {
       const controls=await restoreLaborControls(saved);
       if (!controls.error) draw();
@@ -13688,7 +13779,10 @@ async function restoreOpenChartGenieView(saved) {
       if (command?.action==="recessionCompare") await showRecessionComparison(command,recession);
     }
   } catch (error) {console.error("Unable to restore the open chart",error);}
-  if (saved.calculator?.type==="corePcePath") {
+  if (saved.calculator?.type==="okun") {
+    try {await mountCalculator(await calculatorRequest("okun"));}
+    catch (error) {console.error("Unable to restore the Okun calculator",error);}
+  } else if (saved.calculator?.type==="corePcePath") {
     try {await mountCalculator(await corePcePathCalculator(),saved.calculator);}
     catch (error) {console.error("Unable to restore the core PCE path",error);}
   } else if (saved.calculator?.measure) {
@@ -14247,10 +14341,13 @@ function syncInflationBands() {
   const method=match[2]==="equal" ? "Each category counts equally." :
     match[1].endsWith("cpi") ? "Uses the latest complete December CPI weights available for each year." :
     "Uses prior-month PCE spending shares.";
-  const period=share && chartRates[selected[0]]==="monthly"?"annualized one-month":"12-month";
+  const monthly=share && panel.shareRate==="monthly";
+  const period=monthly?"annualized one-month":"12-month";
+  const gap=monthly ? "A missing release leaves that month and the following month blank." :
+    "Missing releases and their year-over-year comparisons stay blank.";
   $("band-note").textContent=(share?"Share with "+period+" inflation strictly above "+match[3]+"%. ":
     "Estimated contributions to 12-month inflation. ")+method+
-    (match[1].endsWith("cpi")?" Single missing CPI category prices are linearly interpolated between observations. Missing releases and their year-over-year comparisons stay blank.":"");
+    (match[1].endsWith("cpi")?" Single missing CPI category prices are linearly interpolated between observations. "+gap:"");
   $("band-view").onchange=$("band-cut").onchange=$("band-index").onchange=$("band-weight").onchange=async()=>{
     const before=captureChartEdit();
     const result=await inflationBandsPreset(false,before?.range);
@@ -14519,7 +14616,7 @@ function buildInflationChoices(snapshot,index) {
   return {nodes,groups,covers};
 }
 
-async function customInflationPreset() {
+async function customInflationPreset(savedBasket) {
   const panel=$("inflation-builder"), index=$("basket-index"), rate=$("basket-rate"),
     picker=$("basket-choices"), search=$("basket-search"), tree=$("basket-tree"),
     chips=$("basket-chips"), done=$("basket-done");
@@ -14641,6 +14738,7 @@ async function customInflationPreset() {
         const line=await prepareOriginal(family,change);
         if (!panel.matchesPlot()) return;
         chartAnalysis.push(line);
+        syncPublishedBasketRate();
       } else {
         const i=chartAnalysis.findIndex(item=>item.kind==="inflationOriginal");
         if (i>=0) chartAnalysis.splice(i,1);
@@ -14656,6 +14754,18 @@ async function customInflationPreset() {
     }
   };
   let basketBase;
+  panel.isPublishedBase=id=>basketBase===id;
+  function syncPublishedBasketRate() {
+    const frequency=chartRates[basketBase];
+    if (!selected.includes(basketBase) || !horizons.includes(frequency)) return;
+    rate.value=change=frequency;
+    const reference=chartAnalysis.find(item=>item.kind==="inflationOriginal");
+    if (reference && !selected.includes(reference.ids[0])) chartRates[reference.ids[0]]=frequency;
+    if (reference && reference.exclusionRate!==frequency) {
+      reference.exclusionRate=frequency;
+      reference.label=originalLine(family,frequency).label;
+    }
+  }
   panel.linkedRates=new Set();
   panel.historyState=()=>({family,change,sets,basketBase,original:original.checked,linkedRates:[...panel.linkedRates]});
   panel.restoreHistory=saved=>{
@@ -14663,15 +14773,13 @@ async function customInflationPreset() {
     index.value=family=saved.family;
     rate.value=change=saved.change;
     original.checked=saved.original;
-    Object.assign(sets,saved.sets);
+    sets.pce=saved.sets.pce;
+    sets.cpi=saved.sets.cpi;
     basketBase=saved.basketBase;
     model=inflationChoices(data,family);
-    const entry=chartAnalysis[0];
-    panel.matchesPlot=()=>entry ? chartAnalysis.includes(entry) : selected.includes(basketBase);
-    panel.syncRate=()=>{
-      if (!entry && selected.includes(basketBase) && horizons.includes(chartRates[basketBase]))
-        rate.value=change=chartRates[basketBase];
-    };
+    const entry=chartAnalysis.find(isBasketLine);
+    panel.matchesPlot=()=>basketBase ? selected.includes(basketBase) : chartAnalysis.includes(entry);
+    panel.syncRate=syncPublishedBasketRate;
     panel.hidden=false;
     render();
   };
@@ -14713,10 +14821,7 @@ async function customInflationPreset() {
         const entry=chartAnalysis[0], base=selected[0];
         basketBase=base;
         panel.matchesPlot=()=>entry ? chartAnalysis.includes(entry) : selected.includes(base);
-        panel.syncRate=()=>{
-          if (!entry && selected.includes(base) && horizons.includes(chartRates[base]))
-            rate.value=change=chartRates[base];
-        };
+        panel.syncRate=syncPublishedBasketRate;
         panel.hidden=false;
         if (reference) chartAnalysis.push(reference);
         if (extras.length) {
@@ -14726,6 +14831,7 @@ async function customInflationPreset() {
           applySelection([...new Set([...selected,...extras])],{preserveDateRange:true,deferRender:true});
         }
         if (range || reference || extras.length) {
+          syncPublishedBasketRate();
           restoreInflationRange(range);
           draw();renderSources();
         }
@@ -14765,6 +14871,27 @@ async function customInflationPreset() {
       if (picker.open && !picker.contains(event.target)) picker.open=false;
     });
     panel.initialized=true;
+  }
+  if (savedBasket) {
+    // Reattach the controls to the hydrated plot without rebuilding it. A
+    // new preset would overwrite the user's overlays, styles and date range.
+    const {family,sets,change}=savedBasket;
+    if (!["cpi","pce"].includes(family) || !horizons.includes(change) ||
+        !["cpi","pce"].every(key=>Array.isArray(sets?.[key])) ||
+        !Array.isArray(savedBasket.linkedRates)) return;
+    // A published residual (for example, PCE excluding goods) has a
+    // regular series as its base. A custom aggregate has an analysis line.
+    if (savedBasket.basketBase) {
+      if (family!=="pce" || !selected.includes(savedBasket.basketBase)) return;
+    } else if (!chartAnalysis.some(line=>line.kind===family+"Exclusion" && line.exclusionRate===change)) return;
+    for (const key of ["cpi","pce"]) {
+      if (!sets[key].length) continue;
+      const choices=inflationChoices(data,key);
+      if (!sets[key].every(id=>choices.nodes.has(id))) return;
+    }
+    panel.restoreHistory(savedBasket);
+    panel.setAttribute("aria-busy","false");
+    return;
   }
   return update("pce","year",[],true);
 }
@@ -16148,17 +16275,8 @@ async function executeSubmittedChartCommand(input,prepared) {
     return {error:messages[parsedCommand.reason],keepChart:true};
   }
   if (parsedCommand?.action==="stockIndex") {
-    // Keep a date window the grammar did not attach to the index request.
-    const dated=parsedCommand.period || parsedCommand.months || parsedCommand.years || parsedCommand.month ||
-      parsedCommand.fullHistory || typeof ChartAnalystRequests==="undefined";
-    // A single calendar year or month has two closed endpoints, unlike "since 2008".
-    const span=!dated && ChartAnalystRequests.window(input);
-    const dates=!dated && !span && [...input.matchAll(/\b(?:in|during|for) +(?:(?:the )?(?:calendar )?year +)?((?:[a-z]{3,9}\.? +)?(?:19|20)\d\d)\b/gi)];
-    if (dates?.length>1)
-      return {error:"Which single period should I use for the stock indexes?",clarification:true,keepChart:true};
-    const stamp=dates?.[0]?.[1];
-    const period=stamp && ChartCommands.bounds([stamp,stamp]);
-    const stockCommand=dated ? parsedCommand : {...parsedCommand,...(period ? {period} : span)};
+    const stockCommand=StockIndexes.request(parsedCommand,input);
+    if (stockCommand.error) return stockCommand;
     const requested=stockCommand.macro || [];
     const items=stockCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
     const context=items.map(item=>({
@@ -17663,7 +17781,7 @@ function initChartCommands() {
         const expand=button.getAttribute("aria-expanded")!=="true";
         for (const toggle of group.querySelectorAll(".topic-toggle"))
           toggle.setAttribute("aria-expanded",String(expand && button===toggle));
-        button.scrollIntoView({block:"nearest"});
+        group.scrollIntoView({block:"nearest"});
         return;
       }
       if (!button || input.readOnly) return;
@@ -17794,6 +17912,9 @@ function initChartCommands() {
     if (!catalogWarmup) void prepareCatalogs().then(()=>{if (!input.readOnly) updateSuggestions();});
   }
   for (const menu of menus) {
+    if (menu.id==="menu-interactive" || menu===guide) menu.addEventListener("toggle",()=>{
+      if (menu.open) menu.querySelector(".command-tools-panel, .command-guide-panel").scrollIntoView({block:"nearest"});
+    });
     for (const event of ["pointerdown","focusin"]) document.addEventListener(event,({target})=>{
       if (menu.open && !menu.contains(target)) menu.open=false;
     });

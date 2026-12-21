@@ -351,12 +351,12 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       const [low,high]=data.ranges[i].map(cents);
       return `<div class="cp-slider">
         <div class="cp-label"><label for="cp-range-${i}">${square(i)}${name}</label>
-          <label class="cp-value"><input id="cp-value-${i}" type="number" aria-label="${name} inflation in percent" step="0.01" data-rate="${i}">%</label>
+          <label class="cp-value"><input id="cp-value-${i}" type="number" aria-label="${name} inflation in percent" aria-describedby="cp-outside-${i}" step="0.01" data-rate="${i}">%</label>
         </div>
         <div class="cp-limits" id="cp-limits-${i}"><span>${pct(low)}</span><span>${pct(high)}</span></div>
         <input type="range" id="cp-range-${i}" min="${low}" max="${high}" step="0.01" data-rate="${i}"
           aria-describedby="cp-range-note cp-limits-${i}">
-        <div class="cp-outside" id="cp-outside-${i}" hidden></div>
+        <div class="cp-outside" id="cp-outside-${i}" role="status" hidden></div>
       </div>`;
     }).join("");
   }
@@ -394,7 +394,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     get("caption").hidden=!missing.length;
     get("caption").textContent=missing.length?"No annual reading for "+list.format(missing)+".":"";
     const label=name[0].toLowerCase()+name.slice(1);
-    get("range-note").textContent=`Range for each category in the ${count} months when ${label} inflation was 1.8%–2.2% (${model.period}).`;
+    get("range-note").textContent=`Range for each category covers the middle third of rates in the ${count} months when ${label} inflation was 1.8%–2.2% (${model.period}).`;
     const endpoint=to==="2.00%"?"2%":to;
     get("break-title").textContent=unchanged?"What keeps inflation at "+endpoint+"?":
       "What brings inflation "+(delta<0?"down":"up")+" to "+endpoint+"?";
@@ -464,8 +464,11 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       refresh(snapshot,{measure,horizon,base});
     } else if (e.target.dataset.rate!==undefined) {
       if (!changeRate(e.target)) {
-        e.target.reportValidity();
-        e.target.value=model.goal[+e.target.dataset.rate].toFixed(2);
+        const field=e.target,i=+field.dataset.rate;
+        const warning=get("outside-"+i);
+        field.value=model.goal[i].toFixed(2);
+        warning.textContent=`Not applied. Enter ${field.min}% to ${field.max}% with up to two decimals.`;
+        warning.hidden=false;
         return;
       }
     } else render();

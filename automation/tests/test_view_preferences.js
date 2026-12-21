@@ -32,4 +32,20 @@ store.set(key,JSON.stringify({...old,selected:[],analysis:[derived]}));
 ({ctx}=context());
 assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(chartAnalysis)",ctx)),[derived]);
 assert.deepEqual(Array.from(vm.runInContext("selected",ctx)),[],"Hidden source series stay hidden on reload");
+function savedSelection(view) {
+ const prefs=new Map([[key,JSON.stringify({...old,...view})]]);
+ return context("spending",prefs).ctx;
+}
+const stockView=savedSelection({selected:["SP500","NASDAQCOM"],rates:{SP500:"reported"},
+ axes:{NASDAQCOM:"right"},styles:{SP500:{line:"dashed"}}});
+assert.deepEqual(Array.from(vm.runInContext("selected",stockView)),["SP500","NASDAQCOM"]);
+assert.equal(vm.runInContext("chartRates.SP500",stockView),"reported");
+assert.equal(vm.runInContext("chartAxes.NASDAQCOM",stockView),"right");
+assert.equal(vm.runInContext("chartStyles.SP500.line",stockView),"dashed");
+const cpi={kind:"cpiExclusion",ids:["cpi_detail_sa0","cpi_detail_seta02","cpi_detail_sam"],
+ basketCategories:["cpi_detail_seta02","cpi_detail_sam"],label:"CPI excluding used cars and medical care"};
+const spread={kind:"subtract",ids:["SP500","NASDAQCOM"],label:"Index spread"};
+const restored=savedSelection({selected:[],analysis:[cpi,spread,{...cpi,ids:["cpi_detail_sa0",null]},{...cpi,ids:["unrate"]}]});
+assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(chartAnalysis)",restored)),[cpi,spread]);
+assert.equal(vm.runInContext("savedView",savedSelection({selected:["SP500/other"]})),null);
 console.log('Per-dashboard choices survive navigation and reloads within a tab session; fresh sessions start at defaults. Data updates and analytics preferences remain independent.');
