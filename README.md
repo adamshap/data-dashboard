@@ -4,11 +4,13 @@ New unique failure signatures per million evaluated requests. Controls, blocked 
 
 Day (UTC) | Everyday tested | Everyday new per million | Other tested | Total tested | New | New per million | Misses | Blocked | Replayed | Still failing | Unverified | Pending browser replay
 ---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:
+2026-12-21 | 8000 | 0 | 2012 | 10012 | 3 | 299.64 | 797 | 277 | 81 | 36 | 0 | 0
 2026-12-20 | 8000 | 0 | 2012 | 10012 | 2 | 199.76 | 822 | 276 | 79 | 34 | 0 | 0
 2026-12-19 | 8000 | 625 | 2012 | 10012 | 7 | 699.16 | 832 | 283 | 72 | 27 | 0 | 0
 2026-12-18 | - | - | 10012 | 10012 | 72 | 7191.37 | 304 | 0 | 0 | 0 | 0 | 0
 
 ## Latest examples by family, original wording and changed wording
 
-    ["plot","show 10-year Treasury yield?","give me a chart 10-year Treasury yield?"]
-    ["bounds/fonts/reset","show retail sales in current dollars!","give me a chart retail sales in current dollars!?"]
+    ["cumulative/add/rebase","graph nonfarm payroll growth pls","give me a chart nonfarm payroll growth pls."]
+    ["dated catalog codes","display MIUR from 2005 to 2008?","give me a chart MIUR from 2005 to 2008?"]
+    ["plot","graph industrial production since Sep 2021.","give me a chart industrial production since Sep 2021"]
