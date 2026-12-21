@@ -36,7 +36,7 @@ const StackAverage=(()=>{
       // Label the bar with the actual endpoints of the common sample.
       from:dates[indices[0]],to:dates[indices.at(-1)],date:visible[recent],count,axis:parts[0].yAxisID,
       rows:parts.map(p=>({
-        id:p.seriesId,name:p.directLabel,color:p.color,
+        id:p.seriesId,name:p.directLabel,color:p.color,ink:p.labelInk,
         latest:p.data[recent],
         average:indices.reduce((sum,i)=>sum+p.history[i],0)/count
       }))
@@ -123,13 +123,12 @@ const StackAverage=(()=>{
     const {dates:all,parts,labels,quarterly,bounds}=input();
     const {first,last,count,expected,comparison}=compare(all,parts,state,labels,quarterly);
     controls(state,first,last,change);
-    // A fixed chart scale is a deliberate zoom. The side stacks have their own
-    // drawing area, so Chart.js cannot clip them to the historical plot for us.
+    // A fixed chart scale is a deliberate zoom. Keep both sets of readings in range.
     if (comparison && bounds && ["latest","average"].some(key=>{
       const {min,max}=limits(comparison,key);
       return min<bounds.min || max>bounds.max;
     })) {
-      notice.textContent="Widen the y-axis range to show both comparison bars.";
+      notice.textContent="Widen the y-axis range to compare the latest values and the average.";
       notice.hidden=false;
       return;
     }
@@ -162,21 +161,6 @@ const StackAverage=(()=>{
     return points;
   }
 
-  function ink(hex) {
-    if(!/^#[0-9a-f]{6}$/i.test(hex)) return "#102e49";
-    const [r,g,b]=hex.slice(1).match(/../g).map(s=>{
-      const c=parseInt(s,16)/255;
-      return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
-    });
-    return .2126*r+.7152*g+.0722*b<.22?"white":"#11283e";
-  }
-  function brief(name,small) {
-    if(!small) return name;
-    return name.replace("Above ",">").replace("Below ","<")
-      .replace("Food and energy","Food & energy").replace("Motor vehicle","Vehicle")
-      .replace("Core nondurables","Core nondur.").replace("Nondurables","Nondur.")
-      .replace("Other services","Other svcs.").replace("Food & lodging","Food & lodg.");
-  }
   function limits(model,key) {
     let min=0,max=0;
     for(const row of model.rows) {
@@ -184,105 +168,131 @@ const StackAverage=(()=>{
     }
     return {min,max};
   }
+  const rowHeight=44;
+  const labelFont='500 14px "Source Sans", sans-serif';
+  const reading=row=>row.name+" "+number(row.latest);
   function dimensions(chart,model) {
     const k=chart.options.responsive===false?2.15:1;
-    const w=chart.width/k,small=w<640,narrow=w<355;
-    const font=small?11.5:14,bw=small?(narrow?23:28):52;
+    const w=chart.width/k,small=k===1 && w<640;
+    if(small) {
+      const edge=w<355?32:38;
+      return {k,small,bw:w<355?20:24,edge,width:edge+(w<355?60:70)};
+    }
     const {ctx}=chart;
     ctx.save();
-    ctx.font=font+'px "Source Sans", sans-serif';
-    const widest=Math.max(...model.rows.map(row=>ctx.measureText(brief(row.name,small)).width));
+    ctx.font=labelFont;
+    const names=Math.ceil(Math.max(...model.rows.map(r=>ctx.measureText(reading(r)).width)));
     ctx.restore();
-    const names=Math.min(small?67:127,Math.ceil(widest)+4);
-    const gap=small?(narrow?55:62):106;
-    const edge=names+(small?13:25)+bw/2;
-    return {k,small,font,bw,names,gap,edge,width:Math.ceil((edge+gap+(small?(narrow?42:48):66))*k)};
+    // Only the average is an extra bar. Reserve its value labels on the far right.
+    const bw=32,edge=52+bw/2;
+    return {k,small,bw,edge,width:Math.ceil((edge+bw/2+names+40)*k)};
   }
+
+  function periodLabel(model,small) {
+    const full=model.from.endsWith("-01") && model.to.endsWith("-12");
+    const start=model.from.slice(0,4),end=model.to.slice(0,4);
+    if(full) return [start+(start===end?"":"–"+end.slice(2))+" avg."];
+    if(model.from===model.to) return [shortDate(model.from)+" avg."];
+    return small?[shortDate(model.from)+"–",shortDate(model.to)+" avg."]:
+      [shortDate(model.from)+"–"+shortDate(model.to),"avg."];
+  }
+
   function drawComparison(chart,model) {
     const {ctx,chartArea}=chart,scale=chart.scales[model.axis];
-    const {k,small,font,bw,names,gap,edge,width}=dimensions(chart,model);
+    const {k,small,bw,edge}=dimensions(chart,model);
     const w=chart.width/k,top=chartArea.top/k,bottom=chartArea.bottom/k;
-    const left=w-width/k,avg=w-edge,latest=avg-gap;
+    const right=chartArea.right/k,avg=w-edge;
     const pixel=v=>scale.getPixelForValue(v)/k;
-    const readingSize=small?11.4:13.5;
     const focus=chart.$stackFocus;
+    const boxes=[];
+    const recent=chart.data.labels.indexOf(model.date);
+    // Anchor to the actual bar elements, including reordered and negative slices.
+    const bars=new Map();
+    chart.data.datasets.forEach((d,i)=>{
+      if(d.stack==="contributions") bars.set(d.seriesId,chart.getDatasetMeta(i).data);
+    });
+    const latest=[],average=[];
+    let positive=0,negative=0;
+    for (const [i,row] of model.rows.entries()) {
+      const bar=bars.get(row.id)[recent];
+      const v=row.average,start=v<0?negative:positive;
+      if(v<0) negative+=v;else positive+=v;
+      const part=(value,y)=>{
+        const color=model.signColors ? value>0?"#1974b8":value<0?"#cb553b":"#8595a0" : row.color;
+        const ink=(!model.signColors && row.ink) || SFFedFormat.labelColor(color);
+        return {i,row,y,color,ink};
+      };
+      latest.push({...part(row.latest,(bar.base+bar.y)/(2*k)),x:(bar.x+bar.width/2)/k});
+      const y1=pixel(start),y2=pixel(start+v);
+      average.push({...part(v,(y1+y2)/2),height:Math.abs(y1-y2)});
+    }
     ctx.save();
     ctx.scale(k,k);
     ctx.textBaseline="middle";
-    const text=(label,x,y,size,color="#153451",weight=550,align="center",max=200,outline=false)=>{
-      ctx.font=weight+" "+size+'px "Source Sans", sans-serif';
+    const text=(label,x,y,size,color,align="center",max=200)=>{
+      ctx.font=size===14?labelFont:"500 "+size+'px "Source Sans", sans-serif';
       ctx.textAlign=align;
-      if(outline) {
-        ctx.lineWidth=3;ctx.lineJoin="round";ctx.strokeStyle="#fff";
-        ctx.strokeText(label,x,y,max);
-      }
       ctx.fillStyle=color;
       ctx.fillText(label,x,y,max);
     };
-    const line=(x,y,x2,y2,color,curve=false)=>{
+    const line=(x,y,x2,y2,color)=>{
       ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=1;
-      ctx.moveTo(x,y);
-      const mid=(x+x2)/2;
-      if(curve) ctx.bezierCurveTo(mid,y,mid,y2,x2,y2);
-      else ctx.lineTo(x2,y2);
-      ctx.stroke();
+      ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();
     };
-    if (!model.hideGrid) for(const t of scale.ticks){
-      const y=pixel(t.value);
-      line(left,y,w,y,t.value===0?"#b1bdc4":"#e5ecf1");
+    const emphasis=i=>{ctx.globalAlpha=focus==null || focus===i?1:.26;};
+    if (!model.hideGrid) line(avg-bw/2-4,pixel(0),avg+bw/2+4,pixel(0),"#b1bdc4");
+    for (const p of average) {
+      emphasis(p.i);
+      ctx.fillStyle=p.color;
+      ctx.fillRect(avg-bw/2,p.y-p.height/2,bw,p.height);
     }
-    ctx.setLineDash([3,5]);line(left,top,left,bottom,"#bacbd9");ctx.setLineDash([]);
-    const boxes=[];
-    for(const [key,x] of [["latest",latest],["average",avg]]) {
-      let positive=0,negative=0;
-      const points=model.rows.map((row,i)=>{
-        const v=row[key],start=v<0?negative:positive;
-        if(v<0) negative+=v;else positive+=v;
-        const y1=pixel(start),y2=pixel(start+v);
-        const color=model.signColors ? v>0?"#1974b8":v<0?"#cb553b":"#8595a0" : row.color;
-        return {y:(y1+y2)/2,height:Math.abs(y1-y2),v,i,row,color};
-      });
-      const smallPieces=[];
-      for(const p of points) {
-        ctx.globalAlpha=focus==null || focus===p.i?1:.22;
-        ctx.fillStyle=p.color;
-        ctx.fillRect(x-bw/2,p.y-p.height/2,bw,p.height);
-        if(p.height>=readingSize) {
-          text(number(p.v),x,p.y,readingSize,ink(p.color),610,"center",bw-2);
-        } else smallPieces.push(p);
-      }
+    const color="#173952";
+    const gap=Math.min(20,(bottom-top)/model.rows.length);
+    if (small) {
       ctx.globalAlpha=1;
-      for(const p of spread(smallPieces,readingSize+2,top+7,bottom-6)){
-        ctx.globalAlpha=focus==null || focus===p.i?1:.36;
-        const right=x-bw/2;
-        line(right,p.y,right-(small?4:7),p.labelY,p.color);
-        text(number(p.v),right-(small?5:8),p.labelY,readingSize,"#112f48",530,"right",small?24:36,true);
-      }
-      ctx.globalAlpha=1;
-      const total=focus==null?positive+negative:model.rows[focus][key];
-      const netY=Math.max(top-(small?10:13),pixel(positive)-(small?12:17));
-      text(number(total),x,netY,small?16:21,"#112f48",630,"center",gap-12,true);
-      if(key==="average") {
-        const space=small?16:20;
-        for(const p of spread(points,space,top+space/2,bottom-space/2)){
-          ctx.globalAlpha=focus==null || focus===p.i?1:.42;
-          line(x+bw/2,p.y,w-names-3,p.labelY,p.color,true);
-          text(brief(p.row.name,small),w-names,p.labelY,font,"#25445e",focus===p.i?650:460,"left",names-2,true);
-          boxes.push({i:p.i,y:p.labelY*k,height:space*k,left:(x+bw/2)*k});
+      const current=chart.scales.x.getPixelForValue(recent);
+      // Keep the small total clear of adjacent, sometimes taller, monthly bars.
+      let high=pixel(0);
+      for(const data of bars.values()) {
+        for(let j=recent;j>=0 && data[j].x>=current-36;j--) {
+          if(!data[j].skip) high=Math.min(high,data[j].y);
         }
-        ctx.globalAlpha=1;
+      }
+      const total=key=>number(model.rows.reduce((sum,r)=>sum+r[key],0))+"%";
+      text(total("latest"),current+4,Math.max(9,high-12),13,color,"right",40);
+      text(total("average"),avg,Math.max(9,pixel(positive)-12),13,color,"center",44);
+      // Align the two readings with the last date and the average tick. The
+      // numbers live below the x axis, leaving the history its full height.
+      const firstY=chart.height-rowHeight*(latest.length-.5);
+      latest.sort((a,b)=>a.y-b.y).forEach((p,j)=>{
+        const y=firstY+j*rowHeight;
+        emphasis(p.i);
+        ctx.fillStyle=p.color;
+        ctx.fillRect(5,y-5,10,10);
+        text(p.row.name,22,y,14,color,"left",Math.max(30,current-49));
+        text(number(p.row.latest),current,y,14,color);
+        text(number(p.row.average),avg,y,14,color);
+        boxes.push({i:p.i,y,height:rowHeight,left:0,width:w});
+      });
+    } else {
+      const labelX=right+16;
+      for (const p of spread(latest,gap,top+gap/2,bottom-gap/2)) {
+        emphasis(p.i);
+        line(p.x,p.y,labelX-4,p.labelY,p.color);
+        text(reading(p.row),labelX,p.labelY,14,p.ink,"left",avg-bw/2-labelX-10);
+        boxes.push({i:p.i,y:p.labelY,height:gap,left:right,width:avg-bw/2-right});
+      }
+      for (const p of spread(average,gap,top+gap/2,bottom-gap/2)) {
+        emphasis(p.i);
+        const label=number(p.row.average);
+        ctx.font=labelFont;
+        line(avg+bw/2,p.y,w-9-Math.min(38,ctx.measureText(label).width),p.labelY,p.color);
+        text(label,w-4,p.labelY,14,p.ink,"right",38);
       }
     }
-    const y=bottom+(small?15:18);
-    const full=model.from.endsWith("-01") && model.to.endsWith("-12");
-    const same=model.from===model.to;
-    const years=model.from.slice(0,4)+(model.from.slice(0,4)===model.to.slice(0,4)?"":"–"+model.to.slice(2,4));
-    const period=full?years:same?shortDate(model.from):shortDate(model.from)+"–"+shortDate(model.to);
-    text((small?shortDate:dateLabel)(model.date),latest,y,font,"#23445f",550,"center",gap-3);
-    if (small || (!full && !same)) {
-      text(small&&!full&&!same?shortDate(model.from)+"–":period,avg,y,font,"#23445f",550,"center",gap+3);
-      text((small&&!full&&!same?shortDate(model.to)+" ":"")+"avg.",avg,y+font+1,font-1,"#58718b",480,"center",gap+6);
-    } else text(period+" avg.",avg,y,font,"#23445f",550,"center",gap);
+    ctx.globalAlpha=1;
+    const labels=periodLabel(model,small);
+    labels.forEach((label,i)=>text(label,avg,bottom+17+i*14,small?12:14,"#425a6e","center",edge*2-2));
     ctx.restore();
     if(k===1) renderButtons(chart,model,boxes);
   }
@@ -308,7 +318,7 @@ const StackAverage=(()=>{
         root.append(button);
       }
       button.setAttribute("aria-pressed",chart.$stackFocus===box.i);
-      Object.assign(button.style,{left:box.left+"px",top:(box.y-box.height/2)+"px",height:box.height+"px"});
+      Object.assign(button.style,{left:box.left+"px",top:(box.y-box.height/2)+"px",height:box.height+"px",width:box.width+"px"});
     }
   }
   const plugin={
@@ -321,9 +331,19 @@ const StackAverage=(()=>{
         chart.$currentStack=model;
       }
       const {k,small,width}=dimensions(chart,model);
-      chart.options.layout.padding={right:width,top:22*k,bottom:small?13:10*k};
+      const rows=small?rowHeight*model.rows.length:0;
+      if (k===1) chart.canvas.parentElement.style.setProperty("--stack-rows",rows+"px");
+      chart.options.layout.padding={right:width,top:small?21:8*k,bottom:rows+(periodLabel(model,small).length===2?17:4)*k};
       const ticks=chart.options.scales.x.ticks;
       ticks.maxTicksLimit=Math.max(2,Math.min(8,Math.floor((chart.width-width-44*k)/(k*(small?61:83)))));
+    },
+    afterBuildTicks(chart,{scale}) {
+      const model=chart.data.stackAverage;
+      if(!model || scale.id!=="x") return;
+      // Keep the last complete month visible, even when auto-skip would omit it.
+      const last=chart.data.labels.indexOf(model.date);
+      const count=Math.min(last+1,scale.options.ticks.maxTicksLimit);
+      scale.ticks=Array.from({length:count},(_,i)=>({value:Math.round(i*last/Math.max(1,count-1))}));
     },
     afterDataLimits(chart,{scale}) {
       const model=chart.data.stackAverage;

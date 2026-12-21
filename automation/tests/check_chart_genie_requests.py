@@ -783,7 +783,7 @@ def check_stack_average(page, spec):
     toggle.check()
 
     def correct(start, end):
-        return page.evaluate("""([start,end,size])=>{
+        return page.evaluate("""([start,end,size,inline])=>{
             const model=chart.data.stackAverage, bars=stackedChartDatasets();
             const names=[...document.querySelectorAll("#stack-readings button")];
             if (model?.from!==start || model?.to!==end || model.rows.length!==size ||
@@ -793,6 +793,41 @@ def check_stack_average(page, spec):
             const complete=data.dates.map((d,i)=>i).filter(i=>data.dates[i]>=start && data.dates[i]<=end &&
                 values.every(v=>Number.isFinite(v[i])));
             if (!complete.length || model.count!==complete.length || model.date!==chart.data.labels[recent]) return false;
+            if (inline) {
+                const {ctx,chartArea:area}=chart, text=ctx.fillText, fill=ctx.fillRect;
+                const labels=[], slices=[];
+                ctx.fillText=function(label,x,y,...args){
+                    labels.push({label,x,y});
+                    return text.call(this,label,x,y,...args);
+                };
+                ctx.fillRect=function(x,y,w,h){
+                    if(x>area.right && w>0) slices.push({x,w});
+                    return fill.call(this,x,y,w,h);
+                };
+                try { chart.draw(); } finally { ctx.fillText=text; ctx.fillRect=fill; }
+                // Only one additional stack, even if the latest month has negative components.
+                if(slices.length!==size || slices.some(s=>s.x!==slices[0].x)) return false;
+                const avg=slices[0].x+slices[0].w/2;
+                const fmt=v=>(Math.abs(v).toFixed(1)==="0.0"?"0.0":v.toFixed(1).replace("-","−"));
+                if (chart.width<640) {
+                    const current=chart.scales.x.getPixelForValue(recent);
+                    if (area.width<chart.width*.47 || !chart.scales.x.ticks.some(t=>t.value===recent)) return false;
+                    for (const [key,x] of [["latest",current+4],["average",avg]]) {
+                        const total=fmt(model.rows.reduce((sum,r)=>sum+r[key],0))+"%";
+                        if (!labels.some(t=>t.label===total && Math.abs(t.x-x)<1)) return false;
+                    }
+                    for (const row of model.rows) {
+                        const heading=labels.find(t=>t.label===row.name && t.y>area.bottom);
+                        const aligned=(x,value)=>labels.some(t=>t.label===fmt(value) && Math.abs(t.x-x)<1 && t.y===heading.y);
+                        if (!heading || !aligned(current,row.latest) || !aligned(avg,row.average)) return false;
+                    }
+                } else {
+                    const values=labels.filter(t=>t.x>avg && t.y<=area.bottom).map(t=>t.label).sort();
+                    if (values.join()!==model.rows.map(r=>fmt(r.average)).sort().join()) return false;
+                    if (!model.rows.every(r=>labels.some(t=>t.label===r.name+" "+fmt(r.latest) &&
+                            t.x>area.right && t.x<slices[0].x))) return false;
+                }
+            }
             const rects=names.map(b=>b.getBoundingClientRect()).sort((a,b)=>a.top-b.top);
             return rects.every((r,i)=>r.width>0 && r.right<=innerWidth+1 && (!i || r.top>=rects[i-1].bottom-1)) &&
               model.rows.every((row,i)=>{
@@ -801,7 +836,7 @@ def check_stack_average(page, spec):
                 return Math.abs(row.average-mean)<1e-9 && row.latest===bars[j].data[recent] &&
                     row.color===bars[j].backgroundColor && names[i].title.includes(row.name);
               });
-        }""", [start, end, spec["parts"]])
+        }""", [start, end, spec["parts"], spec.get("inlineValues", False)])
 
     if not correct(spec["start"], spec["end"]):
         return "Stack labels or common-sample averages do not match the underlying series"
@@ -812,14 +847,14 @@ def check_stack_average(page, spec):
                 !chart.data.stackAverage && $("stack-readings").hidden && !$("stack-notice").hidden &&
                 $("stack-notice").textContent.includes("axis") && $("stack-show").checked;
         }""", bounds):
-            return "A fixed scale must not paint the comparison bars over the date labels"
+            return "A fixed scale must not paint a comparison over the date labels"
         page.evaluate('setChartYAxisBounds({axis:"left",reset:true})')
         if page.locator("#stack-notice").is_visible() or not correct(spec["start"], spec["end"]):
             return "The comparison did not return after resetting the y-axis"
     label = page.locator("#stack-readings button").last
     label.click()
     if label.get_attribute("aria-pressed") != "true":
-        return "The right-hand label did not highlight its contribution"
+        return "The category label did not highlight its contribution"
     label.click()
     legend = page.locator("#series-label-toggle")
     legend.click()

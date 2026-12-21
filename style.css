@@ -3369,7 +3369,8 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 #stack-picker #stack-reset { margin-top:8px; border-top:1px solid #dae4ef; border-radius:0; width:100%; color:#075fa2; }
 #stack-notice { flex-basis:100%; font-size:13px; color:#634622; }
 body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stack-actions) { display:none; }
-#stack-readings button { position:absolute; right:0; border:0; padding:0; background:transparent; cursor:pointer; }
+.canvas-wrap:has(#stack-readings:not([hidden])) { min-height:calc(clamp(254px, 76vw, 340px) + var(--stack-rows, 0px)); }
+#stack-readings button { position:absolute; border:0; padding:0; background:transparent; cursor:pointer; }
 #stack-readings button:focus-visible { outline:2px solid #0865a5; }
 @media(max-width:940px) {
   #stack-average { margin-left:0; }
@@ -3381,7 +3382,6 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   #stack-dates, #stack-dates label { flex:1; }
   #stack-dates label { font-size:13px; }
   #stack-dates label button { font-size:14px; min-width:90px; padding:0 7px; gap:4px; }
-  .chart-section:has(#stack-readings:not([hidden])) .canvas-wrap { min-height:350px; }
 }
 @media(max-width:370px) {
   #stack-average .stack-check { min-height:30px; flex-basis:100%; }
