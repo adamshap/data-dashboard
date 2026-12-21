@@ -2384,18 +2384,18 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 .cp-option {display:flex;gap:6px;align-items:center;cursor:pointer;margin:10px 0 0}
 .cp-key span {white-space:nowrap}
 .cp-dot {display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--cp-color)}
-.cp-0 {--cp-color:#b14051;fill:var(--cp-color)}
-.cp-1 {--cp-color:#99d5f5;fill:var(--cp-color)}
-.cp-2 {--cp-color:#286ba5;fill:var(--cp-color)}
-.cp-3 {--cp-color:#16866e;fill:var(--cp-color)}
-.cp-4 {--cp-color:#edaf44;fill:var(--cp-color)}
+.cp-0 {--cp-color:#ffc428;fill:var(--cp-color)}
+.cp-1 {--cp-color:#8fad3c;fill:var(--cp-color)}
+.cp-2 {--cp-color:#2d5c86;fill:var(--cp-color)}
+.cp-3 {--cp-color:#79c8e3;fill:var(--cp-color)}
+.cp-4 {--cp-color:#505050;fill:var(--cp-color)}
 #cp-chart .cp-shade {fill:#f4f8fb}
 #cp-chart {display:block;width:100%;font-size:13px;fill:#536c81}
 #cp-chart line {stroke:#dce5eb;pointer-events:none}
 #cp-chart .cp-zero {stroke:#708598}
 #cp-chart .cp-divider {stroke:#8498a8;stroke-dasharray:4 4}
 #cp-chart .cp-goal {stroke:#182f42;stroke-dasharray:4 4}
-#cp-chart polyline {stroke:#182f42;stroke-width:2;fill:none;pointer-events:none}
+#cp-chart polyline {stroke:#171717;stroke-width:2;fill:none;pointer-events:none}
 #cp-chart .cp-bold,#cp-chart circle {fill:#182f42;font-weight:600}
 @media(max-width:710px) {
   .cp-intro {gap:12px}

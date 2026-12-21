@@ -228,5 +228,5 @@ const SFFedFormat = (() => {
     }});
     return config;
   }
-  return {request,apply,palette,heading,inflation};
+  return {request,apply,palette,heading,inflation,labelColor};
 })();

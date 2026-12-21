@@ -81,6 +81,17 @@ ctx.spendingView=true;assert.equal(ctx.chartTitle(),'Real Activity');ctx.spendin
 ctx.isLaborView=()=>true;assert.equal(ctx.chartTitle(),'Labor Market');ctx.isLaborView=()=>false;
 ctx.data.series=originalSeries;ctx.selected=['headline','core'];
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[0]);
+vm.runInContext(fs.readFileSync(path.join(__dirname,"../../assets/sf-fed-format.js"),"utf8"),ctx);
+for (const [group,color] of Object.entries({housing:"#8fad3c",supercore:"#2d5c86",food:"#79c8e3",energy:"#505050",core_goods:"#ffc428"})) {
+  const part={id:"pce_contrib_headline_"+group};
+  assert.equal(ctx.seriesColor(part,2,true),color);
+  assert.equal(ctx.seriesColor(part,0,true),color,"Stack order must not change category colors");
+  ctx.chartStyles[part.id]={color:"#112233"};
+  assert.equal(ctx.seriesColor(part,2,true),"#112233","Explicit colors override contribution defaults");
+  delete ctx.chartStyles[part.id];
+}
+assert.equal(ctx.seriesColor({id:"supply_headline_pce"},1,true),"#8fad3c");
+assert.equal(ctx.chartText.sfFed,undefined,"Default colors do not enable presentation mode");
 ctx.chartStyles.headline={color:palette[2],line:"bold"};
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[2]);
 assert.equal(ctx.seriesLineStyle({id:"headline"}).width,4);

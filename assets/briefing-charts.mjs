@@ -710,8 +710,8 @@ function spfDifferenceConfig(model,exporting) {
 function waterfallConfig(model,exporting) {
   const bars=model.bars, size=exporting?28:12;
   const directions=bars.slice(1,-1).map(b=>Math.abs(b.delta)<.005?"flat":b.delta<0?"down":"up");
-  const palette={down:"#006ba6",up:"#b64012",flat:"#687c8d"};
-  const colors=bars.map((b,i)=>b.total?"#13324f":palette[directions[i-1]]);
+  const palette={total:"#171717",down:"#2d5c86",up:"#ad171a",flat:"#555555"};
+  const colors=bars.map((b,i)=>b.total?palette.total:palette[directions[i-1]]);
   const reading=b=>b.total?b.high.toFixed(1)+"%":signedPoints(b.delta);
   const steps={id:"waterfallSteps",afterDatasetsDraw(chart){
     const {ctx,scales:{y}}=chart, rects=chart.getDatasetMeta(0).data;
@@ -754,7 +754,7 @@ function waterfallConfig(model,exporting) {
   }]},options:{responsive:!exporting,maintainAspectRatio:false,animation:false,
     layout:{padding:{top:size*3.8}},plugins:{legend:{display:true,position:"bottom",onClick:()=>{},
       labels:{boxWidth:size,boxHeight:size,font:{size},padding:size,generateLabels:()=>[
-        {text:"Inflation",fillStyle:"#13324f"},{text:"Lowered inflation",fillStyle:palette.down},
+        {text:"Inflation",fillStyle:palette.total},{text:"Lowered inflation",fillStyle:palette.down},
         {text:"Raised inflation",fillStyle:palette.up}
       ].map(item=>({...item,lineWidth:0,fontColor:"#244660"}))}},briefingLabels:{enabled:false},
       tooltip:{callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},

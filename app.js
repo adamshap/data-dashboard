@@ -575,20 +575,16 @@ function selectedChartType() {
     ? typeof activityChartStyle === "undefined" ? "bar" : activityChartStyle
     : "line";
 }
-function seriesColor(s, index, stacked=false) {
+function seriesColor(s, index, contribution=false) {
   const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
   if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
-  if (typeof chartText!=="undefined" && chartText.sfFed) {
+  if (contribution || (typeof chartText!=="undefined" && chartText.sfFed)) {
     const category=s.id.match(/_contrib_.*_(food|energy|core_goods|housing|supercore)$/)?.[1];
     const color={food:"#79c8e3",energy:"#505050",core_goods:"#ffc428",housing:"#8fad3c",supercore:"#2d5c86"}[category];
     return color || SFFedFormat.palette[index%SFFedFormat.palette.length];
   }
   if (spendingView && s.id === "real_gdp") return "#174f7c";
   if (spendingView && s.id === "real_pce") return "#b56f4d";
-  if (stacked) {
-    const fill = {2:"#006354", 3:"#efb83c", 4:"#c5a6fa"}[index];
-    if (fill) return fill;
-  }
   return colors[index];
 }
 const chartStylePointerQuery = "(any-pointer: fine) and (any-hover: hover)";
@@ -2758,7 +2754,9 @@ function chartDataset(s,dates,rate,chartType,j) {
   const plottedValues = chartValuesFor(s, rate), rawValues = valuesFor(s, rate);
   const visibleValues=dates.map(x=>x.closes ? x.closes[s.id] ?? null : plottedValues[x.i]);
   const type = seriesChartType(s.id, chartType);
-  const stacked=type==="bar" && contributionScope(s) && canStackContributions();
+  const scope=contributionScope(s);
+  const stacked=type==="bar" && scope && canStackContributions();
+  const color=seriesColor(s,j,Boolean(scope && !s.timing_scope && s.measure_type!=="inflation_band"));
   const spanGaps = s.frequency === "Quarterly" || s.frequency === "Annual" || s.frequency==="Semiannual" || !!s.stock_closes || s.observation_schedule === "beige_book";
   const pointRadius = type==="line" ? linePointRadii(visibleValues, spanGaps) : 0;
   return {
@@ -2773,8 +2771,8 @@ function chartDataset(s,dates,rate,chartType,j) {
     order: type === "bar" ? 1 : 0,
     rawValues: dates.map(x => x.closes ? x.closes[s.id] ?? null : rawValues[x.i]),
     data: visibleValues,
-    borderColor: seriesColor(s, j, stacked),
-    backgroundColor: seriesColor(s, j, stacked),
+    borderColor: color,
+    backgroundColor: color,
     borderWidth: type === "bar" ? 0 : seriesLineStyle(s).width,
     borderDash: type === "bar" ? [] : seriesLineStyle(s).dash,
     ...(type==="line" && s.projection_base ? {segment:{borderDash:({p1DataIndex})=>
@@ -4278,6 +4276,17 @@ function draw() {
       dataset.labelInk=inflationHeatmap.find(shade=>shade.fill===dataset.borderColor)?.text;
       if (dataset.stack==="contributions") {
         if (!chartText.signColors) dataset.labelSwatch=dataset.borderColor;
+      }
+    } else if (series && scopes.size) {
+      // The total line should stand out from its components, even without
+      // the full SF Fed layout. Leave unrelated overlays and user edits alone.
+      if (dataset.type==="line" && !chartStyles[series.id]?.color &&
+          [...scopes].some(scope=>isContributionTotal(series,scope)))
+        dataset.backgroundColor=dataset.borderColor="#171717";
+      if (contributionScope(series)) {
+        dataset.labelInk=SFFedFormat.labelColor(dataset.borderColor);
+        if (dataset.stack==="contributions" && !chartText.signColors)
+          dataset.labelSwatch=dataset.borderColor;
       }
     }
     if (chartGenie && series && scopes.size===1 &&
@@ -10843,6 +10852,9 @@ async function switchInflationBasket(target) {
 function plottedColorNames(color) {
   const hex=String(color).toLowerCase();
   const palette={
+    "#2d5c86":"blue navy", "#8fad3c":"green olive", "#ffc428":"gold yellow",
+    "#82cdec":"light blue sky", "#79c8e3":"light blue sky", "#6d5398":"purple violet",
+    "#ad171a":"red", "#505050":"gray grey", "#555555":"gray grey", "#171717":"black",
     "#006354":"teal green turquoise", "#efb83c":"gold yellow orange", "#c5a6fa":"lavender violet purple",
     "#174f7c":"blue navy", "#8b4857":"red burgundy maroon", "#669c99":"teal green turquoise",
     "#a88340":"ochre gold orange brown yellow", "#6974a0":"violet purple", "#536b85":"slate blue gray",
