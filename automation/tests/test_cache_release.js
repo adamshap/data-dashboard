@@ -24,6 +24,7 @@ const body=app.slice(app.indexOf('function readDashboardManifest('),app.indexOf(
   vm.runInContext("const chartGenie=false;let includeCommandCatalogs=chartGenie, appliedCatalogs=[];"+app.slice(app.indexOf("function chartHistoryStart("),app.indexOf("function setRange(")),ctx);
   vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
   ctx.chartAnalysis=[{ids:["extra"]}];
+  vm.runInContext(app.slice(app.indexOf("function seriesWithIds("),app.indexOf("function asQuarterlySeries(")),ctx);
   vm.runInContext(app.slice(app.indexOf("function chartInputIds("),app.indexOf("function quarterlyChart(")),ctx);
   vm.runInContext(loader,ctx);ctx.DashboardData=ctx.window.DashboardData;vm.runInContext(body,ctx);
   await ctx.load(true);assert.equal(paint.at(-1),1);

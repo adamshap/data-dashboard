@@ -108,13 +108,31 @@
     series.prefixLoaded=true;
   }
 
+  // A combined catalog has thousands of entries. Build the lookups once per
+  // series array and renew them if a chart appends calculated series.
+  const catalogs=new WeakMap();
+  function lookup(series) {
+    let catalog=catalogs.get(series);
+    if (catalog?.length===series.length) return catalog;
+    const byId=new Map(),indexes=new Map();
+    for (const item of series) {
+      const matches=byId.get(item.id);
+      if (matches) matches.push(item); else byId.set(item.id,[item]);
+      if (item.measure_type==="cpi_detail" && item.seasonal_adjustment==="SA") indexes.set(item.code,item);
+    }
+    catalog={byId,indexes,length:series.length};
+    catalogs.set(series,catalog);
+    return catalog;
+  }
   async function ensure(snapshot,ids) {
-    const indexes=new Map(snapshot.series.filter(s=>s.measure_type==="cpi_detail" && s.seasonal_adjustment==="SA").map(s=>[s.code,s]));
-    const priceLinks=snapshot.series.filter(s=>ids.includes(s.id) && s.measure_type!=="cpi_detail" && !s.levels?.some(Number.isFinite))
+    if (!ids.length) return;
+    const {byId,indexes}=lookup(snapshot.series);
+    const wanted=new Set(ids.flatMap(id=>byId.get(id) || []));
+    const priceLinks=[...wanted].filter(s=>s.measure_type!=="cpi_detail" && !s.levels?.some(Number.isFinite))
       .flatMap(series=>{const index=indexes.get(series.code?.match(/^CUSR\w+/)?.[0]);return index ? [{series,index}] : [];});
-    const wanted=new Set([...ids,...priceLinks.map(({index})=>index.id)]);
-    const members=snapshot.series.filter(s=>wanted.has(s.id) && s.history_url && !s.historyLoaded);
-    const extra=snapshot.series.filter(s=>wanted.has(s.id) && s.prefixURL && !s.prefixLoaded);
+    for (const {index} of priceLinks) wanted.add(index);
+    const members=[...wanted].filter(s=>s.history_url && !s.historyLoaded);
+    const extra=[...wanted].filter(s=>s.prefixURL && !s.prefixLoaded);
     const histories=await Promise.all([...members.map(s=>read(s.history_url)),...extra.map(s=>read(s.prefixURL))]);
     members.forEach((s,i)=>{
       if (s.historyLoaded) return;
@@ -123,7 +141,7 @@
       alignHistory(s,datePositions(dates,snapshot.dates),snapshot.dates.length);
     });
     extra.forEach((s,i)=>extend(s,histories[members.length+i],snapshot.dates));
-    snapshot.series.forEach(series=>{if (wanted.has(series.id)) addCpiDetailRates(series,snapshot.dates);});
+    for (const series of wanted) addCpiDetailRates(series,snapshot.dates);
     for (const {series,index} of priceLinks) series.normalizationLevels=index.levels;
   }
   async function load(manifest,prefix,ids) {

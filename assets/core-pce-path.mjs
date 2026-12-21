@@ -405,7 +405,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     snapshot=next;
     options("measure",Object.entries(measures),prefs.measure || request.measure || "core");
     const key=get("measure").value;
-    data=inputs(snapshot,key,request.cpiWeights);
+    data=request.preparedInputs?.()?.inputs[key] || inputs(snapshot,key,request.cpiWeights);
     get("error").hidden=Boolean(data);
     get("main").hidden=!data;
     get("horizon").disabled=!data;
@@ -464,6 +464,6 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   resize();
   const observer=new ResizeObserver(resize);
   observer.observe(get("main"));
-  return {ids,refresh,snapshot:()=>({type:"corePcePath",...settings()}),
+  return {ids,preparedInputs:request.preparedInputs,refresh,snapshot:()=>({type:"corePcePath",...settings()}),
     close(){document.removeEventListener("pointerdown",outside,true);observer.disconnect();root.remove();container.classList.remove("show-core-pce-path");}};
 }

@@ -48,6 +48,7 @@ ctx.data={dates:['1790-01','1948-01','1990-01'],nativeDates:['1990-01'],series:[
   {id:'labor',rates:{reported:[null,0,1]}},
   {id:'price',levels:[null,null,1]}]};
 ctx.chartInputIds=()=>['labor','price'];
+vm.runInContext(source.slice(source.indexOf('function seriesWithIds('),source.indexOf('function asQuarterlySeries(')),ctx);
 vm.runInContext(source.slice(source.indexOf('function chartHistoryStart('),source.indexOf('function chartHistoryEnd(')),ctx);
 assert.equal(ctx.chartHistoryStart(),'1948-01');
 ctx.chartInputIds=()=>['fiscal'];

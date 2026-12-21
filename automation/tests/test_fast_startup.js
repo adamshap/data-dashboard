@@ -13,6 +13,7 @@ const ctx=vm.createContext({savedView:null,restoringView:true,rememberViewPrefer
 vm.runInContext("const chartGenie=false;let includeCommandCatalogs=chartGenie, appliedCatalogs=[];"+source.slice(source.indexOf("function chartHistoryStart("),source.indexOf("function setRange(")),ctx);
   vm.runInContext((typeof source === "undefined" ? app : source).slice((typeof source === "undefined" ? app : source).indexOf('function restoreViewRange('),(typeof source === "undefined" ? app : source).indexOf('window.addEventListener("pagehide"')),ctx);
 ctx.chartAnalysis=[];
+vm.runInContext(source.slice(source.indexOf("function seriesWithIds("),source.indexOf("function asQuarterlySeries(")),ctx);
 vm.runInContext(source.slice(source.indexOf("function chartInputIds("),source.indexOf("function quarterlyChart(")),ctx);
 vm.runInContext(source.slice(source.indexOf('function readDashboardManifest('),source.indexOf('function save(')),ctx);
 (async()=>{

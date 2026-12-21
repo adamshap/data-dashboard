@@ -96,12 +96,27 @@ let scatterView, displayedScatter;
 let briefingView, calculatorView;
 const quarterlyIds=["headline","core","cpi","core_cpi"];
 const quarterlyInflationModule=()=>import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
+const okunIds=["real_gdp","unrate","output_gap"];
+const okunModule=()=>import("./assets/okun.mjs?v="+chartCommandParserVersion);
+const inflationPathModule=()=>import("./assets/core-pce-path.mjs?v="+chartCommandParserVersion);
+// Use the small, release-specific calibration only for the snapshots it was built from.
+// Later data refreshes and local builds can always use the original series.
+function inflationPathInputs(snapshot=data,catalogs=appliedCatalogs) {
+  const tag=$("genie-path-inputs");
+  if (!tag || !snapshot) return null;
+  const packed=JSON.parse(tag.textContent);
+  if (packed.inflation!==snapshot.version) return null;
+  // The first inflation chart can be visible before the other catalogs arrive.
+  // In that interval the HTML's own manifest identifies its spending snapshot.
+  const spending=catalogs.find(c=>c.prefix==="pce-detail-")?.version ??
+    (!snapshot.nativeDates && !catalogs.length && JSON.parse($("packaged-dashboard-manifests")?.textContent || "{}")["pce-detail-"]?.version);
+  return packed.spending===spending ? packed : null;
+}
 async function corePcePathCalculator(measure="core") {
-  const [engine,cpiWeights]=await Promise.all([
-    import("./assets/core-pce-path.mjs?v="+chartCommandParserVersion),
-    presetFile("briefing-cpi-weights").catch(()=>null)
-  ]);
-  return {action:"openCalculator",engine,ids:engine.ids,request:{measure,cpiWeights}};
+  const engine=await inflationPathModule();
+  const packed=inflationPathInputs();
+  const cpiWeights=packed?.cpiWeights ?? await presetFile("briefing-cpi-weights").catch(()=>null);
+  return {action:"openCalculator",engine,ids:engine.ids,request:{measure,cpiWeights,preparedInputs:inflationPathInputs}};
 }
 const briefingModule=()=>import("./assets/briefing-charts.mjs?v="+chartCommandParserVersion);
 let recessionChart, recessionQuery;
@@ -4367,8 +4382,7 @@ function chartHistoryStart() {
   // The merged calendar includes centuries of unrelated fiscal history.
   // Keep the union of the plotted inputs, including zeroes and level-only history.
   let first=data.dates.length;
-  for (const s of data.series) {
-    if (!ids.includes(s.id)) continue;
+  for (const s of seriesWithIds(ids)) {
     for (const values of [s.levels,...Object.values(s.rates || {})]) {
       if (!Array.isArray(values)) continue;
       const index=values.findIndex(Number.isFinite);
@@ -5218,7 +5232,8 @@ async function displayChartSnapshot(request,m,native,catalogs,initial) {
   // A selection can change while the new release is downloading.
   const required=()=>[...new Set([...chartInputIds(pendingSelection || selected,next.series),
     ...(chartGenie && briefingView?.model.referenceIds || []),
-    ...(chartGenie && calculatorView?.refresh ? calculatorView.ids ?? quarterlyIds : [])])];
+    ...(chartGenie && calculatorView?.refresh && !calculatorView.preparedInputs?.(next,catalogs)
+      ? calculatorView.ids ?? quarterlyIds : [])])];
   let selection;
   do {
     const needed=required();
@@ -11165,11 +11180,24 @@ function pathStepHit(chart,event) {
   return hit ? [hit] : [];
 }
 
+async function recentImpliedPath() {
+  if ($("genie-path-inputs")) {
+    try {
+      const recent=await presetFile("implied-path-recent");
+      const {daily}=recent;
+      // Row zero retains the date picker's minimum. Never use it to bridge a gap.
+      if (daily.length>2 && daily[1][0]<=pathCutoff({months:1},daily.at(-1)[0])) return recent;
+    } catch { /* A release edge may not have the smaller file yet. */ }
+  }
+  return presetFile("implied-path");
+}
 async function showImpliedPath(query) {
   if (pathDates(query).some(d=>d.months===0)) return {error:"Choose a comparison at least one month before the latest observation.",keepChart:true,noSuggestions:true};
   let source,sep;
   try {
-    source=await presetFile("implied-path");
+    const dates=pathDates(query), prior=dates[0];
+    const standard=!query.history && dates.length===1 && prior.months===1 && !prior.asOf && !prior.days;
+    source=await (standard ? recentImpliedPath() : presetFile("implied-path"));
     if (query.sep && !query.history) sep=await DashboardData.download("assets/sep-dots.json","no-store");
   } catch { return {error:"I couldn't load the New York Fed path or requested comparison.",keepChart:true}; }
   const {daily,monthly,effr}=source, latest=daily.at(-1), day=latest[0];
@@ -12473,7 +12501,7 @@ function warmChartRequests() {
     ? scheduler.postTask(()=>step(),{priority:"background"})
     : requestIdleCallback(step,{timeout:250});
   function step(deadline) {
-    if (presetLoading) {setTimeout(schedule,80);return;}
+    if (presetLoading || document.querySelector(".command-tools[open]")) {setTimeout(schedule,80);return;}
     // Idle deadlines may be long on a still page. Bound each slice independently.
     const end=performance.now()+Math.min(6,Math.max(1,(deadline?.timeRemaining() ?? 7)-1));
     let done=true;
@@ -12977,7 +13005,7 @@ async function shortSeriesRequest(input, outcome, prepared) {
 // Keep the chart and its editing history intact behind the calculator.
 async function mountCalculator({engine,ids,request},saved) {
   const snapshot=data;
-  await DashboardData.ensure(snapshot,ids);
+  if (!request.preparedInputs?.()) await DashboardData.ensure(snapshot,ids);
   if (snapshot!==data) throw Error("Data just refreshed.");
   closeCalculator();
   calculatorView=engine.mount(document.querySelector(".chart-section"),snapshot,request,closeCalculator,
@@ -13022,8 +13050,7 @@ async function calculatorRequest(input) {
   if (calculatorView && /^(?:back(?: to (?:the )?(?:chart|time series))?|(?:exit|close)(?: the)? (?:calculator|calibrator))[.!]?$/i.test(input.trim()))
     return {action:"closeCalculator"};
   if (/^(?:(?:open|show|launch|run) (?:the )?)?okun(?:['’]?s)?(?: law)?(?: (?:calc(?:ulator)?|calibrator|calibration))?[.!?]*$/i.test(input.trim().replace(/\s+/g," "))) {
-    const engine=await import("./assets/okun.mjs?v="+chartCommandParserVersion);
-    return {action:"openCalculator",request:{},engine,ids:["real_gdp","unrate","output_gap"]};
+    return {action:"openCalculator",request:{},engine:await okunModule(),ids:okunIds};
   }
   const path=input.trim().toLowerCase().replace(/\s+/g," ").match(/^(?:(?:open|show|launch|run) (?:the )?)?(?:((?:(?:core|headline) )?(?:pce|cpi)) )?(?:inflation )?(?:glide )?path (?:back )?to (?:2\s*%|(?:2|two) percent)(?: (?:for )?((?:(?:core|headline) )?(?:pce|cpi)))?(?: calc(?:ulator)?)?[.!?]*$/);
   if (path && !(path[1] && path[2])) {
@@ -14051,7 +14078,20 @@ async function runChartPreset(key) {
   if (!outcome.error) rememberChartEdit(before);
   return outcome;
 }
+async function runCalculator(input,command) {
+  try {
+    if (command.action==="calculatorPreset") command=await calculatorRequest(input);
+    if (command?.action==="closeCalculator") closeCalculator();
+    else await mountCalculator(command);
+    return {message:"",keepChart:true};
+  } catch (error) {
+    console.error("Calculator unavailable",error);
+    return {error:"Unable to load the calculator. Please try again.",keepChart:true};
+  }
+}
 async function runChartCommand(input,prepared) {
+  if (["calculatorPreset","openCalculator","closeCalculator"].includes(prepared?.action))
+    return runCalculator(input,prepared);
   const previousCalculator=calculatorView;
   const outcome=prepared?.action==="preset" ? await runChartPreset(prepared.key) : await runChartRequest(input,prepared);
   if (previousCalculator && calculatorView===previousCalculator && outcome &&
@@ -14716,19 +14756,7 @@ async function dispatchChartRequest(input,prepared) {
     if (change) return executeBriefing(change,briefingView.engine);
     const calculator=prepared?.action==="openCalculator" || prepared?.action==="closeCalculator" ?
       prepared : await calculatorRequest(input);
-    if (calculator?.request) {
-      try {
-        await mountCalculator(calculator);
-        return {message:"",keepChart:true};
-      } catch (error) {
-        console.error("Calculator unavailable",error);
-        return {error:"Unable to load the calculator. Please try again.",keepChart:true};
-      }
-    }
-    if (calculator) {
-      closeCalculator();
-      return {message:"",keepChart:true};
-    }
+    if (calculator) return runCalculator(input,calculator);
   }
   if (chartGenie && !commandChoiceReducer) {
     const search=await import("./assets/series-search.mjs?v="+chartCommandParserVersion);
@@ -16644,21 +16672,21 @@ function initChartCommands() {
     buttonFor("Core CPI vs. core PCE",""),
   ]);
   const menus=panel.querySelectorAll(".command-heading details");
-  // Prepare only the option the user is pointing at. Avoid fetching the
-  // large path history while merely moving across the menu.
+  // Share menu preparation with the click. Never prime the full path archive.
   let hoverTimer;
   function warmPreset(button) {
     if (!data || !button?.closest("details[open]") || presetLoading || navigator.connection?.saveData) return;
     const key=button.dataset.preset;
     if (key==="path" || key==="oil") {
-      presetFile(key==="path"?"implied-path":"wti-futures");
+      if (key==="oil") presetFile("wti-futures");
+      else if ($("genie-path-inputs")) presetFile("implied-path-recent");
       return;
     }
     const ids=key==="inflation-bands" ? inflationBandColors.map((_,i)=>"bands_pce_weighted_"+i) :
       key==="job-flows" ? Object.keys(flowSeries).map(c=>flowId(c,"rate")) :
       key==="labor-outcomes" ? laborComparisonLines("lfp","sex","all").map(([id])=>id) :
       key==="inflation-timing" ? timingSeriesIds("headline") :
-      key==="inflation" ? ["headline",...contributionBreakdowns.headline.groups.map(g=>"pce_contrib_headline_"+g)] :
+      key==="inflation" || key==="waterfall" ? ["headline",...contributionBreakdowns.headline.groups.map(g=>"pce_contrib_headline_"+g)] :
       key==="trend" ? ["cpi","core_cpi"] : null;
     if (ids) DashboardData.ensure(data,ids).catch(()=>{});
   }
@@ -16666,13 +16694,21 @@ function initChartCommands() {
     const group=tools.querySelector(".tool-group");
     if (!group) continue;
     tools.addEventListener("toggle",()=>{
-      if (tools.open && tools.id==="menu-interactive" && !navigator.connection?.saveData) briefingModule().catch(()=>{});
+      if (!tools.open || navigator.connection?.saveData) return;
+      if (tools.id==="menu-interactive") briefingModule().catch(()=>{});
+      if (tools.id==="menu-calculators") {
+        inflationPathModule().catch(()=>{});
+        quarterlyInflationModule().catch(()=>{});
+        okunModule().then(engine=>engine.prepareLayout()).catch(()=>{});
+        if (data) DashboardData.ensure(data,[...quarterlyIds,...okunIds]).catch(()=>{});
+      }
     });
     group.addEventListener("pointerover",event=>{
       const button=event.target.closest("[data-preset]");
       if (button) hoverTimer=setTimeout(()=>warmPreset(button),button.dataset.preset==="path"?150:60);
     });
     group.addEventListener("pointerout",()=>clearTimeout(hoverTimer));
+    group.addEventListener("pointerdown",event=>warmPreset(event.target.closest("[data-preset]")));
     group.addEventListener("focusin",event=>warmPreset(event.target.closest("[data-preset]")));
     group.addEventListener("click",async event=>{
       const button=event.target.closest("button");
@@ -16684,8 +16720,10 @@ function initChartCommands() {
       correctableEdit=undefined;
       const draft=input.value;
       const preset=button.dataset.preset;
-      const commands=preset ? new Map([[request,{action:"preset",key:preset}]]) : undefined;
-      presetLoading=Boolean(preset);
+      const direct=preset ? {action:"preset",key:preset} : tools.id==="menu-calculators" ?
+        {action:"calculatorPreset",inflationPath:button.hasAttribute("data-inflation-path")} : null;
+      const commands=direct ? new Map([[request,direct]]) : undefined;
+      presetLoading=Boolean(direct);
       try {await submitCommands([request],undefined,commands);}
       finally {presetLoading=false;}
       input.value=draft;
@@ -16869,17 +16907,22 @@ function initChartCommands() {
   async function handleSubmission(submitted) {
     if (input.readOnly) return;
     input.readOnly=true;
-    try {await prepareCatalogs(); await prepareChartRequests();}
+    let calculator;
+    try {
+      await prepareCatalogs();
+      if (data) {
+        try {calculator=await calculatorRequest(submitted);}
+        catch (error) {
+          result.textContent="Unable to load the calculator. Please refresh and try again.";
+          return;
+        }
+        if (!calculator) await prepareChartRequests();
+      }
+    }
     finally {input.readOnly=false;}
     if (submitted!==input.value || input.readOnly) return;
     if (!data) {
       result.textContent="The data couldn’t load. Please try again.";
-      return;
-    }
-    let calculator;
-    try {calculator=await calculatorRequest(submitted);}
-    catch (error) {
-      result.textContent="Unable to load the calculator. Please refresh and try again.";
       return;
     }
     if (calculator) {
@@ -17020,7 +17063,12 @@ function initChartCommands() {
     const links=[];
     commandChoiceOverrides=choices;
     try {
-      await prepareCatalogs();
+      // A precomputed path needs neither the general catalogs nor their search index.
+      // Every other menu item waits for its series, but can skip a background release check.
+      const direct=parts.length===1 && interpreted.get(parts[0]);
+      const menu=direct?.action==="preset" || direct?.action==="calculatorPreset";
+      if (!menu || !data || (missingChartCatalogs().length && !(direct.inflationPath && inflationPathInputs())))
+        await prepareCatalogs();
       let lastDetrendedSeries;
       for (const [index,part] of parts.entries()) {
         const followUp=part.match(/^(?:\.\.\.)?using (.+)$/i);

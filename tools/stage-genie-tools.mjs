@@ -1,0 +1,49 @@
+// Prepare the default views from this release's public data with the same
+// loader and calculator used by the browser. Never bake in a fixed data date.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import {pathToFileURL} from "node:url";
+
+const root=path.resolve(process.argv[2]);
+const file=name=>path.join(root,name);
+const read=name=>fs.readFileSync(file(name),"utf8");
+const json=name=>JSON.parse(read(name));
+const page="chart-genie.html",html=read(page);
+const manifests=JSON.parse(html.match(/id="packaged-dashboard-manifests">([^<]+)<\/script>/)[1]);
+const {ids,inputs,measures}=await import(pathToFileURL(file("assets/core-pce-path.mjs")));
+const window={};
+vm.runInNewContext(read("assets/data-loader.js"),{window,fetch:async url=>{
+  const name=url.split("?")[0];
+  assert.match(name,/^assets\/(?:data|coverage)\/[\w-]+\.json$/);
+  return {ok:true,json:()=>json(name)};
+}});
+const loader=window.DashboardData;
+const primary=await loader.load(manifests[""],"",[]);
+const spending=await loader.load(manifests["pce-detail-"],"pce-detail-",[]);
+const snapshot=loader.combine(primary,[
+  {snapshot:spending},{snapshot:json("assets/coverage/manifest.json")}
+]);
+await loader.ensure(snapshot,ids);
+const cpiWeights=json("assets/briefing-cpi-weights.json");
+const packed={inflation:primary.version,spending:spending.version,cpiWeights,inputs:{}};
+for (const key of Object.keys(measures)) {
+  const model=inputs(snapshot,key,cpiWeights);
+  assert.ok(model && model.monthly && model.published.at(-1)!=null,"Missing inflation path inputs for "+key);
+  packed.inputs[key]=model;
+}
+const payload=JSON.stringify(packed).replaceAll("<","\\u003c");
+assert.deepEqual(JSON.parse(payload),packed,"Calibration must survive serialization");
+const tag='<script type="application/json" id="genie-path-inputs">'+payload+'</script>';
+assert.ok(html.includes("</head>"));
+fs.writeFileSync(file(page),html.replace(/<script type="application\/json" id="genie-path-inputs">[^<]*<\/script>/,"")
+  .replace("</head>",()=>tag+"</head>"));
+
+// Preserve the calendar's earliest selectable date as well as recent daily
+// observations. Explicit dates and historical charts use the complete archive.
+const {daily,effr}=json("assets/implied-path.json");
+assert.ok(daily.length>48 && effr?.length===2);
+const recent={daily:[daily[0],...daily.slice(-48)],effr};
+fs.writeFileSync(file("assets/implied-path-recent.json"),JSON.stringify(recent));
+console.log("Prepared four inflation calibrations and the latest Treasury comparison.");

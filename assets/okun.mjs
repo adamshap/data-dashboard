@@ -630,7 +630,18 @@ function quarterCharts(root,base) {
   };
 }
 
+// These styles are scoped to the calibrator. Keep one stylesheet across visits.
+export function prepareLayout() {
+  if (document.getElementById("okun-layout")) return;
+  const layout=document.createElement("link");
+  layout.id="okun-layout";
+  layout.rel="stylesheet";
+  layout.href=new URL("./okun-entry.css?v=4",import.meta.url).href;
+  layout.onerror=()=>layout.remove();
+  document.head.append(layout);
+}
 export function mount(container,snapshot,request,onClose) {
+  prepareLayout();
   const root=document.createElement("section");
   root.id="okun-calibrator";
   root.setAttribute("aria-labelledby","ok-title");
@@ -1420,10 +1431,6 @@ export function mount(container,snapshot,request,onClose) {
   renderRows();
   container.append(root);
   container.classList.add("show-okun");
-  const layout=document.createElement('link');
-  layout.rel='stylesheet';
-  layout.href=new URL('./okun-entry.css?v=4',import.meta.url).href;
-  root.append(layout);
   const dispose=baseline?setup(root,base,sep,{number,quarter,readQuarter}):null;
   const tableScroll=get("table-scroll");
   const scrollObserver=new ResizeObserver(()=>{

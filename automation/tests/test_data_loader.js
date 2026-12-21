@@ -74,6 +74,14 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../assets/data-loader
  assert.deepEqual([...joined.series.at(-1).levels],[null,null,1,2,3,4]);
  assert.equal(first.series[0].rates.year.length,4,'Combining calendars preserves the native snapshot');
  assert.equal(foreign.series[0].rates.year.length,0,'Hydration does not mutate the cached foreign catalog');
+ const dynamic={dates:['a','b','c','d'],series:[series('extra')]};
+ await loader.ensure(dynamic,['extra']);
+ dynamic.series.push(series('extra'),series('borrowed'));
+ await loader.ensure(dynamic,['extra','borrowed','absent']);
+ assert.deepEqual(dynamic.series.map(s=>s.rates.year[1]),[5,5,8],'New and repeated ids remain available after the lookup is built');
+ dynamic.series=[series('first'),series('extra'),series('borrowed')];
+ await loader.ensure(dynamic,['extra']);
+ assert.equal(dynamic.series[1].rates.year[1],5,'A different catalog of the same size has its own lookups');
  const cpi={dates:['2023-01','2023-02','2024-01','2024-02'],series:[{
   id:'cpi_detail_example',measure_type:'cpi_detail',rates:{reported:[100,101,105,108],exclusion_nsa:[100,102,106,null]}
  }]};
