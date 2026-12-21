@@ -16,7 +16,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
 <p>Tap a value to enter your own forecast. We’ll fill in the quarters for you.</p>
 <div class="yearrow labels"><span>Year</span><span>Real GDP<small>Q4 / Q4 (%)</small></span><span>Unemployment<small>Q4 average (%)</small></span></div>
 <div id=years></div>
-<p id=tip>Review the quarterly values, then choose <b>Fit Okun’s law</b> to calibrate u* and g*.</p>
+<p id=tip>Review the quarterly values, then choose <b>Fit by adjusting u* and g*</b>.</p>
 <p id=err role=alert hidden></p>
 <button id=apply>Review quarterly forecast　→</button>
 <details><summary>How are quarters calculated?</summary><p>GDP grows at a constant quarterly rate within each year to reach your Q4 target. Unemployment moves in equal steps between Q4 averages. For a partial year, we use published data and solve for the remaining quarters.</p></details></section>
@@ -745,7 +745,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
       }
     }
     const done = by("ok-hint").textContent === "Balanced fit";
-    fitEl.textContent = done ? "✓  Balanced fit" : "Fit Okun’s law";
+    fitEl.textContent = done ? "✓  Balanced fit" : "Fit by adjusting u* and g*";
     fitEl.classList.toggle("done", done);
     by("celltools").hidden = !focused?.isConnected || !focused?.classList.contains("modified");
     if (!by("celltools").hidden) {

@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=3';
+import {setup} from './okun-entry.mjs?v=4';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -712,7 +712,7 @@ export function mount(container,snapshot,request,onClose) {
           </select>
         </div>
         <div class="ok-path-actions">
-          <button type="button" id="ok-fit" title="Split the adjustment between u* and the output gap implied by g*">Fit Okun’s law</button>
+          <button type="button" id="ok-fit" title="Split the adjustment between u* and the output gap implied by g*">Fit by adjusting u* and g*</button>
           <button type="button" id="ok-undo" title="Undo the last fit or rate edit" hidden>Undo</button>
           <button type="button" id="ok-restore" hidden>Clear rate edits</button>
           <button type="button" id="ok-load-sep" hidden>Reset to SEP</button>

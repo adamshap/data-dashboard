@@ -3805,7 +3805,7 @@ def run_case(page, case, url, *, live=False):
             return "miss", "The original SEP should remain after reopening", error
     if not problem and case.get("checkOkunPrimaryFit"):
         box = page.locator("#okun-calibrator")
-        fit = box.get_by_role("button", name="Fit Okun’s law")
+        fit = box.get_by_role("button", name="Fit by adjusting u* and g*")
         if not fit.is_visible() or not fit.evaluate("""button => {
             const rect=button.getBoundingClientRect();
             const background=getComputedStyle(button).backgroundColor;
