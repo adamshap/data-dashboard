@@ -127,6 +127,7 @@ let previousRate = "year";
 let seriesFamily = "All", pickerPage;
 let manufacturingBasis = "real";
 let activityChartStyle = laborView || chartGenie ? "line" : "bar";
+let heatRange,heatPage=0,heatHistory,heatRequest=0;
 let selectionRequest=0, loadRequest=0, pickerVersion=null, heatmapVisible=false, pendingSelection=null;
 // Keep view preferences for this tab session only; source versions always load afresh.
 const viewStorageKey="economic-dashboard:view:"+downloadPrefix+":v1";
@@ -4015,7 +4016,7 @@ function updateWaterfallControls() {
   const active=briefingView?.model.kind==="waterfall";
   for (const el of document.querySelectorAll(".waterfall-control")) el.hidden=!active;
   const picker=$("waterfall-picker");
-  if (picker) picker.hidden=true;
+  if (activePicker?.panel===picker) closeDateRange();
   if (!active) return;
   const {model,command,engine}=briefingView;
   const measure=$("waterfall-measure");
@@ -4023,11 +4024,8 @@ function updateWaterfallControls() {
   const shortcuts=[...document.querySelectorAll(".waterfall-recent button")];
   const controls=[measure,from,to,...shortcuts];
   measure.value=command.family+"-"+command.only;
-  const [prev,next]=picker.querySelectorAll(".waterfall-year button");
-  const year=picker.querySelector("select");
   function close() {
-    picker.hidden=true;
-    for (const button of [from,to]) button.setAttribute("aria-expanded","false");
+    if (activePicker?.panel===picker) closeDateRange();
   }
   async function compare(changes) {
     const before=captureChartEdit();
@@ -4052,43 +4050,8 @@ function updateWaterfallControls() {
     button.setAttribute("aria-label",label+", "+button.textContent);
     button.setAttribute("aria-expanded","false");
     button.onclick=()=>{
-      const wasOpen=button.getAttribute("aria-expanded")==="true";
-      close();
-      if (wasOpen) return;
-      const dates=key==="from"?model.dates.slice(0,-1):model.dates.filter(d=>d>model.from);
-      const years=[...new Set(dates.map(d=>d.slice(0,4)))];
-      year.replaceChildren(...years.map(y=>new Option(y,y)));
-      year.value=model[key].slice(0,4);
-      function showYear() {
-        prev.disabled=year.selectedIndex===0;
-        next.disabled=year.selectedIndex===years.length-1;
-        const notice=$("waterfall-date-note");
-        notice.hidden=key!=="from" || !dates.some(d=>d.startsWith(year.value) && d>=model.to);
-        notice.textContent="Starting in "+model.dateLabels[model.to]+" or later moves the end to "+model.dateLabels[model.dates.at(-1)]+".";
-        $("waterfall-months").replaceChildren(...Array.from({length:12},(_,i)=>{
-          const date=year.value+"-"+String(i+1).padStart(2,"0");
-          const month=document.createElement("button");
-          month.type="button";
-          month.value=date;
-          month.textContent=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][i];
-          month.disabled=!dates.includes(date);
-          month.setAttribute("aria-pressed",String(date===model[key]));
-          month.onclick=()=>{
-            close();
-            button.focus({preventScroll:true});
-            if (date!==model[key]) compare(key==="from" && date>=model.to ? {from:date,to:model.dates.at(-1)} : {[key]:date});
-          };
-          return month;
-        }));
-      }
-      year.onchange=showYear;
-      prev.onclick=()=>{year.selectedIndex--;showYear();};
-      next.onclick=()=>{year.selectedIndex++;showYear();};
-      picker.setAttribute("aria-label",label);
-      picker.hidden=false;
-      button.setAttribute("aria-expanded","true");
-      showYear();
-      year.focus({preventScroll:true});
+      const dates=model.dates.filter(d=>key==="from"?d<model.to:d>model.from);
+      openMonthPicker(button,key==="from"?"start":"end",dates,model[key],date=>compare({[key]:date}),picker);
     };
   }
   const latest=model.dates.at(-1);
@@ -4102,12 +4065,7 @@ function updateWaterfallControls() {
     button.setAttribute("aria-pressed",String(model.from===start && model.to===latest));
     button.onclick=()=>compare({from:start,to:latest});
   }
-  picker.onkeydown=event=>{
-    if (event.key!=="Escape") return;
-    const opener=from.getAttribute("aria-expanded")==="true"?from:to;
-    close();
-    opener.focus({preventScroll:true});
-  };
+
 }
 function updateTrendMenu(menu) {
   const command=briefingView?.command;
@@ -4770,150 +4728,123 @@ function validRangeMonth(value, min, max) {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= min && value <= max;
 }
 function selectRangeMonth(draft, value, target, min, max) {
-  if (!validRangeMonth(value, min, max) || (target === "end" && value < draft.start)) return draft;
-  return target === "start"
-    ? { start: value, end: value > draft.end ? value : draft.end }
-    : { start: draft.start, end: value };
+  if (!validRangeMonth(value, min, max) || (target==="end" ? value<draft.start : value>draft.end)) return draft;
+  return {...draft,[target]:value};
 }
-const rangePanel=$("date-range-picker"),
-  rangeButtons={start:$("slider-start-button"),end:$("slider-end-button")};
-let rangeDraft = null, rangeTarget = "start", rangeYear, rangeAnchor;
-function dateRangeContains(target) {
-  return rangePanel.contains(target) || Object.values(rangeButtons).some(button=>button.contains(target));
+const rangePanel=$("date-range-picker");
+let activePicker;
+function closeDateRange(restoreFocus=false) {
+  if (!activePicker) return;
+  const {panel,button}=activePicker;
+  activePicker=null;
+  panel.hidden=true;
+  button.setAttribute("aria-expanded","false");
+  if (restoreFocus) button.focus({preventScroll:true});
 }
+function positionDateRange() {
+  if (!activePicker) return;
+  const {button,panel,side}=activePicker;
+  if (!button.offsetWidth) return closeDateRange();
+  const box=button.getBoundingClientRect(),above=box.top-14,below=innerHeight-box.bottom-14;
+  const up=below<290 && above>below;
+  panel.style.maxHeight=Math.max(100,up?above:below)+"px";
+  panel.style.top=Math.max(6,up?box.top-panel.offsetHeight-6:box.bottom+6)+"px";
+  const x=side==="start"?box.left:box.right-panel.offsetWidth;
+  panel.style.left=Math.max(12,Math.min(x,innerWidth-12-panel.offsetWidth))+"px";
+}
+function openMonthPicker(button,side,dates,current,choose,panel=rangePanel,quarterly=false) {
+  const toggle=activePicker?.button===button;
+  closeDateRange();
+  if (toggle || !dates.length) return;
+  activePicker={button,panel,side};
+  const year=panel.querySelector("select"),grid=panel.querySelector(".range-month-grid");
+  const [prev,next]=panel.querySelectorAll(".range-year-controls button");
+  const years=[...new Set(dates.map(d=>d.slice(0,4)))];
+  year.replaceChildren(...years.map(y=>new Option(y,y)));
+  year.value=current.slice(0,4);
+  if (year.selectedIndex<0) year.selectedIndex=0;
+  panel.setAttribute("aria-label",(side==="start"?"Start":"End")+(quarterly?" quarter":" month"));
+  panel.hidden=false;
+  button.setAttribute("aria-expanded","true");
+  function showYear(focusDate) {
+    prev.disabled=year.selectedIndex===0;
+    next.disabled=year.selectedIndex===years.length-1;
+    grid.classList.toggle("quarters",quarterly);
+    grid.replaceChildren(...Array.from({length:quarterly?4:12},(_,i)=>{
+      const date=year.value+"-"+String((i+1)*(quarterly?3:1)).padStart(2,"0");
+      const item=document.createElement("button");
+      item.type="button";
+      item.dataset.month=item.value=date;
+      item.textContent=quarterly?"Q"+(i+1):month(date).split(" ")[0];
+      item.setAttribute("aria-label",item.textContent+" "+year.value);
+      item.setAttribute("aria-pressed",String(date===current));
+      item.disabled=!dates.includes(date);
+      item.onclick=()=>{
+        closeDateRange(true);
+        if (date!==current) choose(date);
+      };
+      return item;
+    }));
+    positionDateRange();
+    if (focusDate) (grid.querySelector('[value="'+focusDate+'"]:enabled') || grid.querySelector(":enabled"))?.focus({preventScroll:true});
+  }
+  year.onchange=()=>showYear();
+  prev.onclick=()=>{year.selectedIndex--;showYear();};
+  next.onclick=()=>{year.selectedIndex++;showYear();};
+  grid.onkeydown=e=>{
+    const cols=quarterly?2:3;
+    const delta={ArrowLeft:-1,ArrowRight:1,ArrowUp:-cols,ArrowDown:cols}[e.key];
+    if (!delta && !["PageUp","PageDown"].includes(e.key)) return;
+    e.preventDefault();
+    const date=e.target.value;
+    let target;
+    if (delta) target=dates[dates.indexOf(date)+delta];
+    else {
+      const y=years[year.selectedIndex+(e.key==="PageUp"?-1:1)];
+      if (!y) return;
+      const available=dates.filter(d=>d.startsWith(y));
+      target=available.reduce((a,b)=>Math.abs(+a.slice(5)- +date.slice(5))<=Math.abs(+b.slice(5)- +date.slice(5))?a:b);
+    }
+    if (target) {
+      year.value=target.slice(0,4);
+      showYear(target);
+    }
+  };
+  showYear(current);
+}
+document.addEventListener("keydown",e=>{
+  if (activePicker && e.key==="Escape") {e.preventDefault();closeDateRange(true);}
+});
+for (const event of ["pointerdown","focusin"]) document.addEventListener(event,e=>{
+  if (activePicker && !activePicker.panel.contains(e.target) && !activePicker.button.contains(e.target)) closeDateRange();
+});
+window.addEventListener("resize",positionDateRange);
+document.addEventListener("scroll",positionDateRange,true);
+
 function updateDateRangeLabel() {
   const start = $("start").value, end = $("end").value;
   $("mobile-start").textContent = start ? month(start) : "Choose month";
   $("mobile-end").textContent = end ? month(end) : "Choose month";
 }
-function positionDateRange() {
-  if (rangePanel.hidden) return;
-  if (!rangeAnchor?.offsetWidth) {closeDateRange();return;}
-  const row=$("date-slider").getBoundingClientRect(),
-    box=rangeAnchor.getBoundingClientRect(),
-    below=window.innerHeight-row.bottom-16,
-    above=row.top-16,
-    upward=below<340 && above>below;
-  rangePanel.style.top=upward ? "auto" : "calc(100% + 6px)";
-  rangePanel.style.bottom=upward ? "calc(100% + 6px)" : "auto";
-  const start=rangeAnchor===rangeButtons.start ? box.left : box.right-rangePanel.offsetWidth;
-  const left=Math.max(12,Math.min(start,window.innerWidth-12-rangePanel.offsetWidth));
-  rangePanel.style.left=left-row.left+"px";
-  rangePanel.style.maxHeight=Math.max(100,Math.min(420,upward ? above : below))+"px";
-}
-function renderDateRange() {
-  if (!rangeDraft) return;
-  const min = $("start").min, max = $("end").max,
-    minYear = Number(min.slice(0, 4)), maxYear = Number(max.slice(0, 4));
-  rangeYear = Math.max(minYear, Math.min(maxYear, rangeYear));
-  $("range-start-label").textContent = month(rangeDraft.start);
-  $("range-end-label").textContent = month(rangeDraft.end);
-  for (const target of ["start", "end"])
-    $("range-" + target + "-target").setAttribute("aria-pressed", String(rangeTarget === target));
-  $("range-hint").textContent = "Choose the " + rangeTarget + " month.";
-  $("range-year").replaceChildren();
-  for (let year = minYear; year <= maxYear; year++) {
-    const option = document.createElement("option");
-    option.value = String(year);
-    option.textContent = String(year);
-    $("range-year").append(option);
-  }
-  $("range-year").value = String(rangeYear);
-  $("range-year-prev").disabled = rangeYear === minYear;
-  $("range-year-next").disabled = rangeYear === maxYear;
-  $("range-months").replaceChildren();
-  for (let m = 1; m <= 12; m++) {
-    const value = String(rangeYear) + "-" + String(m).padStart(2, "0"),
-      button = document.createElement("button"),
-      edge = value === rangeDraft.start || value === rangeDraft.end;
-    button.type = "button";
-    button.dataset.month = value;
-    button.textContent = month(value).split(" ")[0];
-    button.disabled = !validRangeMonth(value, min, max) || (rangeTarget === "end" && value < rangeDraft.start);
-    button.classList.toggle("in-range", value >= rangeDraft.start && value <= rangeDraft.end);
-    button.classList.toggle("range-edge", edge);
-    button.setAttribute("aria-pressed", String(edge));
-    button.setAttribute("aria-label", month(value) + ", select " + rangeTarget + " month");
-    $("range-months").append(button);
-  }
-  positionDateRange();
-}
-function closeDateRange(restoreFocus = false) {
-  const button=rangeAnchor;
-  rangePanel.hidden=true;
-  rangeDraft=null;
-  rangeAnchor=null;
-  if (button) {
-    button.setAttribute("aria-expanded","false");
-    if (restoreFocus) button.focus();
-  }
-}
-function initDateRangeControls() {
-  for (const [side,button] of Object.entries(rangeButtons)) button.addEventListener("click",()=>{
-    if (!data) return;
-    if (rangeAnchor===button) {closeDateRange(true);return;}
-    if (!rangeDraft) rangeDraft={start:$("start").value,end:$("end").value};
+if (!overviewPage) for (const side of ["start","end"]) {
+  const button=$("slider-"+side+"-button");
+  button.onclick=()=>{
+    if (!sliderMonths.length) return;
     $("source-dates").open=false;
     $("series-picker").open=false;
-    rangeAnchor?.setAttribute("aria-expanded","false");
-    rangeAnchor=button;
-    button.setAttribute("aria-expanded","true");
-    rangeTarget=side;
-    rangeYear=Number(rangeDraft[side].slice(0,4));
-    rangePanel.hidden=false;
-    renderDateRange();
-    $("range-"+side+"-target").focus({preventScroll:true});
-  });
-  for (const target of ["start", "end"])
-    $("range-" + target + "-target").onclick = () => {
-      rangeTarget = target;
-      rangeYear = Number(rangeDraft[target].slice(0, 4));
-      renderDateRange();
-    };
-  $("range-year").onchange = () => { rangeYear = Number($("range-year").value); renderDateRange(); };
-  $("range-year-prev").onclick = () => { rangeYear--; renderDateRange(); };
-  $("range-year-next").onclick = () => { rangeYear++; renderDateRange(); };
-  $("range-months").onclick = (event) => {
-    const button = event.target.closest("button[data-month]");
-    if (!button || button.disabled || !rangeDraft) return;
-    rangeDraft = selectRangeMonth(rangeDraft, button.dataset.month, rangeTarget, $("start").min, $("end").max);
-    if (rangeTarget === "start") {
-      rangeTarget = "end";
-      rangeYear = Number(rangeDraft.end.slice(0, 4));
-    }
-    renderDateRange();
-    $("range-" + rangeTarget + "-target").focus();
+    const state={start:sliderMonths[+$("slider-start").value],end:sliderMonths[+$("slider-end").value]};
+    const available=sliderMonths.filter(d=>side==="start"?d<=state.end:d>=state.start);
+    openMonthPicker(button,side,available,state[side],date=>{
+      const updated=selectRangeMonth(state,date,side,sliderMonths[0],sliderMonths.at(-1));
+      if (updated===state) return;
+      const before=captureChartEdit();
+      $(side).value=updated[side];
+      $(side).dispatchEvent(new Event("change",{bubbles:true}));
+      if (before) rememberChartEdit(before);
+    },rangePanel,quarterlyChart());
   };
-  $("range-cancel").onclick = () => closeDateRange(true);
-  $("range-apply").onclick = () => {
-    if (!rangeDraft || !validRangeMonth(rangeDraft.start, $("start").min, $("end").max) ||
-        !validRangeMonth(rangeDraft.end, rangeDraft.start, $("end").max)) return;
-    const before=chartGenie && captureChartEdit();
-    $("start").value = rangeDraft.start;
-    $("end").value = rangeDraft.end;
-    closeDateRange(true);
-    $("end").dispatchEvent(new Event("change", { bubbles: true }));
-    if (before) rememberChartEdit(before);
-  };
-  function dismissDateRange(event) {
-    if (event.key==="Escape" && rangeDraft) {event.preventDefault();closeDateRange(true);}
-  }
-  // A year arrow that disables itself drops focus to the page; Escape must still close the panel.
-  document.addEventListener("keydown",event=>{
-    if (rangeDraft && !dateRangeContains(document.activeElement)) dismissDateRange(event);
-  });
-  for (const control of [rangePanel,...Object.values(rangeButtons)]) {
-    control.addEventListener("keydown",dismissDateRange);
-    control.addEventListener("focusout",event=>{
-      if (rangeDraft && event.relatedTarget && !dateRangeContains(event.relatedTarget)) closeDateRange();
-    });
-  }
-  document.addEventListener("pointerdown",event=>{
-    if (rangeDraft && !dateRangeContains(event.target)) closeDateRange();
-  });
-  window.addEventListener("resize",positionDateRange);
 }
-if (!overviewPage) initDateRangeControls();
+
 document.addEventListener("click",dismissDefinitions);
 document.addEventListener("keydown",dismissDefinitions);
 function heatmapEligible(s) {
@@ -5194,11 +5125,71 @@ function heatmapMarketRateLabel(s,date) {
   return "Monthly average"+cutoff+" · "+s.horizon;
 }
 
+// Keep the standard twelve-month preview on the initial load. Fetch the
+// matching release's longer history only when a user reaches further back.
+function historyRate(series) {
+  return "reported" in series.rates ? "reported" :
+    ["year","three","six","annualized","monthly"].find(k=>series.rates[k]?.some(Number.isFinite));
+}
+async function selectHeatDates(range,side) {
+  const snapshot=data,request=++heatRequest,dates=snapshot.dates;
+  const message=$("history-message");
+  message.textContent="";
+  if (range && range.start<dates.at(-12) && !heatHistory) {
+    message.textContent="Loading history…";
+    try {
+      let history;
+      if (document.body.hasAttribute("data-history-pack")) {
+        const pack=await DashboardData.download("assets/"+dataPrefix+"heatmap-history.json?v="+snapshot.version);
+        if (pack.version!==snapshot.version || pack.dates.join()!==dates.join()) throw Error("History version mismatch");
+        history=pack.series;
+      } else {
+        // Unstaged local builds have the individual release chunks.
+        const rows=snapshot.series.filter(s=>s.history_url && !s.picker_only);
+        await DashboardData.ensure(snapshot,rows.map(s=>s.id));
+        history=Object.fromEntries(rows.map(s=>[s.id,{heatmap:s.rates[historyRate(s)],monthly:s.rates.monthly}]));
+      }
+      if (request!==heatRequest || snapshot!==data) return;
+      heatHistory=history;
+    } catch {
+      if (request===heatRequest) message.textContent="History unavailable. Refresh and try again.";
+      return;
+    }
+  }
+  message.textContent="";
+  heatRange=range;
+  heatPage=range && side==="end" ? Math.floor((dates.indexOf(range.end)-dates.indexOf(range.start))/12) : 0;
+  if (range) heatmapMobileView="history";
+  renderHeatmap();
+}
+function heatmapMonths() {
+  const dates=data.dates;
+  const range=heatRange || {start:dates.at(-12) || dates[0],end:dates.at(-1)};
+  const first=dates.indexOf(range.start),last=dates.indexOf(range.end);
+  const start=first+12*heatPage;
+  for (const side of ["start","end"]) {
+    const button=$("heat-"+side);
+    button.lastElementChild.textContent=month(range[side]);
+    button.onclick=()=>openMonthPicker(button,side,side==="start"?dates.slice(0,last+1):dates.slice(first),
+      range[side],date=>selectHeatDates({...range,[side]:date},side));
+  }
+  $("heat-reset").hidden=!heatRange;
+  $("heat-reset").onclick=()=>selectHeatDates(null);
+  $("heat-pages").hidden=last-first<12;
+  $("heat-prev").disabled=heatPage===0;
+  $("heat-next").disabled=start+12>last;
+  for (const [id,direction] of [["heat-prev",-1],["heat-next",1]]) {
+    $(id).onclick=()=>{heatPage+=direction;renderHeatmap();};
+  }
+  $("heat-dates").hidden=false;
+  return dates.slice(start,Math.min(start+12,last+1));
+}
+
 function renderHeatmap() {
   if (!data || !$("heatmap-table")) return;
   if (typeof IntersectionObserver!=="undefined" && !heatmapVisible) return;
   $("heatmap-color-scale").style.background = heatmapLegendGradient();
-  const months = (data.nativeDates || data.dates).slice(-12), head = document.createElement("tr");
+  const months = heatmapMonths(), head = document.createElement("tr");
   const sort=$("heatmap-sort")?.value || "category", ranked=sort!=="category";
   const choice=$("heatmap-importance");
   if (choice) choice.parentElement.hidden=sort!=="importance";
@@ -5213,6 +5204,7 @@ function renderHeatmap() {
   $("heatmap-head").replaceChildren(head);
   $("heatmap-body").replaceChildren();
   $("heatmap-period").textContent = month(months[0]) + " – " + month(months.at(-1));
+  $("heat-pages").querySelector("span").textContent=$("heatmap-period").textContent;
   $("heatmap-detail").textContent = "";
   let rowIndex = 0, previousFamily = "";
   const grouped = spendingView || isLaborView();
@@ -5225,7 +5217,9 @@ function renderHeatmap() {
     if (!items.length) return [];
     const rows = heatmapHierarchy(items).map(row=>{
       const rate=heatmapRowRate(row.series,monthly);
-      return {...row,rate,stats:heatmapSeries(row.series,data.dates,rate)};
+      const stats=heatmapSeries(row.series,data.dates,rate);
+      const full=heatHistory?.[row.series.id]?.[rate];
+      return {...row,rate,stats:full?{...stats,values:full}:stats};
     });
     return [{group,manufacturing,rows}];
   });
@@ -5253,7 +5247,7 @@ function renderHeatmap() {
       const headings=heatmapGroupLabels(group,grouped);
       if (headings.family && headings.family!==previousFamily) {
         const familyRow=document.createElement("tr"),familyCell=document.createElement("th"),familyName=document.createElement("span");
-        familyRow.className="heatmap-family";familyCell.colSpan=15;familyCell.scope="rowgroup";
+        familyRow.className="heatmap-family";familyCell.colSpan=3+months.length;familyCell.scope="rowgroup";
         familyName.textContent=headings.family;familyName.setAttribute("role","heading");familyName.setAttribute("aria-level","4");
         familyCell.append(familyName);familyRow.append(familyCell);$("heatmap-body").append(familyRow);
         previousFamily=headings.family;
@@ -5261,7 +5255,7 @@ function renderHeatmap() {
       const groupRow = document.createElement("tr"), groupLabel = document.createElement("th");
       groupRow.className = "heatmap-group";
       if(headings.family) groupRow.classList.add("heatmap-subgroup");
-      groupLabel.colSpan = 15;
+      groupLabel.colSpan = 3+months.length;
       groupLabel.scope = "rowgroup";
       const groupName = document.createElement("span");
       groupName.textContent = headings.title;
@@ -5289,7 +5283,7 @@ function renderHeatmap() {
       if (parent) label.dataset.parent = parent;
       const nameText=(ranked ? displaySeriesName(s) : heatmapSeriesName(s,parent))+
         (monthlyBreadth ? " (m/m ann.)" : heatmapUnits(s,monthly));
-      label.append(definitionButton(series,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap",rate));
+      label.append(definitionButton(series,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 3+months.length,"heatmap",rate));
       if (label.title) label.firstElementChild.title=label.title+"\n"+label.firstElementChild.title;
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
@@ -5354,6 +5348,7 @@ $("heatmap-rate")?.addEventListener("change",renderHeatmap);
 let heatmapMobileView = "current";
 function syncHeatmapView() {
   if (!$("heatmap-table")) return;
+  const columns=$("heatmap-head").querySelectorAll("th").length;
   const compact = window.matchMedia("(max-width: 640px)").matches,
     fullDesktop = window.matchMedia("(min-width: 1024px)").matches,
     currentOnly = compact && heatmapMobileView === "current";
@@ -5366,8 +5361,8 @@ function syncHeatmapView() {
     : "All measures heat map; scroll horizontally for monthly values");
   const growth=$("heatmap-rate")?.value==="monthly" ? "month-over-month" : "year-over-year";
   $("heatmap-table").caption.textContent = currentOnly
-    ? "Current values and 2016–2019 pre-pandemic averages for all measures. Choose Monthly history for the past 12 months. Use arrow keys to move between value cells."
-    : "Current value and 2016–2019 pre-pandemic average, followed by 12 monthly observations for all measures, using "+growth+" growth where applicable. Use arrow keys to move between value cells.";
+    ? "Current values and 2016–2019 pre-pandemic averages for all measures. Choose Monthly history for the selected dates. Use arrow keys to move between value cells."
+    : "Current value and 2016–2019 pre-pandemic average, followed by the selected months for all measures, using "+growth+" growth where applicable. Use arrow keys to move between value cells.";
   if ($("heatmap-sort")?.value === "release")
     $("heatmap-table").caption.textContent += " Newest releases first, with unknown dates last.";
   if ($("heatmap-sort")?.value === "distance")
@@ -5375,13 +5370,13 @@ function syncHeatmapView() {
   document.querySelectorAll("[data-heatmap-view]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
-  document.querySelectorAll(".heatmap-group th, .heatmap-family th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
+  document.querySelectorAll(".heatmap-group th, .heatmap-family th").forEach(th => th.colSpan = currentOnly ? 3 : columns);
   document.querySelector(".heatmap-hint").textContent = compact
     ? (currentOnly ? "" : "Swipe right for earlier months. ") + "Tap names for definitions; values for details."
     : isLaborView() ? "Select names for definitions; values for details."
     : fullDesktop ? ""
     : "Scroll for all measures and months. Select a cell for its pre-pandemic average.";
-  $("heatmap-body").querySelectorAll(".definition-row td").forEach(cell=>cell.colSpan=currentOnly ? 3 : 15);
+  $("heatmap-body").querySelectorAll(".definition-row td").forEach(cell=>cell.colSpan=currentOnly ? 3 : columns);
   const active = $("heatmap-body").querySelector('.heatmap-cell[tabindex="0"]');
   if (currentOnly && active?.closest(".heatmap-history-column")) {
     active.tabIndex = -1;
@@ -5439,7 +5434,7 @@ $("heatmap-body")?.addEventListener("keydown", event => {
   else if (event.key === "ArrowDown") row++;
   else if (event.key === "ArrowUp") row--;
   else if (event.key === "Home") column = 0;
-  else if (event.key === "End") column = currentOnly ? 1 : 13;
+  else if (event.key === "End") column = currentOnly ? 1 : button.closest("tr").cells.length-2;
   else return;
   event.preventDefault();
   const next = $("heatmap-body").querySelector(`[data-row="${row}"][data-column="${column}"]`);
@@ -6475,6 +6470,11 @@ async function loadOverview(initial) {
     embedded.textContent=JSON.stringify(nowcasts);
   }
   nowcastAsset=manifest.nowcasts;
+  closeDateRange();
+  heatRequest++;
+  heatRange=heatHistory=undefined;
+  heatPage=0;
+  $("history-message").textContent="";
   data=next;
   overviewAsset=manifest.browser_data;
   if (spendingView || laborView) seriesGroups=data.groups;

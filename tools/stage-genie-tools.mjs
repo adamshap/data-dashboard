@@ -47,3 +47,19 @@ assert.ok(daily.length>48 && effr?.length===2);
 const recent={daily:[daily[0],...daily.slice(-48)],effr};
 fs.writeFileSync(file("assets/implied-path-recent.json"),JSON.stringify(recent));
 console.log("Prepared four inflation calibrations and the latest Treasury comparison.");
+
+// One optional history download per heat map. Keep it out of the initial HTML.
+for (const [prefix,overview] of [["","index.html"],["labor-","labor.html"],["spending-","spending.html"]]) {
+  const {version}=json(prefix+"manifest.json");
+  const {dates,series}=json(prefix+"data.json");
+  const rows={};
+  for (const {id,rates,chart_only,picker_only} of series) {
+    if (chart_only || picker_only) continue;
+    const rate="reported" in rates ? "reported" :
+      ["year","three","six","annualized","monthly"].find(k=>rates[k]?.some(Number.isFinite));
+    rows[id]={heatmap:rates[rate],monthly:rates.monthly};
+  }
+  fs.writeFileSync(file("assets/"+prefix+"heatmap-history.json"),JSON.stringify({version,dates,series:rows}));
+  const source=read(overview);
+  if (!source.includes("data-history-pack")) fs.writeFileSync(file(overview),source.replace("<body ","<body data-history-pack "));
+}

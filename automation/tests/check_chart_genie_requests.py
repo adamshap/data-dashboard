@@ -1754,11 +1754,12 @@ def check_labor_sweep(page, scenario):
     flow = page.locator('#flow-grid [data-flow="NU"]')
     flow.press("Space")
     page.wait_for_function("!$('flow-grid').disabled && selected.includes('lns17600000_rate')")
-    page.locator("#slider-start-button").click()
-    for month in ["2025-10","2025-11"]:
+    for side,month in [("start","2025-10"),("end","2025-11")]:
+        page.locator(f"#slider-{side}-button").click()
         page.locator("#range-year").select_option("2025")
         page.locator(f'#range-months [data-month="{month}"]').click()
-    page.locator("#range-apply").click()
+        if page.locator("#date-range-picker").is_visible():
+            return "Month selection should apply immediately and close the picker"
     page.locator("#flow-measure").select_option("count")
     page.wait_for_function("!$('flow-grid').disabled")
     state = page.evaluate("""() => [selected, chart.data.datasets.every(d => d.data.some(Number.isFinite)),
@@ -2551,6 +2552,11 @@ def run_case(page, case, url, *, live=False):
             if any(("thousand" if key.endswith("jol") else "%") not in name.lower() for name in labels):
                 return "miss", "Job opening rates and levels need units", [key,labels]
         page.keyboard.press("Escape")
+    if case.get("checkIndependentDates"):
+        page.locator("#slider-end-button").click()
+        page.keyboard.press("Escape")
+        if page.locator("#date-range-picker").is_visible() or not page.locator("#slider-end-button:focus").count():
+            return "miss", "Escape should close the date picker and return focus to To", None
     if scenario := case.get("checkLaborSweep"):
         if issue := check_labor_sweep(page, scenario):
             return "miss", issue, scenario
@@ -2796,9 +2802,14 @@ def run_case(page, case, url, *, live=False):
             }""", family):
                 return "miss", "Measure switch failed across missing CPI month", total
         if case.get("checkWaterfallPicker"):
-            pick_month("from","2025-12")
-            if not page.evaluate("briefingView.model.from==='2025-12' && briefingView.model.to===briefingView.model.dates.at(-1)"):
-                return "miss", "Later start should move end to latest month", None
+            page.locator("#waterfall-from").click()
+            page.locator("#waterfall-picker select").select_option("2025")
+            if not page.locator('#waterfall-months button[value="2025-12"]').is_disabled():
+                return "miss", "A start after the selected end must be disabled", None
+            page.keyboard.press("Escape")
+            pick_month("from",case["independentWaterfallStart"])
+            if not page.evaluate("briefingView.model.from==='2025-06' && briefingView.model.to==='2025-09'"):
+                return "miss", "Changing the start should preserve the selected end", None
             for lag in (1,12,36):
                 shortcut=page.locator(f'.waterfall-recent button[data-lag="{lag}"]')
                 shortcut.click()

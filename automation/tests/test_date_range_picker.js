@@ -11,7 +11,7 @@ const earlier = context.selectRangeMonth(initial,"2010-03","start",min,max);
 assert.equal(earlier.start,"2010-03"); assert.equal(earlier.end,"2026-10");
 assert.equal(initial.start,"2016-10"); // Draft changes cannot change the applied range.
 const later = context.selectRangeMonth(initial,"2026-11","start",min,max);
-assert.equal(later.start,"2026-11"); assert.equal(later.end,"2026-11");
+assert.equal(later,initial,"Changing From must never move To");
 assert.equal(context.selectRangeMonth(initial,"2016-09","end",min,max),initial);
 assert.equal(context.selectRangeMonth(initial,"2027-01","end",min,max),initial);
 const same = context.selectRangeMonth(initial,"2016-10","end",min,max);

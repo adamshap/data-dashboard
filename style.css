@@ -220,110 +220,6 @@ select {
 @media (min-width:641px), (any-pointer: fine), (hover: hover) {
   .chart-section > .range-group { display:none; }
 }
-.date-range-panel {
-  position: absolute;
-  z-index: 7;
-  top: calc(100% + 6px);
-  left: 0;
-  width: 320px;
-  max-width: calc(100vw - 32px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 12px;
-  border: 1px solid #ced7db;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 8px 24px #24364014;
-}
-.date-range-targets {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-.date-range-targets button {
-  padding: 6px 10px;
-  text-align: left;
-  font-size: 12px;
-  color: #60727d;
-}
-.date-range-targets span {
-  display: block;
-  font-size: 15px;
-  color: #243640;
-}
-.date-range-targets button[aria-pressed="true"],
-.range-month-grid .range-edge,
-#range-apply {
-  background: #dce5eb;
-  border-color: #aebfc9;
-  color: #254f6a;
-}
-#range-hint {
-  margin: 10px 0 7px;
-  color: #60727d;
-  font-size: 13px;
-}
-.range-year-controls {
-  display: grid;
-  grid-template-columns: 35px 1fr 35px;
-  gap: 6px;
-}
-.range-year-controls select {
-  min-width: 0;
-  width: 100%;
-  height: 34px;
-  margin: 0;
-  text-align: center;
-  padding: 3px 8px;
-}
-.range-year-controls button {
-  font-size: 22px;
-}
-.range-month-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  margin: 9px 0 12px;
-}
-.range-month-grid button {
-  min-height: 34px;
-  font-size: 14px;
-  border-color: transparent;
-}
-.range-month-grid .in-range:not(.range-edge) {
-  background: #edf3f6;
-}
-.range-month-grid .range-edge {
-  border-color: #aebfc9;
-}
-.date-range-panel button:disabled {
-  color: #a0adb5;
-  background: #fff;
-  cursor: default;
-}
-.date-range-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 7px;
-  position: sticky;
-  bottom: -12px;
-  padding-top: 7px;
-  background: #fff;
-}
-.date-range-actions button {
-  min-height: 34px;
-  padding: 4px 15px;
-  font-size: 14px;
-}
-@media (min-width: 641px) and (max-height: 600px) {
-  .date-range-panel { padding: 10px; }
-  .date-range-targets button { padding: 4px 10px; }
-  #range-hint { margin: 6px 0 5px; }
-  .range-year-controls select { height: 30px; }
-  .range-month-grid { margin: 7px 0 8px; }
-  .range-month-grid button { min-height: 28px; }
-  .date-range-actions { bottom: -10px; }
-}
 .presets {
   display: flex;
   gap: 4px;
@@ -1859,21 +1755,6 @@ dialog.event-editor { width:min(340px,calc(100vw - 24px)); max-height:90dvh; box
     gap:12px;
     margin:6px 0 3px;
   }
-  .date-endpoint {
-    display:flex;
-    align-items:center;
-    gap:6px;
-    padding:4px 6px;
-    min-height:36px;
-    border:0;
-    border-radius:5px;
-    color:#254f6a;
-    font-size:13px;
-    font-variant-numeric:tabular-nums;
-  }
-  .date-endpoint > span:first-child { color:#60727d; font-size:12px; }
-  .date-endpoint:hover,
-  .date-endpoint[aria-expanded="true"] { background:#edf3f6; }
   .date-slider-track { position:relative; height:30px; touch-action:pan-y; cursor:ew-resize; }
   .date-slider-rail { position:absolute; top:50%; left:7px; right:7px; height:4px; transform:translateY(-50%); border-radius:3px; background:linear-gradient(to right,#d2dde4 0 var(--range-start),#607e91 var(--range-start) var(--range-end),#d2dde4 var(--range-end) 100%); }
   .date-slider input { appearance:none; -webkit-appearance:none; position:absolute; inset:0; width:100%; height:30px; min-height:0; margin:0; padding:0; border:0; border-radius:0; background:transparent; pointer-events:none; }
@@ -3421,14 +3302,6 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 .waterfall-date button::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
 .waterfall-recent { display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-basis:100%; grid-column:1/-1; color:#506477; font-size:13px; }
 #inflation-controls .waterfall-recent button { padding:6px 10px; border-radius:16px; }
-#waterfall-picker { flex-basis:100%; grid-column:1/-1; background:#f5f8fb; padding:8px; border-radius:12px; }
-.waterfall-year, #waterfall-months { display:grid; gap:5px; max-width:400px; margin:auto; }
-.waterfall-year { grid-template-columns:44px 1fr 44px; margin-bottom:6px; }
-#inflation-controls .waterfall-year button { font-size:24px; }
-.waterfall-year select { text-align:center; border:1px solid #cbd9e5; border-radius:8px; background:white; color:#113657; font-size:16px; }
-#waterfall-months { grid-template-columns:repeat(4,1fr); }
-#waterfall-picker button { min-height:40px; }
-#waterfall-date-note:not([hidden]) { display:block; text-align:center; color:#506477; margin-top:6px; }
 #inflation-controls button:disabled { opacity:.4; cursor:default; }
 #inflation-controls button:enabled:hover, #inflation-controls button[aria-expanded="true"] { background:#e5f1fd; border-color:#3975a5; }
 #inflation-controls button[aria-pressed="true"] { background:#174f7c; color:white; }
@@ -3512,4 +3385,65 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
 }
 @media(max-width:370px) {
   #stack-average .stack-check { min-height:30px; flex-basis:100%; }
+}
+
+.date-range-panel {
+  position:fixed;
+  z-index:1500;
+  width:320px;
+  max-width:calc(100vw - 24px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:12px;
+  border:1px solid #e0e7ed;
+  border-radius:17px;
+  background:white;
+  box-shadow:0 8px 26px #162e4717;
+}
+.range-year-controls, .range-month-grid { display:grid; gap:3px; }
+.range-year-controls { grid-template-columns:44px 1fr 44px; margin-bottom:6px; }
+.range-month-grid { grid-template-columns:repeat(3,1fr); }
+.range-month-grid.quarters { grid-template-columns:repeat(2,1fr); }
+.date-range-panel :is(button,select), #inflation-controls #waterfall-picker :is(button,select) {
+  font:inherit; font-size:16px; min-height:44px; padding:0 4px; margin:0;
+  background:white; color:#163452; border:0; border-radius:10px; text-align:center;
+}
+.range-year-controls select, #inflation-controls #waterfall-picker select {
+  width:auto; justify-self:center; font-size:18px; font-weight:600;
+}
+.range-year-controls button, #inflation-controls #waterfall-picker .range-year-controls button { font-size:22px; }
+.date-range-panel button:disabled, #inflation-controls #waterfall-picker button:disabled { color:#a3afbd; opacity:1; cursor:default; }
+.date-range-panel button:enabled:hover, #inflation-controls #waterfall-picker button:enabled:hover { background:#edf5fc; }
+.date-range-panel button[aria-pressed=true], #inflation-controls #waterfall-picker button[aria-pressed=true] { background:#0864ad; color:white; }
+.date-range-panel button[aria-pressed=true]:hover { color:#074d85; }
+#heat-dates:not([hidden]), #heat-pages:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#heat-pages:not([hidden]) { justify-content:center; font-size:14px; }
+#heat-pages button, #heat-reset { border:none; background:none; color:#0864ad; min-height:44px; font-size:14px; }
+#heat-pages button { min-width:44px; font-size:22px; }
+#heat-pages button:disabled { color:#a3afbd; }
+.table-heading:has(#heat-dates) { flex-wrap:wrap; align-items:center; gap:4px; }
+.table-heading:has(#heat-dates:not([hidden])) #heatmap-period { display:none; }
+.date-endpoint, #heat-dates .date-endpoint {
+  display:flex; align-items:center; gap:6px; padding:4px 7px; min-height:44px; border:0;
+  border-radius:9px; background:transparent; color:#163452; font-size:15px; font-weight:600;
+  font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+.date-endpoint > span:first-child { font-weight:400; color:#637588; font-size:13px; }
+.date-endpoint::after { content:"▾"; color:#0864ad; font-size:13px; }
+:is(#heat-dates,#date-slider) .date-endpoint:is(:hover,[aria-expanded=true]) { background:#edf5fc; color:#075fa7; }
+.chart-section > .range-group { display:none !important; }
+@media(max-width:640px) {
+  #date-slider:not([hidden]) { display:flex; justify-content:space-between; align-items:center; gap:0; }
+  #date-slider .date-slider-track { display:none; }
+  #heat-dates:not([hidden]) { width:100%; justify-content:space-between; }
+  #date-slider .date-endpoint, #heat-dates .date-endpoint { padding:3px; font-size:14px; gap:4px; }
+  .date-range-panel { width:min(380px,100vw - 24px); }
+}
+/* Reserve the same space for the first-paint date summary and live controls. */
+.table-heading:has(#heat-dates) #heatmap-period, #heat-dates {
+  width:290px; max-width:100%; min-height:44px; align-content:center; text-align:right;
+}
+#heat-dates:not([hidden]) { justify-content:space-between; }
+@media(max-width:640px) {
+  .table-heading:has(#heat-dates) #heatmap-period, #heat-dates { width:100%; text-align:left; }
 }

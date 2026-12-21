@@ -286,20 +286,19 @@
             </label>
             <div class="waterfall-control waterfall-date" hidden>
               <span>Start month</span>
-              <button type="button" id="waterfall-from" aria-expanded="false" aria-controls="waterfall-picker"></button>
+              <button type="button" id="waterfall-from" aria-expanded="false" aria-haspopup="dialog" aria-controls="waterfall-picker"></button>
             </div>
             <div class="waterfall-control waterfall-date" hidden>
               <span>End month</span>
-              <button type="button" id="waterfall-to" aria-expanded="false" aria-controls="waterfall-picker"></button>
+              <button type="button" id="waterfall-to" aria-expanded="false" aria-haspopup="dialog" aria-controls="waterfall-picker"></button>
             </div>
-            <div id="waterfall-picker" role="group" hidden>
-              <div class="waterfall-year">
+            <div id="waterfall-picker" class="date-range-panel" role="dialog" hidden>
+              <div class="range-year-controls">
                 <button type="button" aria-label="Previous year">‹</button>
                 <select aria-label="Year"></select>
                 <button type="button" aria-label="Next year">›</button>
               </div>
-              <div id="waterfall-months"></div>
-              <small id="waterfall-date-note" hidden></small>
+              <div id="waterfall-months" class="range-month-grid"></div>
             </div>
             <div class="waterfall-control waterfall-recent" hidden>
               <span>Compare latest with</span>
@@ -510,21 +509,12 @@
           <button type="button" id="slider-end-button" class="date-endpoint" aria-haspopup="dialog" aria-expanded="false" aria-controls="date-range-picker"><span>To</span><span id="slider-end-label"></span></button>
 
           <div class="date-range-panel" id="date-range-picker" hidden role="dialog" aria-label="Choose date range">
-            <div class="date-range-targets" role="group" aria-label="Choose start or end month">
-              <button type="button" id="range-start-target" aria-pressed="true">From<span id="range-start-label"></span></button>
-              <button type="button" id="range-end-target" aria-pressed="false">To<span id="range-end-label"></span></button>
-            </div>
-            <p id="range-hint" role="status">Choose the start month.</p>
             <div class="range-year-controls">
               <button type="button" id="range-year-prev" aria-label="Previous year">‹</button>
               <select id="range-year" aria-label="Year"></select>
               <button type="button" id="range-year-next" aria-label="Next year">›</button>
             </div>
             <div id="range-months" class="range-month-grid" role="group" aria-label="Months"></div>
-            <div class="date-range-actions">
-              <button type="button" id="range-cancel">Cancel</button>
-              <button type="button" id="range-apply">Apply</button>
-            </div>
           </div>
         </div>
         <div class="range-group">
