@@ -8,6 +8,36 @@ const previous={source_releases:{"Atlanta Fed":{url:"https://www.atlantafed.org/
 assert.equal(ctx.seriesSourceWebsite(sticky,previous),"https://www.atlantafed.org/en/research-and-data/data/sticky-price-cpi");
 assert.equal(ctx.seriesSourceWebsite({id:"test",source:"Provider",definition:"See https://example.org/data."},{}),"https://example.org/data");
 assert.equal(ctx.seriesSourceWebsite({id:"test",source:"Provider"},{}),null);
+vm.runInContext(source.slice(source.indexOf("const housingLevelSeries="),source.indexOf("let spendingPricePairCache"))+
+  source.slice(source.indexOf("function briefSeriesDefinition("),source.indexOf("function closeDefinitions(")),ctx);
+const spending=JSON.parse(fs.readFileSync(path.join(root,'spending-data.json'),'utf8'));
+const rows=new Map(spending.series.map(s=>[s.id,s]));
+const brief=(id,rate)=>ctx.briefSeriesDefinition(rows.get(id),rate);
+assert.match(brief('real_gdp_gdi_average'),/real gross domestic product.*real gross domestic income/i);
+assert.match(brief('real_manufacturing_trade_sales'),/^St\. Louis Fed .*manufacturing, wholesale and retail sales series\.$/);
+for (const id of ['housing_starts','housing_permits','housing_under_construction','housing_completions','new_home_sales']) {
+  assert.match(brief(id,'heatmap'),/year-over-year growth/,id);
+  assert.match(brief(id,'monthly'),/month-over-month growth/,id);
+  assert.ok(brief(id,'monthly').toLowerCase().includes(rows.get(id).level_unit.toLowerCase()),id);
+}
+assert.match(brief('real_residential','monthly'),/year-over-year growth/,'Residential investment stays quarterly');
+const fred='https://fred.stlouisfed.org/series/';
+const checkSource=(id,code)=>assert.equal(ctx.seriesSourceWebsite(rows.get(id),spending),fred+code,id);
+checkSource('productivity_nonfarm','OPHNFB');
+checkSource('productivity_business','OPHPBS');
+checkSource('productivity_manufacturing','OPHMFG');
+checkSource('real_manufacturing_trade_sales','CMRMTSPL');
+for (const [measure,code,ppi] of [
+  ['manufacturing_shipments','AMTMVS','WPSFD49207'],['manufacturing_orders','AMTMNO','WPSFD49207'],
+  ['durable_shipments','AMDMVS','WPSFD4131'],['durable_orders','DGORDER','WPSFD4131'],
+  ['ex_transport_orders','ADXTNO','WPSFD4131'],['core_capital_shipments','ANXAVS','WPSFD41312'],
+  ['core_capital_orders','ANDENO','WPSFD41312']
+]) {
+  checkSource('nominal_'+measure,code);
+  checkSource('real_'+measure,code);
+  assert.equal(ctx.fredSeriesUrl(rows.get('real_'+measure).deflator_code),fred+ppi,measure);
+}
+assert.equal(ctx.seriesSourceWebsite(rows.get('nominal_pce'),spending),'https://www.bea.gov/data/consumer-spending/main');
 const raw='Supply/demand series are contributions, in percentage points. Their 3- and 6-month views are unavailable. CPI gaps reflect missing BLS October 2025 data. Quarterly view; incomplete quarters omitted.';
 const condensed=ctx.chartContextNote(raw);
 assert.ok(!condensed.includes('contributions, in percentage points'));

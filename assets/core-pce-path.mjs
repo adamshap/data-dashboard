@@ -108,10 +108,15 @@ export function calculate(data,{horizon=12,targets=[],base=false}={}) {
     line.push(mean(r,w)+gap*(1-j/horizon));
   }
   // Retain the 2% reference when the scenario ends at or below it.
-  const endpoint=mean(goal,w);
+  const endpoint=line.at(-1);
+  // The category bars omit the initial index gap. Its disappearance contributes -gap.
+  const delta=endpoint-published.at(-1);
+  const changes=goal.map((rate,i)=>w[i]*(rate-current[i]));
+  const shares=pct(endpoint)===pct(published.at(-1))?null:[...changes,-gap].map(x=>100*x/delta);
   const mix=endpoint>2+1e-10?goal:benchmark;
   const mixLabel=(Number(endpoint.toFixed(2))>2?pct(endpoint):"2.0%")+" mix";
   return {...data,current,goal,path,line,mix,mixLabel,now:history.length-1,
+    delta,changes,adjustment:-gap,shares,
     end:month(data.date,horizon),horizon};
 }
 
@@ -236,7 +241,11 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
               <th scope="col" id="cp-share-title"></th>
             </tr></thead>
             <tbody id="cp-changes"></tbody>
+            <tfoot id="cp-reconciliation">
+              <tr><th scope="row" colspan="3">Index gap adjustment</th><td></td><td></td></tr>
+            </tfoot>
           </table>
+          <div id="cp-adjustment-note" class="cp-caption">The adjustment closes the gap between published inflation and the weighted category rates.</div>
         </details>
       </div>
       <div id="cp-source" class="cp-caption"></div>
@@ -355,7 +364,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     if (!data) return;
     const horizon=+get("horizon").value;
     model=calculate(data,{horizon,targets,base:get("base").checked});
-    const {current,benchmark,goal,weights:w,date,names,key,headline,isCpi,count}=model;
+    const {current,benchmark,goal,date,names,key,headline,isCpi,count}=model;
     const name=measures[key],order=headline?[2,4,3,1,0]:[2,1,0];
     get("key").innerHTML='<span>━ '+name+' (%)</span>'+order.map(i=>"<span>"+square(i)+names[i]+"</span>").join("");
     names.forEach((_,i)=>{
@@ -376,26 +385,30 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       outside.hidden=value>=lo && value<=hi;
       outside.textContent=outside.hidden?"":value<lo?"Below range":"Above range";
     });
-    const start=model.line[model.now],end=mean(goal,w);
-    const from=pct(start),to=pct(end);
-    const move=from===to?"stays at "+to:(end<start?"falls":"rises")+" from "+from+" to "+to;
+    const {delta,changes,adjustment,shares}=model;
+    const from=pct(model.line[model.now]),to=pct(model.line.at(-1));
+    const unchanged=!shares;
+    const move=unchanged?"stays at "+to:(delta<0?"falls":"rises")+" from "+from+" to "+to;
     get("result").textContent=name+" inflation "+move+" by "+stamp(model.end)+".";
     const missing=model.history.flatMap((r,i)=>r?[]:[stamp(month(date,i-model.now))]);
     get("caption").hidden=!missing.length;
     get("caption").textContent=missing.length?"No annual reading for "+list.format(missing)+".":"";
     const label=name[0].toLowerCase()+name.slice(1);
     get("range-note").textContent=`Range for each category in the ${count} months when ${label} inflation was 1.8%–2.2% (${model.period}).`;
-    const delta=end-mean(current,w);
-    const unchanged=Math.abs(delta)<.005;
     const endpoint=to==="2.00%"?"2%":to;
     get("break-title").textContent=unchanged?"What keeps inflation at "+endpoint+"?":
       "What brings inflation "+(delta<0?"down":"up")+" to "+endpoint+"?";
     get("final-rate").textContent=stamp(model.end)+" Rate";
     get("share-title").textContent=unchanged?"Share":delta<0?"Share of decline":"Share of increase";
-    get("changes").innerHTML=names.map((n,i)=>{
-      const change=w[i]*(goal[i]-current[i]);
-      return row(square(i)+n,[pct(current[i]),pct(goal[i]),number(change),unchanged?"—":pct(100*change/delta,1)]);
-    }).join("");
+    const share=i=>shares?pct(shares[i],1):"—";
+    get("changes").innerHTML=names.map((n,i)=>
+      row(square(i)+n,[pct(current[i]),pct(goal[i]),number(changes[i]),share(i)])
+    ).join("");
+    const footer=get("reconciliation");
+    const [amount,portion]=footer.querySelectorAll("td");
+    amount.textContent=number(adjustment);
+    portion.textContent=share(names.length);
+    footer.hidden=get("adjustment-note").hidden=amount.textContent==="0.00" && (unchanged || portion.textContent==="0.0%");
     get("source").innerHTML=isCpi?
       '<a href="https://www.bls.gov/cpi/data.htm" target="_blank" rel="noopener">BLS prices</a> · <a href="https://www.bls.gov/cpi/tables/relative-importance/" target="_blank" rel="noopener">CPI weights</a>':
       '<a href="https://www.bea.gov/itable/national-gdp-and-personal-income" target="_blank" rel="noopener">BEA prices</a> · <a href="https://apps.bea.gov/iTable/?categories=underlying&amp;isuri=1&amp;nipa_table_list=2017&amp;reqid=19&amp;step=3" target="_blank" rel="noopener">PCE spending</a>';

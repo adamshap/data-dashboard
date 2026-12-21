@@ -766,6 +766,185 @@ def expand_chart_topic(page, chart):
         toggle.click()
 
 
+def check_plot_values(page, case):
+    if case.get("checkRealGap") or case.get("checkTreasuryOrder"):
+        # Recompute from source units, independently of the chart's projection.
+        valid=page.evaluate("""gdp=>{
+            const read=id=>data.series.find(s=>s.id===id);
+            const left=gdp ? read("real_gdp").levels : read("treasury_2y").rates.reported;
+            const right=read(gdp?"potential_gdp":"treasury_10y").rates.reported;
+            const [line]=chart.data.datasets;
+            return chart.data.datasets.length===1 && line.unit===(gdp?"billions":"pp") &&
+                line.data.some(Number.isFinite) && line.data.every((y,i)=>{
+                    const j=data.dates.indexOf(chart.data.labels[i]);
+                    if (!Number.isFinite(left[j]) || !Number.isFinite(right[j])) return y==null;
+                    return Number.isFinite(y) && Math.abs(y-(left[j]/(gdp?1000:1)-right[j]))<1e-6;
+                });
+        }""", bool(case.get("checkRealGap")))
+        if not valid:
+            return "Subtraction differs from source values in matching units or reverses the operands"
+    if year:=case.get("checkStockYear"):
+        if not page.evaluate("""year=>chart.data.labels.length===253 &&
+            chart.data.labels.every(d=>d.startsWith(year+"-")) &&
+            chart.data.datasets[0].data.every(Number.isFinite)""", year):
+            return "Expected all 253 daily closes for 2008"
+    if case.get("checkCurvePreserved") and not page.evaluate("""()=>treasuryCurveQuery?.dates[0]==="latest" &&
+            treasuryCurveChart.canvas.getClientRects().length && selected.join()==="unrate" &&
+            chart.getDatasetMeta(0).type==="line" """):
+        return "Edit dismissed the curve or modified the time series behind it"
+
+
+def check_calculator_consistency(page, case):
+    if case.get("checkEquivalentAnnual"):
+        if page.locator("#annual").is_visible():
+            page.locator("#quarterly").click()
+        page.locator("#advanced summary").click()
+        page.locator("#ok-long-u").fill("6")
+        page.locator("#ok-long-u").press("Tab")
+        forecasts=[]
+        for edit in (False,True):
+            page.locator("#yearly").click()
+            if edit:
+                growth=page.locator("#g1")
+                value=growth.input_value()
+                growth.fill(value+("0" if "." in value else ".0"))
+                growth.press("Tab")
+            page.locator("#apply").click()
+            forecasts.append(page.locator("#ok-rows input.ok-rate").evaluate_all("rows=>rows.map(e=>e.value)"))
+        if not forecasts[0] or forecasts[0]!=forecasts[1] or float(page.locator("#ok-long-u").input_value())!=6:
+            return "Equivalent annual inputs changed the quarterly unemployment forecast or long-run assumption"
+    if case.get("checkUndoUnits"):
+        kind=page.locator("#ok-kind")
+        kind.select_option("unemployment")
+        page.locator("#back").click()
+        if kind.input_value()!="output" or page.locator("#ok-gap").get_attribute("aria-label")!="Output gap, percent":
+            return "Undo failed to restore output gap and accessible units"
+    if values:=case.get("checkScenarioDirection"):
+        page.locator("#cp-measure").select_option("headline")
+        page.locator("#cp-settings summary").click()
+        for i, value in enumerate(values):
+            page.locator(f"#cp-value-{i}").fill(str(value))
+        page.locator("#cp-break summary").click()
+        summary=page.locator("#cp-result").inner_text()
+        if not page.evaluate("""()=>{
+            const text=id=>document.getElementById(id).textContent;
+            const direction=text("cp-result").includes("rises")?"up":text("cp-result").includes("falls")?"down":"flat";
+            const cells=[...document.querySelectorAll("#cp-changes tr td:last-child,#cp-reconciliation:not([hidden]) td:last-child")];
+            const sum=cells.reduce((s,c)=>s+parseFloat(c.textContent.replace("−","-")),0);
+            return direction!=="flat" && text("cp-break-title").includes(" "+direction+" ") &&
+                text("cp-share-title")===(direction==="up"?"Share of increase":"Share of decline") &&
+                Math.abs(sum-100)<0.31;
+        }"""):
+            return "Inflation summary, direction, and shares do not reconcile for "+summary
+
+
+def check_basket_horizons(page):
+    def ready():
+        page.wait_for_function("document.querySelector('#inflation-builder').getAttribute('aria-busy')==='false'")
+    ready()
+    page.locator("#basket-choices summary").click()
+    for category in ("12", "172"):
+        page.locator(f'#basket-tree input[value="{category}"]').click()
+        ready()
+    page.locator("#basket-done").click()
+    page.locator("#basket-original").check()
+    ready()
+    for rate in ("monthly","three","six"):
+        page.locator("#basket-rate").select_option(rate)
+        ready()
+        if rate=="monthly":
+            page.evaluate(SNAPSHOT,"add Core PCE")
+        if rate=="three":
+            page.evaluate(SNAPSHOT,"add core CPI year over year")
+        if not page.evaluate("""rate=>{
+            const lines=chart.data.datasets;
+            return lines.find(d=>d.seriesId==="core")?.economicRate===rate &&
+                new Set(lines.map(d=>d.yAxisID)).size===1 &&
+                (rate==="monthly" || lines.find(d=>d.seriesId==="core_cpi")?.economicRate==="year");
+        }""", rate):
+            return "Custom inflation overlay lost its horizon, explicit rate or shared axis at "+rate
+
+
+def check_interactive_restore(page, case):
+    restore=case.get("checkInteractiveRestore")
+    if case.get("checkNewPathDate") or restore=="undoFlow":
+        if restore=="undoFlow":
+            page.evaluate(SNAPSHOT,"show the Treasury-implied rate path")
+        date=case.get("checkNewPathDate","2020-03-13")
+        field=page.locator("#path-dates input").first
+        field.fill(date)
+        field.press("Tab")
+        page.wait_for_function("""date=>treasuryCurveChart.data.datasets.some((d,i)=>
+            d.label===date && treasuryCurveChart.isDatasetVisible(i) && d.data.length>0)""",arg=date)
+        if restore=="undoFlow":
+            page.evaluate(SNAPSHOT,"undo")
+            page.locator("#treasury-curve-close").click()
+            if not page.locator("#flow-grid").is_visible():
+                return "Undo lost the underlying job flow controls"
+            page.locator('#flow-grid [data-flow="EU"]').click()
+            page.wait_for_function("!$('flow-grid').disabled && selected.length===2")
+    if restore=="oilMonths":
+        page.locator('#flow-grid [data-flow="EU"]').click()
+        page.wait_for_function("!$('flow-grid').disabled && selected.length===2")
+        page.locator("#flow-measure").select_option("count")
+        page.wait_for_function("!$('flow-grid').disabled")
+        page.locator("#menu-interactive summary").click()
+        expand_chart_topic(page, page.locator('[data-preset="oil"]'))
+        page.locator('[data-preset="oil"]').click()
+        page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
+        page.wait_for_function("chart.data.datasets.length===2")
+        capture="""()=>[...document.querySelectorAll("#oil-months select")].filter(e=>e.offsetWidth).map(e=>e.value)"""
+    elif restore=="states":
+        for key,value in (("compare","state"),("measure","unemployment")):
+            page.locator("#labor-"+key).select_option(value)
+            page.wait_for_function("!$('labor-measure').disabled")
+        picker=page.locator("#labor-states")
+        picker.locator("summary").click()
+        picker.locator("input[type=search]").fill("New York")
+        picker.locator('input[value="ny"]').click()
+        page.wait_for_function("!$('labor-measure').disabled && selected.length===3")
+        capture="""()=>[$("labor-compare").value,$("labor-measure").value,
+            $("labor-states").offsetWidth>0,document.querySelector('#labor-states input[value="ny"]').checked]"""
+    else:
+        return
+    controls=page.evaluate(capture)
+    if (restore=="oilMonths" and len(set(controls))!=2 or
+            restore=="states" and controls!=["state","unemployment",True,True]):
+        return f"Incorrect comparison before reload: {controls}"
+    plot="()=>chart.data.datasets.map(d=>[d.label,d.data])"
+    before=page.evaluate(plot)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("body:not([data-chart-loading])", timeout=20_000)
+    if page.evaluate(capture)!=controls or page.evaluate(plot)!=before:
+        return "Reload changed the comparison, its controls or its data"
+
+
+def check_narrow_picker(page):
+    original=page.viewport_size
+    try:
+        page.set_viewport_size({"width":360,"height":780})
+        ids=["lns14027659","lns14027660","lns14027689","lns14027662","cps_unemployment_men_associate"]
+        page.evaluate("ids=>changeSelection(ids)",ids)
+        page.locator("#series-picker > summary").click()
+        if not page.locator(".picker-selected-name").evaluate_all("""items=>
+            new Set(items.map(e=>e.textContent)).size===5 && items.every(e=>
+                e.clientWidth && e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1)"""):
+            return "Selected unemployment labels are clipped or indistinguishable"
+        page.set_viewport_size({"width":568,"height":320})
+        page.locator("#series-search").fill("headline pce")
+        page.wait_for_function("""()=>{
+            const box=document.querySelector(".picker-options").getBoundingClientRect();
+            const done=document.getElementById("series-done").getBoundingClientRect();
+            const rows=[...document.querySelectorAll("#series-menu label")].filter(e=>{
+                const b=e.getBoundingClientRect();
+                return b.height && b.top>=box.top && b.bottom<=box.bottom;
+            });
+            return box.height>=120 && rows.length>=2 && done.height && done.bottom<=innerHeight;
+        }""")
+    finally:
+        page.set_viewport_size(original)
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -778,7 +957,7 @@ def run_case(page, case, url, *, live=False):
             sessionStorage.clear();
         }""")
     open_chart(page, url, live=live)
-    if case.get("group")=="Okun calibrator":
+    if case.get("group")=="Okun calibrator" or case.get("checkEquivalentAnnual"):
         page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('eh.okun.')).forEach(k=>localStorage.removeItem(k))")
     steps = case.get("setup", [])
     checks = case.get("verifySteps")
@@ -1297,6 +1476,14 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Expected both plotted recession paths", rows[:2]
     else:
         result = page.evaluate(SNAPSHOT, None if case.get("toolButton") or case.get("helpButton") else case["request"])
+    if case.get("group")=="Chart accuracy and continuity":
+        issue=check_plot_values(page,case) or check_calculator_consistency(page,case) or check_interactive_restore(page,case)
+        if not issue and case.get("checkBasketOverlayHorizon"):
+            issue=check_basket_horizons(page)
+        if not issue and case.get("checkNarrowPicker"):
+            issue=check_narrow_picker(page)
+        if issue:
+            return "miss",issue,case["request"]
     if case.get("checkMainChartFocus"):
         if page.locator(".recession-comparison:visible").count() or not page.locator("#chart").is_visible():
             return "miss", "The previous chart obscures the new request", case["request"]
@@ -2222,6 +2409,10 @@ def run_case(page, case, url, *, live=False):
         references=json.loads(page.locator("#inflation-references").text_content())
         inputs=calculator.locator("#qi-rows input")
         assumptions=inputs.evaluate_all("(fields) => fields.map(field => field.value)")
+        def reference_rate(month, value):
+            field=calculator.locator(f'#qi-rows input[data-month="{month:%Y-%m}"]')
+            digits=2 if field.count() and round(value,2)>-100 else 1
+            return f'{round(value,digits) or 0:.{digits}f}'
         for measure in ("headline", "core", "cpi", "core_cpi", "headline"):
             calculator.locator("#qi-measure").select_option(measure)
             dates={}
@@ -2235,7 +2426,8 @@ def run_case(page, case, url, *, live=False):
                     continue
                 dates[key]=datetime.strptime(estimate["period"], "%Y-%m")
                 month=dates[key].strftime("%b %Y")
-                rate=f'{round(estimate["value"], 1) or 0:.1f}'
+                rate=(reference_rate(dates[key], estimate["value"]) if key=="nowcast"
+                      else f'{round(estimate["value"], 1) or 0:.1f}')
                 expected=f'{prefix}{month} · {rate}% {unit}'
                 if not row.is_visible() or row.locator("dd").inner_text()!=expected:
                     return "miss", "Incorrect inflation reference for the selected measure", (measure, key, expected)
@@ -2251,8 +2443,7 @@ def run_case(page, case, url, *, live=False):
             else:
                 second=first+timedelta(days=32)
                 monthly=100*(((1+forecast/100)**0.25/(1+nowcast/100))**0.5-1)
-                rate=f'{round(monthly, 1) or 0:.1f}'
-                expected=[f'{month:%b %Y} · {rate}%' for month in (second, third)]
+                expected=[f'{month:%b %Y} · {reference_rate(month,monthly)}%' for month in (second, third)]
                 entries=implied.locator("dd > *")
                 if not implied.is_visible() or entries.all_inner_texts()!=expected:
                     return "miss", "Implied monthly rates should compound to the three-month forecast", (measure, expected)

@@ -257,7 +257,10 @@ if(savedView) {
 }
 function chartViewSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
+  const flow=chartGenie && $("job-flows"), labor=chartGenie && $("labor-outcomes");
   return {schema:1,selected:[...selected],
+    flow:flow && !flow.hidden ? {codes:flow.codes,measure:flow.dataset.measure} : undefined,
+    labor:labor && !labor.hidden ? {...labor.dataset,codes:laborStatePicker().codes} : undefined,
     ...(selected[0]?.startsWith("bands_") ? {bandCount:inflationBandColors.length,bandPalette:3} : {}),
     ...(selected.some(id=>id.startsWith("timing_")) ? {timingPalette:1} : {}),
     rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
@@ -400,6 +403,7 @@ function seriesRateControl(s) {
   select.addEventListener("change",()=>{
     const before=chartGenie && captureChartEdit();
     for (const series of linked || [s]) chartRates[series.id]=select.value;
+    if (chartGenie) $("inflation-builder")?.linkedRates?.delete(s.id);
     renderSources();draw();
     if (chartGenie && s.measure_type==="inflation_share" && !$("inflation-bands").hidden)
       document.querySelector(".chart-commands .command-result").textContent=chartTitle();
@@ -822,7 +826,10 @@ function briefSeriesDefinition(s, rate) {
   }
   if (s.unit==="commodity_price" && s.frequency==="Daily") return s.definition;
   if(s.id === 'census_idea') return 'Census composite of 15 seasonally adjusted economic indicators. Published index, not GDP growth.';
-  if (housingLevelSeries.has(s.id)) return `Level: ${s.level_unit}. Heat map: year-over-year growth.`;
+  if (housingLevelSeries.has(s.id)) {
+    const growth=rate==="monthly" && s.frequency!=="Quarterly" ? "month-over-month" : "year-over-year";
+    return `The heat map shows ${growth} growth. Levels are in ${s.level_unit.replace(/^./,c=>c.toLowerCase())}.`;
+  }
   if(s.id === 'vehicle_assemblies') return 'U.S. car and truck assemblies, in millions; seasonally adjusted annual rate. Does not cover all of North America.';
   if(s.id === 'stl_price_pressures') return 'Probability that PCE inflation over the next 12 months exceeds 2.5%. Not an inflation rate.';
   if(s.id === 'real_net_exports') return 'Exports minus imports of goods and services; BEA real dollar flow at an annual rate. May be negative.';
@@ -851,6 +858,7 @@ function briefSeriesDefinition(s, rate) {
     census_materials:"Manufacturers citing materials shortages, among those reporting a reason for operating below capacity. Not seasonally adjusted.",
     census_orders:"Manufacturers citing insufficient orders, among those reporting a reason for operating below capacity. Not seasonally adjusted.",
     real_gdp:"Inflation-adjusted value of U.S. economic output; quarterly.",
+    real_gdp_gdi_average:"Quarterly average of real gross domestic product (GDP) and real gross domestic income (GDI).",
     real_private_final:"Inflation-adjusted consumer spending and private fixed investment.",
     real_domestic_final:"Inflation-adjusted purchases by U.S. consumers, businesses and governments.",
     output_gap:"Real GDP minus CBO potential GDP, as a percentage of potential GDP.",
@@ -885,7 +893,7 @@ function briefSeriesDefinition(s, rate) {
   if (id.startsWith("adp_")) return "Median 12-month change in matched workers’ pay in ADP payroll records.";
   if (id.startsWith("indeed_")) return "Year-over-year posted-wage growth, adjusted for job mix.";
   if (s.group?.includes("Employment cost index")) return "Employer "+(name.includes("benefit") ? "benefit" : name.includes("wage") ? "wage and salary" : "total compensation")+" costs for the named worker group.";
-  if (name.startsWith("real average")) return "Average earnings adjusted for consumer prices.";
+  if (/^real average (hourly|weekly) earnings\b/.test(name)) return "Average earnings adjusted for consumer prices.";
   if (name.startsWith("average hourly earnings")) return "Average hourly pay for the named industry and worker group.";
   if (name.startsWith("average weekly earnings")) return "Average weekly pay for the named industry and worker group.";
   if (s.group?.includes("Weekly earnings distribution")) return "Usual weekly pay for full-time wage and salary workers; statistic shown in the name.";
@@ -927,7 +935,7 @@ function briefSeriesDefinition(s, rate) {
   // CPI-U puts the component after the common U.S. city average heading.
   if (brief.startsWith("BLS CPI-U, U.S. city average. "))
     brief=brief.split(" Monthly and annualized rates")[0].trim();
-  else brief=brief.split(/(?<=[.!?])(?<!\bU\.S\.)\s/)[0].trim();
+  else brief=brief.split(/(?<=[.!?])(?<!\bU\.S\.)(?<!\bSt\.)\s/)[0].trim();
   return brief.length <= 180 && brief ? brief : "Published measure for the named category. Full name and source are available below.";
 }
 function closeDefinitions(restoreFocus=false) {
@@ -965,8 +973,11 @@ function definitionButton(s, text, row, columns, context, rate) {
     const meta=document.createElement("div");meta.className="definition-meta";
     const full=document.createElement("details"),summary=document.createElement("summary"),name=document.createElement("p");
     full.className="definition-fullname";summary.textContent="Full name";name.textContent=s.provider_name || s.name;full.append(summary,name);meta.append(full);
-    const url=seriesSourceWebsite(s,data,rate);
-    if (url) {const a=document.createElement("a");a.textContent="Source ↗";a.href=url;a.target="_blank";a.rel="noopener noreferrer";meta.append(a);}
+    const url=seriesSourceWebsite(s,data,rate),ppi=fredSeriesUrl(s.deflator_code);
+    for (const [label,href] of [[ppi ? "Nominal source" : "Source",url],["PPI",ppi]]) {
+      if (!href) continue;
+      const a=document.createElement("a");a.textContent=label+" ↗";a.href=href;a.target="_blank";a.rel="noopener noreferrer";meta.append(a);
+    }
     // Daily EIA heatmap previews share IDs with different monthly World Bank series.
     if (context==="heatmap" && !data.heatmap_oil?.includes(s)) {
       const growth=selectedSeriesRate(s,rate);
@@ -1473,8 +1484,16 @@ const cpiFredAliases = new Map([
   ["cpi_food",["CPIUFDSL","CPIUFDNS"]],
   ["cpi_energy",["CPIENGSL","CPIENGNS"]],
 ]);
+function fredSeriesUrl(code) {
+  return /^[A-Z0-9]+$/.test(code || "") ? "https://fred.stlouisfed.org/series/"+code : null;
+}
 function seriesSourceWebsite(series,snapshot,rate="year") {
   const key=sourceReleaseKey(series);
+  // A release covers multiple sectors or measures. Link to the row's exact series.
+  if (series.nominal_code || key==="Census · Manufacturing" || key==="Census · Durable goods" || key==="BLS · Labor productivity") {
+    const url=fredSeriesUrl(series.nominal_code || series.code);
+    if (url) return url;
+  }
   if (key==="BLS via FRED" && series.family==="CPI") {
     const codes=cpiFredAliases.get(series.id) || series.code?.split(/\s*\/\s*/);
     if (codes?.length===2 && codes.every(code=>/^[A-Z0-9]+$/.test(code))) {
@@ -4161,7 +4180,7 @@ function draw() {
     builder.hidden=true;
   if (builder && !builder.hidden && !builder.busy) builder.syncRate?.();
   if (chartGenie && $("labor-outcomes") && !$("labor-outcomes").hidden &&
-      (briefingView || scatterView || treasuryCurveQuery || recessionQuery ||
+      (briefingView || scatterView ||
        selected.join()!==$("labor-outcomes").dataset.ids)) $("labor-outcomes").hidden=true;
   const menu=chartGenie && $("contribution-basket");
   if (menu) updateContributionMenu(menu);
@@ -5155,6 +5174,7 @@ function renderHeatmap() {
           direction = !Number.isFinite(value) || stats.mean === null ? "" : value > stats.mean ? "; above pre-pandemic average" : value < stats.mean ? "; below pre-pandemic average" : "; at pre-pandemic average",
           deviation = (ranked || spendingView) && Number.isFinite(score) ? `; ${score > 0 ? "+" : ""}${score.toFixed(1)} standard deviations` : "",
           rateLabel = monthlyBreadth ? "Share (%) based on annualized one-month inflation" :
+            s.id==="ismi" ? "Momentum index · share" :
             oil ? oilRateLabel(s,rate,current,average,date) :
             rate==="monthly" ? "Month-over-month change" : seriesRateLabel(s,rate),
           description = average ? `${displaySeriesName(s)}: ${reference}; ${rateLabel}.`
@@ -5597,14 +5617,17 @@ function positionPicker() {
   const above = box.top - top - 16;
   const panel = $("series-picker").querySelector(".series-panel");
   const compact = window.innerWidth <= 640;
-  const required=compact ? 0 : panel.querySelector(".picker-top").offsetHeight+panel.querySelector(".picker-footer").offsetHeight+220;
-  const roomy = compact || Math.max(below,above) < required;
+  const short = height <= 520;
+  panel.style.setProperty("--picker-viewport", height+"px");
+  panel.classList.toggle("picker-short", short);
+  const required=compact || short ? 0 : panel.querySelector(".picker-top").offsetHeight+panel.querySelector(".picker-footer").offsetHeight+220;
+  const roomy = compact || short || Math.max(below,above) < required;
   if (roomy) {
     const available=Math.min(640,height-24);
     panel.style.position="fixed";
     panel.style.top=top+Math.max(12,(height-available)/2)+"px";
     panel.style.bottom="auto";
-    panel.style.left=compact ? "12px" : Math.max(12,Math.min(box.left,window.innerWidth-452))+"px";
+    panel.style.left=compact ? "12px" : Math.max(12,Math.min(box.left,window.innerWidth-panel.offsetWidth-12))+"px";
     panel.style.maxHeight=available+"px";
     return;
   }
@@ -5847,6 +5870,8 @@ function pngUnitLabel(unit) {
     per_1000:"per 1,000",thousands:"thousands",millions:"millions","percent change at annual rate":"% ann."}[unit?.toLowerCase()] || unit;
 }
 function pngAnalysisUnits(command,dataset) {
+  if (command.sourceUnit==="billions" && command.kind==="subtract" && command.ids.includes("potential_gdp"))
+    return {unit:"Billions of chained 2017 dollars"};
   // Nested transformations use the basis of their input, even after changing the original chart's rate.
   if (command.kind==="periodGrowth") return {unit:"%",horizon:command.window===undefined
     ? {year:"y/y",month:"m/m",quarter:"q/q"}[command.growth]
@@ -8460,6 +8485,7 @@ function chartAnalysisDatasets(datasets, visible, items, rate) {
     const pointRadius=type==="line" ? linePointRadii(values,spanGaps) : 0;
     return [{
       ...original,label,type,
+      ...(command.kind==="subtract" && unit==="billions" ? {economicRate:"level"} : {}),
       sfAverage:["rolling","centered","ema","rollingMedian"].includes(command.kind),
       order:isBasketLine(command) && type==="line" && style?.line==="dashed" ? -1 : Number(type==="bar"),isAnalysis:true,analysisIndex:i,isBls:false,unit:relativePercent?"pp":unit,
       ...(command.kind==="residualized" ? {directLabel:label} : {}),
@@ -9342,8 +9368,17 @@ async function addChartSeries(command,input) {
   if (data!==snapshot) return {error:"The data just updated. Run the command again."};
   const quarterly=requested.some(({series})=>series.frequency==="Quarterly") || quarterlyChart();
   const stackRate=scope==="gdp" ? "three" : scope ? selectedSeriesRate(stack[0],"series") : undefined;
-  const rates=requested.map(match=>chartOverlayRate({...match,rate:command.seriesRates?.[match.series.id] || match.rate},
-    stackRate,quarterly,snapshot));
+  const builder=chartGenie && $("inflation-builder");
+  const basket=builder && !builder.hidden && !builder.busy && builder.matchesPlot?.();
+  const rates=requested.map(match=>{
+    const {series}=match;
+    const explicit=command.seriesRates?.[series.id] || match.rate || (basket ? command.rate : undefined);
+    // Only an unqualified price comparison follows the custom inflation menu.
+    const follows=basket && !explicit && !quarterly && !series.contribution_scope &&
+      (inflationBasketOf(series) || ["PCE","CPI"].includes(series.family));
+    const rate=follows ? $("basket-rate").value : explicit;
+    return {...chartOverlayRate({...match,rate},stackRate,quarterly,snapshot),follows};
+  });
   const unsupported=rates.find(choice=>choice.error);
   if (unsupported) return unsupported;
   const period=command.period || (command.months && recentCommandPeriod(command.months));
@@ -9353,6 +9388,10 @@ async function addChartSeries(command,input) {
     return {error:"That range is outside the available chart dates."};
   if (!await changeSelection(next)) return {error:"Could not add the requested series."};
   for (const [i,id] of ids.entries()) {
+    if (basket) {
+      if (rates[i].follows) builder.linkedRates.add(id);
+      else builder.linkedRates.delete(id);
+    }
     if (command.type) applyChartOverlay(id,command.type,rates[i].resolved,total);
     else if (rates[i].resolved) chartRates[id]=rates[i].resolved;
   }
@@ -10702,6 +10741,32 @@ async function subtractPlottedLines(operands) {
   return reply;
 }
 
+// Resolve both maturities together before a whole-name lookup can reverse a quoted spread.
+function catalogSubtraction(command,input) {
+  // A published spread is only a match in its published order. Resolve a reversed catalog hit by tenor.
+  if (command?.action==="catalogQuestion" && /^\[treasury_\d+y_\d+[ym]\]$/.test(command.series)) {
+    const names=input.replace(/^(?:show|plot|chart|graph)(?: me)? /i,"").split(/ +minus +/i);
+    if (names.length!==2) return;
+    const dates=ChartAnalystRequests.window(input);
+    command={action:"namedGap",series:names[0],other:dates ? names[1].replace(/ (?:since|from|between|for|over) .+$/i,"") : names[1],...dates};
+  }
+  if (command?.action!=="namedGap" && !(command?.action==="overlay" && command.kind==="subtract")) return;
+  const operands=[command.series,command.other];
+  if (!operands.every(Boolean)) return;
+  const numbers={one:1,two:2,three:3,five:5,six:6,ten:10,twenty:20,thirty:30};
+  const maturities=operands.map(name=>{
+    const term=name.toLowerCase().match(/^(?:the )?(?:treasury )?(\d{1,2}|[a-z]+)[ -]?(years?|yrs?|y|months?|mos?|m)(?: treasury)?(?: (?:notes?|bills?|bonds?))?(?: (?:yields?|rates?|spread))?$/);
+    if (!term) return;
+    const id="treasury_"+(numbers[term[1]] || term[1])+term[2][0];
+    if (data.series.some(s=>s.id===id)) return "["+id+"]";
+  });
+  if (maturities.every(Boolean))
+    return {...command,action:"namedGap",series:maturities[0],other:maturities[1]};
+  // "Subtract X from Y" uses the same level conversion as "Y minus X".
+  if (operands.some(name=>/\bpotential\b/i.test(name)) &&
+      operands.every(name=>/\b(?:gdp|gross domestic product)\b/i.test(name)))
+    return {...command,action:"namedGap"};
+}
 async function showGap(command) {
   const snapshot=data;
   const named=command.action==="namedGap";
@@ -10725,8 +10790,27 @@ async function showGap(command) {
   if (snapshot!==data) return {error:"The data just updated. Run the command again."};
   const quarterly=inputs.some(input=>input.series.frequency==="Quarterly");
   const items=inputs.map(({series})=>quarterly ? asQuarterlySeries(series,snapshot.dates) : series);
+  if (ids.includes("potential_gdp") && ids.some(id=>id==="nominal_gdp" || id==="real_gdp_per_capita"))
+    return {error:"Potential GDP is a real aggregate. Use real GDP for a comparable level.",keepChart:true,clarification:true};
+  const realGap=ids.includes("real_gdp") && ids.includes("potential_gdp");
+  if (realGap) {
+    // BEA publishes the level in millions. The CBO series is already in billions.
+    const actual=items[ids.indexOf("real_gdp")],potential=items[ids.indexOf("potential_gdp")];
+    const rates=[command.rate,...inputs.map((input,i)=>named ? input.rate : selectedSeriesRate(items[i],"series"))];
+    if (rates.some(rate=>rate && rate!=="level" && rate!=="reported") ||
+        [command.series,command.other].some(name=>/\b(?:growth|change)\b/i.test(name)))
+      return {error:"Potential GDP is available in levels. Try real GDP minus potential GDP to compare levels.",clarification:true,keepChart:true};
+    if (!/^Millions of chained \(2017\) dollars/i.test(actual.level_unit) ||
+        !/^Billions of chained 2017 dollars/i.test(potential.horizon) ||
+        !actual.levels?.some(Number.isFinite) || !potential.rates.reported?.some(Number.isFinite))
+      return {error:"I couldn't verify matching real GDP and potential GDP levels.",keepChart:true};
+  }
   const sourceRates=[];
   for (const [i,item] of items.entries()) {
+    if (realGap) {
+      sourceRates.push(item.id==="real_gdp" ? "level" : "reported");
+      continue;
+    }
     const desired=inputs[i].rate;
     const rate=desired ? commandRateChoice(item,desired) : selectedSeriesRate(item,"series");
     if (!rate) return {error:legendSeriesName(item)+" does not offer that rate in this view."};
@@ -10738,8 +10822,8 @@ async function showGap(command) {
   const period=command.months
     ? [snapshot.dates[Math.max(0,endIndex-command.months+1)],commonEnd] : command.period;
   const gap={kind:"subtract",ids,quarterly,sourceRates,period,selectedGap:true,
-    sourceUnit:units[0]!==units[1] ? "difference" : units[0]==="percent" ? "pp" : units[0],
-    projections:items.map(item=>chartValueProjection(item,"series"))};
+    sourceUnit:realGap ? "billions" : units[0]!==units[1] ? "difference" : units[0]==="percent" ? "pp" : units[0],
+    projections:items.map(item=>realGap ? {divisor:item.id==="real_gdp" ? 1000 : 1,normalized:false} : chartValueProjection(item,"series"))};
   const derived=deriveChartValues(gap,items,"series");
   if (!derived?.values.some(Number.isFinite)) return {error:"The two series have no overlapping values in that range."};
   gap.label=analysisLabel(gap,items.map(legendSeriesName),period);
@@ -11391,6 +11475,14 @@ function withPathDates(base,dates) {
   const {months,days,asOf}=comparisons[0];
   const styles={...base.styles};
   for (const key of comparisonKeys) if (!used.has(key)) delete styles[key];
+  // A replacement inherits the slot's styling, but removing a date only hides that date.
+  const previous=pathDates(base);
+  for (const spec of comparisons) {
+    if (!styles[spec.key]?.hidden) continue;
+    const old=previous.find(d=>d.key===spec.key);
+    if (!old || ["asOf","days","months"].some(k=>old[k]!==spec[k]))
+      styles[spec.key]={...styles[spec.key],hidden:false};
+  }
   return {...base,mode:"impliedPath",history:false,futures:false,months:months??1,days,asOf,comparisons,styles};
 }
 async function pathCommand(input,prepared) {
@@ -11956,10 +12048,8 @@ function recordChartEdit(before) {
 function chartHistoryState() {
   const view=chartViewSnapshot();
   if (typeof chartGenie==="undefined" || !chartGenie) return view;
-  const flow=$("job-flows"), labor=$("labor-outcomes"), basket=$("inflation-builder");
+  const basket=$("inflation-builder");
   return {...view,automaticRange,briefing:briefingView?.command,
-    flow:flow && !flow.hidden ? {codes:flow.codes,measure:flow.dataset.measure} : undefined,
-    labor:labor && !labor.hidden ? {...labor.dataset,codes:laborStatePicker().codes} : undefined,
     basket:basket && !basket.hidden ? basket.historyState?.() : undefined};
 }
 function historyCommand(text) {
@@ -12109,12 +12199,8 @@ async function restoreChartEdit(previous) {
         : await executeBriefing(b,await briefingModule());
       if (reply.error) return reply;
     }
-    if (previous.flow) {
-      const reply=await jobFlowsPreset(previous.flow.codes,previous.flow.measure,{controlsOnly:true});
-      if (reply.error) return reply;
-    } else $("job-flows").hidden=true;
-    if (previous.labor) await laborOutcomesPreset(false,null,previous.labor);
-    else $("labor-outcomes").hidden=true;
+    const controls=await restoreLaborControls(previous);
+    if (controls.error) return controls;
     automaticRange=previous.automaticRange || null;
   }
   for (const [target,source] of [[chartRates,previous.rates],[chartAxes,previous.axes],
@@ -13587,9 +13673,15 @@ async function restoreOpenChartGenieView(saved) {
     if (briefing?.kind==="unemploymentHistogram") {
       await chicagoLaborRequest("Chicago Fed unemployment histogram "+briefing.edition+" "+briefing.date,
         {restoreStyle:true});
-    } else if (["headline","components","labor","spfOutlook","waterfall"].includes(briefing?.kind)) {
-      await executeBriefing(briefing,await briefingModule());
-    } else if (curve?.mode==="impliedPath" || ["nominal","real","both","breakeven"].includes(curve?.mode) && Array.isArray(curve.dates)) {
+    } else if (["headline","components","labor","spfOutlook","waterfall","oilCurve"].includes(briefing?.kind)) {
+      const reply=await executeBriefing(briefing,await briefingModule());
+      if (briefing.kind==="oilCurve" && !curve && !recession)
+        document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message;
+    } else if (saved.flow || saved.labor) {
+      const controls=await restoreLaborControls(saved);
+      if (!controls.error) draw();
+    }
+    if (curve?.mode==="impliedPath" || ["nominal","real","both","breakeven"].includes(curve?.mode) && Array.isArray(curve.dates)) {
       await showTreasuryCurve(curve);
     } else if (typeof recession==="string" && recession.length<=600) {
       const command=await interpretChartGenie(recession);
@@ -14197,6 +14289,18 @@ async function inflationBandsPreset(reset,range) {
   } finally {index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=false;}
 }
 
+async function restoreLaborControls({flow,labor}) {
+  if (flow && ["rate","count"].includes(flow.measure) && Array.isArray(flow.codes)) {
+    const reply=await jobFlowsPreset(flow.codes,flow.measure,{controlsOnly:true});
+    if (reply.error) return reply;
+  } else $("job-flows").hidden=true;
+  if (labor && Array.isArray(labor.codes) && labor.codes.length>=1 && labor.codes.length<=5 &&
+      labor.codes.every(code=>Object.hasOwn(usStateNames(),code)) &&
+      ["measure","compare"].every(key=>Array.from($("labor-"+key).options).some(o=>o.value===labor[key])))
+    await laborOutcomesPreset(false,null,labor);
+  else $("labor-outcomes").hidden=true;
+  return {};
+}
 function jobFlowCaption(codes) {
   return codes.map(c=>flowStatuses[c[0]]+" → "+flowStatuses[c[1]]).join(" · ");
 }
@@ -14204,8 +14308,9 @@ function syncJobFlows() {
   const panel=$("job-flows");
   if (!panel || panel.hidden) return;
   const codes=selected.map(id=>panel.flowCodes.get(id));
-  const active=!briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery && codes.every(Boolean);
-  if (active && codes.join()!==panel.codes?.join())
+  // Auxiliary charts cover the primary controls via CSS. Keep them ready for Close.
+  const active=!briefingView && !scatterView && codes.every(Boolean);
+  if (active && !treasuryCurveQuery && !recessionQuery && codes.join()!==panel.codes?.join())
     document.querySelector(".chart-commands .command-result").textContent=jobFlowCaption(codes);
   if (!active || !codes.length) {
     panel.hidden=true;
@@ -14551,8 +14656,10 @@ async function customInflationPreset() {
     }
   };
   let basketBase;
-  panel.historyState=()=>({family,change,sets,basketBase,original:original.checked});
+  panel.linkedRates=new Set();
+  panel.historyState=()=>({family,change,sets,basketBase,original:original.checked,linkedRates:[...panel.linkedRates]});
   panel.restoreHistory=saved=>{
+    panel.linkedRates=new Set(saved.linkedRates);
     index.value=family=saved.family;
     rate.value=change=saved.change;
     original.checked=saved.original;
@@ -14579,6 +14686,13 @@ async function customInflationPreset() {
       const range=initial ? null : chartViewSnapshot().range;
       // Basket commands rebuild the chart. Keep series added through Run.
       const extras=initial ? [] : selected.filter(id=>id!==basketBase);
+      const linked=seriesWithIds(extras).filter(s=>panel.linkedRates.has(s.id) && chartRates[s.id]===change);
+      const unavailable=linked.find(s=>!commandRateChoice(s,frequency,false));
+      if (unavailable) {
+        reply={error:legendSeriesName(unavailable)+" does not offer that rate.",keepChart:true};
+        message(reply.error);
+        return reply;
+      }
       const settings=[chartRates,chartStyles,chartAxes].map(map=>
         [map,extras.filter(id=>Object.hasOwn(map,id)).map(id=>[id,map[id]])]);
       const reference=original.checked && ids.length ? await prepareOriginal(target,frequency) : null;
@@ -14608,6 +14722,7 @@ async function customInflationPreset() {
         if (extras.length) {
           for (const [map,entries] of settings)
             for (const [id,value] of entries) if (id!==base) map[id]=value;
+          for (const item of linked) chartRates[item.id]=frequency;
           applySelection([...new Set([...selected,...extras])],{preserveDateRange:true,deferRender:true});
         }
         if (range || reference || extras.length) {
@@ -15358,6 +15473,19 @@ function plottedReading({date,extreme}) {
   return label+readings.join(" · ");
 }
 
+// A curve or recession comparison can cover an existing time series. Keep
+// edits to that series out of its history until the user returns to it.
+function hiddenSeriesEdit(command,input) {
+  if (!command || (!treasuryCurveQuery && !recessionQuery)) return;
+  const {action,operation}=command;
+  const needsSeries=action==="guidedChart" ?
+    ["levels","rates","real","addTen","gap"].includes(operation) || (operation==="points" && !command.id) :
+    ["select","addChartSeries","styleAll","rateAll","recessions","deselect","stackPlotted","selectedGap",
+      "selectedAverages","residualize","seriesLabelMode","color","linePattern"].includes(action) ||
+    action==="range" && !command.series || action==="style" && ChartCommands.chartRequestIntent(command,input)!=="replace";
+  if (needsSeries) return {error:"That edit needs a time series. Close the "+(treasuryCurveQuery?"curve":"comparison")+" first.",
+    keepChart:true,noSuggestions:true};
+}
 async function dispatchChartRequest(input,prepared) {
   if (chartGenie && data && typeof input==="string" && input && !prepared?.analysis && !prepared?.addToChart) {
     const plan=economicChartRequest(input) || (/spf|professional forecasters|05yf05|5yr/i.test(input) && spfHistoryRequest(input));
@@ -15402,6 +15530,8 @@ async function dispatchChartRequest(input,prepared) {
         !briefingView && /^(?:1|12) month change$/i.test(input))
       prepared={action:"guidedChart",operation:"points",window:parseInt(input,10)};
     if (prepared?.action==="guidedChart") {
+      const blocked=hiddenSeriesEdit(prepared,input);
+      if (blocked) return blocked;
       const before=captureChartEdit();
       const reply=await guidedChart(prepared,input);
       if (!reply.error && !reply.keepChart && (treasuryCurveQuery || recessionQuery) &&
@@ -15596,6 +15726,12 @@ async function readChartCommand(input,prepared) {
         !/\b(?:payrolls?|employment|jobs?|adjusted)\b/i.test(input))
       return {error:"I didn’t recognize that request.",keepChart:true};
     if (measure?.selected) {input=measure.selected; prepared=undefined;}
+    if (/\b(?:minus|subtract|less|difference|gap)\b|\s[-\u2212]\s/i.test(input) &&
+        /\b(?:potential|treasury|years?|months?)\b|\b\d{1,2}[ -]?(?:y|yr|m|mo)s?\b/i.test(input)) {
+      const parsed=prepared || await interpretChartGenie(input.replace(/\s+[-\u2212]\s+/g," minus "));
+      const subtraction=catalogSubtraction(parsed,input);
+      if (subtraction) return runChartCommandOnce("",subtraction);
+    }
     // Resolve just the GDP operand before a catalog alias can strip its rate or "from Q1 ..." window.
     if (/\b(?:gdp|gross domestic product)\b/i.test(input)) {
       const parsed=prepared || await interpretChartGenie(input);
@@ -15697,6 +15833,11 @@ async function runChartCommandOnce(input,prepared) {
   if (undo) return undoChartEdit();
   if (chartGenie && /^(?:reset|clear|start over|start again)(?: (?:the |this |my )?(?:chart|graph|view))?[.!?]*$/i.test(input.trim()))
     return resetChartView();
+  if (chartGenie && (treasuryCurveQuery || recessionQuery) && !chartLabel) {
+    if (prepared===undefined) prepared=await interpretChartGenie(input);
+    const blocked=hiddenSeriesEdit(prepared,input);
+    if (blocked) return blocked;
+  }
   const residual=chartGenie && (prepared?.action==="residualize" ? prepared : residualizationRequest(input));
   if (residual) {
     const before=captureChartEdit();
@@ -15763,6 +15904,8 @@ async function runChartCommandOnce(input,prepared) {
     participationFollowup || tradeFollowup || tradeAddition || contextualAddition(input) ||
     (prepared!==undefined ? prepared : await interpretChartGenie(input));
   if (command?.action==="undoChart" || /^undo (?:that|the last) (?:change|switch|removal)[.!?]*$/i.test(input.trim())) return undoChartEdit();
+  const blocked=hiddenSeriesEdit(command,input);
+  if (blocked) return blocked;
   const before=chartEditDepth ? null : leavingBriefing || captureChartEdit();
   chartEditDepth++;
   let outcome;
@@ -16008,7 +16151,14 @@ async function executeSubmittedChartCommand(input,prepared) {
     // Keep a date window the grammar did not attach to the index request.
     const dated=parsedCommand.period || parsedCommand.months || parsedCommand.years || parsedCommand.month ||
       parsedCommand.fullHistory || typeof ChartAnalystRequests==="undefined";
-    const stockCommand=dated ? parsedCommand : {...parsedCommand,...ChartAnalystRequests.window(input)};
+    // A single calendar year or month has two closed endpoints, unlike "since 2008".
+    const span=!dated && ChartAnalystRequests.window(input);
+    const dates=!dated && !span && [...input.matchAll(/\b(?:in|during|for) +(?:(?:the )?(?:calendar )?year +)?((?:[a-z]{3,9}\.? +)?(?:19|20)\d\d)\b/gi)];
+    if (dates?.length>1)
+      return {error:"Which single period should I use for the stock indexes?",clarification:true,keepChart:true};
+    const stamp=dates?.[0]?.[1];
+    const period=stamp && ChartCommands.bounds([stamp,stamp]);
+    const stockCommand=dated ? parsedCommand : {...parsedCommand,...(period ? {period} : span)};
     const requested=stockCommand.macro || [];
     const items=stockCommand.add ? chartSeries() : requested.map(id=>data.series.find(s=>s.id===id)).filter(Boolean);
     const context=items.map(item=>({
@@ -16618,7 +16768,7 @@ async function executeChartCommand(input,prepared,proof={}) {
   if (command.period) {
     const [first,last]=command.period;
     if (!first && !last && command.kind==="relative") command.historicalAverage=true;
-    const replacingDatedSeries=first && !command.keepEnd && ["compare","range"].includes(command.action) && command.series;
+    const replacingDatedSeries=first && !command.keepEnd && ["compare","range","namedGap"].includes(command.action) && command.series;
     const end=last || (command.keepEnd || command.datedTrend ? $("end").value : first && !replacingDatedSeries ? latest() : data.dates.at(-1));
     const displayWindow=chartGenie && !command.keepEnd && !command.datedTrend &&
       ["range","compare","briefingChart","catalogQuestion"].includes(command.action);

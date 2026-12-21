@@ -1,3 +1,9 @@
+// Compare against the last applied annual forecast, which can differ from the SEP.
+export function annualDraft(fields, applied, number) {
+  const values = Array.from(fields, x => number(x.value.replace(",", ".")));
+  return { values, pending: !applied || values.some((v, i) => v !== applied[i]) };
+}
+
 // Presentation and import state are scoped to one open calculator.
 export function setup(root, base, sep, { number, quarter, readQuarter }) {
   const $ = (s) => root.querySelector(s);
@@ -65,9 +71,10 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   }
   $("#yearly").onclick = () => showAnnual(true);
   $("#quarterly").onclick = () => showAnnual(false);
-  let pendingAnnual = false;
+  let appliedAnnual;
+  const annualState = () => annualDraft(root.querySelectorAll("#years input"), appliedAnnual, number);
+  const markAnnualEdit = x => x.classList.toggle("edited", number(x.value.replace(",", ".")) !== Number(x.defaultValue));
   function resetAnnual() {
-    pendingAnnual = false;
     $("#years").innerHTML = defaults.years
       .map(
         (y, i) =>
@@ -91,13 +98,13 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
           "</div>",
       )
       .join("");
+    appliedAnnual = annualState().values;
     $("#source").textContent = vintage;
     $("#err").hidden = true;
     for (const x of root.querySelectorAll("#years input")) {
       x.onfocus = () => x.select();
       x.oninput = () => {
-        pendingAnnual = true;
-        x.classList.toggle("edited", x.value !== x.defaultValue);
+        markAnnualEdit(x);
         $("#source").textContent = $("#years .edited") ? "Edited from " + vintage : vintage;
         $("#err").hidden = true;
       };
@@ -106,7 +113,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   resetAnnual();
   $("#restore").onclick = () => {
     resetAnnual();
-    pendingAnnual = true;
+    appliedAnnual = null; // An explicit reset also replaces quarterly edits on Apply.
   };
   $("#ok-load-sep").addEventListener("click", resetAnnual);
   let modified = false;
@@ -115,10 +122,11 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
   $("#ok-load-sep").addEventListener("click", () => (modified = false));
   $("#apply").onclick = () => {
     const data = structuredClone(defaults);
+    const { values, pending } = annualState();
     for (const [i, y] of data.years.entries())
       for (const k of ["g", "u"]) {
         const x = $("#" + k + i),
-          v = number(x.value.replace(",", "."));
+          v = values[2 * i + (k === "g" ? 0 : 1)];
         if (!Number.isFinite(v) || (k === "g" ? v <= -100 : v < 0 || v > 100)) {
           $("#err").hidden = false;
           $("#err").textContent =
@@ -131,16 +139,12 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
         }
         data[k === "g" ? "growth" : "unemployment"][i] = v;
       }
-    if (modified && !pendingAnnual) {
+    if (!pending) {
+      if (!modified) model.yearEnd();
       showAnnual(false);
       return;
     }
     if (modified && !confirm("Replace your quarterly entries with this annual forecast?")) return;
-    if (!pendingAnnual && !modified) {
-      model.yearEnd();
-      showAnnual(false);
-      return;
-    }
     if (!$("#years .edited")) {
       $("#ok-load-sep").click();
       model.yearEnd();
@@ -152,7 +156,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
         return;
       }
     }
-    pendingAnnual = false;
+    appliedAnnual = values;
     modified = false;
     showAnnual(false);
   };
@@ -491,7 +495,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
         warnings.add(
           "Annual entries are a separate draft. Applying them later will replace quarterly edits after confirmation.",
         );
-      if (!annual && pendingAnnual) fail("Review your pending annual edits before importing quarters.");
+      if (!annual && annualState().pending) fail("Review your pending annual edits before importing quarters.");
       by("summary").textContent =
         result.length +
         " " +
@@ -856,7 +860,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     return JSON.stringify({
       s: model.snapshot(),
       annual: [...by("years").querySelectorAll("input")].map((x) => x.value),
-      pendingAnnual,
+      appliedAnnual,
       modified,
     });
   }
@@ -900,10 +904,13 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
       resetAnnual();
       [...by("years").querySelectorAll("input")].forEach((x, i) => {
         x.value = snap.annual[i];
-        x.classList.toggle("edited", x.value !== x.defaultValue);
+        markAnnualEdit(x);
       });
       if ($("#years .edited")) by("source").textContent = "Edited from " + vintage;
-      pendingAnnual = snap.pendingAnnual;
+      // Older drafts stored only a pending flag. Keep any unapplied edits.
+      appliedAnnual = snap.appliedAnnual === undefined
+        ? (snap.pendingAnnual ? null : annualState().values)
+        : snap.appliedAnnual;
       modified = snap.modified;
       previous = capture();
       lastEdit = null;
@@ -949,7 +956,7 @@ export function setup(root, base, sep, { number, quarter, readQuarter }) {
     if (old) {
       recover(old);
       by("saved").textContent = "Draft restored";
-      if (!pendingAnnual && (modified || model.snapshot().balanced)) showAnnual(false);
+      if (!annualState().pending && (modified || model.snapshot().balanced)) showAnnual(false);
       say("Restored your local forecast");
     }
   } catch {

@@ -99,6 +99,9 @@ for (const key of Object.keys(measures)) {
     near(net(m.path.at(-1)),endpoint);
     near(m.line.at(-1),endpoint);
     near(m.line[m.now],data.published.at(-1));
+    near(m.delta,endpoint-data.published.at(-1));
+    near(m.changes.reduce((a,b)=>a+b,0)+m.adjustment,m.delta);
+    if (m.shares) near(m.shares.reduce((a,b)=>a+b,0),100);
     near(net(m.benchmark),2);
     near(net(m.goal),endpoint);
     assert.deepEqual(m.mix,endpoint>2+1e-10?m.goal:reference);
@@ -118,6 +121,17 @@ for (const key of Object.keys(measures)) {
     tested++;
   }
 }
+// The weighted basket declines while the published index rises.
+const example={...inputs(snapshot,"headline",weights),published:[3.844589],
+  history:[[2.346638,3.298184,3.637933,1.917907,22.454766]]};
+const rising=calculate(example,{targets:[2,4,3.6,2,21]});
+assert.equal(rising.line.at(-1).toFixed(2),"3.92");
+assert.equal(rising.adjustment.toFixed(2),"0.11");
+assert.ok(rising.delta>0 && rising.shares.at(-1)>100);
+near(rising.shares.reduce((a,b)=>a+b,0),100);
+near(rising.shares[1],100*example.weights[1]*(4-3.298184)/rising.delta);
+const flat=calculate({...example,published:[2.003]});
+assert.equal(flat.shares,null,"Matching displayed endpoints have no shares of change");
 assert.equal(inputs(snapshot,"cpi",{}),null);
 const find=id=>snapshot.series.find(r=>r.id===id);
 find("pce_nonhousing_services").rates.year[1]=null;

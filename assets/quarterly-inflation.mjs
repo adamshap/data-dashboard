@@ -100,6 +100,12 @@ const options=Object.entries(measures).map(([key,label])=>`<option value="${key}
 const referenceMonth=new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
 const referenceDate=estimate=>new Date(estimate?.period+"-01T00:00:00Z");
 
+export function monthlyReferenceRate(value,editable) {
+  const rate=format(value);
+  const canApply=Boolean(editable) && Number(rate)>-100;
+  return {rate:canApply?rate:format(value,1),canApply};
+}
+
 export function impliedMonthlyRates(nowcast,forecast) {
   if (![nowcast?.value,forecast?.value].every(value=>Number.isFinite(value) && value>-100)) return null;
   const second=referenceDate(nowcast),third=referenceDate(forecast);
@@ -269,10 +275,9 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       `Change the ${months[count]} m/m forecast to update ${affected}. Each month counts equally in ${label.slice(0,2)}.`;
   }
   function monthlyReference(month,value,units) {
-    const rate=format(value);
-    const label=`${referenceMonth.format(month)} · ${format(value,1)}${units}`;
     const field=get("rows").querySelector(`input[data-month="${month.toISOString().slice(0,7)}"]`);
-    const canApply=field && Number(rate)>-100;
+    const {rate,canApply}=monthlyReferenceRate(value,field);
+    const label=`${referenceMonth.format(month)} · ${rate}${units}`;
     const entry=document.createElement(canApply?"button":"span");
     entry.textContent=label;
     if (canApply) {

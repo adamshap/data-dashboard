@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
-import {calculate,quarter,parse,diagram,impliedMonthlyRates} from "../../assets/quarterly-inflation.mjs";
+import {calculate,quarter,parse,diagram,impliedMonthlyRates,monthlyReferenceRate} from "../../assets/quarterly-inflation.mjs";
 
+for (const [value,applied,reference] of [[-.051,"-0.05","-0.1"],[.021,"0.02","0.0"],[.4,"0.40","0.4"]]) {
+  assert.deepEqual(monthlyReferenceRate(value,true),{rate:applied,canApply:true});
+  assert.deepEqual(monthlyReferenceRate(value,false),{rate:reference,canApply:false});
+}
+assert.equal(monthlyReferenceRate(-99.999,true).canApply,false);
 const dates=["2026-07","2026-08","2026-09","2026-10","2026-11","2026-12"];
 const levels=[130.148,130.505,130.929,131.312,131.7,132];
 const monthly=levels.map((v,i)=>i?100*(v/levels[i-1]-1):null);

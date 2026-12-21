@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
+import {annualDraft} from "../../assets/okun-entry.mjs";
 import {fit,balanceFit,pastedCells,pastedForecast,baseQuarters,remaining,publishedQuarters,startingGap,chartPath,sepBaseline,convertGap,gdpGrowthAdjustment} from "../../assets/okun.mjs";
+
+const draft=(growth,applied=[2.5,4.2])=>annualDraft([{value:growth},{value:"4.20"}],applied,Number);
+assert.equal(draft("2.50").pending,false);
+assert.equal(draft("2,50").pending,false);
+const edited=draft("3");
+assert.equal(edited.pending,true);
+assert.equal(draft("3.00",edited.values).pending,false);
+assert.equal(draft("2.5",edited.values).pending,true);
+assert.equal(draft("2.5",null).pending,true,"Explicit SEP reset must still apply");
 
 const close=(got,expected)=>assert.ok(Math.abs(got-expected)<1e-9,got+" != "+expected);
 for (const annualized of [false,true]) for (const beta of [.25,.5,.8]) {

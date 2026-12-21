@@ -1,4 +1,4 @@
-import {setup} from './okun-entry.mjs?v=2';
+import {setup} from './okun-entry.mjs?v=3';
 // A scenario lives only in the open calculator. Published rates come from
 // the dashboard, and no scenario inputs leave the browser.
 // Two monotone cubic segments join the starting, halfway and terminal values.
@@ -826,6 +826,8 @@ export function mount(container,snapshot,request,onClose) {
     get("reset-gap").textContent=defaultGap===null?"":"Restore BEA/CBO gap ("+fmt(defaultGap)+")";
   }
   function displayGap(beta) {
+    gap.setAttribute("aria-label",kind.value==="output"?"Output gap, percent":
+      "Unemployment gap, percentage points");
     // Keep the published value or last edit in its original units. Switching
     // the selector changes only the display, never the input to the model.
     const from=gapEdit?.kind??"output";
@@ -1159,8 +1161,6 @@ export function mount(container,snapshot,request,onClose) {
     renderRows();
   };
   kind.onchange=()=>{
-    gap.setAttribute("aria-label",kind.value==="output"?"Output gap, percent":
-      "Unemployment gap, percentage points");
     update();
     gap.focus();
   };

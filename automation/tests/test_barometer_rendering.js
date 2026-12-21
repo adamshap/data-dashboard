@@ -7,7 +7,11 @@ class Node {
  getAttribute(k){return this.attrs[k];}
  append(...nodes){this.children.push(...nodes);}
  replaceChildren(...nodes){this.children=nodes;}
- addEventListener(){}
+ events={};
+ addEventListener(type,listener){this.events[type]=listener;}
+ classList={toggle(){}};
+ after(...nodes){this.following=nodes;}
+ contains(node){return this.children.includes(node);}
  getBoundingClientRect(){return {left:0,top:80,width:600,height:280};}
  focus(){}
  querySelectorAll(){return [];}
@@ -25,9 +29,10 @@ const payload=kind=>kind==='gdp-year-forecast'?{
  value:4.1, consensus:4.5, predicted_surprise:-.4,
  benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,benchmark_source:{updated:'2026-11-01',vintage:'2026-02'},position:.6,
  history:[{date:'2010-01',value:.8,position:.2,benchmark:3.8,target_period:kind==='employment'?'2009-12':kind==='tightness'?'2010-04':kind==='gdp-forecast'?'2010Q2':'2010Q1'},
- {date:'2026-12',value:kind==='employment'?158.4:kind==='tightness'?1.12:4.1,position:.6,benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,target_period:kind==='employment'?'2026-11':kind==='tightness'?'2027-03':kind==='gdp-forecast'?'2027Q1':'2026Q4'}]});
+ ...(kind==='inflation-3'?[{date:'2010-02',value:1,position:.3},{date:'2026-08',value:2,position:.5},{date:'2026-11',value:3,position:.55}]:[]),
+ {date:'2026-12',value:kind==='employment'?158.4:kind==='tightness'?1.12:4.1,position:.6,benchmark:kind==='employment'?55.6:kind==='tightness'?1:3.8,target_period:kind==='inflation-3'?'2027-03':kind==='employment'?'2026-11':kind==='tightness'?'2027-03':kind==='gdp-forecast'?'2027Q1':'2026Q4'}]});
 const ready=[],polls=[],versions=[];
-const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll:()=>roots,createElementNS:()=>new Node(),addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready.push(fn);}},
+const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll:()=>roots,createElement:()=>new Node(),createElementNS:(_,tag)=>Object.assign(new Node(),{tag}),addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready.push(fn);}},
  window:{matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(event,fn){if(event.endsWith('-data-updated'))versions.push(fn);if(event==='forecast-revisions')polls.push(fn);}},setInterval(){},
  fetch:async url=>({ok:true,json:async()=>payload(url.startsWith('activity')?'activity':url.startsWith('gdp-forecast')?'gdp-forecast':url.startsWith('gdp-year-forecast')?'gdp-year-forecast':url.startsWith('wage')?'wage':url.startsWith('tightness')?'tightness':url.startsWith('employment')?'employment':url.startsWith('barometer-year')?'inflation-12':'inflation-3')})});
 (async()=>{
@@ -58,6 +63,40 @@ const ctx=vm.createContext({document:{visibilityState:"visible",querySelectorAll
   if(kinds[i]==='activity')assert.equal(root.querySelector('.barometer-reference').textContent,'3.8% potential growth');
  }
  assert.equal(new Set(gradients).size,roots.length,'Each history owns a distinct SVG gradient');
+ const card=roots[0], chart=card.querySelector('.barometer-history-chart');
+ assert.equal(chart.children.filter(n=>n.attrs.class==='barometer-history-line').length,2,'Break lines across missing months');
+ assert.equal(chart.children.filter(n=>n.attrs.class==='barometer-history-area').length,2,'Break shading at the same gaps');
+ assert.equal(chart.children.filter(n=>n.tag==='circle').length,1,'Retain an isolated month between gaps');
+ const tooltip=card.querySelector('.barometer-history-tooltip');
+ for(const [month,value] of [['Nov 2026','3.0%'],['Oct 2026','No estimate'],['Sep 2026','No estimate'],['Aug 2026','2.0%']]){
+  chart.onkeydown({key:'ArrowLeft',preventDefault(){}});
+  assert.equal(tooltip.querySelector('.barometer-tooltip-date').textContent,month);
+  assert.equal(tooltip.querySelector('.barometer-tooltip-value').textContent,value);
+ }
+ // Pin the prior revision, hide the plot, then ask the dial for its latest change.
+ const history=card.querySelector('.barometer-history'),dial=card.querySelector('.barometer-dial');
+ const [views,updates]=history.querySelector('summary').following;
+ const fetchReading=ctx.fetch;
+ ctx.fetch=async()=>({ok:true,json:async()=>({'headline/3':{
+  date:'2026-12',period:'2027-03',value:4.1,unit:'pp',drivers:[['Oil prices',-.1]],
+  updates:[['2026-12-14T18:00:00Z',4],['2026-12-15T18:00:00Z',4.2],['2026-12-18T18:00:00Z',4.1]]
+ }})});
+ history.open=true;
+ history.events.toggle();
+ await new Promise(resolve=>setImmediate(resolve));
+ ctx.fetch=fetchReading;
+ updates.children[0].onkeydown({key:'ArrowLeft',preventDefault(){}});
+ assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 15/);
+ views.children[1].onclick();
+ dial.events.click();
+ const movement=history.children.find(n=>n.className==='dial-movement');
+ assert.ok(movement.open);
+ assert.equal(movement.children[1].children[0].children[2].children[0].textContent,'Dec 18');
+ views.children[0].onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(updates.children[0].attrs['aria-valuetext'],/Dec 18/);
+ history.open=false;
+ history.events.toggle();
  assert.equal(versions.length,8);
  await Promise.all(versions.map(notify=>notify({detail:{version:"v1"}})));
  assert.equal(polls.length,6);
