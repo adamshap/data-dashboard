@@ -268,7 +268,7 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
     ? "Dates adjusted to available data: "+short(from)+" to "+short(to)+". " : "";
   const summary=notice+index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
     " "+lead.label+" had the largest shift ("+signedPoints(lead.delta)+" pp).");
-  return {kind:"waterfall",title:index+" inflation change · "+short(from)+" to "+short(to),
+  return {kind:"waterfall",title:"Inflation change by category · "+index+" · "+short(from)+" to "+short(to),
     subtitle:"12-month inflation (%) · Contributions to the change in percentage points",
     from,to,dates,dateLabels,bars,summary,change,
     note:"Supercore covers core services excluding "+(cpi?"shelter":"housing")+

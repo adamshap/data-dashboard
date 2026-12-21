@@ -747,6 +747,8 @@ def run_case(page, case, url, *, live=False):
         page.locator(".command-guide summary").click()
         if names := case.get("helpTabs"):
             tabs = page.locator(".command-guide").get_by_role("tab")
+            if page.locator(".command-guide-panel h3.sr-only").all_text_contents() != case["helpHeadings"]:
+                return "miss", "Missing accessible Help section headings", None
             if tabs.all_text_contents() != names or not page.evaluate("""()=>{
                 const rect=q=>document.querySelector(q).getBoundingClientRect();
                 const calc=rect("#menu-calculators summary"),help=rect(".command-guide summary");
@@ -1121,6 +1123,8 @@ def run_case(page, case, url, *, live=False):
         controls.locator("button[aria-label^='Remove']").last.click()
         page.wait_for_function("()=>chart.data.datasets.length===2", timeout=6000)
     if totals := case.get("checkWaterfall"):
+        if not page.locator("#briefing-title").inner_text().startswith(case["toolButton"]+" · "):
+            return "miss", "Inflation chart title should match the menu", None
         if page.locator("#waterfall-index").input_value() != "pce":
             return "miss", "Expected PCE on opening", None
         layout = "mobile" if page.viewport_size["width"] < 600 else "desktop"
