@@ -43,6 +43,7 @@
     <script src="assets/scatter-labels.js" defer></script>
     <script src="assets/scatter-chart.js" defer></script>
     <script src="assets/sf-fed-format.js" defer></script>
+    <script src="assets/stack-average.js?v=1" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
@@ -339,6 +340,23 @@
                 <option value="year" selected>y/y</option>
               </select>
             </label>
+            <div id="stack-average" hidden>
+              <label class="stack-check"><input id="stack-show" type="checkbox" /> Show average</label>
+              <div id="stack-dates" hidden>
+                <label>From<button type="button" id="stack-from" aria-haspopup="dialog" aria-expanded="false"></button></label>
+                <label>To<button type="button" id="stack-to" aria-haspopup="dialog" aria-expanded="false"></button></label>
+                <div id="stack-picker" role="dialog" aria-label="Average period" hidden>
+                  <div class="stack-year">
+                    <button type="button" aria-label="Previous year">‹</button>
+                    <select aria-label="Year"></select>
+                    <button type="button" aria-label="Next year">›</button>
+                  </div>
+                  <div class="stack-months"></div>
+                  <button type="button" id="stack-reset">Reset to 2016–2019</button>
+                </div>
+              </div>
+              <span id="stack-notice" role="status" hidden></span>
+            </div>
         </div>
         <p class="chart-pending" role="status">Loading chart…</p>
         <div class="toolbar">
@@ -477,6 +495,7 @@
             role="img"
             aria-label="Selected economic series over time. Exact chart values are available in the CSV download."
           ></canvas>
+          <div id="stack-readings" hidden></div>
           <div id="chart-tooltip" class="chart-tooltip" hidden></div>
         </div>
         <div class="date-slider" id="date-slider" role="group" aria-label="Chart date range slider" hidden>

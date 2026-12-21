@@ -192,6 +192,8 @@ if(savedView) {
   for (const key of ["title","x","y","right","seriesLabels"]) {
     if (typeof savedView.chartText?.[key]==="string") chartText[key]=savedView.chartText[key].slice(0,120);
   }
+  if (chartGenie && typeof StackAverage!=="undefined" && StackAverage.valid(savedView.chartText?.stackAverage))
+    chartText.stackAverage=savedView.chartText.stackAverage;
   if (savedView.chartText?.signColors===true) chartText.signColors=true;
   if (chartGenie && savedView.chartText?.sfFed===true && typeof SFFedFormat!=="undefined") {
     chartText.sfFed=true;
@@ -4228,6 +4230,27 @@ function updateContributionMenu(menu) {
     }
   };
 }
+function syncStackAverage(datasets,items,rate,dates) {
+  const bars=datasets.filter(d=>d.stack==="contributions");
+  const bands=!$("inflation-bands").hidden && $("band-view").value==="bands";
+  const categories=!$("contribution-rate-control").hidden;
+  const panel=bands ? $("inflation-bands").querySelector(".flow-options") :
+    categories ? $("inflation-controls") : null;
+  const eligible=panel && bars.length>=2 && !chartText.sfFed;
+  return StackAverage.sync(eligible?panel:null,chartText.stackAverage,state=>{
+    const before=captureChartEdit();
+    chartText.stackAverage=state;
+    if (state.enabled) delete chartText.seriesLabels;
+    draw();
+    rememberChartEdit(before);
+  },()=>({
+    dates:data.dates,labels:dates.map(d=>d.d),quarterly:quarterlyChart(),
+    parts:bars.map(d=>{
+      const series=items.find(s=>s.id===d.seriesId);
+      return {...d,color:d.borderColor,history:chartValuesFor(series,rate)};
+    })
+  }));
+}
 function draw() {
   if (chartGenie) {syncJobFlows();syncInflationBands();}
   const builder=chartGenie && $("inflation-builder");
@@ -4241,6 +4264,8 @@ function draw() {
   const menu=chartGenie && $("contribution-basket");
   if (menu) updateContributionMenu(menu);
   const labelToggle=$("series-label-toggle");
+  const stackControls=chartGenie && typeof StackAverage!=="undefined" && $("stack-average");
+  if (stackControls && (briefingView || scatterView)) StackAverage.sync(null);
   if (chartGenie && (drawBriefing() || drawScatter())) {
     closeSeriesEditor();
     rememberViewPreferences();
@@ -4358,6 +4383,7 @@ function draw() {
       name.textContent=brief;
     }
     chip.className="series-choice";
+    if (d.stack==="contributions") chip.dataset.stackPart="";
     const fixed=s.timing_scope || (s.measure_type==="inflation_band" && chartGenie && !$("inflation-bands").hidden);
     if (compact) {
       compactSeriesChip(chip,swatch,name,remove,s,d,fixed);
@@ -4446,6 +4472,20 @@ function draw() {
   if (selected.includes("news_sentiment"))
     $("chart-note").textContent += " News sentiment: monthly averages; latest month may be partial.";
   const cfg = { labels: dates.map((x) => x.d), datasets: [...datasets, ...overlays] };
+  if (stackControls) {
+    const comparison=syncStackAverage(datasets,items,rate,dates);
+    if (comparison) cfg.stackAverage={...comparison,signColors:chartText.signColors,hideGrid:chartText.hideGridlines};
+  }
+  if (stackControls && labelToggle) {
+    // Direct labels on the comparison replace the duplicate stack chips.
+    // Keep the controls for any overlaid lines and allow editing the full stack.
+    const comparing=Boolean(cfg.stackAverage);
+    if (!comparing) delete legend.dataset.expandStack;
+    const expanded=legend.dataset.expandStack==="true";
+    legend.classList.toggle("compact-stack",comparing && !expanded);
+    labelToggle.textContent=comparing?"Show category legend":"Label series";
+    labelToggle.setAttribute("aria-pressed",String(comparing?expanded:directLabels));
+  }
   if (
     seriesWithIds(selected).some((s) => s.measure_type === "expectation")
   )
@@ -4503,6 +4543,7 @@ function draw() {
     if (!scales.analysis && chart.options.scales.analysis) delete chart.options.scales.analysis;
     for (const id of Object.keys(chart.options.scales))
       if (/^unit\d+$/.test(id) && !scales[id]) delete chart.options.scales[id];
+    chart.options.scales.x.ticks.maxTicksLimit=responsiveTickLimit(window.innerWidth);
     chart.options.scales.x.offset = hasBars;
     chart.options.scales.x.stacked = hasContributionStack;
     chart.options.scales.x.title = {display:false};
@@ -4519,7 +4560,8 @@ function draw() {
     return;
   }
   const plotConfig = {
-    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : [])],
+    plugins: [recessionPlugin,chartEventPlugin,chartReferencePlugin,directSeriesLabelsPlugin,chartAxisEditPlugin,...(chartGenie ? [genieTooltipInteraction] : []),
+      ...(stackControls ? [StackAverage.plugin] : [])],
     type: chartType,
     data: cfg,
     options: {
@@ -5647,6 +5689,12 @@ $("recessions")?.addEventListener("change", () => {
   if (before) rememberChartEdit(before);
 });
 $("series-label-toggle")?.addEventListener("click",()=>{
+  if (chart?.data.stackAverage) {
+    const legend=$("legend");
+    legend.dataset.expandStack=String(legend.dataset.expandStack!=="true");
+    draw();
+    return;
+  }
   setSeriesLabelMode(chartText.seriesLabels==="direct" ? "legend" : "direct");
 });
 function selectFamily(family) {
@@ -6058,7 +6106,8 @@ const exportInsetLegend = {
   afterDraw(instance) {
     const {ctx,chartArea:area}=instance;
     if (!area) return;
-    const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite));
+    const entries=instance.data.datasets.filter(d=>d.data.some(Number.isFinite) &&
+      !(instance.data.stackAverage && d.stack==="contributions"));
     if (!entries.length) return;
     ctx.save();ctx.font='26px "Source Sans"';
     const maxWidth=Math.min(1040,area.width*.55),lineHeight=32,padding=12;
@@ -6167,10 +6216,12 @@ async function createChartPNG(title = currentExportTitle()) {
     else if (units.size===1 && /^(?:Percent|Derived values|Value)$/.test(scale.title.text)) scale.title.text=[...units][0];
   }
   const plotConfig = {
-    plugins: [recessionPlugin,...(chartText.seriesLabels==="direct" ? [directSeriesLabelsPlugin] : [exportInsetLegend]),chartEventPlugin,chartReferencePlugin],
+    plugins: [recessionPlugin,...(chartText.seriesLabels==="direct" ? [directSeriesLabelsPlugin] : [exportInsetLegend]),chartEventPlugin,chartReferencePlugin,
+      ...(chart.data.stackAverage ? [StackAverage.plugin] : [])],
     type: selectedChartType(),
     data: {
       labels: [...chart.data.labels],
+      stackAverage:chart.data.stackAverage,
       datasets,
     },
     options: {
@@ -12773,7 +12824,10 @@ function setSeriesLabelMode(mode) {
   if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !chart?.data.datasets.length)
     return {error:"Open a time-series line or bar chart to change its series labels.",keepChart:true};
   const before=captureChartEdit();
-  if (mode==="direct") chartText.seriesLabels="direct";
+  if (mode==="direct") {
+    if (chartText.stackAverage?.enabled) chartText.stackAverage={...chartText.stackAverage,enabled:false};
+    chartText.seriesLabels="direct";
+  }
   else delete chartText.seriesLabels;
   draw();
   rememberChartEdit(before);
@@ -14429,6 +14483,7 @@ function syncInflationBands() {
 async function inflationBandsPreset(reset,range) {
   const index=$("band-index"), weight=$("band-weight");
   const basket=reset?"pce":index.value, method=reset?"weighted":weight.value;
+  const average=!reset && chartText.stackAverage;
   const colors=inflationBandColors;
   const share=!reset && $("band-view").value==="above";
   const panel=$("inflation-bands");
@@ -14439,6 +14494,7 @@ async function inflationBandsPreset(reset,range) {
   try {
     if (!await changeSelection(ids,{newChart:true,standalone:true,deferRender:true}))
       return {error:"Unable to load inflation breadth.",keepChart:true};
+    if (average) chartText.stackAverage=average;
     if (reset) {
       $("band-cut").value="2";
       panel.shareRate="reported";

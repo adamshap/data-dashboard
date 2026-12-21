@@ -641,6 +641,77 @@ def check_published_pce_basket_rate(page, rate, *, reopen=False):
         return "Custom inflation offers index levels that its rate control cannot represent"
 
 
+def check_stack_average(page, spec):
+    toggle = page.locator("#stack-show")
+    if not toggle.is_visible() or toggle.is_checked():
+        return "Expected an optional, inline stack comparison"
+    toggle.check()
+
+    def correct(start, end):
+        return page.evaluate("""([start,end,size])=>{
+            const model=chart.data.stackAverage, bars=stackedChartDatasets();
+            const names=[...document.querySelectorAll("#stack-readings button")];
+            if (model?.from!==start || model?.to!==end || model.rows.length!==size ||
+                names.length!==size || bars.length!==size || chart.chartArea.width<38) return false;
+            const recent=chart.data.labels.findLastIndex((date,i)=>bars.every(d=>Number.isFinite(d.data[i])));
+            const values=bars.map(d=>data.series.find(s=>s.id===d.seriesId).rates[d.economicRate]);
+            const complete=data.dates.map((d,i)=>i).filter(i=>data.dates[i]>=start && data.dates[i]<=end &&
+                values.every(v=>Number.isFinite(v[i])));
+            if (!complete.length || model.count!==complete.length || model.date!==chart.data.labels[recent]) return false;
+            const rects=names.map(b=>b.getBoundingClientRect()).sort((a,b)=>a.top-b.top);
+            return rects.every((r,i)=>r.width>0 && r.right<=innerWidth+1 && (!i || r.top>=rects[i-1].bottom-1)) &&
+              model.rows.every((row,i)=>{
+                const j=bars.findIndex(d=>d.seriesId===row.id);
+                const mean=complete.reduce((s,t)=>s+values[j][t],0)/complete.length;
+                return Math.abs(row.average-mean)<1e-9 && row.latest===bars[j].data[recent] &&
+                    row.color===bars[j].backgroundColor && names[i].title.includes(row.name);
+              });
+        }""", [start, end, spec["parts"]])
+
+    if not correct(spec["start"], spec["end"]):
+        return "Stack labels or common-sample averages do not match the underlying series"
+    label = page.locator("#stack-readings button").last
+    label.click()
+    if label.get_attribute("aria-pressed") != "true":
+        return "The right-hand label did not highlight its contribution"
+    label.click()
+    legend = page.locator("#series-label-toggle")
+    legend.click()
+    if page.locator("#legend [data-stack-part]:visible").count() != spec["parts"]:
+        return "Category controls were not available for editing"
+    legend.click()
+    for side, value in (("from", spec["customStart"]), ("to", spec["customEnd"])):
+        page.locator("#stack-"+side).click()
+        page.locator("#stack-picker select").select_option(value[:4])
+        page.locator('#stack-picker [data-month="'+value+'"]').click()
+    page.locator('[data-years="1"]').click()
+    if not correct(spec["customStart"], spec["customEnd"]):
+        return "Comparison should use the chosen window even outside the plotted dates"
+    if spec["parts"] == 6:
+        for key, value in (("weight", "equal"), ("index", "core_cpi"), ("view", "above"), ("view", "bands")):
+            page.select_option("#band-"+key, value)
+            page.wait_for_function("!$('band-view').disabled")
+            if value == "above" and (toggle.is_visible() or page.evaluate("!!chart.data.stackAverage")):
+                return "Share above is a line and should not display a stacked average"
+    else:
+        for rate in ("monthly", "three", "year"):
+            page.select_option("#contribution-rate", rate)
+            if not correct(spec["customStart"], spec["customEnd"]):
+                return "Average did not follow the contribution rate " + rate
+        page.select_option("#contribution-index", "CPI")
+        page.wait_for_function("!$('contribution-index').disabled")
+        spec = dict(spec, parts=4)
+    if not correct(spec["customStart"], spec["customEnd"]):
+        return "Index change lost the period or showed the wrong comparison"
+    page.locator("#stack-to").click()
+    page.locator("#stack-reset").click()
+    if not correct(spec["start"], spec["end"]):
+        return "Average period reset did not restore the pre-pandemic comparison"
+    toggle.uncheck()
+    if page.locator("#stack-readings").is_visible() or page.evaluate("!!chart.data.stackAverage"):
+        return "Disabling the average left comparison labels on the chart"
+
+
 def check_breadth_interaction(page, scenario):
     def choose(key, value):
         page.locator("#band-" + key).select_option(value)
@@ -2242,6 +2313,9 @@ def run_case(page, case, url, *, live=False):
             return issue
     if case.get("checkBarWidth"):
         if problem := check_bar_width(page):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkStackAverage"):
+        if problem := check_stack_average(page, spec):
             return "miss", problem, case["request"]
     if edit := case.get("checkStackedInflationEdits"):
         if problem := check_stacked_inflation_edits(page, edit):

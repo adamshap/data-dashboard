@@ -70,6 +70,29 @@ for (const request of ["put GDP on the X axis", "change the right axis minimum t
   assert.equal(helper.chartLabelRequest(request), null, request);
 console.log(seen.size + " chart-title and axis-label phrasings passed.");
 
+// A missing component removes the whole observation. The last visible month
+// and the average window are independent of each other and of any total line.
+{
+  const stack=vm.runInNewContext(contents("assets/stack-average.js")+"\nStackAverage;");
+  const dates=["2019-01","2019-02","2019-03","2019-04","2019-05"];
+  const parts=[
+    {seriesId:"a",history:[0,100,-2,null,8],data:[-2,null,8],yAxisID:"y"},
+    {seriesId:"b",history:[2,null,4,3,null],data:[4,3,null],yAxisID:"y"}
+  ];
+  const visible=dates.slice(2);
+  const period={from:"2019-01",to:"2019-03",enabled:true};
+  assert.ok(stack.valid(period));
+  assert.ok(!stack.valid({...period,from:"2020-01"}));
+  const {comparison,count,expected}=stack.compare(dates,parts,period,visible,false);
+  assert.equal(expected,3);
+  assert.equal(count,2);
+  assert.equal(comparison.date,"2019-03");
+  assert.deepEqual(Array.from(comparison.rows,r=>[r.latest,r.average]),[[-2,-1],[4,3]]);
+  assert.equal(stack.compare(dates,parts,{...period,from:"2019-02",to:"2019-02"},visible,false).comparison,undefined);
+  const quarter=stack.compare(dates,parts,period,visible,true);
+  assert.equal(quarter.count,1);
+  assert.equal(quarter.comparison.rows[0].average,-2);
+}
 const app = contents("app.js");
 {
   const {parse,extend,output}=vm.runInNewContext(app.slice(app.indexOf("function preTrendRequest("),
