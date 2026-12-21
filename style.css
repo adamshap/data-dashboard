@@ -2388,6 +2388,9 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
 #cp-main th,#cp-main td {min-width:0;font-weight:400;text-align:right;padding:7px 3px;border-bottom:1px solid #e1e9ef}
 #cp-main th:first-child {text-align:left;position:static;box-shadow:none;font-size:inherit;color:#344f63}
 #cp-main thead th {font-size:14px;color:#4b667c}
+#cp-break[open] {overflow-x:auto}
+#cp-break thead th {vertical-align:bottom;text-wrap:balance;line-height:1.25}
+#cp-break tbody th,#cp-break td {white-space:nowrap}
 .cp-option {display:flex;gap:6px;align-items:center;cursor:pointer;margin:10px 0 0}
 .cp-key span {white-space:nowrap}
 .cp-dot {display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--cp-color)}
@@ -2416,6 +2419,12 @@ body[data-dashboard="genie"] .chart-display-options:has(.recession-option[hidden
   .cp-key {display:grid;grid-template-columns:1fr 1fr}
   #cp-main th,#cp-main td {padding:7px 2px}
   #cp-main summary,.cp-option {padding-block:7px}
+  #cp-break .cp-dot {width:8px;height:8px;margin-right:3px}
+}
+@media(max-width:375px) {
+  #cp-main #cp-break table,#cp-main #cp-break thead th {font-size:12px}
+  #cp-main #cp-break th:first-child {padding-left:0}
+  #cp-main #cp-break tr>:last-child {padding-right:0}
 }
 .chart-section.show-okun > :not(.chart-commands):not(#okun-calibrator) {display:none!important}
 #okun-calibrator {font-variant-numeric:tabular-nums;color:#20394d}

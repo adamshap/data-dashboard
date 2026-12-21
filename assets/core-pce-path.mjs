@@ -226,7 +226,16 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
         </details>
         <details id="cp-break">
           <summary id="cp-break-title"></summary>
-          <table aria-labelledby="cp-break-title"><thead><tr><th>Category</th><th>Change (pp)</th><th id="cp-share-title"></th></tr></thead><tbody id="cp-changes"></tbody></table>
+          <table aria-labelledby="cp-break-title">
+            <thead><tr>
+              <th scope="col">Category</th>
+              <th scope="col">Current Rate</th>
+              <th scope="col" id="cp-final-rate"></th>
+              <th scope="col">Δ Contribution (pp)</th>
+              <th scope="col" id="cp-share-title"></th>
+            </tr></thead>
+            <tbody id="cp-changes"></tbody>
+          </table>
         </details>
       </div>
       <div id="cp-source" class="cp-caption"></div>
@@ -380,10 +389,11 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
     const endpoint=to==="2.00%"?"2%":to;
     get("break-title").textContent=unchanged?"What keeps inflation at "+endpoint+"?":
       "What brings inflation "+(delta<0?"down":"up")+" to "+endpoint+"?";
+    get("final-rate").textContent=stamp(model.end)+" Rate";
     get("share-title").textContent=unchanged?"Share":delta<0?"Share of decline":"Share of increase";
     get("changes").innerHTML=names.map((n,i)=>{
       const change=w[i]*(goal[i]-current[i]);
-      return row(square(i)+n,[number(change),unchanged?"—":pct(100*change/delta,1)]);
+      return row(square(i)+n,[pct(current[i]),pct(goal[i]),number(change),unchanged?"—":pct(100*change/delta,1)]);
     }).join("");
     get("source").innerHTML=isCpi?
       '<a href="https://www.bls.gov/cpi/data.htm" target="_blank" rel="noopener">BLS prices</a> · <a href="https://www.bls.gov/cpi/tables/relative-importance/" target="_blank" rel="noopener">CPI weights</a>':

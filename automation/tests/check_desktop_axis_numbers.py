@@ -185,13 +185,20 @@ def main():
             expect(page.get_by_role("dialog", name="Y-axis number font size")).to_be_visible()
             page.keyboard.press("Escape")
         for special in ("scatter CPI vs unemployment", "PCE trend bar chart"):
+            submit(page, "show core PCE")
             submit(page, special)
-            page.locator("#series-picker > summary").click()
+            picker = page.locator("#series-picker > summary")
+            if special == "PCE trend bar chart":
+                expect(picker).to_be_hidden()
+                page.locator("#briefing-exit").click()
+            expect(picker).to_be_visible()
+            picker.click()
             page.locator("#series-search").fill("WTI")
             checkbox = page.locator('#series-menu input[value="commodity_wti"]').first
+            expect(checkbox).not_to_be_checked()
             checkbox.check()
-            page.wait_for_function("!scatterView && !briefingView && chart.data.datasets.some(d=>d.seriesId)")
-            page.locator("#series-picker > summary").click()
+            page.wait_for_function("!scatterView && !briefingView && chart.data.datasets.some(d=>d.seriesId==='commodity_wti')")
+            picker.click()
             expect(toggle).to_be_enabled()
             point = canvas.evaluate("""el=>{
                 const c=Chart.getChart(el), points=c.getDatasetMeta(0).data.filter(p=>!p.skip);

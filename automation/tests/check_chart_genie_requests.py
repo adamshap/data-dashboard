@@ -987,6 +987,8 @@ def run_case(page, case, url, *, live=False):
             inspect_bar = path.locator("#cp-inspect")
             tip = path.locator("#cp-tip")
             sliders = path.locator("#cp-sliders input[type=range]")
+            horizon = path.locator("#cp-horizon")
+            changes = path.locator("#cp-changes")
             for key,category in (("core_cpi","Shelter"),("cpi","Shelter"),("headline","Housing"),("core","Housing")):
                 measure.select_option(key)
                 label = measure.locator("option:checked").inner_text()
@@ -1003,6 +1005,18 @@ def run_case(page, case, url, *, live=False):
                 labels = path.locator("#cp-break summary, #cp-break thead th:last-child").all_inner_texts()
                 if labels != case["pathBreakdown"][direction]:
                     return "miss", "Unexpected inflation breakdown labels", [key, current, labels]
+                for months in ("6","24","12"):
+                    horizon.select_option(months)
+                    end = horizon.locator("option:checked").inner_text().split(" · ")[-1]
+                    expected = [col.format(end=end, share=labels[1]) for col in case["pathBreakdownColumns"]]
+                    headers = path.locator("#cp-break thead th").all_text_contents()
+                    if headers != expected or not path.locator("#cp-break").evaluate("el=>el.scrollWidth<=el.clientWidth+1"):
+                        return "miss", "Wrong or overflowing inflation breakdown columns", [key, months, headers]
+                inspect_bar.press("ArrowRight")
+                inspect_bar.press("ArrowLeft")
+                current_rates = tip.locator("tbody tr td:nth-child(3)").all_inner_texts()
+                if not current_rates or changes.locator("tr td:nth-child(2)").all_inner_texts() != current_rates:
+                    return "miss", "Current rates should match the last observed bar", [key, current_rates]
                 inspect_bar.press("End")
                 if not tip.is_visible() or path.locator("#cp-when").inner_text() != case["pathComparison"] or tip.locator("thead th").all_inner_texts() != case["pathHoverColumns"]:
                     return "miss", "Missing benchmark details on the chart", key
@@ -1012,6 +1026,10 @@ def run_case(page, case, url, *, live=False):
                     return "miss", "Wrong inflation mix", [key, reference]
                 if sliders.count() != (5 if full else 3) or sliders.evaluate_all("items=>items.some(s=>s.disabled)") or path.locator("#cp-target").text_content() != "2.00%":
                     return "miss", "All categories should be editable with a 2% default", key
+                inspect_bar.press("ArrowLeft")
+                final_rates = tip.locator("tbody tr td:nth-child(3)").all_inner_texts()
+                if path.locator("#cp-when").inner_text() != end or changes.locator("tr td:nth-child(3)").all_inner_texts() != final_rates:
+                    return "miss", "Final rates should match the last scenario bar", [key, end, final_rates]
                 inspect_bar.press("Escape")
                 if tip.is_visible():
                     return "miss", "Could not dismiss chart detail", key
@@ -1046,6 +1064,9 @@ def run_case(page, case, url, *, live=False):
                 inspect_bar.press("ArrowLeft")
                 if tip.locator("tbody tr td:nth-child(3)").all_inner_texts() != rates:
                     return "miss", "Each category should change independently", tip.inner_text()
+                if (changes.locator("tr td:nth-child(2)").all_inner_texts() != current_rates or
+                        changes.locator("tr td:nth-child(3)").all_inner_texts() != rates):
+                    return "miss", "Category edits should update final rates and preserve current rates", rates
                 if path.locator("#cp-target").text_content() != total or any(total not in path.locator(sel).text_content() for sel in ("#cp-result","#cp-break-title","#cp-total")):
                     return "miss", "The chart, breakdown and hover should use the scenario total", total
             base = path.locator("#cp-base")
@@ -1545,6 +1566,13 @@ def run_case(page, case, url, *, live=False):
     problem = check_result(result, correct)
     if not problem and (case.get("checkCompactToolbar") or case.get("checkCompactSingle")):
         problem = check_compact_toolbar(page, bool(case.get("checkCompactSingle")))
+    if not problem and case.get("checkPickerAfterBriefing"):
+        summary=page.locator("#series-picker > summary")
+        if summary.is_visible():
+            return "miss", "Choose series should be hidden on the horizon chart", None
+        page.locator("#briefing-exit").click()
+        if not summary.is_visible():
+            return "miss", "Choose series should return with the time series", None
     if not problem and (picker := case.get("checkSeriesPicker")):
         summary=page.locator("#series-picker > summary")
         summary.click()
