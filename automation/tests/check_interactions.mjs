@@ -40,8 +40,13 @@ function check(row,state){
     (c.action==='range' && idOf(c.series)===e.id));
  if(e.kind==='plot'){
   if(e.ids.length===1){
-   if(c?.action==='guidedChart' && c.operation==='plot')
-    return c.id===e.ids[0] && (/since 2010/i.test(row.text) ? c.period?.[0]==='2010' && c.period[1]===null : !c.period);
+   if(c?.action==='guidedChart' && c.operation==='plot'){
+    // The catalog groups PCE price index under headline inflation. An explicit
+    // index request must use the published price level, not its growth rate.
+    const index=e.ids[0]==='headline' && /\bPCE price index\b/i.test(row.text);
+    const matched=index ? c.id==='pce_detail_price_1' && c.rate==='level' : c.id===e.ids[0];
+    return matched && (/since 2010/i.test(row.text) ? c.period?.[0]==='2010' && c.period[1]===null : !c.period);
+   }
    if(c?.action==='industry' && c.sector==='nonfarm' && c.measure==='employment')return e.ids[0]==='payems';
    if(['pceBasket','cpiBasket'].includes(c?.action)&&c.exclude==='food and energy')return e.ids[0]===(c.action==='pceBasket'?'core':'core_cpi');
    return c?.action==='range' && idOf(c.series)===e.ids[0];

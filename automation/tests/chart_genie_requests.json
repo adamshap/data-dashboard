@@ -1760,6 +1760,8 @@
   {"group":"Chart accuracy","request":"cpi level","checkObservation":"index","result":{"rates":{"cpi":"level"},"series":["cpi"]}},
   {"group":"Price index levels","setup":["show core CPI since 2018"],"request":"show price levels","checkObservation":"priceIndex","result":{"series":["cpi_detail_sa0l1e"],"rates":{"cpi_detail_sa0l1e":"level"},"start":"2018-01"}},
   {"group":"Price index levels","setup":["show headline PCE since 2019"],"request":"show prices instead","checkObservation":"priceIndex","result":{"series":["pce_detail_price_1"],"rates":{"pce_detail_price_1":"level"},"start":"2019-01"}},
+  {"group":"Price index levels","request":"plot PCE price index?","checkObservation":"priceIndex","result":{"series":["pce_detail_price_1"],"rates":{"pce_detail_price_1":"level"}}},
+  {"group":"Price index levels","request":"plot PCE price index since 2010?","checkObservation":"priceIndex","result":{"series":["pce_detail_price_1"],"rates":{"pce_detail_price_1":"level"},"start":"2010-01"}},
   {"group":"Price index levels","request":"CPI index","checkObservation":"priceIndex","result":{"series":["cpi"],"rates":{"cpi":"level"}}},
   {"group":"Price index levels","request":"show the headline CPI price index since 2020","checkObservation":"priceIndex","result":{"series":["cpi"],"rates":{"cpi":"level"},"start":"2020-01"}},
   {"group":"Price index levels","request":"Core CPI index","checkObservation":"priceIndex","result":{"series":["cpi_detail_sa0l1e"],"rates":{"cpi_detail_sa0l1e":"level"}}},
