@@ -81,6 +81,7 @@ jobs:
           node automation/tests/test_definition_dismiss.js
           python -m unittest discover -s automation/tests -p test_browser_data.py
           node automation/tests/test_barometer_rendering.js
+          node automation/tests/test_inflation_labels.js
           python -m unittest discover -s automation/tests -p test_dial_details.py
           node automation/tests/test_chart_styles.js
           node automation/tests/test_direct_series_labels.js

@@ -1,5 +1,6 @@
 """Replay reviewed Chart Genie requests against a packaged or deployed site."""
 import argparse
+import csv
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 import json
@@ -1276,7 +1277,72 @@ def run_case(page, case, url, *, live=False):
     state = """() => JSON.stringify([selected, chartRates, chartStyles, chartAnalysis,
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
-    result = page.evaluate(SNAPSHOT, None if case.get("toolButton") or case.get("helpButton") else case["request"])
+    if export := case.get("checkActiveCSV"):
+        with page.expect_download(timeout=6000) as downloaded:
+            result = page.evaluate(SNAPSHOT, case["request"])
+        with downloaded.value.path().open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        if page.locator("#chart").is_visible() or not page.locator("#csv").is_visible():
+            return "miss", "Export target is ambiguous", export
+        if export == "treasury":
+            expected = page.evaluate("""() => treasuryCurveChart.data.datasets.flatMap(d=>
+                d.data.map(p=>["Treasury yield curve",d.label,p.tenor,String(p.y)]))""")
+            if rows != [["Curve","Date","Maturity","Percent"], *expected] or len(expected)<10:
+                return "miss", "Expected plotted Treasury maturities, dates and yields", rows[:2]
+        elif export == "recession":
+            expected = page.evaluate("""() => recessionChart.data.labels.map((x,i)=>[
+                String(x),...recessionChart.data.datasets.map(d=>String(d.data[i] ?? ""))])""")
+            if (not rows or rows[0][0]!="Months from peak" or len(rows[0])!=5 or
+                    [row[::2] for row in rows[1:]]!=expected):
+                return "miss", "Expected both plotted recession paths", rows[:2]
+    else:
+        result = page.evaluate(SNAPSHOT, None if case.get("toolButton") or case.get("helpButton") else case["request"])
+    if case.get("checkMainChartFocus"):
+        if page.locator(".recession-comparison:visible").count() or not page.locator("#chart").is_visible():
+            return "miss", "The previous chart obscures the new request", case["request"]
+    if case.get("checkVacancyLabels"):
+        page.locator("#series-picker summary").first.click()
+        page.locator("#series-search").fill("job openings")
+        for key in ("jtsjol", "jtsjor", "jts1000jol", "jts1000jor"):
+            choice = page.locator(f'#series-picker label:has(input[value="{key}"])')
+            choice.first.wait_for(state="visible", timeout=5000)
+            labels = [choice.first.inner_text(),page.evaluate("id=>legendSeriesName(data.series.find(s=>s.id===id))",key)]
+            if any(("thousand" if key.endswith("jol") else "%") not in name.lower() for name in labels):
+                return "miss", "Job opening rates and levels need units", [key,labels]
+        page.keyboard.press("Escape")
+    if case.get("checkFlowEdits") or case.get("checkStateWindow"):
+        if case.get("checkStateWindow"):
+            for key,value in [("compare","state"),("measure","unemployment")]:
+                page.locator("#labor-"+key).select_option(value)
+                page.wait_for_function("!$('labor-measure').disabled")
+        page.locator('[data-years="1"]').first.click()
+        window = """() => [$("start").value,$("end").value,document.querySelector('[data-years="1"]').ariaPressed]"""
+        before = page.evaluate(window)
+        if case.get("checkFlowEdits"):
+            page.locator('#flow-grid [data-flow="EU"]').click()
+            page.wait_for_function("!$('flow-grid').disabled && selected.length===2")
+            page.locator("#legend .remove-series").first.click()
+            page.wait_for_function("selected.length===1")
+            summary = page.locator(".command-result").inner_text()
+            if "Employed → Unemployed" not in summary or "Unemployed → Employed" in summary:
+                return "miss", "Removed flow still appears in summary", summary
+        else:
+            picker=page.locator("#labor-states")
+            picker.locator("summary").click()
+            picker.locator("input[type=search]").fill("New York")
+            picker.locator('input[value="ny"]').click()
+            page.wait_for_function("!$('labor-measure').disabled && selected.length===3")
+        if before[2]!="true" or page.evaluate(window)!=before:
+            return "miss","Comparison changed the one-year window",[before,page.evaluate(window)]
+    if case.get("checkOilReturn"):
+        page.locator("#oil-months").get_by_role("button",name="+ Add month").click()
+        page.wait_for_function("chart.data.datasets.length===2")
+        page.locator("#chart-command").fill("show the Treasury-implied rate path")
+        page.locator("#chart-command").press("Enter")
+        page.locator("#treasury-curve-close").click(timeout=10000)
+        summary = page.locator(".command-result").inner_text()
+        if not page.locator("#oil-months").is_visible() or re.search("fed funds|treasury",summary,re.I):
+            return "miss", "Oil chart retained the rate path caption", summary
     if case.get("oilSource"):
         source = page.evaluate("() => briefingView?.model.source")
         if source != case["oilSource"]:

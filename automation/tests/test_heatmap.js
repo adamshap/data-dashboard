@@ -192,3 +192,9 @@ assert.equal(weights.count,2);
 assert.equal(weights.totals.get("x"),.375);
 assert.equal(weights.totals.get("y"),.625);
 assert.equal(weights.totals.has("z"),false);
+// The nowcast includes consensus even though only GDPNow has a heat map row.
+const nowcast=ctx.averageImportance([{gdpnow_atlanta:69,consensus:31}],new Map([["gdpnow_atlanta","gdpnow_atlanta"]]),"0");
+assert.equal(nowcast.totals.get("gdpnow_atlanta"),.69);
+const gdpQuarter={frequency:"Quarterly",source_period:"2026 Q3"};
+assert.equal(ctx.heatmapPeriod(gdpQuarter,"2026-09",true,2.3),"2026 Q3");
+assert.equal(ctx.heatmapPeriod(gdpQuarter,"2026-06",false,0),"2026 Q2");

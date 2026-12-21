@@ -49,13 +49,18 @@
     while (digits<6 && (Number((b-a).toFixed(digits))===0 || a.toFixed(digits)===b.toFixed(digits))) digits++;
     return digits;
   }
+  function isRecalculated(row,stamp) {
+    return Boolean(row.recalculatedThrough) && Date.parse(stamp)<=Date.parse(row.recalculatedThrough);
+  }
   // Plot comparable data updates for the same forecast period.
   function renderUpdates(host,row,points,monthly,selectedStamp,onSelect) {
     const dates=points.map(([stamp])=>Date.parse(stamp));
     const values=points.map(([,value])=>value);
     const last=points.length-1;
+    const recalculated=points.map(([stamp])=>isRecalculated(row,stamp));
     if (last<1) {
-      host.textContent=last===0 ? "Tracking since "+publicationDay.format(dates[0]) : "No earlier estimates yet.";
+      host.textContent=last===0 ? "Tracking since "+publicationDay.format(dates[0])+
+        (recalculated[0]?" · Recalculated":"") : "No earlier estimates yet.";
       return;
     }
     const lo=Math.min(...values),hi=Math.max(...values);
@@ -118,7 +123,8 @@
       if (last>replays) plotLine(replays,points.length);
     } else plotLine(0,points.length);
     for (const [i,t] of dates.entries()) draw("circle",{
-      cx:x(t),cy:y(values[i]),r:2.8,fill:"currentColor","data-update-index":i
+      cx:x(t),cy:y(values[i]),r:2.8,"data-update-index":i,
+      ...(recalculated[i]?{fill:"white",stroke:"currentColor","stroke-width":1.5}:{fill:"currentColor"})
     });
     const marker=draw("circle",{r:4.6,fill:"currentColor",stroke:"white","stroke-width":1.6});
     const caption=document.createElement("div");
@@ -126,11 +132,16 @@
     const date=document.createElement("span"),value=document.createElement("strong");
     caption.append(date,value);
     host.replaceChildren(svg,caption);
+    if (recalculated.includes(true) && recalculated.includes(false))
+      host.append("Open circles mark recalculated estimates.");
     let active=last;
     function show(i) {
       active=Math.max(0,Math.min(last,i));
       const t=dates[active];
-      date.textContent=publicationDay.format(t)+(active<replays?" · estimate":"");
+      const status=active<replays?"estimate":recalculated[active]?"Recalculated":row.dataComparison?"":"Published";
+      date.textContent=publicationDay.format(t)+(status?" · "+status:"");
+      marker.setAttribute("fill",recalculated[active]?"white":"currentColor");
+      marker.setAttribute("stroke",recalculated[active]?"currentColor":"white");
       value.textContent=tenth(values[active]).replace("-","−")+suffix+(monthly?" m/m":row.unit==="V/U"?" V/U":"");
       marker.setAttribute("cx",x(t));
       marker.setAttribute("cy",y(values[active]));
@@ -264,7 +275,7 @@
       const archive=row.dataComparison;
       const points=archive?[...(archive.points || [archive.baseline]),...row.updates]:row.updates;
       if (history.open && !updates.hidden) {
-        const chart=JSON.stringify([points,archive?.points?.length,Boolean(archive?.drivers)]);
+        const chart=JSON.stringify([points,row.recalculatedThrough,archive?.points?.length,Boolean(archive?.drivers)]);
         if (chart!==renderedHistory) {
           renderUpdates(updates,row,points,monthly,selectedStamp,selectUpdate);
           renderedHistory=chart;
@@ -317,11 +328,14 @@
       const comparison=make("div","","dial-comparison");
       const dates=pair.map(([stamp])=>publicationDay.format(new Date(stamp)));
       const sameDay=dates[0]===dates[1];
-      const recalculated=row.recalculatedThrough && pair[1][0]<=row.recalculatedThrough;
-      const comparisonLabel=releaseComparison ? (archive.points?"Release replay":"Recent releases") : recalculated ? "Recalculated" : "Published";
+      const recalculated=isRecalculated(row,pair[1][0]);
+      const mixed=!releaseComparison && !recalculated && isRecalculated(row,pair[0][0]);
+      const comparisonLabel=releaseComparison ? (archive.points?"Release replay":"Recent releases") :
+        mixed ? "Forecast updates" : recalculated ? "Recalculated" : "Published";
       line(comparison,comparisonLabel+(sameDay?" · "+dates[1]:""),target);
       pair.forEach(([,value],i)=>{
-        line(comparison,sameDay?(i===0?"Previous":latest?"Current":"Selected"):dates[i],amount(value,false,true));
+        const label=sameDay?(i===0?"Previous":latest?"Current":"Selected"):dates[i];
+        line(comparison,label+(mixed?(i===0?" · Recalculated":" · Published"):""),amount(value,false,true));
       });
       body.append(comparison);
       line(body,"Change",delta===0?"No change":amount(delta,true));

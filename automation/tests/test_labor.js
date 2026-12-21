@@ -6,6 +6,8 @@ const label={hidden:false}, rate={value:'reported',closest:()=>label,replaceChil
 const ctx=vm.createContext({laborView:true,spendingView:false,data,selected:['unrate','jtsjor'],activityChartStyle:'line',previousRate:'year',chartRates:{},heatmapRates:{},$:()=>rate,document:{createElement:()=>({})},format:v=>v==null?'—':v.toFixed(1)});
 vm.runInContext(source.slice(source.indexOf('function hasReportedMeasures()'),source.indexOf('function latest()'))+source.slice(source.indexOf('function heatmapEligible('),source.indexOf('function renderHeatmap('))+source.slice(source.indexOf('function chartValuesFor('),source.indexOf('function draw(')),ctx);
 const get=id=>data.series.find(s=>s.id===id);
+assert.equal(ctx.heatmapUnits(get("payems_change"),false)," (Thousands of jobs)");
+assert.equal(ctx.heatmapUnits(get("ce16ov_change"),false)," (Thousands of persons)");
 assert.equal(ctx.laborDisplay(get('payems_change'),-6,'reported'),'-6 thousand');
 assert.equal(ctx.laborDisplay(get('payems_change'),181.6,'reported'),'181.6 thousand');
 assert.equal(ctx.laborDisplay(get('unrate'),4,'reported'),'4.0%');

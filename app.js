@@ -687,6 +687,15 @@ function chartDateLabel(date) {
   if (date?.length===10) return date;
   return quarterlyChart() ? `Q${+date.slice(5)/3} ${date.slice(0,4)}` : month(date);
 }
+function jobOpeningsLabel(s) {
+  if (s.group!=="Vacancies · Job openings") return "";
+  const sector=s.name.replace(/^Job Openings: /,"");
+  return s.unit==="percent" ? "Job openings rate · "+sector+" · %" : "Job openings level · "+sector+" · thousands";
+}
+function payrollUnitLabel(s) {
+  return s.unit==="thousands" && (s.group==="Employment · Payroll levels" || s.group==="Employment · Monthly job changes")
+    ? "Thousands of jobs" : "";
+}
 function laborSeriesName(s, grouped = false) {
   const exact = laborSeriesName.exact ||= {
     sf_fed_weather_payrolls:"Weather-adjusted payrolls (SF Fed)",
@@ -915,7 +924,10 @@ function briefSeriesDefinition(s, rate) {
   if (/^real_(exports|imports)/.test(id)) return "Inflation-adjusted "+(id.includes("exports") ? "exports" : "imports")+" for the named category.";
   let brief=s.definition.replace(/^Source:.*$/s,"");
   for (const prefix of [s.provider_name,s.name]) if (prefix && brief.startsWith(prefix+".")) brief=brief.slice(prefix.length+1).trim();
-  brief=brief.split(/(?<=[.!?])\s/)[0].trim();
+  // CPI-U puts the component after the common U.S. city average heading.
+  if (brief.startsWith("BLS CPI-U, U.S. city average. "))
+    brief=brief.split(" Monthly and annualized rates")[0].trim();
+  else brief=brief.split(/(?<=[.!?])(?<!\bU\.S\.)\s/)[0].trim();
   return brief.length <= 180 && brief ? brief : "Published measure for the named category. Full name and source are available below.";
 }
 function closeDefinitions(restoreFocus=false) {
@@ -953,7 +965,7 @@ function definitionButton(s, text, row, columns, context, rate) {
     const meta=document.createElement("div");meta.className="definition-meta";
     const full=document.createElement("details"),summary=document.createElement("summary"),name=document.createElement("p");
     full.className="definition-fullname";summary.textContent="Full name";name.textContent=s.provider_name || s.name;full.append(summary,name);meta.append(full);
-    const url=seriesSourceWebsite(s,data);
+    const url=seriesSourceWebsite(s,data,rate);
     if (url) {const a=document.createElement("a");a.textContent="Source ↗";a.href=url;a.target="_blank";a.rel="noopener noreferrer";meta.append(a);}
     // Daily EIA heatmap previews share IDs with different monthly World Bank series.
     if (context==="heatmap" && !data.heatmap_oil?.includes(s)) {
@@ -975,7 +987,9 @@ function fullSeriesDefinition(s) {
   return s.definition.startsWith(full) ? s.definition : full+". "+s.definition;
 }
 function seriesLabel(s) {
-  return displaySeriesName(s) + (isLaborView() && s.code?.startsWith("JTS") ? s.unit === "percent" ? /rate$/i.test(displaySeriesName(s)) ? "" : " (rate)" : " (level)" : "") + (axisSide(s) === "right" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
+  const name=displaySeriesName(s);
+  const label=jobOpeningsLabel(s) || name + (isLaborView() && s.code?.startsWith("JTS") ? s.unit === "percent" ? /rate$/i.test(name) ? "" : " (rate)" : " (level)" : "");
+  return label + (axisSide(s) === "right" ? " (right axis)" : s.seasonal_adjustment === "NSA" ? " (NSA)" : "");
 }
 function manufacturingVariant(id, basis, series) {
   const candidate = id.replace(/^(real|nominal)_/, basis + "_");
@@ -1275,6 +1289,8 @@ function rateChoices(forced, items = chartSeries()) {
 function seriesRateLabel(s, rate) {
   rate=selectedSeriesRate(s,rate);
   if (isQuarterGrowthRate(rate)) return rate==="quarter" ? "Quarter-over-quarter" : "Quarter-over-quarter annualized";
+  const payroll=payrollUnitLabel(s);
+  if (payroll && rate!=="change" && rate!=="level") return payroll;
   if (isEmploymentCount(s)) return rate === "change" ? (s.frequency === "Quarterly" ? "Quarterly" : "Monthly")+" change (thousands)" : rate === "level" ? "Level (thousands)" : s.level_unit;
   if (rate==="level" && (supportsActivityLevels(s) || s.measure_type==="cpi_detail")) return s.level_unit;
   if (isLaborView() && (rate === "level" || s.measure_type === "labor_level")) return s.level_unit;
@@ -1450,8 +1466,22 @@ const providerWebsites = new Map([
 function sourceWebsite(source,url) {
   return providerWebsites.get(source) || (/^https:\/\/[^/\s]+/.test(url || "") ? url : null);
 }
-function seriesSourceWebsite(series,snapshot) {
+// FRED uses aliases for these CPI-U series and the BLS codes for the others.
+const cpiFredAliases = new Map([
+  ["cpi",["CPIAUCSL","CPIAUCNS"]],
+  ["core_cpi",["CPILFESL","CPILFENS"]],
+  ["cpi_food",["CPIUFDSL","CPIUFDNS"]],
+  ["cpi_energy",["CPIENGSL","CPIENGNS"]],
+]);
+function seriesSourceWebsite(series,snapshot,rate="year") {
   const key=sourceReleaseKey(series);
+  if (key==="BLS via FRED" && series.family==="CPI") {
+    const codes=cpiFredAliases.get(series.id) || series.code?.split(/\s*\/\s*/);
+    if (codes?.length===2 && codes.every(code=>/^[A-Z0-9]+$/.test(code))) {
+      const unadjusted=rate==="year" || rate==="heatmap";
+      return "https://fred.stlouisfed.org/series/"+codes[unadjusted ? 1 : 0];
+    }
+  }
   const definitionURL=series.definition?.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, "");
   const url=series.source_url || definitionURL || snapshot.series_releases?.[series.id]?.url ||
     snapshot.source_releases?.[key]?.url || snapshot.sources?.[key];
@@ -1748,7 +1778,7 @@ function axisLabel(axis = "y") {
   }
   const items=seriesWithIds(ids,true).filter(s=>seriesAxis(s) === axis);
   if (typeof chartGenie!=="undefined" && chartGenie) {
-    const units=[...new Set(items.filter(s=>selected.includes(s.id)).map(plottedUnit))];
+    const units=[...new Set(items.filter(s=>selected.includes(s.id)).map(s=>payrollUnitLabel(s) || plottedUnit(s)))];
     if (units.length) return units.join(" / ");
   }
   if (items.some(s=>["commodity_price","exchange_rate"].includes(s.unit))) {
@@ -2055,7 +2085,7 @@ function laborPickerGroups(groups) {
 function pickerSeriesName(s) {
   if (s.contribution_scope) return s.name.split(" contribution to ")[0];
   let name=displaySeriesName(s,true);
-  if (!isLaborView()) return name;
+  if (!isLaborView()) return jobOpeningsLabel(s) || name;
   if (s.group === "Wages · Real earnings") return /Production and Nonsupervisory/i.test(s.name) ? "Production & nonsupervisory" : "Total private";
   if (s.family === "Compensation & unit labor costs") {
     const metric=s.name.replace(/^[^:]+:\s*/,"").replace(/ for All Workers$/i,"");
@@ -2519,7 +2549,7 @@ function legendSeriesName(s) {
     return s.family+" categories "+threshold+" inflation · "+(s.id.includes("_weighted_") ? "expenditure weighted" : "equal weight");
   }
   const names={real_pce:"Real PCE",real_income:"Real personal income",real_disposable_income:"Real disposable income",real_business:"Real nonresidential fixed investment",real_intellectual:"Real intellectual property investment",vacancy_unemployment:"Job openings / unemployed",unrate:"Unemployment",eciwag:"ECI wages · Private",ecicom:"ECI compensation · Private",census_labor_shortage:"Labor shortages · Census",shortage_labor:"Labor shortages · Caldara et al."};
-  return (names[s.id] || displaySeriesName(s))
+  return (names[s.id] || jobOpeningsLabel(s) || displaySeriesName(s))
     .replace(/Hourly earnings/gi,"Hourly pay").replace(/Weekly earnings/gi,"Weekly pay")
     .replace(/Total Private/g,"Private").replace(/Nonfarm Business/g,"Nonfarm business")
     .replace(/Real PCE · /g,"Real PCE: ");
@@ -2530,7 +2560,7 @@ function legendRateLabel(s,rate) {
   if (s.measure_type === "real_flow") return "2017 $bn, SAAR";
   if (s.measure_type === "activity_level") return s.id === "housing_under_construction" ? (quantityChartDivisor(s) === 1 ? "thous., SA" : "mn, SA") : s.unit === "thousands" && quantityChartDivisor(s) === 1 ? "thous., SAAR" : "mn, SAAR";
   if (s.measure_type === "probability") return "probability (%)";
-  if (s.id === "vacancy_unemployment") return ""; // The ratio's denominator is already in its name.
+  if (s.id === "vacancy_unemployment" || s.group==="Vacancies · Job openings") return ""; // Already in the legend name.
   const horizon=isLaborView() && !hasSeriesRates(s) && /12-month/.test(s.horizon || "") ? s.horizon : seriesRateLabel(s,rate);
   return horizon.replace(/Year-over-year/gi,"12-month").replace(/^Percent$/i,"%")
     .replace(/3-month moving average/g,"3-month average").replace(/12-month wage change/g,"12-month");
@@ -4910,7 +4940,7 @@ function heatmapUnits(s,monthly) {
   if (monthly && !s.rates.reported && s.frequency==="Quarterly") return " (% y/y)";
   if (isLaborView()) {
     if (["longterm_share","initial_claims_per_1000"].includes(s.id)) return "";
-    return " (" + (s.measure_type==="labor_level" ? s.level_unit : "% change") + ")";
+    return " (" + (s.measure_type==="labor_level" ? payrollUnitLabel(s) || s.level_unit : "% change") + ")";
   }
   if (s.measure_type==="activity_level") return s.unit==="thousands" ? " (thous., SAAR)" : " (mn, SAAR)";
   if (s.unit==="billions") return " (2017 $bn)";
@@ -4962,22 +4992,26 @@ function rankHeatmapRows(rows) {
     return b.score - a.score;
   });
 }
-function averageImportance(models, inputs) {
+function averageImportance(models, inputs, choice = "average") {
   const totals = new Map();
+  const average = choice === "average";
   let count = 0;
-  for (const weights of models) {
+  for (const weights of average ? models : [models[Number(choice)]]) {
     const scores = [];
     for (const [id, alternate] of inputs) {
       const value = weights?.[id] ?? weights?.[alternate];
       if (Number.isFinite(value) && value>0) scores.push([id,value]);
     }
-    const sum = scores.reduce((total,[,v])=>total+v,0);
-    if (!sum) continue;
+    if (!scores.length) continue;
+    // Average ranks give each model equal weight across displayed inputs.
+    // A single horizon includes all model inputs, even unlisted ones like consensus.
+    const sum = average ? scores.reduce((total,[,v])=>total+v,0)
+      : Object.values(weights).reduce((total,v)=>Number.isFinite(v) && v>0 ? total+v : total,0);
     count++;
     for (const [id,value] of scores) totals.set(id,(totals.get(id)||0)+value/sum);
   }
   for (const [id,value] of totals) totals.set(id,value/count);
-  return {totals,count};
+  return {totals,count,average};
 }
 
 function heatmapImportance(rows) {
@@ -4997,7 +5031,18 @@ function heatmapImportance(rows) {
     series.id,
     series.price_basis ? manufacturingVariant(series.id, manufacturingBasis==="real" ? "nominal" : "real", data.series) : series.id,
   ]));
-  return averageImportance(choice==="average" ? models : [models[Number(choice)]],inputs);
+  return averageImportance(models,inputs,choice);
+}
+
+function heatmapPeriod(s,date,current,value) {
+  if (current && (s.observation_schedule==="weekly" || (s.unit==="commodity_price" && s.frequency==="Daily")))
+    return observationLabel(s);
+  if (!date) return "no observation";
+  if (s.frequency==="Quarterly" && Number.isFinite(value)) {
+    if (current && s.source_period) return s.source_period;
+    return `${date.slice(0,4)} Q${Math.ceil(Number(date.slice(5,7))/3)}`;
+  }
+  return month(date);
 }
 
 function renderHeatmap() {
@@ -5088,20 +5133,22 @@ function renderHeatmap() {
       label.scope = "row";
       if (importance?.count) {
         const score=importance.totals.get(series.id);
-        label.title=score ? "Model importance "+(100*score).toPrecision(3)+"%" : "No model weight";
+        const prefix=importance.average ? "Average importance among displayed inputs " : "Model importance ";
+        label.title=score ? prefix+(100*score).toPrecision(3)+"%" : "No model weight";
       }
       label.style.setProperty("--heatmap-depth", depth);
       if (parent) label.dataset.parent = parent;
       const nameText=(ranked ? displaySeriesName(s) : heatmapSeriesName(s,parent))+
         (monthlyBreadth ? " (m/m ann.)" : heatmapUnits(s,monthly));
       label.append(definitionButton(series,nameText,row,()=>window.matchMedia("(max-width:640px)").matches && heatmapMobileView === "current" ? 3 : 15,"heatmap",rate));
+      if (label.title) label.firstElementChild.title=label.title+"\n"+label.firstElementChild.title;
       row.append(label);
       const indices = [stats.latestIndex, -2, ...months.map(date => data.dates.indexOf(date))];
       indices.forEach((index, column) => {
         const average = column === 1, current = column === 0,
           value = average ? stats.mean : current ? heatmapCurrent(stats) : stats.values[index],
           date = data.dates[index],
-          period = current && (oil || s.observation_schedule === "weekly") ? observationLabel(s) : date ? month(date) : "no observation",
+          period = heatmapPeriod(series,date,current,value),
           cell = document.createElement("td"), button = document.createElement("button"),
           score = heatmapScore(value, stats.mean, stats.sd), shown = isLaborView() ? laborDisplay(s,value,rate) : displayValue(s, value),
           reference = stats.mean === null ? "2016–2019 pre-pandemic average unavailable" : `2016–2019 pre-pandemic average ${isLaborView() ? laborDisplay(s,stats.mean,rate) : displayValue(s, stats.mean)} (${stats.n} observations)`,
@@ -5160,8 +5207,9 @@ function syncHeatmapView() {
     fullDesktop = window.matchMedia("(min-width: 1024px)").matches,
     currentOnly = compact && heatmapMobileView === "current";
   $("heatmap-table").classList.toggle("heatmap-current-view", currentOnly);
-  $("heatmap-table").closest(".heatmap-scroll").classList.toggle("heatmap-current-scroll", currentOnly);
-  $("heatmap-table").closest(".heatmap-scroll").setAttribute("aria-label", currentOnly
+  const scroller = $("heatmap-table").closest(".heatmap-scroll");
+  scroller.classList.toggle("heatmap-current-scroll", currentOnly);
+  scroller.setAttribute("aria-label", currentOnly
     ? "Current values and 2016–2019 pre-pandemic averages; scroll vertically for all measures"
     : fullDesktop ? "All measures heat map, full desktop view"
     : "All measures heat map; scroll horizontally for monthly values");
@@ -5177,17 +5225,22 @@ function syncHeatmapView() {
     button.setAttribute("aria-pressed", String(button.dataset.heatmapView === heatmapMobileView));
   });
   document.querySelectorAll(".heatmap-group th").forEach(th => th.colSpan = currentOnly ? 3 : 15);
-  document.querySelector(".heatmap-hint").textContent = currentOnly
-    ? "Tap names for definitions; values for details."
+  document.querySelector(".heatmap-hint").textContent = compact
+    ? (currentOnly ? "" : "Swipe right for earlier months. ") + "Tap names for definitions; values for details."
+    : isLaborView() ? "Select names for definitions; values for details."
     : fullDesktop ? ""
     : "Scroll for all measures and months. Select a cell for its pre-pandemic average.";
-  if (isLaborView()) document.querySelector(".heatmap-hint").textContent = currentOnly ? "Tap names for definitions; values for details." : "Select names for definitions; values for details.";
   $("heatmap-body").querySelectorAll(".definition-row td").forEach(cell=>cell.colSpan=currentOnly ? 3 : 15);
   const active = $("heatmap-body").querySelector('.heatmap-cell[tabindex="0"]');
   if (currentOnly && active?.closest(".heatmap-history-column")) {
     active.tabIndex = -1;
     active.closest("tr").querySelector(".heatmap-cell").tabIndex = 0;
   }
+  // Start at the newest months once. Keep the user's position when filters rebuild the rows.
+  const history = compact && !currentOnly && $("heatmap-body").childElementCount > 0;
+  const opening = history && !scroller.classList.contains("heatmap-history-scroll");
+  scroller.classList.toggle("heatmap-history-scroll", history);
+  if (opening) scroller.scrollLeft = scroller.scrollWidth;
 }
 document.querySelectorAll("[data-heatmap-view]").forEach(button => button.addEventListener("click", () => {
   heatmapMobileView = button.dataset.heatmapView;
@@ -5199,7 +5252,9 @@ window.matchMedia("(min-width: 1024px)").addEventListener("change", syncHeatmapV
 function focusHeatmapCell(button) {
   $("heatmap-body").querySelectorAll('.heatmap-cell[tabindex="0"]').forEach(cell => cell.tabIndex = -1);
   button.tabIndex = 0;
-  $("heatmap-detail").textContent = button.dataset.description;
+  const detail = $("heatmap-detail");
+  detail.textContent = button.dataset.description;
+  if (detail.scrollTop) detail.scrollTop = 0;
 }
 $("heatmap-body")?.addEventListener("click", event => {
   const button = event.target.closest(".heatmap-cell");
@@ -5614,7 +5669,10 @@ function scatterInputIds(model) {
   return [...model.x.ids,...model.plots.flatMap(plot=>plot.axis.ids)];
 }
 function updateChartDownloadControls(hasData,ids) {
-  const restricted=typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery?.mode==="impliedPath" ? false : chartCSVRestricted(ids);
+  const curve=typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery;
+  const comparison=typeof recessionChart!=="undefined" && recessionChart;
+  if (curve || comparison) hasData=true;
+  const restricted=curve ? false : comparison ? comparison.csvRestricted : chartCSVRestricted(ids);
   $("csv").disabled=!hasData || restricted;
   $("csv").title=restricted ? "CSV is unavailable for charts that include Redfin existing home sales." : "";
   for (const id of ["png","share"]) $(id).disabled=!hasData;
@@ -5627,7 +5685,7 @@ function chartCSVRows(series,dates,rate,includeRecessions) {
         (s) =>
           displaySeriesName(s) +
           " (" +
-          (isLaborSeries(s) ? (isEmploymentCount(s) ? seriesRateLabel(s,rate) : s.measure_type === "labor_level" || selectedSeriesRate(s,rate) === "level" ? s.level_unit : seriesRateLabel(s,rate)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on "+axisSide(s)+" axis" : s.unit === "share"
+          (isLaborSeries(s) ? (isEmploymentCount(s) ? seriesRateLabel(s,rate) : s.measure_type === "labor_level" || selectedSeriesRate(s,rate) === "level" ? payrollUnitLabel(s) || s.level_unit : seriesRateLabel(s,rate)+"; percent") : s.unit === "index" ? "published index; chart uses standard deviations on "+axisSide(s)+" axis" : s.unit === "share"
             ? "share; right axis"
             : seriesRateLabel(s,rate)) +
           (s.unit === "pp" ? "; pp" : "") +
@@ -5654,9 +5712,26 @@ function pathCSVRows(instance,history) {
   });
   return rows;
 }
+function yieldCurveCSVRows(instance,title) {
+  const rows=[["Curve","Date","Maturity","Percent"]];
+  for (const [i,line] of instance.data.datasets.entries()) {
+    if (!instance.isDatasetVisible(i)) continue;
+    const [date]=line.label.split(" ").slice(-1);
+    const name=line.label===date ? title : line.label.slice(0,-date.length).trim();
+    for (const point of line.data) rows.push([name,date,point.tenor,point.y]);
+  }
+  return rows;
+}
 if (!overviewPage) $("csv").onclick = () => {
-  if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery?.mode==="impliedPath")
-    return saveChartCSV(pathCSVRows(treasuryCurveChart,treasuryCurveQuery.history));
+  if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery) {
+    if (treasuryCurveQuery.mode==="impliedPath")
+      return saveChartCSV(pathCSVRows(treasuryCurveChart,treasuryCurveQuery.history));
+    return saveChartCSV(yieldCurveCSVRows(treasuryCurveChart,$("treasury-curve-title").textContent),"treasury-curve");
+  }
+  if (typeof recessionChart!=="undefined" && recessionChart) {
+    if (!recessionChart.csvRestricted) saveChartCSV(recessionChart.csvRows(),"recession-comparison");
+    return;
+  }
   const ids=briefingView ? [] : displayedScatter ? scatterInputIds(displayedScatter) : chartInputIds();
   if (chartCSVRestricted(ids)) return;
   let rows;
@@ -5673,7 +5748,7 @@ if (!overviewPage) $("csv").onclick = () => {
   }
   saveChartCSV(rows);
 };
-function saveChartCSV(rows) {
+function saveChartCSV(rows,suffix="chart") {
   save(
     new Blob(
       [
@@ -5685,7 +5760,7 @@ function saveChartCSV(rows) {
       ],
       { type: "text/csv;charset=utf-8" },
     ),
-    downloadPrefix + "-chart.csv",
+    downloadPrefix + "-" + suffix + ".csv",
   );
 };
 function chartTitle() {
@@ -5815,6 +5890,9 @@ function pngDatasetUnits(dataset) {
   const rate=selectedSeriesRate(series,"series");
   const horizon=pngHorizon(rate,series.frequency==="Quarterly");
   const displayed=legendRateLabel(series,"series");
+  if (series.group==="Vacancies · Job openings") return {unit:pngUnitLabel(dataset.unit)};
+  const payroll=payrollUnitLabel(series);
+  if (payroll && rate!=="change") return {unit:payroll,displayed,horizon};
   if (["real_flow","activity_level","probability"].includes(series.measure_type) || rate==="change")
     return {unit:displayed};
   if (isBreadthRate(series)) return {unit:"% share",horizon:rate==="monthly" ? "annualized m/m inflation" : "12-month inflation",displayed};
@@ -5904,11 +5982,11 @@ const exportInsetLegend = {
     ctx.restore();
   }
 };
-function createPathPNG(instance,title) {
+function createPathPNG(instance,title,sourceText) {
   const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
   const width=instance.width;
   ctx.font='12px "Source Sans"';
-  const source=canvasLines(ctx,$("treasury-curve-source").textContent,width);
+  const source=canvasLines(ctx,sourceText,width);
   ctx.font='600 18px "Source Sans"';
   const heading=title ? canvasLines(ctx,title,width) : [];
   const top=20+heading.length*24;
@@ -5923,10 +6001,17 @@ function createPathPNG(instance,title) {
   source.forEach((line,i)=>ctx.fillText(line,20,top+instance.height+20+i*16));
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
 }
-async function createChartPNG(title = chartTitle()) {
+function currentExportTitle() {
+  if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery) return $("treasury-curve-title").textContent;
+  if (typeof recessionChart!=="undefined" && recessionChart) return $("recession-comparison-title").textContent;
+  return chartTitle();
+}
+async function createChartPNG(title = currentExportTitle()) {
   await document.fonts.ready;
-  if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery?.mode==="impliedPath")
-    return createPathPNG(treasuryCurveChart,title);
+  if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery)
+    return createPathPNG(treasuryCurveChart,title,$("treasury-curve-source").textContent);
+  if (typeof recessionChart!=="undefined" && recessionChart)
+    return createPathPNG(recessionChart,title,$("recession-caption").textContent);
   if (typeof briefingView!=="undefined" && briefingView) return createBriefingPNG(briefingView,title);
   if (displayedScatter) return createScatterPNG(displayedScatter,title);
   const canvas = document.createElement("canvas");
@@ -6104,7 +6189,9 @@ async function exportChart(mode, title) {
   if (button.disabled) return;
   button.disabled = true;
   status.hidden = true;
-  const filename = downloadPrefix + "-" + (treasuryCurveQuery?.mode==="impliedPath"?"rate-path":$("end").value) + ".png";
+  const suffix=treasuryCurveQuery?.mode==="impliedPath" ? "rate-path" : treasuryCurveQuery ? "treasury-curve" :
+    recessionChart ? "recession-comparison" : $("end").value;
+  const filename = downloadPrefix + "-" + suffix + ".png";
   try {
     const blob = await createChartPNG(title);
     if (mode === "share") {
@@ -6166,7 +6253,7 @@ function showExportTitleDialog(mode) {
   pngTitleDialog.querySelector("#png-title-help").textContent=sharing ? "Leave blank to share without a title." : "Leave blank to save without a title.";
   pngTitleDialog.querySelector('[type="submit"]').textContent=sharing ? "Share PNG" : "Save PNG";
   const input=pngTitleDialog.querySelector("input");
-  input.value=treasuryCurveQuery?.mode==="impliedPath" ? $("treasury-curve-title").textContent : chartTitle();
+  input.value=currentExportTitle();
   pngTitleDialog.showModal();
   input.select();
 }
@@ -9309,13 +9396,14 @@ function recessionUnit(series,rate) {
   return ({percent:"Percent",pp:"Percentage points",share:"Share",thousands:"Thousands",index:"Index"})[series.unit] ||
     series.level_unit || "Published values";
 }
-function clearRecessionComparison() {
+function clearRecessionComparison(redraw=true) {
   recessionComparisonSequence++;
   recessionChart?.destroy();
   recessionChart=undefined;
   recessionQuery=undefined;
   const panel=$("recession-comparison");
   if (panel) panel.hidden=true;
+  if (redraw && chart && !treasuryCurveQuery) draw();
 }
 function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
   let panel=$("recession-comparison");
@@ -9324,13 +9412,14 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
     panel.id="recession-comparison";
     panel.className="recession-comparison";
     panel.setAttribute("aria-labelledby","recession-comparison-title");
-    panel.innerHTML='<div class="recession-comparison-header"><h3 id="recession-comparison-title"></h3><div><button type="button" id="recession-csv">Chart CSV</button><button type="button" id="recession-close">Close comparison</button></div></div>'+
+    panel.innerHTML='<div class="recession-comparison-header"><h3 id="recession-comparison-title"></h3><button type="button" id="recession-close">Close comparison</button></div>'+
       '<div class="recession-plot"><canvas id="recession-canvas" role="img" aria-describedby="recession-caption"></canvas></div>'+
       '<p class="note" id="recession-caption"><span></span> <a href="https://fred.stlouisfed.org/series/USREC">NBER recession dates via FRED</a></p>';
     document.querySelector(".chart-commands").after(panel);
     $("recession-close").onclick=()=>{
       const before=captureChartEdit();
       clearRecessionComparison();
+      document.querySelector(".command-result").textContent="";
       rememberChartEdit(before);
       rememberViewPreferences();
       document.querySelector(".chart-commands input")?.focus();
@@ -9372,11 +9461,10 @@ function renderRecessionComparison({name,source,unit,quarterly,offsets,paths}) {
           return offset===0 ? "Peak" : offset>0 ? "+"+offset : String(offset);
         }}},y:{title:{display:true,text:unit},grid:{color:"#edf0f2"}}}),"recession")},
   });
-  $("recession-csv").onclick=()=>{
-    const rows=[[interval+"s from peak",...datasets.flatMap(({label})=>[label+" date",label+" ("+unit+")"])],
-      ...offsets.map((offset,i)=>[offset,...paths.flatMap(path=>[path.calendar[i],path.points[i] ?? ""])])];
-    const csv=rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(",")).join("\r\n");
-    save(new Blob([csv],{type:"text/csv;charset=utf-8"}),downloadPrefix+"-recession-comparison.csv");
+  recessionChart.csvRows=()=>{
+    const visible=paths.map((_,i)=>i).filter(i=>recessionChart.isDatasetVisible(i));
+    return [[interval+"s from peak",...visible.flatMap(i=>[datasets[i].label+" date",datasets[i].label+" ("+unit+")"])],
+      ...offsets.map((offset,i)=>[offset,...visible.flatMap(j=>[paths[j].calendar[i],paths[j].points[i] ?? ""])])];
   };
 }
 async function showRecessionComparison(command,input) {
@@ -9413,6 +9501,8 @@ async function showRecessionComparison(command,input) {
   renderRecessionComparison({name:legendSeriesName(series),source:series.source,
     unit:command.mode==="change" ? "Change from peak · "+unit : unit,quarterly,offsets,paths});
   recessionQuery=input;
+  recessionChart.csvRestricted=series.csv_download===false;
+  updateChartDownloadControls(true,[]);
   rememberViewPreferences();
   return {message:"Showing "+legendSeriesName(series)+" aligned at the "+
     paths.map(path=>recessionPeakLabel(path.anchor,quarterly)).join(" and ")+" peaks."};
@@ -10560,6 +10650,8 @@ function plottedColorNames(color) {
 function plottedSubtraction(text) {
   const q=text.toLowerCase().trim().replace(/[.!?]+$/,"").replace(/\s+/g," ")
     .replace(/^(?:can you |could you )?(?:(?:show|plot|graph|chart)(?: me)? )?/,"");
+  if (/^(?:make|turn|convert|change) (?:it|this|that|them|these|the chart)(?: into| to)? (?:a |the )?(?:spread|gap|difference)(?: instead)?$/.test(q))
+    return {action:"plottedSubtraction",operands:[]};
   const sub=q.match(/^subtract (.+?) from (.+)$/);
   const parts=sub ? [sub[2],sub[1]] : q.match(/^(.+?) (?:minus|[-−]) (.+)$/)?.slice(1);
   if (!parts) return;
@@ -10581,7 +10673,9 @@ async function subtractPlottedLines(operands) {
   if (scatterView || briefingView || treasuryCurveQuery || recessionQuery || calculatorView)
     return ask("Which two time series should I subtract?");
   const lines=chart.data.datasets.filter((d,i)=>chart.isDatasetVisible(i) && d.data.some(Number.isFinite));
-  const pair=[];
+  // An unnamed spread uses the two visible lines in chart order.
+  const pair=operands.length ? [] : lines;
+  if (!operands.length && lines.length!==2) return ask("Which two series should I subtract, and in what order?");
   for (const {name,color,flow,unit} of operands) {
     const count=flow && data.series.find(s=>s.name?.toLowerCase()===flow);
     const matches=lines.filter(d=>{
@@ -11262,7 +11356,7 @@ function clearTreasuryCurve(redraw=true) {
   treasuryCurveChart=undefined;
   treasuryCurveQuery=undefined;
   if ($("treasury-curve")) $("treasury-curve").hidden=true;
-  if (redraw && chart && $("treasury-curve")?.classList.contains("implied-path")) draw();
+  if (redraw && chart && !recessionChart) draw();
 }
 
 function treasuryCurveRow(rows,reference) {
@@ -11765,6 +11859,10 @@ function curvePanel(impliedPath=false) {
     $("treasury-curve-close").onclick=()=>{
       const before=captureChartEdit();
       clearTreasuryCurve();rememberChartEdit(before);rememberViewPreferences();
+      const model=briefingView?.model;
+      document.querySelector(".chart-commands .command-result").textContent=model?.kind==="oilCurve"
+        ? "WTI futures · Five-day averages ending "+model.curves.map(c=>c.through).join(" · ")+"."
+        : model || selected.length || chartAnalysis.length || displayedScatter ? "Showing "+chartTitle()+"." : "";
       $("chart-command")?.focus();
     };
   }
@@ -11810,6 +11908,7 @@ async function showTreasuryCurve(command) {
   const title={nominal:"Treasury yield curve",real:"Real Treasury yield curve (TIPS)",
     both:"Nominal and real Treasury yield curves",breakeven:"Treasury breakeven inflation curve"}[mode];
   curvePanel();
+  if (observed.length===1) $("treasury-curve-source").prepend(observed[0]+" · ");
   $("treasury-curve-title").textContent=title;
   $("treasury-curve-canvas").setAttribute("aria-label",title+" at "+[...new Set(observed)].join(", "));
   treasuryCurveChart?.destroy();
@@ -11830,6 +11929,7 @@ async function showTreasuryCurve(command) {
         y:{title:{display:true,text:"Percent"}}}),"treasury")},
   });
   treasuryCurveQuery={mode,dates:[...command.dates]};
+  updateChartDownloadControls(true,[]);
   rememberViewPreferences();
   return {message:"Showing "+title+" · "+[...new Set(observed)].join(", ")+"."};
 }
@@ -12000,7 +12100,7 @@ async function restoreChartEdit(previous) {
     return {error:"A series from the previous chart is unavailable."};
   if (chartGenie) {
     if (treasuryCurveQuery && !previous.treasuryCurveQuery) clearTreasuryCurve(false);
-    if (recessionQuery && !previous.recessionQuery) clearRecessionComparison();
+    if (recessionQuery && !previous.recessionQuery) clearRecessionComparison(false);
     if (!previous.briefing) briefingView=undefined;
     else if (JSON.stringify(briefingView?.command)!==JSON.stringify(previous.briefing)) {
       const b=previous.briefing;
@@ -12077,7 +12177,7 @@ const primaryPlotCommands=new Set([
 ]);
 function showPrimaryChart(redraw=true) {
   if (treasuryCurveQuery) clearTreasuryCurve(redraw);
-  if (recessionQuery) clearRecessionComparison();
+  if (recessionQuery) clearRecessionComparison(redraw);
   rememberViewPreferences();
 }
 function primaryChartView({treasuryCurveQuery,recessionQuery,lastChartPlot,eventLineIndex,...view}) {
@@ -12476,12 +12576,15 @@ function catalogTopicPeriod(window, through) {
 function shorthandGDPGrowth(input) {
   const text=input.trim().replace(/[.!?]+$/,"")
     .replace(/^(?:please )?(?:show(?: me)?|plot|chart|graph|give me) /i,"").toLowerCase();
-  const gdp="(?:(real|nominal) )?(?:gdp|gross domestic product)";
+  const gdp="(?:(?:real|nominal|current[- ]dollar) )?(?:gdp|gross domestic product)";
+  const series=/\b(?:nominal|current[- ]dollar)\b/.test(text) ? "[nominal_gdp]" : "[real_gdp]";
+  if (new RegExp("^(?:"+gdp+" growth(?: rate)?|growth (?:of|in) "+gdp+")$").test(text))
+    return {action:"range",series,rate:"year"};
   const annual="(?:(?:quarterly|q[ /-]?q) )?annuali[sz]ed";
   const growth="(?:growth|change)(?: rate)?";
   const match=text.match(new RegExp("^(?:"+gdp+" (?:"+annual+"(?: "+growth+")?|"+growth+" "+annual+")|"+
     annual+" "+gdp+"(?: "+growth+")?)$"));
-  return match ? {action:"range",series:match.includes("nominal")?"[nominal_gdp]":"[real_gdp]",rate:"three"} : null;
+  return match ? {action:"range",series,rate:"three"} : null;
 }
 function quickChartGrowth(input) {
   let phrase=input.toLowerCase().replace(/[–—-]/g," ").replace(/[^a-z/ ]+/g," ")
@@ -14094,11 +14197,17 @@ async function inflationBandsPreset(reset,range) {
   } finally {index.disabled=weight.disabled=$("band-view").disabled=$("band-cut").disabled=false;}
 }
 
+function jobFlowCaption(codes) {
+  return codes.map(c=>flowStatuses[c[0]]+" → "+flowStatuses[c[1]]).join(" · ");
+}
 function syncJobFlows() {
   const panel=$("job-flows");
   if (!panel || panel.hidden) return;
   const codes=selected.map(id=>panel.flowCodes.get(id));
-  if (briefingView || scatterView || treasuryCurveQuery || recessionQuery || !codes.length || codes.some(c=>!c)) {
+  const active=!briefingView && !scatterView && !treasuryCurveQuery && !recessionQuery && codes.every(Boolean);
+  if (active && codes.join()!==panel.codes?.join())
+    document.querySelector(".chart-commands .command-result").textContent=jobFlowCaption(codes);
+  if (!active || !codes.length) {
     panel.hidden=true;
     return;
   }
@@ -14108,7 +14217,7 @@ function syncJobFlows() {
   for (const button of panel.querySelectorAll("[data-flow]"))
     button.setAttribute("aria-pressed",String(codes.includes(button.dataset.flow)));
 }
-async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false}={}) {
+async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,range}={}) {
   const panel=$("job-flows"),grid=$("flow-grid"),unit=$("flow-measure");
   const entries=Object.keys(flowSeries).map(c=>[flowId(c,measure),c]);
   const ids=codes.map(c=>flowId(c,measure));
@@ -14122,6 +14231,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false}={
   if (latest<0) return {error:"No common month for the nine flows.",keepChart:true};
   const rate=measure==="rate";
   const renderFlows=()=>{
+    restoreInflationRange(range);
     panel.flowCodes=new Map(entries);
     panel.shortLabels=new Map(entries.map(([id,c])=>[id,flowLabel(c)]));
     panel.hidden=false;
@@ -14153,7 +14263,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false}={
       const before=captureChartEdit();
       grid.disabled=unit.disabled=true;
       try {
-        const reply=await jobFlowsPreset(next,unit.value);
+        const reply=await jobFlowsPreset(next,unit.value,{range:before?.range});
         if (reply.error) {
           unit.value=panel.dataset.measure;
           status.textContent=reply.error;
@@ -14171,13 +14281,13 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false}={
   if (controlsOnly) {renderFlows();return {};}
   const result=await showBriefingChart({action:"briefingChart",broadTopics:ids,type:"line"},renderFlows);
   if (!result.error) {
-    result.message=codes.map(c=>flowStatuses[c[0]]+" → "+flowStatuses[c[1]]).join(" · ");
+    result.message=jobFlowCaption(codes);
     document.querySelector(".chart-commands .command-result").textContent=result.message;
   }
   return result;
 }
 
-async function laborOutcomesPreset(reset=false,changedState,saved) {
+async function laborOutcomesPreset(reset=false,changedState,saved,range) {
   const panel=$("labor-outcomes"), measure=$("labor-measure"), compare=$("labor-compare"), within=$("labor-within");
   if (reset) {
     measure.value="lfp";
@@ -14196,6 +14306,7 @@ async function laborOutcomesPreset(reset=false,changedState,saved) {
   const lines=byState?laborStateLines(measure.value,codes):laborComparisonLines(measure.value,compare.value,within.value);
   const ids=lines.map(([id])=>id);
   const renderLabor=()=>{
+    restoreInflationRange(range);
     panel.dataset.ids=ids.join();
     panel.hidden=false;
     panel.dataset.measure=measure.value;
@@ -14213,7 +14324,7 @@ async function laborOutcomesPreset(reset=false,changedState,saved) {
       const list=picker.querySelector("fieldset");
       measure.disabled=compare.disabled=within.disabled=list.disabled=true;
       try {
-        const reply=await laborOutcomesPreset(false,event.target.type==="checkbox"?event.target:null);
+        const reply=await laborOutcomesPreset(false,event.target.type==="checkbox"?event.target:null,null,before?.range);
         if (reply.error) {
           measure.value=panel.dataset.measure;
           compare.value=panel.dataset.compare;
@@ -15169,7 +15280,8 @@ async function runChartRequest(input,prepared) {
     const button=$("csv");
     if (!button || button.disabled || button.hidden) return {error:"CSV download is unavailable for this chart.",keepChart:true};
     button.click();
-    return {message:"Downloaded the chart data as CSV.",keepChart:true};
+    return {message:treasuryCurveQuery || recessionChart ? "Downloaded "+currentExportTitle()+" as CSV." :
+      "Downloaded the chart data as CSV.",keepChart:true};
   }
   const reply=checkChartResult(await dispatchChartRequest(text,prepared),prepared);
   // "show me X" must mean the same as "X". When only the display verb stops
@@ -15292,7 +15404,7 @@ async function dispatchChartRequest(input,prepared) {
     if (prepared?.action==="guidedChart") {
       const before=captureChartEdit();
       const reply=await guidedChart(prepared,input);
-      if (!reply.error && !reply.keepChart && treasuryCurveQuery?.mode==="impliedPath" &&
+      if (!reply.error && !reply.keepChart && (treasuryCurveQuery || recessionQuery) &&
           ["plot","coverageComparison"].includes(prepared.operation)) showPrimaryChart();
       if (reply.error) return {...reply,keepChart:true,noSuggestions:true};
       if (!reply.keepChart) rememberChartEdit(before);
@@ -15484,6 +15596,16 @@ async function readChartCommand(input,prepared) {
         !/\b(?:payrolls?|employment|jobs?|adjusted)\b/i.test(input))
       return {error:"I didn’t recognize that request.",keepChart:true};
     if (measure?.selected) {input=measure.selected; prepared=undefined;}
+    // Resolve just the GDP operand before a catalog alias can strip its rate or "from Q1 ..." window.
+    if (/\b(?:gdp|gross domestic product)\b/i.test(input)) {
+      const parsed=prepared || await interpretChartGenie(input);
+      if (parsed?.action==="range" && parsed.series) {
+        if (/^\[(?:real|nominal)_gdp\]$/.test(parsed.series) && (parsed.rate || parsed.period || parsed.months))
+          return runChartCommandOnce(input,parsed);
+        const growth=shorthandGDPGrowth(parsed.series);
+        if (growth) return runChartCommandOnce(input,{...parsed,series:growth.series,rate:parsed.rate || growth.rate});
+      }
+    }
     const normalized=qualifiedCatalogCommand(input);
     if (normalized && typeof normalized==="object") {
       const adding=prepared && ChartCommands.chartRequestIntent(prepared,input)==="add";
@@ -15659,6 +15781,7 @@ async function runChartCommandOnce(input,prepared) {
         rememberViewPreferences();
       } else if (command?.action==="recessionCompare" && treasuryCurveQuery) {
         clearTreasuryCurve();
+        updateChartDownloadControls(true,[]);
         rememberViewPreferences();
       } else if (!["treasuryCurve","recessionCompare"].includes(command?.action) &&
           (treasuryCurveQuery || recessionQuery) &&
