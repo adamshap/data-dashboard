@@ -11250,19 +11250,19 @@ function axisRequest(text, options, resolveAll = false) {
   return ["axis", "scatterXAxis", "scatterAxisEdit"].includes(resolved?.action) ? resolved : axis;
 }
 function inflationShare(text) {
-  if (!/\b(?:above|over|higher|exceed\w*|faster|greater|more)\b|>/i.test(text) || /[-−–]\s*(?:\d|two\b|three\b|four\b|six\b)/i.test(text)) return null;
-  const q = text.toLowerCase().replace(/[’]/g, "'").replace(/[-‐‑–—]/g, " ").replace(/\s+/g, " ").trim().replace(/[?.!]+$/, "").replace(/^(?:(?:please|can you|could you|show(?: me)?|graph|chart|plot|display|give me|what(?:'s| is)?|the) )+/, "");
-  const m = q.match(/^(.+?) (?:above|over|higher than|greater than|more than|exceed(?:ing|s)?|faster than|>) *(?:the )?(?:fed(?:'s)? )?(?:(2|3|4|6|two|three|four|six) *(?:%|percent|pct)?(?: inflation)?(?: target| goal)?|(?:inflation )?(?:target|goal))(?: (?:yoy|year over year|over the past year))?$/);
-  if (!m || !/\b(?:share|fraction|proportion|percentage|percent)\b|%/.test(m[1])) return null;
+  if (!/\b(?:above|over|higher|hotter|exceed\w*|faster|greater|more)\b|>/i.test(text) || /[-−–]\s*(?:\d|two\b|three\b|four\b|six\b)/i.test(text)) return null;
+  const q = text.toLowerCase().replace(/[’]/g, "'").replace(/[-‐‑–—]/g, " ").replace(/\s+/g, " ").trim().replace(/[?.!]+$/, "").replace(/^(?:(?:please|can you|could you|show(?: me)?|graph|chart|plot|display|give me|what(?:'s| is)?|the) )+/, "").replace(/\bconsumer price index\b/g, "cpi").replace(/\bpersonal consumption expenditures?\b/g, "pce").replace(/\bfederal reserve\b/g, "fed").replace(/\bhow much of\b/, "share of").replace(/\b(?:portion|proportion|fraction|percentage|percent)\b(?= of )/, "share").replace(/\b(?:over the (?:last|past) (?:year|12 months)|year over year|yoy|12 month)\b/g, " ").replace(/\s+/g, " ").trim();
+  const m = q.match(/^(.+?) (?:above|over|higher than|hotter than|greater than|more than|exceed(?:ing|s)?|faster than|>) *(?:the )?(?:fed(?:'s)? )?(?:(2|3|4|6|two|three|four|six) *(?:%|percent|pct)?(?: inflation)?(?: target| goal)?|(?:inflation )?(?:target|goal))(?: (?:by |using |weighted by )(spending|expenditures?|equal|count)(?: weights?)?)?$/);
+  if (!m) return null;
   const subject = m[1];
-  if (!/\b(?:pce|cpi|inflation)\b/.test(subject)) return null;
+  if (!/\b(?:share|fraction|proportion|portion|percentage|percent|breadth)\b|%/.test(subject) || !/\b(?:pce|cpi|inflation|consumer spending)\b/.test(subject)) return null;
   const families = subject.match(/\b(?:cpi|pce)\b/g) || [];
   if (new Set(families).size > 1 || /\bcore\b/.test(subject) && /\bheadline\b/.test(subject)) return null;
-  const equal = /\b(?:equal(?:ly)?|unweighted|raw)\b/.test(subject);
-  const spending = /\b(?:expenditures?|spending)\b/.test(subject);
+  const equal = ["equal", "count"].includes(m[3]) || /\b(?:equal(?:ly)?|unweighted|raw)\b/.test(subject);
+  const spending = ["spending", "expenditure", "expenditures"].includes(m[3]) || /\b(?:expenditures?|spending)\b/.test(subject) || !equal && /\bbasket\b/.test(subject) && !/\b(?:components?|items?|(?:sub)?categor(?:y|ies))\b/.test(subject);
   if (/\b(?:weighted|weight)\b/.test(subject.replace(/\b(?:equal(?:ly)?|count) weight(?:ed)?\b/g, "")) && equal) return null;
   if (equal && spending) return null;
-  const rest = subject.replace(/\b(?:12 month|year over year|yoy|pce|cpi|core|headline|inflation|price|prices|components?|categor(?:y|ies)|items?|basket|breadth|share|percent(?:age)?|fraction|proportion|equal(?:ly)?|weight(?:ed)?|raw|unweighted|expenditures?|spending|of|the|in|with|are|is|rising|growing|running|increasing|for|that)\b|%/g, "").trim();
+  const rest = subject.replace(/\b(?:pce|cpi|core|headline|inflation|prices?|consumer|components?|(?:sub)?categor(?:y|ies)|items?|basket|breadth|share|percent(?:age)?|fraction|proportion|portion|equal(?:ly)?|weight(?:ed)?|raw|unweighted|expenditures?|spending|of|the|in|with|are|is|up|rising|growing|running|increasing|for|that|have|has|increases?|gains?)\b|%/g, "").trim();
   if (rest) return null;
   const cut = { two: 2, three: 3, four: 4, six: 6 }[m[2]] || m[2] || 2;
   const index2 = (/\bcore\b/.test(subject) ? "core_" : "") + (families[0] || "pce");

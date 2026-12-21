@@ -14805,8 +14805,9 @@ async function readChartCommand(input,prepared) {
     if(axis)return runChartCommandOnce(input,axis);
   }
   if (chartGenie && input && prepared?.action!=="chartText") {
-    if (/\b(?:pce|cpi|core|headline|inflation|breadth|categories|components|widespread|broad)\b/i.test(input)) {
-      if (/\b(?:share|fraction|proportion|percentage|percent)\b|%/i.test(input) && /\b(?:above|over|higher|exceed\w*|faster|greater|more)\b|>/i.test(input)) {
+    if (/\b(?:pce|cpi|core|headline|inflation|breadth|categories|components|widespread|broad|consumer price index|personal consumption expenditures?|consumer spending)\b/i.test(input)) {
+      if (/\b(?:above|over|higher|hotter|exceed\w*|faster|greater|more)\b|>/i.test(input) &&
+          /\b(?:share|fraction|proportion|portion|percentage|percent|breadth|how much)\b|%/i.test(input)) {
         const share=prepared || await interpretChartGenie(input);
         if (share?.action==="range" && share.series?.startsWith("[above_"))
           return runChartCommandOnce("",share);
