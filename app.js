@@ -2137,7 +2137,8 @@ function geniePickerGroups() {
 function* pickerRows(groups,family) {
   for (const group of groups) {
     if (family!=="All" && group.origin!==family && group.family!==family) continue;
-    group.rows ||= heatmapHierarchy(seriesWithIds(group.ids));
+    // Keep the nowcast available to typed requests without offering it in Choose series.
+    group.rows ||= heatmapHierarchy(seriesWithIds(group.ids.filter(id=>id!=="headline_pce_nowcast")));
     for (const row of group.rows) yield {group,row};
   }
 }

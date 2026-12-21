@@ -1581,10 +1581,15 @@ def run_case(page, case, url, *, live=False):
         initial=rows.count()
         if not 0 < initial <= picker["limit"]:
             return "miss", "Picker rendered too many rows at open", initial
+        pce=page.locator('#series-menu fieldset:has(input[value="headline"]) input').evaluate_all("items=>items.map(s=>s.value)")
+        if pce != picker["mainPce"]:
+            return "miss","Unexpected main PCE choices",pce
         page.locator(".picker-options").evaluate("el=>el.scrollTop=el.scrollHeight")
         page.wait_for_function("n=>document.querySelectorAll('#series-menu input').length>n",arg=initial)
         search=page.locator("#series-search")
         search.fill("no-such-series-xyz")
+        page.locator("#series-empty").wait_for()
+        search.fill(picker["excluded"])
         page.locator("#series-empty").wait_for()
         search.fill(picker["search"])
         target=page.locator(f'#series-menu input[value="{picker["id"]}"]')
