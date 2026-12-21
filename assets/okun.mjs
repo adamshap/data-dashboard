@@ -1039,7 +1039,7 @@ export function mount(container,snapshot,request,onClose) {
     get("restore").hidden=!overrides.size;
     get("undo").hidden=!rateHistory.length && !typingRate?.size;
     const adjusted=targets.some(v=>v!==undefined);
-    get("load-sep").hidden=!baseline || (useSep && !changed && !overrides.size && longG===sep.longG && longU===sep.longU);
+    get("load-sep").hidden=!baseline || (useSep && !balanced && !changed && !overrides.size && longG===sep.longG && longU===sep.longU);
     get("hint").textContent=exact?"Balanced fit":useSep?(adjusted?"Adjusted SEP":changed?"Edited forecast":sepLabel+
       (Number(start.value)+path.length>baseline.last?" · incl. longer run":" · interpolated")):
       overrides.size?"Edited rates stay fixed.":

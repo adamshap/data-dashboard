@@ -2741,15 +2741,15 @@ body[data-chart-loading] footer { visibility: hidden; opacity: 0; }
   body[data-dashboard="genie"] footer { transition: opacity .15s ease-out; }
 }
 @keyframes chart-ready { from { opacity: 0; } to { opacity: 1; } }
+/* These charts choose their series through dedicated controls. */
+body[data-dashboard="genie"] .chart-section:has(
+  #inflation-builder:not([hidden]), #inflation-bands:not([hidden]), #labor-outcomes:not([hidden]),
+  #job-flows:not([hidden]), #basket-control:not([hidden]), #briefing-heading:not([hidden])
+) > .toolbar > .series-control { display: none; }
 @media (max-width: 640px) {
   body[data-dashboard="genie"] .dashboard-navigation { margin-bottom: 10px; }
   .chart-commands { padding: 6px 10px 10px; margin-bottom: 9px; }
   body[data-dashboard="genie"] .toolbar { gap: 3px; }
-  body[data-dashboard="genie"] .chart-section:has(
-    #inflation-builder:not([hidden]), #inflation-bands:not([hidden]), #labor-outcomes:not([hidden]), #job-flows:not([hidden]),
-    #basket-control:not([hidden]), #trend-control:not([hidden]), .waterfall-control:not([hidden]),
-    #briefing-heading:not([hidden]) #oil-months
-  ) > .toolbar > .series-control { display: none; }
   body[data-dashboard="genie"] .range-options { flex-wrap: nowrap; gap: 4px; }
   body[data-dashboard="genie"] .range-options .presets {
     flex: 1 1 auto;

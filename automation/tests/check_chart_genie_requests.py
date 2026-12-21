@@ -855,7 +855,8 @@ def run_case(page, case, url, *, live=False):
                 window.draw=()=>{window.drawCount++;return originalDraw()};
             }""")
             try:
-                for preset in ("trend","oil","labor-outcomes","inflation","path","custom-inflation"):
+                for preset in ("trend","oil","labor-outcomes","inflation","path","custom-inflation",
+                               "waterfall","inflation-bands","job-flows","inflation-timing"):
                     page.locator("#menu-interactive summary").click()
                     expand_chart_topic(page, page.locator(f'button[data-preset="{preset}"]'))
                     page.evaluate("window.drawCount=0")
@@ -863,7 +864,11 @@ def run_case(page, case, url, *, live=False):
                     page.wait_for_function("!document.querySelector('#chart-command').readOnly")
                     state = page.evaluate("""key => {
                         const expected = {
-                            trend:briefingView?.model.kind==="bars",
+                            trend:briefingView?.model.kind==="bars" && $("trend-category").offsetWidth>0,
+                            waterfall:briefingView?.model.kind==="waterfall" && $("waterfall-to").offsetWidth>0,
+                            "inflation-bands":$("band-index").offsetWidth>0 && selected[0]?.startsWith("bands_"),
+                            "job-flows":$("flow-measure").offsetWidth>0 && selected[0]==="lns17100000_rate",
+                            "inflation-timing":$("contribution-basket").offsetWidth>0 && selected[0]==="timing_headline_total",
                             oil:briefingView?.model.kind==="oilCurve",
                             "labor-outcomes":!briefingView && !$("labor-outcomes").hidden &&
                                 chart.data.datasets.map(d=>d.seriesId).join()==="lns11300001,lns11300002",
@@ -877,10 +882,9 @@ def run_case(page, case, url, *, live=False):
                     }""",preset)
                     if not state[0] or state[1] > 1:
                         return "miss", "Incorrect preset or redundant redraw", [preset, state]
-                    if case.get("hideMobilePicker"):
+                    if case.get("hideInteractivePicker"):
                         picker = page.locator("#series-picker > summary")
-                        expected_visible = page.viewport_size["width"] > 640 and preset != "path"
-                        if picker.is_visible() != expected_visible:
+                        if picker.is_visible():
                             return "miss", "Unexpected Choose series visibility", preset
                         if preset == "oil":
                             page.locator("#briefing-exit").click()
@@ -959,7 +963,7 @@ def run_case(page, case, url, *, live=False):
         if case.get("calculatorTitle") and page.locator("#cp-title").inner_text()!=case["calculatorTitle"]:
             return "miss", "Wrong calculator title", None
         if controls := case.get("briefingControls"):
-            if page.locator(".range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
+            if page.locator("#series-picker:visible, .range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
             if page.locator(".recession-option").is_visible() != (controls=="outlook"):
                 return "miss", "Recession option does not match the chart", controls
@@ -2062,6 +2066,32 @@ def run_case(page, case, url, *, live=False):
                 if (shown+" pp"!=chart or not value or
                         abs(float(value)-float(shown.replace("−","-")))>.00500001):
                     return "miss", "Okun gap columns should match the chart and copied values", [shown,chart,value]
+    if not problem and case.get("checkOkunSavedFitReset"):
+        box=page.locator("#okun-calibrator")
+        fit=box.locator("#ok-fit")
+        reset=box.locator("#ok-load-sep")
+        fields=box.locator("#ok-rows input")
+        read="inputs=>inputs.map(input=>input.value)"
+        original=fields.evaluate_all(read)
+        fit.click()
+        fitted=fields.evaluate_all(read)
+        if not original or fitted==original or "Balanced fit" not in fit.inner_text():
+            return "miss", "Fit should balance the unedited SEP forecast", None
+        def reopen_okun():
+            box.locator("#ok-close").click()
+            reopened=page.evaluate(SNAPSHOT, case["request"])
+            if box.locator("#annual").is_visible():
+                box.locator("#quarterly").click()
+            return reopened["error"]
+        error=reopen_okun()
+        if error or fields.evaluate_all(read)!=fitted or not reset.is_visible() or "Balanced fit" not in fit.inner_text():
+            return "miss", "Reset to SEP should be available after reopening a balanced fit", error
+        reset.click()
+        if fields.evaluate_all(read)!=original or not fit.is_enabled() or reset.is_visible():
+            return "miss", "Reset should restore the original SEP and re-enable fitting", None
+        error=reopen_okun()
+        if error or fields.evaluate_all(read)!=original or not fit.is_enabled() or reset.is_visible():
+            return "miss", "The original SEP should remain after reopening", error
     if not problem and case.get("checkOkunPrimaryFit"):
         box = page.locator("#okun-calibrator")
         fit = box.get_by_role("button", name="Fit Okun’s law")
