@@ -578,7 +578,8 @@ function selectedChartType() {
 function seriesColor(s, index, contribution=false) {
   const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
   if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
-  if (contribution || (typeof chartText!=="undefined" && chartText.sfFed)) {
+  // Only Chart Genie loads the SF Fed palette. Other dashboards share this renderer.
+  if (typeof SFFedFormat!=="undefined" && (contribution || (typeof chartText!=="undefined" && chartText.sfFed))) {
     const category=s.id.match(/_contrib_.*_(food|energy|core_goods|housing|supercore)$/)?.[1];
     const color={food:"#79c8e3",energy:"#505050",core_goods:"#ffc428",housing:"#8fad3c",supercore:"#2d5c86"}[category];
     return color || SFFedFormat.palette[index%SFFedFormat.palette.length];
@@ -4277,7 +4278,7 @@ function draw() {
       if (dataset.stack==="contributions") {
         if (!chartText.signColors) dataset.labelSwatch=dataset.borderColor;
       }
-    } else if (series && scopes.size) {
+    } else if (series && scopes.size && typeof SFFedFormat!=="undefined") {
       // The total line should stand out from its components, even without
       // the full SF Fed layout. Leave unrelated overlays and user edits alone.
       if (dataset.type==="line" && !chartStyles[series.id]?.color &&

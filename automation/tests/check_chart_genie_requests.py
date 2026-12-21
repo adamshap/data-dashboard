@@ -811,7 +811,9 @@ def check_stack_average(page, spec):
                 const fmt=v=>(Math.abs(v).toFixed(1)==="0.0"?"0.0":v.toFixed(1).replace("-","−"));
                 if (chart.width<640) {
                     const current=chart.scales.x.getPixelForValue(recent);
-                    if (area.width<chart.width*.47 || !chart.scales.x.ticks.some(t=>t.value===recent)) return false;
+                    const gap=slices[0].x-area.right;
+                    if (gap<0 || gap>34 || area.width<chart.width*.47 ||
+                            !chart.scales.x.ticks.some(t=>t.value===recent)) return false;
                     for (const [key,x] of [["latest",current+4],["average",avg]]) {
                         const total=fmt(model.rows.reduce((sum,r)=>sum+r[key],0))+"%";
                         if (!labels.some(t=>t.label===total && Math.abs(t.x-x)<1)) return false;

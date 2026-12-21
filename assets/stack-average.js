@@ -175,8 +175,8 @@ const StackAverage=(()=>{
     const k=chart.options.responsive===false?2.15:1;
     const w=chart.width/k,small=k===1 && w<640;
     if(small) {
-      const edge=w<355?32:38;
-      return {k,small,bw:w<355?20:24,edge,width:edge+(w<355?60:70)};
+      // Leave 32px of space after the plot and use the rest for history.
+      return {k,small,bw:30,edge:30,width:77};
     }
     const {ctx}=chart;
     ctx.save();
@@ -191,8 +191,10 @@ const StackAverage=(()=>{
   function periodLabel(model,small) {
     const full=model.from.endsWith("-01") && model.to.endsWith("-12");
     const start=model.from.slice(0,4),end=model.to.slice(0,4);
-    if(full) return [start+(start===end?"":"–"+end.slice(2))+" avg."];
-    if(model.from===model.to) return [shortDate(model.from)+" avg."];
+    if(full || model.from===model.to) {
+      const period=full?start+(start===end?"":"–"+end.slice(2)):shortDate(model.from);
+      return small?[period,"avg."]:[period+" avg."];
+    }
     return small?[shortDate(model.from)+"–",shortDate(model.to)+" avg."]:
       [shortDate(model.from)+"–"+shortDate(model.to),"avg."];
   }

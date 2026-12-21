@@ -81,6 +81,8 @@ ctx.spendingView=true;assert.equal(ctx.chartTitle(),'Real Activity');ctx.spendin
 ctx.isLaborView=()=>true;assert.equal(ctx.chartTitle(),'Labor Market');ctx.isLaborView=()=>false;
 ctx.data.series=originalSeries;ctx.selected=['headline','core'];
 assert.equal(ctx.seriesColor({id:"headline"},0),palette[0]);
+assert.equal(ctx.seriesColor({id:"supply_headline_pce"},1,true),palette[1],
+  "Dashboards without the optional SF Fed helper use their own contribution colors");
 vm.runInContext(fs.readFileSync(path.join(__dirname,"../../assets/sf-fed-format.js"),"utf8"),ctx);
 for (const [group,color] of Object.entries({housing:"#8fad3c",supercore:"#2d5c86",food:"#79c8e3",energy:"#505050",core_goods:"#ffc428"})) {
   const part={id:"pce_contrib_headline_"+group};
