@@ -98,7 +98,7 @@ const quarterlyIds=["headline","core","cpi","core_cpi"];
 const quarterlyInflationModule=()=>import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
 const okunIds=["real_gdp","unrate","output_gap"];
 const okunModule=()=>import("./assets/okun.mjs?v="+chartCommandParserVersion);
-const inflationPathModule=()=>import("./assets/core-pce-path.mjs?v=3&app="+chartCommandParserVersion);
+const inflationPathModule=()=>import("./assets/core-pce-path.mjs?v=4&app="+chartCommandParserVersion);
 // Use the small, release-specific calibration only for the snapshots it was built from.
 // Later data refreshes and local builds can always use the original series.
 function inflationPathInputs(snapshot=data,catalogs=appliedCatalogs) {
@@ -16646,6 +16646,46 @@ function initChartCommands() {
   }
   const helpPanel=guide.querySelector(".command-guide-panel");
   const helpTabs=[...helpPanel.querySelectorAll('[role="tab"]')];
+  // Keep the main draft intact while browsing. Only Run hands the chosen
+  // command to the normal form, including its validation and undo history.
+  function helpCommands(buttons,initial) {
+    const editor=document.createElement("div");
+    editor.className="help-command";
+    editor.innerHTML='<label>Chart command<textarea rows="1" maxlength="600" enterkeyhint="go"></textarea></label><button type="button">Run</button>';
+    const field=editor.querySelector("textarea"),run=editor.querySelector("button");
+    const select=button=>{
+      for (const option of buttons) option.setAttribute("aria-pressed",String(option===button));
+      field.value=button.dataset.command;
+      run.disabled=false;
+      button.parentElement.after(editor);
+    };
+    for (const button of buttons) button.onclick=()=>{
+      select(button);
+      editor.scrollIntoView({block:"nearest"});
+    };
+    field.oninput=()=>{
+      run.disabled=!field.value.trim();
+      for (const option of buttons) option.setAttribute("aria-pressed",String(option.dataset.command===field.value));
+    };
+    run.onclick=()=>{
+      if (input.readOnly || !field.value.trim() || form.querySelector("button").disabled) return;
+      guide.open=false;
+      guideToggle.focus({preventScroll:true});
+      input.value=field.value.trim().replace(/[\r\n]+/g," ");
+      form.requestSubmit();
+    };
+    field.onkeydown=event=>{
+      if (event.key==="Enter" && !event.isComposing) {event.preventDefault();run.click();}
+    };
+    select(initial);
+  }
+  function helpOption(command,label=command) {
+    const option=document.createElement("button");
+    option.type="button";
+    option.textContent=label;
+    option.dataset.command=command;
+    return option;
+  }
   function showHelpTab(active) {
     for (const tab of helpTabs) {
       tab.setAttribute("aria-selected",String(tab===active));
@@ -16654,7 +16694,7 @@ function initChartCommands() {
     }
     helpPanel.scrollTop=0;
   }
-  guide.addEventListener("toggle",()=>{if (!guide.open) showHelpTab(helpTabs[0]);});
+  guide.addEventListener("toggle",()=>{if (!guide.open) showHelpTab($("tab-edits"));});
   helpTabs.forEach((tab,index)=>{
     tab.onclick=()=>showHelpTab(tab);
     tab.onkeydown=event=>{
@@ -16666,18 +16706,14 @@ function initChartCommands() {
       active.focus({preventScroll:true});
     };
   });
-  guide.querySelector("#help-examples .command-examples").append(
-    buttonFor("PCE less used cars",""),
-    buttonFor("CPI vs unemployment since 2019",""),
-    buttonFor("Real GDP since 2000",""),
-    buttonFor("Payrolls indexed to February 2020",""),
-    buttonFor("Show gas prices",""),
-    buttonFor("Texas vs California unemployment",""),
-    buttonFor("30-year mortgage rate vs. 10-year Treasury yield",""),
-    buttonFor("Job openings per unemployed worker",""),
-    buttonFor("Real wages since 2019",""),
-    buttonFor("Core CPI vs. core PCE",""),
-  );
+  const exampleButtons=[
+    "PCE less used cars","CPI vs unemployment since 2019","Real GDP since 2000",
+    "Payrolls indexed to February 2020","Show gas prices","Texas vs California unemployment",
+    "30-year mortgage rate vs. 10-year Treasury yield","Job openings per unemployed worker",
+    "Real wages since 2019","Core CPI vs. core PCE"
+  ].map(command=>helpOption(command));
+  guide.querySelector("#help-examples .command-examples").append(...exampleButtons);
+  helpCommands(exampleButtons,exampleButtons[0]);
   const menus=panel.querySelectorAll(".command-heading details");
   // Share menu preparation with the click. Never prime the full path archive.
   let hoverTimer;
@@ -16725,6 +16761,13 @@ function initChartCommands() {
     group.addEventListener("focusin",event=>warmPreset(event.target.closest("[data-preset]")));
     group.addEventListener("click",async event=>{
       const button=event.target.closest("button");
+      if (button?.classList.contains("topic-toggle")) {
+        const expand=button.getAttribute("aria-expanded")!=="true";
+        for (const toggle of group.querySelectorAll(".topic-toggle"))
+          toggle.setAttribute("aria-expanded",String(expand && button===toggle));
+        button.scrollIntoView({block:"nearest"});
+        return;
+      }
       if (!button || input.readOnly) return;
       const request=button.dataset.request || button.textContent;
       tools.open=false;
@@ -16744,31 +16787,32 @@ function initChartCommands() {
     });
   }
   const edits=guide.querySelector(".help-edit-groups");
+  const barOption=helpOption("Make this a bar chart","Use bars");
   for (const [topic,buttons] of [
     ["Dates and annotations",[
-      buttonFor("Show the last 5 years","","Last 5 years"),
-      buttonFor("Go back to January 2020","","Start"),
-      buttonFor("Add recession bars","","Recession bars"),
-      buttonFor("Add an event in March 2020 labeled Early pandemic","","Add an event"),
-      buttonFor("Shade from March 2020 to June 2020 and label it Early pandemic","","Shade"),
+      helpOption("Show the last 5 years","Last 5 years"),
+      helpOption("Go back to January 2020","Start"),
+      helpOption("Add recession bars","Recession bars"),
+      helpOption("Add an event in March 2020 labeled Early pandemic","Add an event"),
+      helpOption("Shade from March 2020 to June 2020 and label it Early pandemic","Shade"),
     ]],
     ["Chart style",[
-      buttonFor("Make this a bar chart","","Use bars"),
-      ...(chartGenie ? [buttonFor("Make this a scatter","","Scatter plot")] : []),
-      buttonFor("Change the color to green","","Change color"),
-      buttonFor("Show series names directly on the chart","","Label series on chart"),
+      barOption,
+      ...(chartGenie ? [helpOption("Make this a scatter","Scatter plot")] : []),
+      helpOption("Change the color to green","Change color"),
+      helpOption("Show series names directly on the chart","Label series on chart"),
     ]],
     ["Series analysis",[
-      buttonFor("Normalize Core PCE to 100 in January 2020","","Normalize"),
-      buttonFor("Add a 4-period moving average of this series","","Moving average"),
-      ...(chartGenie ? [buttonFor("36m ar","","36-month annualized change")] : []),
-      ...(chartGenie ? [buttonFor("Show blue minus red","","Blue minus red")] : []),
-      buttonFor("Show the correlation between these two series","","Correlation (2 series)"),
-      ...(chartGenie ? [buttonFor("Add the 2005–2010 pre-trend","","Pre-trend")] : []),
-      buttonFor("Detrend this series using a linear trend","","Detrend"),
-      buttonFor("Add the HP trend of this series","","HP Filter"),
-      ...(chartGenie ? [buttonFor("Residualize CPI inflation on unemployment and the federal funds rate","","Residualize")] : []),
-      buttonFor("Show this series relative to its 2016–2019 average","","Relative to avg"),
+      helpOption("Normalize Core PCE to 100 in January 2020","Normalize"),
+      helpOption("Add a 4-period moving average of this series","Moving average"),
+      ...(chartGenie ? [helpOption("36m ar","36-month annualized change")] : []),
+      ...(chartGenie ? [helpOption("Show blue minus red","Blue minus red")] : []),
+      helpOption("Show the correlation between these two series","Correlation (2 series)"),
+      ...(chartGenie ? [helpOption("Add the 2005–2010 pre-trend","Pre-trend")] : []),
+      helpOption("Detrend this series using a linear trend","Detrend"),
+      helpOption("Add the HP trend of this series","HP Filter"),
+      ...(chartGenie ? [helpOption("Residualize CPI inflation on unemployment and the federal funds rate","Residualize")] : []),
+      helpOption("Show this series relative to its 2016–2019 average","Relative to avg"),
     ]],
   ]) {
     const examples=document.createElement("div");
@@ -16780,6 +16824,7 @@ function initChartCommands() {
     group.append(heading,examples);
     edits.append(group);
   }
+  helpCommands([...edits.querySelectorAll("button")],barOption);
 
   let suggestionTimer, suggestionRequest;
   let declinedInput;

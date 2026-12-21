@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Decorative menu icons only. These never request data or initialize charts. -->
+  <symbol id="chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 3v17h18M6 14l4-5 4 3 6-8"/>
+  </symbol>
+  <symbol id="calc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+    <rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8v3H8zM8 13h.2m3.8 0h.2m3.8 0h.2M8 17h.2m3.8 0h.2m3.8 0h.2"/>
+  </symbol>
+  <symbol id="help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+    <circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.7 2.47Q12 12.5 12 14m0 3h.05"/>
+  </symbol>
+  <symbol id="inflation" viewBox="0 0 44 26" stroke-width="3.5">
+    <path stroke="#21a491" d="M2 25V16M7 25V14M12 25V11M17 25V6M22 25V1M27 25V3M32 25V7M37 25V11M42 25V13"/>
+    <path stroke="#86c6ed" d="M2 25V19M7 25V17M12 25V15M17 25V11M22 25V7M27 25V10M32 25V13M37 25V16M42 25V18"/>
+    <path stroke="#1568a9" d="M2 25V22M7 25V21M12 25V19M17 25V16M22 25V14M27 25V17M32 25V19M37 25V22M42 25V23"/>
+  </symbol>
+  <symbol id="waterfall" viewBox="0 0 44 26">
+    <path fill="#1568a9" d="M1 3h6v21H1zm36 11h6v10h-6z"/>
+    <path fill="#21a491" d="M7 3h6v6H7zm6 6h6v4h-6zm12 1h6v7h-6z"/>
+    <path fill="#c74a51" d="M19 10h6v3h-6zm12 4h6v3h-6z"/>
+  </symbol>
+  <symbol id="inflation-bands" viewBox="0 0 44 26">
+    <path fill="#921b31" d="M0 25V13L11 11 22 2 44 10V25Z"/>
+    <path fill="#ed794e" d="M0 25V15L11 13 22 9 44 13V25Z"/>
+    <path fill="#ffda9c" d="M0 25V17L11 16 22 14 44 16V25Z"/>
+    <path fill="#8fd5ed" d="M0 25V19L11 18 22 18 44 19V25Z"/>
+    <path fill="#247eb3" d="M0 25V21L11 20 22 22 44 21V25Z"/>
+    <path stroke="#fff" d="M4 0v25M9 0v25M14 0v25M19 0v25M24 0v25M29 0v25M34 0v25M39 0v25"/>
+  </symbol>
+  <symbol id="custom-inflation" viewBox="0 0 44 26" fill="none" stroke-width="1.6" stroke-linejoin="round">
+    <path stroke="#c74a51" stroke-dasharray="3 2" d="M1 17l6-5 5 1 7-9 5 3 5-4 7 9 7-2"/>
+    <path stroke="#1568a9" d="M1 22l6-5 5 2 8-8 5 2 4-4 7 8 7-2"/>
+  </symbol>
+  <symbol id="trend" viewBox="0 0 44 26" stroke-width="3.5">
+    <path stroke="#1568a9" d="M2 24V2M18 24V10M34 24V12"/>
+    <path stroke="#21a491" d="M6 24V7M22 24V5M38 24V15"/>
+    <path stroke="#7b71bc" d="M10 24V11M26 24V2M42 24V17"/>
+  </symbol>
+  <symbol id="inflation-timing" viewBox="0 0 44 26">
+    <path fill="#247eb3" d="M0 25V16L8 13 24 1 44 11V25Z"/>
+    <path fill="#8fd5ed" d="M0 25V18L8 15 24 6 44 15V25Z"/>
+    <path fill="#ed794e" d="M0 25V20L8 17 21 11 44 20V25Z"/>
+    <path fill="#921b31" d="M0 25V22L8 21 20 16 44 23V25Z"/>
+    <path stroke="#fff" d="M4 0v25M9 0v25M14 0v25M19 0v25M24 0v25M29 0v25M34 0v25M39 0v25"/>
+  </symbol>
+  <symbol id="job-flows" viewBox="0 0 44 26" stroke-width="1.5" fill="none" stroke-linejoin="round">
+    <path stroke="#1568a9" d="M1 9l5-2 4 1 6-3 3 13 3-16 4 6 6-3 5 2 6-3"/>
+    <path stroke="#c74a51" d="M1 19l4-2 4 2 8-2 3-14 3 11 6 4 5-3 5 1 4-2"/>
+  </symbol>
+  <symbol id="labor-outcomes" viewBox="0 0 44 26" stroke-width="4" stroke-linecap="round">
+    <path stroke="#dbe5ed" stroke-width="1" d="M2 4h40M2 13h40M2 22h40"/>
+    <path stroke="#1568a9" d="M10 4h.1M6 13h.1M17 22h.1"/>
+    <path stroke="#21a491" d="M22 4h.1M13 13h.1M26 22h.1"/>
+    <path stroke="#7b71bc" d="M32 4h.1M24 13h.1M38 22h.1"/>
+  </symbol>
+  <symbol id="path" viewBox="0 0 44 26" fill="none" stroke-width="1.7">
+    <path stroke="#c74a51" stroke-dasharray="4 2" d="M1 3C19 3 22 14 43 12"/>
+    <path stroke="#1568a9" d="M1 4C16 3 15 24 43 20"/>
+  </symbol>
+  <symbol id="oil" viewBox="0 0 44 26" fill="none" stroke-width="1.7">
+    <path stroke="#c74a51" stroke-dasharray="4 2" d="M1 9Q21 16 43 13"/>
+    <path stroke="#1568a9" d="M1 2Q9 23 43 21"/>
+  </symbol>
+  <symbol id="quarter" viewBox="0 0 44 26" stroke="#1568a9" stroke-width="4">
+    <path d="M3 25V17M9 25V12M15 25V9M21 25V14M27 25V6M33 25V10M39 25V3"/>
+  </symbol>
+  <symbol id="target" viewBox="0 0 44 26">
+    <path fill="#21a491" d="M0 25V2L35 14H44V25Z"/><path fill="#86c6ed" d="M0 25V10L35 19H44V25Z"/>
+    <path fill="#1568a9" d="M0 25V17L35 23H44V25Z"/>
+    <path stroke="#fff" d="M4 0v25M9 0v25M14 0v25M19 0v25M24 0v25M29 0v25M34 0v25M39 0v25"/>
+    <path stroke="#58728b" stroke-dasharray="3 2" d="M0 14h44"/>
+  </symbol>
+  <symbol id="okun" viewBox="0 0 44 26">
+    <path stroke="#1568a9" stroke-width="3.5" stroke-linecap="round" d="M4 5h.1M9 3h.1M14 10h.1M17 6h.1M21 13h.1M24 10h.1M30 17h.1M33 13h.1M36 21h.1M41 19h.1"/>
+    <path stroke="#c74a51" stroke-width="1.3" d="M1 2L43 23"/>
+  </symbol>
+  <symbol id="gdp" viewBox="0 0 44 26"><use href="#inflation" width="44" height="26"/></symbol>
+  <symbol id="forecast" viewBox="0 0 44 26"><use href="#custom-inflation" width="44" height="26"/></symbol>
+  <symbol id="budget" viewBox="0 0 44 26"><use href="#trend" width="44" height="26"/></symbol>
+  <symbol id="histogram" viewBox="0 0 44 26" stroke="#1568a9" stroke-width="4">
+    <path d="M2 24V22M7 24V19M12 24V13M17 24V6M22 24V1M27 24V5M32 24V12M37 24V18M42 24V22"/>
+  </symbol>
+  <symbol id="imports" viewBox="0 0 44 26">
+    <path fill="none" stroke="#1568a9" stroke-width="1.7" d="M1 23l7-5 6 1 7-7 4 3 8-8 4 2 6-7"/>
+  </symbol>
+</svg>

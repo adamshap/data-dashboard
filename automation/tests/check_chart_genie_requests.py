@@ -20,7 +20,7 @@ ENGINE = "https://chart-genie-engine.chart-genie-engine.workers.dev"
 CASES = Path(__file__).with_name("chart_genie_requests.json")
 
 SNAPSHOT = """async text => {
-    // A Tools click already ran the request. Inspect that result without running it twice.
+    // A menu click already ran the request. Inspect that result without running it twice.
     const reply = text===null ? {message:document.querySelector(".command-result").textContent} : await runChartCommand(text);
     const calculator = document.querySelector("#quarterly-inflation");
     const path = document.querySelector("#core-pce-path");
@@ -648,6 +648,13 @@ def check_inflation_builder(page, check_original, overlays, compact_labels):
         return "Custom inflation overflow"
 
 
+def expand_chart_topic(page, chart):
+    topic = page.locator("#menu-interactive .chart-topic").filter(has=chart)
+    toggle = topic.locator(".topic-toggle[aria-expanded=false]")
+    if toggle.is_visible():
+        toggle.click()
+
+
 def run_case(page, case, url, *, live=False):
     # Pages redirects to the custom domain. Reset the chart on its actual
     # origin, including when the last case left only a derived series.
@@ -747,6 +754,10 @@ def run_case(page, case, url, *, live=False):
         page.locator(".command-guide summary").click()
         if names := case.get("helpTabs"):
             tabs = page.locator(".command-guide").get_by_role("tab")
+            if (not page.locator("#help-edits").is_visible() or
+                    page.locator("#tab-edits").get_attribute("aria-selected")!="true" or
+                    page.locator("#help-edits button[data-command]:visible").count()!=case["helpEditCount"]):
+                return "miss", "Help must open to the full Chart edits menu", None
             if page.locator(".command-guide-panel h3.sr-only").all_text_contents() != case["helpHeadings"]:
                 return "miss", "Missing accessible Help section headings", None
             if tabs.all_text_contents() != names or not page.evaluate("""()=>{
@@ -766,13 +777,26 @@ def run_case(page, case, url, *, live=False):
             tabs.last.press("Home")
             if page.locator('.command-guide [role=tabpanel]:visible').count()!=1:
                 return "miss", "Show one Help section at a time", None
+        page.locator(".command-guide").get_by_role("tab", name=case.get("helpTab","Examples"), exact=True).click()
         button = page.locator(".command-help-examples").get_by_role("button", name=case["helpButton"], exact=True)
         section = button.evaluate("b => b.closest('section')?.querySelector('h3')?.textContent")
         if section != case["helpSection"]:
             return "miss", "wrong Help section", section
         button.click()
-        if page.locator("#chart-command").input_value() != case["request"] or page.locator(".command-guide[open]").count():
-            return "miss", "Help did not insert the expected command", case["request"]
+        editor = page.locator(".help-command:visible")
+        if editor.locator("textarea").input_value()!=case["request"] or button.get_attribute("aria-pressed")!="true":
+            return "miss", "Help did not select the expected command", case["request"]
+        # The command field briefly unlocks between catalog preparation and
+        # rendering. Wait for the actual submission result before inspecting it.
+        page.evaluate("""()=>{
+            window.reportChartSubmission=(text,status,reason)=>{window.helpSubmitted={text,status,reason};};
+        }""")
+        editor.get_by_role("button", name="Run", exact=True).click()
+        page.wait_for_function("window.helpSubmitted", timeout=30_000)
+        submitted = page.evaluate("window.helpSubmitted")
+        if (submitted["text"]!=case["request"] or submitted["status"]!="worked"
+                or page.locator(".command-guide[open]").count()):
+            return "miss", "Help did not run the expected command", submitted
     if case.get("toolButton"):
         if not page.locator(".canvas-wrap canvas").first.is_visible():
             return "miss", "Missing chart before Tools preset", ""
@@ -784,6 +808,7 @@ def run_case(page, case, url, *, live=False):
             try:
                 for preset in ("trend","oil","labor-outcomes","inflation","path","custom-inflation"):
                     page.locator("#menu-interactive summary").click()
+                    expand_chart_topic(page, page.locator(f'button[data-preset="{preset}"]'))
                     page.evaluate("window.drawCount=0")
                     page.locator(f'button[data-preset="{preset}"]').click()
                     page.wait_for_function("!document.querySelector('#chart-command').readOnly")
@@ -842,10 +867,27 @@ def run_case(page, case, url, *, live=False):
             if menu.locator(".command-guide-panel > :last-child.featured-charts h3").text_content()!="Featured charts":
                 return "miss", "Expected Featured charts at the bottom of Help", section
         if first := case.get("firstInteractiveCharts"):
-            order = page.locator("#menu-interactive .tool-group").first.locator("button").evaluate_all(
+            order = page.locator("#menu-interactive .tool-group").first.locator("button[data-preset]").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.preset)")
             if order[:len(first)] != first:
                 return "miss", "Inflation charts should come first", order
+        if topics := case.get("chartTopics"):
+            actual = menu.locator(".chart-topic").evaluate_all("""groups=>Object.fromEntries(groups.map(group=>[
+                group.querySelector("h3").textContent,
+                [...group.querySelectorAll("[data-preset]")].map(b=>b.dataset.preset)
+            ]))""")
+            if actual!=topics or menu.locator("input").count() or menu.locator("[data-preset] svg use").count()!=10:
+                return "miss", "Expected all ten charts grouped by topic with thumbnails and no search field", actual
+            if not menu.evaluate("""menu=>{
+                const topics=[...menu.querySelectorAll(".chart-topic")];
+                const [a,b,c]=topics.map(t=>t.getBoundingClientRect());
+                return menu.querySelector(".topic-toggle").offsetWidth ?
+                    topics.filter(t=>t.querySelector(".topic-charts").offsetWidth).length===1 :
+                    a.right<=b.left && b.bottom<=c.top && Math.abs(a.top-b.top)<1;
+            }"""):
+                return "miss", "Expected two columns on desktop and one expanded topic on mobile", None
+        if section=="Interactive charts":
+            expand_chart_topic(page, page.get_by_text(case["toolButton"], exact=True))
         if case.get("checkDirectPreset"):
             page.evaluate("""() => {
                 window.presetSearchCalls=[];
@@ -865,6 +907,8 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Preset waited for command search", calls
         if field.input_value() != "unfinished request" or page.locator(".command-heading details[open]").count():
             return "miss", "Tools did not close or lost the draft", field.input_value()
+        if case.get("calculatorTitle") and page.locator("#cp-title").inner_text()!=case["calculatorTitle"]:
+            return "miss", "Wrong calculator title", None
         if controls := case.get("briefingControls"):
             if page.locator(".range-group:visible, #date-slider:visible, #series-label-toggle:visible").count():
                 return "miss", "Unrelated time-series controls on a briefing chart", controls
@@ -1053,7 +1097,7 @@ def run_case(page, case, url, *, live=False):
     state = """() => JSON.stringify([selected, chartRates, chartStyles, chartAnalysis,
         $("start").value, $("end").value, chart.data.labels, chart.data.datasets.map(d=>d.data)])"""
     prior = page.evaluate(state) if case.get("preserveChart") else None
-    result = page.evaluate(SNAPSHOT, None if case.get("toolButton") else case["request"])
+    result = page.evaluate(SNAPSHOT, None if case.get("toolButton") or case.get("helpButton") else case["request"])
     if case.get("oilSource"):
         source = page.evaluate("() => briefingView?.model.source")
         if source != case["oilSource"]:

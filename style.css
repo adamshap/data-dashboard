@@ -1902,17 +1902,9 @@ body[data-dashboard="genie"] .chart-commands {
   list-style: none;
 }
 .command-heading summary::-webkit-details-marker { display: none; }
-.command-heading summary::after {
-  color: #537590;
-  content: "";
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-1px) rotate(45deg);
-}
-.command-heading details[open] summary::after { transform: translateY(2px) rotate(225deg); }
-.command-heading summary:hover, .command-heading details[open] summary { color: #103657; }
+.command-heading summary svg { width: 17px; height: 17px; }
+.command-heading summary { color: #075e99; border-bottom: 3px solid transparent; min-height: 42px; }
+.command-heading summary:hover, .command-heading details[open] summary { color: #103657; border-color: #1568a9; }
 .command-guide-panel, .command-tools-panel {
   position: absolute;
   z-index: 5;
@@ -1931,68 +1923,103 @@ body[data-dashboard="genie"] .chart-commands {
   font-size: 13px;
   line-height: 1.3;
 }
-.command-tools-panel { width: min(100%, 22rem); padding: 6px; border-radius: 12px; }
+.command-tools-panel { padding: 10px 14px; border-radius: 12px; }
 .command-heading details { position: static; }
+#menu-interactive .command-tools-panel {
+  display: grid;
+  width: min(100%, 43rem);
+  grid-template-columns: minmax(0,1.08fr) minmax(0,1fr);
+  grid-template-rows: auto 1fr;
+  gap: 16px;
+  padding: 16px;
+}
+.chart-topic:first-child { grid-row: span 2; border-right: 1px solid #d6e4f0; padding-right: 16px; }
+.chart-topic h3 { margin: 0 0 4px; color: #103657; font-size: 15px; line-height: 24px; padding: 0 4px; }
+.chart-topic .topic-toggle { display: none; }
 @media (min-width: 720px) {
-  .command-heading .command-tools { position: relative; }
-  .command-heading .command-tools-panel { width: 21rem; }
-  .command-heading #menu-calculators > div { width: 17rem; }
+  .command-heading #menu-calculators { position: relative; }
+  .command-heading #menu-calculators > div { width: 19rem; }
 }
 @media (max-width: 719px) {
   .command-heading { column-gap: 16px; }
   .command-heading summary { font-size: 15px; padding-block: 8px; }
+  .command-heading summary svg { display: none; }
+}
+@media (max-width: 660px) {
+  #menu-interactive .command-tools-panel { display: block; padding: 10px; }
+  .chart-topic:first-child { padding-right: 0; border-right: 0; }
+  .chart-topic + .chart-topic { border-top: 1px solid #d6e4f0; }
+  .chart-topic h3 { display: none; }
+  .chart-topic button.topic-toggle { display: flex; gap: 10px; align-items: center; font-weight: 600; color: #103657; font-size: 15px; }
+  .chart-topic .topic-toggle span { margin-left: auto; font-weight: 400; font-size: 13px; color: #526b81; }
+  .chart-topic .topic-toggle::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .chart-topic .topic-toggle[aria-expanded=true] { color: #065c99; background: #eaf4fe; }
+  .chart-topic .topic-toggle[aria-expanded=true]::after { transform: rotate(225deg); }
+  .topic-toggle[aria-expanded=false] + .topic-charts { display: none; }
 }
 @media (max-width: 370px) {
   .command-heading { column-gap: 8px; }
   .command-heading summary { font-size: 13px; gap: 4px; }
 }
-.tool-group button { min-height: 40px; border-radius: 6px; cursor: pointer; }
-@media (max-width: 719px) {
-  .tool-group button { min-height: 44px; }
-}
 .tool-group button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border-radius: 6px;
+  cursor: pointer;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 4px;
   text-align: left;
   border: 0;
   background: transparent;
-  color: #174f7c;
+  color: #065c99;
   font-size: 14px;
 }
+.tool-group button svg { width: 42px; height: 24px; flex: none; pointer-events: none; }
+.tool-group button + button { position: relative; }
+.tool-group button + button::before { content: ""; position: absolute; inset: 0 3px auto; height: 1px; background: #ebf1f7; }
 .tool-group button:is(:hover,:focus-visible) { background: #edf5fc; }
-.command-guide-panel { padding: 0 8px 8px; border-radius: 12px; width: min(100%, 41rem); }
+.command-guide-panel { padding: 12px 16px 16px; border-radius: 12px; width: min(100%, 43rem); }
 .help-tabs {
   position: sticky;
   top: 0;
   z-index: 1;
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
-  padding-top: 3px;
-  background: #fff;
-  border-bottom: 1px solid #dbe5ed;
+  padding: 3px;
+  gap: 4px;
+  border-radius: 9px;
+  background: #f4f8fc;
 }
 .help-tabs button {
-  min-height: 42px;
-  margin-bottom: -1px;
+  min-height: 34px;
   border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 6px 6px 0 0;
+  border-radius: 7px;
   background: transparent;
   padding: 6px 2px;
-  color: #506a81;
-  font-size: 15px;
-  font-weight: 600;
+  color: #065c99;
+  font-size: 14px;
+  font-weight: 500;
 }
-.help-tabs button[aria-selected="true"] { color: #075eab; border-bottom-color: currentColor; }
+.help-tabs button[aria-selected="true"] { color: #0c3355; font-weight: 600; background: #fff; box-shadow: 0 1px 4px #11385d20, 0 0 0 1px #d6e4f0; transition: none; }
 .help-tabs button:hover { background: #f1f6fc; }
-.command-guide-panel p { margin: 12px 10px 6px; font-size: 14px; color: #486178; }
+.command-guide-panel p { margin: 12px 0; font-size: 14px; color: #113b5e; }
 .command-guide-panel [role="tabpanel"] button { scroll-margin-top: 50px; }
 .help-edit-groups { display: grid; gap: 12px; }
-.help-edit-groups h3 { margin: 0; padding: 6px 10px; color: #284a68; background: #f0f5f9; border-radius: 6px; font-size: 14px; }
+.help-edit-groups h3 { margin: 0 0 6px; color: #0c3355; font-size: 14px; }
+.help-command { display: flex; align-items: center; gap: 10px; background: #f4f8fc; border-radius: 7px; margin-top: 8px; padding: 8px 10px; }
+.help-command label { flex: 1; min-width: 0; color: #526b81; font-size: 12px; }
+.help-command textarea {
+  display: block; width: 100%; min-height: 21px; max-height: 6em; field-sizing: content;
+  box-sizing: border-box; resize: none; padding: 0; border: 0; background: transparent;
+  color: #113b5e; font: inherit; font-size: 15px; line-height: 1.4;
+}
+.help-command button { min-height: 34px; padding: 6px 16px; background: #0864a5; color: white; font-weight: 600; font-size: 14px; border: 0; border-radius: 7px; }
+.help-command button:hover { background: #05477c; }
+.help-command button:disabled { opacity: .55; }
 @media (min-width: 641px) {
-  .help-edit-groups, #help-examples .command-examples { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .help-edit-groups > section:last-child { grid-column: 2; grid-row: 1 / span 2; }
+  #help-examples .command-examples { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 .chart-feedback { margin: 4px 0; color: #526b79; font-size: 14px; }
 .chart-feedback:empty { display:none; }
@@ -2140,18 +2167,21 @@ body[data-dashboard="genie"] .chart-commands {
 .command-topic-options .command-choice:hover { background: #edf5fa; }
 .command-examples:empty { display:none; }
 .chart-commands > .command-examples button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
-.command-guide-panel .command-examples { display: grid; margin-top: 0; gap: 0 12px; }
+.command-guide-panel .command-examples { margin-top: 0; gap: 6px; }
+#help-examples .command-examples { display: grid; }
 .command-guide-panel .command-examples button {
-  padding: 8px 10px;
-  min-height: 36px;
-  border: 0;
-  border-radius: 6px;
+  padding: 6px 10px;
+  min-height: 32px;
+  border: 1px solid #d6e4f0;
+  border-radius: 7px;
   background: transparent;
   text-align: left;
-  color: #174f7c;
-  font-size: 14px;
+  color: #065c99;
+  font-size: 13px;
   line-height: 1.3;
 }
+#help-examples .command-examples button { min-height: 42px; font-size: 14px; }
+.command-guide-panel .command-examples button[aria-pressed=true] { background: #eaf4fe; border-color: #1568a9; color: #103657; }
 .command-guide-panel .command-examples button:is(:hover,:focus-visible) { background: #edf5fc; }
 
 #command-help { margin: 4px 0 0; color: #60727d; font-size: 12px; }
@@ -2170,8 +2200,10 @@ body[data-dashboard="genie"] .chart-commands {
 @media (max-width: 640px) {
   .command-examples { gap: 0 10px; }
   .chart-commands > .command-examples button { font-size: 13px; text-align: left; }
-  .command-guide-panel .command-examples button, .help-tabs button { min-height: 44px; }
-  .help-edit-groups .command-examples { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 4px; }
+  .command-guide-panel { padding: 10px; }
+  .command-guide-panel .command-examples button, .help-tabs button, .help-command button { min-height: 44px; }
+  .help-command textarea { font-size: 16px; }
+  @supports not (field-sizing: content) { .help-command textarea { min-height: 3em; } }
   .command-series-choices-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .command-series-choice-group { gap: 1px 6px; padding-bottom: 1px; }
   .command-series-choice-group button { min-height: 28px; padding-inline: 2px; }

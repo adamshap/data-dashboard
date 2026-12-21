@@ -190,7 +190,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
   root.id="core-pce-path";
   root.setAttribute("aria-labelledby","cp-title");
   root.innerHTML=`
-    <header><h3 id="cp-title">Inflation path to 2%</h3><button type="button" id="cp-close">Back to chart</button></header>
+    <header><h3 id="cp-title">Inflation path to 2% calculator</h3><button type="button" id="cp-close">Back to chart</button></header>
     <p id="cp-error" role="status" hidden>The selected index is missing rates or weights for this release.</p>
     <div class="cp-controls cp-intro">${choice("measure")}${choice("horizon")}</div>
     <div id="cp-main">
