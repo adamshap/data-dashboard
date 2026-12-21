@@ -211,7 +211,7 @@ export function mount(container,snapshot,request,onClose,{saved,onChange}={}) {
       <div class="cp-caption" id="cp-caption"></div>
       <div class="cp-actions">
         <details id="cp-settings">
-          <summary>Change assumptions</summary>
+          <summary>Set inflation targets by category</summary>
           <p id="cp-range-note" class="cp-caption"></p>
           <div id="cp-sliders"></div>
           <div class="cp-settings-footer">

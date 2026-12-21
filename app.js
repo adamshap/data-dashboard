@@ -98,7 +98,7 @@ const quarterlyIds=["headline","core","cpi","core_cpi"];
 const quarterlyInflationModule=()=>import("./assets/quarterly-inflation.mjs?v="+chartCommandParserVersion);
 const okunIds=["real_gdp","unrate","output_gap"];
 const okunModule=()=>import("./assets/okun.mjs?v="+chartCommandParserVersion);
-const inflationPathModule=()=>import("./assets/core-pce-path.mjs?v=2&app="+chartCommandParserVersion);
+const inflationPathModule=()=>import("./assets/core-pce-path.mjs?v=3&app="+chartCommandParserVersion);
 // Use the small, release-specific calibration only for the snapshots it was built from.
 // Later data refreshes and local builds can always use the original series.
 function inflationPathInputs(snapshot=data,catalogs=appliedCatalogs) {
