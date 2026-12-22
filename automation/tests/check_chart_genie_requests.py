@@ -430,6 +430,37 @@ def check_horizon_change_display(page, checks):
         return "Core goods reading missing or overlapping its category label"
 
 
+def check_mobile_hover(page, spec):
+    card=page.evaluate("""()=>{
+        const ds=chart.data.datasets, tip=$("chart-tooltip");
+        const index=ds[0].data.findLastIndex((_,i)=>ds.every(d=>Number.isFinite(d.data[i])));
+        if (index<0) return null;
+        const pos=chart.getDatasetMeta(0).data[index].getCenterPoint();
+        chart.tooltip.setActiveElements(ds.map((_,datasetIndex)=>({datasetIndex,index})),pos);
+        const rows=[...tip.querySelectorAll(".chart-tooltip-row")], box=tip.getBoundingClientRect();
+        const result={title:tip.firstElementChild.textContent,labels:rows.map(r=>r.children[1].textContent),
+            values:rows.map(r=>r.lastElementChild.textContent),
+            full:chart.tooltip.dataPoints.map(p=>chartTooltipEntry(p,$("rate").value).name),
+            singleLine:rows.every(r=>r.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(r).lineHeight))),
+            fits:!tip.hidden && box.left>=0 && box.right<=innerWidth && tip.scrollWidth<=tip.clientWidth &&
+                rows.length===ds.length};
+        chart.tooltip.setActiveElements([],pos);
+        return result;
+    }""")
+    if not card or not card["fits"] or not all(card["values"]):
+        return "miss", "Tooltip should fit in the viewport with all values", card
+    if page.viewport_size["width"]<=640:
+        heading=spec.get("heading")
+        if (not card["singleLine"] or sorted(card["labels"])!=sorted(spec["labels"]) or
+                heading and (heading not in card["title"] or any(heading in v for v in card["values"]))):
+            return "miss", "Use distinct short mobile labels and show common details once", card
+        for name,period in zip(spec["labels"],spec.get("periods",[])):
+            if not card["values"][card["labels"].index(name)].endswith(" · "+period):
+                return "miss", "Mixed rates must stay beside the correct values", card
+    elif card["labels"]!=card["full"]:
+        return "miss", "Keep full desktop hover labels", card
+
+
 def check_contribution_hover(page, names=None, period="y/y", palette=None):
     # Activate a real Chart.js tooltip at a date with every category present.
     card = page.evaluate("""() => {
@@ -2720,6 +2751,9 @@ def run_case(page, case, url, *, live=False):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
             return "miss", "Expected contrasting stacked bar colors", fills
+    if hover := case.get("checkMobileHover"):
+        if issue := check_mobile_hover(page, hover):
+            return issue
     if names := case.get("checkContributionHover"):
         if issue := check_contribution_hover(page, names, "q/q ann." if "Real GDP" in names else "y/y"):
             return issue
@@ -3532,7 +3566,7 @@ def run_case(page, case, url, *, live=False):
         if issue := check_market_curve_controls(page, case["checkMarketCurve"]):
             return "miss", issue, case["request"]
     if not problem and case.get("checkPathIntervals"):
-        mismatch=page.evaluate("""() => {
+        mismatch=page.evaluate("""mobileTitle => {
             const plot=treasuryCurveChart, {x,y}=plot.scales;
             const title=plot.options.plugins.tooltip.callbacks.title;
             for (const [datasetIndex,dataset] of plot.data.datasets.entries()) {
@@ -3542,7 +3576,7 @@ def run_case(page, case, url, *, live=False):
                     const period=start===0 ? "Next 12 months" :
                         "Year "+(start+1)+" · Months "+(12*start+1)+"–"+(12*start+12);
                     const expected=dataset.pathMarker ? (raw.year||"Now") :
-                        ["Expected average short-term rate",period];
+                        [innerWidth<=640 ? mobileTitle : "Expected average short-term rate",period];
                     if (JSON.stringify(text)!==JSON.stringify(expected)) return [index,text,expected];
                     if (dataset.pathMarker || index===10) continue;
                     // Near the end of a step, the next vertex is closer in x only.
@@ -3551,7 +3585,7 @@ def run_case(page, case, url, *, live=False):
                     if (hit?.index!==index) return [index,hit?.index];
                 }
             }
-        }""")
+        }""",case.get("mobilePathTitle","Implied avg. short rate"))
         if mismatch:
             return "miss","Expected each Treasury step to show its actual averaging interval",mismatch
     if not problem and case.get("checkDateColors"):

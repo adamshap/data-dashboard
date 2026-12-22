@@ -2841,7 +2841,7 @@ function tooltipRateName(s,rate) {
   return ({year:"y/y",monthly:"m/m",annualized:"1m ann.",three:quarterly ? "q/q ann." : "3m ann.",
     six:quarterly ? "2q ann." : "6m ann.",quarter:"q/q",quarterAnnualized:"q/q ann."})[rate];
 }
-function chartTooltipEntry(c,rate,sharedPeriod) {
+function chartTooltipEntry(c,rate,separatePeriod=false) {
   if (c.dataset.isAnalysis) return {name:c.dataset.basketLabel || c.dataset.label,reading:formatAnalysisValue(c.raw)};
   const s=data.series.find(s=>s.id===c.dataset.seriesId);
   const raw=c.dataset.rawValues?.[c.dataIndex] ?? c.raw;
@@ -2861,8 +2861,8 @@ function chartTooltipEntry(c,rate,sharedPeriod) {
     ? " ("+format(100*Math.expm1(Math.log1p(raw/100)/12))+"% m/m)" : "";
   const part=c.dataset.contributionTooltip;
   const period=part ? part.period : hasSeriesRates(s) && tooltipRateName(s,selectedSeriesRate(s,rate));
-  const reading=value+monthlyNowcast+(period && period!==sharedPeriod ? " · "+period : "");
-  return {name:part?.name || tooltipSeriesName(s),reading};
+  const reading=value+monthlyNowcast+(period && !separatePeriod ? " · "+period : "");
+  return {name:part?.name || tooltipSeriesName(s),reading,period};
 }
 function chartTooltipLines(c,rate,width=window.innerWidth) {
   let {name,reading}=chartTooltipEntry(c,rate);
@@ -2875,6 +2875,70 @@ function chartTooltipLines(c,rate,width=window.innerWidth) {
   }
   return [name,reading];
 }
+// Keep the chart, exports and parser names intact. Only shorten the hover copy.
+function mobileHoverName(name) {
+  const short=name
+    .replace(/^Share of (.+?) categories with inflation (>=|<)(\d+%), (expenditure weighted|equally weighted)$/i,
+      (_,family,op,n,weight)=>family+" "+(op===">="?"≥":op)+n+" · "+(weight.startsWith("exp")?"weighted":"equal"))
+    .replace(/ \(PCE price index\)$/," (PCE)")
+    .replace(/year[- ]over[- ]year/gi,"y/y").replace(/month[- ]over[- ]month/gi,"m/m")
+    .replace(/percentage points/gi,"pp").replace(/percentage change/gi,"% change")
+    .replace(/moving average/gi,"avg").replace(/(\d+)[- ]month\b/gi,"$1m").replace(/(\d+)[- ]year\b/gi,"$1y")
+    .replace(/excluding /gi,"ex ").replace(/ and /g," & ")
+    .replace(/Labor force participation rate/gi,"LFPR").replace(/Employment[-/ ]population( ratio)?/gi,"EPOP")
+    .replace(/Production\/nonsup\./gi,"Prod./nonsup.")
+    .replace(/(Hourly|Weekly) earnings/gi,"$1 pay").replace(/Total private/gi,"Private")
+    .replace(/Monthly change/gi,"m/m Δ").replace(/Nonresidential fixed investment/gi,"nonres. investment")
+    .replace(/Transportation/gi,"Transport").replace(/Manufacturing/gi,"Mfg.")
+    .replace(/ · (Atlanta|SF|St\. Louis) Fed$/,"")
+    .replace(/^(.+? ex )health care & housing$/i,"$1health & housing");
+  if (short.length<=24) return short;
+  // Keep both the measure and the distinguishing detail at the end.
+  return short.slice(0,13).trimEnd()+"…"+short.slice(-10).trimStart();
+}
+function mobileHoverRows(entries,points) {
+  const labor=[$("job-flows"),$("labor-outcomes")].find(panel=>panel && !panel.hidden);
+  const gdp=entries.every(e=>/^Real GDP(?:, percentage change \(annual rate\)| growth, year\/year) · (CBO |OMB )/.test(e.name));
+  const labels=entries.map(({name},i)=>{
+    const d=points[i].dataset;
+    if (gdp) return name.split(" · ").at(-1);
+    const share=d.seriesId?.match(/^above_(core_)?(cpi|pce)_(weighted|equal)_(\d+)$/);
+    if (share) return (share[1]?"Core ":"")+share[2].toUpperCase()+" >"+share[4]+"% · "+share[3];
+    return mobileHoverName(d.chartLabel || labor?.shortLabels?.get(d.seriesId) || name);
+  });
+  entries.forEach((entry,i)=>{
+    const label=labels[i];
+    // Similar series must remain identifiable even if abbreviations coincide.
+    if (labels.some((other,j)=>other===label && entries[j].name!==entry.name)) return;
+    entry.shortName=label;
+  });
+  return gdp?"Real GDP growth":"";
+}
+// Scatter and briefing charts draw their own tooltips on the canvas.
+// Condense only the label and date text, leaving readings and survey ranges intact.
+function tightenCanvasHover(config) {
+  const callbacks=config.options.plugins.tooltip?.callbacks;
+  if (!callbacks) return;
+  const {title,label}=callbacks;
+  const shortDate=text=>typeof text==="string" ? text.replace(
+    /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]+(?= \d{4}\b)/g,"$1") : text;
+  if (title) callbacks.title=function(points) {
+    const text=title.call(this,points);
+    return window.innerWidth<=640?shortDate(text):text;
+  };
+  if (label) callbacks.label=function(point) {
+    const text=label.call(this,point);
+    if (window.innerWidth>640) return text;
+    const name=point.dataset.label;
+    const compact=line=>{
+      if (typeof line!=="string") return line;
+      if (name && (line===name || line.startsWith(name+": ") || line.startsWith(name+"  ")))
+        return mobileHoverName(name)+line.slice(name.length);
+      return shortDate(line);
+    };
+    return Array.isArray(text)?text.map(compact):compact(text);
+  };
+}
 function showGenieTooltip({chart,tooltip}) {
   const card=$("chart-tooltip");
   if (!tooltip.opacity || !tooltip.dataPoints?.length) {
@@ -2884,13 +2948,18 @@ function showGenieTooltip({chart,tooltip}) {
   const title=document.createElement("strong");
   title.className="chart-tooltip-date";
   title.textContent=chartDateLabel(tooltip.dataPoints[0].label);
-  // Keep different horizons beside their own values when comparing rates.
-  const period=tooltip.dataPoints[0].dataset.contributionTooltip?.period;
-  const sharedPeriod=period && tooltip.dataPoints.every(p=>p.dataset.contributionTooltip?.period===period) ? period : null;
-  if (sharedPeriod) title.textContent+=" · "+sharedPeriod;
   const rate=$("rate").value;
-  const rows=tooltip.dataPoints.map(point=>{
-    const {name,reading}=chartTooltipEntry(point,rate,sharedPeriod);
+  const mobile=window.innerWidth<=640;
+  const entries=tooltip.dataPoints.map(p=>chartTooltipEntry(p,rate,true));
+  const subject=mobile && mobileHoverRows(entries,tooltip.dataPoints);
+  if (subject) title.textContent+=" · "+subject;
+  // Keep different horizons beside their own values when comparing rates.
+  const period=entries[0].period;
+  const sharedPeriod=period && entries.every(e=>e.period===period) &&
+    (mobile || tooltip.dataPoints.every(p=>p.dataset.contributionTooltip));
+  if (sharedPeriod) title.textContent+=" · "+period;
+  const rows=tooltip.dataPoints.map((point,i)=>{
+    const {name,shortName,reading,period}=entries[i];
     const row=document.createElement("div");
     row.className="chart-tooltip-row";
     const swatch=document.createElement("span");
@@ -2898,10 +2967,14 @@ function showGenieTooltip({chart,tooltip}) {
     swatch.style.backgroundColor=Array.isArray(point.dataset.backgroundColor)
       ? point.dataset.backgroundColor[point.dataIndex] : point.dataset.borderColor || point.dataset.backgroundColor;
     const label=document.createElement("span");
-    label.textContent=name;
+    label.textContent=shortName || name;
+    if (shortName && shortName!==name) {
+      label.title=name;
+      label.setAttribute("aria-label",name);
+    }
     const value=document.createElement("span");
     value.className="chart-tooltip-value";
-    value.textContent=reading;
+    value.textContent=reading+(period && !sharedPeriod?" · "+period:"");
     row.append(swatch,label,value);
     return row;
   });
@@ -2909,12 +2982,15 @@ function showGenieTooltip({chart,tooltip}) {
   card.hidden=false;
   card.classList.toggle("chart-tooltip-scrollable",card.scrollHeight>card.clientHeight);
   const canvas=chart.canvas.getBoundingClientRect();
-  const x=canvas.left+tooltip.caretX, y=canvas.top+tooltip.caretY;
-  const gap=10, edge=8;
+  // Fixed positions are relative to the inside of the desktop scrollbar gutters.
   const viewport=document.documentElement;
-  const left=x+gap+card.offsetWidth<=viewport.clientWidth-edge ? x+gap : x-gap-card.offsetWidth;
+  const bounds=viewport.getBoundingClientRect();
+  const x=canvas.left+tooltip.caretX-bounds.left, y=canvas.top+tooltip.caretY;
+  const gap=10, edge=8;
+  const width=Math.min(viewport.clientWidth,bounds.width);
+  const left=x+gap+card.offsetWidth<=width-edge ? x+gap : x-gap-card.offsetWidth;
   const top=y+gap+card.offsetHeight<=viewport.clientHeight-edge ? y+gap : y-gap-card.offsetHeight;
-  card.style.left=Math.max(edge,Math.min(viewport.clientWidth-edge-card.offsetWidth,left))+"px";
+  card.style.left=Math.max(edge,Math.min(width-edge-card.offsetWidth,left))+"px";
   card.style.top=Math.max(edge,Math.min(viewport.clientHeight-edge-card.offsetHeight,top))+"px";
 }
 const genieTooltipInteraction={
@@ -3200,6 +3276,7 @@ function drawScatter() {
   updateChartDownloadControls(hasPoints,scatterInputIds(model));
   canvas.setAttribute("aria-label",(chartText.title || model.title)+". "+model.summary+". Click a dot to label it or change its style.");
   const config=ScatterChart.configuration(model,{width:shell.clientWidth});
+  tightenCanvasHover(config);
   labeledAxes(config.options.scales,12);
   applyAxisTickSizes(config.options.scales,"scatter");
   config.plugins.unshift(chartAxisEditPlugin);
@@ -3698,6 +3775,7 @@ function drawBriefing() {
     config.plugins.unshift(chartAxisEditPlugin);
     config.options.plugins.chartAxisEdit={view:"briefing"};
     configurePresetBars(config,true);
+    tightenCanvasHover(config);
     if (chartText.sfFed) SFFedFormat.apply(config,{briefing:model});
     return new Chart(target,config);
   });
@@ -11985,7 +12063,7 @@ function pathTooltipTitle([point]) {
   if (point.dataset.pathMarker) return point.raw.year || "Now";
   const start=Math.min(point.raw.x,point.dataset.data.length-2);
   const period=start===0 ? "Next 12 months" : "Year "+(start+1)+" · Months "+(start*12+1)+"–"+((start+1)*12);
-  return ["Expected average short-term rate",period];
+  return [window.innerWidth<=640?"Implied avg. short rate":"Expected average short-term rate",period];
 }
 
 function pathStepHit(chart,event) {

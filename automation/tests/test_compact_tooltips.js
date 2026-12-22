@@ -14,6 +14,9 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
   const c={raw,dataIndex:0,dataset:{seriesId:s.id,yAxisID:'y',rawValues:[raw],label:s.name+' (right axis) · a deliberately long definition',unit:s.unit}};
   for(const width of [320,390,1280]){
    const lines=ctx.chartTooltipLines(c,'series',width);
+   const original=ctx.chartTooltipEntry(c,'series').name;
+   const compact=ctx.mobileHoverName(original);
+   assert.ok(compact && compact.length<=24,s.id+' fits the mobile hover label limit');
    assert.ok(lines.length<=2,s.id+' tooltip stays within two lines');
    assert.ok(lines.every(line=>!line.includes('right axis') && !line.includes('deliberately')),s.id+' omits repeated chart metadata');
    assert.ok(lines[0].length<=(width<=640?30:46),s.id+' label fits');
@@ -21,4 +24,22 @@ for(const [file,laborView,spendingView] of [['data.json',false,false],['spending
   }
  }
 }
-console.log('All three dashboards use compact tooltip names; V/U stays on one line; longer labels use at most two lines.');
+{
+ const ctx=vm.createContext({window:{innerWidth:390},$:()=>null});
+ vm.runInContext(source.slice(source.indexOf("function mobileHoverName("),source.indexOf("function showGenieTooltip(")),ctx);
+ const points=[{dataset:{seriesId:"a"}},{dataset:{seriesId:"b"}}];
+ const entries=["A very long name A with the same suffix","A very long name B with the same suffix"].map(name=>({name}));
+ ctx.mobileHoverRows(entries,points);
+ assert.notEqual(...entries.map(e=>e.shortName||e.name),"Long labels with distinct middle terms stay distinguishable");
+ assert.equal(ctx.mobileHoverName("PCE ex health care & housing"),"PCE ex health & housing");
+ const long="Real nonresidential fixed investment";
+ const callbacks={title:()=>"September 2026",label:()=>[long,"X  2.3%","Y  −3.1 pp"]};
+ ctx.tightenCanvasHover({options:{plugins:{tooltip:{callbacks}}}});
+ const point={dataset:{label:long}};
+ assert.equal(callbacks.title([]),"Sep 2026");
+ assert.deepEqual(callbacks.label(point),[ctx.mobileHoverName(long),"X  2.3%","Y  −3.1 pp"]);
+ ctx.window.innerWidth=1280;
+ assert.equal(callbacks.title([]),"September 2026");
+ assert.deepEqual(callbacks.label(point),[long,"X  2.3%","Y  −3.1 pp"]);
+}
+console.log('Compact tooltip labels retain distinct series, dates and readings.');

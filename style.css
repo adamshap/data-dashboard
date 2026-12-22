@@ -940,6 +940,16 @@ button:disabled {
 }
 .chart-tooltip-swatch { width: 8px; height: 8px; border-radius: 1px; }
 .chart-tooltip-value { max-width: 16ch; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width:640px) {
+  .chart-tooltip {
+    padding:6px 8px; font-size:12px; line-height:1.2;
+    max-width:min(292px,100vw - 16px); max-height:58dvh;
+  }
+  .chart-tooltip-date { margin-bottom:3px; }
+  .chart-tooltip-row { gap:5px; margin-top:2px; align-items:start; }
+  .chart-tooltip-swatch { margin-top:3px; }
+  .chart-tooltip-value { max-width:19ch; }
+}
 #empty-chart {
   position: absolute;
   inset: 30% 12% auto;
