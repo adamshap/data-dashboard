@@ -92,6 +92,7 @@ SNAPSHOT = """async text => {
         plottedRates: Object.fromEntries(rendered.filter(d=>d.seriesId && !d.isAnalysis && d.economicRate)
             .map(d=>[d.seriesId,d.economicRate])),
         axes: rendered.map(line => line.yAxisID),
+        stackOrder: rendered.filter(line=>line.stack==="contributions").map(line=>line.seriesId),
         stackMeans: rendered.filter(line => line.stack === "contributions").map(line => {
             const observed = line.data.filter(Number.isFinite);
             return observed.reduce((total, value) => total + value, 0) / observed.length;
@@ -236,6 +237,9 @@ def check_result(result, expected):
                       if expected.get("histogram") == "final" else result["histogram"] == expected.get("histogram")),
         "calculator": result.get("calculator") == expected.get("calculator"),
     }
+    if "stackOrder" in expected:
+        statements["stackOrder"] = (len(result["stackOrder"])==len(expected["stackOrder"]) and
+            all(ident.endswith("_"+group) for ident,group in zip(result["stackOrder"],expected["stackOrder"])))
     if "stackByAverage" in expected:
         means = result["stackMeans"]
         statements["stackByAverage"] = len(means) == expected["stackByAverage"] and means == sorted(means, reverse=True)
@@ -357,6 +361,46 @@ def check_view_resume(page, kind):
         if calculator.count() or page.evaluate("selected")!=before["series"]:
             return "Back to chart did not clear the calculator and keep its chart"
     return None
+
+
+def check_slideshow(page, count):
+    launch = page.locator(".slideshow-launch:visible")
+    if launch.count() != int(count > 0):
+        return "Wrong number of slideshow buttons"
+    if not count:
+        return
+    state = "()=>JSON.stringify(chartHistoryState())"
+    before = page.evaluate(state)
+    launch.click()
+    dialog = page.locator("#chart-slideshow[open]")
+    dialog.locator("#ic-count").filter(has_text=f"of {count}").wait_for(timeout=15000)
+    picker = dialog.locator("#ic-picker")
+    if picker.locator("option").count()!=count:
+        return "Missing slideshow measures"
+    if dialog.evaluate("(el)=>el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>innerWidth+1"):
+        return "Slideshow exceeds viewport"
+    grid = dialog.locator("#ic-grid").inner_html()
+    if not grid or not dialog.locator("#ic-columns path[d], #ic-line path[d]").count():
+        return "Missing plotted series"
+    dialog.locator("#ic-play").click()
+    if dialog.locator("#ic-play").inner_text().strip()!="Resume":
+        return "Pause control failed"
+    current = int(picker.input_value())
+    dialog.locator("#ic-next").click()
+    if int(picker.input_value())!=(current+1)%count:
+        return "Slideshow did not advance"
+    dialog.locator("#ic-speed").select_option("2")
+    picker.select_option(str(count-1))
+    page.wait_for_function("""() => {
+      const d=document.querySelector('#slideshow-host')?.shadowRoot;
+      return d?.querySelector('#ic-title')?.textContent===d?.querySelector('#ic-picker')?.selectedOptions[0].text;
+    }""", timeout=5000)
+    if dialog.locator("#ic-grid").inner_html()!=grid:
+        return "Slideshow axis moved"
+    dialog.locator("#ic-exit").click()
+    dialog.wait_for(state="detached")
+    if before!=page.evaluate(state):
+        return "Slideshow changed the original chart"
 
 
 def check_phone_tap(page, x, y, plot="chart"):
@@ -817,7 +861,7 @@ def check_official_totals(page, spec):
             const basis=spec.mode==="breadth" && $("band-weight").value==="equal" ? spec.equalBasis : spec.basis;
             if (!series.every(s=>s.definition.includes(basis))) return "Missing contribution method: "+basis;
             const history=bars.map((d,i)=>series[i].rates[d.economicRate]);
-            const split=spec.parts || (spec.mode==="breadth" ? 6 : spec.basket==="Core" ? 3 : spec.index==="CPI" ? 4 : 5);
+            const split=spec.parts || (spec.mode==="breadth" ? 6 : spec.basket==="Core" ? 3 : 5);
             if (bars.length!==split) return "Wrong breakdown";
             for(const [i,date] of data.dates.entries()){
                 const parts=history.map(values=>values[i]);
@@ -1856,7 +1900,7 @@ def check_stack_average(page, spec):
                 return "Average did not follow the contribution rate " + rate
         page.select_option("#contribution-index", "CPI")
         page.wait_for_function("!$('contribution-index').disabled")
-        spec = dict(spec, parts=4)
+        spec = dict(spec, parts=5)
     if not correct(spec["customStart"], spec["customEnd"]):
         return "Index change lost the period or showed the wrong comparison"
     page.locator("#stack-to").click()
@@ -4780,6 +4824,9 @@ def run_case(page, case, url, *, live=False):
             .map(d=>d.barPercentage*100)""")
         if not widths or any(value != width for value in widths):
             return "miss", "Unexpected default contribution bar width", widths
+    if "slideshow" in case:
+        if issue := check_slideshow(page,case["slideshow"]):
+            return "miss",issue,case["request"]
     if palette := case.get("checkStackPalette"):
         fills = page.evaluate("stackedChartDatasets().map(d=>d.backgroundColor)")
         if fills != palette:
@@ -5147,13 +5194,18 @@ def run_case(page, case, url, *, live=False):
                 return "miss", f"Expected {title}", actual
     if target := case.get("exitHorizon"):
         page.select_option("#trend-category", target)
-        page.wait_for_function("!$('trend-category').disabled && briefingView.model.title.includes('PCE')")
-        page.locator("#briefing-exit").click()
+        page.wait_for_function("t=>!$('trend-category').disabled && $('trend-category').value===t",arg=target)
+        # Show as lines follows the active measure. PCE components now have
+        # their own series, unlike the estimated CPI components.
+        expected = {"pce-components":["pce_nonhousing_services","housing","core_goods"],
+                    "cpi":["cpi","core_cpi"]}[target]
+        page.get_by_role("button",name="Show as lines",exact=True).click(timeout=5000)
         message = page.locator(".chart-commands .command-result").inner_text()
-        if "CPI" not in message or "PCE" in message or not page.evaluate("""()=>
-            !briefingView && chart.data.datasets.map(d=>d.seriesId).join()==="cpi,core_cpi"
-        """):
-            return "miss", "Horizon exit must describe the restored CPI lines", message
+        if not page.evaluate("""ids=>!briefingView && chart.data.datasets.map(d=>d.seriesId).join()===ids.join()
+            && chart.data.datasets.every(d=>d.type==="line" && d.data.some(Number.isFinite))
+            && document.querySelector(".chart-commands .command-result").textContent==="Showing "+chartTitle()+"."
+        """,expected) or (target=="cpi" and ("CPI" not in message or "PCE" in message)):
+            return "miss", "Horizon exit must describe the active series", message
     if steps := case.get("linkedContributionRates"):
         page.select_option("#contribution-basket", label="Core")
         page.wait_for_function("!$('contribution-basket').disabled")

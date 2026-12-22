@@ -1,0 +1,608 @@
+// Lazy, isolated player. Only static markup enters the template.
+const markup=`<style>
+#cg-measures {
+  --paper:light-dark(#fff,#161619);--text:light-dark(#191b20,#f4f4f6);--sub:light-dark(#666b76,#aaaeb9);
+  --rule:light-dark(#e8eaf0,#33353e);--zero:light-dark(#c0c6d0,#60616d);--track:light-dark(#e3e6eb,#383940);
+  --tint:light-dark(#f3f4f7,#2b2c32);--active:light-dark(#006ee6,#086edc);--fill:light-dark(#0072ea,#5bacff);
+  --trace:light-dark(#171717,#f2f6ff);
+  container-type:inline-size;color:var(--text);background:var(--paper);border:1px solid var(--rule);
+  border-radius:22px;box-sizing:border-box;width:100%;padding:clamp(12px,3.3%,26px);
+  font:400 14px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Segoe UI",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;user-select:none;
+}
+* {box-sizing:border-box}
+header,.ic-player,.ic-trailing,.ic-transport,.cg-menu,.cg-key,.cg-key span,.ic-ahead {
+  display:flex;align-items:center
+}
+header {justify-content:space-between;gap:6px;align-items:flex-start}
+.cg-context {color:var(--sub);font-size:14px;line-height:1.3;font-weight:500;letter-spacing:-.015em;margin-bottom:3px}
+.cg-metric {text-align:right;white-space:nowrap}
+h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue","Segoe UI",Arial,sans-serif;letter-spacing:-.045em;min-height:36px;display:flex;align-items:center}
+#ic-total {font-weight:500;justify-content:flex-end;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.cg-menu {position:relative;width:max-content;gap:8px;max-width:100%}
+.cg-menu svg {color:var(--sub);flex:none;transition:color .15s}
+.cg-menu:hover svg {color:var(--fill)}
+.cg-menu select {cursor:pointer;position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:16px}
+.cg-menu:has(:focus-visible) {outline:2px solid var(--fill);outline-offset:3px;border-radius:8px}
+.cg-key {margin:18px 0 4px;gap:18px;color:var(--sub);font-size:12px}
+.cg-key span {gap:6px}
+#ic-plot {position:relative;height:clamp(260px,48cqw,345px);width:100%}
+#ic-view {display:block;width:100%;height:100%;overflow:visible;font:inherit;font-variant-numeric:tabular-nums}
+#ic-view text {font-family:inherit;letter-spacing:-.01em}
+#ic-hit {position:absolute;touch-action:pan-y;cursor:crosshair}
+#ic-mobile {display:none}
+.ic-strip {display:flex;gap:4px;margin:20px 0 14px;height:4px}
+.ic-strip i {flex:1;position:relative;background:var(--track);height:100%;border-radius:10px;overflow:hidden}
+.ic-strip.pair i:nth-child(9){margin-left:5px}
+.ic-strip i b {display:block;width:100%;height:100%;background:var(--fill);transform-origin:left;border-radius:10px}
+.ic-strip i.ic-current {background:color-mix(in srgb,var(--fill) 28%,var(--track))}
+.ic-player {justify-content:space-between;gap:12px;min-height:44px}
+.ic-transport {margin-left:-9px;gap:3px}
+.ic-trailing {gap:17px}
+.ic-player button {display:flex;align-items:center;justify-content:center;border:0;border-radius:99px;padding:0;height:40px;width:40px;color:var(--text);background:transparent;transition:transform .16s ease,background-color .16s ease;font:inherit}
+.ic-player button svg {fill:currentColor}
+.ic-player #ic-play {width:151px;background:var(--active);color:#fff;gap:8px;font-size:14px;font-weight:600;letter-spacing:-.012em;box-shadow:0px 2px 5px color-mix(in srgb,var(--active) 14%,transparent)}
+.ic-speed {height:33px;min-width:61px;background:var(--tint);padding:0 10px;border-radius:30px;gap:4px;justify-content:center;font-size:13px;font-weight:600;letter-spacing:-.02em}
+.ic-ahead,#ic-count {color:var(--sub);white-space:nowrap;font-size:13px}
+.ic-ahead {min-width:0;gap:7px;letter-spacing:-.01em}
+#ic-up {color:var(--text);font-weight:500}
+.ic-access {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+@media (hover:hover) {
+  .ic-player button:hover {background:var(--tint)}
+  .ic-player #ic-play:hover {background:color-mix(in srgb,var(--active) 91%,var(--trace))}
+}
+.ic-player button:active {transform:scale(.95)}
+@media (pointer:coarse) {
+  .ic-player button,.ic-speed {min-width:44px;min-height:44px}
+  .cg-menu select {height:max(44px,100%);top:50%;transform:translateY(-50%)}
+}
+@container (max-width:594px) {
+  .ic-ahead {display:none}
+}
+@container (max-width:525px) {
+  header .cg-context {font-size:12px}
+  h2,#ic-total {font-size:clamp(18px,5.8cqw,24px);min-height:31px}
+  .cg-menu {gap:4px}
+  .cg-key {margin-top:12px;gap:12px;font-size:11px}
+  .cg-key span {gap:4px}
+  #ic-plot {height:235px}
+  #ic-mobile {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;grid-auto-rows:minmax(23px,auto);margin-top:10px;align-items:center}
+  #ic-mobile .ic-pair {display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;letter-spacing:-.018em}
+  #ic-mobile .ic-pair b {font-weight:600}
+  .ic-strip {gap:3px;margin:12px 0}
+  .ic-player {gap:2px}
+  .ic-trailing {gap:9px}
+  .ic-transport {gap:1px}
+  .ic-player #ic-play {width:131px;gap:5px;font-size:13px}
+  .ic-speed {min-width:52px;padding:0 6px;font-size:12px}
+  #ic-count {font-size:12px}
+}
+@container (max-width:326px) {
+  #ic-count {display:none}
+  #ic-mobile {column-gap:12px}
+  #ic-mobile .ic-pair {font-size:11px}
+  .cg-key {gap:9px}
+}
+@media (prefers-reduced-motion:reduce) {
+  * {transition:none!important}
+}
+dialog {padding:0;border:0;background:transparent;border-radius:22px;max-height:calc(100dvh - 20px);width: min(1000px, 96vw);max-width:none;overscroll-behavior:contain;box-shadow:0 18px 75px #06192d42}
+dialog::backdrop {background:#06182c70;backdrop-filter:blur(6px)}
+#ic-exit {display:inline-flex;align-items:center;gap:4px;background:none;color:var(--fill);padding:0;border:0;font:inherit;font-weight:500;margin:0 0 3px -2px;min-height:22px}
+button {cursor:pointer}
+button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline-offset:3px}
+.cg-heading {min-width:0}
+#ic-title {display:block;overflow-wrap:anywhere}
+#ic-month {font-size:13px}
+#ic-up {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.cg-key {flex-wrap:wrap;row-gap:5px;min-height:18px}
+.cg-key i {width:11px;height:9px;border-radius:2px;display:inline-block}
+.ic-transport, .ic-trailing {flex-shrink:0}
+.ic-pair span {overflow-wrap:anywhere}
+#ic-message {text-align:center;padding:44px 4px;color:var(--sub)}
+#ic-message button {display:block;color:var(--fill);font:inherit;background:none;margin:20px auto 0;border:0;padding:10px 18px}
+[hidden] {display:none!important}
+@media (pointer:coarse) {#ic-exit {min-height:44px}}
+@media(max-height:540px) {
+  #cg-measures {padding:9px 16px}
+  h2,#ic-total {font-size:19px;min-height:20px}
+  .cg-key {margin:6px 0 0}
+  #ic-plot {height:max(158px,calc(100dvh - 207px))}
+  .ic-strip {margin:6px 0}
+  #ic-exit {min-height:24px}
+}
+</style>
+<dialog id="chart-slideshow" aria-label="Chart slideshow">
+<div id="cg-measures">
+<div id="ic-message" role="status">Preparing slideshow…<button id="ic-cancel" type="button">Cancel</button></div>
+<section id="ic-player" hidden>
+  <header>
+    <div class="cg-heading">
+      <button type="button" id="ic-exit"><svg width="12" height="15" viewBox="0 0 12 16" aria-hidden="true"><path d="M8.5 2.6 3 8l5.5 5.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Exit slideshow</button>
+      <h2 class="cg-menu">
+        <span id="ic-title"></span>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <select id="ic-picker" aria-label="Choose slide"></select>
+      </h2>
+    </div>
+    <div class="cg-metric">
+      <div class="cg-context" id="ic-month"></div>
+      <div id="ic-total"></div>
+    </div>
+  </header>
+  <div class="cg-key" id="ic-key"></div>
+  <div id="ic-plot">
+    <svg id="ic-view" role="img" aria-label="Chart">
+      <g id="ic-grid"></g><g id="ic-columns"></g><g id="ic-line"></g><g id="ic-readout"></g>
+    </svg>
+    <div id="ic-hit"></div>
+  </div>
+  <div id="ic-mobile"></div>
+  <div class="ic-strip" aria-hidden="true"></div>
+  <div class="ic-player">
+    <div class="ic-transport">
+      <button type="button" id="ic-prev" aria-label="Previous slide">
+        <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.6c0-1.6 2.2-1.6 2.2 0v5l10.2-6c1-.6 2.1-.2 2.1 1.1v12.6c0 1.3-1.1 1.7-2.1 1.1l-10.2-6v5c0 1.6-2.2 1.6-2.2 0Z"/></svg>
+      </button>
+      <button type="button" id="ic-play">
+        <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path id="ic-playicon" d="M3 2.7c0-1.3 1.2-2 2.3-1.3l10.5 6.3c1 .6 1 2 0 2.6L5.3 16.6c-1.1.7-2.3 0-2.3-1.3Z"/></svg>
+        <span>Resume</span>
+      </button>
+      <button type="button" id="ic-next" aria-label="Next slide">
+        <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 3.6c0-1.6-2.2-1.6-2.2 0v5l-10.2-6c-1-.6-2.1-.2-2.1 1.1v12.6c0 1.3 1.1 1.7 2.1 1.1l10.2-6v5c0 1.6 2.2 1.6 2.2 0Z"/></svg>
+      </button>
+    </div>
+    <div class="ic-ahead">Next<span id="ic-up"></span></div>
+    <div class="ic-trailing">
+      <span id="ic-count"></span>
+      <label class="cg-menu ic-speed">
+        <span id="ic-pace">1×</span>
+        <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true"><path d="m2.8 5.4 4.2 4 4.2-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <select id="ic-speed" aria-label="Playback speed">
+          <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <div class="ic-access" aria-live="polite" aria-atomic="true" id="ic-description"></div>
+</section>
+</div>
+</dialog>`;
+
+const finite=Number.isFinite;
+const clamp=x=>Math.max(0,Math.min(x,1));
+const smooth=x=>{const t=clamp(x);return t*t*(3-2*t)};
+const mix=(a,b,t)=>a+(b-a)*t;
+const number=(v,digits=2)=>!finite(v)?"—":(v<-.5*10**-digits?"−":"")+
+  Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:digits,maximumFractionDigits:digits});
+const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const ink=c=>"color-mix(in srgb,"+c+" 64%,var(--text))";
+const fmt=x=>Math.round(x*100)/100;
+const text=(x,y,label,color="var(--sub)",size=12,align="middle",weight=400)=>
+  '<text x="'+fmt(x)+'" y="'+fmt(y)+'" dominant-baseline="middle" text-anchor="'+align+'" fill="'+color+
+  '" font-size="'+size+'" font-weight="'+weight+'">'+esc(label)+'</text>';
+const path=(d,color,w=1,opacity=1)=>'<path d="'+d+'" fill="none" stroke="'+color+
+  '" stroke-width="'+w+'" opacity="'+opacity+'" stroke-linejoin="round" stroke-linecap="round"/>';
+const bar=(x,w,a,b)=>"M"+fmt(x)+" "+fmt(a)+"h"+fmt(w)+"V"+fmt(b)+"h-"+fmt(w)+"Z";
+const fill=(d,c)=>'<path d="'+d+'" fill="'+c+'"/>';
+const dot=(x,y,c)=>'<circle cx="'+x+'" cy="'+y+'" r="3.1" fill="'+c+'"/>';
+
+// Resolve a single axis before playback. Extents include both sides of a
+// diverging stack, floating waterfall bars and any independent total line.
+export function fixedScale({kind,frames}) {
+  let low=kind==="curve"?Infinity:0,high=kind==="curve"?-Infinity:0;
+  const include=v=>{if(finite(v)){low=Math.min(low,v);high=Math.max(high,v)}};
+  for (const frame of frames) {
+    frame.values?.forEach(include);
+    frame.bars?.forEach(b=>{include(b.low);include(b.high)});
+    frame.groups?.forEach(group=>group.values.forEach(include));
+    if(kind==="stack"){
+      frame.values.forEach((_,i)=>{
+        let positive=0,negative=0;
+        for(const part of frame.series){
+          const v=part.values[i]||0;
+          if(v>=0)positive+=v;else negative+=v;
+        }
+        include(negative);include(positive);
+      });
+    }else frame.series?.forEach(s=>s.values.forEach(include));
+  }
+  if(!finite(low)||!finite(high))throw Error("No observations");
+  if(low===high){low-=1;high+=1}
+  const raw=(high-low)/10,power=10**Math.floor(Math.log10(raw));
+  const tick=[1,2,2.5,5,10].find(n=>n*power>=raw)*power;
+  return {min:Math.floor(low/tick)*tick,max:Math.ceil(high/tick)*tick,tick};
+}
+
+export async function present(button,load) {
+  if(document.getElementById("slideshow-host"))return;
+  const host=document.createElement("div");
+  host.id="slideshow-host";
+  const root=host.attachShadow({mode:"open"});
+  root.innerHTML=markup;
+  document.body.append(host);
+  const $=id=>root.getElementById("ic-"+id);
+  const dialog=root.querySelector("dialog");
+  let dispose;
+  const previous=document.documentElement.style.overflow;
+  document.documentElement.style.overflow="hidden";
+  dialog.addEventListener("close",()=>{
+    dispose?.();
+    host.remove();
+    document.documentElement.style.overflow=previous;
+    button.focus({preventScroll:true});
+  },{once:true});
+  $("exit").onclick=$("cancel").onclick=()=>dialog.close();
+  dialog.addEventListener("click",e=>{if(e.target===dialog)dialog.close()});
+  dialog.showModal();
+  try{
+    const deck=await load();
+    if(!dialog.open)return;
+    if(deck.frames.length<2)throw Error("Too few observations");
+    $("message").hidden=true;
+    $("player").hidden=false;
+    dispose=playDeck(root,$,deck);
+    $("exit").focus({preventScroll:true});
+  }catch(error){
+    if(!dialog.open)return;
+    console.error("Chart slideshow",error);
+    $("player").hidden=true;
+    $("message").hidden=false;
+    $("message").firstChild.textContent="Not enough data for this slideshow. Try a different date range.";
+    $("cancel").textContent="Back to chart";
+    $("cancel").focus();
+  }
+}
+
+function playDeck(root,$,deck) {
+  const {frames,kind,format}=deck;
+  const stack=kind==="stack",curve=kind==="curve",waterfall=kind==="waterfall",horizons=kind==="horizons";
+  const columns=waterfall||horizons;
+  const {min,max,tick}=fixedScale(deck);
+  const count=frames.length;
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  const rail=root.querySelector(".ic-strip");
+  if(count===15)rail.classList.add("pair");
+  const tracks=frames.map((f,i)=>{
+    $("picker").append(new Option(f.name,i));
+    const track=document.createElement("i"),active=document.createElement("b");
+    track.append(active);rail.append(track);
+    return active;
+  });
+  const button=$("play"),icon=$("playicon"),playPath=icon.getAttribute("d");
+  let index=Math.max(0,frames.findIndex(f=>f.key===deck.active)),prior=index;
+  let progress=1,playing=true,speed=1,elapsed=0,stamp=0,raf=0,inspect=-1,holding=false;
+  let width,height,left,right,bottom,small,top=15;
+  const side=!columns&&!curve&&frames.some(f=>f.series.length>1);
+  const y=value=>top+(max-value)*(bottom-top)/(max-min);
+  const display=v=>!finite(v)?"—":format==="usd"?"$"+number(v):format==="count"?number(v,0):number(v)+"%";
+  const interval=4600;
+  function grid(){
+    let svg="";
+    let digits=0;
+    while(digits<5 && Math.abs(tick*10**digits-Math.round(tick*10**digits))>1e-8)digits++;
+    const stride=(bottom-top)*tick/(max-min)<17?2:1;
+    for(let i=0;i<=Math.round((max-min)/tick);i++){
+      const v=min+tick*i,py=fmt(y(v));
+      if(Math.round(v/tick)%stride)continue;
+      svg+=path("M"+left+" "+py+"H"+right,Math.abs(v)<1e-8?"var(--zero)":"var(--rule)")+
+        text(left-7,py,number(v,digits),"var(--sub)",small?11:12,"end");
+    }
+    $("grid").innerHTML=svg;
+  }
+  function layout(){
+    width=$("plot").clientWidth;height=$("plot").clientHeight;
+    if(!width)return;
+    small=width<=525;
+    left=Math.max(26,Math.max(String(Math.round(max)).length,String(Math.round(min)).length)*8+13,tick<1?46:0);
+    right=width-(!side||small?8:width<640?160:185);
+    bottom=height-(columns?47:31);
+    $("view").setAttribute("viewBox","0 0 "+width+" "+height);
+    Object.assign($("hit").style,{left:left+"px",width:(right-left)+"px",top:top+"px",height:(bottom-top)+"px"});
+    $("hit").hidden=columns;
+    $("mobile").hidden=!side||!small;
+    if(side)$("mobile").style.minHeight=23*Math.ceil(Math.max(...frames.map(f=>f.series.length))/2)+"px";
+    grid();draw();
+  }
+  function details(m){
+    $("title").textContent=m.name;
+    $("view").setAttribute("aria-label",m.name+" · "+m.unit);
+    const key=$("key");
+    key.replaceChildren();
+    const label=(name,color)=>{
+      const span=document.createElement("span");
+      if(color){
+        const dot=document.createElement("i");
+        dot.style.backgroundColor=color;span.append(dot);
+      }
+      span.append(name);key.append(span);
+    };
+    if(stack){
+      const colors=m.series.slice(0,3).map(b=>b.color);
+      label("Contributions (pp)");
+      const icon=document.createElement("i");
+      icon.style.background="linear-gradient(90deg,"+colors.map((c,i)=>c+" "+i*100/colors.length+"% "+(i+1)*100/colors.length+"%").join(",")+")";
+      key.lastChild.prepend(icon);
+    }
+    label(m.unit);
+    if(stack){
+      const mark=document.createElement("i");
+      mark.style.cssText="height:2px;width:17px;background:var(--trace)";
+      key.lastChild.prepend(mark);
+    }
+    if(m.note&&!horizons)label(m.note);
+    if(horizons)m.groups.forEach(g=>label(g.label,g.color));
+    const info=m.bars?.map(b=>b.label+" "+number(b.total?b.high:b.delta)) ||
+      m.groups?.map(g=>g.label+" "+g.values.map(v=>number(v)).join(", ")) ||
+      m.series.map(s=>s.label+" "+number(s.values[m.end]));
+    $("description").textContent=m.name+" · "+m.unit+". "+info.join(". ");
+  }
+  function captions(m,x,n){
+    const labels=m.labels;
+    let out="";
+    const limit=Math.max(2,Math.floor((right-left)/(small?65:76)));
+    if(curve){
+      // Delivery months vary by futures vintage. Leave the same clearance
+      // between endpoint labels and their neighbors as between inner ticks.
+      const stride=Math.ceil(n/limit);
+      const used=1+Math.floor((n-1)/stride);
+      for(let i=0;i<used;i++){
+        const j=Math.round(i*(n-1)/(used-1));
+        const center=Math.max(30,Math.min(width-30,x(j)));
+        out+=text(center,bottom+19,labels[j],"var(--sub)",small?11:12);
+      }
+    }else{
+      const years=m.dates.filter(d=>d.endsWith("-01")).length;
+      if(years>=3){
+        const step=Math.ceil(years/limit);
+        let nYear=0;
+        m.dates.forEach((d,j)=>{
+          if(d.endsWith("-01")&&nYear++%step===0)
+            out+=text(x(j),bottom+19,d.slice(0,4),"var(--sub)",small?11:12,j===0?"start":j>=n-2?"end":"middle");
+        });
+      }else{
+        const stride=Math.max(1,Math.ceil(n/limit));
+        for(let j=0;j<n;j+=stride)
+          out+=text(x(j),bottom+19,labels[j],"var(--sub)",11,j===0?"start":j+stride>=n?"end":"middle");
+      }
+    }
+    return out;
+  }
+
+  // Keep a stable slot for each shared component as segments grow or shrink.
+  const slots=stack?[...new Set(frames.flatMap(f=>f.series.map(b=>b.color)))]:[];
+  if(stack)for(const m of frames)m.layers=slots.map(color=>m.series.find(s=>s.color===color));
+  function stackPlot(a,b,n,x,step){
+    const paths=slots.map(()=>""),w=step*(step<2?1:.84);
+    let line="",gap=true;
+    for(let j=0;j<n;j++){
+      const r=progress===1?1:smooth((progress-.14*j/n)/.86);
+      let pos=0,neg=0;
+      for(let k=0;k<slots.length;k++){
+        const v=mix(a.layers[k]?.values[j]||0,b.layers[k]?.values[j]||0,r);
+        if(Math.abs(v)<.000001)continue;
+        const v0=v>=0?pos:neg;
+        if(v>=0)pos+=v;else neg+=v;
+        paths[k]+=bar(x(j)-w/2,w,y(v0),y(v0+v));
+      }
+      const va=a.values[j],vb=b.values[j];
+      if(!finite(r<.5?va:vb)){gap=true;continue}
+      line+=(gap?"M":"L")+fmt(x(j))+" "+fmt(y(mix(va??vb,vb??va,r)));
+      gap=false;
+    }
+    $("columns").innerHTML=paths.map((d,i)=>d?fill(d,slots[i]):"").join("");
+    const m=progress<.5?a:b;
+    $("line").innerHTML=path(line,"var(--trace)",small?1.7:2.1)+
+      (progress===1&&finite(m.values[m.end])?dot(x(m.end),y(m.values[m.end]),"var(--trace)"):"");
+  }
+  function linePlot(a,b,n,x,t){
+    let svg="";
+    for(let k=0;k<Math.max(a.series.length,b.series.length);k++){
+      const before=a.series[k],after=b.series[k],series=after||before;
+      let d="",gap=true;
+      for(let j=0;j<n;j++){
+        const va=before?.values[j],vb=after?.values[j];
+        if(!finite(t<.5?va:vb)){gap=true;continue}
+        const v=mix(va??vb,vb??va,t),px=fmt(x(j)),py=fmt(y(v));
+        d+=gap?"M"+px+" "+py:b.step?"H"+fmt(x(j-.5))+"V"+py+"H"+px:"L"+px+" "+py;
+        if(b.step&&gap)d="M"+fmt(x(j-.5))+" "+py+"H"+px;
+        if(b.step&&j===n-1)d+="H"+fmt(x(j+.5));
+        gap=false;
+      }
+      svg+=path(d,series.color,2.4);
+      const end=after?.values.findLastIndex(finite);
+      if(progress===1&&end>=0)svg+=dot(x(end),y(after.values[end]),series.color);
+    }
+    $("line").innerHTML=svg;
+  }
+
+  function readout(m,i,x,step,alpha){
+    const rows=[];
+    let pos=0,neg=0,out="";
+    const value=m.values[i];
+    $("month").textContent=m.labels[i];
+    $("total").textContent=side&&!stack?"":display(value);
+    if(inspect>=0)out+=path("M"+x(i)+" "+top+"V"+bottom,"var(--trace)",1,.45);
+    for(const part of stack?m.layers:m.series){
+      if(!part)continue;
+      const v=part.values[i],base=v>=0?pos:neg;
+      if(v>=0)pos+=v||0;else neg+=v||0;
+      const anchor=finite(v)?y(stack?base+v/2:v):bottom;
+      if(inspect>=0&&!stack&&finite(v))out+=dot(x(i),anchor,part.color);
+      rows.push({name:part.label,value:number(v),anchor,cy:anchor,color:ink(part.color)});
+    }
+    if(inspect>=0&&stack&&finite(value))out+=dot(x(i),y(value),"var(--trace)");
+    if(side&&small){
+      if(stack)rows.reverse();
+      $("mobile").innerHTML=rows.map(r=>'<span class="ic-pair" style="color:'+r.color+'"><span>'+esc(r.name)+'</span><b>'+r.value+'</b></span>').join("");
+      $("mobile").style.opacity=alpha;
+    }else if(side){
+      const spacing=Math.min(23,(bottom-top-6)/Math.max(1,rows.length-1));
+      rows.sort((a,b)=>a.anchor-b.anchor);
+      for(let n=1;n<rows.length;n++)rows[n].cy=Math.max(rows[n].cy,rows[n-1].cy+spacing);
+      const shift=rows.reduce((s,r)=>s+r.anchor-r.cy,0)/rows.length;
+      const move=Math.max(top-rows[0].cy,Math.min(shift,bottom-rows.at(-1).cy));
+      const font=width<640?11.5:12.5;
+      for(const row of rows){
+        const py=row.cy+move;
+        if(inspect<0&&row.value!=="—")out+=path("M"+(x(i)+(stack?step/2:0))+" "+row.anchor+"L"+(right+12)+" "+py,row.color,1,.7);
+        out+=text(right+17,py,row.name,row.color,font,"start",500)+text(width-1,py,row.value,row.color,font,"end",600);
+      }
+    }
+    return out;
+  }
+  function columnsPlot(a,b,m,t){
+    const n=waterfall?m.bars.length:m.labels.length;
+    const w=(right-left)/n,fs=small?11:12;
+    let svg="",labels="";
+    const split=(s,i)=>{
+      const words=String(s).replace("Shelter","Housing").split(" ");
+      const x=left+w*(i+.5);
+      if(small&&words.length>1){
+        if(!waterfall&&i===n-1)words[0]=words[0].slice(0,4)+"–"+words[0].slice(-2);
+        return text(x,bottom+13,words[0],"var(--sub)",fs)+text(x,bottom+28,words.slice(1).join(" "),"var(--sub)",fs);
+      }
+      return text(x,bottom+17,s,"var(--sub)",fs);
+    };
+    if(waterfall){
+      const palette={Energy:"#505050",Food:"#79c8e3","Core goods":"#ffc428",Shelter:"#8fad3c",Housing:"#8fad3c",Supercore:"#2d5c86"};
+      const last=m.bars.at(-1);
+      $("month").textContent=last.label;
+      $("total").textContent=display(last.high);
+      m.bars.forEach((item,i)=>{
+        const base=left+w*i;
+        const old=a.bars.length===b.bars.length?a.bars[i]:item;
+        const next=a.bars.length===b.bars.length?b.bars[i]:item;
+        const v0=mix(old.low,next.low,t),v1=mix(old.high,next.high,t);
+        const y0=y(v0),y1=y(v1);
+        const h=Math.max(.85,Math.abs(y1-y0));
+        svg+=fill(bar(base+w*.16,w*.68,Math.min(y0,y1),Math.min(y0,y1)+h),palette[item.label]||"#193653");
+        if(item!==last)svg+=path("M"+(base+.84*w)+" "+y1+"h"+w*.32,"#94a1b3");
+        const value=item.total?item.high:item.delta;
+        const label=(!item.total&&value>=.005?"+":"")+number(value);
+        labels+=text(base+w/2,Math.min(y0,y1)-10,label,"var(--text)",small&&n>6?10.5:fs,"middle",500);
+        if(w<62){
+          // Stagger adjacent labels on phones instead of squeezing the type.
+          const value=item.total?item.label.replace(/ (\d\d)(\d\d)$/," ’$2"):item.label;
+          labels+=text(base+w/2,bottom+(i%2?30:13),value,"var(--sub)",11);
+        }else labels+=split(item.label,i);
+      });
+      if(a.bars.length!==b.bars.length)svg='<g opacity="'+Math.abs(1-2*t)+'">'+svg+'</g>';
+    }else{
+      $("month").textContent=m.note;
+      $("total").textContent="";
+      const count=m.groups.length;
+      m.labels.forEach((label,j)=>{
+        const barW=w*.75/count;
+        m.groups.forEach((g,k)=>{
+          const x=left+w*j+w*.125+barW*k;
+          const v=g.values[j],va=a.groups[k]?.values[j]??0,vb=b.groups[k]?.values[j]??0;
+          const py=y(mix(va,vb,t));
+          svg+=fill(bar(x,barW*.92,y(0),py),g.color);
+          if(barW>=31)labels+=text(x+barW*.46,py+(v>=0?-9:10),number(v,1),"var(--text)",fs);
+        });
+        labels+=split(label,j);
+      });
+      if(small&&w*.75/count<31){
+        $("mobile").hidden=false;
+        $("mobile").style.display="block";
+        $("mobile").style.opacity=1;
+        $("mobile").innerHTML=m.groups.map(g=>'<div style="display:flex;gap:4px;font-size:11px;line-height:19px;color:'+ink(g.color)+'"><b style="flex:1.6">'+esc(g.label)+'</b>'+
+          g.values.map(v=>'<span style="flex:1;text-align:right">'+number(v,1)+'</span>').join("")+'</div>').join("");
+      }else $("mobile").hidden=true;
+    }
+    $("columns").innerHTML=svg;
+    $("readout").innerHTML=labels;
+  }
+  function draw(){
+    if(!width)return;
+    const a=frames[prior],b=frames[index],m=progress<.5?a:b;
+    const t=smooth(progress),alpha=smooth(Math.abs(progress*2-1));
+    if($("title").textContent!==m.name || !$("key").childElementCount)details(m);
+    for(const id of ["title","month","total","readout","key"])$(id).style.opacity=alpha;
+    if(columns){columnsPlot(a,b,m,t);return}
+    const n=m.labels.length,step=(right-left)/n;
+    const x=i=>{
+      if (a.labels.length===b.labels.length) return left+step*(i+.5);
+      const position=f=>(Math.min(i,f.labels.length-1)+.5)/f.labels.length;
+      return left+(right-left)*mix(position(a),position(b),t);
+    };
+    if(stack)stackPlot(a,b,n,x,step);else linePlot(a,b,n,x,t);
+    const i=inspect<0?m.end:Math.min(inspect,m.end);
+    $("readout").innerHTML=readout(m,i,x,step,alpha);
+    $("line").insertAdjacentHTML("beforeend",captions(m,x,n));
+  }
+  function controls(){
+    $("picker").value=index;
+    $("count").textContent=(index+1)+" of "+count;
+    $("up").textContent=frames[(index+1)%count].name;
+    $("pace").textContent=speed+"×";
+    icon.setAttribute("d",playing?"M3 3Q3 2 4 2h2.5q1 0 1 1v12q0 1-1 1H4q-1 0-1-1ZM10.5 3q0-1 1-1H14q1 0 1 1v12q0 1-1 1h-2.5q-1 0-1-1Z":playPath);
+    button.querySelector("span").textContent=playing?"Pause":"Resume";
+    tracks.forEach((fill,i)=>{
+      fill.parentNode.classList.toggle("ic-current",i===index);
+      fill.style.transform="scaleX("+(i<index?1:i>index?0:.06+.94*clamp(elapsed/interval))+")";
+      fill.style.opacity=i<index?".38":"1";
+    });
+  }
+  function move(next,manual=false){
+    if(manual)playing=false;
+    prior=index;index=(next+count)%count;elapsed=0;inspect=-1;holding=false;
+    progress=reduced.matches||prior===index?1:0;
+    controls();draw();schedule();
+  }
+  function schedule(){
+    if(!raf&&(playing||progress<1)&&!document.hidden)raf=requestAnimationFrame(tickFrame);
+  }
+  function tickFrame(now){
+    raf=0;
+    const dt=stamp?Math.min(now-stamp,75):0;
+    stamp=now;
+    if(progress<1){
+      progress=reduced.matches?1:clamp(progress+dt*Math.sqrt(speed)/950);
+      draw();
+    }
+    if(playing){
+      elapsed+=dt*speed;
+      if(elapsed>=interval)move(index+1);
+      tracks[index].style.transform="scaleX("+(.06+.94*clamp(elapsed/interval))+")";
+    }
+    if(!playing&&progress===1)stamp=0;
+    schedule();
+  }
+  button.onclick=()=>{
+    playing=!playing;inspect=-1;stamp=0;
+    if(!playing)progress=1;
+    controls();draw();schedule();
+  };
+  $("prev").onclick=()=>move(index-1,true);
+  $("next").onclick=()=>move(index+1,true);
+  $("picker").onchange=e=>move(+e.target.value,true);
+  $("speed").onchange=e=>{speed=+e.target.value;controls()};
+  root.addEventListener("keydown",e=>{
+    if(e.target.tagName==="SELECT"||e.metaKey||e.altKey||e.ctrlKey)return;
+    if(["ArrowLeft","ArrowRight"].includes(e.key)){
+      e.preventDefault();move(index+(e.key==="ArrowRight"?1:-1),true);
+    }
+  });
+  const hit=$("hit");
+  function sample(e){
+    const rect=hit.getBoundingClientRect(),frame=frames[index];
+    const i=Math.min(frame.end,Math.max(0,Math.floor((e.clientX-rect.left)/rect.width*frame.labels.length)));
+    if(i!==inspect){inspect=i;draw()}
+  }
+  hit.onpointermove=e=>{if(progress===1&&!playing&&(e.pointerType==="mouse"||holding))sample(e)};
+  hit.onpointerdown=e=>{playing=false;progress=1;holding=true;controls();sample(e);draw()};
+  hit.onpointerleave=e=>{if(e.pointerType==="mouse"){inspect=-1;holding=false;draw()}};
+  hit.onpointerup=()=>{holding=false};
+  hit.onpointercancel=()=>{holding=false;inspect=-1;draw()};
+  const visible=()=>{stamp=0;schedule()};
+  const resize=new ResizeObserver(layout);
+  controls();layout();schedule();
+  resize.observe($("plot"));
+  document.addEventListener("visibilitychange",visible);
+  return ()=>{
+    cancelAnimationFrame(raf);resize.disconnect();
+    document.removeEventListener("visibilitychange",visible);
+  };
+}

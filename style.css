@@ -3295,6 +3295,20 @@ body[data-dashboard="genie"] :is(#legend,#chart-analysis-legend) .remove-series 
 
 /* Shared Chart Genie controls, above the time-range toolbar. */
 #inflation-controls:not(:has(> label:not([hidden]))) { display:none; }
+body[data-dashboard="genie"] .chart-section button.slideshow-launch {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  padding:0 16px; height:44px; border-radius:10px; grid-column:1/-1;
+  color:#0566bd; background:#ebf4ff; border:1px solid #bedcff;
+  font:600 15px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:-.015em; transition:background-color .15s, transform .15s;
+}
+body[data-dashboard="genie"] .chart-section button.slideshow-launch:hover { background:#d9ecff; }
+body[data-dashboard="genie"] .chart-section button.slideshow-launch:active { transform:scale(.98); }
+body[data-dashboard="genie"] .chart-section button.slideshow-launch[aria-busy="true"] { cursor:progress; }
+#briefing-subtitle .slideshow-launch { vertical-align:middle; margin:8px 0 0 10px; }
+@media (max-width:660px) {
+  body[data-dashboard="genie"] .chart-section button.slideshow-launch { width:100%; margin:0; }
+}
 #timing-key { grid-column:1/-1; margin:0; padding-bottom:8px; }
 #inflation-controls, #labor-outcomes:not([hidden]), .flow-options.interactive-controls {
   display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px;
@@ -3311,7 +3325,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 }
 .interactive-controls > label select { width:100%; min-width:0; }
 .waterfall-date { display:grid; gap:5px; color:#234a6a; font-size:14px; min-width:0; }
-#inflation-controls button { font:inherit; color:#174f7c; cursor:pointer; border:1px solid #cbd9e5; background:white; border-radius:8px; }
+#inflation-controls button:not(.slideshow-launch) { font:inherit; color:#174f7c; cursor:pointer; border:1px solid #cbd9e5; background:white; border-radius:8px; }
 #inflation-controls .waterfall-date button {
   display:flex; align-items:center; justify-content:space-between; gap:12px;
   background:#f5f8fb; color:#113657; height:40px; font-size:16px; padding:0 12px;

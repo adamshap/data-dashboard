@@ -625,8 +625,8 @@ function selectedChartType() {
     ? typeof activityChartStyle === "undefined" ? "bar" : activityChartStyle
     : "line";
 }
-function seriesColor(s, index, contribution=false) {
-  const custom = typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
+function seriesColor(s, index, contribution=false, defaultsOnly=false) {
+  const custom = !defaultsOnly && typeof chartStyles !== "undefined" && chartStyles[s.id]?.color;
   if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
   // Only Chart Genie loads the SF Fed palette. Other dashboards share this renderer.
   if (typeof SFFedFormat!=="undefined" && (contribution || (typeof chartText!=="undefined" && chartText.sfFed))) {
@@ -2703,7 +2703,7 @@ const contributionBreakdowns={
   cpiCoreGoods:{label:"Core goods CPI",family:"CPI",total:"cpi_core_goods",groups:["seta01","seta02","saa","other"]},
   cpiSupercore:{label:"Supercore CPI",family:"CPI",barsOnly:true,groups:["sam2","setd","other"]},
   gdp:{label:"Real GDP",total:"real_gdp",groups:["consumption","investment","government","net_exports"]},
-  cpiHeadline:{label:"Headline CPI",total:"cpi",family:"CPI",groups:["housing","supercore","core_goods","food_energy"]},
+  cpiHeadline:{label:"Headline CPI",total:"cpi",family:"CPI",groups:["housing","supercore","core_goods","food","energy"]},
   cpiCore:{label:"Core CPI",total:"core_cpi",family:"CPI",groups:["housing","supercore","core_goods"]},
   headline:{label:"Headline PCE",groups:["food","energy","core_goods","supercore","housing"]},
   market:{label:"Market-based PCE",groups:["food","energy","core_goods","supercore","housing"]},
@@ -2781,7 +2781,7 @@ function matchingContributionBars(parts) {
 }
 function completeContributionBreakdown(parts) {
   const scope=contributionScope(parts[0]);
-  const expected=scope==="headline" && parts.some(s=>contributionGroup(s)==="food_energy") ?
+  const expected=["headline","cpiHeadline"].includes(scope) && parts.some(s=>contributionGroup(s)==="food_energy") ?
     ["housing","supercore","core_goods","food_energy"] : contributionBreakdowns[scope]?.groups;
   return expected?.length===parts.length && expected.every(group=>parts.some(s=>contributionGroup(s)===group));
 }
@@ -2888,16 +2888,20 @@ function chartDataset(s,dates,rate,chartType,j) {
 }
 function chartDatasets(items,dates,rate,chartType) {
   const datasets=items.map((series,index)=>chartDataset(series,dates,rate,chartType,index));
-  // Rank the visible PCE/CPI bars once per view. Keep colors tied to the original
-  // series and leave totals, overlays and explicit stack orders in their slots.
+  // Preserve manual order and overlay positions. Headline stacks keep the
+  // same reading order when dates change, even if contributions change rank.
   const parts=items.filter((_,i)=>datasets[i].stack==="contributions");
   if (!inflationCategoryStack(parts) || (contributionStack?.manualOrder && contributionStack.key===contributionStackKey(parts)))
     return datasets;
-  const ranked=datasets.filter(d=>d.stack==="contributions").map(dataset=>{
+  const stack=contributionScope(parts[0]);
+  const fixed=["headline","market","cpiHeadline"].includes(stack);
+  const order=["supercore","housing","core_goods","food","energy","food_energy"];
+  const ranked=datasets.filter(d=>d.stack==="contributions").map((dataset,i)=>{
+    if (fixed) return {dataset,rank:order.indexOf(contributionGroup(parts[i]))};
     const values=dataset.data.filter(Number.isFinite);
     const mean=values.length ? values.reduce((sum,v)=>sum+v,0)/values.length : -Infinity;
-    return {dataset,mean};
-  }).sort((a,b)=>b.mean-a.mean);
+    return {dataset,rank:-mean};
+  }).sort((a,b)=>a.rank-b.rank);
   let position=0;
   return datasets.map(d=>d.stack==="contributions" ? ranked[position++].dataset : d);
 }
@@ -3810,6 +3814,7 @@ function drawBriefing() {
   plot.removeAttribute("aria-keyshortcuts");
   plot.onkeydown=null;
   updateWaterfallControls();
+  syncSlideshowLaunchers();
   const outlook=briefingView?.model.kind==="spfOutlook";
   const difference=Boolean(briefingView?.model.difference);
   $("spf-outlook-source").hidden=!outlook || briefingView.model.sourceKey!=="spf" || difference;
@@ -3835,6 +3840,7 @@ function drawBriefing() {
       archive+"archives/"+c.through.slice(0,3).toLowerCase()+c.asOf.slice(2,4)+".pdf"+(c.page?"#page="+c.page:"");
     link.textContent=latest?"EIA · NYMEX settlements (XLSX)":model.curves.length===1 && c.capture?"EIA archive (XLSX)":"EIA archive";
     $("briefing-subtitle").append(" · ",link,oilMonthControls(model));
+    slideshowButton($("briefing-subtitle"),"oil");
   }
   $("briefing-exit").onclick=async ()=>{
     // Opening a briefing clears custom titles. A true return restores the
@@ -4472,6 +4478,66 @@ function syncMobileKey(legend,comparing) {
   expand(legend.classList.contains("mobile-open") && edit.dataset.group===group);
   edit.dataset.group=group;
 }
+// The player reads the current controls without dispatching chart edits. In
+// particular, stepping through slides must not affect undo or saved settings.
+function slideshowButton(host,kind,before=null) {
+  const template=$("slideshow-launch");
+  if (!host || !template) return;
+  const existing=host.querySelector(":scope > .slideshow-launch");
+  if (!kind) {existing?.remove();return;}
+  if (existing?.dataset.show===kind) return;
+  existing?.remove();
+  const button=template.content.firstElementChild.cloneNode(true);
+  button.dataset.show=kind;
+  button.onclick=async()=>{
+    if (button.hasAttribute("aria-busy")) return;
+    const snapshot=data,view=briefingView;
+    button.setAttribute("aria-busy","true");
+    try {
+      const [ui,models]=await Promise.all([
+        import("./assets/chart-slideshow.mjs?v="+chartCommandParserVersion),
+        import("./assets/slideshow-data.mjs?v="+chartCommandParserVersion)
+      ]);
+      if (!button.isConnected || snapshot!==data || view!==briefingView) return;
+      const range={start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()};
+      const show=()=>models.slides(kind,{
+        $,snapshot,range,view,selected:selected.slice(),presetFile,
+        ensure:ids=>DashboardData.ensure(snapshot,ids),
+        find:id=>seriesWithIds([id])[0],
+        scopes:inflationBaskets,definitions:contributionBreakdowns,contributionGroup,
+        contributionDirectLabel,timingSeriesIds,timingColors,inflationBandColors,
+        palette:SFFedFormat.palette,defaultColor:(item,i)=>seriesColor(item,i,true,true),quarterGrowthValues,isQuarterGrowthRate,
+        flowSeries,flowStatuses,flowId,laborComparisonLines,laborStateLines,compactGroupLabel,
+        cpiWeights:()=>inflationPathInputs()?.cpiWeights ?? presetFile("briefing-cpi-weights")
+      });
+      await ui.present(button,show);
+    } catch (error) {
+      console.error("Slideshow failed",error);
+      document.querySelector(".chart-commands .command-result").textContent="Couldn’t open the slideshow. Please try again.";
+    } finally {
+      button.removeAttribute("aria-busy");
+    }
+  };
+  host.insertBefore(button,before);
+}
+function syncSlideshowLaunchers() {
+  if (!$("slideshow-launch")) return;
+  const inflation=$("inflation-controls");
+  const kind=!$("trend-control").hidden?"trend":
+    !$("waterfall-measure").parentElement.hidden?"waterfall":
+    !$("basket-control").hidden?($("timing-key").hidden?"contributions":"timing"):null;
+  const before=kind==="waterfall"?inflation.querySelector(".waterfall-recent"):inflation.querySelector("#stack-average");
+  slideshowButton(inflation,kind,before);
+  const active=!briefingView && !scatterView;
+  const bands=$("inflation-bands").querySelector(".flow-options");
+  slideshowButton(bands,active && !$("inflation-bands").hidden?"breadth":null,bands.querySelector("#stack-average"));
+  slideshowButton($("job-flows").querySelector(".flow-options"),active && !$("job-flows").hidden?"flows":null);
+  slideshowButton($("labor-outcomes"),active && !$("labor-outcomes").hidden?"labor":null);
+}
+const inflationBaskets={
+  CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
+  PCE:["headline","core","supercore","goods","coreGoods","services","coreServices","market"]
+};
 function updateContributionMenu(menu) {
   const parts=chartSeries().filter(s=>s.contribution_scope);
   const timing=parts[0]?.timing_scope;
@@ -4479,10 +4545,7 @@ function updateContributionMenu(menu) {
   const family=contributionBreakdowns[scope]?.family || "PCE";
   const rateMenu=$("contribution-rate");
   const index=$("contribution-index");
-  const baskets={
-    CPI:["cpiHeadline","cpiCore","cpiSupercore","cpiGoods","cpiCoreGoods","cpiServices","cpiCoreServices"],
-    PCE:["headline","core","supercore","goods","coreGoods","services","coreServices","market"]
-  };
+  const baskets=inflationBaskets;
   const scopes=baskets[family] || [];
   const visible=scopes.includes(scope) && parts.length>=2 && parts.every(s=>s.contribution_scope===parts[0].contribution_scope)
     && !scatterView && !briefingView && !treasuryCurveQuery && !recessionQuery;
@@ -12709,6 +12772,7 @@ async function showImpliedPath(query) {
   }
   $("path-labels").checked=direct;
   pathDateControls(query,daily,previous);
+  slideshowButton($("path-dates").parentElement,history?null:"path");
   $("treasury-curve-title").textContent=query.title || title;
   const canvas=$("treasury-curve-canvas");
   treasuryCurveChart?.destroy();
