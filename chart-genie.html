@@ -43,7 +43,7 @@
     <script src="assets/scatter-labels.js" defer></script>
     <script src="assets/scatter-chart.js" defer></script>
     <script src="assets/sf-fed-format.js?v=2" defer></script>
-    <script src="assets/stack-average.js?v=6" defer></script>
+    <script src="assets/stack-average.js?v=7" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
@@ -344,20 +344,20 @@
             <div id="stack-average" hidden>
               <label class="stack-check"><input id="stack-show" type="checkbox" /> Show average</label>
               <div id="stack-dates" hidden>
-                <label>From<button type="button" id="stack-from" aria-haspopup="dialog" aria-expanded="false"></button></label>
-                <label>To<button type="button" id="stack-to" aria-haspopup="dialog" aria-expanded="false"></button></label>
-                <div id="stack-picker" role="dialog" aria-label="Average period" hidden>
-                  <div class="stack-year">
-                    <button type="button" aria-label="Previous year">‹</button>
-                    <select aria-label="Year"></select>
-                    <button type="button" aria-label="Next year">›</button>
-                  </div>
-                  <div class="stack-months"></div>
-                  <button type="button" id="stack-reset">Reset to 2016–2019</button>
-                </div>
+                <label>From<button type="button" id="stack-from" aria-haspopup="dialog" aria-controls="stack-picker" aria-expanded="false"></button></label>
+                <label>To<button type="button" id="stack-to" aria-haspopup="dialog" aria-controls="stack-picker" aria-expanded="false"></button></label>
               </div>
               <span id="stack-notice" role="status" hidden></span>
             </div>
+        </div>
+        <div id="stack-picker" class="date-range-panel" role="dialog" aria-label="Average period" hidden>
+          <div class="range-year-controls">
+            <button type="button" aria-label="Previous year">‹</button>
+            <select aria-label="Year"></select>
+            <button type="button" aria-label="Next year">›</button>
+          </div>
+          <div class="range-month-grid" role="group" aria-label="Months"></div>
+          <button type="button" id="stack-reset">Reset to 2016–2019</button>
         </div>
         <p class="chart-pending" role="status">Loading chart…</p>
         <div class="toolbar">

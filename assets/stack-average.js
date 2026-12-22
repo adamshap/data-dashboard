@@ -44,60 +44,21 @@ const StackAverage=(()=>{
     return result;
   }
 
-  function dismiss() {
-    get("picker").hidden=true;
-    for (const id of ["from","to"]) get(id).setAttribute("aria-expanded","false");
-  }
-  function controls(state,first,last,change) {
-    const box=get("picker"),year=box.querySelector("select");
-    const [prev,next]=box.querySelectorAll(".stack-year button");
-    const close=side=>{dismiss();get(side).focus({preventScroll:true});};
-    function select(side,value) {
-      const range={...state,[side]:value};
-      if (range.from>range.to) range[side==="from"?"to":"from"]=value;
-      close(side);
-      change(range);
-    }
-    function open(side,y) {
-      const low=Number(first.slice(0,4)),high=Number(last.slice(0,4));
-      y=Math.min(high,Math.max(low,y));
-      const opener=get(side);
-      dismiss();
-      opener.setAttribute("aria-expanded","true");
-      box.hidden=false;
-      box.setAttribute("aria-label",side==="from"?"Start of average":"End of average");
-      box.style.left="0px";
-      const rect=box.getBoundingClientRect();
-      box.style.left=Math.min(innerWidth-8-rect.right,Math.max(8-rect.left,opener.offsetLeft+opener.offsetWidth/2-rect.width/2))+"px";
-      year.replaceChildren();
-      for(let i=high;i>=low;i--) year.add(new Option(i,i,false,i===y));
-      prev.disabled=y<=low;next.disabled=y>=high;
-      prev.onclick=()=>open(side,y-1);
-      next.onclick=()=>open(side,y+1);
-      year.onchange=()=>open(side,Number(year.value));
-      const group=box.querySelector(".stack-months");
-      group.replaceChildren(...months.map((name,i)=>{
-        const b=document.createElement("button"),date=y+"-"+String(i+1).padStart(2,"0");
-        b.type="button";b.textContent=name;b.dataset.month=date;
-        b.disabled=date<first || date>last;
-        b.setAttribute("aria-pressed",date===state[side]);
-        b.onclick=()=>select(side,date);
-        return b;
-      }));
-      get("reset").onclick=()=>{close(side);change({...defaults,enabled:true});};
-      box.onkeydown=e=>{
-        if (e.key==="Escape") {e.preventDefault();e.stopPropagation();close(side);}
-      };
-    }
+  function controls(state,first,last,change,dates) {
+    const panel=get("picker");
+    get("reset").onclick=()=>{
+      closeDateRange(true);
+      change({...defaults,enabled:true});
+    };
     for (const side of ["from","to"]) {
-      const b=get(side);
+      const b=get(side),start=side==="from";
       b.textContent=dateLabel(state[side]);
-      b.setAttribute("aria-label",(side==="from"?"Average from ":"Average through ")+b.textContent);
+      b.setAttribute("aria-label",(start?"Average from ":"Average through ")+b.textContent);
       b.disabled=!first;
       b.onclick=()=>{
-        if (b.getAttribute("aria-expanded")==="true") return dismiss();
-        open(side,Number(state[side].slice(0,4)));
-        year.focus({preventScroll:true});
+        const available=dates.filter(date=>date>=first && date<=last && (start?date<=state.to:date>=state.from));
+        openMonthPicker(b,start?"start":"end",available,state[side],date=>change({...state,[side]:date}),panel);
+        panel.setAttribute("aria-label",start?"Start of average":"End of average");
       };
     }
   }
@@ -106,14 +67,10 @@ const StackAverage=(()=>{
     const block=get("average"),toggle=get("show"),dates=get("dates"),notice=get("notice");
     get("readings").hidden=true;
     get("readings").replaceChildren();
-    dismiss();
+    if (!get("picker").hidden) closeDateRange();
     block.hidden=!host;
     if (!host) return;
     if (block.parentNode!==host) host.append(block);
-    if (!toggle.onchange) {
-      document.addEventListener("pointerdown",e=>{if (!dates.contains(e.target)) dismiss();});
-      dates.addEventListener("focusout",e=>{if (e.relatedTarget && !dates.contains(e.relatedTarget)) dismiss();});
-    }
     const state=valid(preference)?preference:defaults;
     toggle.checked=state.enabled;
     dates.hidden=!state.enabled;
@@ -122,7 +79,7 @@ const StackAverage=(()=>{
     if (!state.enabled) return;
     const {dates:all,parts,labels,quarterly,bounds}=input();
     const {first,last,count,expected,comparison}=compare(all,parts,state,labels,quarterly);
-    controls(state,first,last,change);
+    controls(state,first,last,change,all);
     // A fixed chart scale is a deliberate zoom. Keep both sets of readings in range.
     if (comparison && bounds && ["latest","average"].some(key=>{
       const {min,max}=limits(comparison,key);

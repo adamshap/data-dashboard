@@ -3344,9 +3344,8 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 #stack-average { margin-left:auto; position:relative; grid-column:1/-1; flex-wrap:wrap; }
 #stack-average .stack-check { align-items:center; gap:7px; min-height:40px; color:#123b5f; font-size:16px; cursor:pointer; }
 .stack-check input { margin:0; width:17px; height:17px; accent-color:#0865a5; }
-#stack-dates { position:relative; }
 #stack-dates label { display:grid; gap:5px; color:#234a6a; font-size:14px; }
-#stack-dates button, #stack-picker select {
+#stack-dates button {
   cursor:pointer; font:inherit; background:white; border:1px solid #cbd9e5; border-radius:8px; color:#113657;
 }
 #stack-dates label button {
@@ -3354,18 +3353,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
   font-size:16px; min-width:110px; height:40px; background:#f5f8fb;
 }
 #stack-dates label button::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
-#stack-picker {
-  position:absolute; top:calc(100% + 5px); z-index:12; padding:10px; width:232px; box-sizing:border-box; background:white;
-  border:1px solid #cbd9e5; border-radius:11px; box-shadow:0 5px 18px #12365622;
-}
-.stack-year,.stack-months { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
-.stack-year { grid-template-columns:38px 1fr 38px; margin-bottom:9px; }
-#stack-picker select { text-align:center; font-size:16px; }
-#stack-picker button { height:36px; font-size:15px; border:0; padding:1px; }
-#stack-picker .stack-year button { font-size:23px; }
-#stack-picker button:disabled { cursor:default; opacity:.35; }
-#stack-dates button:enabled:hover { background:#ebf4fd; }
-#stack-picker button[aria-pressed=true] { background:#075fa2; color:white; }
+#stack-dates button:is(:enabled:hover,[aria-expanded=true]) { background:#ebf4fd; border-color:#3975a5; }
 #stack-picker #stack-reset { margin-top:8px; border-top:1px solid #dae4ef; border-radius:0; width:100%; color:#075fa2; }
 #stack-notice { flex-basis:100%; font-size:13px; color:#634622; }
 body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stack-actions) { display:none; }
@@ -3401,7 +3389,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   box-shadow:0 8px 26px #162e4717;
 }
 .range-year-controls, .range-month-grid { display:grid; gap:3px; }
-.range-year-controls { grid-template-columns:44px 1fr 44px; margin-bottom:6px; }
+.range-year-controls { grid-template-columns:44px minmax(0,1fr) 44px; margin-bottom:6px; }
 .range-month-grid { grid-template-columns:repeat(3,1fr); }
 .range-month-grid.quarters { grid-template-columns:repeat(2,1fr); }
 .date-range-panel :is(button,select), #inflation-controls #waterfall-picker :is(button,select) {
@@ -3409,7 +3397,7 @@ body[data-dashboard="genie"] #legend.compact-stack > :is([data-stack-part],.stac
   background:white; color:#163452; border:0; border-radius:10px; text-align:center;
 }
 .range-year-controls select, #inflation-controls #waterfall-picker select {
-  width:auto; justify-self:center; font-size:18px; font-weight:600;
+  width:auto; min-width:0; max-width:100%; justify-self:center; font-size:18px; font-weight:600;
 }
 .range-year-controls button, #inflation-controls #waterfall-picker .range-year-controls button { font-size:22px; }
 .date-range-panel button:disabled, #inflation-controls #waterfall-picker button:disabled { color:#a3afbd; opacity:1; cursor:default; }

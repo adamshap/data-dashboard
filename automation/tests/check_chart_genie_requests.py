@@ -873,10 +873,43 @@ def check_stack_average(page, spec):
     if page.locator("#legend [data-stack-part]:visible").count() != spec["parts"]:
         return "Category controls were not available for editing"
     legend.click()
+    def periods():
+        return page.evaluate("""()=>[$('start').value,$('end').value,chart.data.stackAverage.from,chart.data.stackAverage.to]""")
+
     for side, value in (("from", spec["customStart"]), ("to", spec["customEnd"])):
+        before=periods()
         page.locator("#stack-"+side).click()
+        if spec.get("independentPickers"):
+            picker=page.locator("#stack-picker")
+            if not picker.evaluate("""p=>{
+                const box=p.getBoundingClientRect();
+                const controls=p.querySelectorAll("select,button");
+                return box.left>=0 && box.right<=innerWidth && p.scrollWidth<=p.clientWidth+1 &&
+                    controls.length===16 && [...controls].every(c=>{
+                        const r=c.getBoundingClientRect();
+                        return r.width>0 && r.height>=44 && r.left>=box.left && r.right<=box.right;
+                    });
+            }"""):
+                return "Average month picker controls overflow or are too small"
+            limit=before[3 if side=="from" else 2]
+            year=picker.locator("select")
+            year.select_option(limit[:4])
+            if not picker.evaluate("""(p,[side,limit])=>{
+                const start=side==="from";
+                const arrows=p.querySelectorAll(".range-year-controls button");
+                return arrows[start?1:0]?.disabled && [...p.querySelectorAll("[data-month]")].every(b=>
+                    b.dataset.month===limit ? !b.disabled : (start?b.dataset.month<limit:b.dataset.month>limit) || b.disabled);
+            }""",[side,limit]):
+                return "Average picker allowed crossing the other endpoint"
+            page.keyboard.press("Escape")
+            if picker.is_visible() or not page.locator("#stack-"+side+":focus").count() or periods()!=before:
+                return "Cancelling the average picker changed dates or lost focus"
+            page.locator("#stack-"+side).click()
         page.locator("#stack-picker select").select_option(value[:4])
         page.locator('#stack-picker [data-month="'+value+'"]').click()
+        before[2 if side=="from" else 3]=value
+        if page.locator("#stack-picker").is_visible() or periods()!=before:
+            return "Average picker changed another date or stayed open"
     page.locator('[data-years="1"]').click()
     if not correct(spec["customStart"], spec["customEnd"]):
         return "Comparison should use the chosen window even outside the plotted dates"
