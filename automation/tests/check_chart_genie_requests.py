@@ -2385,6 +2385,32 @@ def check_slide_scope(page, family):
         return "Full-breakdown notice persisted after Undo"
 
 
+def check_basket_source(page,spec):
+    family,categories,source=spec
+    page.select_option("#basket-index",family)
+    page.wait_for_function("!$('inflation-builder').busy")
+    page.locator("#basket-choices summary").click()
+    for count,label in enumerate(categories,1):
+        page.locator(f'#basket-tree [aria-label="{label}"]').first.click()
+        page.wait_for_function("""([family,count])=>!$('inflation-builder').busy &&
+            $('inflation-builder').historyState().sets[family].length===count""",arg=[family,count],timeout=6000)
+    page.locator("#basket-done").click()
+    page.locator("#basket-original").check()
+    page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+    return page.evaluate("""async ([family,source])=>{
+        const proto=CanvasRenderingContext2D.prototype,draw=proto.fillText,labels=[];
+        proto.fillText=function(text,...args){
+            if(this.canvas.width===2400 && this.canvas.height===1400)labels.push(String(text));
+            return draw.call(this,text,...args);
+        };
+        try {await createChartPNG();} finally {proto.fillText=draw;}
+        const text=labels.join(" ");
+        if(!text.includes(source) || !text.includes(family==="cpi"?"BLS":"BEA") ||
+            (source!=="Chart Genie estimate" && text.includes("Chart Genie estimate")))
+            return "Unexpected " + family+" attribution: "+text.slice(-300);
+    }""",[family,source])
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5740,6 +5766,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideScope"):
         if problem := check_slide_scope(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkBasketSource"):
+        if problem := check_basket_source(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

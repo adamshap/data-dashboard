@@ -6882,7 +6882,11 @@ async function createChartPNG(title = currentExportTitle()) {
   if (comparison && !$("job-flows").hidden)
     noteLines.push("Previous month → current month. E = employed, U = unemployed, N = out of the labor force.");
   for (const d of chart.data.datasets) {
-    if (d.basketNote) noteLines.push(...canvasLines(ctx,d.basketNote,2180));
+    const entry=chartGenie && d.isAnalysis && chartAnalysis[d.analysisIndex];
+    const note=entry && isBasketLine(entry)
+      ? (d.basketNote || entry.label.split(" · ")[0])+basketSourceNote(entry)
+      : d.basketNote;
+    if (note) noteLines.push(...canvasLines(ctx,note,2180));
   }
   const sourceText =
     "Sources: " +
