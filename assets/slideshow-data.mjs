@@ -26,7 +26,7 @@ function contributions(c,timing) {
     const parts=groups.map((group,i)=>{
       const item=list.find(s=>c.contributionGroup(s)===group);
       if (!item) throw Error("Missing contribution: "+key+" "+group);
-      const label=group==="housing"?"Housing":c.contributionDirectLabel(item,key);
+      const label=group==="housing" ? (def.family==="CPI"?"Shelter":"Housing") : c.contributionDirectLabel(item,key);
       const color=c.defaultColor(item,i+Number(Boolean(total)));
       // The goods slides reuse headline colors in a different stacking order.
       return {id:item.id,label,color,slot:goods?"goods:"+color:color};
@@ -42,7 +42,7 @@ function breadth(c) {
   const cut=$("band-cut").value;
   const specs=selectOptions($("band-index")).map(([key,name])=>{
     const parts=share?[{id:"above_"+key+"_"+method+"_"+cut,label:"Above "+cut+"%",color:lines[0]}]:
-      c.inflationBandColors.map((color,i)=>({id:"bands_"+key+"_"+method+"_"+i,label:["Below 0%","0–<2%","2–<3%","3–4%","4–6%","Above 6%"][i],color}));
+      c.inflationBandColors.map((color,i)=>({id:"bands_"+key+"_"+method+"_"+i,label:["Below 0%","0–<2%","2–<3%","3–4%",">4–6%","Above 6%"][i],color}));
     return {name:name+" breadth",key,parts};
   });
   return history(c,{specs,active:$("band-index").value,rate:monthly?"monthly":"reported",
@@ -58,7 +58,7 @@ function flows(c) {
     parts:[{id:c.flowId(key,measure),label:key[0]+" → "+key[1],color:lines[0]}]
   }));
   const rate=measure==="rate";
-  return history(c,{specs,active:panel.codes[0],rate:"reported",kind:"lines",format:rate?"percent":"count",
+  return history(c,{specs,active:panel.codes[0],rate:"reported",kind:"lines",canFit:true,format:rate?"percent":"count",
     unit:rate?"Transition rate (%)":"People (thousands)"});
 }
 
@@ -72,7 +72,7 @@ function outcomes(c) {
     }))
   }));
   const note=compare==="state"||within==="all"?"":$("labor-within").selectedOptions[0].text;
-  return history(c,{specs,active:measure,rate:"reported",kind:"lines",unit:"Percent by "+$("labor-compare").selectedOptions[0].text.toLowerCase(),note});
+  return history(c,{specs,active:measure,rate:"reported",kind:"lines",canFit:true,unit:"Percent by "+$("labor-compare").selectedOptions[0].text.toLowerCase(),note});
 }
 
 // Use the same calendar on every frame. A missing release stays blank even
@@ -105,7 +105,7 @@ async function history(c,options) {
     const end=Math.max(lastValue(values),...series.map(b=>lastValue(b.values)));
     return {key,name,series,values,end,labels,dates,unit,note};
   }).filter(f=>f.end>=0);
-  return {kind,format,frames,active};
+  return {kind,format,frames,active,canFit:Boolean(options.canFit)};
 }
 
 async function briefing(c,waterfall) {
@@ -131,7 +131,7 @@ async function briefing(c,waterfall) {
     if (waterfall) {
       frames.push({key,name,bars:model.bars,unit:"Change in contributions (pp)",note:model.dateLabels[model.from]+" – "+model.dateLabels[model.to]});
     } else {
-      const groups=model.groups.map((g,i)=>({label:(Array.isArray(g.label)?g.label[0]:g.label).replace("Housing (shelter)","Housing"),
+      const groups=model.groups.map((g,i)=>({label:(Array.isArray(g.label)?g.label[0]:g.label).replace("Housing (shelter)","Shelter"),
         values:g.values,color:c.palette[i]}));
       frames.push({key,name,groups,labels:model.labels,unit:"Annualized inflation (%)",note:shortMonth(model.date)});
     }

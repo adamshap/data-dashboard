@@ -2165,6 +2165,80 @@ def check_range_while_loading(page, spec):
         return f"Changing {spec['id']} and choosing {spec['years']}Y left {field.input_value()} and {window}"
 
 
+def check_slide_detail(page, spec):
+    if spec=="prices":
+        page.locator("#oil-months select").first.select_option(label="Dec 2025")
+        page.wait_for_function("()=>briefingView.model.date.startsWith('2025-12')")
+        labels=page.evaluate("chart.scales.y.ticks.map(t=>t.label)")
+        if len(labels)<2 or any(not re.fullmatch(r"\$\d+(?:\.\d{1,2})?",t) for t in labels):
+            return "Unexpected WTI price ticks "+str(labels)
+        return
+    if spec in ("csv","png"):
+        page.locator("#path-add-date").click()
+        page.keyboard.press("Escape")
+        page.locator("#path-date-1").wait_for()
+        target=page.locator("#"+spec)
+        target.scroll_into_view_if_needed()
+        bounds=target.bounding_box()
+        with page.expect_download(timeout=5500) as saved:
+            page.mouse.click(bounds["x"]+bounds["width"]/2,bounds["y"]+bounds["height"]/2,delay=125)
+            if spec=="png":
+                page.get_by_role("button",name="Save PNG",exact=True).click(timeout=3500)
+        if not saved.value.suggested_filename.endswith("."+spec):
+            return "First download after canceling a path date failed"
+        return
+    def choose(key,value):
+        page.select_option("#"+key,value)
+        page.wait_for_function("key=>!$(key).disabled",arg=key)
+    if spec in ("cpi-headline","components"):
+        choose("waterfall-measure" if spec=="cpi-headline" else "trend-category",spec)
+        spec="Shelter"
+    elif spec=="Shelter":
+        choose("contribution-index","CPI")
+        choose("contribution-rate","monthly")
+    if spec=="counts":
+        choose("flow-measure","count")
+        page.locator('[data-years="1"]').first.click()
+    if spec=="unemployment":
+        choose("labor-measure",spec)
+        page.locator('[data-years="2"]').first.click()
+    size=page.viewport_size
+    page.locator(".slideshow-launch:visible").click()
+    view=page.locator("#chart-slideshow[open]")
+    play=view.locator("#ic-play")
+    play.wait_for(timeout=15000)
+    try:
+        if spec=="landscape":
+            page.set_viewport_size({"width":568,"height":320})
+            page.wait_for_timeout(250)
+            ok=view.evaluate("""el=>{
+              const box=el.getBoundingClientRect();
+              return ['play','prev','next','speed','exit','picker'].every(id=>{
+                const b=el.querySelector('#ic-'+id).getBoundingClientRect();
+                return b.top>=box.top-1 && b.bottom<=box.bottom+1 && b.left>=box.left-1 && b.right<=box.right+1;
+              }) && el.querySelector('#ic-plot').clientHeight>=100;
+            }""")
+            if not ok or play.inner_text().strip()!="Pause":
+                return "Slideshow controls unavailable after rotating a small phone"
+        elif spec in ("counts","unemployment"):
+            ticks=view.locator("#ic-grid")
+            before=ticks.text_content()
+            view.locator("#ic-fit").check(timeout=2500)
+            if play.inner_text().strip()!="Resume" or before==ticks.text_content():
+                return "Labor chart did not pause and fit the selected series"
+            play.click()
+            if before!=ticks.text_content() or view.locator("#ic-fit").is_checked():
+                return "Labor slideshow did not restore the shared scale"
+        else:
+            play.click()
+            labels=view.locator("#ic-key, #ic-readout, #ic-mobile").all_text_contents()
+            if spec not in "".join(labels):
+                return "Missing "+spec+" on slide "+str(labels)
+    finally:
+        page.set_viewport_size(size)
+        view.locator("#ic-exit").click()
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5505,6 +5579,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkRangeWhileLoading"):
         if problem := check_range_while_loading(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkSlideDetail"):
+        if problem := check_slide_detail(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

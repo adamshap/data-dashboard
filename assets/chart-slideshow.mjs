@@ -26,6 +26,8 @@ h2,#ic-total {color:var(--text);margin:0;font:600 clamp(22px,4.25cqw,30px)/1.2 -
 .cg-menu:has(:focus-visible) {outline:2px solid var(--fill);outline-offset:3px;border-radius:8px}
 .cg-key {margin:18px 0 4px;gap:18px;color:var(--sub);font-size:12px}
 .cg-key span {gap:6px}
+.ic-fit {display:flex;align-items:center;gap:5px;cursor:pointer;margin-left:auto;color:var(--text);white-space:nowrap}
+.ic-fit input {margin:0;accent-color:var(--active)}
 #ic-plot {position:relative;height:clamp(260px,48cqw,345px);width:100%}
 #ic-view {display:block;width:100%;height:100%;overflow:visible;font:inherit;font-variant-numeric:tabular-nums}
 #ic-view text {font-family:inherit;letter-spacing:-.01em}
@@ -107,9 +109,18 @@ button:focus-visible,select:focus-visible {outline:2px solid var(--fill);outline
   #cg-measures {padding:9px 16px}
   h2,#ic-total {font-size:19px;min-height:20px}
   .cg-key {margin:6px 0 0}
-  #ic-plot {height:max(158px,calc(100dvh - 207px))}
+  #ic-player {display:flex;flex-direction:column;max-height:calc(100dvh - 40px)}
+  #ic-plot {height:calc(100dvh - 174px);min-height:100px}
+  #ic-player > :not(#ic-plot) {flex-shrink:0}
+  .cg-menu select {max-height:100%}
+  #ic-mobile {margin-top:2px}
   .ic-strip {margin:6px 0}
   #ic-exit {min-height:24px}
+}
+@media(max-height:340px) {
+  .cg-key {margin-top:2px}
+  .ic-strip {margin:3px 0}
+  #ic-player {max-height:calc(100dvh - 42px)}
 }
 </style>
 <dialog id="chart-slideshow" aria-label="Chart slideshow">
@@ -189,8 +200,9 @@ const dot=(x,y,c)=>'<circle cx="'+x+'" cy="'+y+'" r="3.1" fill="'+c+'"/>';
 
 // Resolve a single axis before playback. Extents include both sides of a
 // diverging stack, floating waterfall bars and any independent total line.
-export function fixedScale({kind,frames}) {
-  let low=kind==="curve"?Infinity:0,high=kind==="curve"?-Infinity:0;
+export function fixedScale({kind,frames},fit=false) {
+  const bounds=fit || kind==="curve";
+  let low=bounds?Infinity:0,high=bounds?-Infinity:0;
   const include=v=>{if(finite(v)){low=Math.min(low,v);high=Math.max(high,v)}};
   for (const frame of frames) {
     frame.values?.forEach(include);
@@ -258,7 +270,14 @@ function playDeck(root,$,deck) {
   const {frames,kind,format}=deck;
   const stack=kind==="stack",curve=kind==="curve",waterfall=kind==="waterfall",horizons=kind==="horizons";
   const columns=waterfall||horizons;
-  const {min,max,tick}=fixedScale(deck);
+  const shared=fixedScale(deck);
+  let {min,max,tick}=shared;
+  const fit=document.createElement("input");
+  fit.type="checkbox";fit.id="ic-fit";
+  const fitLabel=document.createElement("label");
+  fitLabel.className="ic-fit";
+  fitLabel.title="Pause and fit the vertical scale to this slide";
+  fitLabel.append(fit,"Fit slide");
   const count=frames.length;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const rail=root.querySelector(".ic-strip");
@@ -281,7 +300,7 @@ function playDeck(root,$,deck) {
     let svg="";
     let digits=0;
     while(digits<5 && Math.abs(tick*10**digits-Math.round(tick*10**digits))>1e-8)digits++;
-    const stride=(bottom-top)*tick/(max-min)<17?2:1;
+    const stride=Math.max(1,Math.ceil(17*(max-min)/((bottom-top)*tick)));
     for(let i=0;i<=Math.round((max-min)/tick);i++){
       const v=min+tick*i,py=fmt(y(v));
       if(Math.round(v/tick)%stride)continue;
@@ -293,7 +312,7 @@ function playDeck(root,$,deck) {
   function layout(){
     width=$("plot").clientWidth;height=$("plot").clientHeight;
     if(!width)return;
-    small=width<=525;
+    small=width<=525 && !(side && width>=435 && innerHeight<=540);
     left=Math.max(26,Math.max(String(Math.round(max)).length,String(Math.round(min)).length)*8+13,tick<1?46:0);
     right=width-(!side||small?8:width<640?160:185);
     bottom=height-(columns?47:31);
@@ -331,6 +350,7 @@ function playDeck(root,$,deck) {
       key.lastChild.prepend(mark);
     }
     if(m.note&&!horizons)label(m.note);
+    if(deck.canFit)key.append(fitLabel);
     if(horizons)m.groups.forEach(g=>label(g.label,g.color));
     const info=m.bars?.map(b=>b.label+" "+number(b.total?b.high:b.delta)) ||
       m.groups?.map(g=>g.label+" "+g.values.map(v=>number(v)).join(", ")) ||
@@ -361,9 +381,11 @@ function playDeck(root,$,deck) {
             out+=text(x(j),bottom+19,d.slice(0,4),"var(--sub)",small?11:12,j===0?"start":j>=n-2?"end":"middle");
         });
       }else{
-        const stride=Math.max(1,Math.ceil(n/limit));
-        for(let j=0;j<n;j+=stride)
-          out+=text(x(j),bottom+19,labels[j],"var(--sub)",11,j===0?"start":j+stride>=n?"end":"middle");
+        const count=Math.min(n,limit);
+        for(let i=0;i<count;i++){
+          const j=count===1?0:Math.round(i*(n-1)/(count-1));
+          out+=text(x(j),bottom+19,labels[j],"var(--sub)",11,j===0?"start":j===n-1?"end":"middle");
+        }
       }
     }
     return out;
@@ -457,7 +479,7 @@ function playDeck(root,$,deck) {
     const w=(right-left)/n,fs=small?11:12;
     let svg="",labels="";
     const split=(s,i)=>{
-      const words=String(s).replace("Shelter","Housing").split(" ");
+      const words=String(s).split(" ");
       const x=left+w*(i+.5);
       if(small&&words.length>1){
         if(!waterfall&&i===n-1)words[0]=words[0].slice(0,4)+"–"+words[0].slice(-2);
@@ -546,10 +568,22 @@ function playDeck(root,$,deck) {
       fill.style.opacity=i<index?".38":"1";
     });
   }
+  // A fixed comparison scale is useful in playback, but can hide the
+  // movement of a small flow. Fit a paused frame without changing the chart.
+  function scaleFrame(){
+    ({min,max,tick}=fit.checked?fixedScale({kind,frames:[frames[index]]},true):shared);
+    progress=1;
+    layout();
+  }
+  fit.onchange=()=>{
+    playing=false;inspect=-1;
+    scaleFrame();controls();
+  };
   function move(next,manual=false){
     if(manual)playing=false;
     prior=index;index=(next+count)%count;elapsed=0;inspect=-1;holding=false;
     progress=reduced.matches||prior===index?1:0;
+    if(fit.checked)scaleFrame();
     controls();draw();schedule();
   }
   function schedule(){
@@ -574,6 +608,7 @@ function playDeck(root,$,deck) {
   button.onclick=()=>{
     playing=!playing;inspect=-1;stamp=0;
     if(!playing)progress=1;
+    if(playing && fit.checked){fit.checked=false;scaleFrame()}
     controls();draw();schedule();
   };
   $("prev").onclick=()=>move(index-1,true);

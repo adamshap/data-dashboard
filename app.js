@@ -6454,7 +6454,17 @@ function yieldCurveCSVRows(instance,title) {
   }
   return rows;
 }
-if (!overviewPage) $("csv").onclick = () => {
+// A blank comparison date collapses on blur. Hold the original target
+// when that moves the download buttons before the pointer comes up.
+if (chartGenie) for (const id of ["csv","png","share"]) {
+  const button=$(id);
+  button?.addEventListener("pointerdown",event=>{
+    if (event.button===0 && document.activeElement?.closest("#path-dates"))
+      button.setPointerCapture(event.pointerId);
+  });
+}
+if (!overviewPage) $("csv").onclick = async () => {
+  if (chartGenie && $("path-dates")?.pendingDates) await $("path-dates").pendingDates;
   if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery) {
     if (treasuryCurveQuery.mode==="impliedPath")
       return saveChartCSV(pathCSVRows(treasuryCurveChart,treasuryCurveQuery.history),interactiveExportSuffix());

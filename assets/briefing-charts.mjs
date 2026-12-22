@@ -812,7 +812,7 @@ export function configuration(model,exporting=false) {
         const month=model.points[i][0];
         return monthLabel(month).slice(0,3)+" ’"+month.slice(2,4);
       }},title:{display:true,text:multi?"Months from price date to delivery":"Delivery month",font:{size}}},
-        y:{grace:"5%",ticks:{font:{size},callback:value=>"$"+value}}}}};
+        y:{grace:"5%",ticks:{font:{size},callback:value=>"$"+Number(value.toFixed(2))}}}}};
   }
   if (model.kind==="spfOutlook") return model.difference ? spfDifferenceConfig(model,exporting) : outlookConfig(model,exporting);
   if(model.kind==="unemploymentHistogram") {
