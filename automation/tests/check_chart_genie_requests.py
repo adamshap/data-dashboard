@@ -412,7 +412,16 @@ def check_bar_width(page):
         return "Bar width did not shrink and reset"
 
 
+def pick_waterfall_month(page, key, date):
+    page.locator("#waterfall-"+key).click()
+    page.locator("#waterfall-picker select").select_option(date[:4])
+    page.locator(f'#waterfall-months button[value="{date}"]').click(timeout=5000)
+    page.wait_for_function("!document.querySelector('#waterfall-measure').disabled")
+
+
 def check_horizon_change_display(page, checks):
+    if start := checks.get("from"):
+        pick_waterfall_month(page, "from", start)
     for request, expected in checks.get("endpoints", []):
         reply = page.evaluate(SNAPSHOT, request)
         if reply["error"] or not page.evaluate("""expected => {
@@ -5006,6 +5015,16 @@ def run_case(page, case, url, *, live=False):
         layout = "mobile" if page.viewport_size["width"] < 600 else "desktop"
         if page.evaluate("chart.scales.x.options.ticks.font.size") != case["waterfallLabelSize"][layout]:
             return "miss", "Incorrect category label size", None
+        if not page.evaluate("""() => {
+            const {from,to,dates}=briefingView.model;
+            const prior=d=>(Number(d.slice(0,4))-1)+d.slice(4);
+            return to===dates.findLast(d=>dates.includes(prior(d))) && from===prior(to) &&
+                (to!==dates.at(-1) || document.querySelector('.waterfall-recent [data-lag="12"]').getAttribute("aria-pressed")==="true");
+        }"""):
+            return "miss", "Waterfall should default to the latest one-year comparison", None
+        # Keep a fixed historical example for the direction and accounting checks.
+        pick_waterfall_month(page,"from","2022-06")
+        pick_waterfall_month(page,"to","2023-06")
         directions = page.evaluate("chart.data.datasets[0].directions.slice(0,5)")
         if directions != case["waterfallDirections"]:
             return "miss", "Incorrect inflation waterfall arrows", directions
@@ -5051,13 +5070,8 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Incorrect change in inflation contributions", total
         if not page.evaluate("""async ()=>(await createChartPNG()).size>1000"""):
             return "miss", "Empty waterfall PNG", None
-        def pick_month(key, date):
-            page.locator("#waterfall-"+key).click()
-            page.locator("#waterfall-picker select").select_option(date[:4])
-            page.locator(f'#waterfall-months button[value="{date}"]').click(timeout=5000)
-            page.wait_for_function("!document.querySelector('#waterfall-measure').disabled")
-        pick_month("to","2025-06")
-        pick_month("from","2024-06")
+        pick_waterfall_month(page,"to","2025-06")
+        pick_waterfall_month(page,"from","2024-06")
         for total in ("core_cpi", "headline"):
             select_waterfall(total)
             if (menu.locator("option:checked").text_content() != measures[total] or
@@ -5071,7 +5085,7 @@ def run_case(page, case, url, *, live=False):
         page.keyboard.press("Escape")
         if page.locator("#waterfall-picker").is_visible():
             return "miss", "Waterfall picker did not close", None
-        pick_month("to",case["missingCpiMonth"])
+        pick_waterfall_month(page,"to",case["missingCpiMonth"])
         for total, family in (("cpi","cpi"), ("headline","pce")):
             select_waterfall(total)
             if not page.evaluate("""family=>{
@@ -5088,10 +5102,10 @@ def run_case(page, case, url, *, live=False):
             if not page.locator('#waterfall-months button[value="2025-12"]').is_disabled():
                 return "miss", "A start after the selected end must be disabled", None
             page.keyboard.press("Escape")
-            pick_month("from",case["independentWaterfallStart"])
+            pick_waterfall_month(page,"from",case["independentWaterfallStart"])
             if not page.evaluate("briefingView.model.from==='2025-06' && briefingView.model.to==='2025-09'"):
                 return "miss", "Changing the start should preserve the selected end", None
-            for lag in (1,12,36):
+            for lag in case["waterfallLags"]:
                 shortcut=page.locator(f'.waterfall-recent button[data-lag="{lag}"]')
                 shortcut.click()
                 page.wait_for_function("!document.querySelector('#waterfall-measure').disabled")

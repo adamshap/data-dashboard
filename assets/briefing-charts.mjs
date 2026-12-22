@@ -252,7 +252,16 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   }
   const values=snapshot.dates.map((_,i)=>contributions(i));
   const dates=snapshot.dates.filter((_,i)=>values[i]);
-  if (to===null) to=dates.at(-1);
+  // Only the menu preset leaves both dates open. Count calendar months,
+  // not observations, since some releases have gaps.
+  const rolling=from===null && to===null;
+  if (rolling) {
+    const priorYear=d=>(Number(d.slice(0,4))-1)+d.slice(4);
+    const available=new Set(dates);
+    to=dates.findLast(d=>available.has(priorYear(d)));
+    if (!to) throw Error("A full year of comparable inflation data is unavailable.");
+    from=priorYear(to);
+  } else if (to===null) to=dates.at(-1);
   if (command.adjustDates && dates.length>=2 && from<to) {
     // Preserve available endpoints. Prefer the earlier month on an equal-distance tie.
     const nearest=(target,choices)=>choices.reduce((best,d)=>
@@ -282,7 +291,8 @@ function inflationWaterfall(command,snapshot,cpiWeights) {
   bars.push({label:short(to),low:0,high:end,total:true});
   const movement=Math.abs(change)<.005?"was little changed":
     (change>0?"rose ":"fell ")+Math.abs(change).toFixed(2)+" percentage points";
-  const notice=from!==command.from || (command.to!==null && to!==command.to)
+  const notice=rolling ? (to===dates.at(-1) ? "" : "Using the latest available one-year comparison. ") :
+    from!==command.from || (command.to!==null && to!==command.to)
     ? "Dates adjusted to available data: "+short(from)+" to "+short(to)+". " : "";
   const summary=notice+index+" inflation "+movement+"."+(Math.abs(lead.delta)<.005?"":
     " "+lead.label+" had the largest shift ("+signedPoints(lead.delta)+" pp).");

@@ -13,6 +13,12 @@ import {parse,edit,makeModel,seriesIds,csvRows,configuration,horizonPanel} from 
     return i<4?{id,rates:{year:[null,a,null,b]}}:{id,levels:[a,99,b,99]};
   })};
   const model=makeModel(request,snapshot);
+  const preset={...request,from:null,to:null};
+  assert.deepEqual(makeModel(preset,snapshot),model);
+  const gap=structuredClone(snapshot);
+  gap.dates[0]="2022-05";
+  gap.dates[1]="2022-06";
+  assert.throws(()=>makeModel(preset,gap),/full year/);
   assert.equal(model.change,1);
   assert.deepEqual(edit("through April 2024",request),{...request,to:"2024-04"});
   assert.throws(()=>makeModel(edit("through June 2023",request),snapshot),/unavailable/);

@@ -3325,7 +3325,7 @@ body[data-dashboard="genie"] :is(#path-dates,#oil-months) :is(select,input) {
 #inflation-controls button[aria-pressed="true"]:enabled { background:#174f7c; color:white; }
 @media(max-width:640px) {
   .waterfall-recent span { flex-basis:100%; }
-  #inflation-controls .waterfall-recent button { flex:1; padding:8px 2px; font-size:12px; }
+  #inflation-controls .waterfall-recent button { flex:1 1 28%; min-height:44px; padding:8px 2px; font-size:13px; }
   #inflation-controls .waterfall-date button { padding:0 8px; gap:4px; }
 }
 #flow-count, #flow-latest { align-self:center; }

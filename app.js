@@ -6990,8 +6990,13 @@ function positionChartMenu(menu,anchor) {
   const width=viewport?.width || innerWidth, height=viewport?.height || innerHeight;
   menu.style.maxHeight=Math.max(0,height-24)+"px";
   menu.style.maxWidth=Math.max(0,width-24)+"px";
+  // Stable scrollbar gutters can shift the origin of a fixed dialog.
+  // Measure the offset once per layout so a redraw never adds it again.
+  if (!menu.style.left) menu.style.left="0px";
   const box=menu.getBoundingClientRect();
-  menu.style.left=Math.max(left+12,Math.min(anchor?.left ?? box.left,left+width-box.width-12))+"px";
+  const gutter=box.left-parseFloat(menu.style.left);
+  const x=Math.max(left+12,Math.min(anchor?.left ?? box.left,left+width-box.width-12-Math.max(0,gutter)));
+  menu.style.left=(x-gutter)+"px";
   menu.style.top=Math.max(top+12,Math.min(anchor ? anchor.bottom+8 : box.top,top+height-box.height-12))+"px";
 }
 function fitOpenChartMenus() {
@@ -15894,7 +15899,7 @@ async function runChartPreset(key) {
   let outcome;
   switch (key) {
     case "waterfall":
-      return executeBriefing({kind:"waterfall",family:"pce",only:"headline",from:"2022-06",to:"2023-06"},
+      return executeBriefing({kind:"waterfall",family:"pce",only:"headline",from:null,to:null},
         await briefingModule(),{newChart:true});
     case "trend":
       return executeBriefing({kind:"headline",family:"cpi",end:null,years:["2016","2019"],only:null},
