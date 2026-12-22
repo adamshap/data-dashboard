@@ -43,7 +43,7 @@
     <script src="assets/scatter-labels.js" defer></script>
     <script src="assets/scatter-chart.js" defer></script>
     <script src="assets/sf-fed-format.js?v=2" defer></script>
-    <script src="assets/stack-average.js?v=7" defer></script>
+    <script src="assets/stack-average.js?v=8" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/analytics.js" defer></script>
   </head>
@@ -83,8 +83,8 @@
                     <button data-preset="waterfall" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#waterfall"/></svg>Inflation change by category</button>
                     <button data-preset="inflation-bands" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-bands"/></svg>Inflation breadth</button>
                     <button data-preset="custom-inflation" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#custom-inflation"/></svg>Custom inflation</button>
-                    <button data-preset="trend" type="button" data-request="Show me the CPI trend bar chart"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation by Horizon</button>
-                    <button data-preset="inflation-timing" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-timing"/></svg>12-month inflation stacked by horizon</button>
+                    <button data-preset="trend" type="button" data-request="Show me the CPI trend bar chart"><svg aria-hidden="true"><use href="assets/genie-menu.svg#trend"/></svg>Inflation rates by horizon</button>
+                    <button data-preset="inflation-timing" type="button"><svg aria-hidden="true"><use href="assets/genie-menu.svg#inflation-timing"/></svg>12-month inflation by 3-month period</button>
                   </div>
                 </section>
                 <section class="chart-topic">
@@ -154,6 +154,7 @@
               </div>
             </div>
             <button type="submit" disabled>Run</button>
+            <button id="return-to-series" type="button" aria-label="Back to time series" hidden>Back to time series</button>
             <div class="chart-history" role="group" aria-label="Chart history">
               <button id="chart-undo" type="button" aria-label="Undo chart edit" title="Undo chart edit" disabled>↶</button>
               <button id="chart-redo" type="button" aria-label="Redo chart edit" title="Redo chart edit" disabled>↷</button>
@@ -341,6 +342,7 @@
                 <option value="year" selected>y/y</option>
               </select>
             </label>
+            <span id="timing-key" class="note" hidden>Months 1–3 are most recent</span>
             <div id="stack-average" hidden>
               <label class="stack-check"><input id="stack-show" type="checkbox" /> Show average</label>
               <div id="stack-dates" hidden>
@@ -358,6 +360,10 @@
           </div>
           <div class="range-month-grid" role="group" aria-label="Months"></div>
           <button type="button" id="stack-reset">Reset to 2016–2019</button>
+        </div>
+        <div id="inflation-coverage" hidden>
+          <span role="status"></span>
+          <button type="button">Use available dates</button>
         </div>
         <p class="chart-pending" role="status">Loading chart…</p>
         <div class="toolbar">
@@ -443,6 +449,8 @@
           This question hasn’t produced a chart. <button type="button">Return to the current chart</button>
         </div>
         <div class="chart-legend-row">
+          <div id="series-key" hidden></div>
+          <button id="edit-series" type="button" aria-expanded="false" aria-controls="legend" hidden>Edit series</button>
           <div id="legend" aria-label="Selected indicators"></div>
           <div id="series-editor" role="group" hidden></div>
         </div>

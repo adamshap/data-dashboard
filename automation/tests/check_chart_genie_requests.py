@@ -493,6 +493,12 @@ def check_contribution_hover(page, names=None, period="y/y", palette=None):
             return "miss", "Wrong inflation chart or hover colors", card
 
 
+def open_series_controls(page):
+    edit = page.locator('#edit-series[aria-expanded="false"]')
+    if edit.is_visible():
+        edit.click()
+
+
 def check_stacked_inflation_edits(page, edit):
     if edit == "quarter":
         for rate, command, control, value in [
@@ -517,6 +523,7 @@ def check_stacked_inflation_edits(page, edit):
     if not page.evaluate("selected.includes('core_cpi')"):
         return "Could not add Core CPI to the inflation stack"
     if edit == "rate":
+        open_series_controls(page)
         page.locator("#legend .stack-handle").first.press("ArrowDown")
         page.locator("#legend .remove-series").first.click()
         page.wait_for_function("!selected.includes('headline')")
@@ -540,6 +547,7 @@ def check_stacked_inflation_edits(page, edit):
 
 
 def check_stack_drag(page):
+    open_series_controls(page)
     snapshot = """() => ({
         legend: [...document.querySelectorAll('#legend [data-stack-id]')].map(c=>c.dataset.stackId),
         stack: stackedChartDatasets().map(d=>d.seriesId).reverse(),
@@ -629,6 +637,7 @@ def check_phone_basket(page, size):
 
 
 def edit_inflation_rate(page, rate, name=None):
+    open_series_controls(page)
     chips = page.locator("#legend .series-choice")
     if name:
         chips = chips.filter(has=page.get_by_text(name, exact=True))
@@ -747,8 +756,13 @@ def check_official_totals(page, spec):
         page.locator('#stack-picker [data-month="' + month + '"]').click()
 
     page.locator("#stack-show").check()
-    pick("from", spec.get("switchFrom", spec["start"]))
-    pick("to", spec["end"])
+    start = spec.get("switchFrom", spec["start"])
+    if start > page.evaluate("chart.data.stackAverage.to"):
+        pick("to", spec["end"])
+        pick("from", start)
+    else:
+        pick("from", start)
+        pick("to", spec["end"])
     if spec["mode"] == "breadth":
         select("band-index", ("core_" if spec["basket"] == "Core" else "") + spec["index"].lower())
         if "switchFrom" in spec:
@@ -773,12 +787,12 @@ def check_official_totals(page, spec):
             if (!target.some(Number.isFinite)) return "No published reference data for "+spec.target;
             const close=(a,b)=>Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<1e-8;
             if(!model || model.from!==spec.start || model.to!==spec.end ||
-               model.rows.length!==bars.length || bars.length<3) return "Missing comparison or incorrect dates";
+               model.rows.length!==bars.length || bars.length<(spec.parts || 3)) return "Missing comparison or incorrect dates";
             const series=bars.map(d=>data.series.find(s=>s.id===d.seriesId));
             const basis=spec.mode==="breadth" && $("band-weight").value==="equal" ? spec.equalBasis : spec.basis;
             if (!series.every(s=>s.definition.includes(basis))) return "Missing contribution method: "+basis;
             const history=bars.map((d,i)=>series[i].rates[d.economicRate]);
-            const split=spec.mode==="breadth" ? 6 : spec.basket==="Core" ? 3 : spec.index==="CPI" ? 4 : 5;
+            const split=spec.parts || (spec.mode==="breadth" ? 6 : spec.basket==="Core" ? 3 : spec.index==="CPI" ? 4 : 5);
             if (bars.length!==split) return "Wrong breakdown";
             for(const [i,date] of data.dates.entries()){
                 const parts=history.map(values=>values[i]);
@@ -805,6 +819,75 @@ def check_official_totals(page, spec):
         }""", [spec, rate])
         if problem:
             return problem
+
+
+def check_index_context(page, spec):
+    state = """view=>{
+        if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
+        if (['parts','timing'].includes(view) && !$('basket-control').hidden &&
+                Boolean(chartSeries().some(s=>s.timing_scope))===(view==='timing'))
+            return ($('contribution-basket').selectedIndex===1?'core_':'')+$('contribution-index').value.toLowerCase();
+        if (view==='custom' && !$('inflation-builder').hidden) {
+            const {family,sets}=$('inflation-builder').historyState();
+            const ids=sets[family];
+            if (!ids.length) return family;
+            const pair=family==='pce'?[73,371]:['cpi_detail_saf1','cpi_detail_sa0e'];
+            if (ids.length===2 && pair.every(id=>ids.includes(id))) return 'core_'+family;
+        }
+        const cmd=briefingView?.command;
+        if (cmd && ((view==='trend' && cmd.kind==='headline') || (view==='change' && cmd.kind==='waterfall')))
+            return (cmd.only==='core'?'core_':'')+cmd.family;
+        return null;
+    }"""
+    if spec["view"]=="bands":
+        page.select_option("#band-view","above")
+        page.wait_for_function("selected[0].startsWith('above_') && !$('band-cut').disabled")
+        page.select_option("#band-cut","4")
+        page.wait_for_function("selected[0].endsWith('_4') && !$('band-weight').disabled")
+        page.select_option("#band-weight","equal")
+        page.wait_for_function("selected[0].endsWith('_equal_4') && !$('band-weight').disabled")
+    for step, target in zip(spec["steps"], spec["expected"], strict=True):
+        if page.locator('#command-toggle[aria-expanded="false"]').count():
+            page.locator("#command-toggle").click()
+        field=page.locator("#chart-command")
+        field.fill(step)
+        field.press("Enter")
+        # Parsing and execution take separate locks. Wait through both phases.
+        page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=20000)
+        actual=page.evaluate(state,spec["view"])
+        if actual!=target:
+            return f"{step} expected {target} in {spec['view']}, got {actual}. "+page.locator(".command-result").inner_text()
+        if spec["view"]=="bands" and page.evaluate("selected[0]")!="above_"+target+"_equal_4":
+            return "Switch lost the 4% cutoff or equal weighting"
+
+
+def check_return_chart(page, spec):
+    mobile=page.viewport_size["width"]<=640
+    if spec["compact"] and mobile:
+        keys=page.locator("#series-key")
+        if not keys.is_visible() or keys.bounding_box()["height"]>125:
+            return "Missing or oversized compact color key"
+        if keys.locator(".key-item").count()!=page.locator("#legend .series-choice").count():
+            return "Color key does not describe every series"
+        page.locator("#edit-series").click()
+        if not page.locator("#legend .series-options").first.is_visible():
+            return "Series editor is unreachable"
+        page.locator("#edit-series").click()
+    if spec["view"]=="parts":
+        page.select_option("#contribution-index","CPI")
+        page.wait_for_function("!$('contribution-index').disabled && $('contribution-index').value==='CPI'")
+    if overlay:=spec.get("overlay"):
+        page.evaluate("key=>runChartCommand('',{action:'preset',key})",overlay)
+        if page.get_by_role("button",name="Previous chart",exact=True).count()!=1:
+            return "Overlay lost its separate exit to the underlying interactive chart"
+    page.get_by_role("button",name="Back to time series",exact=True).click()
+    page.wait_for_function("$('return-to-series').hidden")
+    if page.evaluate("selected")!=spec["returnTo"]:
+        return "Return action did not restore the previous chart"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("!$('return-to-series').hidden")
+    if spec["view"]=="parts" and page.input_value("#contribution-index")!="CPI":
+        return "Undo after returning dropped the change to CPI"
 
 
 def check_stack_average(page, spec):
@@ -1359,18 +1442,20 @@ def check_market_curve_controls(page, check):
         if not page.locator("#path-add-date").is_visible() or page.locator("#path-dates input").count()!=1:
             return "An invalid added date displaced the Add date button"
         page.evaluate(SNAPSHOT, "remove the second line")
-        if page.evaluate("treasuryCurveChart.isDatasetVisible(1)"):
+        if page.locator("#path-dates input").count() or page.evaluate(
+                "treasuryCurveChart.data.datasets.some(d=>d.label==='2024-02-23')"):
             return "Could not remove the comparison before re-adding it"
         page.locator("#path-add-date").click()
-        extra.fill("2024-02-23")
+        field.fill("2024-02-23")
         page.wait_for_function("!$('path-dates').inert && !!$('path-add-date')")
         if not page.evaluate("""treasuryCurveChart.isDatasetVisible(1) &&
             treasuryCurveChart.data.datasets[1].label==='2024-02-23' &&
             document.querySelectorAll('#path-dates input').length===1"""):
             return "Re-adding a removed date did not restore its path"
     if check.get("last"):
-        page.locator("#path-dates button[aria-label='Remove path 2025-06-13']").click()
-        page.wait_for_function("!$('path-dates').inert")
+        if page.locator("#path-dates button[aria-label='Remove path 2025-06-13']:enabled").count():
+            return "The date control allows removing the last visible path"
+        page.evaluate(SNAPSHOT, "remove the first line")
         if page.locator("#path-styles button").all_text_contents()!=["2025-06-13"]:
             return "The last visible path was removed through its date control"
     if check.get("resize"):
@@ -1957,6 +2042,8 @@ def check_interactive_restore(page, case):
         if restore=="undoFlow":
             page.evaluate(SNAPSHOT,"show the Treasury-implied rate path")
         date=case.get("checkNewPathDate","2020-03-13")
+        if case.get("checkNewPathDate"):
+            page.locator("#path-add-date").click()
         field=page.locator("#path-dates input").first
         field.fill(date)
         field.press("Tab")
@@ -2094,6 +2181,633 @@ def check_narrow_picker(page):
         }""")
     finally:
         page.set_viewport_size(original)
+
+
+def check_custom_review(page, spec):
+    scenario = spec["scenario"]
+    field = page.locator
+
+    def ready():
+        page.wait_for_function("!$('inflation-builder').hidden && !$('inflation-builder').busy")
+
+    def choose(control, value):
+        field("#basket-"+control).select_option(value)
+        ready()
+
+    def exclude(category):
+        field(f'#basket-tree input[value="{category}"]').first.click()
+        ready()
+
+    def measure():
+        field("#waterfall-measure").select_option(spec["measure"])
+        page.wait_for_function("!$('waterfall-measure').disabled")
+
+    def pick(button, panel, date):
+        field("#"+button).click()
+        field("#"+panel+" select").select_option(date[:4])
+        field(f'#{panel} [data-month="{date}"]').click()
+        page.wait_for_function("!$('waterfall-measure').disabled")
+
+    if scenario == "monthColumn":
+        measure()
+        pick("waterfall-to", "waterfall-picker", spec["end"])
+        field("#waterfall-to").click()
+        if not field(f'#waterfall-months [data-month="{spec["disabled"]}"]').is_disabled():
+            return "Expected the missing CPI month to be disabled"
+        page.keyboard.press("ArrowUp")
+        if page.evaluate("document.activeElement.value") != spec["expectedEnd"]:
+            return "ArrowUp skipped the available month directly above the selected month"
+        page.keyboard.press("ArrowDown")
+        if page.evaluate("document.activeElement.value") != spec["end"]:
+            return "ArrowDown changed calendar columns across a missing month"
+        page.keyboard.press("ArrowUp")
+        page.keyboard.press("Enter")
+        page.wait_for_function("!$('waterfall-measure').disabled")
+        if page.evaluate("briefingView.model.to") != spec["expectedEnd"]:
+            return "Enter did not apply the focused end month"
+        return
+
+    if scenario == "mobileReadings":
+        original = page.viewport_size
+        try:
+            page.set_viewport_size({"width":spec["width"], "height":780})
+            pick("waterfall-to", "waterfall-picker", spec["to"])
+            pick("waterfall-from", "waterfall-picker", spec["from"])
+            page.wait_for_function("chart.width <= innerWidth")
+            if not page.evaluate(r"""spec => {
+                const {bars}=briefingView.model, flat=bars.findIndex(b=>Math.abs(b.delta)<.005);
+                const labels=chart.legend.legendItems, ctx=chart.ctx, readings=[];
+                const drawText=ctx.fillText;
+                ctx.fillText=function(text,...args) {
+                    if (/^[+−]\d+\.\d\d$|^0\.00$/.test(text))
+                        readings.push([text,parseFloat(this.font.match(/[\d.]+px/)[0])]);
+                    return drawText.call(this,text,...args);
+                };
+                try { chart.draw(); } finally { ctx.fillText=drawText; }
+                return flat>0 && readings.length===bars.length-2 && readings[flat-1][0]==="0.00" &&
+                    readings.every(([,size])=>size>=spec.minFont) &&
+                    labels.some(l=>l.text===spec.neutralKey && l.fillStyle===chart.data.datasets[0].backgroundColor[flat]) &&
+                    document.documentElement.scrollWidth<=innerWidth;
+            }""", spec):
+                return "Small-screen readings must be legible and the gray 0.00 step must have a matching key"
+        finally:
+            page.set_viewport_size(original)
+        return
+
+    ready()
+    if "index" in spec:
+        choose("index", spec["index"])
+    summary = field("#basket-choices summary")
+    summary.click()
+    for category in spec["exclude"]:
+        exclude(category)
+    if scenario == "restoredWarning":
+        exclude(spec["conflict"])
+        if "overlap" not in field("#basket-warning").inner_text():
+            return "Expected the incompatible CPI exclusion warning"
+    field("#basket-done").click()
+    if spec.get("compare"):
+        field("#basket-original").check()
+        ready()
+
+    if scenario == "coveredLegend":
+        legend = field("#chart-analysis-legend")
+        if legend.locator(".remove-series:visible").count() != spec["expectedLines"]:
+            return "Expected both PCE lines before switching to the category chart"
+        before = page.evaluate("chart.data.datasets.map(d=>d.data)")
+        field("#menu-interactive summary").click()
+        button = field('[data-preset="waterfall"]')
+        expand_chart_topic(page, button)
+        button.click()
+        page.wait_for_function("!$('chart-command').readOnly")
+        measure()
+        if legend.is_visible() or legend.locator("button:visible").count():
+            return "A previous PCE legend remained active over the Core CPI waterfall"
+        field("#briefing-exit").click()
+        ready()
+        if (legend.locator(".remove-series:visible").count() != spec["expectedLines"]
+                or page.evaluate("chart.data.datasets.map(d=>d.data)") != before):
+            return "Returning from the waterfall lost the original basket or comparison"
+    elif scenario == "unavailableYear":
+        choose("rate", spec["rate"])
+        pick("slider-start-button", "date-range-picker", spec["from"])
+        pick("slider-end-button", "date-range-picker", spec["to"])
+        snapshot = """() => [$('start').value,$('end').value,$('basket-rate').value,
+            $('basket-chips').innerText,chart.data.datasets.map(d=>d.data)]"""
+        before = page.evaluate(snapshot)
+        if (before[:2] != [spec["from"],spec["to"]] or len(before[-1]) != 2
+                or any(len(line)!=spec["points"] or None in line for line in before[-1])):
+            return "Expected both monthly series across the historical window"
+        choose("rate", spec["requestRate"])
+        if page.evaluate(snapshot) != before or spec["earliest"] not in field(".command-result").inner_text():
+            return "An unsupported y/y choice must keep both monthly series and give the earliest available month"
+    elif scenario == "pickerFocus":
+        summary.click()
+        field("#basket-search").fill(spec["search"])
+        for _ in range(3):
+            page.keyboard.press("Tab")
+        if (field("#basket-choices").get_attribute("open") is not None
+                or not summary.evaluate("s=>s===document.activeElement")):
+            return "Tab past Done must close categories and return focus to the summary"
+        page.keyboard.press("Tab")
+        page.keyboard.press("Space")
+        ready()
+        if field("#basket-count").text_content() != spec["expectedCount"]:
+            return "Tab and Space restored an exclusion behind the picker"
+        summary.click()
+        field("#basket-search").focus()
+        page.keyboard.press("Escape")
+        if not summary.evaluate("s=>!s.parentElement.open && s===document.activeElement"):
+            return "Escape must close categories and return focus to the summary"
+    elif scenario == "restoredWarning":
+        for _ in range(spec["undo"]):
+            field("#chart-undo").click()
+            ready()
+        summary.click()
+        if (field("#basket-index").input_value()!=spec["expectedIndex"] or field("#basket-warning").text_content()
+                or field("#basket-chips button").count()):
+            return "Undo leaked a CPI overlap warning into an empty PCE basket"
+    else:
+        raise ValueError("Unknown custom review scenario "+scenario)
+
+
+def check_review_bands_coverage(page, spec):
+    breadth = spec["mode"] == "breadth"
+    index = "band-index" if breadth else "contribution-index"
+    original, target = ("pce","cpi") if breadth else ("PCE","CPI")
+    notice = page.locator("#inflation-coverage")
+    use_dates = notice.get_by_role("button", name="Use available dates")
+    start, end = spec["start"], spec["end"]
+
+    def select(field, value):
+        page.locator("#"+field).select_option(value)
+        page.wait_for_function("id=>!$(id).disabled", arg=field)
+
+    def pick(side, value, average=False):
+        panel = "#stack-picker" if average else "#date-range-picker"
+        page.locator("#stack-"+side if average else "#slider-"+side+"-button").click()
+        page.locator(panel+" select").select_option(value[:4])
+        page.locator(f'{panel} [data-month="{value}"]').click()
+
+    def range_matches(a, b):
+        return page.evaluate("""([a,b])=> $('start').value===a && $('end').value===b &&
+            $('slider-start-label').textContent===month(a) && $('slider-end-label').textContent===month(b) &&
+            chart.data.labels[0]===a && chart.data.labels.at(-1)===b""", [a,b])
+
+    def warned(first):
+        return notice.is_visible() and use_dates.is_visible() and page.evaluate("""first=>{
+            const n=$('inflation-coverage'), r=n.getBoundingClientRect();
+            return n.textContent.includes('CPI') && n.textContent.includes(month(first)) &&
+                r.left>=0 && r.right<=innerWidth+1 && n.scrollWidth<=n.clientWidth+1;
+        }""", first)
+
+    if spec.get("averageOnly"):
+        page.locator("#stack-show").check()
+        pick("from",start,True)
+        pick("to",end,True)
+        select(index,target)
+        chart_dates=page.evaluate("[$('start').value,$('end').value]")
+        if notice.is_visible() or not page.evaluate("""d=>$("stack-from").disabled &&
+                !$("stack-to").disabled && !$("stack-notice").hidden &&
+                $("stack-notice").textContent.includes(month(d))""", spec["firstAvailable"]):
+            return "An out-of-range average left a dead date picker or an unexplained comparison"
+        pick("to","2019-12",True)
+        pick("from","2011-01",True)
+        if not range_matches(*chart_dates) or not page.evaluate("""()=>$("stack-notice").hidden &&
+                chart.data.stackAverage?.count===108"""):
+            return "Correcting the average dates failed to restore the comparison independently"
+        return
+
+    pick("start", start)
+    pick("end", end)
+    if not range_matches(start,end) or notice.is_visible():
+        return "PCE did not display the selected historical range"
+    select(index,target)
+    if not range_matches(start,end) or not warned(spec["firstAvailable"]):
+        return "CPI switch lost the requested dates or omitted coverage with Show average off"
+    if not page.evaluate("""breadth=>{
+        const sets=chart.data.datasets, has=d=>d.data.some(Number.isFinite);
+        return breadth ? sets.length===6 && !sets.some(has) :
+            sets.length===5 && sets.some(d=>d.seriesId==='cpi' && has(d)) &&
+            sets.filter(d=>d.seriesId!=='cpi').every(d=>!has(d));
+    }""", breadth):
+        return "Unexpected chart values before CPI coverage"
+
+    page.locator("#stack-show").check()
+    pick("from","2017-03",True)
+    pick("to","2019-05",True)
+    if breadth:
+        select("band-weight","equal")
+        select("band-view","above")
+        select("band-cut","4")
+        edit_inflation_rate(page,"monthly")
+        if not warned("2010-01") or not range_matches(start,end):
+            return "The monthly share did not refresh its date coverage"
+        select("band-view","bands")
+    else:
+        select("contribution-basket","Goods")
+        select("contribution-rate","three")
+        if not warned("2012-01") or not range_matches(start,end):
+            return "Goods left a stale coverage date after the measure or rate changed"
+        select("contribution-basket","Headline")
+    select(index,original)
+    if notice.is_visible() or not range_matches(start,end) or not page.evaluate("!!chart.data.stackAverage"):
+        return "Switching back to PCE did not recover the original chart and comparison"
+    select(index,target)
+    first = spec["firstAvailable"]
+    if not warned(first) or not range_matches(start,end):
+        return "A repeated CPI switch lost the requested range or its warning"
+    use_dates.click()
+    if notice.is_visible() or not page.evaluate("""first=>{
+        const m=chart.data.stackAverage;
+        return $('start').value===first && $('end').value===latest() &&
+            m?.from==='2017-03' && m.to==='2019-05' && m.count===27 &&
+            chart.data.datasets.every(d=>d.data.some(Number.isFinite));
+    }""", first):
+        return "Use available dates failed to recover the chart and preserve the average"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("d=>$('start').value===d", arg=start)
+    if not warned(first) or not range_matches(start,end):
+        return "Undo did not restore the original unavailable comparison"
+    pick("end","2019-12")
+    if not warned(first) or not range_matches(start,"2019-12"):
+        return "Partial CPI coverage was silently clipped"
+    pick("start","2014-01")
+    if notice.is_visible() or not range_matches("2014-01","2019-12"):
+        return "The coverage notice persisted after choosing valid dates"
+
+
+def check_review_curves(page, scenario):
+    if scenario == "removeComparison":
+        june, feb = "2025-06-13", "2024-02-29"
+        def comparisons():
+            page.wait_for_function("!$('path-dates').inert")
+            return page.evaluate("""() => [
+                Array.from(document.querySelectorAll('#path-dates input'), input=>input.value),
+                treasuryCurveChart.data.datasets.filter(d=>comparisonKeys.includes(d.pathKey)).map(d=>d.label)
+            ]""")
+        page.locator('#path-styles [data-path-index="1"]').click()
+        page.locator("dialog[open] .style-remove:not(.style-stack)").click()
+        if comparisons() != [[feb], [feb]] or june in page.locator(".chart-commands .command-result").inner_text():
+            return "Removing June left a stale comparison date, series or status"
+        page.locator("#path-date").fill(june)
+        if comparisons() != [[june], [june]] or june not in page.locator(".chart-commands .command-result").inner_text():
+            return "Could not reuse the removed June date for the February path"
+        for expected in ([feb], [june, feb]):
+            page.evaluate(SNAPSHOT, "undo")
+            if comparisons() != [expected, expected]:
+                return f"Undo did not restore the date fields and plotted paths to {expected}"
+    elif scenario == "historyYears":
+        original = page.viewport_size
+        try:
+            for width in sorted({original["width"], 360, 390}):
+                page.set_viewport_size({**original, "width": width})
+                count, gap = page.evaluate("""() => {
+                    const c=treasuryCurveChart, ctx=c.ctx;
+                    c.resize();
+                    const ticks=c.scales.x.getLabelItems().map(item=>{
+                        ctx.save();
+                        ctx.font=item.font.string;
+                        const half=ctx.measureText(item.label).width/2, x=item.options.translation[0];
+                        ctx.restore();
+                        return [x-half,x+half];
+                    });
+                    return [ticks.length, Math.min(...ticks.slice(1).map(([left],i)=>left-ticks[i][1]))];
+                }""")
+                if not page.locator("#path-labels").is_checked() or count < 3 or gap < 4:
+                    return f"At {width}px, labeled rate history has {count} ticks with {gap:.1f}px minimum gap"
+        finally:
+            page.set_viewport_size(original)
+    elif scenario == "fundsVintage":
+        error = page.evaluate("""async () => {
+            const {effr:[date,rate]}=await presetFile('implied-path'), c=treasuryCurveChart;
+            const ctx=c.ctx, fill=ctx.fillText, captions=[];
+            ctx.fillText=function(text,x,...args){
+                if (String(text).startsWith('Fed funds ')) captions.push([text,x+this.measureText(text).width]);
+                return fill.call(this,text,x,...args);
+            };
+            try { c.draw(); } finally { ctx.fillText=fill; }
+            const expected='Fed funds '+date+' · '+rate.toFixed(1)+'%';
+            if (!captions.some(([text,right])=>text===expected && right<=c.width))
+                return 'Expected '+expected+' on the chart, saw '+JSON.stringify(captions);
+            const datasetIndex=c.data.datasets.findIndex(d=>d.pathKey===2);
+            const pos=c.getDatasetMeta(datasetIndex).data[0].getCenterPoint();
+            c.tooltip.setActiveElements([{datasetIndex,index:0}],pos);
+            const tip=[...c.tooltip.title,...c.tooltip.body.flatMap(r=>r.lines)].join(' ');
+            c.tooltip.setActiveElements([],pos);
+            c.draw();
+            if (!tip.includes(date) || !tip.includes(rate.toFixed(1)+'%') || /today|now/i.test(tip))
+                return 'Incorrect fed funds tooltip: '+tip;
+            const proto=CanvasRenderingContext2D.prototype, draw=proto.drawImage;
+            let copied=false;
+            proto.drawImage=function(src,...args){
+                if (src===c.canvas) copied=true;
+                return draw.call(this,src,...args);
+            };
+            try {
+                const png=await createChartPNG();
+                if (!copied || !png.size || png.type!=='image/png') return 'PNG omitted the dated chart';
+            } finally { proto.drawImage=draw; }
+        }""")
+        if error:
+            return error
+    else:
+        return f"Unknown curves review scenario {scenario}"
+
+
+def check_review_labor(page, spec):
+    def ready():
+        page.wait_for_function("!$('labor-measure').disabled && !$('flow-grid').disabled")
+
+    def choose(control, value):
+        page.locator("#"+control).select_option(value)
+        ready()
+
+    def select_dates():
+        for side, field in (("start", "from"), ("end", "to")):
+            month = spec[field]
+            page.locator(f"#slider-{side}-button").click()
+            page.locator("#range-year").select_option(month[:4])
+            page.locator(f'#range-months [data-month="{month}"]').click()
+            page.wait_for_function("([key,v])=>$(key).value===v", arg=[side,month])
+
+    status = page.locator(".chart-commands .command-result")
+    counts = "chart.data.datasets.map(d=>d.data.filter(Number.isFinite).length)"
+    scenario = spec["scenario"]
+    if scenario == "coverage":
+        select_dates()
+        choose("labor-compare", "race")
+        page.locator(f'#legend .remove-series[aria-label*="{spec["remove"]}"]').click()
+        page.wait_for_function("selected.length===3")
+        message = status.inner_text()
+        if (page.evaluate(counts)!=spec["counts"] or spec["remove"] in message or
+                "Black" not in message or "Hispanic" not in message or
+                "Asian has data only" not in message or spec["first"] not in message or
+                message.count("Asian")!=1):
+            return f"Incorrect historical participation coverage after legend removal: {message}"
+        page.locator('[data-years="1"]').first.click()
+        if "has data only" in status.inner_text() or "Asian" not in status.inner_text() or not all(page.evaluate(counts)):
+            return "The restored Asian series still has a missing-data warning or is absent from the summary"
+        page.locator('[data-years="all"]').first.click()
+        choose("labor-measure", "employment")
+        if "Asian has data only" not in status.inner_text() or spec["first"] not in status.inner_text():
+            return "All-history comparison lost the later start of Asian employment when changing measures"
+    elif scenario == "flowWindow":
+        select_dates()
+        gap = page.locator("#flow-status")
+        if page.evaluate(counts)!=[0] or "No data" not in gap.inner_text():
+            return "The empty flow window needs a persistent explanation"
+        choose("flow-measure", "count")
+        if not all(page.evaluate(counts)) or "No data for the requested dates" not in status.inner_text() or gap.inner_text():
+            return "Switching units did not explain the fallback to available flow history"
+        page.locator(f'[data-years="{spec["recover"]}"]').first.click()
+        message = status.inner_text()
+        if (not all(page.evaluate(counts)) or "Unemployed → Employed" not in message or
+                "No data" in message or "all available data" in message or gap.inner_text()):
+            return f"Recovered flow chart still reports missing observations: {message}"
+    elif scenario == "initialWindow":
+        button = page.locator(f'[data-years="{spec["years"]}"]').first
+        snapshot = "[$('start').value,$('end').value,chart.data.labels,chart.data.datasets[0].data]"
+        before = page.evaluate(snapshot)
+        end = page.evaluate("selected.map(id=>data.series.find(s=>s.id===id).through).sort().at(-1)")
+        start = str(int(end[:4])-int(spec["years"]))+end[4:]
+        if button.get_attribute("aria-pressed")!="true" or before[:2]!=[start,end]:
+            return f"Initial labor window {before[:2]} should be {[start,end]}"
+        button.click()
+        if page.evaluate(snapshot)!=before:
+            return "Reapplying the active labor window changed the dates or plotted observations"
+    elif scenario == "keyboard":
+        for control, expected in spec["controls"].items():
+            field = page.locator("#"+control)
+            field.focus()
+            for key, value in zip(("ArrowDown","ArrowUp" if control=="flow-measure" else "ArrowDown"), expected):
+                page.keyboard.press(key)
+                ready()
+                if field.input_value()!=value or not field.evaluate("el=>el===document.activeElement"):
+                    return f"{control} lost focus or failed to select {value} with {key}"
+    elif scenario == "summary":
+        for key in ("measure", "compare", "within"):
+            choose("labor-"+key, spec[key])
+        message = status.inner_text()
+        if (len(message)>spec["maxChars"] or not all(word in message.lower() for word in
+                ("employment", "women", "education", "25+")) or
+                len(page.evaluate(counts))!=4 or not all(page.evaluate(counts)) or
+                not page.locator("#labor-adjustment").is_visible()):
+            return f"Expected a concise education summary and visible adjustment notice: {message}"
+    elif scenario == "limit":
+        grid = page.locator("#flow-grid")
+        count = page.locator("#flow-count")
+        if grid.locator("button").count()!=9 or count.inner_text()!=spec["first"]:
+            return "Distinguish the nine flow choices from the five simultaneous selections"
+        for code in ("EU","NU","UU","EN","NN"):
+            grid.locator(f'[data-flow="{code}"]').click()
+            ready()
+        if (count.inner_text()!=spec["last"] or grid.locator('[aria-pressed="true"]').count()!=5 or
+                "up to five" not in page.locator("#flow-status").inner_text()):
+            return "The flow count or limit feedback disagrees with the five active flows"
+    else:
+        raise ValueError(f"Unknown labor review scenario {scenario}")
+
+
+def check_export_link_restore(page, spec):
+    genie = page.url.split("?")[0]
+    page.goto(genie.rsplit("/", 1)[0] + "/" + spec["dashboard"], wait_until="domcontentloaded")
+    page.wait_for_selector("#heatmap-body .heatmap-row:not([inert])")
+    page.select_option("#heatmap-rate", spec["rate"])
+    panel = "definition-heatmap-" + spec["link"]
+    page.locator(f'[aria-controls="{panel}"]').click()
+    page.locator("#" + panel).get_by_role("link", name="Open in Chart Genie", exact=True).click()
+    page.wait_for_url("**/chart-genie.html?**", wait_until="domcontentloaded")
+
+    def loaded():
+        page.wait_for_selector("body:not([data-chart-loading])", timeout=20_000)
+        page.evaluate("() => initialReleaseCheck")
+
+    def linked(key, rate):
+        loaded()
+        return check_result(page.evaluate(SNAPSHOT, None), {"series":[key], "plottedRates":{key:rate}})
+
+    if issue := linked(spec["link"], spec["rate"]):
+        return "Incoming dashboard link: " + issue
+    page.locator("#menu-interactive summary").click()
+    button = page.locator(f'button[data-preset="{spec["edit"]}"]')
+    expand_chart_topic(page, button)
+    button.click()
+    page.wait_for_function("() => !!briefingView && !$('chart-command').readOnly")
+    if spec["edit"] == "trend":
+        page.select_option("#trend-category", "pce-components")
+        page.wait_for_function("() => !$('trend-category').disabled && briefingView.command.family==='pce'")
+    elif not page.locator("#oil-months").is_visible():
+        return "WTI controls missing after following link"
+    capture = "() => [briefingView?.command, briefingView?.model.title, chart.data.datasets.map(d=>d.data)]"
+    edited = page.evaluate(capture)
+    page.reload(wait_until="domcontentloaded")
+    loaded()
+    if page.evaluate(capture) != edited:
+        return "Reload replaced the edited chart with the original link"
+    if page.evaluate("['series','rate'].some(key=>new URLSearchParams(location.search).has(key))"):
+        return "Edited chart still advertises an old series or rate"
+    # A second incoming link must win over the tab's saved view, without
+    # overwriting the previous history entry when the user goes Back.
+    page.goto(genie + f'?series={spec["next"]}&rate={spec["nextRate"]}', wait_until="domcontentloaded")
+    if issue := linked(spec["next"], spec["nextRate"]):
+        return "New link lost to saved chart: " + issue
+    page.go_back(wait_until="domcontentloaded")
+    loaded()
+    if page.evaluate(capture) != edited:
+        return "Back lost the edited chart"
+    page.go_forward(wait_until="domcontentloaded")
+    if issue := linked(spec["next"], spec["nextRate"]):
+        return "Forward lost the new link: " + issue
+
+
+def check_export_png_file(page, stem, share=False):
+    filename = "chart-genie-" + stem + ".png"
+    page.locator("#png").click()
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Save PNG", exact=True).click()
+    png = download.value
+    if png.suggested_filename != filename:
+        return f"Expected {filename}, downloaded {png.suggested_filename}"
+    with png.path().open("rb") as stream:
+        if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+            return "Missing PNG signature"
+    if share:
+        # Inspect the real outgoing file locally. Never open an OS share target.
+        page.evaluate("""() => {
+            Object.defineProperty(navigator,"canShare",{configurable:true,value:()=>true});
+            Object.defineProperty(navigator,"share",{configurable:true,value:async ({files:[f]})=>{
+                window.exportReviewFile=[f.name,f.type,f.size>1000];
+            }});
+        }""")
+        try:
+            page.locator("#share").click()
+            page.locator(".png-title-dialog[open] [type=submit]").click()
+            page.wait_for_function("() => !!window.exportReviewFile")
+            if page.evaluate("window.exportReviewFile") != [filename,"image/png",True]:
+                return "Share PNG did not use the saved chart filename"
+        finally:
+            page.evaluate("delete navigator.share; delete navigator.canShare; delete window.exportReviewFile")
+
+
+def check_export_review(page, spec):
+    if "link" in spec:
+        return check_export_link_restore(page, spec)
+    if "oil" in spec:
+        menus = page.locator("#oil-months select")
+        latest = menus.first.input_value()
+        if issue := check_export_png_file(page, "wti-futures-" + latest, spec.get("share")):
+            return issue
+        if dates := spec.get("compare"):
+            page.locator("#oil-months").get_by_role("button", name="+ Add month").click()
+            page.wait_for_function("chart.data.datasets.length===2")
+            for i, date in enumerate(dates):
+                menus.nth(i).select_option(date)
+                page.wait_for_function("([i,d])=>briefingView.model.curves[i].asOf===d", arg=[i,date])
+            return check_export_png_file(page, f"wti-futures-{min(dates)}-to-{max(dates)}", spec.get("share"))
+        return None
+    with page.expect_download() as download:
+        page.locator("#csv").click()
+    exported = download.value
+    if exported.suggested_filename != "chart-genie-" + spec["stem"] + ".csv":
+        return "Incorrect Horizon filename: " + exported.suggested_filename
+    with exported.path().open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    model = page.evaluate("briefingView.model")
+    if rows[0] != ["Measure","Observation month","Category",*model["labels"]] or len(rows) != len(model["groups"])+1:
+        return "Horizon CSV header or row count differs from the chart"
+    for row, group in zip(rows[1:], model["groups"]):
+        label = group["label"]
+        category = " ".join(label) if isinstance(label, list) else label
+        if row[:3] != [spec["measure"],spec["month"],category] or row[3:] != list(map(str,group["values"])):
+            return "Missing Horizon measure, month, category or chart readings"
+    return check_export_png_file(page, spec["stem"])
+
+
+def check_review_horizon(page, spec):
+    def choose(control, value):
+        page.locator("#" + control).select_option(value)
+        page.wait_for_function("id => !document.getElementById(id).disabled", arg=control)
+
+    def submit():
+        reveal_command_box(page)
+        field = page.locator("#chart-command")
+        previous = page.locator(".command-result").first.text_content()
+        field.fill(spec["command"])
+        field.press("Enter")
+        # The field unlocks between parsing and submission. Wait for the reply as well.
+        page.wait_for_function("""previous => {
+            const reply=document.querySelector(".command-result").textContent;
+            return !$("chart-command").readOnly && reply && reply!==previous;
+        }""", arg=previous, timeout=20000)
+
+    def credits():
+        details = page.locator("details.sources")
+        if not details.evaluate("el => el.open"):
+            details.locator("summary").click()
+        return details.inner_text()
+
+    mode = spec["mode"]
+    if mode in ("convert", "unavailable"):
+        choose("trend-category", spec["category"])
+        before = page.locator("#briefing-title").inner_text()
+        submit()
+        if mode == "unavailable":
+            if (not page.locator("#briefing-title").is_visible() or
+                    page.locator("#briefing-title").inner_text() != before or
+                    "supercore" not in page.locator(".command-result").first.inner_text().lower()):
+                return "Unavailable CPI conversion must explain supercore and preserve the horizon chart"
+        elif not page.evaluate("""({ids,rate}) => !briefingView && chart.data.datasets.length===ids.length &&
+            chart.data.datasets.every((d,i)=>d.seriesId===ids[i] && d.economicRate===rate &&
+              d.data.some(Number.isFinite) && d.data.every((v,j)=>!Number.isFinite(v) ||
+                v===seriesWithIds([ids[i]])[0].rates[rate][data.dates.indexOf(chart.data.labels[j])]))""", spec):
+            return "Monthly rates must use the three visible PCE categories"
+        else:
+            page.locator("#chart-undo").click()
+            page.wait_for_function("!!briefingView && !$('trend-category').disabled")
+            if page.locator("#briefing-title").inner_text() != before:
+                return "Undo lost the converted horizon categories"
+    elif mode == "sources":
+        for category in spec["categories"]:
+            choose("trend-category", category)
+            text = credits()
+            right, wrong = ("BEA", "BLS") if category.startswith("pce") else ("BLS", "BEA")
+            if right not in text or wrong in text or "benchmark" not in text.lower():
+                return f"Wrong horizon source or missing benchmark note for {category}: {text}"
+            if "components" in category and "Shares are" not in text:
+                return "Category weights need their denominator"
+    elif mode == "oil":
+        text = credits()
+        if "EIA" not in text or "NYMEX" not in text or any(s in text for s in ("BLS", "BEA", "Unemployment", "PCE")):
+            return f"WTI retained previous credits: {text}"
+    elif mode == "stackSources":
+        for family, right, wrong in [("PCE", "BEA", "BLS"), ("CPI", "BLS", "BEA"), ("PCE", "BEA", "BLS")]:
+            choose("contribution-index", family)
+            text = credits()
+            if right not in text or wrong in text or "Unemployment" in text:
+                return f"Wrong stacked {family} source: {text}"
+    elif mode == "comparison":
+        choose("contribution-index", "CPI")
+        choose("contribution-basket", "Core")
+        submit()
+        if not page.evaluate("selected.includes('core') && selected.includes('timing_cpicore_total')"):
+            return "Could not add the Core PCE comparison to Core CPI"
+        choose("contribution-index", "PCE")
+        if not page.evaluate("""keep => {
+            const ds=chart.data.datasets, lines=ds.filter(d=>d.type==='line');
+            return ds.length===(keep?6:5) && lines.length===(keep?2:1) &&
+                lines.some(d=>d.seriesId==='timing_core_total') && selected.includes('core')===keep &&
+                (!keep || lines.some(d=>d.seriesId==='core' && d.economicRate==='monthly'));
+        }""", spec["keep"]):
+            return "Keep a distinct monthly comparison and remove a redundant 12-month rate"
+    elif mode == "key":
+        submit()
+        key = page.locator("#timing-key")
+        if (not key.is_visible() or "Months 1–3 are most recent" not in key.inner_text() or
+                not page.evaluate("selected.includes('core_cpi') && document.documentElement.scrollWidth<=innerWidth+1")):
+            return "Stack orientation must remain visible after edits and fit the viewport"
+    else:
+        return f"Unknown horizon check {mode}"
 
 
 def run_case(page, case, url, *, live=False):
@@ -2760,8 +3474,32 @@ def run_case(page, case, url, *, live=False):
     if case.get("checkBarWidth"):
         if problem := check_bar_width(page):
             return "miss", problem, case["request"]
+    if spec := case.get("checkCustomReview"):
+        if problem := check_custom_review(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkBandsCoverage"):
+        if problem := check_review_bands_coverage(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkReviewCurves"):
+        if problem := check_review_curves(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkReviewLabor"):
+        if problem := check_review_labor(page, spec):
+            return "miss", problem, spec["scenario"]
+    if spec := case.get("checkExportReview"):
+        if problem := check_export_review(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkReviewHorizon"):
+        if problem := check_review_horizon(page, spec):
+            return "miss", problem, case["request"]
     if spec := case.get("checkOfficialTotals"):
         if problem := check_official_totals(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkIndexContext"):
+        if problem := check_index_context(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkReturnChart"):
+        if problem := check_return_chart(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkStackAverage"):
         if problem := check_stack_average(page, spec):
@@ -3551,9 +4289,10 @@ def run_case(page, case, url, *, live=False):
         choose_flow("UE")
         if page.evaluate("selected.length")!=4 or page.locator("#flow-grid [data-flow=UE]").get_attribute("aria-pressed")!="false":
             return "miss","Deselecting a flow left an active selection",page.evaluate("selected")
+        open_series_controls(page)
         page.locator("#legend .remove-series").first.click()
         page.wait_for_function("selected.length===3")
-        if case.get("checkFlowCount") and page.locator("#flow-count").inner_text()!="3 of 5 flows selected":
+        if case.get("checkFlowCount") and page.locator("#flow-count").inner_text()!="3 selected · up to 5":
             return "miss","Flow count did not follow the legend",None
         if grid.locator('[aria-pressed=true]').count()!=3:
             return "miss","Removing a legend entry left a stale flow button",None
@@ -3575,7 +4314,7 @@ def run_case(page, case, url, *, live=False):
                     const start=Math.min(index,9);
                     const period=start===0 ? "Next 12 months" :
                         "Year "+(start+1)+" · Months "+(12*start+1)+"–"+(12*start+12);
-                    const expected=dataset.pathMarker ? (raw.year||"Now") :
+                    const expected=dataset.pathMarker ? (raw.year||dataset.label) :
                         [innerWidth<=640 ? mobileTitle : "Expected average short-term rate",period];
                     if (JSON.stringify(text)!==JSON.stringify(expected)) return [index,text,expected];
                     if (dataset.pathMarker || index===10) continue;
@@ -3599,12 +4338,12 @@ def run_case(page, case, url, *, live=False):
             const instance=treasuryCurveChart, ctx=instance.ctx, stroke=ctx.strokeText;
             const captions=[];
             ctx.strokeText=function(text,...args){
-                if (text.startsWith("Fed funds today ")) captions.push(text);
+                if (text.startsWith("Fed funds ")) captions.push(text);
                 return stroke.call(this,text,...args);
             };
             try { instance.draw(); } finally { ctx.strokeText=stroke; }
-            const rate=instance.data.datasets.find(d=>d.label.startsWith("Fed funds ")).data[0].y;
-            return captions.includes("Fed funds today "+rate.toFixed(decimals)+"%");
+            const marker=instance.data.datasets.find(d=>d.pathKey===2);
+            return captions.includes(marker.label+" · "+marker.data[0].y.toFixed(decimals)+"%");
         }""", case["checkRateCaption"]["decimals"]):
             return "miss","Missing current rate caption on comparison paths",None
     if not problem and case.get("checkPathRemoval"):

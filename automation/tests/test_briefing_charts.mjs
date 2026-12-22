@@ -298,12 +298,14 @@ assert.equal(snapshot.groups[0].values[3],inflation.series.find(s=>s.id==="cpi")
 const pceHistory=makeModel(parse("PCE frequency chart April 2020 vs 2017-19 average"),inflation,weights);
 const panels=pceHistory.groups.map((group,i)=>horizonPanel(pceHistory,i));
 const download=configuration(pceHistory,true);
+const pceRows=csvRows(pceHistory);
+assert.deepEqual(pceRows[0],["Measure","Observation month","Category",...pceHistory.labels]);
 assert.equal(download.data.datasets.length,5);
 for (const [i,panel] of panels.entries()) {
   assert.deepEqual(panel.data.labels,["y/y","6m ann.","3m ann.","1m ann.",["2017–19","avg"]]);
   const [dataset]=panel.data.datasets;
   assert.equal(dataset.label,pceHistory.groups[i].label);
-  assert.deepEqual(dataset.data,csvRows(pceHistory)[i+1].slice(1));
+  assert.deepEqual(pceRows[i+1],["PCE","2020-04",dataset.label,...dataset.data]);
   assert.deepEqual(dataset.backgroundColor,download.data.datasets.map(d=>d.backgroundColor[i]));
   assert.equal(panel.options.plugins.tooltip.callbacks.title([{dataIndex:4}]),"2017–2019 avg");
   const {suggestedMin,suggestedMax}=panel.options.scales.y;
@@ -322,6 +324,7 @@ assert.deepEqual(pceCategories.groups.map(g=>g.label),[
   ["Supercore","(50.0% share)"],["Housing","(15.0% share)"],["Core goods","(20.0% share)"]
 ]);
 assert.match(pceCategories.title,/Core PCE/);
+assert.deepEqual(csvRows(pceCategories)[1],["Core PCE","2026-09","Supercore (50.0% share)",...pceCategories.groups[0].values]);
 assert.match(pceCategories.source,/Bureau of Economic Analysis/);
 for (const [i,id] of ["pce_nonhousing_services","housing","core_goods"].entries()) {
   const rates=inflation.series.find(s=>s.id===id).rates;

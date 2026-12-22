@@ -168,7 +168,7 @@ export function edit(text,previous) {
       && !new RegExp("^"+yearRange+" (?:average|avg|mean|baseline|benchmark)$").test(q)) return null;
   const years=benchmarkMatch(q)?.slice(1,3).map(fullYear);
   if (years && previous.kind==="waterfall")
-    return {error:"This chart compares two months. Use Inflation by Horizon for a benchmark average."};
+    return {error:"This chart compares two months. Use Inflation rates by horizon for a benchmark average."};
   return years ? {...previous,years} : null;
 }
 
@@ -360,8 +360,10 @@ export function makeModel(command,snapshot,extra,recessions) {
   }));
   if(groups.some(g=>g.values.at(-1)===null)) throw Error("No observations are available for that benchmark.");
   const family=command.family.toUpperCase();
-  const subject=component ? "Core "+family+" categories" : command.only ? measures[0].label : family;
-  return {kind:"bars",title:subject+" by horizon",
+  const measure=component ? "Core "+family : command.only ? measures[0].label : family;
+  return {kind:"bars",measure,title:measure+(component?" categories":"")+" by horizon",
+    // The spending inputs calculate weights. CPI supercore is estimated here, without its own time series.
+    rateSeriesIds:pceCategories ? pceComponentIds : component ? [] : ids,
     subtitle:"Percent, annualized · "+monthLabel(date)+(partial.length?" · Partial benchmark · "+partial.join(", "):""),
     date,groups,labels:[...horizons.map(([label])=>label),avgLabel],
     source:command.family==="cpi"?"Bureau of Labor Statistics · CPI-U":"Bureau of Economic Analysis · PCE price indexes",
@@ -405,7 +407,8 @@ export function csvRows(model) {
   if(model.kind==="unemploymentHistogram")
     return [["Forecast month","Release","Change in unemployment rate","Probability (%)"],
       ...model.bins.map(([label,value])=>[model.date,model.edition,label,value])];
-  if(model.kind==="bars") return [["Category",...model.labels],...model.groups.map(g=>[Array.isArray(g.label)?g.label.join(" "):g.label,...g.values])];
+  if(model.kind==="bars") return [["Measure","Observation month","Category",...model.labels],
+    ...model.groups.map(g=>[model.measure,model.date,Array.isArray(g.label)?g.label.join(" "):g.label,...g.values])];
   return [["Month",...model.lines.map(line=>line.label),...(number(model.baseline)?[model.baselineLabel]:[])],
     ...model.dates.map((date,i)=>[date,...model.lines.map(line=>line.values[i]??""),...(number(model.baseline)?[model.baseline]:[])])];
 }
@@ -718,7 +721,7 @@ function waterfallConfig(model,exporting) {
     ctx.save();
     ctx.textAlign="center";
     const slot=chart.chartArea.width/bars.length;
-    const font=Math.min(size*1.35,slot/3);
+    const font=Math.max(12,Math.min(size*1.35,slot/3));
     ctx.font="700 "+font+"px Source Sans, sans-serif";
     ctx.textBaseline="middle";
     bars.forEach((b,i)=>{
@@ -755,7 +758,8 @@ function waterfallConfig(model,exporting) {
     layout:{padding:{top:size*3.8}},plugins:{legend:{display:true,position:"bottom",onClick:()=>{},
       labels:{boxWidth:size,boxHeight:size,font:{size},padding:size,generateLabels:()=>[
         {text:"Inflation",fillStyle:palette.total},{text:"Lowered inflation",fillStyle:palette.down},
-        {text:"Raised inflation",fillStyle:palette.up}
+        {text:"Raised inflation",fillStyle:palette.up},
+        ...(directions.includes("flat")?[{text:"Under 0.005 pp",fillStyle:palette.flat}]:[])
       ].map(item=>({...item,lineWidth:0,fontColor:"#244660"}))}},briefingLabels:{enabled:false},
       tooltip:{callbacks:{label:ctx=>reading(bars[ctx.dataIndex])+(bars[ctx.dataIndex].total?"":" pp")}}},
     scales:{x:{grid:{display:false},ticks:{padding:size*3.6,autoSkip:false,maxRotation:90,font:{size:exporting?37:ctx=>ctx.chart.width<groupedBarWidth?12:16}}},y:{beginAtZero:true,ticks:{font:{size},maxTicksLimit:7},grid:{color:"#dce7ef"}}}}};

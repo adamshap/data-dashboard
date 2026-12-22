@@ -54,7 +54,8 @@ const StackAverage=(()=>{
       const b=get(side),start=side==="from";
       b.textContent=dateLabel(state[side]);
       b.setAttribute("aria-label",(start?"Average from ":"Average through ")+b.textContent);
-      b.disabled=!first;
+      // Switching indexes can leave the other endpoint outside this history.
+      b.disabled=!first || (start ? state.to<first : state.from>last);
       b.onclick=()=>{
         const available=dates.filter(date=>date>=first && date<=last && (start?date<=state.to:date>=state.from));
         openMonthPicker(b,start?"start":"end",available,state[side],date=>change({...state,[side]:date}),panel);
@@ -77,7 +78,7 @@ const StackAverage=(()=>{
     toggle.onchange=()=>change({...state,enabled:toggle.checked});
     notice.hidden=true;
     if (!state.enabled) return;
-    const {dates:all,parts,labels,quarterly,bounds}=input();
+    const {dates:all,parts,labels,quarterly,bounds,coverageNotice}=input();
     const {first,last,count,expected,comparison}=compare(all,parts,state,labels,quarterly);
     controls(state,first,last,change,all);
     // A fixed chart scale is a deliberate zoom. Keep both sets of readings in range.
@@ -90,8 +91,10 @@ const StackAverage=(()=>{
       return;
     }
     const unit=quarterly?"quarters":"months";
-    notice.textContent=!count ? "No complete "+unit+" in this period. Choose different dates." :
-      !comparison ? "No complete stack in the displayed range." :
+    notice.textContent=state.to<first ? "Average data start in "+dateLabel(first)+". Choose a later end date." :
+      state.from>last ? "Average data end in "+dateLabel(last)+". Choose an earlier start date." :
+      !count ? "No complete "+unit+" in this period. Choose different dates." :
+      !comparison && !coverageNotice ? "No complete stack in the displayed range." :
       count<expected ? "Average uses "+count+" of "+expected+" "+unit+" with complete data." : "";
     notice.hidden=!notice.textContent;
     return comparison;
