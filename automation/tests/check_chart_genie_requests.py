@@ -2350,6 +2350,37 @@ def check_presentation_detail(page,spec):
     view.locator("#ic-exit").click()
 
 
+def check_slide_scope(page, family):
+    if family=="CPI":
+        page.select_option("#contribution-index",family)
+        page.wait_for_function("!$('contribution-index').disabled")
+    page.select_option("#contribution-basket","Core")
+    page.wait_for_function("!$('contribution-basket').disabled")
+    original=page.evaluate("selected.join()")
+    button=page.locator(".slideshow-launch:visible")
+    if button.inner_text().strip()!="Slideshow":
+        return "Unexpected notice on a complete core decomposition"
+    open_series_controls(page)
+    page.locator("#legend .remove-series:visible").last.click()
+    page.wait_for_function("ids=>selected.join()!==ids",arg=original)
+    remaining=page.evaluate("selected.join()")
+    if "full breakdown" not in button.inner_text().lower():
+        return "No notice that slides show the full decomposition"
+    button.click()
+    dialog=page.locator("#chart-slideshow[open]")
+    dialog.locator("#ic-play").click()
+    if "Full breakdown" not in dialog.locator("#ic-key").inner_text():
+        return "Slide omits full-breakdown note"
+    dialog.locator("#ic-exit").click()
+    if remaining!=page.evaluate("selected.join()"):
+        return "Exiting slideshow restored removed series"
+    reveal_command_box(page)
+    page.locator("#chart-undo").click()
+    page.wait_for_function("ids=>!historyBusy && selected.join()===ids",arg=original)
+    if button.inner_text().strip()!="Slideshow":
+        return "Full-breakdown notice persisted after Undo"
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5702,6 +5733,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkPresentationDetail"):
         if problem := check_presentation_detail(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkSlideScope"):
+        if problem := check_slide_scope(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

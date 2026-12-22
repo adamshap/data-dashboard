@@ -4522,15 +4522,19 @@ function syncMobileKey(legend,comparing) {
 }
 // The player reads the current controls without dispatching chart edits. In
 // particular, stepping through slides must not affect undo or saved settings.
-function slideshowButton(host,kind,before=null) {
+function slideshowButton(host,kind,before=null,partial=false) {
   const template=$("slideshow-launch");
   if (!host || !template) return;
   const existing=host.querySelector(":scope > .slideshow-launch");
   if (!kind) {existing?.remove();return;}
-  if (existing?.dataset.show===kind) return;
+  if (existing?.dataset.show===kind && existing.hasAttribute("data-partial")===partial) return;
   existing?.remove();
   const button=template.content.firstElementChild.cloneNode(true);
   button.dataset.show=kind;
+  if (partial) {
+    button.dataset.partial="";
+    button.append(" · full breakdown");
+  }
   button.onclick=async()=>{
     if (button.hasAttribute("aria-busy")) return;
     const snapshot=data,view=briefingView;
@@ -4543,7 +4547,7 @@ function slideshowButton(host,kind,before=null) {
       if (!button.isConnected || snapshot!==data || view!==briefingView) return;
       const range={start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()};
       const show=()=>models.slides(kind,{
-        $,snapshot,range,view,selected:selected.slice(),presetFile,
+        $,snapshot,range,view,selected:selected.slice(),presetFile,partial,
         ensure:ids=>DashboardData.ensure(snapshot,ids),
         find:id=>seriesWithIds([id])[0],
         scopes:inflationBaskets,definitions:contributionBreakdowns,contributionGroup,
@@ -4570,7 +4574,20 @@ function syncSlideshowLaunchers() {
     !$("waterfall-measure").parentElement.hidden?"waterfall":
     !$("basket-control").hidden?($("timing-key").hidden?"contributions":"timing"):null;
   const before=kind==="waterfall"?inflation.querySelector(".waterfall-recent"):inflation.querySelector("#stack-average");
-  slideshowButton(inflation,kind,before);
+  // Slides always use complete decompositions so the components reconcile.
+  // Tell users before opening one if they have removed parts of the chart.
+  let partial=false;
+  if (kind==="contributions" || kind==="timing") {
+    const scope=inflationBaskets[$("contribution-index").value]?.[$("contribution-basket").selectedIndex];
+    if (scope && kind==="timing") partial=timingSeriesIds(scope).some(id=>!selected.includes(id));
+    else if (scope) {
+      const parts=chartSeries().filter(s=>s.contribution_scope===scope);
+      const def=contributionBreakdowns[scope];
+      partial=!parts.length || !completeContributionBreakdown(parts) ||
+        (!def.barsOnly && scope!=="supercore" && !selected.includes(def.total || scope));
+    }
+  }
+  slideshowButton(inflation,kind,before,partial);
   const active=!briefingView && !scatterView;
   const bands=$("inflation-bands").querySelector(".flow-options");
   slideshowButton(bands,active && !$("inflation-bands").hidden?"breadth":null,bands.querySelector("#stack-average"));
