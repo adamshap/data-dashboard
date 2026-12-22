@@ -2138,6 +2138,33 @@ def check_download_name(page,spec):
             return "Filename missing the chart or date: "+name
 
 
+def check_range_while_loading(page, spec):
+    # Keep the real data and control handlers. Hold history loads until the
+    # next user edit, even on a fast connection. Cached series may be instant.
+    page.evaluate("""() => {
+      const ensure = DashboardData.ensure;
+      let resume;
+      const gate = new Promise(resolve => resume = resolve);
+      DashboardData.ensure = async (...args) => { await gate; return ensure(...args); };
+      window.releaseHistoryLoad = () => {
+        DashboardData.ensure = ensure;
+        resume();
+        delete window.releaseHistoryLoad;
+      };
+    }""")
+    field = page.locator("#" + spec["id"])
+    try:
+        field.select_option(spec["value"])
+        page.locator(f'[data-years="{spec["years"]}"]').click()
+    finally:
+        page.evaluate("window.releaseHistoryLoad()")
+    page.wait_for_function("id => !document.getElementById(id).disabled", arg=spec["id"])
+    window = page.evaluate("chartViewSnapshot().range")
+    first = str(int(window["end"][:4]) - int(spec["years"])) + window["end"][4:]
+    if field.input_value() != spec["value"] or window["years"] != spec["years"] or window["start"] != first:
+        return f"Changing {spec['id']} and choosing {spec['years']}Y left {field.input_value()} and {window}"
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5475,6 +5502,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkDownloadName"):
         if problem := check_download_name(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkRangeWhileLoading"):
+        if problem := check_range_while_loading(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

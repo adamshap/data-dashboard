@@ -287,8 +287,11 @@ if(savedView) {
   }
   if(["real","nominal"].includes(savedView.manufacturingBasis)) manufacturingBasis=savedView.manufacturingBasis;
 }
-function chartViewSnapshot() {
+function chartRangeSnapshot() {
   const years=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years || null;
+  return {years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()};
+}
+function chartViewSnapshot() {
   const flow=chartGenie && $("job-flows"), labor=chartGenie && $("labor-outcomes");
   const basket=chartGenie && $("inflation-builder");
   return {schema:1,selected:[...selected],
@@ -301,7 +304,7 @@ function chartViewSnapshot() {
     rates:chartRates,axes:chartAxes,yBounds:chartYBounds,styles:chartStyles,chartText,
     analysis:chartAnalysis,events:chartEvents,eventLineIndex:chartEvents.indexOf(recentEventLine),lastChartPlot,
     recessionQuery,treasuryCurveQuery,contributionStack,spendingRankingContext,scatterView,chartType:activityChartStyle,manufacturingBasis,recessions:$("recessions").checked,
-    range:{years,start:$("start").value,end:$("end").value,followLatest:$("end").value===latest()}};
+    range:chartRangeSnapshot()};
 }
 function rememberViewPreferences() {
   syncCommandBox?.();
@@ -4412,6 +4415,20 @@ function updateTrendMenu(menu) {
     }
   };
 }
+// An index or measure change can load history in the background. A date
+// picked while it loads belongs on the new chart as well as the old one.
+let lastUserRange;
+function beginPanelEdit() {
+  const before=captureChartEdit(), prior=lastUserRange;
+  return {before,commit() {
+    if (before && lastUserRange!==prior) {
+      before.range=lastUserRange;
+      restoreInflationRange(lastUserRange);
+      draw();
+    }
+    rememberChartEdit(before);
+  }};
+}
 // Keep a rolling window anchored to the new index's latest release. Leave
 // manually selected dates fixed when both series cover them.
 function restoreInflationRange(range) {
@@ -4604,7 +4621,7 @@ function updateContributionMenu(menu) {
   if (family==="CPI") marketOption?.remove();
   menu.selectedIndex=scopes.indexOf(scope);
   index.onchange=menu.onchange=rateMenu.onchange=async event=>{
-    const before=captureChartEdit();
+    const {before,commit}=beginPanelEdit();
     const result=document.querySelector(".chart-commands .command-result");
     if (event.target===rateMenu) {
       // Match the legend's linked rate edit without replacing the user's stack.
@@ -4627,7 +4644,7 @@ function updateContributionMenu(menu) {
     try {
       const reply=timing ? await showInflationTiming(target,false,before?.range,comparisons) :
         await showContributions({target,rate:currentRate},"replace",before?.range,comparisons);
-      if (!reply.error) rememberChartEdit(before);
+      if (!reply.error) commit();
       result.textContent=reply.error || reply.message;
       return reply;
     } finally {
@@ -5231,6 +5248,7 @@ function applyDateSlider(side) {
   $("start").value=sliderMonths[first];$("end").value=sliderMonths[last];
   document.querySelectorAll("[data-years]").forEach(button=>button.setAttribute("aria-pressed","false"));
   syncDateSlider(true);updateDateRangeLabel();
+  if (chartGenie) lastUserRange=chartRangeSnapshot();
   if (before) rememberChartEdit(before);
   if(!sliderDrawPending) {sliderDrawPending=true;requestAnimationFrame(()=>{sliderDrawPending=false;draw();});}
 }
@@ -6220,12 +6238,14 @@ for (const id of ["start", "end", "rate"])
         .forEach((b) => b.setAttribute("aria-pressed", "false"));
     if (id === "rate") renderSources();
     draw();
+    if (chartGenie && id!=="rate") lastUserRange=chartRangeSnapshot();
   });
 document
   .querySelectorAll("[data-years]")
   .forEach((b) => (b.onclick = () => {
     const before=chartGenie && captureChartEdit();
     setRange(b.dataset.years);
+    if (chartGenie) lastUserRange=chartRangeSnapshot();
     if (before) rememberChartEdit(before);
   }));
 $("series-search")?.addEventListener("input", filterPicker);
@@ -15340,10 +15360,10 @@ function syncInflationBands() {
     " Estimated contributions are adjusted to sum to published inflation before rounding.");
   $("source-help").after(source);
   $("band-view").onchange=$("band-cut").onchange=$("band-index").onchange=$("band-weight").onchange=async()=>{
-    const before=captureChartEdit();
+    const {before,commit}=beginPanelEdit();
     const result=await inflationBandsPreset(false,before?.range);
     if (result.error) syncInflationBands();
-    else rememberChartEdit(before);
+    else commit();
     document.querySelector(".chart-commands .command-result").textContent=result.error || result.message;
   };
 }
@@ -15527,7 +15547,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
         status.textContent=[panel.gap,limit].filter(Boolean).join(" ");
         return;
       }
-      const before=captureChartEdit();
+      const {before,commit}=beginPanelEdit();
       const focused=document.activeElement;
       const flow=grid.contains(focused) && focused.dataset.flow;
       grid.disabled=unit.disabled=true;
@@ -15536,7 +15556,7 @@ async function jobFlowsPreset(codes=["UE"],measure="rate",{controlsOnly=false,ra
         if (reply.error) {
           unit.value=panel.dataset.measure;
           status.textContent=reply.error;
-        } else rememberChartEdit(before);
+        } else commit();
       } finally {
         grid.disabled=unit.disabled=false;
         if (document.activeElement===document.body) {
@@ -15615,7 +15635,7 @@ async function laborOutcomesPreset(reset=false,changedState,saved,range,requeste
     panel.shortLabels=new Map(lines);
     $("labor-adjustment").hidden=!seriesWithIds(ids).some(s=>s.seasonal_adjustment==="NSA");
     panel.onchange=async event=>{
-      const before=captureChartEdit();
+      const {before,commit}=beginPanelEdit();
       const list=picker.querySelector("fieldset");
       const focused=event.target===document.activeElement ? event.target : null;
       measure.disabled=compare.disabled=within.disabled=list.disabled=true;
@@ -15626,7 +15646,7 @@ async function laborOutcomesPreset(reset=false,changedState,saved,range,requeste
           compare.value=panel.dataset.compare;
           laborWithinOptions(compare.value,within,panel.dataset.within);
           picker.sync(picker.codes);
-        } else rememberChartEdit(before);
+        } else commit();
         document.querySelector(".chart-commands .command-result").textContent=reply.error || reply.message || "";
         return reply;
       } finally {
@@ -15920,7 +15940,8 @@ async function customInflationPreset(savedBasket) {
   };
   async function update(target,frequency,ids,initial=false) {
     if (panel.busy) return;
-    const before=!initial && captureChartEdit();
+    const edit=!initial && beginPanelEdit();
+    const before=edit && edit.before;
     const focused=document.activeElement;
     panel.busy=true;
     panel.setAttribute("aria-busy","true");
@@ -16026,7 +16047,7 @@ async function customInflationPreset(savedBasket) {
       render(focused);
     }
     $("basket-warning").textContent=reply.error || "";
-    if (before && !reply.error) rememberChartEdit(before);
+    if (before && !reply.error) edit.commit();
     if (!initial) message(reply.error || reply.message);
     return reply;
   }

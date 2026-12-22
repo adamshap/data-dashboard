@@ -11312,9 +11312,9 @@ function inflationShare(text) {
 }
 function laborStateComparison(input, names2) {
   if (typeof input !== "string" || input.length > 300 || !names2) return;
-  let text = input.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^(?:compare|show|plot|graph|chart)(?: me)? /, "").replace(/^the states of /, "").replace(/\bwashington,? d\.?c\.?\b/g, "district of columbia");
+  let text = input.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^(?:(?:please|instead),? )+/, "").replace(/(?:,? (?:please|instead))+$/, "").replace(/^(?:compare|show|plot|graph|chart)(?: me)? /, "").replace(/^the states of /, "").replace(/\bwashington,? d\.?c\.?\b/g, "district of columbia");
   const suffix2 = text.match(/ (?:since|from|in (?=\d{4})|through|between)\b.*$/)?.[0];
-  if (suffix2) text = text.slice(0, -suffix2.length);
+  if (suffix2) text = text.slice(0, -suffix2.length).replace(/,? instead$/, "");
   const places = text.split(/(?:\s*,\s*(?:and )?|\s+(?:and|vs\.?|versus|with|against|&|to)\s+)/);
   if (places.length < 2) return;
   const lookup = new Map(Object.entries(names2).flatMap(([id, name]) => [[id, id], [name.toLowerCase(), id]]));
