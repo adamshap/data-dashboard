@@ -2411,6 +2411,28 @@ def check_basket_source(page,spec):
     }""",[family,source])
 
 
+def check_timing_context(page, spec):
+    family,basket,years=spec
+    for key,option in (("contribution-index",family),("contribution-basket",basket)):
+        page.select_option("#"+key,label=option)
+        page.wait_for_function("key=>!$(key).disabled",arg=key)
+    page.locator(f'[data-years="{years}"]').first.click()
+    hint="Months 1–3 are most recent"
+    if not page.evaluate("""async note=>{
+        const proto=CanvasRenderingContext2D.prototype,draw=proto.fillText,labels=[];
+        proto.fillText=function(text,...args){labels.push(String(text));return draw.call(this,text,...args);};
+        try {await createChartPNG();} finally {proto.fillText=draw;}
+        return labels.some(s=>s.includes(note));
+    }""",hint):
+        return "PNG missing chronological direction for "+family
+    page.locator(".slideshow-launch:visible").click()
+    dialog=page.locator("#chart-slideshow[open]")
+    dialog.locator("#ic-play").click()
+    if hint not in dialog.locator("#ic-key").inner_text():
+        return "Slideshow missing chronological direction for "+family
+    dialog.locator("#ic-exit").click()
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5769,6 +5791,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkBasketSource"):
         if problem := check_basket_source(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkTimingContext"):
+        if problem := check_timing_context(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

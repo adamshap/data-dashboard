@@ -33,7 +33,8 @@ function contributions(c,timing) {
     });
     return {key,name,total,parts};
   });
-  return history(c,{specs,active,rate,kind:"stack",note:c.partial?"Full breakdown":"",unit:(timing?"12-month":period[rate])+" rate (%)"});
+  const note=[c.partial && "Full breakdown",timing && $("timing-key").textContent.trim()].filter(Boolean).join(" · ");
+  return history(c,{specs,active,rate,kind:"stack",note,unit:(timing?"12-month":period[rate])+" rate (%)"});
 }
 
 function breadth(c) {

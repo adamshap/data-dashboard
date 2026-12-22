@@ -6879,6 +6879,8 @@ async function createChartPNG(title = currentExportTitle()) {
   const noteLines = canvasLines(ctx, $("chart-note").textContent.trim().replace("Choose growth rates beside each series; rates and job counts keep published units.","Rates and job counts keep published units; growth rates are labeled in the legend."), 2180);
   const comparison=laborExportTitle();
   if (comparison && comparison!==title) noteLines.unshift(comparison);
+  if (chartGenie && chartSeries().some(s=>s.timing_scope && s.contribution_scope))
+    noteLines.push($("timing-key").textContent.trim()+".");
   if (comparison && !$("job-flows").hidden)
     noteLines.push("Previous month → current month. E = employed, U = unemployed, N = out of the labor force.");
   for (const d of chart.data.datasets) {
