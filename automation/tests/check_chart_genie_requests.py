@@ -20,6 +20,9 @@ SITE = "https://adamshap.github.io/data-dashboard/"
 ENGINE = "https://chart-genie-engine.chart-genie-engine.workers.dev"
 CASES = Path(__file__).with_name("chart_genie_requests.json")
 
+# A first typed command after a menu preset can still be loading the series catalogs.
+PRESET_COMMAND_TIMEOUT_MS = 30_000
+
 SNAPSHOT = """async text => {
     // A menu click already ran the request. Inspect that result without running it twice.
     const reply = text===null ? {message:document.querySelector(".command-result").textContent} : await runChartCommand(text);
@@ -983,7 +986,7 @@ def check_control_parity(page, spec):
         field.fill(command)
         field.press("Enter")
         page.wait_for_function("""() => !$('chart-command').readOnly && (!$('chart-command').value ||
-            document.querySelector('.chart-commands .command-result').textContent.includes("12-month inflation only"))""",timeout=12000)
+            document.querySelector('.chart-commands .command-result').textContent.includes("12-month inflation only"))""",timeout=PRESET_COMMAND_TIMEOUT_MS)
         if spec.get("refuse"):
             if spec["refuse"] not in page.locator(".chart-commands .command-result").inner_text():
                 return "Did not explain why the rate is unavailable"
@@ -1633,7 +1636,7 @@ def check_interactive_detail(page,spec):
         field=page.locator("#chart-command")
         field.fill(spec)
         field.press("Enter")
-        page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=12000)
+        page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=PRESET_COMMAND_TIMEOUT_MS)
         years=spec.split()[-2]
         if before!=page.evaluate("selected.join()") or not page.evaluate("""years=>{
             const month=x=>+x.slice(0,4)*12+Number(x.slice(5));
@@ -1687,7 +1690,7 @@ def check_comparison_dates(page,spec):
     field=page.locator("#chart-command")
     field.fill(spec["query"])
     field.press("Enter")
-    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=12000)
+    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=PRESET_COMMAND_TIMEOUT_MS)
     if page.locator("#waterfall-measure option:checked").inner_text()!=spec["measure"] or page.evaluate("[briefingView.model.from,briefingView.model.to]")!=expected:
         return "Comparison did not preserve measure and chronological dates"
 
@@ -1757,7 +1760,7 @@ def check_edited_followup(page,spec):
     field.press("Enter")
     # The first typed request after a preset also loads the command catalogs.
     # Parsing can begin before the field locks, so wait for the cleared field too.
-    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=30000)
+    page.wait_for_function("!$('chart-command').readOnly && !$('chart-command').value",timeout=PRESET_COMMAND_TIMEOUT_MS)
     if weighting:
         if not page.evaluate("""$('band-weight').value==='weighted' && $('band-cut').value==='6' &&
                 selected.join()==='above_core_pce_weighted_6'"""):
@@ -2019,8 +2022,13 @@ def check_state_comparison(page,spec):
     field=page.locator("#chart-command")
     field.fill(text)
     field.press("Enter")
-    page.wait_for_function("""()=>!$('chart-command').readOnly && (!$('chart-command').value ||
-        document.querySelector('.command-series-choices') || document.querySelector('.command-result').innerText.includes('states'))""",timeout=12000)
+    # The first typed follow-up can load the catalogs on a cold preset.
+    try:
+        page.wait_for_function("""()=>!$('chart-command').readOnly && (!$('chart-command').value ||
+            document.querySelector('.command-series-choices') || document.querySelector('.command-result').innerText.includes('states'))""",timeout=PRESET_COMMAND_TIMEOUT_MS)
+    except BrowserTimeout:
+        message=page.locator(".command-result").first.text_content()
+        return f"State comparison timed out: {text!r} (busy={field.evaluate('el=>el.readOnly')}, response={message!r})"
     if page.locator(".command-series-choices:visible").count() or "WTI" in page.locator(".command-result").first.inner_text():
         return "Off-topic series prompt for "+text
     if not codes:
@@ -2071,7 +2079,7 @@ def check_labor_subgroup(page,spec):
     field.fill(spec)
     field.press("Enter")
     page.wait_for_function("""!$('chart-command').readOnly && (!$('chart-command').value ||
-        document.querySelector('.command-series-choices') || /unavailable|figure out|recognize|find|remove/i.test(document.querySelector('.command-result').innerText))""",timeout=12000)
+        document.querySelector('.command-series-choices') || /unavailable|figure out|recognize|find|remove/i.test(document.querySelector('.command-result').innerText))""",timeout=PRESET_COMMAND_TIMEOUT_MS)
     keep=before[0][0 if spec=="keep only men" else 1]
     if not page.evaluate("""([id,start,end])=>!$('labor-outcomes').hidden && $('labor-within').value==='25-54' &&
         $('labor-measure').value==='unemployment' && selected.join()===id &&
@@ -5571,7 +5579,8 @@ def run_case(page, case, url, *, live=False):
         reveal_command_box(page)
         page.locator("#chart-command").fill("show the Treasury-implied rate path")
         page.locator("#chart-command").press("Enter")
-        page.locator("#treasury-curve-close").click(timeout=10000)
+        page.locator("#treasury-curve-close").click(timeout=PRESET_COMMAND_TIMEOUT_MS)
+        page.locator("#oil-months").wait_for(state="visible")
         summary = page.locator(".command-result").inner_text()
         if not page.locator("#oil-months").is_visible() or re.search("fed funds|treasury",summary,re.I):
             return "miss", "Oil chart retained the rate path caption", summary
