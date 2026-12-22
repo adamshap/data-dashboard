@@ -2681,7 +2681,7 @@ function contributionDirectLabel(series,scope) {
   // These stacks include a balancing residual in one of the component bars.
   if (series.name?.includes("& residual")) {
     if (group==="supercore") return "Supercore + resid.";
-    if (group==="other") return ({coreGoods:"Nondur. + residual",cpiGoods:"Core gds. + resid."})[scope] || "Other + residual";
+    if (group==="other") return scope==="coreGoods" ? "Nondur. + residual" : "Other + residual";
   }
   if (group==="other") return ({coreGoods:"Core nondurables",cpiGoods:"Core goods",
     cpiSupercore:"Other services",cpiCoreGoods:"Other goods"})[scope] || "Other";

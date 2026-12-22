@@ -1982,7 +1982,8 @@ def check_recover_controls(page,spec):
 
 
 def check_residual_label(page,spec):
-    family,basket,series,expected=spec
+    family,basket,series,expected,*flags=spec
+    residual=flags[0] if flags else True
     page.select_option("#contribution-index",family)
     page.wait_for_function("!$('contribution-index').disabled")
     page.select_option("#contribution-basket",label=basket)
@@ -1990,17 +1991,20 @@ def check_residual_label(page,spec):
     page.locator('[data-years="1"]').first.click()
     if issue:=check_contribution_hover(page):
         return issue[1]
-    if not page.evaluate("""([id,name])=>{
+    if not page.evaluate("""([id,name,residual])=>{
         const item=chart.data.datasets.find(d=>d.seriesId===id);
+        const columns=chartCSVRows(chartSeries(),visibleDates(),$("rate").value,false)[0];
         return item?.contributionTooltip?.name===name && item.directLabel===name &&
-            item.label.includes('residual') && $('chart-tooltip').textContent.includes(name) &&
-            chartCSVRows(chartSeries(),visibleDates(),$("rate").value,false)[0].some(n=>n.includes("residual"));
-    }""",[series,expected]):
-        return "Residual missing from "+series+" label or tooltip"
+            item.label.includes('residual')===residual && $('chart-tooltip').textContent.includes(name) &&
+            columns.some(n=>n.includes("residual"))===residual &&
+            (residual || (columns.some(n=>n.includes("Core nondurables")) &&
+                columns.some(n=>n.includes("Core durables")) && !selected.includes("cpi_contrib_cpiGoods_other")));
+    }""",[series,expected,residual]):
+        return "Unexpected category or residual in "+series+" label, CSV or tooltip"
     page.locator("#stack-show").check()
     page.wait_for_function("!!chart.data.stackAverage")
     if not page.evaluate("""([id,name])=>chart.data.stackAverage.rows.find(r=>r.id===id)?.name===name""",[series,expected]):
-        return "Residual missing from average comparison"
+        return "Unexpected category or residual in average comparison"
 
 
 def check_state_comparison(page,spec):
