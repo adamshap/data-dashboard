@@ -106,7 +106,9 @@ async function history(c,options) {
       return series.reduce((sum,b)=>sum+b.values[i],0);
     });
     const end=Math.max(lastValue(values),...series.map(b=>lastValue(b.values)));
-    return {key,name,series,values,end,labels,dates,unit,note};
+    const adjustment=kind==="lines" && series.some(s=>c.find(s.id)?.seasonal_adjustment==="NSA")
+      ? "Not seasonally adjusted" : "";
+    return {key,name,series,values,end,labels,dates,unit,note:[note,adjustment].filter(Boolean).join(" · ")};
   }).filter(f=>f.end>=0);
   return {kind,format,frames,active,canFit:Boolean(options.canFit)};
 }

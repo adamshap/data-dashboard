@@ -2309,6 +2309,47 @@ def check_slide_dates(page, width):
         page.set_viewport_size(size)
 
 
+def check_presentation_detail(page,spec):
+    if isinstance(spec,int):
+        size=page.viewport_size
+        try:
+            page.set_viewport_size({"width":spec,"height":700})
+            page.locator('.waterfall-recent [data-lag="1"]').click()
+            page.wait_for_function("chart.width<=340 && !$('waterfall-measure').disabled")
+            problem=page.evaluate("""()=>{
+                const ctx=chart.ctx, old=ctx.fillText, labels=[];
+                ctx.fillText=function(name,x,y,max){
+                    if(Number.isFinite(max) && /^[+−0-9]/.test(name))
+                        labels.push({x,w:Math.min(this.measureText(name).width,max)});
+                    return old.apply(this,arguments);
+                };
+                try {chart.config.plugins.find(p=>p.id==='waterfallSteps').afterDatasetsDraw(chart)}
+                finally {ctx.fillText=old}
+                if(labels.length!==briefingView.model.bars.length)return 'Missing category values';
+                if(labels.some(({x,w},i)=>i && x-labels[i-1].x-(w+labels[i-1].w)/2<4))
+                    return 'One-month changes run together at '+innerWidth+'px';
+            }""")
+            return problem
+        finally:
+            page.set_viewport_size(size)
+    for key,value in (("labor-measure",spec),("labor-compare","education")):
+        page.select_option("#"+key,value)
+        page.wait_for_function("key=>!$(key).disabled",arg=key)
+    page.select_option("#labor-within",label="Women")
+    page.wait_for_function("!$('labor-within').disabled")
+    if not page.locator("#labor-adjustment").is_visible():
+        return "Missing education adjustment note"
+    page.locator('[data-years="2"]').first.click()
+    page.locator(".slideshow-launch:visible").click()
+    view=page.locator("#chart-slideshow[open]")
+    view.locator("#ic-play").click()
+    for selector in ("#ic-key","#ic-description"):
+        label=view.locator(selector).text_content()
+        if "Women" not in label or "Not seasonally adjusted" not in label:
+            return "Missing labor context in "+selector+": "+label
+    view.locator("#ic-exit").click()
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5658,6 +5699,9 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkSlideDates"):
         if problem := check_slide_dates(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkPresentationDetail"):
+        if problem := check_presentation_detail(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

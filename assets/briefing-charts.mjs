@@ -742,6 +742,9 @@ function waterfallConfig(model,exporting) {
     ctx.save();
     ctx.textAlign="center";
     const slot=chart.chartArea.width/bars.length;
+    // Adjacent changes can sit at the same height. Leave a visible gap
+    // even when the available slots are barely wider than the readings.
+    const labelWidth=Math.min(slot*.96,Math.max(slot*.78,slot-5));
     const font=Math.max(12,Math.min(size*1.35,slot/3));
     ctx.font="700 "+font+"px Source Sans, sans-serif";
     ctx.textBaseline="middle";
@@ -768,8 +771,8 @@ function waterfallConfig(model,exporting) {
         labelY=height+sign*(size*.25+length+font*.75);
       }
       ctx.strokeStyle="#fff";ctx.lineWidth=size*.29;ctx.setLineDash([]);
-      ctx.strokeText(reading(b),rect.x,labelY,slot*.96);
-      ctx.fillText(reading(b),rect.x,labelY,slot*.96);
+      ctx.strokeText(reading(b),rect.x,labelY,labelWidth);
+      ctx.fillText(reading(b),rect.x,labelY,labelWidth);
     });
     ctx.restore();
   }};

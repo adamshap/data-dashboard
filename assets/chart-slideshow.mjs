@@ -328,7 +328,8 @@ function playDeck(root,$,deck) {
   }
   function details(m){
     $("title").textContent=m.name;
-    $("view").setAttribute("aria-label",m.name+" · "+m.unit);
+    const context=[m.name,m.unit,m.note].filter(Boolean).join(" · ");
+    $("view").setAttribute("aria-label",context);
     const key=$("key");
     key.replaceChildren();
     const label=(name,color)=>{
@@ -358,7 +359,7 @@ function playDeck(root,$,deck) {
     const info=m.bars?.map(b=>b.label+" "+number(b.total?b.high:b.delta)) ||
       m.groups?.map(g=>g.label+" "+g.values.map(v=>number(v)).join(", ")) ||
       m.series.map(s=>s.label+" "+number(s.values[m.end]));
-    $("description").textContent=m.name+" · "+m.unit+". "+info.join(". ");
+    $("description").textContent=context+". "+info.join(". ");
   }
   function captions(m,x,n){
     const labels=m.labels;
