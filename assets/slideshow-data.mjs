@@ -20,14 +20,16 @@ function contributions(c,timing) {
     }
     const list=snapshot.series.filter(s=>s.contribution_scope===key);
     const total=def.barsOnly || key==="supercore"?null:def.total||key;
-    const groups=["headline","market","cpiHeadline"].includes(key)?
+    const goods=key==="goods" || key==="cpiGoods";
+    const groups=goods?[...def.groups].reverse():["headline","market","cpiHeadline"].includes(key)?
       ["supercore","housing","core_goods","food","energy"]:def.groups;
     const parts=groups.map((group,i)=>{
       const item=list.find(s=>c.contributionGroup(s)===group);
       if (!item) throw Error("Missing contribution: "+key+" "+group);
       const label=group==="housing"?"Housing":c.contributionDirectLabel(item,key);
       const color=c.defaultColor(item,i+Number(Boolean(total)));
-      return {id:item.id,label,color};
+      // The goods slides reuse headline colors in a different stacking order.
+      return {id:item.id,label,color,slot:goods?"goods:"+color:color};
     });
     return {key,name,total,parts};
   });

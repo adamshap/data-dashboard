@@ -814,6 +814,33 @@ def check_stack_edit_sweep(page, mode):
         assert ev(state)==before
 
 
+def check_goods_stack(page, family, labels):
+    page.locator("#stack-show").check()
+    for rate in ("monthly", "three", "year"):
+        page.select_option("#contribution-rate", rate, timeout=5000)
+        page.wait_for_function("!document.querySelector('#contribution-rate').disabled")
+        actual = page.evaluate("""rate=>{
+            const bars=chart.data.datasets.filter(d=>d.stack==='contributions').reverse();
+            if (chart.data.stackAverage?.rows.length!==4 ||
+                bars.some(d=>d.economicRate!==rate || !d.data.some(Number.isFinite)) ||
+                document.documentElement.scrollWidth>innerWidth) return null;
+            return bars.map(d=>d.directLabel);
+        }""", rate)
+        if actual != labels:
+            return "miss", "Incorrect goods labels, order, or comparison", [family, rate, actual]
+    page.locator("#stack-show").uncheck()
+    page.locator(".slideshow-launch:visible").click()
+    dialog = page.locator("#chart-slideshow[open]")
+    dialog.locator("#ic-columns path").first.wait_for(timeout=15000)
+    dialog.locator("#ic-play").click()
+    names = dialog.locator("#ic-mobile .ic-pair span, svg text").all_text_contents()
+    fills = dialog.locator("#ic-columns path").evaluate_all("els=>els.map(e=>e.getAttribute('fill'))")
+    if any(label not in names for label in labels) or fills != ["#ffc428", "#2d5c86", "#505050", "#79c8e3"]:
+        return "miss", "Incorrect goods slideshow", [family, names, fills]
+    dialog.locator("#ic-exit").click()
+    dialog.wait_for(state="detached")
+
+
 def check_official_totals(page, spec):
     def select(field, value):
         page.select_option("#" + field, value)
@@ -5292,6 +5319,9 @@ def run_case(page, case, url, *, live=False):
                 return "miss", "Missing draggable category", label
             if issue := check_contribution_hover(page):
                 return issue
+            if label == "Goods" and case.get("goodsStack"):
+                if issue := check_goods_stack(page, family, case["goodsStack"]):
+                    return issue
             if label == "Core services":
                 for choice in ("PCE" if family == "CPI" else "CPI", family):
                     index.select_option(label=choice, timeout=4000)

@@ -630,6 +630,8 @@ function seriesColor(s, index, contribution=false, defaultsOnly=false) {
   if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
   // Only Chart Genie loads the SF Fed palette. Other dashboards share this renderer.
   if (typeof SFFedFormat!=="undefined" && (contribution || (typeof chartText!=="undefined" && chartText.sfFed))) {
+    const goods=s.id.match(/^(?:pce_contrib_goods|cpi_contrib_cpiGoods)_(durables|core_nondurables|saf1|sace)$/);
+    if (goods) return {durables:"#2d5c86",core_nondurables:"#ffc428",saf1:"#79c8e3",sace:"#505050"}[goods[1]];
     const category=s.id.match(/_contrib_.*_(food|energy|core_goods|housing|supercore)$/)?.[1];
     const color={food:"#79c8e3",energy:"#505050",core_goods:"#ffc428",housing:"#8fad3c",supercore:"#2d5c86"}[category];
     return color || SFFedFormat.palette[index%SFFedFormat.palette.length];
@@ -2665,6 +2667,7 @@ function contributionDirectLabel(series,scope) {
   }
   if (contributionScope(series)!==scope) return legendSeriesName(series);
   const group=contributionGroup(series);
+  if ((scope==="goods" || scope==="cpiGoods") && group==="durables") return "Core durables";
   if (group==="other") return ({coreGoods:"Core nondurables",cpiGoods:"Core goods",
     cpiSupercore:"Other services",cpiCoreGoods:"Other goods"})[scope] || "Other";
   return ({consumption:"Consumption",investment:"Investment",supercore:"Supercore",
@@ -2699,7 +2702,7 @@ const contributionBreakdowns={
   cpiServices:{label:"Services CPI",family:"CPI",barsOnly:true,groups:["housing","energy","supercore"]},
   cpiCoreServices:{label:"Core services CPI",family:"CPI",total:"cpi_services_ex_energy",groups:["housing","supercore"]},
   coreGoods:{label:"Core goods PCE",total:"core_goods",groups:["durables","other"]},
-  cpiGoods:{label:"Goods CPI",family:"CPI",barsOnly:true,groups:["saf1","sace","other"]},
+  cpiGoods:{label:"Goods CPI",family:"CPI",barsOnly:true,groups:["saf1","sace","durables","core_nondurables"]},
   cpiCoreGoods:{label:"Core goods CPI",family:"CPI",total:"cpi_core_goods",groups:["seta01","seta02","saa","other"]},
   cpiSupercore:{label:"Supercore CPI",family:"CPI",barsOnly:true,groups:["sam2","setd","other"]},
   gdp:{label:"Real GDP",total:"real_gdp",groups:["consumption","investment","government","net_exports"]},
@@ -2711,7 +2714,7 @@ const contributionBreakdowns={
   cyclicalCore:{label:"Core PCE · Cyclical & acyclical",total:"core",
     title:"Cyclical and Acyclical Contributions to Core PCE Inflation",
     rates:["year","annualized"],groups:["cyclical","acyclical"]},
-  goods:{label:"PCE goods",groups:["durables","nondurables"]},
+  goods:{label:"PCE goods",groups:["food","energy","durables","core_nondurables"]},
   services:{label:"PCE services",groups:["housing","supercore","energy"]},
   supercore:{label:"Supercore PCE",groups:["health","finance","hospitality","transport","other"]},
   supplyDemandHeadline:{label:"Supply and demand driven inflation",total:"headline",
@@ -2888,16 +2891,16 @@ function chartDataset(s,dates,rate,chartType,j) {
 }
 function chartDatasets(items,dates,rate,chartType) {
   const datasets=items.map((series,index)=>chartDataset(series,dates,rate,chartType,index));
-  // Preserve manual order and overlay positions. Headline stacks keep the
+  // Preserve manual order and overlay positions. Headline and goods stacks keep the
   // same reading order when dates change, even if contributions change rank.
   const parts=items.filter((_,i)=>datasets[i].stack==="contributions");
   if (!inflationCategoryStack(parts) || (contributionStack?.manualOrder && contributionStack.key===contributionStackKey(parts)))
     return datasets;
   const stack=contributionScope(parts[0]);
-  const fixed=["headline","market","cpiHeadline"].includes(stack);
-  const order=["supercore","housing","core_goods","food","energy","food_energy"];
+  const order=["goods","cpiGoods"].includes(stack) ? [...contributionBreakdowns[stack].groups].reverse() :
+    ["headline","market","cpiHeadline"].includes(stack) ? ["supercore","housing","core_goods","food","energy","food_energy"] : null;
   const ranked=datasets.filter(d=>d.stack==="contributions").map((dataset,i)=>{
-    if (fixed) return {dataset,rank:order.indexOf(contributionGroup(parts[i]))};
+    if (order) return {dataset,rank:order.indexOf(contributionGroup(parts[i]))};
     const values=dataset.data.filter(Number.isFinite);
     const mean=values.length ? values.reduce((sum,v)=>sum+v,0)/values.length : -Infinity;
     return {dataset,rank:-mean};
@@ -10794,6 +10797,12 @@ async function showContributions(command,intent,interactiveRange,comparisons=[])
   };
   const componentGroup=part=>{
     const name=normalizeCommandName(part).replace(/^the /,"");
+    if (scope==="cpiGoods" && name==="food") return "saf1";
+    if (scope==="cpiGoods" && name==="energy") return "sace";
+    if (scope==="goods" || scope==="cpiGoods") {
+      if (/^core (?:durables|durable goods)$/.test(name)) return "durables";
+      if (/^core (?:nondurables|nondurable goods)$/.test(name)) return "core_nondurables";
+    }
     return Object.hasOwn(aliases,name) ? aliases[name] : undefined;
   };
   function resolveComponents(part) {

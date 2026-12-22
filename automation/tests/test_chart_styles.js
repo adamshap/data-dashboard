@@ -110,6 +110,11 @@ for (const [group,color] of Object.entries({housing:"#8fad3c",supercore:"#2d5c86
   assert.equal(ctx.seriesColor(part,2,true),"#112233","Explicit colors override contribution defaults");
   delete ctx.chartStyles[part.id];
 }
+for (const [scope,food,energy] of [["pce_contrib_goods_","food","energy"],["cpi_contrib_cpiGoods_","saf1","sace"]]) {
+  const groups=[food,energy,"durables","core_nondurables"];
+  assert.deepEqual(groups.map(group=>ctx.seriesColor({id:scope+group},1,true)),
+    ["#79c8e3","#505050","#2d5c86","#ffc428"]);
+}
 assert.equal(ctx.seriesColor({id:"supply_headline_pce"},1,true),"#8fad3c");
 assert.equal(ctx.chartText.sfFed,undefined,"Default colors do not enable presentation mode");
 ctx.chartStyles.headline={color:palette[2],line:"bold"};

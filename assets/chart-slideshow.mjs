@@ -370,8 +370,9 @@ function playDeck(root,$,deck) {
   }
 
   // Keep a stable slot for each shared component as segments grow or shrink.
-  const slots=stack?[...new Set(frames.flatMap(f=>f.series.map(b=>b.color)))]:[];
-  if(stack)for(const m of frames)m.layers=slots.map(color=>m.series.find(s=>s.color===color));
+  const slot=s=>s.slot??s.color;
+  const slots=stack?[...new Map(frames.flatMap(f=>f.series.map(s=>[slot(s),s]))).values()]:[];
+  if(stack)for(const m of frames)m.layers=slots.map(layer=>m.series.find(s=>slot(s)===slot(layer)));
   function stackPlot(a,b,n,x,step){
     const paths=slots.map(()=>""),w=step*(step<2?1:.84);
     let line="",gap=true;
@@ -390,7 +391,7 @@ function playDeck(root,$,deck) {
       line+=(gap?"M":"L")+fmt(x(j))+" "+fmt(y(mix(va??vb,vb??va,r)));
       gap=false;
     }
-    $("columns").innerHTML=paths.map((d,i)=>d?fill(d,slots[i]):"").join("");
+    $("columns").innerHTML=paths.map((d,i)=>d?fill(d,slots[i].color):"").join("");
     const m=progress<.5?a:b;
     $("line").innerHTML=path(line,"var(--trace)",small?1.7:2.1)+
       (progress===1&&finite(m.values[m.end])?dot(x(m.end),y(m.values[m.end]),"var(--trace)"):"");
