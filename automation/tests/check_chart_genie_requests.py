@@ -2054,6 +2054,90 @@ def check_date_overlap(page,spec):
         page.set_viewport_size(size)
 
 
+def check_labor_subgroup(page,spec):
+    for name,value in (("measure","unemployment"),("within","25-54")):
+        page.select_option("#labor-"+name,value)
+        page.wait_for_function("!$('labor-measure').disabled")
+    page.locator('[data-years="2"]').first.click()
+    before=page.evaluate("[selected,$('start').value,$('end').value]")
+    reveal_command_box(page)
+    field=page.locator("#chart-command")
+    field.fill(spec)
+    field.press("Enter")
+    page.wait_for_function("""!$('chart-command').readOnly && (!$('chart-command').value ||
+        document.querySelector('.command-series-choices') || /unavailable|figure out|recognize|find|remove/i.test(document.querySelector('.command-result').innerText))""",timeout=12000)
+    keep=before[0][0 if spec=="keep only men" else 1]
+    if not page.evaluate("""([id,start,end])=>!$('labor-outcomes').hidden && $('labor-within').value==='25-54' &&
+        $('labor-measure').value==='unemployment' && selected.join()===id &&
+        chart.data.datasets.length===1 && chart.data.datasets[0].seriesId===id &&
+        $('start').value===start && $('end').value===end""",[keep,*before[1:]]):
+        return "Subgroup edit lost the current comparison, age, measure or period"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("ids=>selected.join()===ids.join() && $('labor-within').value==='25-54'",arg=before[0],timeout=5000)
+
+
+def check_headline_removal(page,spec):
+    if spec=="cpi":
+        page.select_option("#basket-index","cpi")
+        page.wait_for_function("!$('inflation-builder').busy")
+    page.select_option("#basket-rate","year" if spec in ("cpi","two") else spec)
+    page.wait_for_function("!$('inflation-builder').busy")
+    page.locator("#basket-choices summary").click()
+    page.locator('#basket-tree [aria-label="Energy"]').first.click()
+    page.wait_for_function("!$('inflation-builder').busy && $('basket-chips').children.length")
+    if spec=="two":
+        page.locator('#basket-tree [aria-label="Health care"]').first.click()
+        page.wait_for_function("!$('inflation-builder').busy && $('inflation-builder').historyState().sets.pce.length===2",timeout=5000)
+    page.locator("#basket-done").click()
+    page.locator("#basket-original").check()
+    page.wait_for_function("!$('inflation-builder').busy && chart.data.datasets.length===2")
+    before=page.evaluate("chart.data.datasets[1].data")
+    selector="#legend" if page.evaluate("selected.length") else "#chart-analysis-legend"
+    page.locator(selector+" .remove-series").first.click()
+    page.wait_for_function("chart.data.datasets.length===1",timeout=5000)
+    if not page.evaluate("""([spec,values])=>{
+        const message=document.querySelector('.command-result').textContent;
+        return /Headline (?:PCE|CPI)/i.test(message) && !/excluding|energy/i.test(message) &&
+            JSON.stringify(chart.data.datasets[0].data)===JSON.stringify(values) &&
+            (spec==='cpi' || (selected.join()==='headline' && $('series-badge').textContent==='1'));
+    }""",[spec,before]):
+        return "Headline values, picker or description incorrect after removing exclusions"
+    if spec!="cpi":
+        page.locator("#series-picker summary").click()
+        box=page.locator('#series-menu input[value="headline"]').first
+        if not box.is_checked():
+            return "Headline PCE should already be checked"
+        page.locator("#series-done").click()
+        if page.evaluate("chart.data.datasets.length")!=1:
+            return "Duplicate headline after opening picker"
+    page.locator("#chart-undo").click()
+    page.wait_for_function("chart.data.datasets.length===2 && !$('inflation-builder').hidden",timeout=6000)
+
+
+def check_horizon_range(page,spec):
+    page.select_option("#trend-category",spec)
+    page.wait_for_function("!$('trend-category').disabled")
+    page.locator("#briefing-exit").click()
+    page.wait_for_function("!briefingView")
+    periods="[$('start').value,$('end').value,chart.data.labels.length]"
+    initial=page.evaluate(periods)
+    page.locator('[data-years="10"][aria-pressed="true"]').click(timeout=4000)
+    if initial!=page.evaluate(periods) or initial[2]!=121:
+        return "Pressing the active 10Y range changed the dates or observation count"
+
+
+def check_download_name(page,spec):
+    date=page.evaluate("treasuryCurveQuery ? treasuryCurveChart.data.datasets[0].label : $('end').value")
+    for ext in ("csv","png"):
+        with page.expect_download(timeout=12000) as saved:
+            page.locator("#"+ext).click()
+            if ext=="png":
+                page.get_by_role("button",name="Save PNG",exact=True).click()
+        name=saved.value.suggested_filename
+        if not name.startswith("chart-genie-"+spec+"-") or date not in name or not name.endswith("."+ext):
+            return "Filename missing the chart or date: "+name
+
+
 def check_index_context(page, spec):
     state = """view=>{
         if (view==='bands' && !$('inflation-bands').hidden) return $('band-index').value;
@@ -5379,6 +5463,18 @@ def run_case(page, case, url, *, live=False):
             return "miss", problem, case["request"]
     if spec := case.get("checkDateOverlap"):
         if problem := check_date_overlap(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkLaborSubgroup"):
+        if problem := check_labor_subgroup(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkHeadlineRemoval"):
+        if problem := check_headline_removal(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkHorizonRange"):
+        if problem := check_horizon_range(page, spec):
+            return "miss", problem, case["request"]
+    if spec := case.get("checkDownloadName"):
+        if problem := check_download_name(page, spec):
             return "miss", problem, case["request"]
     if spec := case.get("checkIndexContext"):
         if problem := check_index_context(page, spec):

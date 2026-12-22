@@ -2120,10 +2120,12 @@ function applySelection(next,{preserveDateRange=false,newChart=false,standalone=
   }
   syncRateMode();
   if (standalone) {
-    const defaultEnd=seriesWithIds(defaultSeries).map(item=>item.through).sort().at(-1) || latest();
-    setRangeInputs("10",defaultEnd);
-    $("end").value=latest();
-  } else if (followLatest) $("end").value = latest();
+    setRangeInputs("10");
+  } else if (followLatest) {
+    const preset=document.querySelector('[data-years][aria-pressed="true"]')?.dataset.years;
+    if (preset && preset!=="all") setRangeInputs(preset);
+    else $("end").value=latest();
+  }
   if ($("start").value > $("end").value) $("start").value = $("end").value;
   syncPicker();
   if (!deferRender) renderSources();
@@ -4695,8 +4697,10 @@ function draw() {
   if (chartGenie) {syncJobFlows();syncInflationBands();}
   const builder=chartGenie && $("inflation-builder");
   if (builder && !builder.hidden && !builder.busy &&
-      (scatterView || !builder.matchesPlot()))
+      (scatterView || !builder.matchesPlot())) {
     builder.hidden=true;
+    if (!scatterView) retainHeadlineComparison();
+  }
   if (builder && !builder.hidden && !builder.busy) builder.syncRate?.();
   if (chartGenie && $("labor-outcomes") && !$("labor-outcomes").hidden &&
       (scatterView ||
@@ -6433,7 +6437,7 @@ function yieldCurveCSVRows(instance,title) {
 if (!overviewPage) $("csv").onclick = () => {
   if (typeof treasuryCurveQuery!=="undefined" && treasuryCurveQuery) {
     if (treasuryCurveQuery.mode==="impliedPath")
-      return saveChartCSV(pathCSVRows(treasuryCurveChart,treasuryCurveQuery.history));
+      return saveChartCSV(pathCSVRows(treasuryCurveChart,treasuryCurveQuery.history),interactiveExportSuffix());
     return saveChartCSV(yieldCurveCSVRows(treasuryCurveChart,$("treasury-curve-title").textContent),"treasury-curve");
   }
   if (typeof recessionChart!=="undefined" && recessionChart) {
@@ -6461,8 +6465,27 @@ if (!overviewPage) $("csv").onclick = () => {
     while (row.length<rows[0].length) row.push("");
     rows.push(row);
   }
-  saveChartCSV(rows,briefingExportSuffix(briefingView?.model));
+  saveChartCSV(rows,briefingExportSuffix(briefingView?.model) || interactiveExportSuffix());
 };
+function interactiveExportSuffix() {
+  if (!chartGenie || briefingView || displayedScatter || recessionChart) return;
+  if (treasuryCurveQuery?.mode==="impliedPath") {
+    const {labels,datasets}=treasuryCurveChart.data;
+    const dates=treasuryCurveQuery.history ? [labels[0],labels.at(-1)] :
+      datasets.filter(d=>!d.hidden && /^\d{4}-\d{2}-\d{2}$/.test(d.label)).map(d=>d.label);
+    return ["rate-path",...dates].join("-");
+  }
+  let kind;
+  if (!$("job-flows").hidden) kind="job-flows-"+$("flow-measure").value;
+  else if (!$("labor-outcomes").hidden) kind="labor-"+$("labor-measure").value+"-"+$("labor-compare").value;
+  else if (!$("inflation-builder").hidden) kind=$("basket-index").value+"-custom-"+$("basket-rate").value;
+  else if (!$("inflation-bands").hidden) kind=$("band-index").value+"-breadth-"+$("band-view").value;
+  else if (!$("basket-control").hidden) {
+    const type=$("timing-key").hidden ? "contributions" : "horizons";
+    kind=$("contribution-index").value+"-"+type+"-"+$("contribution-basket").value;
+  }
+  if (kind) return kind.toLowerCase().replace(/[^a-z0-9-]+/g,"-")+"-"+$("start").value+"-to-"+$("end").value;
+}
 function briefingExportSuffix(model) {
   if (model?.kind==="oilCurve") {
     const dates=model.curves.map(curve=>curve.asOf).sort();
@@ -6978,8 +7001,8 @@ async function exportChart(mode, title) {
   if (button.disabled) return;
   button.disabled = true;
   status.hidden = true;
-  const suffix=treasuryCurveQuery?.mode==="impliedPath" ? "rate-path" : treasuryCurveQuery ? "treasury-curve" :
-    recessionChart ? "recession-comparison" : briefingExportSuffix(briefingView?.model) || $("end").value;
+  const suffix=interactiveExportSuffix() || (treasuryCurveQuery ? "treasury-curve" :
+    recessionChart ? "recession-comparison" : briefingExportSuffix(briefingView?.model) || $("end").value);
   const filename = downloadPrefix + "-" + suffix + ".png";
   try {
     const blob = await createChartPNG(title);
@@ -10943,10 +10966,26 @@ const gapName=/^(?:(?:the|this|plotted|current) )?(?:gap|difference|spread|diffe
 const collectivePlotScope=/^(?:both|all|everything|(?:both|all|each|every)(?: (?:of|the|these|those|selected|plotted|current|shown|displayed))* (?:series|lines|bars|them))$/i;
 const contextualSeries=/^(?:(?:the|this|these|those|selected|plotted|current) )?series$/i;
 const isContextualSeries=value=>contextualSeries.test(value) || collectivePlotScope.test(value);
+function retainHeadlineComparison() {
+  const original=chartAnalysis.find(d=>d.kind==="inflationOriginal");
+  if (!original || chartAnalysis.some(isBasketLine)) return;
+  // The PCE comparison is the ordinary published headline series. Restore
+  // its picker entry. CPI here uses unadjusted prices and stays distinct.
+  if (original.ids[0]==="headline" && !original.quickQuarterly && !selected.includes("headline")) {
+    chartAnalysis.splice(chartAnalysis.indexOf(original),1);
+    chartRates.headline=original.exclusionRate;
+    chartStyles.headline={...original.style,...(original.chartLabel?{chartLabel:original.chartLabel}:{})};
+    chartAxes.headline=original.axis || "left";
+    applySelection([...selected,"headline"],{preserveDateRange:true,deferRender:true});
+  }
+  $("basket-original").checked=false;
+  document.querySelector(".chart-commands .command-result").textContent="Showing "+original.label+".";
+}
 function removeChartAnalysis(index) {
   if (chartAnalysis[index]?.kind==="inflationOriginal" && $("basket-original")) $("basket-original").checked=false;
   const isGap=index===gapIndex();
-  chartAnalysis.splice(index,1);
+  const [removed]=chartAnalysis.splice(index,1);
+  if (removed && isBasketLine(removed) && $("inflation-builder")?.hidden) retainHeadlineComparison();
   if (isGap) {
     const benchmark=chartAnalysis.findIndex(overlay=>overlay.gapBenchmark);
     if (benchmark>=0) chartAnalysis.splice(benchmark,1);
@@ -16876,6 +16915,25 @@ async function editInteractiveControl(input,prepared) {
       return refuse("This chart covers the U.S. only.");
   }
   if (!labor.hidden) {
+    // Match the active comparison first. A catalog lookup for “women”
+    // would otherwise lose both the working-age filter and the chart range.
+    const narrow=/^(?:(remove|drop|hide)|(?:show(?: me)?|plot|keep) (?:just|only)|just|only|keep) (?:the )?(.+?)(?: line| series)?$/.exec(text);
+    if (narrow) {
+      const key=s=>s.toLowerCase().replace(/[–—]/g,"-").replace(/^ages? /,"").replace(/\s*-\s*/g,"-");
+      const wanted=key(narrow[2]);
+      const matches=selected.filter(id=>{
+        const group=labor.shortLabels?.get(id);
+        return group && [group,compactGroupLabel(group),chartStyles[id]?.chartLabel,
+          group==="Women"?"female":group==="Men"?"male":null].some(n=>n && key(n)===wanted);
+      });
+      if (matches.length===1) {
+        const next=narrow[1]?selected.filter(id=>id!==matches[0]):matches;
+        if (!next.length) return refuse("Keep at least one group on the chart.");
+        if (!await changeSelection(next,{preserveDateRange:true})) return refuse("Could not update the comparison.");
+        return {message:restoredChartMessage(),keepChart:true};
+      }
+      if (matches.length>1) return refuse("Which group should I use?");
+    }
     if (prepared?.action==="laborStates") {
       if (prepared.error) return refuse(prepared.error);
       const menu=$("labor-compare"), prior=menu.value;
