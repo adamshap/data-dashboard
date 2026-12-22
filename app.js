@@ -14720,7 +14720,9 @@ async function shortSeriesRequest(input, outcome, prepared) {
 // Keep the chart and its editing history intact behind the calculator.
 async function mountCalculator({engine,ids,request},saved) {
   const snapshot=data;
-  if (!request.preparedInputs?.()) await DashboardData.ensure(snapshot,ids);
+  // Load the responsive layout alongside the data before revealing the controls.
+  await Promise.all([ids===okunIds && engine.prepareLayout(),
+    !request.preparedInputs?.() && DashboardData.ensure(snapshot,ids)]);
   if (snapshot!==data) throw Error("Data just refreshed.");
   closeCalculator();
   calculatorView=engine.mount(document.querySelector(".chart-section"),snapshot,request,closeCalculator,

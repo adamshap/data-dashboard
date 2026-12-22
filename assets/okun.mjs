@@ -633,13 +633,21 @@ function quarterCharts(root,base) {
 
 // These styles are scoped to the calibrator. Keep one stylesheet across visits.
 export function prepareLayout() {
-  if (document.getElementById("okun-layout")) return;
+  const existing=document.getElementById("okun-layout");
+  if (existing) return existing.ready;
   const layout=document.createElement("link");
   layout.id="okun-layout";
   layout.rel="stylesheet";
   layout.href=new URL("./okun-entry.css?v=4",import.meta.url).href;
-  layout.onerror=()=>layout.remove();
+  layout.ready=new Promise((resolve,reject)=>{
+    layout.onload=()=>resolve();
+    layout.onerror=()=>{
+      layout.remove();
+      reject(new Error("Unable to load the Okun layout."));
+    };
+  });
   document.head.append(layout);
+  return layout.ready;
 }
 export function mount(container,snapshot,request,onClose) {
   prepareLayout();

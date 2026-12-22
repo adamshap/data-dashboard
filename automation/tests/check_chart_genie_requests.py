@@ -6873,6 +6873,11 @@ def run_case(page, case, url, *, live=False):
                  rect('.ok-setup').height<120 && rect('.ok-workspace').height<850));
         }"""):
             return "miss", "Unexpected compact Okun layout or adjustment markers", None
+        if case.get("checkOkunPager"):
+            if not page.evaluate("!!document.getElementById('okun-layout')?.sheet"):
+                return "miss", "Okun opened before its stylesheet loaded", None
+            if panel.locator("#allq").is_visible()!=page.evaluate("matchMedia('(max-width: 920px)').matches"):
+                return "miss", "Quarter pager does not match viewport", None
         if panel.locator("#allq").is_visible():
             panel.locator("#allq").click()
         panel.locator("#advanced summary").click()
